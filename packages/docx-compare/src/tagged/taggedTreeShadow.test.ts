@@ -1,5 +1,4 @@
-import { describe, expect } from 'vitest';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import {
   buildTaggedTreePublication,
   buildTaggedTreeShadowXml,
@@ -23,8 +22,6 @@ import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js
 import { DEFAULT_NUMBERING_OPTIONS } from './numberingIntegration.js';
 import { compareSourceProjectedFormattingFidelity } from './formattingFidelity.js';
 
-const TEST_FEATURE = 'refactor-tagged-tree-redline-construction';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: TEST_FEATURE });
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const xml = (value: string) =>
   `<w:document xmlns:w="${W_NS}"><w:body><w:p><w:r><w:t>${value}</w:t></w:r></w:p></w:body></w:document>`;
@@ -62,7 +59,7 @@ function projectTableRows(documentXml: string, projection: 'accept' | 'reject'):
 }
 
 describe('tagged-tree offline evaluation', () => {
-  test.openspec('Tagged statistics describe emitted markup')(
+  test(
     'derives every range total after serializer wrapper transformations',
     () => {
       const original = `<w:document xmlns:w="${W_NS}"><w:body><w:p>`
@@ -92,7 +89,8 @@ describe('tagged-tree offline evaluation', () => {
     },
   );
 
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.20' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  test(
     '[SDX-CMP-ROW-01] marks a pure inserted row at row, paragraph-mark, and run-content levels',
     async () => {
       const table = (rows: string[]) => buildDocxFromBodyXml(
@@ -130,7 +128,7 @@ describe('tagged-tree offline evaluation', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-116] equal-count row replacement may use in-row revisions')(
+  test(
     'keeps equal-count table projections correct without requiring row markers',
     () => {
       const tableXml = (middle: string) => `<w:document xmlns:w="${W_NS}"><w:body><w:tbl><w:tblGrid><w:gridCol w:w="2400"/></w:tblGrid>`
@@ -157,7 +155,7 @@ describe('tagged-tree offline evaluation', () => {
     },
   );
 
-  test.openspec('Atom metrics do not silently change units')(
+  test(
     'versions and weights tagged comparison tokens independently of the deleted atomizer',
     () => {
       const publication = buildTaggedTreePublication({
@@ -173,7 +171,7 @@ describe('tagged-tree offline evaluation', () => {
     },
   );
 
-  test.openspec('Modified paragraphs use logical tagged identity')(
+  test(
     'counts one paragraph once when it contains multiple replacement ranges',
     () => {
       const publication = buildTaggedTreePublication({
@@ -188,7 +186,7 @@ describe('tagged-tree offline evaluation', () => {
     },
   );
 
-  test.openspec('Standalone publication has no legacy assembly dependency')(
+  test(
     'builds a projection-safe revised-base package through the standalone API',
     async () => {
       const original = await buildSyntheticDocx({
@@ -233,7 +231,7 @@ describe('tagged-tree offline evaluation', () => {
     },
   );
 
-  test.openspec('Public comparison uses one deterministic tagged publication')(
+  test(
     'preserves revised-only package state and excludes unreferenced original-only state',
     async () => {
       const originalArchive = await DocxArchive.load(await buildDocxFromBodyXml(
@@ -258,7 +256,7 @@ describe('tagged-tree offline evaluation', () => {
     },
   );
 
-  test.openspec('Final safety failure does not degrade silently')(
+  test(
     'treats source-projected formatting fidelity as a load-bearing final gate',
     async () => {
       const original = await buildDocxFromBodyXml('<w:p><w:r><w:t>old</w:t></w:r></w:p>');
@@ -325,7 +323,8 @@ describe('tagged-tree offline evaluation', () => {
     expect(standalone.formattingFidelity.reject.score).toBe(1);
   });
 
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.6.17' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.17
+  test(
     'keeps a revised-only final section property directly under the document body',
     () => {
       const publication = buildTaggedTreePublication({
@@ -346,7 +345,8 @@ describe('tagged-tree offline evaluation', () => {
     },
   );
 
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.12' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  test(
     'preserves the empty deleted-row marker that makes Accept remove and Reject keep the row',
     () => {
       const published = publishPreExistingRevision(tableRowRevision('del'));
@@ -362,7 +362,8 @@ describe('tagged-tree offline evaluation', () => {
     },
   );
 
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.17' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  test(
     'preserves the empty inserted-row marker that makes Accept keep and Reject remove the row',
     () => {
       const published = publishPreExistingRevision(tableRowRevision('ins'));
@@ -378,7 +379,8 @@ describe('tagged-tree offline evaluation', () => {
     },
   );
 
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.15' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  test(
     'preserves paragraph-mark revisions while removing truly empty content wrappers',
     () => {
       const source = `<w:document xmlns:w="${W_NS}"><w:body><w:p>`
@@ -408,53 +410,43 @@ describe('tagged-tree offline evaluation', () => {
   });
 
   test('reports without mutating caller-owned legacy output',
-    async ({ given, when, then, and }: AllureBddContext) => {
+    async () => {
       const legacy = xml('legacy bytes remain caller-owned');
       let report!: ReturnType<typeof runTaggedTreeShadow>;
-      await given('an explicit offline evaluation and a legacy candidate', () => undefined);
-      await when('the tagged tree is constructed and serialized beside it', () => {
-        report = runTaggedTreeShadow({
-          originalXml: xml('old'), revisedXml: xml('new'), legacyXml: legacy,
-          author: 'Comparator', date: new Date('2026-08-14T12:00:00Z'), fixtureIdentity: 'unit-replacement',
-        });
+
+      report = runTaggedTreeShadow({
+        originalXml: xml('old'), revisedXml: xml('new'), legacyXml: legacy,
+        author: 'Comparator', date: new Date('2026-08-14T12:00:00Z'), fixtureIdentity: 'unit-replacement',
       });
-      await then('the report records that the legacy output remains authoritative', () => {
-        expect(report.legacyOutputUnchanged).toBe(true);
-        expect(legacy).toBe(xml('legacy bytes remain caller-owned'));
-      });
-      await and('source projections are equivalent even if formatting differs from the legacy candidate', () => {
-        expect(report.divergingProjections).not.toContain('accept');
-        expect(report.divergingProjections).not.toContain('reject');
-      });
+      expect(report.legacyOutputUnchanged).toBe(true);
+      expect(legacy).toBe(xml('legacy bytes remain caller-owned'));
+      expect(report.divergingProjections).not.toContain('accept');
+      expect(report.divergingProjections).not.toContain('reject');
     },
   );
 
-  test.openspec('Tagged-tree construction is the sole public comparison spine')(
+  test(
     'publishes exact source projections through the sole tagged path',
-    async ({ given, when, then, and }: AllureBddContext) => {
+    async () => {
       const original = await buildDocxFromBodyXml('<w:p><w:r><w:t>old</w:t></w:r></w:p>');
       const revised = await buildDocxFromBodyXml('<w:p><w:r><w:t>new</w:t></w:r></w:p>');
       const options = { author: 'Comparator', date: new Date('2026-08-14T12:00:00Z') };
       let publishedXml = '';
-      await given('a comparison with a deterministic revision', () => undefined);
-      await when('the comparison is executed', async () => {
+
+      {
         const result = await compareDocumentsAtomizer(original, revised, options);
         publishedXml = await (await DocxArchive.load(result.document)).getDocumentXml();
-      });
-      await then('the tagged implementation is used observably', () => {
-        expect(publishedXml).toContain('<w:ins');
-        expect(publishedXml).toContain('<w:del');
-      });
-      await and('the published document preserves exact source projections', () => {
-        expect(parseXml(acceptAllChanges(publishedXml)).documentElement.textContent).toBe('new');
-        expect(parseXml(rejectAllChanges(publishedXml)).documentElement.textContent).toBe('old');
-      });
+      }
+      expect(publishedXml).toContain('<w:ins');
+      expect(publishedXml).toContain('<w:del');
+      expect(parseXml(acceptAllChanges(publishedXml)).documentElement.textContent).toBe('new');
+      expect(parseXml(rejectAllChanges(publishedXml)).documentElement.textContent).toBe('old');
     },
   );
 
-  test.openspec('Final safety failure does not degrade silently')(
+  test(
     'throws structured tagged diagnostics without a fallback path',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       const original = await buildDocxFromBodyXml('<w:p><w:r><w:t>old</w:t></w:r></w:p>');
       const revised = await buildDocxFromBodyXml('<w:p><w:r><w:t>new</w:t></w:r></w:p>');
       const options = { author: 'Comparator', date: new Date('2026-08-14T12:00:00Z') };
@@ -477,8 +469,7 @@ describe('tagged-tree offline evaluation', () => {
       };
       let defaultError!: TaggedPublicationSafetyError;
 
-      await given('a tagged-tree candidate whose publication safety check fails', () => undefined);
-      await when('comparison runs', async () => {
+      {
         try {
           await compareDocumentsAtomizer(original, revised, {
             ...options,
@@ -487,36 +478,30 @@ describe('tagged-tree offline evaluation', () => {
         } catch (error) {
           defaultError = error as TaggedPublicationSafetyError;
         }
-      });
-      await then('the default path throws the typed error with every failed gate', () => {
-        expect(defaultError).toBeInstanceOf(TaggedPublicationSafetyError);
-        expect(defaultError.failedChecks).toEqual(['acceptText']);
-        expect(defaultError.checks).toEqual({
-          ...forcedFailure.checks,
-          formattingFidelity: true,
-        });
+      }
+      expect(defaultError).toBeInstanceOf(TaggedPublicationSafetyError);
+      expect(defaultError.failedChecks).toEqual(['acceptText']);
+      expect(defaultError.checks).toEqual({
+        ...forcedFailure.checks,
+        formattingFidelity: true,
       });
     },
   );
 
-  test.openspec('Divergence is recorded with fixture identity')(
+  test(
     'uses a stable opaque hash when no corpus identity is supplied',
-    async ({ when, then, and }: AllureBddContext) => {
+    async () => {
       const input = {
         originalXml: xml('A'), revisedXml: xml('B'), legacyXml: xml('B'),
         author: 'Comparator', date: new Date('2026-08-14T12:00:00Z'),
       };
       const first = runTaggedTreeShadow(input);
       const second = runTaggedTreeShadow(input);
-      await when('the same fixture pair is evaluated twice', () => undefined);
-      await then('the report carries the same opaque identity', () => {
-        expect(first.fixtureIdentity).toMatch(/^[0-9a-f]{24}$/);
-        expect(second.fixtureIdentity).toBe(first.fixtureIdentity);
-      });
-      await and('the divergence classification and projection names are machine readable', () => {
-        expect(['projection-equivalent', 'projection-inequivalent']).toContain(first.classification);
-        expect(first.divergingProjections.every((value) => ['accept', 'reject', 'formatting'].includes(value))).toBe(true);
-      });
+
+      expect(first.fixtureIdentity).toMatch(/^[0-9a-f]{24}$/);
+      expect(second.fixtureIdentity).toBe(first.fixtureIdentity);
+      expect(['projection-equivalent', 'projection-inequivalent']).toContain(first.classification);
+      expect(first.divergingProjections.every((value) => ['accept', 'reject', 'formatting'].includes(value))).toBe(true);
     },
   );
 

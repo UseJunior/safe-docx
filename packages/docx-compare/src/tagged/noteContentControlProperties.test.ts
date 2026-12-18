@@ -21,23 +21,11 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { acceptChanges, buildSyntheticDocx, DocxArchive, parseXml, rejectChanges, serializeXml } from '@usejunior/docx-core';
-import { testAllure } from '../testing/allure-test.js';
 import { compareDocuments, formatUnrepresentedChangeWarnings } from '../index.js';
 import { extractRoundTripComparisonText } from '../fieldComparisonSemantics.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
-
-const TEST_FEATURE = 'Note Content Control Properties';
-
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE, severity: 'critical' })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.5.2.38' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.5.2.29' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.11.10' },
-  );
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const schemaScript = fileURLToPath(new URL('../../../../scripts/check_emitted_document_schema.mjs', import.meta.url));
@@ -110,6 +98,9 @@ const CASES: Array<{ story: Story; property: 'alias' | 'tag' }> = [
 describe('content-control property changes inside a footnote or endnote', () => {
   for (const { story, property } of CASES) {
     for (const bodyEdit of [false, true]) {
+      // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.38
+      // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.29
+      // @conformance ECMA-376 edition 5, Part 1 § 17.11.10
       test(
         `a w:${property} change on a control in the ${story}${bodyEdit ? ', beside a body edit,' : ''} is listed and accept/reject are exact`,
         async () => {
@@ -157,6 +148,9 @@ describe('content-control property changes inside a footnote or endnote', () => 
     }
   }
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.38
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.10
   test(
     'a note anchored in a paragraph that closes its section names that section',
     async () => {
@@ -171,6 +165,9 @@ describe('content-control property changes inside a footnote or endnote', () => 
     60_000,
   );
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.38
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.10
   test(
     'an unchanged control in a footnote lists nothing',
     async () => {

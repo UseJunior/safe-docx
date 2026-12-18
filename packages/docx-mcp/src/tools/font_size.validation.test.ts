@@ -1,11 +1,9 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { serializeXml } from '@usejunior/docx-core';
-import { testAllure } from '../testing/allure-test.js';
 import { assertFailure, assertSuccess, openSession, registerCleanup } from '../testing/session-test-utils.js';
 import { replaceText } from './replace_text.js';
 import { insertParagraph } from './insert_paragraph.js';
 
-const test = testAllure.epic('Document Editing').withLabels({ feature: 'Tag Parser' });
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
 describe('font size validation before mutation', () => {

@@ -1,21 +1,10 @@
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxDocument, getParagraphRuns, parseXml } from '@usejunior/docx-core';
-import { testAllure } from '../../docx-core/src/testing/allure-test.js';
 import { buildDocxFromBodyXml } from '../../docx-core/src/testing/ooxml-fixtures.js';
 import { compileMarkdoc, validateMarkdocAgainstSource } from './compile.js';
 import { importDocxToMarkdoc } from './import.js';
 import { requireMarkdoc } from './markdoc.js';
-
-const TEST_FEATURE = 'update-markdoc-edit-beside-content-controls';
-const test = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Issue 1748 text beside an inline content control is editable',
-  severity: 'critical',
-});
-const conforming = test
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.5.2.31' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.5.2.38' });
 
 /** Each case imports and compiles a document; coverage instrumentation slows that several times over. */
 const TIMEOUT_MS = 60_000;
@@ -175,7 +164,9 @@ async function refusal(body: string, edit: (markdoc: string) => string): Promise
 }
 
 describe('editing beside inline content controls', () => {
-  conforming.openspec('[SDX-MDOC-SDT-01] text before and after an inline control in a body paragraph compiles and the control is kept byte for byte')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.31
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.38
+  test(
     'Scenario: text before and after an inline control in a body paragraph compiles and the control is kept byte for byte',
     async () => {
       await compileBeside(INLINE_BODY, BODY_SENTENCE, BODY_SENTENCE.replace('Investor', 'Purchaser'));
@@ -200,7 +191,9 @@ describe('editing beside inline content controls', () => {
     TIMEOUT_MS,
   );
 
-  conforming.openspec('[SDX-MDOC-SDT-02] an insertion at either edge of an inline control is written outside the control')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.31
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.38
+  test(
     'Scenario: an insertion at either edge of an inline control is written outside the control',
     async () => {
       const endEdge = await compileBeside(INLINE_BODY, BODY_SENTENCE, BODY_SENTENCE.replace('Inc. (the', 'Inc., a Delaware corporation (the'));
@@ -227,7 +220,9 @@ describe('editing beside inline content controls', () => {
     TIMEOUT_MS,
   );
 
-  conforming.openspec('[SDX-MDOC-SDT-03] an edit inside an inline control or across its edge is refused naming the control')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.31
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.38
+  test(
     'Scenario: an edit inside an inline control or across its edge is refused naming the control',
     async () => {
       const inside = await refusal(INLINE_BODY, (markdoc) => change(markdoc, BODY_SENTENCE, BODY_SENTENCE.replace('Acme Holdings, Inc.', 'Beta Capital LLC')));
@@ -246,7 +241,9 @@ describe('editing beside inline content controls', () => {
     TIMEOUT_MS,
   );
 
-  conforming.openspec('[SDX-MDOC-SDT-04] an inline control in a table cell is kept while the text beside it changes, and block controls stay editable')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.31
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.38
+  test(
     'Scenario: an inline control in a table cell is kept while the text beside it changes, and block controls stay editable',
     async () => {
       const cell = 'Name: Acme Holdings, Inc., a Delaware corporation';
@@ -307,7 +304,9 @@ describe('editing beside inline content controls', () => {
     TIMEOUT_MS,
   );
 
-  conforming.openspec('[SDX-MDOC-SDT-05] a paragraph inserted beside a paragraph with an inline control takes formatting from text outside the control')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.31
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.38
+  test(
     'Scenario: a paragraph inserted beside a paragraph with an inline control takes formatting from text outside the control',
     async () => {
       // The last source repeats its only outside text, so no substring names an outside run.
@@ -340,7 +339,9 @@ describe('editing beside inline content controls', () => {
     TIMEOUT_MS,
   );
 
-  conforming.openspec('[SDX-MDOC-SDT-06] import reports each inline control compile protects and each paragraph it cannot edit')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.31
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.38
+  test(
     'Scenario: import reports each inline control compile protects and each paragraph it cannot edit',
     async () => {
       const imported = await importDocxToMarkdoc(await buildDocxFromBodyXml(INLINE_BODY));

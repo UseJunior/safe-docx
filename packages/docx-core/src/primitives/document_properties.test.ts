@@ -4,9 +4,8 @@
  * element by element without disturbing anything else in the package.
  */
 
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import JSZip from 'jszip';
-import { testAllure } from '../testing/allure-test.js';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import {
   CORE_PROPERTIES_CONTENT_TYPE,
@@ -23,16 +22,7 @@ import { OOXML } from './namespaces.js';
 import { parseXml } from './xml.js';
 import { DocxZip } from './zip.js';
 
-const TEST_FEATURE = 'add-document-properties-control';
 // docx-core primitives share the package's epics; sections and layout primitives file under Document Comparison too.
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 2, section: '8.2' },
-    { spec: 'ECMA-376', edition: 5, part: 2, section: '8.3.4.3' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '22.2' },
-  );
 
 const CP = 'http://schemas.openxmlformats.org/package/2006/metadata/core-properties';
 const DCTERMS = 'http://purl.org/dc/terms/';
@@ -78,6 +68,9 @@ async function entryTexts(zip: DocxZip): Promise<Map<string, string>> {
 }
 
 describe('document properties primitive', () => {
+  // @conformance ECMA-376 edition 5, Part 2 § 8.2
+  // @conformance ECMA-376 edition 5, Part 2 § 8.3.4.3
+  // @conformance ECMA-376 edition 5, Part 1 § 22.2
   test('reads core and extended properties through the package relationships', async () => {
     const zip = await DocxZip.load(await packageWithParts());
     const before = await entryTexts(zip);
@@ -104,6 +97,9 @@ describe('document properties primitive', () => {
     expect(await entryTexts(zip)).toEqual(before);
   });
 
+  // @conformance ECMA-376 edition 5, Part 2 § 8.2
+  // @conformance ECMA-376 edition 5, Part 2 § 8.3.4.3
+  // @conformance ECMA-376 edition 5, Part 1 § 22.2
   test('sets and removes properties in place, keeping every other element, attribute and declaration', async () => {
     const zip = await DocxZip.load(await packageWithParts());
     const before = await entryTexts(zip);
@@ -138,6 +134,9 @@ describe('document properties primitive', () => {
     expect(app).not.toMatch(/xmlns="/u);
   });
 
+  // @conformance ECMA-376 edition 5, Part 2 § 8.2
+  // @conformance ECMA-376 edition 5, Part 2 § 8.3.4.3
+  // @conformance ECMA-376 edition 5, Part 1 § 22.2
   test('a write whose values already hold changes nothing', async () => {
     const zip = await DocxZip.load(await packageWithParts());
     const before = await entryTexts(zip);
@@ -150,6 +149,9 @@ describe('document properties primitive', () => {
     expect(await entryTexts(zip)).toEqual(before);
   });
 
+  // @conformance ECMA-376 edition 5, Part 2 § 8.2
+  // @conformance ECMA-376 edition 5, Part 2 § 8.3.4.3
+  // @conformance ECMA-376 edition 5, Part 1 § 22.2
   test('creates missing parts with one relationship and one content-type override each', async () => {
     const zip = await DocxZip.load(await buildDocxFromBodyXml('<w:p><w:r><w:t>Body</w:t></w:r></w:p>'));
     expect(await readDocumentProperties(zip)).toMatchObject({ corePart: null, appPart: null });
@@ -190,6 +192,9 @@ describe('document properties primitive', () => {
     });
   });
 
+  // @conformance ECMA-376 edition 5, Part 2 § 8.2
+  // @conformance ECMA-376 edition 5, Part 2 § 8.3.4.3
+  // @conformance ECMA-376 edition 5, Part 1 § 22.2
   test('a default-namespace core root and a strict extended part keep their own namespace forms', async () => {
     const core = `<coreProperties xmlns="${CP}"><category>Specification</category></coreProperties>`;
     const strictApp = '<Properties xmlns="http://purl.oclc.org/ooxml/officeDocument/extendedProperties"><Company>Old</Company></Properties>';
@@ -208,6 +213,9 @@ describe('document properties primitive', () => {
     expect((await readDocumentProperties(zip)).core.category).toBe('Specification');
   });
 
+  // @conformance ECMA-376 edition 5, Part 2 § 8.2
+  // @conformance ECMA-376 edition 5, Part 2 § 8.3.4.3
+  // @conformance ECMA-376 edition 5, Part 1 § 22.2
   test('a dcterms prefix bound to another namespace is refused rather than rewritten', async () => {
     const core = `<cp:coreProperties xmlns:cp="${CP}" xmlns:dcterms="urn:not-dcterms"/>`;
     const zip = await DocxZip.load(await packageWithParts(core));
@@ -216,11 +224,17 @@ describe('document properties primitive', () => {
     expect(await entryTexts(zip)).toEqual(before);
   });
 
+  // @conformance ECMA-376 edition 5, Part 2 § 8.2
+  // @conformance ECMA-376 edition 5, Part 2 § 8.3.4.3
+  // @conformance ECMA-376 edition 5, Part 1 § 22.2
   test('a part whose root is not the one its relationship calls for is refused', async () => {
     const zip = await DocxZip.load(await packageWithParts('<notCore/>'));
     await expect(readDocumentProperties(zip)).rejects.toBeInstanceOf(DocumentPropertiesError);
   });
 
+  // @conformance ECMA-376 edition 5, Part 2 § 8.2
+  // @conformance ECMA-376 edition 5, Part 2 § 8.3.4.3
+  // @conformance ECMA-376 edition 5, Part 1 § 22.2
   test('values are validated before anything is written', async () => {
     const zip = await DocxZip.load(await packageWithParts());
     const before = await entryTexts(zip);
@@ -242,6 +256,9 @@ describe('document properties primitive', () => {
     expect(await entryTexts(zip)).toEqual(before);
   });
 
+  // @conformance ECMA-376 edition 5, Part 2 § 8.2
+  // @conformance ECMA-376 edition 5, Part 2 § 8.3.4.3
+  // @conformance ECMA-376 edition 5, Part 1 § 22.2
   test('a carriage return held by a character reference survives a rewrite and reads back as written', async () => {
     const core = WORD_CORE.replace('<dc:creator>Alice</dc:creator>', '<dc:creator>Alice</dc:creator><dc:description>a&#13;b</dc:description>');
     const zip = await DocxZip.load(await packageWithParts(core));
@@ -255,6 +272,9 @@ describe('document properties primitive', () => {
     expect((await setDocumentProperties(zip, { core: { title: 'line\rbreak' } })).changed).toBe(false);
   });
 
+  // @conformance ECMA-376 edition 5, Part 2 § 8.2
+  // @conformance ECMA-376 edition 5, Part 2 § 8.3.4.3
+  // @conformance ECMA-376 edition 5, Part 1 § 22.2
   test('an xsi namespace bound only as the default namespace still gets a prefix for xsi:type', async () => {
     const core = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
       + `<p:coreProperties xmlns:p="${CP}" xmlns="${XSI}"><p:revision>1</p:revision></p:coreProperties>`;
@@ -267,6 +287,9 @@ describe('document properties primitive', () => {
     expect((await readDocumentProperties(zip)).core.created).toBe('2026-01-02T03:04:05Z');
   });
 
+  // @conformance ECMA-376 edition 5, Part 2 § 8.2
+  // @conformance ECMA-376 edition 5, Part 2 § 8.3.4.3
+  // @conformance ECMA-376 edition 5, Part 1 § 22.2
   test('a missing extended part in a strict package is created with the strict namespace and relationship type', async () => {
     const source = await JSZip.loadAsync(await buildDocxFromBodyXml('<w:p><w:r><w:t>Body</w:t></w:r></w:p>'));
     const rels = await source.file('_rels/.rels')!.async('string');
@@ -288,6 +311,9 @@ describe('document properties primitive', () => {
     expect((await readDocumentProperties(zip)).app.company).toBe('X');
   });
 
+  // @conformance ECMA-376 edition 5, Part 2 § 8.2
+  // @conformance ECMA-376 edition 5, Part 2 § 8.3.4.3
+  // @conformance ECMA-376 edition 5, Part 1 § 22.2
   test('W3CDTF accepts each profile granularity and rejects out-of-range fields', () => {
     for (const value of ['2026', '2026-02', '2026-02-28', '2024-02-29', '2026-02-28T10:20Z', '2026-02-28T10:20:30Z', '2026-02-28T10:20:30.45-05:00']) {
       expect(isW3cdtfDate(value), value).toBe(true);

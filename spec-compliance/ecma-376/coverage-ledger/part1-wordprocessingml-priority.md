@@ -48,7 +48,7 @@ Acceptance:
 - Registry entries exist for every supported subsection in scope.
 - Unsupported subsections are listed as Non-Goals or conformance gaps.
 - Source claims use @conformance / @conformance-gap.
-- Tests use testAllure.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '<section>' }).
+- Tests cite the sections they exercise with `@conformance` comments.
 - Independent-verifier claims identify exactly which final DOCX artifacts and projections they read.
 ```
 

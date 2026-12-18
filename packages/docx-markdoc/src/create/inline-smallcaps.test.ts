@@ -1,7 +1,6 @@
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { parseXml, type ParagraphSpec } from '@usejunior/docx-core';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { defaultPreset } from '../markdocx/default-theme.js';
 import type { InlineStyle, Theme } from '../markdocx/engine.js';
 import { renderMarkdocxToDocumentSpec } from '../markdocx/render.js';
@@ -9,13 +8,6 @@ import { createDocumentFromMarkdoc } from './create.js';
 import { lowerCreationMarkdoc } from './lower.js';
 import { projectSourceText } from './oracle.js';
 import { pullCreationEdits } from './pull.js';
-
-const TEST_FEATURE = 'add-markdoc-create-inline-smallcaps';
-const test = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Issue 1606 inline small caps in created documents',
-  severity: 'critical',
-});
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -80,7 +72,7 @@ async function editDocument(docx: Buffer, edit: (xml: string) => string): Promis
 }
 
 describe('Traceability: inline small caps in created documents', () => {
-  test.openspec('[SDX-MDOC-SMALLCAPS-01] an article title in small caps sets only the tagged text in small capitals')(
+  test(
     'Scenario: an article title in small caps sets only the tagged text in small capitals',
     async () => {
       // The issue's repro: a paragraph holding only the tag.
@@ -113,7 +105,7 @@ describe('Traceability: inline small caps in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-SMALLCAPS-02] small caps nests with bold, italic and underline and passes the round trip')(
+  test(
     'Scenario: small caps nests with bold, italic and underline and passes the round trip',
     async () => {
       const source = [
@@ -216,7 +208,7 @@ describe('Traceability: inline small caps in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-SMALLCAPS-03] malformed small caps fails closed')(
+  test(
     'Scenario: malformed small caps fails closed',
     async () => {
       expect(await failure('Pay the {% smallcaps %}{% /smallcaps %} now.')).toMatchObject({ code: 'INVALID_SMALL_CAPS', message: expect.stringMatching(/\{% smallcaps %\}.*line 1/) });
@@ -249,7 +241,7 @@ describe('Traceability: inline small caps in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-SMALLCAPS-04] the generic engine passes small caps to the theme and the default preset sets it')(
+  test(
     'Scenario: the generic engine passes small caps to the theme and the default preset sets it',
     () => {
       const spec = renderMarkdocxToDocumentSpec('Pay {% smallcaps %}**the**\n`Price`{% /smallcaps %} now.');
@@ -273,7 +265,7 @@ describe('Traceability: inline small caps in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-SMALLCAPS-05] pull keeps small caps on edited text and writes it back for an added paragraph')(
+  test(
     'Scenario: pull keeps small caps on edited text and writes it back for an added paragraph',
     async () => {
       const source = [

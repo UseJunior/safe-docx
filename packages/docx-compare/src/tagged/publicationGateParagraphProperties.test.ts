@@ -12,13 +12,12 @@
  * @see https://github.com/UseJunior/safe-docx/issues/1493
  */
 
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import type { UnrepresentedChange } from '../compare-types.js';
 import { formatUnrepresentedChangeWarnings, summarizeUnrepresentedChanges } from '../unrepresented-change-warnings.js';
 import { compareSourceProjectedFormattingFidelity } from './formattingFidelity.js';
 import { DocxArchive } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import {
   compareDocumentsAtomizer as compareDocumentsAtomizerRedacted,
   evaluateSafetyChecks,
@@ -34,17 +33,8 @@ const compareDocumentsAtomizer: typeof compareDocumentsAtomizerRedacted = (origi
   compareDocumentsAtomizerRedacted(original, revised, { errorDetail: 'full', ...options });
 
 
-const TEST_FEATURE = 'publication-gate-paragraph-property-parity';
 const OPTIONS = { author: 'Gate Fault Injection', date: new Date('2026-11-16T00:00:00Z') };
 
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({
-    feature: TEST_FEATURE,
-    story: 'Publication Gate Paragraph Properties',
-    severity: 'critical',
-  })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.15' });
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const p = (value: string, pPr = ''): string =>
@@ -123,11 +113,12 @@ function paragraphHolding(xml: string, value: string): Element {
 }
 
 describe('publication gate: paragraph-property parity (#1493)', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('publishes the issue repro with the page break kept on the heading in both projections',
-    async ({ given, when, then }: AllureBddContext) => {
-      await given('a kept page-break heading followed by a replaced placeholder and an inserted paragraph', () => undefined);
-      const outcome = await when('the documents are compared', () => compare(ISSUE_BASE, ISSUE_REVISED));
-      await then('the redline publishes and both projections keep the page break on SIGNATORY:', () => {
+    async () => {
+
+      const outcome = await compare(ISSUE_BASE, ISSUE_REVISED);
+      {
         expect(outcome.error).toBeUndefined();
         for (const projected of [acceptAllChanges(outcome.documentXml!), rejectAllChanges(outcome.documentXml!)]) {
           const heading = paragraphHolding(projected, 'SIGNATORY:');
@@ -137,25 +128,26 @@ describe('publication gate: paragraph-property parity (#1493)', () => {
         const placeholder = Array.from(parseDocumentXml(outcome.documentXml!).getElementsByTagNameNS(W, 'p'))
           .find((paragraph) => paragraph.textContent === '[NAME OF SIGNATORY]')!;
         expect(placeholder.getElementsByTagNameNS(W, 'pPr')[0]!.getElementsByTagNameNS(W, 'del')).toHaveLength(1);
-      });
+      }
     });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('fails acceptParagraphProperties when the kept heading carries the deleted mark (the pre-fix shape)',
-    async ({ when, then }: AllureBddContext) => {
-      const outcome = await when('the deleted mark is moved onto the heading before the gate reads it', () =>
-        compare(ISSUE_BASE, ISSUE_REVISED, relocateDeletedMark('SIGNATORY:', '[NAME OF SIGNATORY]')));
-      await then('only the accept-side property check fails', () => {
+    async () => {
+      const outcome = await compare(ISSUE_BASE, ISSUE_REVISED, relocateDeletedMark('SIGNATORY:', '[NAME OF SIGNATORY]'));
+      {
         expect(outcome.tampered).toBe(true);
         expect(outcome.error?.failedChecks).toEqual(['acceptParagraphProperties']);
         const details = outcome.error!.failureDetails?.acceptParagraphProperties;
         expect(details?.paragraphText).toBe('SIGNATORY:');
         expect(details?.expectedProperties).toContain('pageBreakBefore');
         expect(details?.actualProperties).not.toContain('pageBreakBefore');
-      });
+      }
     });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('measures the same merge target as the acceptor across a block-level bookmark',
-    async ({ when, then }: AllureBddContext) => {
+    async () => {
       const withGap = (xml: string): string => {
         const relocated = relocateDeletedMark('SIGNATORY:', '[NAME OF SIGNATORY]')(xml);
         const root = parseDocumentXml(relocated);
@@ -170,24 +162,20 @@ describe('publication gate: paragraph-property parity (#1493)', () => {
         heading.parentNode!.insertBefore(start, end);
         return serializeToXml(root);
       };
-      const outcome = await when('the wrong-mark fault has a bookmark between the merged paragraphs', () =>
-        compare(ISSUE_BASE, ISSUE_REVISED, withGap));
-      await then('the accept-side property check still fails', () => {
-        expect(outcome.tampered).toBe(true);
-        expect(outcome.error?.failedChecks).toContain('acceptParagraphProperties');
-      });
+      const outcome = await compare(ISSUE_BASE, ISSUE_REVISED, withGap);
+      expect(outcome.tampered).toBe(true);
+      expect(outcome.error?.failedChecks).toContain('acceptParagraphProperties');
     });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('fails both property checks when a kept paragraph loses a property outright',
-    async ({ when, then }: AllureBddContext) => {
-      const outcome = await when('the page break is removed from the emitted heading', () =>
-        compare(ISSUE_BASE, ISSUE_REVISED, (xml) => xml.replace('<w:pageBreakBefore/>', '')));
-      await then('accept and reject property checks fail, the text checks pass', () => {
-        expect(outcome.tampered).toBe(true);
-        expect(outcome.error?.failedChecks).toEqual(['acceptParagraphProperties', 'rejectParagraphProperties']);
-      });
+    async () => {
+      const outcome = await compare(ISSUE_BASE, ISSUE_REVISED, (xml) => xml.replace('<w:pageBreakBefore/>', ''));
+      expect(outcome.tampered).toBe(true);
+      expect(outcome.error?.failedChecks).toEqual(['acceptParagraphProperties', 'rejectParagraphProperties']);
     });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('locates lost formatting on an otherwise blank paragraph', async () => {
     const input = await buildDocxFromBodyXml(p('First') + '<w:p/>' + p('Last'));
     const result = await compareDocumentsAtomizer(input, input, {
@@ -199,6 +187,7 @@ describe('publication gate: paragraph-property parity (#1493)', () => {
     expect(result.unrepresentedChanges).toMatchObject([{ formatting: { paragraphIndex: 1, properties: ['alignment'] } }]);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('refuses revised formatting loss even when original formatting drift is located', async () => {
     const input = await buildDocxFromBodyXml(p('Heading', LEFT));
     await expect(compareDocumentsAtomizer(input, input, {
@@ -208,6 +197,7 @@ describe('publication gate: paragraph-property parity (#1493)', () => {
     })).rejects.toMatchObject({ failedChecks: ['formattingFidelity'] });
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('keeps a Reject All cell span failure blocking even when paragraph text matches', async () => {
     const input = await buildDocxFromBodyXml(p('Cell'));
     await expect(compareDocumentsAtomizer(input, input, {
@@ -225,6 +215,7 @@ describe('publication gate: paragraph-property parity (#1493)', () => {
     })).rejects.toMatchObject({ failedChecks: ['formattingFidelity'] });
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('reports every affected original paragraph once, including after blank lines', async () => {
     const count = 101;
     const body = '<w:p/>' + Array.from({ length: count }, (_, index) => p(`Title ${index}`, LEFT)).join('');
@@ -246,6 +237,7 @@ describe('publication gate: paragraph-property parity (#1493)', () => {
     expect(summarizeUnrepresentedChanges(changes)).toContain('WARNING');
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('refuses missing original text even with a located formatting mismatch', async () => {
     const outcome = await compare(p('Removed', LEFT) + p('Keep', LEFT), p('Keep', '<w:jc w:val="center"/>'),
       (xml) => xml.replace('Removed', 'Lost').replace(/<w:pPrChange\b[\s\S]*?<\/w:pPrChange>/u, ''));
@@ -254,51 +246,51 @@ describe('publication gate: paragraph-property parity (#1493)', () => {
     expect(outcome.error?.failedChecks).toContain('rejectParagraphProperties');
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('warns when a property change loses its w:pPrChange record',
-    async ({ when, then }: AllureBddContext) => {
-      const outcome = await when('a centred paragraph made left-aligned is compared and its record removed', () =>
-        compare(p('Title', '<w:jc w:val="center"/>') + p('Body'), p('Title', LEFT) + p('Body text'),
-          (xml) => xml.replace(/<w:pPrChange\b[\s\S]*?<\/w:pPrChange>/u, '')));
-      await then('the warning locates the original paragraph', () => {
-        expect(outcome.tampered).toBe(true);
-        expect(outcome.error).toBeUndefined();
-        expect(outcome.changes).toMatchObject([{ scope: 'formatting', formatting: {
-          projection: 'reject', paragraphIndex: 0, properties: ['w:pPr'],
-        } }]);
-      });
+    async () => {
+      const outcome = await compare(p('Title', '<w:jc w:val="center"/>') + p('Body'), p('Title', LEFT) + p('Body text'),
+          (xml) => xml.replace(/<w:pPrChange\b[\s\S]*?<\/w:pPrChange>/u, ''));
+      expect(outcome.tampered).toBe(true);
+      expect(outcome.error).toBeUndefined();
+      expect(outcome.changes).toMatchObject([{ scope: 'formatting', formatting: {
+        projection: 'reject', paragraphIndex: 0, properties: ['w:pPr'],
+      } }]);
     });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('publishes a tracked paragraph-property change and a whole-paragraph deletion between equal properties',
-    async ({ when, then }: AllureBddContext) => {
-      const formatted = await when('a property change and an equal-property deletion are compared', async () => [
+    async () => {
+      const formatted = await ([
         await compare(p('Title', '<w:jc w:val="center"/>') + p('Body'), p('Title', LEFT) + p('Body text')),
         await compare(p('Alpha', LEFT) + p('Bravo', LEFT) + p('Charlie', LEFT), p('Alpha', LEFT) + p('Bravo', LEFT)),
       ]);
-      await then('both publish', () => {
+      {
         for (const outcome of formatted) expect(outcome.error).toBeUndefined();
-      });
+      }
     });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('holds only Accept All to the revised properties when format detection is off',
-    async ({ when, then }: AllureBddContext) => {
-      const outcome = await when('a property change is compared with format detection disabled', () =>
-        compare(p('Title', '<w:jc w:val="center"/>') + p('Body'), p('Title', LEFT) + p('Body text'), undefined, false));
-      await then('the redline publishes', () => expect(outcome.error).toBeUndefined());
+    async () => {
+      const outcome = await compare(p('Title', '<w:jc w:val="center"/>') + p('Body'), p('Title', LEFT) + p('Body text'), undefined, false);
+      await expect(outcome.error).toBeUndefined();
     });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('judges sources with pending mark history by the same reading as the redline',
-    async ({ when, then }: AllureBddContext) => {
+    async () => {
       const history = '<w:rPr><w:b/><w:rPrChange w:id="91" w:author="Prior" w:date="2026-01-01T00:00:00Z">' +
         '<w:rPr><w:ins w:id="92" w:author="Prior" w:date="2026-01-01T00:00:00Z"/></w:rPr></w:rPrChange></w:rPr>';
       const body = p('Alpha', `<w:jc w:val="center"/>${history}`) + p('Beta', '<w:jc w:val="right"/>');
-      const outcome = await when('a document with a pending inserted-mark snapshot is compared with an edited copy', () =>
-        compare(body, body.replace('Beta', 'Beta edited')));
-      await then('the redline publishes', () => expect(outcome.error).toBeUndefined());
+      const outcome = await compare(body, body.replace('Beta', 'Beta edited'));
+      await expect(outcome.error).toBeUndefined();
     });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('normalizes rsid attributes, child order and the mark run properties',
-    async ({ then }: AllureBddContext) => {
-      await then('equivalent w:pPr spellings share one signature and a real difference does not', () => {
+    async () => {
+      {
         const signature = (pPr: string) => paragraphPropertySignature(
           parseDocumentXml(`<w:p xmlns:w="${W}"><w:pPr>${pPr}</w:pPr></w:p>`));
         expect(signature('<w:keepNext/><w:jc w:val="left"/>')).toBe(
@@ -308,12 +300,13 @@ describe('publication gate: paragraph-property parity (#1493)', () => {
         expect(compareParagraphProperties(['a', 'b'], ['a', 'c'], ['x', 'y'])).toMatchObject({
           paragraphIndex: 1, paragraphText: 'y', mismatchedParagraphCount: 1,
         });
-      });
+      }
     });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('stamps a removed mark with the properties of the mark that survives, through chains',
-    async ({ then }: AllureBddContext) => {
-      await then('each removed mark takes the next surviving paragraph properties', () => {
+    async () => {
+      {
         const del = '<w:rPr><w:del w:id="1" w:author="a" w:date="2026-01-01T00:00:00Z"/></w:rPr>';
         const root = parseDocumentXml(`<w:document xmlns:w="${W}"><w:body>` +
           p('A', `<w:pageBreakBefore/>${del}`) + p('B', `${LEFT}${del}`) + p('C', '<w:jc w:val="center"/>') +
@@ -324,12 +317,13 @@ describe('publication gate: paragraph-property parity (#1493)', () => {
         expect(paragraphs.map((paragraph) => paragraphPropertySignature(paragraph))).toEqual([center, center, center]);
         expect(paragraphs[0]!.getElementsByTagNameNS(W, 'del')).toHaveLength(1);
         expect(stampSurvivingMarkProperties(root, 'reject')).toBe(false);
-      });
+      }
     });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('stamps a mark whose w:rPrChange snapshot records an insertion on the reject side',
-    async ({ then }: AllureBddContext) => {
-      await then('Reject All removes that mark, so it takes the surviving mark properties', () => {
+    async () => {
+      {
         const history = '<w:rPr><w:b/><w:rPrChange w:id="2" w:author="a" w:date="2026-01-01T00:00:00Z">' +
           '<w:rPr><w:ins w:id="3" w:author="a" w:date="2026-01-01T00:00:00Z"/></w:rPr></w:rPrChange></w:rPr>';
         const root = parseDocumentXml(`<w:document xmlns:w="${W}"><w:body>` +
@@ -338,6 +332,6 @@ describe('publication gate: paragraph-property parity (#1493)', () => {
         expect(stampSurvivingMarkProperties(root, 'reject')).toBe(true);
         const [first, second] = Array.from(root.getElementsByTagNameNS(W, 'p'));
         expect(paragraphPropertySignature(first!)).toBe(paragraphPropertySignature(second!));
-      });
+      }
     });
 });

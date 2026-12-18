@@ -27,12 +27,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import JSZip from 'jszip';
 import { DocxArchive, DocxDocument, OOXML, parseXml } from '@usejunior/docx-core';
 import { XMLSerializer } from '@xmldom/xmldom';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { extractRoundTripComparisonText } from '../fieldComparisonSemantics.js';
 import { formatUnrepresentedChangeWarnings } from '../unrepresented-change-warnings.js';
 import { compareDocumentsAtomizer, type TaggedCompareResult } from './pipeline.js';
@@ -45,17 +44,6 @@ import {
 import { alignEvenAndOddHeaders } from './evenAndOddHeadersAlignment.js';
 import { readSettingsXml } from './settingsPart.js';
 import { compareDocuments } from '../index.js';
-
-const TEST_FEATURE = 'update-compare-even-odd-header-switch';
-
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE, severity: 'critical' })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.1' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.5' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.32' },
-  );
 
 const W_NS = OOXML.W_NS;
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -188,38 +176,35 @@ const pagesWithout = (pages: string[], prefix: string): string[] => pages.filter
  * only. Body text round-trips and the output passes the schema gate.
  */
 async function expectRedline(
-  { then }: Pick<AllureBddContext, 'then'>,
   original: Buffer,
   revised: Buffer,
   result: TaggedCompareResult,
   differingProjection: 'accept' | 'reject',
 ): Promise<void> {
-  await then('the redline keeps even pages on, and settings.xml takes no revision', async () => {
+  {
     const settings = (await readSettingsXml(await DocxArchive.load(result.document)))!;
     expect(parseXml(settings).getElementsByTagNameNS(W_NS, 'evenAndOddHeaders').length).toBe(1);
     expect(settings).not.toMatch(/<w:(ins|del)\b/u);
-  });
-  await then('every page shows the revised story after Accept All, with both appliers', async () => {
+  }
+  {
     const expected = await shownPages(await withEvenPagesOn(revised), acceptAllChanges);
     expect(await shownPages(result.document, acceptAllChanges)).toEqual(expected);
     expect(await shownPages(await projectedWithDocxCore(result.document, 'accept'))).toEqual(expected);
-  });
-  await then('every page shows the original story after Reject All, with both appliers', async () => {
+  }
+  {
     const expected = await shownPages(await withEvenPagesOn(original), rejectAllChanges);
     expect(await shownPages(result.document, rejectAllChanges)).toEqual(expected);
     expect(await shownPages(await projectedWithDocxCore(result.document, 'reject'))).toEqual(expected);
-  });
-  await then('only the even pages of the reported projection differ from its source under its own switch', async () => {
+  }
+  {
     const source = differingProjection === 'accept' ? revised : original;
     const project = differingProjection === 'accept' ? acceptAllChanges : rejectAllChanges;
     expect(pagesWithout(await shownPages(result.document, project), ':even='))
       .toEqual(pagesWithout(await shownPages(source, project), ':even='));
-  });
-  await then('body text round-trips and the compared package passes the emitted-document schema gate', async () => {
-    expect(await bodyText(result.document, acceptAllChanges)).toBe(await bodyText(revised));
-    expect(await bodyText(result.document, rejectAllChanges)).toBe(await bodyText(original));
-    await assertSchema(result.document);
-  });
+  }
+  expect(await bodyText(result.document, acceptAllChanges)).toBe(await bodyText(revised));
+  expect(await bodyText(result.document, rejectAllChanges)).toBe(await bodyText(original));
+  await assertSchema(result.document);
 }
 
 const headerFooterListings = (result: TaggedCompareResult): string[] =>
@@ -230,12 +215,11 @@ const headerFooterListings = (result: TaggedCompareResult): string[] =>
 
 /** The one `settings` entry the switch change reports, and its warning. */
 async function expectSwitchReported(
-  { then }: Pick<AllureBddContext, 'then'>,
   result: TaggedCompareResult,
   kind: 'added' | 'removed',
 ): Promise<void> {
   const projection = kind === 'added' ? 'reject' : 'accept';
-  await then(`the switch is reported once, naming ${projection === 'reject' ? 'Reject All' : 'Accept All'}`, async () => {
+  {
     const settings = (result.unrepresentedChanges ?? []).filter((change) => change.scope === 'settings');
     expect(settings).toEqual([{
       scope: 'settings',
@@ -246,7 +230,7 @@ async function expectSwitchReported(
     const [warning] = formatUnrepresentedChangeWarnings(settings);
     expect(warning).toContain(`w:evenAndOddHeaders in word/settings.xml) turned ${kind === 'added' ? 'on' : 'off'}`);
     expect(warning).toContain(`${projection === 'reject' ? 'Reject All' : 'Accept All'} keeps it on too`);
-  });
+  }
 }
 
 const storyText = async (buffer: Buffer, path: string, project: Projection): Promise<string> =>
@@ -333,34 +317,36 @@ const evenPagesOffWithDefaultEdit = (): Promise<[Buffer, Buffer]> => Promise.all
 ]);
 
 describe('header/footer redlines when even pages are turned on or off (#1665)', { timeout: LOAD_SENSITIVE_TIMEOUT_MS }, () => {
-  test.openspec('[SDX-CMP-EVENODD-01] Turning different even pages on tracks the new even stories as inserted and reports the switch')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'tracks a new even header as inserted when the revision turns even pages on, as Word does',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       // The Word oracle's shape (issue-1665-word-16.115.3.json).
-      const [original, revised] = await given('a default header; the revision turns even pages on with an even header', () =>
-        Promise.all([
+      const [original, revised] = await Promise.all([
           packageWith(paragraph('Body'), ref('header', 'rIdHd'), [part('rIdHd', 'header', 'header1.xml', 'Default header')]),
           packageWith(paragraph('Body'), ref('header', 'rIdHe', 'even') + ref('header', 'rIdHd'), [
             part('rIdHe', 'header', 'header2.xml', 'Even header'),
             part('rIdHd', 'header', 'header1.xml', 'Default header'),
           ], { settingsContents: EVEN_AND_ODD }),
-        ]));
-      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-      await expectRedline({ then }, original, revised, result, 'reject');
-      await then('the even header is a tracked insertion: blank after Reject All, the new text after Accept All', async () => {
-        expect(await storyText(result.document, 'word/header2.xml', acceptAllChanges)).toBe('Even header');
-        expect(await shownPages(result.document, rejectAllChanges)).toContain('0:header:even=-');
-        expect(headerFooterListings(result)).toEqual([]);
-      });
-      await expectSwitchReported({ then }, result, 'added');
+        ]);
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      await expectRedline(original, revised, result, 'reject');
+      expect(await storyText(result.document, 'word/header2.xml', acceptAllChanges)).toBe('Even header');
+      expect(await shownPages(result.document, rejectAllChanges)).toContain('0:header:even=-');
+      expect(headerFooterListings(result)).toEqual([]);
+      await expectSwitchReported(result, 'added');
     },
   );
 
-  test.openspec('[SDX-CMP-EVENODD-01] Turning different even pages on tracks the new even stories as inserted and reports the switch')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'tracks a new even footer as inserted beside an edited default footer and a dropped dormant even footer',
-    async ({ given, when, then }: AllureBddContext) => {
-      const [original, revised] = await given('a default footer and a dormant even footer; the revision edits the default, drops the dormant one and turns even pages on with a new even footer', () =>
-        Promise.all([
+    async () => {
+      const [original, revised] = await Promise.all([
           packageWith(paragraph('Body'), ref('footer', 'rIdF') + ref('footer', 'rIdE', 'even'), [
             part('rIdF', 'footer', 'footer1.xml', 'Draft v1'),
             part('rIdE', 'footer', 'footer2.xml', 'Dormant even v1'),
@@ -369,91 +355,91 @@ describe('header/footer redlines when even pages are turned on or off (#1665)', 
             part('rIdF', 'footer', 'footer1.xml', 'Draft v2'),
             part('rIdE', 'footer', 'footer2.xml', 'Even pages v2'),
           ], { settingsContents: EVEN_AND_ODD }),
-        ]));
-      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-      await expectRedline({ then }, original, revised, result, 'reject');
-      await then('the default footer carries its own edit and the even footer pairs with the dormant one', async () => {
-        expect(await storyText(result.document, 'word/footer1.xml', rejectAllChanges)).toBe('Draft v1');
-        expect(await storyText(result.document, 'word/footer1.xml', acceptAllChanges)).toBe('Draft v2');
-        expect(await shownPages(result.document, rejectAllChanges)).toContain('0:footer:even=Dormant even v1');
-        expect(headerFooterListings(result)).toEqual([]);
-      });
-      await expectSwitchReported({ then }, result, 'added');
+        ]);
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      await expectRedline(original, revised, result, 'reject');
+      expect(await storyText(result.document, 'word/footer1.xml', rejectAllChanges)).toBe('Draft v1');
+      expect(await storyText(result.document, 'word/footer1.xml', acceptAllChanges)).toBe('Draft v2');
+      expect(await shownPages(result.document, rejectAllChanges)).toContain('0:footer:even=Dormant even v1');
+      expect(headerFooterListings(result)).toEqual([]);
+      await expectSwitchReported(result, 'added');
     },
   );
 
-  test.openspec('[SDX-CMP-EVENODD-01] Turning different even pages on tracks the new even stories as inserted and reports the switch')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'tracks a default-footer edit when the revision turns even pages on with no even story',
-    async ({ given, when, then }: AllureBddContext) => {
-      const [original, revised] = await given('a default footer; the revision turns even pages on without an even footer and edits the default', () =>
-        Promise.all([
+    async () => {
+      const [original, revised] = await Promise.all([
           packageWith(paragraph('Body'), ref('footer', 'rIdF'), [part('rIdF', 'footer', 'footer1.xml', 'Draft v1')]),
           packageWith(paragraph('Body'), ref('footer', 'rIdF'), [part('rIdF', 'footer', 'footer1.xml', 'Draft v2')], { settingsContents: EVEN_AND_ODD }),
-        ]));
-      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-      await expectRedline({ then }, original, revised, result, 'reject');
-      await then('the default footer carries the edit; even pages are blank on both sides under the published switch', async () => {
-        expect(await storyText(result.document, 'word/footer1.xml', rejectAllChanges)).toBe('Draft v1');
-        expect(await shownPages(result.document, acceptAllChanges)).toContain('0:footer:even=-');
-        expect(headerFooterListings(result)).toEqual([]);
-      });
-      await expectSwitchReported({ then }, result, 'added');
+        ]);
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      await expectRedline(original, revised, result, 'reject');
+      expect(await storyText(result.document, 'word/footer1.xml', rejectAllChanges)).toBe('Draft v1');
+      expect(await shownPages(result.document, acceptAllChanges)).toContain('0:footer:even=-');
+      expect(headerFooterListings(result)).toEqual([]);
+      await expectSwitchReported(result, 'added');
     },
   );
 
-  test.openspec('[SDX-CMP-EVENODD-01] Turning different even pages on tracks the new even stories as inserted and reports the switch')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'tracks a new plain even footer beside a tracked text-box footer edit when the revision turns even pages on',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       const box = (text: string): string =>
         '<w:p><w:r><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml" id="box1" style="width:200pt;height:40pt"><v:textbox><w:txbxContent>' +
         `${paragraph(text)}</w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>`;
-      const [original, revised] = await given('a boxed default footer; the revision edits the box and turns on even pages with a plain even footer', () =>
-        Promise.all([
+      const [original, revised] = await Promise.all([
           packageWith(paragraph('Body'), ref('footer', 'rIdF'), [{ ...part('rIdF', 'footer', 'footer1.xml', 'Footer line'), extraXml: box('Old box') }]),
           packageWith(paragraph('Body'), ref('footer', 'rIdF') + ref('footer', 'rIdE', 'even'), [
             { ...part('rIdF', 'footer', 'footer1.xml', 'Footer line'), extraXml: box('New box') },
             part('rIdE', 'footer', 'footer2.xml', 'Even pages'),
           ], { settingsContents: EVEN_AND_ODD }),
-        ]));
-      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-      await expectRedline({ then }, original, revised, result, 'reject');
-      await then('the box edit and the even footer are both tracked', async () => {
-        expect(await storyText(result.document, 'word/footer1.xml', rejectAllChanges)).toContain('Old box');
-        expect(await storyText(result.document, 'word/footer1.xml', acceptAllChanges)).toContain('New box');
-        expect(await storyText(result.document, 'word/footer2.xml', acceptAllChanges)).toBe('Even pages');
-        expect(headerFooterListings(result)).toEqual([]);
-      });
-      await expectSwitchReported({ then }, result, 'added');
+        ]);
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      await expectRedline(original, revised, result, 'reject');
+      expect(await storyText(result.document, 'word/footer1.xml', rejectAllChanges)).toContain('Old box');
+      expect(await storyText(result.document, 'word/footer1.xml', acceptAllChanges)).toContain('New box');
+      expect(await storyText(result.document, 'word/footer2.xml', acceptAllChanges)).toBe('Even pages');
+      expect(headerFooterListings(result)).toEqual([]);
+      await expectSwitchReported(result, 'added');
     },
   );
 
-  test.openspec('[SDX-CMP-EVENODD-02] Turning different even pages off tracks the original even stories as deleted and reports the switch')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'tracks an even header as deleted when the revision turns even pages off, as Word does',
-    async ({ given, when, then }: AllureBddContext) => {
-      const [original, revised] = await given('default and even headers under even pages; the revision drops the even header and turns even pages off', () =>
-        Promise.all([
+    async () => {
+      const [original, revised] = await Promise.all([
           packageWith(paragraph('Body'), ref('header', 'rIdHe', 'even') + ref('header', 'rIdHd'), [
             part('rIdHe', 'header', 'header2.xml', 'Even header'),
             part('rIdHd', 'header', 'header1.xml', 'Default header'),
           ], { settingsContents: EVEN_AND_ODD }),
           packageWith(paragraph('Body'), ref('header', 'rIdHd'), [part('rIdHd', 'header', 'header1.xml', 'Default header')]),
-        ]));
-      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-      await expectRedline({ then }, original, revised, result, 'accept');
-      await then('the even header is a tracked deletion: the original text after Reject All, blank after Accept All', async () => {
-        expect(await shownPages(result.document, rejectAllChanges)).toContain('0:header:even=Even header');
-        expect(await shownPages(result.document, acceptAllChanges)).toContain('0:header:even=-');
-        expect(headerFooterListings(result)).toEqual([]);
-      });
-      await expectSwitchReported({ then }, result, 'removed');
+        ]);
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      await expectRedline(original, revised, result, 'accept');
+      expect(await shownPages(result.document, rejectAllChanges)).toContain('0:header:even=Even header');
+      expect(await shownPages(result.document, acceptAllChanges)).toContain('0:header:even=-');
+      expect(headerFooterListings(result)).toEqual([]);
+      await expectSwitchReported(result, 'removed');
     },
   );
 
-  test.openspec('[SDX-CMP-EVENODD-02] Turning different even pages off tracks the original even stories as deleted and reports the switch')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'tracks even and first-page headers as deleted when the revision drops them and turns both switches off (#1678)',
-    async ({ given, when, then }: AllureBddContext) => {
-      const [original, revised] = await given('even, odd and first-page headers under both switches; the revision drops them and turns both switches off', () =>
-        Promise.all([
+    async () => {
+      const [original, revised] = await Promise.all([
           packageWith(
             paragraph('Body'),
             ref('header', 'rIdHe', 'even') + ref('header', 'rIdHd') + ref('header', 'rIdHf', 'first'),
@@ -465,29 +451,29 @@ describe('header/footer redlines when even pages are turned on or off (#1665)', 
             { titlePage: true, settingsContents: EVEN_AND_ODD },
           ),
           packageWith(paragraph('Body, revised'), '', []),
-        ]));
-      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-      await expectRedline({ then }, original, revised, result, 'accept');
-      await then('Reject All shows every original header again, and no header is listed', async () => {
-        expect(await shownPages(result.document, rejectAllChanges)).toEqual(expect.arrayContaining([
-          '0:header:first=First header',
-          '0:header:odd=Odd header',
-          '0:header:even=Even header',
-        ]));
-        expect(headerFooterListings(result)).toEqual([]);
-      });
-      await expectSwitchReported({ then }, result, 'removed');
+        ]);
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      await expectRedline(original, revised, result, 'accept');
+      expect(await shownPages(result.document, rejectAllChanges)).toEqual(expect.arrayContaining([
+        '0:header:first=First header',
+        '0:header:odd=Odd header',
+        '0:header:even=Even header',
+      ]));
+      expect(headerFooterListings(result)).toEqual([]);
+      await expectSwitchReported(result, 'removed');
     },
   );
 
-  test.openspec("[SDX-CMP-EVENODD-03] A dormant even story on the side with the switch off pairs with the other side's even story")(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'tracks a rewritten dormant even footer against the original even footer when the revision turns even pages off',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       // Before #1665 this published untracked: Reject All, with the original
       // switch put back, showed the revised dormant story.
       const references = ref('footer', 'rIdFd') + ref('footer', 'rIdFe', 'even');
-      const [original, revised] = await given('default and even footers under even pages; the revision turns even pages off and rewrites the dormant even footer', () =>
-        Promise.all([
+      const [original, revised] = await Promise.all([
           packageWith(paragraph('Body'), references, [
             part('rIdFd', 'footer', 'footer1.xml', 'Default'),
             part('rIdFe', 'footer', 'footer2.xml', 'Original even'),
@@ -496,25 +482,26 @@ describe('header/footer redlines when even pages are turned on or off (#1665)', 
             part('rIdFd', 'footer', 'footer1.xml', 'Default'),
             part('rIdFe', 'footer', 'footer2.xml', 'Revised dormant even'),
           ]),
-        ]));
-      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-      await expectRedline({ then }, original, revised, result, 'accept');
-      await then('the even footer is tracked from the original even story to the dormant one', async () => {
-        expect(await storyText(result.document, 'word/footer2.xml', rejectAllChanges)).toBe('Original even');
-        expect(await storyText(result.document, 'word/footer2.xml', acceptAllChanges)).toBe('Revised dormant even');
-        expect(headerFooterListings(result)).toEqual([]);
-      });
-      await expectSwitchReported({ then }, result, 'removed');
+        ]);
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      await expectRedline(original, revised, result, 'accept');
+      expect(await storyText(result.document, 'word/footer2.xml', rejectAllChanges)).toBe('Original even');
+      expect(await storyText(result.document, 'word/footer2.xml', acceptAllChanges)).toBe('Revised dormant even');
+      expect(headerFooterListings(result)).toEqual([]);
+      await expectSwitchReported(result, 'removed');
     },
   );
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
   test(
     'publishes the even-page aliasing shapes from the reviews of #1676 with every page right outside the slots it lists',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       // Each shape published a redline whose Reject All, with the original
       // switch put back, lost an original even story (reviews 2-4 of #1676).
       // Now every story is compared under the switch the redline carries.
-      const shapes = await given('three revisions that turn even pages off and point even slots at other parts', async () => {
+      const shapes = await (async () => {
         const headers = ref('header', 'rIdHd') + ref('header', 'rIdHe', 'even');
         const headerParts = [
           part('rIdHd', 'header', 'header1.xml', 'Default header'),
@@ -558,7 +545,7 @@ describe('header/footer redlines when even pages are turned on or off (#1665)', 
             ]),
           ]),
         };
-      });
+      })();
       // A slot the comparison lists stays the revised part, so Reject All
       // shows the revised story there (#1391), as it does for the same
       // aliasing with the switch unchanged; every other page is exact.
@@ -568,8 +555,8 @@ describe('header/footer redlines when even pages are turned on or off (#1665)', 
         evenOnDefaultPart: ['footer:changed:0:default', 'footer:changed:0:even'],
       };
       for (const [name, [original, revised]] of Object.entries(shapes)) {
-        const result = await when(`the ${name} pair is compared`, () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-        await then(`${name}: Accept All shows every revised page, and Reject All every original page outside the listed slots, with both appliers`, async () => {
+        const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+        {
           expect(headerFooterListings(result)).toEqual(listedSlots[name]);
           // A default story shows on odd pages, and on the first page without w:titlePg.
           const listedPages = listedSlots[name]!.flatMap((slot) => {
@@ -586,31 +573,29 @@ describe('header/footer redlines when even pages are turned on or off (#1665)', 
           expect(await shownPages(await projectedWithDocxCore(result.document, 'accept'))).toEqual(accepted);
           expect((result.unrepresentedChanges ?? []).filter((change) => change.scope === 'settings')).toHaveLength(1);
           await assertSchema(result.document);
-        });
+        }
       }
       const [original, revised] = shapes.evenOnFirstPart;
-      const control = await when('the evenOnFirstPart pair is compared with even pages on in both documents', async () =>
-        compareDocumentsAtomizer(original, await withEvenPagesOn(revised), COMPARE_OPTIONS));
-      await then('control: the same even footer is listed when the switch does not change', async () => {
-        expect(headerFooterListings(control)).toEqual(listedSlots.evenOnFirstPart);
-        expect((control.unrepresentedChanges ?? []).filter((change) => change.scope === 'settings')).toEqual([]);
-      });
+      const control = await compareDocumentsAtomizer(original, await withEvenPagesOn(revised), COMPARE_OPTIONS);
+      expect(headerFooterListings(control)).toEqual(listedSlots.evenOnFirstPart);
+      expect((control.unrepresentedChanges ?? []).filter((change) => change.scope === 'settings')).toEqual([]);
     },
   );
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
   test(
     'aligning the switch inserts w:evenAndOddHeaders where the settings schema expects it, and only when the inputs differ',
-    async ({ given, when, then }: AllureBddContext) => {
-      const [off, on] = await given('a settings part with children on both sides of w:evenAndOddHeaders, and one with the switch on', () =>
-        Promise.all([
+    async () => {
+      const [off, on] = await Promise.all([
           packageWith(paragraph('Body'), '', [], {
             settingsContents: '<w:zoom w:percent="100"/><w:defaultTabStop w:val="720"/><w:characterSpacingControl w:val="doNotCompress"/><w:compat/>',
           }),
           packageWith(paragraph('Body'), '', [], { settingsContents: EVEN_AND_ODD }),
-        ]));
-      const aligned = await when('the inputs are aligned in both directions', () =>
-        Promise.all([alignEvenAndOddHeaders(off, on), alignEvenAndOddHeaders(on, off), alignEvenAndOddHeaders(on, on)]));
-      await then('the side with the switch off gets it after w:defaultTabStop and before w:characterSpacingControl', async () => {
+        ]);
+      const aligned = await Promise.all([alignEvenAndOddHeaders(off, on), alignEvenAndOddHeaders(on, off), alignEvenAndOddHeaders(on, on)]);
+      {
         const settings = (await (await DocxArchive.load(aligned[0].original)).getFile('word/settings.xml'))!;
         const names = Array.from(parseXml(settings).documentElement!.childNodes)
           .filter((node) => node.nodeType === 1)
@@ -620,43 +605,47 @@ describe('header/footer redlines when even pages are turned on or off (#1665)', 
         expect(aligned[0].change).toMatchObject({ kind: 'added', setting: { projection: 'reject' } });
         expect(aligned[1].original).toBe(on);
         expect(aligned[1].change).toMatchObject({ kind: 'removed', setting: { projection: 'accept' } });
-      });
-      await then('inputs whose switches agree are returned unchanged, with nothing to report', async () => {
-        expect(aligned[2].original).toBe(on);
-        expect(aligned[2].revised).toBe(on);
-        expect(aligned[2].change).toBeUndefined();
-      });
+      }
+      expect(aligned[2].original).toBe(on);
+      expect(aligned[2].revised).toBe(on);
+      expect(aligned[2].change).toBeUndefined();
     },
   );
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
   test(
     'aligning the switch gives a package without a settings part one, with its relationship and content type',
-    async ({ given, when, then }: AllureBddContext) => {
-      const [original, bare] = await given('a document with even pages on, and a revision that has no settings part', async () => {
+    async () => {
+      const [original, bare] = await (async () => {
         const original = await packageWith(paragraph('Body'), '', [], { settingsContents: EVEN_AND_ODD });
         const archive = await DocxArchive.load(await buildDocxFromBodyXml(paragraph('Body')));
         return [original, await archive.save()] as const;
-      });
+      })();
       expect(await (await DocxArchive.load(bare)).getFile('word/settings.xml')).toBeNull();
-      const aligned = await when('the inputs are aligned', () => alignEvenAndOddHeaders(original, bare));
-      await then('the revised package gains word/settings.xml with the switch, a settings relationship and a content-type override', async () => {
+      const aligned = await alignEvenAndOddHeaders(original, bare);
+      {
         const archive = await DocxArchive.load(aligned.revised);
         expect(await archive.getFile('word/settings.xml')).toContain('evenAndOddHeaders');
         expect(await archive.getFile('word/_rels/document.xml.rels')).toMatch(/relationships\/settings" Target="settings\.xml"/u);
         expect(await archive.getFile('[Content_Types].xml')).toContain('PartName="/word/settings.xml"');
         expect(aligned.change).toMatchObject({ kind: 'removed', setting: { partPath: 'word/settings.xml', projection: 'accept' } });
-      });
+      }
     },
   );
 
-  test.openspec('[SDX-CMP-EVENODD-04] The switch is read and written in the settings part the document relationship selects')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'reads the settings part the document relationship selects, so a moved settings part redlines like the usual one',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       // Review 5 of #1676: page checks read word/settings.xml by name, so a
       // revised settings part elsewhere published the revised default after
       // Reject All and lost the original even story.
-      const [original, revised] = await given('the turn-off shape with a default edit, and copies whose settings part is moved', evenPagesOffWithDefaultEdit);
-      const canonical = await when('the usual pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+      const [original, revised] = await (evenPagesOffWithDefaultEdit)();
+      const canonical = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
       const expectedReject = await shownPages(canonical.document, rejectAllChanges);
       const expectedAccept = await shownPages(canonical.document, acceptAllChanges);
       expect(expectedReject).toEqual(expect.arrayContaining(['0:header:odd=Old default', '0:header:even=Original even']));
@@ -667,48 +656,46 @@ describe('header/footer redlines when even pages are turned on or off (#1665)', 
         ['both, differently', '/custom/settings.xml', 'config.xml'],
         ['revised, without an .xml name', undefined, 'config.settings'],
       ];
-      for (const [label, originalTarget, revisedTarget] of moves) {
+      for (const [, originalTarget, revisedTarget] of moves) {
         const left = originalTarget ? await withSettingsAt(original, originalTarget) : original;
         const right = revisedTarget ? await withSettingsAt(revised, revisedTarget) : revised;
         const revisedPath = revisedTarget === undefined
           ? 'word/settings.xml'
           : revisedTarget.startsWith('/') ? revisedTarget.slice(1) : `word/${revisedTarget}`;
-        const result = await when(`the pair with the ${label} settings part moved is compared`, () =>
-          compareDocumentsAtomizer(left, right, COMPARE_OPTIONS));
-        await then(`${label}: both projections match the usual redline, with both appliers, and the report names the revised part`, async () => {
-          expect(await shownPages(result.document, rejectAllChanges)).toEqual(expectedReject);
-          expect(await shownPages(await projectedWithDocxCore(result.document, 'reject'))).toEqual(expectedReject);
-          expect(await shownPages(result.document, acceptAllChanges)).toEqual(expectedAccept);
-          expect(await shownPages(await projectedWithDocxCore(result.document, 'accept'))).toEqual(expectedAccept);
-          expect(result.unrepresentedChanges).toEqual([{
-            scope: 'settings',
-            kind: 'removed',
-            sectionIndex: 0,
-            setting: { name: 'w:evenAndOddHeaders', partPath: revisedPath, projection: 'accept' },
-          }]);
-          await assertSchema(result.document);
-        });
-        await then(`${label}: revision fidelity accepts the redline`, async () => {
-          await expect(compareDocuments(left, right, { ...COMPARE_OPTIONS, revisionFidelity: true })).resolves.toBeDefined();
-        });
+        const result = await compareDocumentsAtomizer(left, right, COMPARE_OPTIONS);
+        expect(await shownPages(result.document, rejectAllChanges)).toEqual(expectedReject);
+        expect(await shownPages(await projectedWithDocxCore(result.document, 'reject'))).toEqual(expectedReject);
+        expect(await shownPages(result.document, acceptAllChanges)).toEqual(expectedAccept);
+        expect(await shownPages(await projectedWithDocxCore(result.document, 'accept'))).toEqual(expectedAccept);
+        expect(result.unrepresentedChanges).toEqual([{
+          scope: 'settings',
+          kind: 'removed',
+          sectionIndex: 0,
+          setting: { name: 'w:evenAndOddHeaders', partPath: revisedPath, projection: 'accept' },
+        }]);
+        await assertSchema(result.document);
+        await expect(compareDocuments(left, right, { ...COMPARE_OPTIONS, revisionFidelity: true })).resolves.toBeDefined();
       }
     },
   );
 
-  test.openspec('[SDX-CMP-EVENODD-04] The switch is read and written in the settings part the document relationship selects')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'keeps the settings sequence valid when a preceding setting sits in mc:AlternateContent',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       const alternateZoom =
         `<mc:AlternateContent xmlns:mc="${MC_NS}"><mc:Choice Requires="w14"><w:zoom w:percent="120"/></mc:Choice>` +
         '<mc:Fallback><w:zoom w:percent="100"/></mc:Fallback></mc:AlternateContent>';
-      const [original, revised] = await given('even pages on in the original; the revised settings give w:zoom through mc:AlternateContent', async () => {
+      const [original, revised] = await (async () => {
         const [left, right] = await evenPagesOffWithDefaultEdit();
         const archive = await DocxArchive.load(right);
         archive.setFile('word/settings.xml', settingsXml(`${alternateZoom}<w:compat/>`));
         return [left, await archive.save()] as const;
-      });
-      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-      await then('the switch follows the alternate zoom, and the fallback view validates against CT_Settings', async () => {
+      })();
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      {
         const settings = (await readSettingsXml(await DocxArchive.load(result.document)))!;
         for (const branch of ['Fallback', 'Choice'] as const) {
           const view = selectedSettingsView(settings, branch);
@@ -716,44 +703,48 @@ describe('header/footer redlines when even pages are turned on or off (#1665)', 
           await assertSettingsSchema(view);
         }
         await assertSchema(result.document);
-      });
+      }
     },
   );
 
-  test.openspec('[SDX-CMP-EVENODD-04] The switch is read and written in the settings part the document relationship selects')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'refuses a settings part whose w:evenAndOddHeaders sits in mc:AlternateContent, on or off',
-    async ({ given, when }: AllureBddContext) => {
+    async () => {
       const wrapped = (value: string): string =>
         `<mc:AlternateContent xmlns:mc="${MC_NS}"><mc:Choice Requires="w14"><w:evenAndOddHeaders${value}/></mc:Choice>` +
         '<mc:Fallback><w:evenAndOddHeaders/></mc:Fallback></mc:AlternateContent>';
-      const pairs = await given('the turn-off shape whose revised switch is wrapped on and wrapped off', async () => {
+      const pairs = await (async () => {
         const [left, right] = await evenPagesOffWithDefaultEdit();
         return Promise.all(['', ' w:val="0"'].map(async (value) => {
           const archive = await DocxArchive.load(right);
           archive.setFile('word/settings.xml', settingsXml(wrapped(value)));
           return [left, await archive.save()] as const;
         }));
-      });
+      })();
       for (const [original, revised] of pairs) {
-        await when('the pair is compared, the comparison refuses with the settings diagnostic', async () => {
-          await expect(compareDocumentsAtomizer(original, revised, { ...COMPARE_OPTIONS, errorDetail: 'full' })).rejects.toThrow(
-            /w:evenAndOddHeaders inside mc:AlternateContent/u,
-          );
-        });
+        await expect(compareDocumentsAtomizer(original, revised, { ...COMPARE_OPTIONS, errorDetail: 'full' })).rejects.toThrow(
+          /w:evenAndOddHeaders inside mc:AlternateContent/u,
+        );
       }
     },
   );
 
-  test.openspec('[SDX-CMP-EVENODD-04] The switch is read and written in the settings part the document relationship selects')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'keeps the settings sequence valid when a preceding setting sits in nested mc:AlternateContent or a processed wrapper',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       // Review 6 of #1676: only immediate branch children were read.
       const nested =
         `<mc:AlternateContent xmlns:mc="${MC_NS}"><mc:Choice Requires="w14"><mc:AlternateContent>` +
         '<mc:Choice Requires="w15"><w:zoom w:percent="120"/></mc:Choice><mc:Fallback><w:zoom w:percent="110"/></mc:Fallback>' +
         '</mc:AlternateContent></mc:Choice><mc:Fallback><w:zoom w:percent="100"/></mc:Fallback></mc:AlternateContent>';
       const wrapped = `<x:wrap xmlns:x="${WRAP_NS}"><w:zoom w:percent="100"/></x:wrap>`;
-      const pairs = await given('the turn-off shape whose revised w:zoom is nested in mc:AlternateContent, or in an ignorable wrapper the reader processes', async () => {
+      const pairs = await (async () => {
         const [left, right] = await evenPagesOffWithDefaultEdit();
         return Promise.all([
           settingsXml(`${nested}<w:compat/>`),
@@ -764,24 +755,27 @@ describe('header/footer redlines when even pages are turned on or off (#1665)', 
           archive.setFile('word/settings.xml', settings);
           return [left, await archive.save()] as const;
         }));
-      });
+      })();
       for (const [original, revised] of pairs) {
-        const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-        await then('every branch view puts the switch after w:zoom and validates against CT_Settings', async () => {
+        const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+        {
           const settings = (await readSettingsXml(await DocxArchive.load(result.document)))!;
           for (const branch of ['Fallback', 'Choice'] as const) {
             const view = selectedSettingsView(settings, branch);
             expect(settingNames(view)).toEqual(['zoom', 'evenAndOddHeaders', 'compat']);
             await assertSettingsSchema(view);
           }
-        });
+        }
       }
     },
   );
 
-  test.openspec('[SDX-CMP-EVENODD-04] The switch is read and written in the settings part the document relationship selects')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'refuses settings it cannot place the switch in, or whose switch sits in nested mc:AlternateContent',
-    async ({ given, when }: AllureBddContext) => {
+    async () => {
       // Review 6 of #1676: branches on both sides of the switch, and a nested
       // switch that read as off although both documents are on.
       const straddling =
@@ -791,7 +785,7 @@ describe('header/footer redlines when even pages are turned on or off (#1665)', 
         `<mc:AlternateContent xmlns:mc="${MC_NS}"><mc:Choice Requires="w14"><mc:AlternateContent><mc:Choice Requires="w15">` +
         '<w:evenAndOddHeaders/></mc:Choice><mc:Fallback><w:evenAndOddHeaders/></mc:Fallback></mc:AlternateContent></mc:Choice>' +
         '<mc:Fallback><w:evenAndOddHeaders/></mc:Fallback></mc:AlternateContent>';
-      const cases = await given('the turn-off shape with straddling revised branches, and an on/on pair whose revised switch is nested', async () => {
+      const cases = await (async () => {
         const [left, right] = await evenPagesOffWithDefaultEdit();
         const withSettings = async (buffer: Buffer, contents: string): Promise<Buffer> => {
           const archive = await DocxArchive.load(buffer);
@@ -802,32 +796,33 @@ describe('header/footer redlines when even pages are turned on or off (#1665)', 
           [left, await withSettings(right, straddling), /no single position for the switch/u],
           [left, await withSettings(left, nestedSwitch), /w:evenAndOddHeaders inside mc:AlternateContent/u],
         ] as const;
-      });
+      })();
       for (const [original, revised, message] of cases) {
-        await when('the pair is compared, the comparison refuses with the settings diagnostic', async () => {
-          await expect(compareDocumentsAtomizer(original, revised, { ...COMPARE_OPTIONS, errorDetail: 'full' })).rejects.toThrow(message);
-        });
+        await expect(compareDocumentsAtomizer(original, revised, { ...COMPARE_OPTIONS, errorDetail: 'full' })).rejects.toThrow(message);
       }
     },
   );
 
-  test.openspec('[SDX-CMP-EVENODD-04] The switch is read and written in the settings part the document relationship selects')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'ignores a settings part no relationship selects, and gives the redline one that is selected',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       // Review 6 of #1676: an orphan word/settings.xml with the switch on was
       // read as the revised settings, so the redline carried no selected
       // settings part at all.
-      const [original, revised] = await given('even pages on in the original; the revised package holds word/settings.xml with the switch on but no relationship to it', async () => {
+      const [original, revised] = await (async () => {
         const [left] = await evenPagesOffWithDefaultEdit();
         const right = await packageWith(paragraph('Body'), ref('header', 'rIdHd'), [part('rIdHd', 'header', 'header1.xml', 'New default')], { settingsContents: EVEN_AND_ODD });
         const zip = await JSZip.loadAsync(right);
         const relationships = await zip.file('word/_rels/document.xml.rels')!.async('string');
         zip.file('word/_rels/document.xml.rels', relationships.replace(/<Relationship Id="rIdSettings"[^>]*\/>/u, ''));
         return [left, Buffer.from(await zip.generateAsync({ type: 'uint8array' }))] as const;
-      });
+      })();
       expect(await readSettingsXml(await DocxArchive.load(revised))).toBeNull();
-      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-      await then('the switch reads as turned off, and the redline selects a new settings part with the switch on', async () => {
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      {
         expect(result.unrepresentedChanges).toEqual([{
           scope: 'settings',
           kind: 'removed',
@@ -842,13 +837,16 @@ describe('header/footer redlines when even pages are turned on or off (#1665)', 
           '0:header:even=Original even',
         ]));
         await assertSchema(result.document);
-      });
+      }
     },
   );
 
-  test.openspec('[SDX-CMP-EVENODD-04] The switch is read and written in the settings part the document relationship selects')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'matches the settings part by name ignoring ASCII case, as part names compare, when reading and when adding one',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       // Review 7 of #1676: a relationship targeting Settings.xml for a stored
       // word/SETTINGS.xml read as no settings (a false turn-off report and a
       // second, equivalent settings part), and a new part could take a name
@@ -867,19 +865,14 @@ describe('header/footer redlines when even pages are turned on or off (#1665)', 
         return Buffer.from(await zip.generateAsync({ type: 'uint8array' }));
       };
       const [original, revised] = await evenPagesOffWithDefaultEdit();
-      const [onOn, orphan] = await given('an on/on pair whose revised settings are stored as word/SETTINGS.xml under a Settings.xml target, and the same with that relationship removed', async () =>
-        [await storedAs(await withEvenPagesOn(revised), true), await storedAs(await withEvenPagesOn(revised), false)] as const);
+      const [onOn, orphan] = await ([await storedAs(await withEvenPagesOn(revised), true), await storedAs(await withEvenPagesOn(revised), false)] as const);
       const entries = async (buffer: Buffer): Promise<string[]> =>
         Object.keys((await JSZip.loadAsync(buffer)).files).filter((name) => /^word\/settings\d*\.xml$/iu.test(name)).sort();
-      const same = await when('the on/on pair is compared with revision fidelity', () =>
-        compareDocuments(original, onOn, { ...COMPARE_OPTIONS, revisionFidelity: true }));
-      await then('nothing is reported and the output holds one settings part', async () => {
-        expect((same.unrepresentedChanges ?? []).filter((change) => change.scope === 'settings')).toEqual([]);
-        expect(await entries(Buffer.from(same.document))).toEqual(['word/SETTINGS.xml']);
-      });
-      const parted = await when('the pair with the disconnected word/SETTINGS.xml is compared with revision fidelity', () =>
-        compareDocuments(original, orphan, { ...COMPARE_OPTIONS, revisionFidelity: true }));
-      await then('the switch reads as turned off, the disconnected part stays, and a new part with no equivalent name is selected', async () => {
+      const same = await compareDocuments(original, onOn, { ...COMPARE_OPTIONS, revisionFidelity: true });
+      expect((same.unrepresentedChanges ?? []).filter((change) => change.scope === 'settings')).toEqual([]);
+      expect(await entries(Buffer.from(same.document))).toEqual(['word/SETTINGS.xml']);
+      const parted = await compareDocuments(original, orphan, { ...COMPARE_OPTIONS, revisionFidelity: true });
+      {
         expect(parted.unrepresentedChanges).toEqual([{
           scope: 'settings',
           kind: 'removed',
@@ -891,7 +884,7 @@ describe('header/footer redlines when even pages are turned on or off (#1665)', 
         expect(await zip.file('word/_rels/document.xml.rels')!.async('string')).toMatch(/relationships\/settings" Target="settings1\.xml"/u);
         expect(await zip.file('[Content_Types].xml')!.async('string')).toContain('PartName="/word/settings1.xml"');
         expect(await zip.file('word/settings1.xml')!.async('string')).toContain('evenAndOddHeaders');
-      });
+      }
     },
   );
 });

@@ -1,4 +1,4 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import JSZip from 'jszip';
 import { DOMParser } from '@xmldom/xmldom';
 import { spawnSync } from 'node:child_process';
@@ -10,11 +10,7 @@ import { acceptChanges, parseXml, rejectChanges, serializeXml } from '@usejunior
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import { compareDocumentsAtomizer } from './pipeline.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: 'Pipeline Auxiliary Note Merge' });
 
 const schemaScript = fileURLToPath(new URL('../../../../scripts/check_emitted_document_schema.mjs', import.meta.url));
 
@@ -113,7 +109,7 @@ async function compareAndCheck(original: Para[], revised: Para[], kind: Kind) {
 
 describe('renumbered but unchanged notes pair with their counterparts', () => {
   for (const kind of ['footnote', 'endnote'] as const) {
-    test(`a renumbered ${kind} linking to a bookmark that moved keeps the original target on Reject`, async ({ given, when, then }: AllureBddContext) => {
+    test(`a renumbered ${kind} linking to a bookmark that moved keeps the original target on Reject`, async () => {
       const withBookmarkLink = async (docx: Buffer, text: string, first: boolean): Promise<Buffer> => {
         const zip = await JSZip.loadAsync(docx);
         const path = `word/${kind}s.xml`;
@@ -127,14 +123,10 @@ describe('renumbered but unchanged notes pair with their counterparts', () => {
       let original!: Buffer;
       let revised!: Buffer;
       let result!: Awaited<ReturnType<typeof compareDocumentsAtomizer>>;
-      await given('a note renumbered from 1 to 2 whose identical internal hyperlink names a bookmark that moved', async () => {
-        original = await withBookmarkLink(await build([{ text: 'Alpha text.', notes: [{ kind, id: 1, text: 'First note' }] }]), 'Old target paragraph', true);
-        revised = await withBookmarkLink(await build([{ text: 'Alpha text.', notes: [{ kind, id: 2, text: 'First note' }] }]), 'Replacement location', false);
-      });
-      await when('the documents are compared', async () => {
-        result = await compareDocumentsAtomizer(original, revised, { moveDetection: { detectMoves: false } });
-      });
-      await then('Reject links the note to the original bookmark paragraph', async () => {
+      original = await withBookmarkLink(await build([{ text: 'Alpha text.', notes: [{ kind, id: 1, text: 'First note' }] }]), 'Old target paragraph', true);
+      revised = await withBookmarkLink(await build([{ text: 'Alpha text.', notes: [{ kind, id: 2, text: 'First note' }] }]), 'Replacement location', false);
+      result = await compareDocumentsAtomizer(original, revised, { moveDetection: { detectMoves: false } });
+      {
         const zip = await JSZip.loadAsync(result.document);
         const documentXml = await zip.file('word/document.xml')!.async('string');
         const notesXml = await zip.file(`word/${kind}s.xml`)!.async('string');
@@ -147,12 +139,12 @@ describe('renumbered but unchanged notes pair with their counterparts', () => {
           expect(bookmark?.parentNode?.textContent).toBe('Old target paragraph');
         }
         await assertSchema(result.document);
-      });
+      }
     });
   }
 
   for (const kind of ['footnote', 'endnote'] as const) {
-    test(`a renumbered ${kind} whose comment changed keeps the original comment on Reject`, async ({ given, when, then }: AllureBddContext) => {
+    test(`a renumbered ${kind} whose comment changed keeps the original comment on Reject`, async () => {
       const withComment = async (docx: Buffer, text: string): Promise<Buffer> => {
         const zip = await JSZip.loadAsync(docx);
         const path = `word/${kind}s.xml`;
@@ -170,14 +162,10 @@ describe('renumbered but unchanged notes pair with their counterparts', () => {
       let original!: Buffer;
       let revised!: Buffer;
       let result!: Awaited<ReturnType<typeof compareDocumentsAtomizer>>;
-      await given('a note renumbered from 1 to 2 whose identical comment anchors name different comment text', async () => {
-        original = await withComment(await build([{ text: 'Alpha text.', notes: [{ kind, id: 1, text: 'First note' }] }]), 'Original comment');
-        revised = await withComment(await build([{ text: 'Alpha text.', notes: [{ kind, id: 2, text: 'First note' }] }]), 'Revised comment');
-      });
-      await when('the documents are compared', async () => {
-        result = await compareDocumentsAtomizer(original, revised, { moveDetection: { detectMoves: false } });
-      });
-      await then('Reject anchors the original comment text', async () => {
+      original = await withComment(await build([{ text: 'Alpha text.', notes: [{ kind, id: 1, text: 'First note' }] }]), 'Original comment');
+      revised = await withComment(await build([{ text: 'Alpha text.', notes: [{ kind, id: 2, text: 'First note' }] }]), 'Revised comment');
+      result = await compareDocumentsAtomizer(original, revised, { moveDetection: { detectMoves: false } });
+      {
         const zip = await JSZip.loadAsync(result.document);
         const notes = parseXml(rejectAllChanges(await zip.file(`word/${kind}s.xml`)!.async('string')));
         const comments = parseXml(await zip.file('word/comments.xml')!.async('string'));
@@ -185,12 +173,12 @@ describe('renumbered but unchanged notes pair with their counterparts', () => {
         const text = Array.from(comments.getElementsByTagNameNS(W, 'comment')).find((c) => c.getAttributeNS(W, 'id') === id)?.textContent;
         expect(text).toBe('Original comment');
         await assertSchema(result.document);
-      });
+      }
     });
   }
 
   for (const [kind, prefix] of [['footnote', ''], ['endnote', ''], ['footnote', 'pr:']] as const) {
-    test(`a renumbered ${kind} whose hyperlink target changed keeps both targets${prefix ? ' (prefixed relationships)' : ''}`, async ({ given, when, then }: AllureBddContext) => {
+    test(`a renumbered ${kind} whose hyperlink target changed keeps both targets${prefix ? ' (prefixed relationships)' : ''}`, async () => {
       const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
       const withLink = async (docx: Buffer, url: string): Promise<Buffer> => {
         const zip = await JSZip.loadAsync(docx);
@@ -206,14 +194,10 @@ describe('renumbered but unchanged notes pair with their counterparts', () => {
       let original!: Buffer;
       let revised!: Buffer;
       let result!: Awaited<ReturnType<typeof compareDocumentsAtomizer>>;
-      await given('a note renumbered from 1 to 2 whose identical hyperlink XML resolves to a different URL on each side', async () => {
-        original = await withLink(await build([{ text: 'Alpha text.', notes: [{ kind, id: 1, text: 'First note' }] }]), 'https://original.example/');
-        revised = await withLink(await build([{ text: 'Alpha text.', notes: [{ kind, id: 2, text: 'First note' }] }]), 'https://revised.example/');
-      });
-      await when('the documents are compared', async () => {
-        result = await compareDocumentsAtomizer(original, revised, { moveDetection: { detectMoves: false } });
-      });
-      await then('Reject resolves the link to the original URL and Accept to the revised URL', async () => {
+      original = await withLink(await build([{ text: 'Alpha text.', notes: [{ kind, id: 1, text: 'First note' }] }]), 'https://original.example/');
+      revised = await withLink(await build([{ text: 'Alpha text.', notes: [{ kind, id: 2, text: 'First note' }] }]), 'https://revised.example/');
+      result = await compareDocumentsAtomizer(original, revised, { moveDetection: { detectMoves: false } });
+      {
         const zip = await JSZip.loadAsync(result.document);
         const notesXml = await zip.file(`word/${kind}s.xml`)!.async('string');
         const rels = parseXml(await zip.file(`word/_rels/${kind}s.xml.rels`)!.async('string'));
@@ -225,56 +209,47 @@ describe('renumbered but unchanged notes pair with their counterparts', () => {
         expect(target(rejectAllChanges(notesXml))).toBe('https://original.example/');
         expect(target(acceptAllChanges(notesXml))).toBe('https://revised.example/');
         await assertSchema(result.document);
-      });
+      }
     });
   }
 
-  test('footnotes and endnotes renumber independently in one document', async ({ given, when, then }: AllureBddContext) => {
+  test('footnotes and endnotes renumber independently in one document', async () => {
     let original: Para[] = [];
     let revised: Para[] = [];
-    await given('a document whose footnotes and endnotes both shift', () => {
-      original = [{ text: 'Alpha text.', notes: [{ kind: 'footnote', id: 1, text: 'Foot A' }, { kind: 'endnote', id: 1, text: 'End A' }] }];
-      revised = [{ text: 'Alpha text.', notes: [
-        { kind: 'footnote', id: 1, text: 'Foot new' }, { kind: 'footnote', id: 2, text: 'Foot A' },
-        { kind: 'endnote', id: 1, text: 'End new' }, { kind: 'endnote', id: 2, text: 'End A' },
-      ] }];
-    });
-    await when('the documents are compared', () => undefined);
-    await then('each kind tracks only its inserted note', async () => {
+    original = [{ text: 'Alpha text.', notes: [{ kind: 'footnote', id: 1, text: 'Foot A' }, { kind: 'endnote', id: 1, text: 'End A' }] }];
+    revised = [{ text: 'Alpha text.', notes: [
+      { kind: 'footnote', id: 1, text: 'Foot new' }, { kind: 'footnote', id: 2, text: 'Foot A' },
+      { kind: 'endnote', id: 1, text: 'End new' }, { kind: 'endnote', id: 2, text: 'End A' },
+    ] }];
+
+    {
       for (const kind of ['footnote', 'endnote'] as const) {
         const outcome = await compareAndCheck(original, revised, kind);
         expect(outcome.anchors.map((a) => a.state)).toEqual(['ins', 'live']);
       }
-    });
+    }
   });
 
   for (const kind of ['footnote', 'endnote'] as const) {
-    test(`a ${kind} inserted before others leaves the renumbered ${kind}s untracked`, async ({ given, when, then }: AllureBddContext) => {
+    test(`a ${kind} inserted before others leaves the renumbered ${kind}s untracked`, async () => {
       let original: Para[] = [];
       let revised: Para[] = [];
       let outcome!: Awaited<ReturnType<typeof compareAndCheck>>;
-      await given('two notes, then a new note inserted ahead of both so their ids shift', () => {
-        original = [
-          { text: 'Alpha paragraph text.', notes: [{ kind, id: 1, text: 'First note' }] },
-          { text: 'Beta paragraph text.', notes: [{ kind, id: 2, text: 'Second note' }] },
-        ];
-        revised = [
-          { text: 'New lead paragraph.', notes: [{ kind, id: 1, text: 'Inserted note' }] },
-          { text: 'Alpha paragraph text.', notes: [{ kind, id: 2, text: 'First note' }] },
-          { text: 'Beta paragraph text.', notes: [{ kind, id: 3, text: 'Second note' }] },
-        ];
-      });
-      await when('the documents are compared', async () => {
-        outcome = await compareAndCheck(original, revised, kind);
-      });
-      await then('only the new note is inserted and the shifted notes stay live', () => {
-        testAllure.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.11.14' });
-        expect(outcome.anchors).toEqual([
-          { state: 'ins', text: 'Inserted note' },
-          { state: 'live', text: 'First note' },
-          { state: 'live', text: 'Second note' },
-        ]);
-      });
+      original = [
+        { text: 'Alpha paragraph text.', notes: [{ kind, id: 1, text: 'First note' }] },
+        { text: 'Beta paragraph text.', notes: [{ kind, id: 2, text: 'Second note' }] },
+      ];
+      revised = [
+        { text: 'New lead paragraph.', notes: [{ kind, id: 1, text: 'Inserted note' }] },
+        { text: 'Alpha paragraph text.', notes: [{ kind, id: 2, text: 'First note' }] },
+        { text: 'Beta paragraph text.', notes: [{ kind, id: 3, text: 'Second note' }] },
+      ];
+      outcome = await compareAndCheck(original, revised, kind);
+      expect(outcome.anchors).toEqual([
+        { state: 'ins', text: 'Inserted note' },
+        { state: 'live', text: 'First note' },
+        { state: 'live', text: 'Second note' },
+      ]);
     });
 
     const n = (id: number, text: string) => ({ kind, id, text });
@@ -311,15 +286,13 @@ describe('renumbered but unchanged notes pair with their counterparts', () => {
       },
     ];
     for (const scenario of scenarios) {
-      test(`${scenario.name} redlines only the real change`, async ({ given, when, then }: AllureBddContext) => {
+      test(`${scenario.name} redlines only the real change`, async () => {
         let outcome!: Awaited<ReturnType<typeof compareAndCheck>>;
-        await given(scenario.name, () => undefined);
-        await when('the documents are compared', async () => {
-          outcome = await compareAndCheck(scenario.original, scenario.revised, kind);
-        });
-        await then('both acceptors reproduce each side and unchanged notes stay live', () => {
+
+        outcome = await compareAndCheck(scenario.original, scenario.revised, kind);
+        {
           if (scenario.expected.length > 0) expect(outcome.anchors).toEqual(scenario.expected);
-        });
+        }
       });
     }
   }

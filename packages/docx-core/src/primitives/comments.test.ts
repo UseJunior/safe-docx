@@ -1,5 +1,4 @@
-import { describe, expect, vi } from 'vitest';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
+import { describe, expect, vi, test } from 'vitest';
 import JSZip from 'jszip';
 import { parseXml, serializeXml } from './xml.js';
 import { OOXML, W } from './namespaces.js';
@@ -18,7 +17,6 @@ import { createRevisionContext, createRevisionIdState } from './track-changes-em
 import { DocxDocument } from './document.js';
 import { getParagraphText } from './text.js';
 
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Comments' });
 
 const W_NS = OOXML.W_NS;
 
@@ -100,7 +98,8 @@ function findElementByWordId(document: Document, localName: string, id: number):
 }
 
 describe('comments — edge cases and branch coverage', () => {
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.4.2' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.2
+  test(
     '[SDX-CMP-ROW-02] rejects tracked comment endpoints inside property containers',
     async () => {
       const params = [{
@@ -244,40 +243,34 @@ describe('comments — edge cases and branch coverage', () => {
     });
   });
   describe('bootstrapCommentParts', () => {
-    test('is idempotent when comment parts already exist', async ({ given, when, then }: AllureBddContext) => {
+    test('is idempotent when comment parts already exist', async () => {
       let zip: DocxZip;
       let first: Awaited<ReturnType<typeof bootstrapCommentParts>>;
       let second: Awaited<ReturnType<typeof bootstrapCommentParts>>;
 
-      await given('a loaded zip with no existing comment parts', async () => {
+      {
         const buf = await makeDocxBuffer('<w:p><w:r><w:t>Hello</w:t></w:r></w:p>');
         zip = await loadZip(buf);
-      });
+      }
 
-      await when('bootstrapCommentParts is called twice', async () => {
-        first = await bootstrapCommentParts(zip);
-        second = await bootstrapCommentParts(zip);
-      });
+      first = await bootstrapCommentParts(zip);
+      second = await bootstrapCommentParts(zip);
 
-      await then('first call creates 3 parts and second creates none', () => {
-        expect(first.partsCreated).toHaveLength(3);
-        expect(second.partsCreated).toHaveLength(0);
-      });
+      expect(first.partsCreated).toHaveLength(3);
+      expect(second.partsCreated).toHaveLength(0);
     });
 
-    test('creates parts and updates Content_Types and rels', async ({ given, when, then }: AllureBddContext) => {
+    test('creates parts and updates Content_Types and rels', async () => {
       let zip: DocxZip;
 
-      await given('a loaded zip with no existing comment parts', async () => {
+      {
         const buf = await makeDocxBuffer('<w:p><w:r><w:t>Hello</w:t></w:r></w:p>');
         zip = await loadZip(buf);
-      });
+      }
 
-      await when('bootstrapCommentParts is called', async () => {
-        await bootstrapCommentParts(zip);
-      });
+      await bootstrapCommentParts(zip);
 
-      await then('the comment files and their entries are created', async () => {
+      {
         expect(zip.hasFile('word/comments.xml')).toBe(true);
         expect(zip.hasFile('word/commentsExtended.xml')).toBe(true);
         expect(zip.hasFile('word/people.xml')).toBe(true);
@@ -289,18 +282,18 @@ describe('comments — edge cases and branch coverage', () => {
 
         const relsXml = await zip.readText('word/_rels/document.xml.rels');
         expect(relsXml).toContain('comments.xml');
-      });
+      }
     });
   });
 
   describe('allocateNextCommentId (indirect)', () => {
-    test('handles gaps in comment IDs — uses high-watermark', async ({ given, when, then }: AllureBddContext) => {
+    test('handles gaps in comment IDs — uses high-watermark', async () => {
       let zip: DocxZip;
       let doc: Document;
       let p: Element;
       let result: Awaited<ReturnType<typeof addComment>>;
 
-      await given('a zip with comments having IDs 0 and 5 (gap at 1-4)', async () => {
+      {
         // Pre-populate comments.xml with IDs 0 and 5 (gap at 1-4)
         const commentsXml =
           `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
@@ -324,207 +317,174 @@ describe('comments — edge cases and branch coverage', () => {
         const docXml = await zip.readText('word/document.xml');
         doc = parseXml(docXml);
         p = doc.getElementsByTagNameNS(W_NS, W.p).item(0) as Element;
+      }
+
+      result = await addComment(doc, zip, {
+        paragraphEl: p,
+        start: 0,
+        end: 5,
+        author: 'Test',
+        text: 'New comment',
       });
 
-      await when('a new comment is added', async () => {
-        result = await addComment(doc, zip, {
-          paragraphEl: p,
-          start: 0,
-          end: 5,
-          author: 'Test',
-          text: 'New comment',
-        });
-      });
-
-      await then('the new comment ID is max(0, 5) + 1 = 6', () => {
-        // Should use max(0, 5) + 1 = 6
-        expect(result.commentId).toBe(6);
-      });
+      expect(result.commentId).toBe(6);
     });
 
-    test('starts at 0 when no comments exist', async ({ given, when, then }: AllureBddContext) => {
+    test('starts at 0 when no comments exist', async () => {
       let zip: DocxZip;
       let doc: Document;
       let p: Element;
       let result: Awaited<ReturnType<typeof addComment>>;
 
-      await given('a zip with bootstrapped but empty comment parts', async () => {
-        ({ zip, doc, p } = await setupWithComment());
+      ({ zip, doc, p } = await setupWithComment());
+
+      result = await addComment(doc, zip, {
+        paragraphEl: p,
+        start: 0,
+        end: 5,
+        author: 'Test',
+        text: 'First comment',
       });
 
-      await when('a comment is added', async () => {
-        result = await addComment(doc, zip, {
-          paragraphEl: p,
-          start: 0,
-          end: 5,
-          author: 'Test',
-          text: 'First comment',
-        });
-      });
-
-      await then('the comment ID is 0', () => {
-        expect(result.commentId).toBe(0);
-      });
+      expect(result.commentId).toBe(0);
     });
   });
 
   describe('addComment', () => {
-    test('handles comment on empty paragraph (no runs)', async ({ given, when, then }: AllureBddContext) => {
+    test('handles comment on empty paragraph (no runs)', async () => {
       let zip: DocxZip;
       let doc: Document;
       let p: Element;
       let result: Awaited<ReturnType<typeof addComment>>;
 
-      await given('a document with an empty paragraph', async () => {
-        ({ zip, doc } = await setupWithComment('<w:p></w:p>'));
-        p = doc.getElementsByTagNameNS(W_NS, W.p).item(0) as Element;
+      ({ zip, doc } = await setupWithComment('<w:p></w:p>'));
+      p = doc.getElementsByTagNameNS(W_NS, W.p).item(0) as Element;
+
+      result = await addComment(doc, zip, {
+        paragraphEl: p,
+        start: 0,
+        end: 0,
+        author: 'Test',
+        text: 'Comment on empty',
       });
 
-      await when('a comment is added to the empty paragraph', async () => {
-        result = await addComment(doc, zip, {
-          paragraphEl: p,
-          start: 0,
-          end: 0,
-          author: 'Test',
-          text: 'Comment on empty',
-        });
-      });
-
-      await then('the comment is added with ID 0 and range markers', () => {
+      {
         expect(result.commentId).toBe(0);
         const serialized = serializeXml(doc);
         expect(serialized).toContain('commentRangeStart');
         expect(serialized).toContain('commentRangeEnd');
-      });
+      }
     });
 
-    test('uses first letter of author as initials when not provided', async ({ given, when, then }: AllureBddContext) => {
+    test('uses first letter of author as initials when not provided', async () => {
       let zip: DocxZip;
       let doc: Document;
       let p: Element;
 
-      await given('a document with a paragraph', async () => {
-        ({ zip, doc, p } = await setupWithComment());
+      ({ zip, doc, p } = await setupWithComment());
+
+      await addComment(doc, zip, {
+        paragraphEl: p,
+        start: 0,
+        end: 5,
+        author: 'John',
+        text: 'Test',
       });
 
-      await when('a comment is added without explicit initials', async () => {
-        await addComment(doc, zip, {
-          paragraphEl: p,
-          start: 0,
-          end: 5,
-          author: 'John',
-          text: 'Test',
-        });
-      });
-
-      await then('the first letter of the author is used as initials', async () => {
+      {
         const commentsXml = await zip.readText('word/comments.xml');
         expect(commentsXml).toContain('w:initials="J"');
-      });
+      }
     });
 
-    test('uses custom initials when provided', async ({ given, when, then }: AllureBddContext) => {
+    test('uses custom initials when provided', async () => {
       let zip: DocxZip;
       let doc: Document;
       let p: Element;
 
-      await given('a document with a paragraph', async () => {
-        ({ zip, doc, p } = await setupWithComment());
+      ({ zip, doc, p } = await setupWithComment());
+
+      await addComment(doc, zip, {
+        paragraphEl: p,
+        start: 0,
+        end: 5,
+        author: 'John Doe',
+        text: 'Test',
+        initials: 'JD',
       });
 
-      await when('a comment is added with custom initials', async () => {
-        await addComment(doc, zip, {
-          paragraphEl: p,
-          start: 0,
-          end: 5,
-          author: 'John Doe',
-          text: 'Test',
-          initials: 'JD',
-        });
-      });
-
-      await then('the custom initials are used', async () => {
+      {
         const commentsXml = await zip.readText('word/comments.xml');
         expect(commentsXml).toContain('w:initials="JD"');
-      });
+      }
     });
 
-    test('sets xml:space=preserve for text with leading/trailing spaces', async ({ given, when, then }: AllureBddContext) => {
+    test('sets xml:space=preserve for text with leading/trailing spaces', async () => {
       let zip: DocxZip;
       let doc: Document;
       let p: Element;
 
-      await given('a document with a paragraph', async () => {
-        ({ zip, doc, p } = await setupWithComment());
+      ({ zip, doc, p } = await setupWithComment());
+
+      await addComment(doc, zip, {
+        paragraphEl: p,
+        start: 0,
+        end: 5,
+        author: 'Test',
+        text: ' spaced text ',
       });
 
-      await when('a comment is added with leading/trailing spaces in text', async () => {
-        await addComment(doc, zip, {
-          paragraphEl: p,
-          start: 0,
-          end: 5,
-          author: 'Test',
-          text: ' spaced text ',
-        });
-      });
-
-      await then('xml:space=preserve is set on the text element', async () => {
+      {
         const commentsXml = await zip.readText('word/comments.xml');
         expect(commentsXml).toContain('xml:space="preserve"');
-      });
+      }
     });
 
-    test('defaults to full paragraph when start and end are omitted', async ({ given, when, then, and }: AllureBddContext) => {
+    test('defaults to full paragraph when start and end are omitted', async () => {
       let zip: DocxZip;
       let doc: Document;
       let result: Awaited<ReturnType<typeof addComment>>;
 
-      await given('a document with a multi-run paragraph', async () => {
-        ({ zip, doc } = await setupWithComment(
-          '<w:p><w:r><w:t>Hello </w:t></w:r><w:r><w:t>World</w:t></w:r></w:p>',
-        ));
-      });
+      ({ zip, doc } = await setupWithComment(
+        '<w:p><w:r><w:t>Hello </w:t></w:r><w:r><w:t>World</w:t></w:r></w:p>',
+      ));
 
-      await when('addComment is called without start and end', async () => {
+      {
         const p = doc.getElementsByTagNameNS(W_NS, W.p).item(0) as Element;
         result = await addComment(doc, zip, {
           paragraphEl: p,
           author: 'Test Author',
           text: 'Whole paragraph comment',
         });
-      });
+      }
 
-      await then('a comment ID is allocated', () => {
-        expect(result.commentId).toBeGreaterThanOrEqual(0);
-      });
+      expect(result.commentId).toBeGreaterThanOrEqual(0);
 
-      await and('range markers and reference span the entire paragraph', () => {
+      {
         const serialized = serializeXml(doc);
         expect(serialized).toContain('commentRangeStart');
         expect(serialized).toContain('commentRangeEnd');
         expect(serialized).toContain('commentReference');
-      });
+      }
     });
 
-    test('handles empty paragraph when start and end are omitted', async ({ given, when, then }: AllureBddContext) => {
+    test('handles empty paragraph when start and end are omitted', async () => {
       let zip: DocxZip;
       let doc: Document;
       let result: Awaited<ReturnType<typeof addComment>>;
 
-      await given('a document with an empty paragraph containing pPr', async () => {
-        ({ zip, doc } = await setupWithComment('<w:p><w:pPr/></w:p>'));
-      });
+      ({ zip, doc } = await setupWithComment('<w:p><w:pPr/></w:p>'));
 
-      await when('addComment is called without start and end', async () => {
+      {
         const p = doc.getElementsByTagNameNS(W_NS, W.p).item(0) as Element;
         result = await addComment(doc, zip, {
           paragraphEl: p,
           author: 'Test',
           text: 'Comment on empty paragraph',
         });
-      });
+      }
 
-      await then('comment is created and pPr stays first with markers appended after', () => {
+      {
         expect(result.commentId).toBeGreaterThanOrEqual(0);
         const p = doc.getElementsByTagNameNS(W_NS, W.p).item(0) as Element;
         const children = Array.from(p.childNodes).filter(
@@ -535,10 +495,10 @@ describe('comments — edge cases and branch coverage', () => {
         expect(children[2]!.localName).toBe('commentRangeEnd');
         // commentReference is inside a w:r
         expect(children[3]!.localName).toBe('r');
-      });
+      }
     });
 
-    test('handles paragraph with field result when start and end are omitted', async ({ given, when, then }: AllureBddContext) => {
+    test('handles paragraph with field result when start and end are omitted', async () => {
       let zip: DocxZip;
       let doc: Document;
       let result: Awaited<ReturnType<typeof addComment>>;
@@ -555,67 +515,56 @@ describe('comments — edge cases and branch coverage', () => {
         '</w:p>',
       ].join('');
 
-      await given('a document with a paragraph containing a field result', async () => {
-        ({ zip, doc } = await setupWithComment(fieldParaXml));
-      });
+      ({ zip, doc } = await setupWithComment(fieldParaXml));
 
-      await when('addComment is called without start and end', async () => {
+      {
         const p = doc.getElementsByTagNameNS(W_NS, W.p).item(0) as Element;
         result = await addComment(doc, zip, {
           paragraphEl: p,
           author: 'Test',
           text: 'Comment on field paragraph',
         });
-      });
+      }
 
-      await then('comment is created with markers present', () => {
+      {
         expect(result.commentId).toBeGreaterThanOrEqual(0);
         const serialized = serializeXml(doc);
         expect(serialized).toContain('commentRangeStart');
         expect(serialized).toContain('commentRangeEnd');
         expect(serialized).toContain('commentReference');
-      });
+      }
     });
 
-    test('throws when start > end', async ({ given, when, then }: AllureBddContext) => {
+    test('throws when start > end', async () => {
       let zip: DocxZip;
       let doc: Document;
       let p: Element;
 
-      await given('a document with a paragraph', async () => {
-        ({ zip, doc, p } = await setupWithComment());
-      });
+      ({ zip, doc, p } = await setupWithComment());
 
-      await when('addComment is called with start > end', async () => {
-        // no-op, assertion is in then
-      });
 
-      await then('an error is thrown', async () => {
-        await expect(
-          addComment(doc, zip, {
-            paragraphEl: p,
-            start: 5,
-            end: 2,
-            author: 'Test',
-            text: 'Invalid range',
-          }),
-        ).rejects.toThrow('Invalid comment range');
-      });
+      await expect(
+        addComment(doc, zip, {
+          paragraphEl: p,
+          start: 5,
+          end: 2,
+          author: 'Test',
+          text: 'Invalid range',
+        }),
+      ).rejects.toThrow('Invalid comment range');
     });
 
-    test('splits a single run when anchor offsets fall mid-run', async ({ given, when, then, and }: AllureBddContext) => {
+    test('splits a single run when anchor offsets fall mid-run', async () => {
       // Issue #151 reproducer: paragraph stores its visible text as one big <w:r>.
       // The fix splits the run at exact offsets so markers wrap only the anchor span.
       let zip: DocxZip;
       let doc: Document;
 
-      await given('a document whose paragraph has one run with full visible text', async () => {
-        ({ zip, doc } = await setupWithComment(
-          '<w:p><w:r><w:t>The terms below are incorporated into and form part of this agreement.</w:t></w:r></w:p>',
-        ));
-      });
+      ({ zip, doc } = await setupWithComment(
+        '<w:p><w:r><w:t>The terms below are incorporated into and form part of this agreement.</w:t></w:r></w:p>',
+      ));
 
-      await when('addComment is called with offsets that bracket "incorporated"', async () => {
+      {
         const p = doc.getElementsByTagNameNS(W_NS, W.p).item(0) as Element;
         const fullText = 'The terms below are incorporated into and form part of this agreement.';
         const start = fullText.indexOf('incorporated');
@@ -627,9 +576,9 @@ describe('comments — edge cases and branch coverage', () => {
           author: 'Test',
           text: 'Range comment on "incorporated"',
         });
-      });
+      }
 
-      await then('the original run is split into pre / span / post runs', () => {
+      {
         const p = doc.getElementsByTagNameNS(W_NS, W.p).item(0) as Element;
         const children = Array.from(p.childNodes).filter((n) => n.nodeType === 1) as Element[];
         // Expect: [pre-run, commentRangeStart, span-run, commentRangeEnd, commentReference-run, post-run]
@@ -645,9 +594,9 @@ describe('comments — edge cases and branch coverage', () => {
         expect(children[0]!.textContent).toBe('The terms below are ');
         expect(children[2]!.textContent).toBe('incorporated');
         expect(children[5]!.textContent).toBe(' into and form part of this agreement.');
-      });
+      }
 
-      await and('no empty <w:r> elements survived the split', () => {
+      {
         const p = doc.getElementsByTagNameNS(W_NS, W.p).item(0) as Element;
         const runs = Array.from(p.getElementsByTagNameNS(W_NS, W.r));
         for (const r of runs) {
@@ -659,9 +608,9 @@ describe('comments — edge cases and branch coverage', () => {
           });
           expect(meaningful.length).toBeGreaterThan(0);
         }
-      });
+      }
 
-      await and('getComments reports range metadata bracketing the span only', async () => {
+      {
         const comments = await getComments(zip, doc);
         expect(comments).toHaveLength(1);
         // <w:r> indices in document order: 0=pre, 1=span (markers around it), 2=commentRef, 3=post.
@@ -670,20 +619,18 @@ describe('comments — edge cases and branch coverage', () => {
         expect(comments[0]!.startCharOffset).toBe(0);
         expect(comments[0]!.endRunIndex).toBe(1);
         expect(comments[0]!.endCharOffset).toBe('incorporated'.length);
-      });
+      }
     });
 
-    test('splits boundary runs when anchor crosses multiple runs', async ({ given, when, then }: AllureBddContext) => {
+    test('splits boundary runs when anchor crosses multiple runs', async () => {
       let zip: DocxZip;
       let doc: Document;
 
-      await given('a document with three runs', async () => {
-        ({ zip, doc } = await setupWithComment(
-          '<w:p><w:r><w:t>Hello </w:t></w:r><w:r><w:t>brave new </w:t></w:r><w:r><w:t>World!</w:t></w:r></w:p>',
-        ));
-      });
+      ({ zip, doc } = await setupWithComment(
+        '<w:p><w:r><w:t>Hello </w:t></w:r><w:r><w:t>brave new </w:t></w:r><w:r><w:t>World!</w:t></w:r></w:p>',
+      ));
 
-      await when('addComment is called with offsets that span runs 0..2 mid-text', async () => {
+      {
         const p = doc.getElementsByTagNameNS(W_NS, W.p).item(0) as Element;
         // Concat: "Hello brave new World!" — anchor "lo brave new Wor"
         const start = 'Hel'.length;
@@ -695,9 +642,9 @@ describe('comments — edge cases and branch coverage', () => {
           author: 'Test',
           text: 'Cross-run anchor',
         });
-      });
+      }
 
-      await then('start run and end run are split, middle run is untouched', async () => {
+      {
         const p = doc.getElementsByTagNameNS(W_NS, W.p).item(0) as Element;
         const runs = Array.from(p.getElementsByTagNameNS(W_NS, W.r));
         const texts = runs
@@ -713,20 +660,18 @@ describe('comments — edge cases and branch coverage', () => {
         expect(comments[0]!.startCharOffset).toBe(0);
         expect(comments[0]!.endRunIndex).toBe(3);
         expect(comments[0]!.endCharOffset).toBe('Wor'.length);
-      });
+      }
     });
 
-    test('does not split when anchor exactly equals the only run text', async ({ given, when, then }: AllureBddContext) => {
+    test('does not split when anchor exactly equals the only run text', async () => {
       let zip: DocxZip;
       let doc: Document;
 
-      await given('a document with one run', async () => {
-        ({ zip, doc } = await setupWithComment(
-          '<w:p><w:r><w:t>Hello World</w:t></w:r></w:p>',
-        ));
-      });
+      ({ zip, doc } = await setupWithComment(
+        '<w:p><w:r><w:t>Hello World</w:t></w:r></w:p>',
+      ));
 
-      await when('addComment is called with offsets covering the whole run', async () => {
+      {
         const p = doc.getElementsByTagNameNS(W_NS, W.p).item(0) as Element;
         await addComment(doc, zip, {
           paragraphEl: p,
@@ -735,28 +680,26 @@ describe('comments — edge cases and branch coverage', () => {
           author: 'Test',
           text: 'Whole run',
         });
-      });
+      }
 
-      await then('the run is not split (just one visible run + the commentReference run)', () => {
+      {
         const p = doc.getElementsByTagNameNS(W_NS, W.p).item(0) as Element;
         const runs = Array.from(p.getElementsByTagNameNS(W_NS, W.r));
         // Original run + commentReference run = 2.
         expect(runs).toHaveLength(2);
         expect(runs[0]!.getElementsByTagNameNS(W_NS, W.t).item(0)!.textContent).toBe('Hello World');
-      });
+      }
     });
 
-    test('preserves run formatting (rPr) on both halves of a split', async ({ given, when, then }: AllureBddContext) => {
+    test('preserves run formatting (rPr) on both halves of a split', async () => {
       let zip: DocxZip;
       let doc: Document;
 
-      await given('a document with a single bold+italic run', async () => {
-        ({ zip, doc } = await setupWithComment(
-          '<w:p><w:r><w:rPr><w:b/><w:i/></w:rPr><w:t>Hello World</w:t></w:r></w:p>',
-        ));
-      });
+      ({ zip, doc } = await setupWithComment(
+        '<w:p><w:r><w:rPr><w:b/><w:i/></w:rPr><w:t>Hello World</w:t></w:r></w:p>',
+      ));
 
-      await when('addComment is called with mid-run offsets', async () => {
+      {
         const p = doc.getElementsByTagNameNS(W_NS, W.p).item(0) as Element;
         await addComment(doc, zip, {
           paragraphEl: p,
@@ -765,9 +708,9 @@ describe('comments — edge cases and branch coverage', () => {
           author: 'Test',
           text: 'Bold split',
         });
-      });
+      }
 
-      await then('both pre-run and span-run carry bold+italic', () => {
+      {
         const p = doc.getElementsByTagNameNS(W_NS, W.p).item(0) as Element;
         const visibleRuns = Array.from(p.getElementsByTagNameNS(W_NS, W.r)).filter(
           (r) => r.getElementsByTagNameNS(W_NS, W.t).length > 0,
@@ -778,21 +721,18 @@ describe('comments — edge cases and branch coverage', () => {
           expect(rPr.getElementsByTagNameNS(W_NS, W.b).length).toBe(1);
           expect(rPr.getElementsByTagNameNS(W_NS, W.i).length).toBe(1);
         }
-      });
+      }
     });
 
-    test('keeps markers inside w:hyperlink when anchor falls inside the wrapper', async ({ given, when, then }: AllureBddContext) => {
+    test('keeps markers inside w:hyperlink when anchor falls inside the wrapper', async () => {
       let zip: DocxZip;
       let doc: Document;
 
-      await given('a paragraph whose only visible text is inside a w:hyperlink', async () => {
-        // w:anchor avoids needing the r:id namespace; semantically still a hyperlink wrapper for our test.
-        ({ zip, doc } = await setupWithComment(
-          '<w:p><w:hyperlink w:anchor="bk1"><w:r><w:t>Visit our website now</w:t></w:r></w:hyperlink></w:p>',
-        ));
-      });
+      ({ zip, doc } = await setupWithComment(
+        '<w:p><w:hyperlink w:anchor="bk1"><w:r><w:t>Visit our website now</w:t></w:r></w:hyperlink></w:p>',
+      ));
 
-      await when('addComment is called with offsets that bracket "website"', async () => {
+      {
         const p = doc.getElementsByTagNameNS(W_NS, W.p).item(0) as Element;
         const start = 'Visit our '.length;
         const end = start + 'website'.length;
@@ -803,9 +743,9 @@ describe('comments — edge cases and branch coverage', () => {
           author: 'Test',
           text: 'Hyperlink-internal anchor',
         });
-      });
+      }
 
-      await then('the hyperlink wrapper still contains the split runs and the markers', () => {
+      {
         const p = doc.getElementsByTagNameNS(W_NS, W.p).item(0) as Element;
         const hyperlink = p.getElementsByTagNameNS(W_NS, 'hyperlink').item(0) as Element;
         expect(hyperlink).toBeTruthy();
@@ -822,20 +762,18 @@ describe('comments — edge cases and branch coverage', () => {
           'r',
           'r',
         ]);
-      });
+      }
     });
 
-    test('keeps markers inside w:ins (tracked-change wrapper) when anchor falls inside it', async ({ given, when, then }: AllureBddContext) => {
+    test('keeps markers inside w:ins (tracked-change wrapper) when anchor falls inside it', async () => {
       let zip: DocxZip;
       let doc: Document;
 
-      await given('a paragraph whose only visible text is inside a w:ins', async () => {
-        ({ zip, doc } = await setupWithComment(
-          '<w:p><w:ins w:id="1" w:author="A" w:date="2025-01-01T00:00:00Z"><w:r><w:t>inserted clause text</w:t></w:r></w:ins></w:p>',
-        ));
-      });
+      ({ zip, doc } = await setupWithComment(
+        '<w:p><w:ins w:id="1" w:author="A" w:date="2025-01-01T00:00:00Z"><w:r><w:t>inserted clause text</w:t></w:r></w:ins></w:p>',
+      ));
 
-      await when('addComment is called with offsets bracketing "clause"', async () => {
+      {
         const p = doc.getElementsByTagNameNS(W_NS, W.p).item(0) as Element;
         const start = 'inserted '.length;
         const end = start + 'clause'.length;
@@ -846,9 +784,9 @@ describe('comments — edge cases and branch coverage', () => {
           author: 'Test',
           text: 'Ins-internal anchor',
         });
-      });
+      }
 
-      await then('the w:ins wrapper still contains the split runs and the markers', () => {
+      {
         const p = doc.getElementsByTagNameNS(W_NS, W.p).item(0) as Element;
         const ins = p.getElementsByTagNameNS(W_NS, 'ins').item(0) as Element;
         expect(ins).toBeTruthy();
@@ -864,20 +802,18 @@ describe('comments — edge cases and branch coverage', () => {
           'r',
           'r',
         ]);
-      });
+      }
     });
 
-    test('moves a w:tab to the span when the anchor starts exactly on it', async ({ given, when, then }: AllureBddContext) => {
+    test('moves a w:tab to the span when the anchor starts exactly on it', async () => {
       let zip: DocxZip;
       let doc: Document;
 
-      await given('a paragraph with text-tab-text in one run', async () => {
-        ({ zip, doc } = await setupWithComment(
-          '<w:p><w:r><w:t>foo</w:t><w:tab/><w:t>bar</w:t></w:r></w:p>',
-        ));
-      });
+      ({ zip, doc } = await setupWithComment(
+        '<w:p><w:r><w:t>foo</w:t><w:tab/><w:t>bar</w:t></w:r></w:p>',
+      ));
 
-      await when('addComment anchors from the tab through the trailing text', async () => {
+      {
         const p = doc.getElementsByTagNameNS(W_NS, W.p).item(0) as Element;
         // Visible text = "foo\tbar" (length 7). Anchor "\tbar" → start 3, end 7.
         await addComment(doc, zip, {
@@ -887,9 +823,9 @@ describe('comments — edge cases and branch coverage', () => {
           author: 'Test',
           text: 'Tab-spanning anchor',
         });
-      });
+      }
 
-      await then('the tab lands in the span run, not the pre run', () => {
+      {
         const p = doc.getElementsByTagNameNS(W_NS, W.p).item(0) as Element;
         const visibleRuns = Array.from(p.getElementsByTagNameNS(W_NS, W.r)).filter((r) => {
           return Array.from(r.childNodes).some((c) => {
@@ -910,10 +846,10 @@ describe('comments — edge cases and branch coverage', () => {
           .map((c) => (c as Element).localName);
         expect(spanChildren).toContain('tab');
         expect(spanChildren).toContain('t');
-      });
+      }
     });
 
-    test('throws when offsets exceed paragraph visible length', async ({ given, when, then }: AllureBddContext) => {
+    test('throws when offsets exceed paragraph visible length', async () => {
       // Anchoring on unrelated text would be worse than a clear error, so
       // out-of-range offsets must fail loudly. Direct callers of the docx-core
       // primitive should validate offsets against getParagraphText() themselves.
@@ -921,62 +857,46 @@ describe('comments — edge cases and branch coverage', () => {
       let doc: Document;
       let p: Element;
 
-      await given('a document with a short paragraph', async () => {
-        ({ zip, doc, p } = await setupWithComment('<w:p><w:r><w:t>Short</w:t></w:r></w:p>'));
-      });
+      ({ zip, doc, p } = await setupWithComment('<w:p><w:r><w:t>Short</w:t></w:r></w:p>'));
 
-      await when('addComment is called with offsets beyond the paragraph length', async () => {
-        // assertion in then
-      });
 
-      await then('an error is thrown', async () => {
-        await expect(
-          addComment(doc, zip, {
-            paragraphEl: p,
-            start: 100,
-            end: 200,
-            author: 'Test',
-            text: 'Out-of-range',
-          }),
-        ).rejects.toThrow(/outside paragraph visible text/);
-      });
+      await expect(
+        addComment(doc, zip, {
+          paragraphEl: p,
+          start: 100,
+          end: 200,
+          author: 'Test',
+          text: 'Out-of-range',
+        }),
+      ).rejects.toThrow(/outside paragraph visible text/);
     });
 
-    test('throws when start is negative', async ({ given, when, then }: AllureBddContext) => {
+    test('throws when start is negative', async () => {
       let zip: DocxZip;
       let doc: Document;
       let p: Element;
 
-      await given('a document with a paragraph', async () => {
-        ({ zip, doc, p } = await setupWithComment());
-      });
+      ({ zip, doc, p } = await setupWithComment());
 
-      await when('addComment is called with a negative start', async () => {
-        // assertion in then
-      });
 
-      await then('an error is thrown', async () => {
-        await expect(
-          addComment(doc, zip, {
-            paragraphEl: p,
-            start: -1,
-            end: 5,
-            author: 'Test',
-            text: 'Negative start',
-          }),
-        ).rejects.toThrow(/outside paragraph visible text/);
-      });
+      await expect(
+        addComment(doc, zip, {
+          paragraphEl: p,
+          start: -1,
+          end: 5,
+          author: 'Test',
+          text: 'Negative start',
+        }),
+      ).rejects.toThrow(/outside paragraph visible text/);
     });
 
-    test('handles a collapsed range (start === end) in the middle of a run', async ({ given, when, then, and }: AllureBddContext) => {
+    test('handles a collapsed range (start === end) in the middle of a run', async () => {
       let zip: DocxZip;
       let doc: Document;
 
-      await given('a document with one run', async () => {
-        ({ zip, doc } = await setupWithComment('<w:p><w:r><w:t>Hello World</w:t></w:r></w:p>'));
-      });
+      ({ zip, doc } = await setupWithComment('<w:p><w:r><w:t>Hello World</w:t></w:r></w:p>'));
 
-      await when('addComment is called with a zero-width range mid-run', async () => {
+      {
         const p = doc.getElementsByTagNameNS(W_NS, W.p).item(0) as Element;
         await addComment(doc, zip, {
           paragraphEl: p,
@@ -985,9 +905,9 @@ describe('comments — edge cases and branch coverage', () => {
           author: 'Test',
           text: 'Insertion-point comment',
         });
-      });
+      }
 
-      await then('the run is split once and the markers sit between the two halves', () => {
+      {
         const p = doc.getElementsByTagNameNS(W_NS, W.p).item(0) as Element;
         const children = Array.from(p.childNodes).filter((n) => n.nodeType === 1) as Element[];
         // Layout: [pre-run "Hello", commentRangeStart, commentRangeEnd, commentReference-run, post-run " World"]
@@ -1000,9 +920,9 @@ describe('comments — edge cases and branch coverage', () => {
         ]);
         expect(children[0]!.textContent).toBe('Hello');
         expect(children[4]!.textContent).toBe(' World');
-      });
+      }
 
-      await and('no empty <w:r> survived the split', () => {
+      {
         const p = doc.getElementsByTagNameNS(W_NS, W.p).item(0) as Element;
         const visibleRuns = Array.from(p.getElementsByTagNameNS(W_NS, W.r)).filter((r) => {
           return Array.from(r.childNodes).some((c) => {
@@ -1013,18 +933,16 @@ describe('comments — edge cases and branch coverage', () => {
         });
         // Pre-run, post-run, and commentReference run all have meaningful content; no empty <w:r>.
         expect(visibleRuns).toHaveLength(3);
-      });
+      }
     });
 
-    test('handles a collapsed range at the very start of a paragraph', async ({ given, when, then }: AllureBddContext) => {
+    test('handles a collapsed range at the very start of a paragraph', async () => {
       let zip: DocxZip;
       let doc: Document;
 
-      await given('a document with one run', async () => {
-        ({ zip, doc } = await setupWithComment('<w:p><w:r><w:t>Hello World</w:t></w:r></w:p>'));
-      });
+      ({ zip, doc } = await setupWithComment('<w:p><w:r><w:t>Hello World</w:t></w:r></w:p>'));
 
-      await when('addComment is called with start === end === 0', async () => {
+      {
         const p = doc.getElementsByTagNameNS(W_NS, W.p).item(0) as Element;
         await addComment(doc, zip, {
           paragraphEl: p,
@@ -1033,9 +951,9 @@ describe('comments — edge cases and branch coverage', () => {
           author: 'Test',
           text: 'At paragraph start',
         });
-      });
+      }
 
-      await then('markers go before the run, no split occurs', () => {
+      {
         const p = doc.getElementsByTagNameNS(W_NS, W.p).item(0) as Element;
         const children = Array.from(p.childNodes).filter((n) => n.nodeType === 1) as Element[];
         expect(children.map((c) => c.localName)).toEqual([
@@ -1046,20 +964,18 @@ describe('comments — edge cases and branch coverage', () => {
         ]);
         // commentReference run is at index 2; original run with full text is at index 3.
         expect(children[3]!.textContent).toBe('Hello World');
-      });
+      }
     });
 
-    test('handles a collapsed range at an existing run boundary', async ({ given, when, then }: AllureBddContext) => {
+    test('handles a collapsed range at an existing run boundary', async () => {
       let zip: DocxZip;
       let doc: Document;
 
-      await given('a document with two runs', async () => {
-        ({ zip, doc } = await setupWithComment(
-          '<w:p><w:r><w:t>Hello </w:t></w:r><w:r><w:t>World</w:t></w:r></w:p>',
-        ));
-      });
+      ({ zip, doc } = await setupWithComment(
+        '<w:p><w:r><w:t>Hello </w:t></w:r><w:r><w:t>World</w:t></w:r></w:p>',
+      ));
 
-      await when('addComment is called with start === end at the boundary between them', async () => {
+      {
         const p = doc.getElementsByTagNameNS(W_NS, W.p).item(0) as Element;
         // Visible "Hello " is 6 chars; boundary at offset 6 sits between the two runs.
         await addComment(doc, zip, {
@@ -1069,9 +985,9 @@ describe('comments — edge cases and branch coverage', () => {
           author: 'Test',
           text: 'At run boundary',
         });
-      });
+      }
 
-      await then('markers go between the two existing runs, no split occurs', () => {
+      {
         const p = doc.getElementsByTagNameNS(W_NS, W.p).item(0) as Element;
         const children = Array.from(p.childNodes).filter((n) => n.nodeType === 1) as Element[];
         // Layout: ["Hello ", commentRangeStart, commentRangeEnd, commentReference-run, "World"]
@@ -1084,10 +1000,10 @@ describe('comments — edge cases and branch coverage', () => {
         ]);
         expect(children[0]!.textContent).toBe('Hello ');
         expect(children[4]!.textContent).toBe('World');
-      });
+      }
     });
 
-    test('produces parseable comments.xml even when pre-existing comments.xml lacks xmlns:w14 (#154)', async ({ given, when, then }: AllureBddContext) => {
+    test('produces parseable comments.xml even when pre-existing comments.xml lacks xmlns:w14 (#154)', async () => {
       // Regression for #154: a real-world docx (Balanced_Employee_IP_Agreement.docx) ships a
       // pre-existing word/comments.xml whose root <w:comments> element declares xmlns:w but
       // omits xmlns:w14. addComment then writes `<w:p w14:paraId="...">` into that document,
@@ -1100,7 +1016,7 @@ describe('comments — edge cases and branch coverage', () => {
       let doc: Document;
       let p: Element;
 
-      await given('a document whose pre-existing comments.xml lacks xmlns:w14', async () => {
+      {
         const commentsXmlNoW14 =
           `<?xml version="1.0" encoding="UTF-8"?>` +
           // Note: many namespaces declared, but xmlns:w14 deliberately absent.
@@ -1117,19 +1033,17 @@ describe('comments — edge cases and branch coverage', () => {
         const docXml = await zip.readText('word/document.xml');
         doc = parseXml(docXml);
         p = doc.getElementsByTagNameNS(W_NS, W.p).item(0) as Element;
+      }
+
+      await addComment(doc, zip, {
+        paragraphEl: p,
+        start: 0,
+        end: 5,
+        author: 'Tester',
+        text: 'Anchor smoke for #154.',
       });
 
-      await when('addComment is called and the resulting comments.xml is re-parsed', async () => {
-        await addComment(doc, zip, {
-          paragraphEl: p,
-          start: 0,
-          end: 5,
-          author: 'Tester',
-          text: 'Anchor smoke for #154.',
-        });
-      });
-
-      await then('the resulting comments.xml round-trips through parseXml without a NamespaceError', async () => {
+      {
         const commentsXml = await zip.readText('word/comments.xml');
         // Direct parse must not throw.
         expect(() => parseXml(commentsXml)).not.toThrow();
@@ -1138,10 +1052,10 @@ describe('comments — edge cases and branch coverage', () => {
         expect(comments).toHaveLength(1);
         expect(comments[0]!.author).toBe('Tester');
         expect(comments[0]!.text).toBe('Anchor smoke for #154.');
-      });
+      }
     });
 
-    test('binds w14/w15 prefixes on the live DOM without requiring a serialize/reparse round trip (#154)', async ({ given, when, then }: AllureBddContext) => {
+    test('binds w14/w15 prefixes on the live DOM without requiring a serialize/reparse round trip (#154)', async () => {
       // Peer-review follow-up to #154: the initial fix used setAttribute('xmlns:w14', NS), which
       // serializes a literal xmlns attribute but does NOT register w14 as a real namespace
       // prefix on the live xmldom Document — `lookupNamespaceURI('w14')` stays null and
@@ -1153,7 +1067,7 @@ describe('comments — edge cases and branch coverage', () => {
       let p: Element;
       let commentsDocBeforeRoundTrip: Document;
 
-      await given('a document whose comments.xml is missing w14 + w15 declarations', async () => {
+      {
         const commentsXmlNoW1415 =
           `<?xml version="1.0" encoding="UTF-8"?>` +
           `<w:comments xmlns:w="${OOXML.W_NS}"/>`;
@@ -1164,20 +1078,18 @@ describe('comments — edge cases and branch coverage', () => {
         await bootstrapCommentParts(zip);
         doc = parseXml(await zip.readText('word/document.xml'));
         p = doc.getElementsByTagNameNS(W_NS, W.p).item(0) as Element;
-      });
+      }
 
-      await when('addComment runs and we inspect the in-memory comments document', async () => {
-        await addComment(doc, zip, {
-          paragraphEl: p,
-          start: 0,
-          end: 5,
-          author: 'Tester',
-          text: 'Live-DOM binding probe.',
-        });
-        commentsDocBeforeRoundTrip = parseXml(await zip.readText('word/comments.xml'));
+      await addComment(doc, zip, {
+        paragraphEl: p,
+        start: 0,
+        end: 5,
+        author: 'Tester',
+        text: 'Live-DOM binding probe.',
       });
+      commentsDocBeforeRoundTrip = parseXml(await zip.readText('word/comments.xml'));
 
-      await then('the root binds w14/w15 and createElementNS round-trips through getAttributeNS', () => {
+      {
         const root = commentsDocBeforeRoundTrip.documentElement;
         // Real namespace bindings — not just same-named plain attributes.
         expect(root.lookupNamespaceURI('w14')).toBe(OOXML.W14_NS);
@@ -1191,33 +1103,28 @@ describe('comments — edge cases and branch coverage', () => {
           .getElementsByTagNameNS(OOXML.W_NS, W.p)
           .item(0) as Element;
         expect(commentBodyP.getAttributeNS(OOXML.W14_NS, 'paraId')).toMatch(/^[0-9A-F]{8}$/);
-      });
+      }
     });
   });
 
   describe('addCommentReply', () => {
-    test('throws when parent comment ID does not exist', async ({ given, when, then }: AllureBddContext) => {
+    test('throws when parent comment ID does not exist', async () => {
       let zip: DocxZip;
       let doc: Document;
 
-      await given('a document with no comments', async () => {
-        ({ zip, doc } = await setupWithComment());
-      });
+      ({ zip, doc } = await setupWithComment());
 
-      await when('a reply is added to a non-existent parent', () => {});
 
-      await then('an error is thrown mentioning the missing ID', async () => {
-        await expect(
-          addCommentReply(doc, zip, {
-            parentCommentId: 999,
-            author: 'Reply',
-            text: 'Orphaned reply',
-          }),
-        ).rejects.toThrow(/999 not found/);
-      });
+      await expect(
+        addCommentReply(doc, zip, {
+          parentCommentId: 999,
+          author: 'Reply',
+          text: 'Orphaned reply',
+        }),
+      ).rejects.toThrow(/999 not found/);
     });
 
-    test('round-trips when pre-existing commentsExtended.xml + people.xml lack xmlns:w15 (#154)', async ({ given, when, then }: AllureBddContext) => {
+    test('round-trips when pre-existing commentsExtended.xml + people.xml lack xmlns:w15 (#154)', async () => {
       // Peer-review follow-up to #154: addCommentReply writes w15:paraId / w15:paraIdParent /
       // w15:done into commentsExtended.xml, and w15:author / w15:providerId / w15:userId into
       // people.xml. If those parts ship without xmlns:w15 (or with w15 bound under a non-w15
@@ -1229,7 +1136,7 @@ describe('comments — edge cases and branch coverage', () => {
       let p: Element;
       let rootCommentId: number;
 
-      await given('a document with comment parts whose extended/people roots lack xmlns:w15', async () => {
+      {
         // Bare roots: w15 prefix is used by the writer but not declared by the part.
         const commentsXml =
           `<?xml version="1.0" encoding="UTF-8"?>` +
@@ -1265,17 +1172,15 @@ describe('comments — edge cases and branch coverage', () => {
           text: 'Root',
         });
         rootCommentId = root.commentId;
+      }
+
+      await addCommentReply(doc, zip, {
+        parentCommentId: rootCommentId,
+        author: 'ReplyAuthor',
+        text: 'Reply body',
       });
 
-      await when('a reply is added on top of these third-party-shaped parts', async () => {
-        await addCommentReply(doc, zip, {
-          parentCommentId: rootCommentId,
-          author: 'ReplyAuthor',
-          text: 'Reply body',
-        });
-      });
-
-      await then('commentsExtended.xml, people.xml, and comments.xml all round-trip cleanly', async () => {
+      {
         const extXml = await zip.readText('word/commentsExtended.xml');
         const peopleXml = await zip.readText('word/people.xml');
         const commentsXml = await zip.readText('word/comments.xml');
@@ -1288,57 +1193,47 @@ describe('comments — edge cases and branch coverage', () => {
         expect(comments[0]!.replies).toHaveLength(1);
         expect(comments[0]!.replies[0]!.author).toBe('ReplyAuthor');
         expect(comments[0]!.replies[0]!.text).toBe('Reply body');
-      });
+      }
     });
   });
 
   describe('getComments', () => {
-    test('returns empty array when comments.xml is absent', async ({ given, when, then }: AllureBddContext) => {
+    test('returns empty array when comments.xml is absent', async () => {
       let zip: DocxZip;
       let doc: Document;
       let comments: Awaited<ReturnType<typeof getComments>>;
 
-      await given('a zip without comments.xml', async () => {
+      {
         const buf = await makeDocxBuffer('<w:p><w:r><w:t>Hello</w:t></w:r></w:p>');
         zip = await loadZip(buf);
         const docXml = await zip.readText('word/document.xml');
         doc = parseXml(docXml);
-      });
+      }
 
-      await when('getComments is called', async () => {
-        comments = await getComments(zip, doc);
-      });
+      comments = await getComments(zip, doc);
 
-      await then('an empty array is returned', () => {
-        expect(comments).toEqual([]);
-      });
+      expect(comments).toEqual([]);
     });
 
-    test('returns empty array when comments.xml exists but has no comments', async ({ given, when, then }: AllureBddContext) => {
+    test('returns empty array when comments.xml exists but has no comments', async () => {
       let zip: DocxZip;
       let doc: Document;
       let comments: Awaited<ReturnType<typeof getComments>>;
 
-      await given('a bootstrapped zip with no comments added', async () => {
-        ({ zip, doc } = await setupWithComment());
-      });
+      ({ zip, doc } = await setupWithComment());
 
-      await when('getComments is called', async () => {
-        comments = await getComments(zip, doc);
-      });
+      comments = await getComments(zip, doc);
 
-      await then('an empty array is returned', () => {
-        expect(comments).toEqual([]);
-      });
+      expect(comments).toEqual([]);
     });
 
-    test('reconstructs threaded replies in nested structure', async ({ given, when, then }: AllureBddContext) => {
+    test('reconstructs threaded replies in nested structure', async () => {
       let zip: DocxZip;
       let doc: Document;
       let p: Element;
       let comments: Awaited<ReturnType<typeof getComments>>;
 
-      await given('a document with a root comment and two replies', async () => {
+      {
         ({ zip, doc, p } = await setupWithComment());
         const root = await addComment(doc, zip, {
           paragraphEl: p,
@@ -1357,30 +1252,26 @@ describe('comments — edge cases and branch coverage', () => {
           author: 'Reply2',
           text: 'Second reply',
         });
-      });
+      }
 
-      await when('getComments is called', async () => {
-        comments = await getComments(zip, doc);
-      });
+      comments = await getComments(zip, doc);
 
-      await then('the threaded structure is reconstructed', () => {
-        expect(comments).toHaveLength(1);
-        expect(comments[0]!.replies).toHaveLength(2);
-        expect(comments[0]!.replies[0]!.text).toBe('First reply');
-        expect(comments[0]!.replies[1]!.text).toBe('Second reply');
-      });
+      expect(comments).toHaveLength(1);
+      expect(comments[0]!.replies).toHaveLength(2);
+      expect(comments[0]!.replies[0]!.text).toBe('First reply');
+      expect(comments[0]!.replies[1]!.text).toBe('Second reply');
     });
   });
 
   describe('getComment', () => {
-    test('finds a nested reply by ID', async ({ given, when, then }: AllureBddContext) => {
+    test('finds a nested reply by ID', async () => {
       let zip: DocxZip;
       let doc: Document;
       let p: Element;
       let replyId: number;
       let found: Awaited<ReturnType<typeof getComment>>;
 
-      await given('a document with a root comment and a reply', async () => {
+      {
         ({ zip, doc, p } = await setupWithComment());
         const root = await addComment(doc, zip, {
           paragraphEl: p,
@@ -1395,45 +1286,35 @@ describe('comments — edge cases and branch coverage', () => {
           text: 'Found me',
         });
         replyId = reply.commentId;
-      });
+      }
 
-      await when('getComment is called for the reply ID', async () => {
-        found = await getComment(zip, doc, replyId);
-      });
+      found = await getComment(zip, doc, replyId);
 
-      await then('the reply comment is returned', () => {
-        expect(found).not.toBeNull();
-        expect(found!.text).toBe('Found me');
-      });
+      expect(found).not.toBeNull();
+      expect(found!.text).toBe('Found me');
     });
 
-    test('returns null for non-existent ID', async ({ given, when, then }: AllureBddContext) => {
+    test('returns null for non-existent ID', async () => {
       let zip: DocxZip;
       let doc: Document;
       let found: Awaited<ReturnType<typeof getComment>>;
 
-      await given('a document with no comments', async () => {
-        ({ zip, doc } = await setupWithComment());
-      });
+      ({ zip, doc } = await setupWithComment());
 
-      await when('getComment is called for a non-existent ID', async () => {
-        found = await getComment(zip, doc, 999);
-      });
+      found = await getComment(zip, doc, 999);
 
-      await then('null is returned', () => {
-        expect(found).toBeNull();
-      });
+      expect(found).toBeNull();
     });
   });
 
   describe('deleteComment', () => {
-    test('cascade-deletes all transitive descendants', async ({ given, when, then }: AllureBddContext) => {
+    test('cascade-deletes all transitive descendants', async () => {
       let zip: DocxZip;
       let doc: Document;
       let p: Element;
       let rootId: number;
 
-      await given('a document with a root comment, child, and grandchild', async () => {
+      {
         ({ zip, doc, p } = await setupWithComment());
         const root = await addComment(doc, zip, {
           paragraphEl: p,
@@ -1453,13 +1334,11 @@ describe('comments — edge cases and branch coverage', () => {
           author: 'Grandchild',
           text: 'Grandchild',
         });
-      });
+      }
 
-      await when('the root comment is deleted', async () => {
-        await deleteComment(doc, zip, { commentId: rootId });
-      });
+      await deleteComment(doc, zip, { commentId: rootId });
 
-      await then('all comments and their text are removed', async () => {
+      {
         const comments = await getComments(zip, doc);
         expect(comments).toEqual([]);
 
@@ -1467,74 +1346,64 @@ describe('comments — edge cases and branch coverage', () => {
         expect(commentsXml).not.toContain('Root');
         expect(commentsXml).not.toContain('Child');
         expect(commentsXml).not.toContain('Grandchild');
-      });
+      }
     });
 
-    test('removes comment from comments.xml on delete', async ({ given, when, then }: AllureBddContext) => {
+    test('removes comment from comments.xml on delete', async () => {
       let zip: DocxZip;
       let doc: Document;
       let p: Element;
 
-      await given('a document with one comment', async () => {
-        ({ zip, doc, p } = await setupWithComment());
-        await addComment(doc, zip, {
-          paragraphEl: p,
-          start: 0,
-          end: 5,
-          author: 'Test',
-          text: 'Removable',
-        });
+      ({ zip, doc, p } = await setupWithComment());
+      await addComment(doc, zip, {
+        paragraphEl: p,
+        start: 0,
+        end: 5,
+        author: 'Test',
+        text: 'Removable',
       });
 
-      await when('the comment is deleted', async () => {
+      {
         const beforeComments = await zip.readText('word/comments.xml');
         expect(beforeComments).toContain('Removable');
         await deleteComment(doc, zip, { commentId: 0 });
-      });
+      }
 
-      await then('the comment text is removed from comments.xml', async () => {
+      {
         const afterComments = await zip.readText('word/comments.xml');
         expect(afterComments).not.toContain('Removable');
-      });
+      }
     });
 
-    test('throws when comment ID not found', async ({ given, when, then }: AllureBddContext) => {
+    test('throws when comment ID not found', async () => {
       let zip: DocxZip;
       let doc: Document;
 
-      await given('a bootstrapped zip with no comments', async () => {
-        ({ zip, doc } = await setupWithComment());
-        await bootstrapCommentParts(zip);
-      });
+      ({ zip, doc } = await setupWithComment());
+      await bootstrapCommentParts(zip);
 
-      await when('delete is called for a non-existent ID', () => {});
 
-      await then('an error is thrown', async () => {
-        await expect(deleteComment(doc, zip, { commentId: 999 })).rejects.toThrow(/not found/);
-      });
+      await expect(deleteComment(doc, zip, { commentId: 999 })).rejects.toThrow(/not found/);
     });
 
-    test('throws when comments.xml is absent', async ({ given, when, then }: AllureBddContext) => {
+    test('throws when comments.xml is absent', async () => {
       let zip: DocxZip;
       let doc: Document;
 
-      await given('a zip without comments.xml', async () => {
+      {
         const buf = await makeDocxBuffer('<w:p><w:r><w:t>Hello</w:t></w:r></w:p>');
         zip = await loadZip(buf);
         const docXml = await zip.readText('word/document.xml');
         doc = parseXml(docXml);
-      });
+      }
 
-      await when('delete is called', () => {});
 
-      await then('an error is thrown', async () => {
-        await expect(deleteComment(doc, zip, { commentId: 0 })).rejects.toThrow(/not found/);
-      });
+      await expect(deleteComment(doc, zip, { commentId: 0 })).rejects.toThrow(/not found/);
     });
   });
 
   describe('tracked-change emission', () => {
-    test('addComment wraps the commentReference run in w:ins and leaves side-part writes byte-identical', async ({ given, when, then }: AllureBddContext) => {
+    test('addComment wraps the commentReference run in w:ins and leaves side-part writes byte-identical', async () => {
       let trackedZip: DocxZip;
       let trackedDoc: Document;
       let trackedParagraph: Element;
@@ -1552,12 +1421,10 @@ describe('comments — edge cases and branch coverage', () => {
         idState: createRevisionIdState(),
       });
 
-      await given('two identical bootstrapped documents and a tracked revision context', async () => {
-        ({ zip: trackedZip, doc: trackedDoc, p: trackedParagraph } = await setupWithComment());
-        ({ zip: controlZip, doc: controlDoc, p: controlParagraph } = await setupWithComment());
-      });
+      ({ zip: trackedZip, doc: trackedDoc, p: trackedParagraph } = await setupWithComment());
+      ({ zip: controlZip, doc: controlDoc, p: controlParagraph } = await setupWithComment());
 
-      await when('the same root comment is added with and without revision context under deterministic metadata', async () => {
+      {
         await withDeterministicMetadata([0.111111111], async () => {
           await addComment(controlDoc, controlZip, {
             paragraphEl: controlParagraph,
@@ -1582,9 +1449,9 @@ describe('comments — edge cases and branch coverage', () => {
         trackedPeopleXml = await trackedZip.readText('word/people.xml');
         controlCommentsXml = await controlZip.readText('word/comments.xml');
         controlPeopleXml = await controlZip.readText('word/people.xml');
-      });
+      }
 
-      await then('only the reference run is wrapped in w:ins while comments.xml and people.xml stay identical', () => {
+      {
         expect(directChildElementNames(trackedParagraph)).toEqual([
           'commentRangeStart',
           'r',
@@ -1611,10 +1478,10 @@ describe('comments — edge cases and branch coverage', () => {
 
         expect(trackedCommentsXml).toBe(controlCommentsXml);
         expect(trackedPeopleXml).toBe(controlPeopleXml);
-      });
+      }
     });
 
-    test('deleteComment wraps the removed commentReference run in w:del while range markers are still removed', async ({ given, when, then }: AllureBddContext) => {
+    test('deleteComment wraps the removed commentReference run in w:del while range markers are still removed', async () => {
       let trackedZip: DocxZip;
       let trackedDoc: Document;
       let trackedParagraph: Element;
@@ -1634,7 +1501,7 @@ describe('comments — edge cases and branch coverage', () => {
         idState: createRevisionIdState(),
       });
 
-      await given('two identical documents with the same root comment already inserted', async () => {
+      {
         ({ zip: trackedZip, doc: trackedDoc, p: trackedParagraph } = await setupWithComment());
         ({ zip: controlZip, doc: controlDoc, p: controlParagraph } = await setupWithComment());
 
@@ -1657,21 +1524,19 @@ describe('comments — edge cases and branch coverage', () => {
             text: 'Delete me',
           });
         });
-      });
+      }
 
-      await when('the comment is deleted with and without tracked-change context', async () => {
-        await deleteComment(controlDoc, controlZip, { commentId: 0 });
-        await deleteComment(trackedDoc, trackedZip, { commentId: 0 }, ctx);
+      await deleteComment(controlDoc, controlZip, { commentId: 0 });
+      await deleteComment(trackedDoc, trackedZip, { commentId: 0 }, ctx);
 
-        trackedCommentsXml = await trackedZip.readText('word/comments.xml');
-        trackedCommentsExtendedXml = await trackedZip.readText('word/commentsExtended.xml');
-        trackedPeopleXml = await trackedZip.readText('word/people.xml');
-        controlCommentsXml = await controlZip.readText('word/comments.xml');
-        controlCommentsExtendedXml = await controlZip.readText('word/commentsExtended.xml');
-        controlPeopleXml = await controlZip.readText('word/people.xml');
-      });
+      trackedCommentsXml = await trackedZip.readText('word/comments.xml');
+      trackedCommentsExtendedXml = await trackedZip.readText('word/commentsExtended.xml');
+      trackedPeopleXml = await trackedZip.readText('word/people.xml');
+      controlCommentsXml = await controlZip.readText('word/comments.xml');
+      controlCommentsExtendedXml = await controlZip.readText('word/commentsExtended.xml');
+      controlPeopleXml = await controlZip.readText('word/people.xml');
 
-      await then('the tracked body keeps the reference run under w:del and the side-part writes match the legacy path', () => {
+      {
         expect(trackedParagraph.getElementsByTagNameNS(W_NS, W.commentRangeStart)).toHaveLength(0);
         expect(trackedParagraph.getElementsByTagNameNS(W_NS, W.commentRangeEnd)).toHaveLength(0);
         expect(directChildElementNames(trackedParagraph)).toEqual(['r', 'del', 'r']);
@@ -1689,10 +1554,10 @@ describe('comments — edge cases and branch coverage', () => {
         expect(trackedCommentsXml).toBe(controlCommentsXml);
         expect(trackedCommentsExtendedXml).toBe(controlCommentsExtendedXml);
         expect(trackedPeopleXml).toBe(controlPeopleXml);
-      });
+      }
     });
 
-    test('addCommentReply accepts ctx but leaves the document body untouched while side-part writes stay identical', async ({ given, when, then }: AllureBddContext) => {
+    test('addCommentReply accepts ctx but leaves the document body untouched while side-part writes stay identical', async () => {
       let trackedZip: DocxZip;
       let trackedDoc: Document;
       let trackedParagraph: Element;
@@ -1715,7 +1580,7 @@ describe('comments — edge cases and branch coverage', () => {
         idState: createRevisionIdState(),
       });
 
-      await given('two identical documents with the same root comment already added', async () => {
+      {
         ({ zip: trackedZip, doc: trackedDoc, p: trackedParagraph } = await setupWithComment());
         ({ zip: controlZip, doc: controlDoc, p: controlParagraph } = await setupWithComment());
 
@@ -1740,9 +1605,9 @@ describe('comments — edge cases and branch coverage', () => {
         });
 
         trackedBodyBeforeReply = serializeXml(trackedDoc);
-      });
+      }
 
-      await when('a threaded reply is added with and without ctx under deterministic metadata', async () => {
+      {
         await withDeterministicMetadata([0.444444444], async () => {
           await addCommentReply(controlDoc, controlZip, {
             parentCommentId: 0,
@@ -1767,22 +1632,21 @@ describe('comments — edge cases and branch coverage', () => {
         controlCommentsXml = await controlZip.readText('word/comments.xml');
         controlCommentsExtendedXml = await controlZip.readText('word/commentsExtended.xml');
         controlPeopleXml = await controlZip.readText('word/people.xml');
-      });
+      }
 
-      await then('the body remains unchanged with no insertion or deletion wrappers, and side-part writes match', () => {
-        expect(trackedBodyAfterReply).toBe(trackedBodyBeforeReply);
-        expect(trackedBodyAfterReply).toBe(controlBodyAfterReply);
-        expect(trackedDoc.getElementsByTagNameNS(W_NS, 'ins')).toHaveLength(0);
-        expect(trackedDoc.getElementsByTagNameNS(W_NS, 'del')).toHaveLength(0);
+      expect(trackedBodyAfterReply).toBe(trackedBodyBeforeReply);
+      expect(trackedBodyAfterReply).toBe(controlBodyAfterReply);
+      expect(trackedDoc.getElementsByTagNameNS(W_NS, 'ins')).toHaveLength(0);
+      expect(trackedDoc.getElementsByTagNameNS(W_NS, 'del')).toHaveLength(0);
 
-        expect(trackedCommentsXml).toBe(controlCommentsXml);
-        expect(trackedCommentsExtendedXml).toBe(controlCommentsExtendedXml);
-        expect(trackedPeopleXml).toBe(controlPeopleXml);
-      });
+      expect(trackedCommentsXml).toBe(controlCommentsXml);
+      expect(trackedCommentsExtendedXml).toBe(controlCommentsExtendedXml);
+      expect(trackedPeopleXml).toBe(controlPeopleXml);
     });
 
-    test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.4.2' })(
-      'stamps comment definitions with the caller-supplied RevisionContext date across a UTC/local day boundary', async ({ given, when, then }: AllureBddContext) => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.2
+    test(
+      'stamps comment definitions with the caller-supplied RevisionContext date across a UTC/local day boundary', async () => {
       let zip: DocxZip;
       let doc: Document;
       let paragraph: Element;
@@ -1802,11 +1666,9 @@ describe('comments — edge cases and branch coverage', () => {
         idState: createRevisionIdState(),
       });
 
-      await given('a bootstrapped document and a revision context with a fixed-offset date', async () => {
-        ({ zip, doc, p: paragraph } = await setupWithComment());
-      });
+      ({ zip, doc, p: paragraph } = await setupWithComment());
 
-      await when('a root comment and a threaded reply are added with that context under a frozen process clock', async () => {
+      {
         await withDeterministicMetadata([0.123456789], async () => {
           const { commentId } = await addComment(doc, zip, {
             paragraphEl: paragraph,
@@ -1828,9 +1690,9 @@ describe('comments — edge cases and branch coverage', () => {
         const commentsDoc = parseXml(commentsXml);
         commentEls = Array.from(commentsDoc.getElementsByTagNameNS(W_NS, W.comment)) as Element[];
         bodyInsertion = doc.getElementsByTagNameNS(W_NS, 'ins').item(0) as Element;
-      });
+      }
 
-      await then('root and reply definitions carry the caller date verbatim, matching the body revision, with no process-clock leak', () => {
+      {
         expect(commentEls).toHaveLength(2);
         for (const el of commentEls) {
           expect(el.getAttribute('w:date')).toBe(callerDate);
@@ -1849,20 +1711,18 @@ describe('comments — edge cases and branch coverage', () => {
         // The frozen process clock must not leak into any comment definition.
         expect(commentsXml).not.toContain(frozenClock);
         expect(commentsXml).not.toContain('2026-05-03');
-      });
+      }
     });
 
-    test('stamps comment definitions from the process clock when the revision context is omitted', async ({ given, when, then }: AllureBddContext) => {
+    test('stamps comment definitions from the process clock when the revision context is omitted', async () => {
       let zip: DocxZip;
       let doc: Document;
       let paragraph: Element;
       let commentEls: Element[];
 
-      await given('a bootstrapped document and no revision context', async () => {
-        ({ zip, doc, p: paragraph } = await setupWithComment());
-      });
+      ({ zip, doc, p: paragraph } = await setupWithComment());
 
-      await when('a root comment and a threaded reply are added without ctx under a frozen process clock', async () => {
+      {
         await withDeterministicMetadata([0.987654321], async () => {
           const { commentId } = await addComment(doc, zip, {
             paragraphEl: paragraph,
@@ -1881,18 +1741,19 @@ describe('comments — edge cases and branch coverage', () => {
         const commentsXml = await zip.readText('word/comments.xml');
         const commentsDoc = parseXml(commentsXml);
         commentEls = Array.from(commentsDoc.getElementsByTagNameNS(W_NS, W.comment)) as Element[];
-      });
+      }
 
-      await then('both definitions default to the current-time stamp', () => {
+      {
         expect(commentEls).toHaveLength(2);
         for (const el of commentEls) {
           expect(el.getAttribute('w:date')).toBe('2026-05-03T14:15:16Z');
         }
-      });
+      }
     });
 
-    test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.4.2' })(
-      'stamps comment definitions with an explicit params.date and emits no revision markup when ctx is omitted', async ({ given, when, then }: AllureBddContext) => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.2
+    test(
+      'stamps comment definitions with an explicit params.date and emits no revision markup when ctx is omitted', async () => {
       let zip: DocxZip;
       let doc: Document;
       let paragraph: Element;
@@ -1904,11 +1765,9 @@ describe('comments — edge cases and branch coverage', () => {
       const definitionDate = '2026-01-15T23:30:00-05:00';
       const frozenClock = '2026-05-03T14:15:16Z';
 
-      await given('a bootstrapped document and no revision context', async () => {
-        ({ zip, doc, p: paragraph } = await setupWithComment());
-      });
+      ({ zip, doc, p: paragraph } = await setupWithComment());
 
-      await when('a root comment and a threaded reply are added with params.date under a frozen process clock', async () => {
+      {
         await withDeterministicMetadata([0.135791113], async () => {
           const { commentId } = await addComment(doc, zip, {
             paragraphEl: paragraph,
@@ -1931,9 +1790,9 @@ describe('comments — edge cases and branch coverage', () => {
         const commentsDoc = parseXml(await zip.readText('word/comments.xml'));
         commentEls = Array.from(commentsDoc.getElementsByTagNameNS(W_NS, W.comment)) as Element[];
         bodyXml = serializeXml(doc);
-      });
+      }
 
-      await then('both definitions carry the explicit date and the body holds an untracked reference run', () => {
+      {
         expect(commentEls).toHaveLength(2);
         for (const el of commentEls) {
           expect(el.getAttribute('w:date')).toBe(definitionDate);
@@ -1942,10 +1801,10 @@ describe('comments — edge cases and branch coverage', () => {
         expect(bodyXml).toContain('<w:commentReference');
         expect(doc.getElementsByTagNameNS(W_NS, 'ins')).toHaveLength(0);
         expect(doc.getElementsByTagNameNS(W_NS, 'del')).toHaveLength(0);
-      });
+      }
     });
 
-    test('writes no w:date when params.date is null and still stamps the process clock when it is omitted', async ({ given, when, then }: AllureBddContext) => {
+    test('writes no w:date when params.date is null and still stamps the process clock when it is omitted', async () => {
       let zip: DocxZip;
       let doc: Document;
       let paragraph: Element;
@@ -1961,11 +1820,9 @@ describe('comments — edge cases and branch coverage', () => {
         idState: createRevisionIdState(),
       });
 
-      await given('a bootstrapped document and a frozen process clock', async () => {
-        ({ zip, doc, p: paragraph } = await setupWithComment());
-      });
+      ({ zip, doc, p: paragraph } = await setupWithComment());
 
-      await when('a null-dated root and reply, a null-dated root under a revision context, and an undated root are added', async () => {
+      {
         await withDeterministicMetadata([0.1357, 0.2468, 0.3579, 0.4680], async () => {
           const nullDated = await addComment(doc, zip, {
             paragraphEl: paragraph, start: 0, end: 5, author: 'Reviewer', initials: 'RV', text: 'No date', date: null,
@@ -1983,30 +1840,25 @@ describe('comments — edge cases and branch coverage', () => {
 
         const commentsDoc = parseXml(await zip.readText('word/comments.xml'));
         commentEls = Array.from(commentsDoc.getElementsByTagNameNS(W_NS, W.comment)) as Element[];
-      });
+      }
 
-      await then('the three null-dated definitions carry no w:date and the undated one carries the clock', () => {
-        expect(commentEls).toHaveLength(4);
-        expect(commentEls.slice(0, 3).map((el) => el.hasAttribute('w:date'))).toEqual([false, false, false]);
-        expect(commentEls.slice(0, 3).map((el) => el.getAttribute('w:author'))).toEqual(['Reviewer', 'Responder', 'Reviewer']);
-        expect(commentEls[3]!.getAttribute('w:date')).toBe(frozenClock);
-      });
+      expect(commentEls).toHaveLength(4);
+      expect(commentEls.slice(0, 3).map((el) => el.hasAttribute('w:date'))).toEqual([false, false, false]);
+      expect(commentEls.slice(0, 3).map((el) => el.getAttribute('w:author'))).toEqual(['Reviewer', 'Responder', 'Reviewer']);
+      expect(commentEls[3]!.getAttribute('w:date')).toBe(frozenClock);
     });
 
-    test('preserves the legacy untracked body behavior when ctx is omitted for addComment, addCommentReply, and deleteComment', async ({ given, when, then }: AllureBddContext) => {
+    test('preserves the legacy untracked body behavior when ctx is omitted for addComment, addCommentReply, and deleteComment', async () => {
       let zip: DocxZip;
       let doc: Document;
       let paragraph: Element;
       let bodyAfterAdd: string;
       let bodyAfterReply: string;
-      let commentId: number;
 
-      await given('a bootstrapped document with a single paragraph', async () => {
-        ({ zip, doc, p: paragraph } = await setupWithComment());
-      });
+      ({ zip, doc, p: paragraph } = await setupWithComment());
 
-      await when('the comment lifecycle runs without a revision context', async () => {
-        await withDeterministicMetadata([0.555555555], async () => {
+      {
+        const commentId = await withDeterministicMetadata([0.555555555], async () => {
           const result = await addComment(doc, zip, {
             paragraphEl: paragraph,
             start: 0,
@@ -2014,7 +1866,7 @@ describe('comments — edge cases and branch coverage', () => {
             author: 'Reviewer',
             text: 'Legacy root comment',
           });
-          commentId = result.commentId;
+          return result.commentId;
         });
 
         bodyAfterAdd = serializeXml(doc);
@@ -2029,9 +1881,9 @@ describe('comments — edge cases and branch coverage', () => {
 
         bodyAfterReply = serializeXml(doc);
         await deleteComment(doc, zip, { commentId });
-      });
+      }
 
-      await then('the body follows the historical untracked path with no w:ins or w:del markup', () => {
+      {
         expect(bodyAfterAdd).toContain('<w:commentRangeStart');
         expect(bodyAfterAdd).toContain('<w:commentRangeEnd');
         expect(bodyAfterAdd).toContain('<w:commentReference');
@@ -2046,18 +1898,19 @@ describe('comments — edge cases and branch coverage', () => {
         expect(remainingRuns.map((run) => run.textContent)).toEqual(['Hello', ' World']);
         expect(doc.getElementsByTagNameNS(W_NS, 'ins')).toHaveLength(0);
         expect(doc.getElementsByTagNameNS(W_NS, 'del')).toHaveLength(0);
-      });
+      }
     });
 
-    test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.4.5' })(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
+    test(
       'preserves sibling runs when an untracked comment reference shares a tracked-insertion wrapper',
-      async ({ given, when, then }: AllureBddContext) => {
+      async () => {
         let zip: DocxZip;
         let doc: Document;
         let paragraph: Element;
         let insertion: Element;
 
-        await given('a comment reference run inside an insertion that also contains visible sibling runs', async () => {
+        {
           ({ zip, doc, p: paragraph } = await setupWithComment());
           await withDeterministicMetadata([0.777777777], async () => {
             await addComment(doc, zip, {
@@ -2088,25 +1941,21 @@ describe('comments — edge cases and branch coverage', () => {
           insertion.appendChild(beforeRun);
           insertion.appendChild(referenceRun);
           insertion.appendChild(afterRun);
-        });
+        }
 
-        await when('the comment is deleted without recording a new revision', async () => {
-          await deleteComment(doc, zip, { commentId: 0 });
-        });
+        await deleteComment(doc, zip, { commentId: 0 });
 
-        await then('only the reference run is removed and the non-empty insertion remains intact', () => {
-          expect(paragraph.getElementsByTagNameNS(W_NS, W.commentRangeStart)).toHaveLength(0);
-          expect(paragraph.getElementsByTagNameNS(W_NS, W.commentRangeEnd)).toHaveLength(0);
-          expect(paragraph.getElementsByTagNameNS(W_NS, W.commentReference)).toHaveLength(0);
-          expect(paragraph.getElementsByTagNameNS(W_NS, 'ins')).toHaveLength(1);
-          expect(insertion.parentNode).toBe(paragraph);
-          expect(insertion.getElementsByTagNameNS(W_NS, W.r)).toHaveLength(2);
-          expect(insertion.textContent).toBe('Keep beforeKeep after');
-        });
+        expect(paragraph.getElementsByTagNameNS(W_NS, W.commentRangeStart)).toHaveLength(0);
+        expect(paragraph.getElementsByTagNameNS(W_NS, W.commentRangeEnd)).toHaveLength(0);
+        expect(paragraph.getElementsByTagNameNS(W_NS, W.commentReference)).toHaveLength(0);
+        expect(paragraph.getElementsByTagNameNS(W_NS, 'ins')).toHaveLength(1);
+        expect(insertion.parentNode).toBe(paragraph);
+        expect(insertion.getElementsByTagNameNS(W_NS, W.r)).toHaveLength(2);
+        expect(insertion.textContent).toBe('Keep beforeKeep after');
       },
     );
 
-    test('allocates distinct revision IDs across tracked addComment and deleteComment operations sharing one context', async ({ given, when, then }: AllureBddContext) => {
+    test('allocates distinct revision IDs across tracked addComment and deleteComment operations sharing one context', async () => {
       let zip: DocxZip;
       let doc: Document;
       let firstParagraph: Element;
@@ -2119,7 +1968,7 @@ describe('comments — edge cases and branch coverage', () => {
         idState: createRevisionIdState(),
       });
 
-      await given('a two-paragraph document with one existing untracked comment', async () => {
+      {
         ({ zip, doc } = await setupWithComment(
           '<w:p><w:r><w:t>Alpha</w:t></w:r></w:p><w:p><w:r><w:t>Beta</w:t></w:r></w:p>',
         ));
@@ -2135,9 +1984,9 @@ describe('comments — edge cases and branch coverage', () => {
             text: 'Delete this one',
           });
         });
-      });
+      }
 
-      await when('a tracked add and tracked delete share the same revision context', async () => {
+      {
         await withDeterministicMetadata([0.888888888], async () => {
           await addComment(doc, zip, {
             paragraphEl: secondParagraph,
@@ -2154,15 +2003,13 @@ describe('comments — edge cases and branch coverage', () => {
           ...Array.from(doc.getElementsByTagNameNS(W_NS, 'ins')),
           ...Array.from(doc.getElementsByTagNameNS(W_NS, 'del')),
         ].map((element) => Number((element as Element).getAttribute('w:id')));
-      });
+      }
 
-      await then('the insertion and deletion wrappers use distinct revision IDs from the shared allocator', () => {
-        expect(emittedIds.slice().sort((left, right) => left - right)).toEqual([1, 2]);
-        expect(new Set(emittedIds).size).toBe(2);
-      });
+      expect(emittedIds.slice().sort((left, right) => left - right)).toEqual([1, 2]);
+      expect(new Set(emittedIds).size).toBe(2);
     });
 
-    test('tracked deleteComment of a tracked addComment yields nested w:ins > w:del around the reference run', async ({ given, when, then }: AllureBddContext) => {
+    test('tracked deleteComment of a tracked addComment yields nested w:ins > w:del around the reference run', async () => {
       let zip: DocxZip;
       let doc: Document;
       let p: Element;
@@ -2174,7 +2021,7 @@ describe('comments — edge cases and branch coverage', () => {
         idState: createRevisionIdState(),
       });
 
-      await given('a bootstrapped document with a tracked-added comment whose reference is wrapped in w:ins', async () => {
+      {
         ({ zip, doc, p } = await setupWithComment());
 
         await withDeterministicMetadata([0.222222222], async () => {
@@ -2191,17 +2038,17 @@ describe('comments — edge cases and branch coverage', () => {
         const insertion = p.getElementsByTagNameNS(W_NS, 'ins').item(0) as Element | null;
         expect(insertion).toBeTruthy();
         expect(insertion!.getElementsByTagNameNS(W_NS, W.commentReference)).toHaveLength(1);
-      });
+      }
 
-      await when('the comment is deleted under the same tracked revision context', async () => {
+      {
         await deleteComment(doc, zip, { commentId: 0 }, ctx);
 
         const deletions = p.getElementsByTagNameNS(W_NS, 'del');
         expect(deletions).toHaveLength(1);
         nestedDeletion = deletions.item(0) as Element;
-      });
+      }
 
-      await then('the deletion wrapper sits inside the original insertion wrapper', () => {
+      {
         const parentIns = nestedDeletion.parentNode as Element;
         expect(parentIns).toBeTruthy();
         expect(parentIns.namespaceURI).toBe(W_NS);
@@ -2215,10 +2062,10 @@ describe('comments — edge cases and branch coverage', () => {
         // commentRangeStart / commentRangeEnd are still removed entirely.
         expect(p.getElementsByTagNameNS(W_NS, W.commentRangeStart)).toHaveLength(0);
         expect(p.getElementsByTagNameNS(W_NS, W.commentRangeEnd)).toHaveLength(0);
-      });
+      }
     });
 
-    test('addComment with ctx wraps the reference run on an empty paragraph (no-runs branch)', async ({ given, when, then }: AllureBddContext) => {
+    test('addComment with ctx wraps the reference run on an empty paragraph (no-runs branch)', async () => {
       let zip: DocxZip;
       let doc: Document;
       let p: Element;
@@ -2229,11 +2076,9 @@ describe('comments — edge cases and branch coverage', () => {
         idState: createRevisionIdState(),
       });
 
-      await given('a bootstrapped document whose paragraph has no runs', async () => {
-        ({ zip, doc, p } = await setupWithComment('<w:p></w:p>'));
-      });
+      ({ zip, doc, p } = await setupWithComment('<w:p></w:p>'));
 
-      await when('addComment is called with ctx on the empty paragraph', async () => {
+      {
         await withDeterministicMetadata([0.333333333], async () => {
           await addComment(doc, zip, {
             paragraphEl: p,
@@ -2241,9 +2086,9 @@ describe('comments — edge cases and branch coverage', () => {
             text: 'Empty paragraph comment',
           }, ctx);
         });
-      });
+      }
 
-      await then('the reference run is wrapped in w:ins; rangeStart/End are bare children of the paragraph', () => {
+      {
         expect(directChildElementNames(p)).toEqual([
           'commentRangeStart',
           'commentRangeEnd',
@@ -2252,10 +2097,10 @@ describe('comments — edge cases and branch coverage', () => {
         const insertion = p.getElementsByTagNameNS(W_NS, 'ins').item(0) as Element;
         expect(insertion.getAttribute('w:author')).toBe('SafeDocX AI');
         expect(insertion.getElementsByTagNameNS(W_NS, W.commentReference)).toHaveLength(1);
-      });
+      }
     });
 
-    test('addComment with ctx wraps the reference run in the collapsed-range branch (start === end)', async ({ given, when, then }: AllureBddContext) => {
+    test('addComment with ctx wraps the reference run in the collapsed-range branch (start === end)', async () => {
       let zip: DocxZip;
       let doc: Document;
       let p: Element;
@@ -2266,11 +2111,9 @@ describe('comments — edge cases and branch coverage', () => {
         idState: createRevisionIdState(),
       });
 
-      await given('a bootstrapped document with a single-run paragraph', async () => {
-        ({ zip, doc, p } = await setupWithComment());
-      });
+      ({ zip, doc, p } = await setupWithComment());
 
-      await when('addComment is called with a collapsed range (caret) and ctx', async () => {
+      {
         await withDeterministicMetadata([0.444444444], async () => {
           await addComment(doc, zip, {
             paragraphEl: p,
@@ -2280,9 +2123,9 @@ describe('comments — edge cases and branch coverage', () => {
             text: 'Collapsed-range comment',
           }, ctx);
         });
-      });
+      }
 
-      await then('the reference run sits inside w:ins between the collapsed rangeStart/End markers', () => {
+      {
         const insertion = p.getElementsByTagNameNS(W_NS, 'ins').item(0) as Element;
         expect(insertion).toBeTruthy();
         expect(insertion.getAttribute('w:author')).toBe('SafeDocX AI');
@@ -2296,7 +2139,7 @@ describe('comments — edge cases and branch coverage', () => {
         // rangeStart/End are NOT inside the insertion wrapper (markers stay metadata).
         expect(insertion.contains(rangeStart)).toBe(false);
         expect(insertion.contains(rangeEnd)).toBe(false);
-      });
+      }
     });
   });
 });
@@ -2309,8 +2152,7 @@ describe('comments — edge cases and branch coverage', () => {
  * named, whether the symbol has its own run or sits mid-run.
  */
 describe('comments — symbol characters in the anchored text (#1046)', () => {
-  const symbolTest = test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.3.30' });
-  const CHECKBOX = '<w:sym w:font="Wingdings" w:char="F0A8"/>';
+    const CHECKBOX = '<w:sym w:font="Wingdings" w:char="F0A8"/>';
   const OWN_RUN = `<w:p><w:r><w:t xml:space="preserve">Alpha </w:t></w:r><w:r><w:rPr><w:rFonts w:ascii="Wingdings" w:hAnsi="Wingdings"/></w:rPr>${CHECKBOX}</w:r><w:r><w:t xml:space="preserve"> Bravo</w:t></w:r></w:p>`;
   const MID_RUN = `<w:p><w:r><w:t xml:space="preserve">Alpha </w:t>${CHECKBOX}<w:t xml:space="preserve"> Bravo</w:t></w:r></w:p>`;
   const TEXT = 'Alpha \uF0A8 Bravo';
@@ -2334,42 +2176,36 @@ describe('comments — symbol characters in the anchored text (#1046)', () => {
   };
 
   for (const [layout, bodyXml] of [['its own run', OWN_RUN], ['mid-run', MID_RUN]] as const) {
-    symbolTest(`a comment on the word after a symbol in ${layout} covers that word only`, async ({ given, when, then }: AllureBddContext) => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.30
+    test(`a comment on the word after a symbol in ${layout} covers that word only`, async () => {
       let zip!: DocxZip;
       let doc!: Document;
       let p!: Element;
-      await given(`"Alpha <checkbox> Bravo" with the checkbox in ${layout}`, async () => {
-        ({ zip, doc, p } = await setupWithComment(bodyXml));
-      });
-      await when('a comment is added on "Bravo" (offsets 8-13)', async () => {
-        await addComment(doc, zip, { paragraphEl: p, start: 8, end: 13, author: 'Test', text: 'Check this' });
-      });
-      await then('the range holds "Bravo" without the checkbox, and the range metadata reports offsets 8-13', async () => {
+      ({ zip, doc, p } = await setupWithComment(bodyXml));
+      await addComment(doc, zip, { paragraphEl: p, start: 8, end: 13, author: 'Test', text: 'Check this' });
+      {
         expect(anchored(p)).toEqual({ text: 'Bravo', symbols: 0 });
         expect(p.getElementsByTagNameNS(W_NS, 'sym')).toHaveLength(1);
         const [comment] = await getComments(zip, doc);
         expect(comment!.startTextOffset).toBe(8);
         expect(comment!.endTextOffset).toBe(13);
-      });
+      }
     });
 
-    symbolTest(`a comment on the symbol alone in ${layout} covers exactly the glyph`, async ({ given, when, then }: AllureBddContext) => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.30
+    test(`a comment on the symbol alone in ${layout} covers exactly the glyph`, async () => {
       let zip!: DocxZip;
       let doc!: Document;
       let p!: Element;
-      await given(`"Alpha <checkbox> Bravo" with the checkbox in ${layout}`, async () => {
-        ({ zip, doc, p } = await setupWithComment(bodyXml));
-      });
-      await when('a comment is added on offsets 6-7', async () => {
-        await addComment(doc, zip, { paragraphEl: p, start: 6, end: 7, author: 'Test', text: 'Tick this box' });
-      });
-      await then('the range holds only the checkbox and the paragraph text is unchanged', async () => {
+      ({ zip, doc, p } = await setupWithComment(bodyXml));
+      await addComment(doc, zip, { paragraphEl: p, start: 6, end: 7, author: 'Test', text: 'Tick this box' });
+      {
         expect(anchored(p)).toEqual({ text: '\uF0A8', symbols: 1 });
         expect(getParagraphText(p)).toBe(TEXT);
         const [comment] = await getComments(zip, doc);
         expect(comment!.startTextOffset).toBe(6);
         expect(comment!.endTextOffset).toBe(7);
-      });
+      }
     });
   }
 });

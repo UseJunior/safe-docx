@@ -1,8 +1,7 @@
 import { recordDegradations } from '../degradations.js';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { XMLSerializer } from '@xmldom/xmldom';
 import { parseXml, validateBookmarkIntegrity, validateFieldStructure } from '@usejunior/docx-core';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { verifyMoveRelations, verifyTaggedTree, type TaggedMoveRelation, type TaggedNode } from './taggedTree.js';
 import {
   constructTaggedTree,
@@ -13,18 +12,6 @@ import { createPreservePlan, serializeTaggedTree, verifySerializedMoveRanges } f
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import { moveBalanceIssues } from '../integration/strategy-differential-harness.js';
 
-const TEST_FEATURE = 'refactor-tagged-tree-redline-construction';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: TEST_FEATURE });
-const moveConformanceTest = test.conformance(
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.21' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.22' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.23' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.24' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.25' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.26' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.27' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.28' },
-);
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
 function body(paragraphs: readonly string[]): Element {
@@ -82,7 +69,15 @@ describe('serialized move range verifier', () => {
   const relation = verifierRelation();
   const validOtherDirection = rangeStart('To', 20) + moveWrapper('To', 22) + rangeEnd('To', 20);
 
-  moveConformanceTest('reports missing start attribution', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.21
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.23
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.24
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.25
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.26
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.27
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.28
+  test('reports missing start attribution', () => {
     const xml = verifierDocument(
       rangeStart('From', 10, 'move1', false) + moveWrapper('From', 11) + rangeEnd('From', 10) +
       validOtherDirection,
@@ -91,7 +86,15 @@ describe('serialized move range verifier', () => {
       .toContain('move1 from range start lacks attribution');
   });
 
-  moveConformanceTest('reports an illegal range-end name', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.21
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.23
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.24
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.25
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.26
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.27
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.28
+  test('reports an illegal range-end name', () => {
     const xml = verifierDocument(
       rangeStart('From', 10) + moveWrapper('From', 11) + rangeEnd('From', 10, ' w:name="move1"') +
       validOtherDirection,
@@ -100,7 +103,15 @@ describe('serialized move range verifier', () => {
       .toContain('move1 from range end has an illegal name');
   });
 
-  moveConformanceTest('does not count a paragraph-mark move as enclosed content', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.21
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.23
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.24
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.25
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.26
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.27
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.28
+  test('does not count a paragraph-mark move as enclosed content', () => {
     const paragraphMark = '<w:pPr><w:rPr>' +
       '<w:moveFrom w:id="11" w:author="Comparator" w:date="2026-08-14T12:00:00Z"/>' +
       '</w:rPr></w:pPr>';
@@ -111,7 +122,15 @@ describe('serialized move range verifier', () => {
       .toContain('moveFrom:10:range-without-content');
   });
 
-  moveConformanceTest('reports a revision wrapper and range ID collision', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.21
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.23
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.24
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.25
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.26
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.27
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.28
+  test('reports a revision wrapper and range ID collision', () => {
     const xml = verifierDocument(
       rangeStart('From', 10) + moveWrapper('From', 10) + rangeEnd('From', 10) + validOtherDirection,
     );
@@ -119,7 +138,15 @@ describe('serialized move range verifier', () => {
       .toContain('moveFrom revision wrapper reuses a move range id');
   });
 
-  moveConformanceTest('reports overlapping same-direction move containers', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.21
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.23
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.24
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.25
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.26
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.27
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.28
+  test('reports overlapping same-direction move containers', () => {
     const second = verifierRelation('move2', 30, 40);
     const xml = verifierDocument(
       rangeStart('From', 10) + rangeStart('From', 30, 'move2') +
@@ -132,7 +159,15 @@ describe('serialized move range verifier', () => {
       .toContain('from move ranges cross or close out of order');
   });
 
-  moveConformanceTest('accepts independently paired source and destination ranges that interleave', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.21
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.23
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.24
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.25
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.26
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.27
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.28
+  test('accepts independently paired source and destination ranges that interleave', () => {
     const xml = verifierDocument(
       rangeStart('From', 10) + moveWrapper('From', 11) +
       rangeStart('To', 20) + rangeEnd('From', 10) +
@@ -174,22 +209,18 @@ describe('complete tagged-tree construction', () => {
     expect(output).not.toMatch(/<w:(?:ins|del)[^>]*>\s*<w:pPr[ >]/);
   });
 
-  test.openspec('Equal content is tagged both')(
+  test(
     'classifies reordered equal subtrees as explicit moves rather than unrelated del/ins',
-    async ({ given, when, then, and }: AllureBddContext) => {
+    async () => {
       const original = body(['A', 'B']);
       const revised = body(['B', 'A']);
       let result!: ReturnType<typeof constructTaggedTree>;
-      await given('equal paragraph content relocated across sibling order', () => undefined);
-      await when('the complete tree is constructed', () => { result = constructTaggedTree(original, revised); });
-      await then('the projections remain isomorphic', () => {
-        expect(verifyTaggedTree(original, revised, result.tree)).toEqual([]);
-        expect(result.tree.children.some((child) => child.tag === 'both')).toBe(true);
-      });
-      await and('every surviving equal-content side pair belongs to a move relation', () => {
-        expect(result.moves).toHaveLength(1);
-        expect(verifyGlobalEqualContentInvariant(result.tree, result.moves)).toEqual([]);
-      });
+
+      result = constructTaggedTree(original, revised);
+      expect(verifyTaggedTree(original, revised, result.tree)).toEqual([]);
+      expect(result.tree.children.some((child) => child.tag === 'both')).toBe(true);
+      expect(result.moves).toHaveLength(1);
+      expect(verifyGlobalEqualContentInvariant(result.tree, result.moves)).toEqual([]);
     },
   );
 
@@ -244,7 +275,7 @@ describe('complete tagged-tree construction', () => {
     expect(result.moves[0]?.sourceRangeId).not.toBe(result.moves[0]?.destinationRangeId);
   });
 
-  test.openspec('Exact move matching precedes fuzzy matching')(
+  test(
     'binds an exact relocation before assigning a similar residual relocation',
     () => {
       const original = body([
@@ -285,7 +316,7 @@ describe('complete tagged-tree construction', () => {
     },
   );
 
-  test.openspec('Residual matching is globally deterministic')(
+  test(
     'chooses the maximum-weight assignment instead of consuming the first local best match',
     () => {
       expect(globallyPairCandidates([
@@ -317,7 +348,7 @@ describe('complete tagged-tree construction', () => {
     },
   );
 
-  test.openspec('Paired paragraph representatives are not moves')(
+  test(
     'keeps a similar in-place paragraph rewrite as ordinary insertion and deletion ranges',
     () => {
       const original = body(['The supplier delivers detailed monthly reports to the purchaser.']);
@@ -331,7 +362,15 @@ describe('complete tagged-tree construction', () => {
     },
   );
 
-  moveConformanceTest('keeps resegmented runs in text-identical paragraphs out of global moves (#1414)', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.21
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.23
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.24
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.25
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.26
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.27
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.28
+  test('keeps resegmented runs in text-identical paragraphs out of global moves (#1414)', () => {
     for (const terms of [['Alpha', 'Bravo'], ['Alpha', 'Alpha']]) {
       for (const splitSource of [false, true]) {
         const paragraph = (term: string, revised: boolean): string => '<w:p>'
@@ -354,7 +393,15 @@ describe('complete tagged-tree construction', () => {
     }
   });
 
-  moveConformanceTest('still detects non-text runs moved between text-identical paragraph pairs', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.21
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.23
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.24
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.25
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.26
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.27
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.28
+  test('still detects non-text runs moved between text-identical paragraph pairs', () => {
     for (const [localName, content] of [
       ['sym', '<w:sym w:font="Wingdings" w:char="F0FC"/>'],
       ['br', '<w:br w:type="page"/>'],
@@ -547,7 +594,15 @@ describe('complete tagged-tree construction', () => {
     expect(output).not.toContain('1:0:1.');
   });
 
-  moveConformanceTest('balances content wrappers independently from paragraph-mark revisions', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.21
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.23
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.24
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.25
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.26
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.27
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.28
+  test('balances content wrappers independently from paragraph-mark revisions', () => {
     const document = parseXml(serializedReorderedMove());
     const revisions = Array.from(document.getElementsByTagNameNS(W_NS, 'moveFrom'));
     const mark = Array.from(document.getElementsByTagNameNS(W_NS, 'del'))
@@ -561,7 +616,15 @@ describe('complete tagged-tree construction', () => {
       .toContain('move-wrapper-count-unbalanced');
   });
 
-  moveConformanceTest('orders moved paragraph marks after preserved insertion marks', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.21
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.23
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.24
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.25
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.26
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.27
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.28
+  test('orders moved paragraph marks after preserved insertion marks', () => {
     const paragraph = (value: string) => '<w:p><w:pPr><w:rPr>' +
       '<w:ins w:id="900" w:author="Prior" w:date="2020-01-01T00:00:00Z"/>' +
       `</w:rPr></w:pPr><w:r><w:t>${value}</w:t></w:r></w:p>`;
@@ -589,7 +652,15 @@ describe('complete tagged-tree construction', () => {
     ]);
   });
 
-  moveConformanceTest('retains ordinary text vocabulary in run-level move sources', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.21
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.23
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.24
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.25
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.26
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.27
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.28
+  test('retains ordinary text vocabulary in run-level move sources', () => {
     const original = documentWithBody('<w:p><w:r><w:t>Moved words.</w:t></w:r><w:r><w:t>Stable words.</w:t></w:r></w:p>');
     const revised = documentWithBody('<w:p><w:r><w:t>Stable words.</w:t></w:r><w:r><w:t>Moved words.</w:t></w:r></w:p>');
     const originalParagraph = original.getElementsByTagNameNS(W_NS, 'p')[0]!;
@@ -629,7 +700,15 @@ describe('complete tagged-tree construction', () => {
     expect(runLevelMoveFrom!.getElementsByTagNameNS(W_NS, 'delText')).toHaveLength(0);
   });
 
-  moveConformanceTest.openspec('Move source markup structure')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.21
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.23
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.24
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.25
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.26
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.27
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.28
+  test(
     'serializes the tagged source range around moved-from content',
     () => {
       const output = serializedReorderedMove();
@@ -653,7 +732,15 @@ describe('complete tagged-tree construction', () => {
     },
   );
 
-  moveConformanceTest.openspec('Move destination markup structure')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.21
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.23
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.24
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.25
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.26
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.27
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.28
+  test(
     'serializes the tagged destination range around moved-to content',
     () => {
       const output = serializedReorderedMove();
@@ -679,7 +766,15 @@ describe('complete tagged-tree construction', () => {
     },
   );
 
-  moveConformanceTest.openspec('Range IDs properly paired')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.21
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.23
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.24
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.25
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.26
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.27
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.28
+  test(
     'serializes one balanced, named range per move direction',
     () => {
     const original = body(['A', 'B']);

@@ -9,19 +9,12 @@
  * across all stories balance.
  */
 
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import JSZip from 'jszip';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { AncillaryStorySafetyError, compareDocuments } from '@usejunior/docx-compare';
 
 // Comparisons here pass errorDetail: 'full' because the tests read failure
 // details, which the default 'redacted' removes.
-
-const TEST_FEATURE = 'Cross-story Field Closure (#212)';
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.18' });
 
 const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
 const NS14 = 'xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"';
@@ -131,16 +124,15 @@ const END_ONLY_FIELD_FOOTNOTE_BODY =
   `</w:p>`;
 
 describe('Cross-story field-closure check (issue #212) — pipeline-level', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
   test(
     'inplace comparison with a malformed field inside a footnote rejects the terminal rebuild',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let original: Buffer = Buffer.alloc(0);
       let revised: Buffer = Buffer.alloc(0);
       let rejection: Promise<Awaited<ReturnType<typeof compareDocuments>>>;
 
-      await given(
-        'original/revised pair whose footnotes sidecar contains a fldChar begin with no matching end',
-        async () => {
+      {
           const malformedFootnotes = VALID_FOOTNOTES(UNCLOSED_FIELD_FOOTNOTE_BODY);
           original = await buildDocxWithFootnotes({
             bodyXml: BODY_WITH_FOOTNOTE_REF('Hello'),
@@ -150,43 +142,37 @@ describe('Cross-story field-closure check (issue #212) — pipeline-level', () =
             bodyXml: BODY_WITH_FOOTNOTE_REF('Hello world'),
             footnotesXml: malformedFootnotes,
           });
-        },
-      );
+        }
 
-      await when('compared in inplace mode', async () => {
-        rejection = compareDocuments(original, revised, {
-        errorDetail: 'full',
-        });
+      rejection = compareDocuments(original, revised, {
+      errorDetail: 'full',
       });
 
-      await then('the rebuilt candidate fails closed with structured ancillary diagnostics', async () => {
-        await expect(rejection).rejects.toBeInstanceOf(AncillaryStorySafetyError);
-        await expect(rejection).rejects.toMatchObject({
-          issues: expect.arrayContaining([
-            expect.objectContaining({
-              code: 'FIELD_UNCLOSED_DEPTH',
-              locator: expect.objectContaining({
-                locatorType: 'note_entry',
-                normalizedPartPath: 'word/footnotes.xml',
-                entryId: '1',
-              }),
+      await expect(rejection).rejects.toBeInstanceOf(AncillaryStorySafetyError);
+      await expect(rejection).rejects.toMatchObject({
+        issues: expect.arrayContaining([
+          expect.objectContaining({
+            code: 'FIELD_UNCLOSED_DEPTH',
+            locator: expect.objectContaining({
+              locatorType: 'note_entry',
+              normalizedPartPath: 'word/footnotes.xml',
+              entryId: '1',
             }),
-          ]),
-        });
+          }),
+        ]),
       });
     },
   );
 
-  test.openspec('Rebuild fallback only after all inplace passes fail')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  test(
     'globally-balanced but per-story-unbalanced field across body and footnote is rejected',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let original: Buffer = Buffer.alloc(0);
       let revised: Buffer = Buffer.alloc(0);
       let rejection: Promise<Awaited<ReturnType<typeof compareDocuments>>>;
 
-      await given(
-        'a docx whose body opens a field that never closes and ONE archive has a footnote with a stray end',
-        async () => {
+      {
           // The safety check validates sidecars from BOTH original and revised
           // archives. Putting the malformed footnote in only ONE archive
           // ensures the safety stream contains exactly one stray `end`. The
@@ -209,48 +195,44 @@ describe('Cross-story field-closure check (issue #212) — pipeline-level', () =
             bodyXml: BODY_WITH_OPEN_FIELD_AND_FOOTNOTE_REF('Hello world'),
             footnotesXml: cleanFootnotes,
           });
-        },
-      );
+        }
 
-      await when('compared in inplace mode', async () => {
-        rejection = compareDocuments(original, revised, {
-        errorDetail: 'full',
-        });
+      rejection = compareDocuments(original, revised, {
+      errorDetail: 'full',
       });
 
-      await then('the original-based terminal rebuild rejects the malformed note entry', async () => {
-        await expect(rejection).rejects.toBeInstanceOf(AncillaryStorySafetyError);
-        // The edited note is compared in place (#1389), so the original's
-        // stray field markers land in the one compared definition, which
-        // keeps the revised side's collision-safe id.
-        await expect(rejection).rejects.toMatchObject({
-          issues: expect.arrayContaining([
-            expect.objectContaining({
-              code: 'FIELD_STRAY_SEPARATOR',
-              locator: expect.objectContaining({
-                locatorType: 'note_entry',
-                normalizedPartPath: 'word/footnotes.xml',
-                entryId: '2',
-              }),
+      await expect(rejection).rejects.toBeInstanceOf(AncillaryStorySafetyError);
+      // The edited note is compared in place (#1389), so the original's
+      // stray field markers land in the one compared definition, which
+      // keeps the revised side's collision-safe id.
+      await expect(rejection).rejects.toMatchObject({
+        issues: expect.arrayContaining([
+          expect.objectContaining({
+            code: 'FIELD_STRAY_SEPARATOR',
+            locator: expect.objectContaining({
+              locatorType: 'note_entry',
+              normalizedPartPath: 'word/footnotes.xml',
+              entryId: '2',
             }),
-            expect.objectContaining({
-              code: 'FIELD_STRAY_END',
-              locator: expect.objectContaining({ entryId: '2' }),
-            }),
-          ]),
-        });
+          }),
+          expect.objectContaining({
+            code: 'FIELD_STRAY_END',
+            locator: expect.objectContaining({ entryId: '2' }),
+          }),
+        ]),
       });
     },
   );
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
   test(
     'inplace comparison with valid footnote fields succeeds without a safety fallback',
-    async ({ given, when, then, attachPrettyJson }: AllureBddContext) => {
+    async () => {
       let original: Buffer = Buffer.alloc(0);
       let revised: Buffer = Buffer.alloc(0);
       let result: Awaited<ReturnType<typeof compareDocuments>>;
 
-      await given('original/revised pair whose footnote is a plain non-field paragraph', async () => {
+      {
         const footnotesXml = VALID_FOOTNOTES(PLAIN_FOOTNOTE_BODY);
         original = await buildDocxWithFootnotes({
           bodyXml: BODY_WITH_FOOTNOTE_REF('Hello'),
@@ -260,20 +242,13 @@ describe('Cross-story field-closure check (issue #212) — pipeline-level', () =
           bodyXml: BODY_WITH_FOOTNOTE_REF('Hello world'),
           footnotesXml,
         });
+      }
+
+      result = await compareDocuments(original, revised, {
+      errorDetail: 'full',
       });
 
-      await when('compared in inplace mode', async () => {
-        result = await compareDocuments(original, revised, {
-        errorDetail: 'full',
-        });
-        await attachPrettyJson('comparison-metadata.json', {
-          engine: result.engine,
-        });
-      });
-
-      await then('the valid field structure publishes through the tagged engine', () => {
-        expect(result.engine).toBe('tagged-tree');
-      });
+      expect(result.engine).toBe('tagged-tree');
     },
   );
 });

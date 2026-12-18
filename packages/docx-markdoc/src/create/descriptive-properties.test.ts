@@ -1,15 +1,7 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxZip, parseXml } from '@usejunior/docx-core';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { createDocumentFromMarkdoc as create } from './create.js';
 import { pullCreationEdits } from './pull.js';
-
-const TEST_FEATURE = 'add-created-core-properties';
-const test = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Descriptive Document Properties',
-  severity: 'normal',
-}).conformance({ spec: 'ECMA-376', edition: 5, part: 2, section: '8.2' });
 
 const properties = { subject: 'Goods & services', description: 'Note: <sample>', keywords: 'one, two', category: 'Draft' };
 const lines = Object.entries(properties).map(([key, value]) => key + ': ' + value);
@@ -22,7 +14,8 @@ async function core(docx: Buffer) {
 }
 
 describe('Descriptive document properties', () => {
-  test.openspec('[SDX-MDOC-COREMETA-01] Descriptive properties are written and checked')(
+  // @conformance ECMA-376 edition 5, Part 2 § 8.2
+  test(
     'Scenario: Descriptive properties are written and checked',
     async () => {
       const built = await create(source);
@@ -44,7 +37,8 @@ describe('Descriptive document properties', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-COREMETA-02] Pull preserves source properties and reports edits')(
+  // @conformance ECMA-376 edition 5, Part 2 § 8.2
+  test(
     'Scenario: Pull preserves source properties and reports edits',
     async () => {
       const base = await create(source);

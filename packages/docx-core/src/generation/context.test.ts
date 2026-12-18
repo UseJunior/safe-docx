@@ -1,10 +1,6 @@
-import { describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { CompileContext } from './context.js';
 import { GenerationInternalError } from './errors.js';
-
-const TEST_FEATURE = 'add-docx-generation';
-const test = testAllure.epic('Document Generation').withLabels({ feature: TEST_FEATURE });
 
 describe('generation context invariants', () => {
   test('reserves allocated names and skips explicitly registered or written parts', () => {
@@ -42,7 +38,7 @@ describe('generation context invariants', () => {
     expect(ctx.allocateRid()).toBe('rId3');
   });
 
-  test.openspec('[SDX-GEN-014] registered parts require content before assembly')('requires registered content and allows recovery after failed assembly', () => {
+  test('requires registered content and allows recovery after failed assembly', () => {
     const ctx = new CompileContext();
     ctx.setFileContent('[Content_Types].xml', '<Types/>');
     ctx.registerPart('word/header1.xml', 'header');

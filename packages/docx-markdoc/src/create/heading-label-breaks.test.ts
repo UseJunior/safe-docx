@@ -2,9 +2,8 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
-import { afterEach, describe, expect } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
 import { parseXml, serializeXml } from '@usejunior/docx-core';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { commandHelp } from '../cli-help.js';
 import { lintCreationSource } from './cli-create.js';
 import { createDocumentFromMarkdoc, headingFormatsCheck } from './create.js';
@@ -12,17 +11,6 @@ import { comparePdfWords, projectSourceText } from './oracle.js';
 import { resolveCreationProfile } from './profile.js';
 import { pullCreationEdits } from './pull.js';
 import { readCreatedDocx } from './readback.js';
-
-const TEST_FEATURE = 'add-created-heading-label-breaks';
-const test = testAllure
-  .epic('DOCX Markdoc')
-  .withLabels({
-    feature: TEST_FEATURE,
-    story: 'Issue 1783 Article label and heading text on separate lines from the style profile',
-    severity: 'critical',
-  })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.9.28' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.3.1' });
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -107,7 +95,9 @@ afterEach(async () => {
 });
 
 describe('Traceability: Article label and heading text on separate lines in created documents', () => {
-  test.openspec('[SDX-MDOC-LABELBREAK-01] an Article label stands on its own line over its heading text in one live paragraph')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.28
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.1
+  test(
     'Scenario: an Article label stands on its own line over its heading text in one live paragraph',
     async () => {
       const created = await createDocumentFromMarkdoc(AGREEMENT, { profile: PROFILE });
@@ -174,7 +164,9 @@ describe('Traceability: Article label and heading text on separate lines in crea
     },
   );
 
-  test.openspec('[SDX-MDOC-LABELBREAK-02] invalid values, run-in levels and text cross-references fail closed; unnumbered headings are unchanged')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.28
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.1
+  test(
     'Scenario: invalid values, run-in levels and text cross-references fail closed; unnumbered headings are unchanged',
     async () => {
       for (const labelBreak of ['yes', true, null, 'tab', 'Line']) {
@@ -209,7 +201,9 @@ describe('Traceability: Article label and heading text on separate lines in crea
     },
   );
 
-  test.openspec('[SDX-MDOC-LABELBREAK-03] verification expects the label words, the heading words and the break from the profile')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.28
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.1
+  test(
     'Scenario: verification expects the label words, the heading words and the break from the profile',
     async () => {
       const source = ['---', 'heading-numbers: legal', '---', '## Miscellaneous', '', '### Notices', '', 'Notices go to the addresses below.', ''].join('\n');
@@ -268,7 +262,9 @@ describe('Traceability: Article label and heading text on separate lines in crea
     },
   );
 
-  test.openspec('[SDX-MDOC-LABELBREAK-04] pull reads the break as part of the label')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.28
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.1
+  test(
     'Scenario: pull reads the break as part of the label',
     async () => {
       const source = ['---', 'heading-numbers: legal', '---', '', '## Interpretation', '', '### Headings', '', 'Headings are for convenience only.', ''].join('\n');

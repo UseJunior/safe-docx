@@ -22,25 +22,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxArchive, DocxDocument, OOXML, parseXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { extractRoundTripComparisonText } from '../fieldComparisonSemantics.js';
 import { compareDocumentsAtomizer, type TaggedCompareResult } from './pipeline.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import { compareSourceProjectedFormattingFidelity } from './formattingFidelity.js';
-
-const TEST_FEATURE = 'add-markdoc-header-footer-authoring';
-
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE, severity: 'critical' })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.31' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.29' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.5' },
-  );
 
 const W_NS = OOXML.W_NS;
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -254,15 +242,12 @@ async function formattingRevisions(buffer: Buffer): Promise<Record<string, { rPr
 }
 
 async function expectTrackedFormatting(
-  { then }: Pick<AllureBddContext, 'then'>,
   original: Buffer,
   revised: Buffer,
   result: TaggedCompareResult,
 ): Promise<void> {
-  await then('nothing is left unrepresented', () => {
-    expect(result.unrepresentedChanges).toBeUndefined();
-  });
-  await then('every header and footer shows the revised formatting after Accept All and the original after Reject All, with both appliers', async () => {
+  expect(result.unrepresentedChanges).toBeUndefined();
+  {
     const expectedAccepted = await projectedStories(revised, 'none', 'ast');
     const expectedRejected = await projectedStories(original, 'none', 'ast');
     expect(expectedAccepted).not.toEqual(expectedRejected);
@@ -270,8 +255,8 @@ async function expectTrackedFormatting(
       expect(await projectedStories(result.document, 'accept', applier)).toEqual(expectedAccepted);
       expect(await projectedStories(result.document, 'reject', applier)).toEqual(expectedRejected);
     }
-  });
-  await then('the formatting-fidelity check scores every header and footer 1 in both projections', async () => {
+  }
+  {
     const archives = await Promise.all(
       [original, revised, result.document].map((buffer) => DocxArchive.load(buffer)),
     );
@@ -284,12 +269,10 @@ async function expectTrackedFormatting(
       expect(fidelity.reject.divergences, partPath(slot)).toEqual([]);
       expect(fidelity.score, partPath(slot)).toBe(1);
     }
-  });
-  await then('body text round-trips', async () => {
-    expect(await bodyText(result.document, acceptAllChanges)).toBe(await bodyText(revised));
-    expect(await bodyText(result.document, rejectAllChanges)).toBe(await bodyText(original));
-  });
-  await then('the compared package passes the emitted-document schema gate', () => assertSchema(result.document));
+  }
+  expect(await bodyText(result.document, acceptAllChanges)).toBe(await bodyText(revised));
+  expect(await bodyText(result.document, rejectAllChanges)).toBe(await bodyText(original));
+  await assertSchema(result.document);
 }
 
 /** Field structure in each header/footer part: field characters and instructions. */
@@ -307,72 +290,78 @@ async function fieldStructure(buffer: Buffer): Promise<string[]> {
 }
 
 describe('formatting changes beside a field, content control or drawing in a header or footer (#1392)', { timeout: LOAD_SENSITIVE_TIMEOUT_MS }, () => {
-  test.openspec('[SDX-CMP-STORY-06] Formatting beside a field, content control or drawing is tracked')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  test(
     'tracks bold text and a changed alignment beside a PAGE field in every header and footer',
-    async ({ given, when, then }: AllureBddContext) => {
-      const [original, revised] = await given('six stories reading Page {PAGE}; the revision bolds Page, centers the paragraph and edits the body', () =>
-        Promise.all([
+    async () => {
+      const [original, revised] = await Promise.all([
           storyPackage('Body draft', () => paragraph(text('Page ') + pageField())),
           storyPackage('Body final', () =>
             paragraph(text('Page ', BOLD) + pageField(), '<w:pPr><w:jc w:val="center"/></w:pPr>')),
-        ]));
-      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-      await expectTrackedFormatting({ then }, original, revised, result);
-      await then('each header and footer carries a run and a paragraph formatting revision, and the field is untouched', async () => {
+        ]);
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      await expectTrackedFormatting(original, revised, result);
+      {
         for (const counts of Object.values(await formattingRevisions(result.document))) {
           expect(counts.rPrChange).toBeGreaterThan(0);
           expect(counts.pPrChange).toBe(1);
         }
         expect(await fieldStructure(result.document)).toEqual(await fieldStructure(revised));
-      });
+      }
     },
   );
 
-  test.openspec('[SDX-CMP-STORY-06] Formatting beside a field, content control or drawing is tracked')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  test(
     'tracks a font-size change on the field runs themselves',
-    async ({ given, when, then }: AllureBddContext) => {
-      const [original, revised] = await given('six stories reading Page {PAGE}; the revision sets the field runs to 9 points', () =>
-        Promise.all([
+    async () => {
+      const [original, revised] = await Promise.all([
           storyPackage('Body', () => paragraph(text('Page ') + pageField())),
           storyPackage('Body', () => paragraph(text('Page ') + pageField('<w:rPr><w:sz w:val="18"/></w:rPr>'))),
-        ]));
-      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-      await expectTrackedFormatting({ then }, original, revised, result);
-      await then('the field keeps its structure', async () => {
-        expect(await fieldStructure(result.document)).toEqual(await fieldStructure(revised));
-      });
+        ]);
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      await expectTrackedFormatting(original, revised, result);
+      expect(await fieldStructure(result.document)).toEqual(await fieldStructure(revised));
     },
   );
 
-  test.openspec('[SDX-CMP-STORY-06] Formatting beside a field, content control or drawing is tracked')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  test(
     'tracks formatting inside and beside a content control and on the paragraph mark',
-    async ({ given, when, then }: AllureBddContext) => {
-      const [original, revised] = await given('six stories holding a Company content control; the revision bolds its text, italicizes the run beside it and bolds the paragraph mark', () =>
-        Promise.all([
+    async () => {
+      const [original, revised] = await Promise.all([
           storyPackage('Body', () => paragraph(contentControl('Acme') + text(' Inc'))),
           storyPackage('Body', () => paragraph(
             contentControl('Acme', BOLD) + text(' Inc', '<w:rPr><w:i/></w:rPr>'),
             '<w:pPr><w:rPr><w:b/></w:rPr></w:pPr>',
           )),
-        ]));
-      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-      await expectTrackedFormatting({ then }, original, revised, result);
+        ]);
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      await expectTrackedFormatting(original, revised, result);
     },
   );
 
-  test.openspec('[SDX-CMP-STORY-06] Formatting beside a field, content control or drawing is tracked')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  test(
     'tracks a font and spacing change beside a VML drawing',
-    async ({ given, when, then }: AllureBddContext) => {
-      const [original, revised] = await given('six stories with a VML mark beside text; the revision changes the font and paragraph spacing', () =>
-        Promise.all([
+    async () => {
+      const [original, revised] = await Promise.all([
           storyPackage('Body', () => paragraph(vmlShape + text(' Confidential'))),
           storyPackage('Body', () => paragraph(
             vmlShape + text(' Confidential', '<w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:sz w:val="16"/></w:rPr>'),
             '<w:pPr><w:spacing w:after="120"/></w:pPr>',
           )),
-        ]));
-      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-      await expectTrackedFormatting({ then }, original, revised, result);
+        ]);
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      await expectTrackedFormatting(original, revised, result);
     },
   );
 });
@@ -401,25 +390,27 @@ describe('scaffold changes beside formatting changes stay listed (#1392)', { tim
     },
   ];
   for (const listedCase of listedCases) {
-    test.openspec('[SDX-CMP-STORY-05] Unsupported topology remains unrepresented')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+    test(
       `lists ${listedCase.name} instead of claiming it as a formatting revision`,
-      async ({ given, when, then }: AllureBddContext) => {
-        const [original, revised] = await given(`a default footer with ${listedCase.name}`, () =>
-          Promise.all([
+      async () => {
+        const [original, revised] = await Promise.all([
             storyPackage('Body', () => listedCase.original),
             storyPackage('Body', ({ kind, role }) =>
               (kind === 'footer' && role === 'default' ? listedCase.revised : listedCase.original)),
-          ]));
-        const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-        await then('the default footer is listed and carries no formatting revision', async () => {
+          ]);
+        const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+        {
           expect(result.unrepresentedChanges).toEqual([
             expect.objectContaining({ scope: 'footer', kind: 'changed', role: 'default' }),
           ]);
           const footer = partPath({ kind: 'footer', role: 'default' });
           expect((await formattingRevisions(result.document))[footer])
             .toEqual((await formattingRevisions(revised))[footer]);
-        });
-        await then('the compared package passes the emitted-document schema gate', () => assertSchema(result.document));
+        }
+        await assertSchema(result.document);
       },
     );
   }
@@ -488,23 +479,23 @@ describe('formatting beside existing formatting revisions in a header or footer 
     },
   ];
   for (const historyCase of historyCases) {
-    test.openspec('[SDX-CMP-STORY-06] Formatting beside a field, content control or drawing is tracked')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+    test(
       `tracks ${historyCase.name} without layering a second record`,
-      async ({ given, when, then }: AllureBddContext) => {
-        await given(`a default footer with ${historyCase.name}`, () => undefined);
-        const { original, revised, result } = await when('the pair is compared', () =>
-          compareFooter(historyCase.original, historyCase.revised));
-        await then('the footer is not listed and the package is schema-valid with one record per property element', async () => {
-          expect(result.unrepresentedChanges).toBeUndefined();
-          await expectNoLayeredRevision(result);
-        });
-        await then('the footer carries a revision by this comparison or the original record', async () => {
+      async () => {
+
+        const { original, revised, result } = await compareFooter(historyCase.original, historyCase.revised);
+        expect(result.unrepresentedChanges).toBeUndefined();
+        await expectNoLayeredRevision(result);
+        {
           const document = parseXml((await (await DocxArchive.load(result.document)).getFile(footer))!);
           const authors = ['ins', 'del', 'rPrChange', 'pPrChange'].flatMap((name) =>
             Array.from(document.getElementsByTagNameNS(W_NS, name)).map((record) => record.getAttributeNS(W_NS, 'author')));
           expect(authors.length).toBeGreaterThan(0);
-        });
-        await then('Accept All shows the revised formatting and Reject All the original document rejected, with both appliers', async () => {
+        }
+        {
           for (const applier of ['ast', 'core'] as const) {
             const accepted = await projectedStories(result.document, 'accept', applier);
             const rejected = await projectedStories(result.document, 'reject', applier);
@@ -512,10 +503,8 @@ describe('formatting beside existing formatting revisions in a header or footer 
             expect(rejected).toEqual(await projectedStories(original, 'reject', applier));
             expect(accepted[footer]).not.toEqual(rejected[footer]);
           }
-        });
-        await then('the field structure is the revised one', async () => {
-          expect(await fieldStructure(result.document)).toEqual(await fieldStructure(revised));
-        });
+        }
+        expect(await fieldStructure(result.document)).toEqual(await fieldStructure(revised));
       },
     );
   }

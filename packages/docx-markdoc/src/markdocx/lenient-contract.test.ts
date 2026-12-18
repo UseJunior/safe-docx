@@ -1,17 +1,9 @@
 import Markdoc from '@markdoc/markdoc';
 import type { ParagraphSpec } from '@usejunior/docx-core';
-import { describe, expect } from 'vitest';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { MarkdocxUnhandledNodeError } from './ast.js';
 import { defaultPreset } from './default-theme.js';
 import { createMarkdocxRenderer, type BlockTagPlugin, type InlineTagPlugin } from './engine.js';
-
-const TEST_FEATURE = 'add-markdocx-generic-engine';
-const test = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Issue 1162 upstreamed generic Markdoc engine',
-  severity: 'critical',
-});
 
 function render(source: string, options: Partial<Parameters<typeof createMarkdocxRenderer>[0]> = {}) {
   return createMarkdocxRenderer({ theme: defaultPreset.theme, ...options }).renderBlocks([Markdoc.parse(source)], { listDepth: 0 });
@@ -21,7 +13,7 @@ const texts = (blocks: ReturnType<typeof render>): string[] =>
   blocks.map((block) => (block.kind === 'paragraph' ? block.runs.map((run) => (run.kind === 'text' ? run.text : '')).join('') : '<table>'));
 
 describe('Traceability: upstreamed generic Markdoc engine', () => {
-  test.openspec('[SDX-MDOC-156] the engine keeps its lenient adapter contract')(
+  test(
     'Scenario: the engine keeps its lenient adapter contract',
     () => {
       // Links keep their text and drop the hyperlink; code renders as plain text; soft and hard breaks become spaces.
@@ -48,7 +40,7 @@ describe('Traceability: upstreamed generic Markdoc engine', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-160] domain behaviour plugs in through tags and transformBlock')(
+  test(
     'Scenario: domain behaviour plugs in through tags and transformBlock',
     () => {
       const callout: BlockTagPlugin = {
@@ -77,7 +69,7 @@ describe('Traceability: upstreamed generic Markdoc engine', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-161] unhandled nodes fail loudly with a typed error')(
+  test(
     'Scenario: unhandled nodes fail loudly with a typed error',
     () => {
       for (const [source, nodeType, tag] of [

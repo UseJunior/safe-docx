@@ -1,7 +1,6 @@
 import { readZipText } from '@usejunior/docx-core';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { dispatchToolCall } from '../server.js';
-import { testAllure } from '../testing/allure-test.js';
 import {
   assertFailure,
   assertSuccess,
@@ -11,17 +10,6 @@ import {
 } from '../testing/session-test-utils.js';
 import { getSections } from './get_sections.js';
 import { insertSectionBreakTool } from './insert_section_break.js';
-
-const TEST_FEATURE = 'add-section-break-insertion';
-const test = testAllure.epic('Document Editing').withLabels({
-  feature: TEST_FEATURE,
-});
-const conformanceTest = test.conformance(
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.6.18' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.6.22' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.20' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.32' },
-);
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -53,7 +41,11 @@ async function docxSession(opened: Awaited<ReturnType<typeof openBreakSession>>)
 registerCleanup();
 
 describe('OpenSpec: insert_section_break', () => {
-  conformanceTest.openspec('Insert and project a section break')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'returns stable topology projections and immediately updates get_sections',
     async () => {
       const opened = await openBreakSession();
@@ -94,7 +86,7 @@ describe('OpenSpec: insert_section_break', () => {
     },
   );
 
-  test.openspec('Invalid input does not mutate the session')(
+  test(
     'returns actionable errors for malformed and structurally unsupported requests',
     async () => {
       const opened = await openBreakSession();
@@ -131,7 +123,11 @@ describe('OpenSpec: insert_section_break', () => {
     },
   );
 
-  conformanceTest.openspec('AI mutation policy is enforced')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'emits supported AI-authored topology and property revisions through dispatch',
     async () => {
       const opened = await openBreakSession();

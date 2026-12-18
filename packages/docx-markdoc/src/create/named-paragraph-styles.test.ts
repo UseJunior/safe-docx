@@ -2,9 +2,8 @@ import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
-import { afterEach, describe, expect } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
 import { parseXml } from '@usejunior/docx-core';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { creationGrammarHelp } from '../cli-help.js';
 import { lintCreationSource, runCreateCommand } from './cli-create.js';
 import { createDocumentFromMarkdoc, type CreationCertificate } from './create.js';
@@ -12,16 +11,6 @@ import { lowerCreationMarkdoc, type CreationLowering } from './lower.js';
 import { projectSourceText } from './oracle.js';
 import { namedStyleReadback, readCreatedDocx } from './readback.js';
 import { pullCreationEdits } from './pull.js';
-
-const TEST_FEATURE = 'add-created-named-paragraph-styles';
-const test = testAllure
-  .epic('DOCX Markdoc')
-  .withLabels({
-    feature: TEST_FEATURE,
-    story: 'Issue 1712 named paragraph styles from the style profile',
-    severity: 'critical',
-  })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.1.27' });
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -113,7 +102,8 @@ afterEach(async () => {
 });
 
 describe('Traceability: named paragraph styles in created documents', () => {
-  test.openspec('[SDX-MDOC-PARASTYLE-01] a named style is declared in styles.xml and applied by pStyle')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.27
+  test(
     'Scenario: a named style is declared in styles.xml and applied by pStyle',
     async () => {
       const created = await createDocumentFromMarkdoc(AGREEMENT, { profile: PROFILE });
@@ -162,7 +152,8 @@ describe('Traceability: named paragraph styles in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-PARASTYLE-02] direct attributes override a named style and the style vocabulary is complete')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.27
+  test(
     'Scenario: direct attributes override a named style and the style vocabulary is complete',
     async () => {
       const profile = {
@@ -214,7 +205,8 @@ describe('Traceability: named paragraph styles in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-PARASTYLE-03] an unknown style name or an indent conflict with the style fails before any output')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.27
+  test(
     'Scenario: an unknown style name or an indent conflict with the style fails before any output',
     async () => {
       const layout = (attributes: string) => `{% paragraph-layout ${attributes} %}Text.{% /paragraph-layout %}\n`;
@@ -255,7 +247,8 @@ describe('Traceability: named paragraph styles in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-PARASTYLE-04] a malformed paragraphStyles profile fails closed')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.27
+  test(
     'Scenario: a malformed paragraphStyles profile fails closed',
     async () => {
       const cases: Array<[unknown, RegExp]> = [
@@ -292,7 +285,8 @@ describe('Traceability: named paragraph styles in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-PARASTYLE-05] verification fails when a named style is lost or changed')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.27
+  test(
     'Scenario: verification fails when a named style is lost or changed',
     async () => {
       const certificateOf = async (transformLowering: (lowering: CreationLowering) => CreationLowering) => {
@@ -430,7 +424,8 @@ describe('Traceability: named paragraph styles in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-PARASTYLE-06] pull keeps a named style')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.27
+  test(
     'Scenario: pull keeps a named style',
     async () => {
       const source = [

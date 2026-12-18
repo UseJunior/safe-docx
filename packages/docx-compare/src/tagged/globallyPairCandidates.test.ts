@@ -9,13 +9,9 @@
  */
 
 import fc from 'fast-check';
-import { describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { globallyPairCandidates } from './taggedTreeConstruction.js';
 
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: 'DOCX Comparison', story: 'Deterministic Output' });
 
 const SCALE = 1e9;
 const MARGIN = 100;

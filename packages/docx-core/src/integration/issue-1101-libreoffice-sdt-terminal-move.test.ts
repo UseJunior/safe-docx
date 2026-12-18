@@ -11,21 +11,13 @@
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
  * @see https://github.com/UseJunior/safe-docx/issues/1101
  */
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { compareDocuments } from '@usejunior/docx-compare';
 import { readZipText } from '../primitives/zip.js';
 import { parseXml } from '../primitives/xml.js';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { testAllure } from '../testing/allure-test.js';
 import { paragraphShape, probeSofficeUsable, resolveSoffice, runLibreOfficeOracle } from './libreoffice-oracle.js';
 
-const TEST_FEATURE = 'refactor-tracked-paragraph-move-ownership';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: TEST_FEATURE })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.5.2.34' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.21' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.22' },
-  );
 const soffice = resolveSoffice();
 // Probe once at collection time so an unusable binary skips the suite rather
 // than reporting green without oracle evidence.
@@ -54,7 +46,10 @@ oracle('issue #1101 — LibreOffice terminal move inside a story-closing content
     ['body-level last paragraph moves to front', para(A) + para(B) + para(C), para(C) + para(A) + para(B)],
     ['body-level first paragraph moves to end', para(A) + para(B) + para(C), para(B) + para(C) + para(A)],
   ] as const) {
-    test.openspec('Supported readers project exact states')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.34
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.21
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
+    test(
       `${name}: LibreOffice Accept and Reject match identity`, async () => {
         const original = await buildDocxFromBodyXml(fromBody);
         const revised = await buildDocxFromBodyXml(toBody);

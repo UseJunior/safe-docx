@@ -1,17 +1,8 @@
 #!/usr/bin/env node
 // check_conformance_citations.mjs
 //
-// Lints `@conformance` / `@conformance-gap` JSDoc tags in source and
-// `.conformance(...)` calls in tests against the conformance registry at
-// `spec-compliance/registry/*.md` and the vendored XSDs under
-// `spec-compliance/ecma-376/schemas/`.
-//
-// Why AST instead of regex: the existing peer scripts under `scripts/`
-// (validate_allure_test_labels.mjs, check_allure_test_filename_policy.mjs)
-// scan with regex. JSDoc block parsing via regex is brittle (template
-// literals containing `*/`, disjoint attachment, etc.), so this script
-// uses `@typescript-eslint/parser` instead. See
-// `openspec/changes/add-ecma-376-conformance-framework/design.md` (D5).
+// Validates source and test citations against the conformance registry and
+// checks that registry schema references resolve in the vendored ECMA-376 XSDs.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -215,6 +206,27 @@ function extractTags(commentValue) {
   return tags;
 }
 
+function lintConformanceTag(file, tagLine, value, registry) {
+  if (/#\d+/.test(value)) {
+    err(file.rel, tagLine, `@conformance value MUST NOT contain a #NNN issue reference: "${value}". Move it to @see or surrounding prose.`);
+    return;
+  }
+  const m = value.match(TAG_VALUE_GRAMMAR);
+  if (!m) {
+    err(file.rel, tagLine, `@conformance value does not match grammar "<SPEC> edition <N>, Part <N> § <SECTION>": "${value}"`);
+    return;
+  }
+  const [, spec, edition, part, section] = m;
+  const id = deriveIdFromTagParts(spec, edition, part, section);
+  if (registry.nonGoals.has(id)) {
+    err(file.rel, tagLine, `@conformance points at Non-Goal section ${id}. Use @conformance-gap with a reason instead, or revise the registry.`);
+    return;
+  }
+  if (!registry.targets.has(id)) {
+    err(file.rel, tagLine, `@conformance section ${id} is not in the registry (spec-compliance/registry/). Add it before annotating source.`);
+  }
+}
+
 function lintSourceFile(file, registry, xsdIndex) {
   const src = fs.readFileSync(file.abs, 'utf8');
   let ast;
@@ -234,25 +246,7 @@ function lintSourceFile(file, registry, xsdIndex) {
     const mentionsEcma = /ECMA-?376/i.test(c.value);
 
     for (const t of conformanceTags) {
-      const tagLine = startLine + t.lineOffset;
-      if (/#\d+/.test(t.value)) {
-        err(file.rel, tagLine, `@conformance value MUST NOT contain a #NNN issue reference: "${t.value}". Move it to @see or surrounding prose.`);
-        continue;
-      }
-      const m = t.value.match(TAG_VALUE_GRAMMAR);
-      if (!m) {
-        err(file.rel, tagLine, `@conformance value does not match grammar "<SPEC> edition <N>, Part <N> § <SECTION>": "${t.value}"`);
-        continue;
-      }
-      const [, spec, edition, part, section] = m;
-      const id = deriveIdFromTagParts(spec, edition, part, section);
-      if (registry.nonGoals.has(id)) {
-        err(file.rel, tagLine, `@conformance points at Non-Goal section ${id}. Use @conformance-gap with a reason instead, or revise the registry.`);
-        continue;
-      }
-      if (!registry.targets.has(id)) {
-        err(file.rel, tagLine, `@conformance section ${id} is not in the registry (spec-compliance/registry/). Add it before annotating source.`);
-      }
+      lintConformanceTag(file, startLine + t.lineOffset, t.value, registry);
     }
 
     for (const t of gapTags) {
@@ -279,14 +273,18 @@ function lintTestFile(file, registry) {
     return;
   }
 
-  // Source-text heuristic for ECMA mentions in describe/it titles. AST walk
-  // for .conformance(...) calls would be more accurate but the text-level
-  // check is sufficient for the hygiene rule.
+  let hasConformanceComment = false;
+  for (const comment of ast.comments ?? []) {
+    for (const tag of extractTags(comment.value)) {
+      if (tag.tag !== 'conformance') continue;
+      hasConformanceComment = true;
+      lintConformanceTag(file, comment.loc.start.line + tag.lineOffset, tag.value, registry);
+    }
+  }
+
   const mentionsEcma = /ECMA-?376/i.test(src) || /ECMA-?376/i.test(file.rel);
-  if (!mentionsEcma) return;
-  const hasConformanceLabel = /\.conformance\s*\(/.test(src);
-  if (!hasConformanceLabel) {
-    err(file.rel, 1, `Test mentions "ECMA-376" in describe/it text or filename but does not call .conformance({...}). Use testAllure.conformance({ spec, edition, part, section }).`);
+  if (mentionsEcma && !hasConformanceComment) {
+    err(file.rel, 1, 'Test mentions ECMA-376 but has no @conformance citation.');
   }
 }
 

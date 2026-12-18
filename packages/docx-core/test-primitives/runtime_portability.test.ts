@@ -1,23 +1,19 @@
 import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { createHash as nodeHash } from 'node:crypto';
-import { expect } from 'vitest';
-import { testAllure } from '../src/testing/allure-test.js';
+import { expect, test } from 'vitest';
 import { hashPortable as hash, createHash } from '../src/runtime/hash.js';
 
 import { toBase64 } from '../src/runtime/bytes.js';
 
-const TEST_FEATURE = 'add-portable-docx-runtime';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: TEST_FEATURE });
-
-test.openspec('Browser execution without polyfills')('runs core edits and compare with the complete browser import graph', () => {
+test('runs core edits and compare with the complete browser import graph', () => {
   const stdout = execFileSync(process.execPath, ['scripts/check_browser_runtime.mjs'], {
     cwd: resolve(import.meta.dirname, '../../..'), encoding: 'utf8', timeout: 60_000,
   });
   expect(stdout).toContain('PASS: browser bundle excludes Node built-ins');
 }, 60_000);
 
-test.openspec('Stable digest identity')('preserves Unicode and byte-view digests for both identity algorithms', () => {
+test('preserves Unicode and byte-view digests for both identity algorithms', () => {
   for (const algorithm of ['sha256', 'sha1'] as const) {
     const mutable = new Uint8Array([1, 2]);
     const digest = createHash(algorithm).update(mutable);

@@ -10,16 +10,12 @@
  */
 
 import { DocxArchive } from '@usejunior/docx-core';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { compareDocuments } from '../index.js';
-import { testAllure } from '../testing/allure-test.js';
 import { compareForProof, finalPackageProofFailures } from '../testing/finalPackageProof.js';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: 'Prior final section record in a comparison input', severity: 'critical' });
 
 const MARGINS = '<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/>';
 const PORTRAIT = '<w:pgSz w:w="12240" w:h="15840"/>';

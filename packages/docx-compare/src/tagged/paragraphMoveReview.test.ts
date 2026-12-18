@@ -4,10 +4,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { XMLSerializer } from '@xmldom/xmldom';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxArchive, acceptChanges, parseXml, rejectChanges, serializeXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml, paragraphWithText, resultText } from '../testing/ooxml-fixtures.js';
-import { testAllure } from '../testing/allure-test.js';
 import { compareDocuments } from '../index.js';
 import { constructTaggedTree } from './taggedTreeConstruction.js';
 import { createPreservePlan, serializeTaggedTree, verifySerializedMoveRanges } from './taggedTreeSerializer.js';
@@ -15,14 +14,6 @@ import { moveBalanceIssues } from '../integration/strategy-differential-harness.
 import { isParagraphMoveMarker } from './revisionMarkup.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 
-const TEST_FEATURE = 'refactor-tracked-paragraph-move-ownership';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: TEST_FEATURE })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.21' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.22' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.25' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.26' },
-  );
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const schemaScript = fileURLToPath(new URL('../../../../scripts/check_emitted_document_schema.mjs', import.meta.url));
 
@@ -38,7 +29,11 @@ function moveFixture() {
 }
 
 describe('paragraph move review regressions', () => {
-  test.openspec('Adjacent detected moves retain conservative ownership')
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.21
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.25
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.26
+  test
     ('preserves exact projections and valid ranges across all three-to-five-paragraph reorderings', () => {
     const labels = ['alpha paragraph one', 'bravo paragraph two', 'charlie paragraph three',
       'delta paragraph four', 'echo paragraph five'];
@@ -64,9 +59,11 @@ describe('paragraph move review regressions', () => {
     }
   });
   // coverage-rationale: One placement matrix compares all three paragraph-break ownership topologies with identical structural and projection assertions.
-  test.openspec('Terminal destination uses created-break ownership')
-    .openspec('Terminal source uses removed-break ownership')
-    .openspec('Middle move retains paragraph-mark move ownership')
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.21
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.25
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.26
+  test
     ('uses Word-native paragraph-break ownership when a move crosses the body terminus', async () => {
     const moved = 'the complete movable clause paragraph changes its position here';
     const first = 'first stable anchor paragraph remains unchanged in its position';
@@ -133,7 +130,11 @@ describe('paragraph move review regressions', () => {
   });
 
   // coverage-rationale: One matrix pins the content-control extension of the terminal ownership rule (#1101) together with its middle-move and non-terminal-control controls.
-  test.openspec('Terminal content-control paragraph uses body-story break ownership')
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.21
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.25
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.26
+  test
     ('uses Word-native break ownership when a move crosses the terminus of a story-closing content control', async () => {
     const moved = 'the complete movable clause paragraph changes its position here';
     const first = 'first stable anchor paragraph remains unchanged in its position';
@@ -249,7 +250,11 @@ describe('paragraph move review regressions', () => {
   });
 
   // coverage-rationale: One matrix pins the containers closesBodyStory must accept (a nested terminal control) and reject (a customXml wrapper, a control whose terminal paragraph has no paragraph predecessor) with identical projection assertions. Moves inside a table cell are not detected by the comparator, so a cell-level control is not represented.
-  test.openspec('Terminal content-control paragraph uses body-story break ownership')
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.21
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.25
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.26
+  test
     ('applies content-control terminal ownership only where the control closes the body story', async () => {
     const moved = 'the complete movable clause paragraph changes its position here';
     const first = 'first stable anchor paragraph remains unchanged in its position';
@@ -327,8 +332,11 @@ describe('paragraph move review regressions', () => {
     }
   });
 
-  test.openspec('Accept removes source-range bookmarks')
-    .openspec('Reject removes destination-range bookmarks')
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.21
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.25
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.26
+  test
     ('allocates distinct revisions when interior bookmarks split moved paragraph content', async () => {
     const movedText = 'Moved opening bookmarked words trailing words';
     const moved = `<w:p>${resultText('Moved opening ')}<w:bookmarkStart w:id="7" w:name="Clause"/>`
@@ -376,6 +384,10 @@ describe('paragraph move review regressions', () => {
     }
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.21
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.25
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.26
   test('retains ordinary source text when a run moves between existing paragraphs', async () => {
     const moved = 'this complete paragraph moves away';
     const stable = 'a second sufficiently long paragraph of stable prose here';
@@ -393,6 +405,10 @@ describe('paragraph move review regressions', () => {
     expect(sources[0]!.getElementsByTagNameNS(W_NS, 'delText')).toHaveLength(0);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.21
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.25
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.26
   test('does not mistake an invalid ordinary-run move marker for a paragraph mark', async () => {
     const xml = `<w:p><w:r><w:rPr><w:moveFrom w:id="1" w:author="Prior" w:date="2020-01-01T00:00:00Z"/></w:rPr><w:t>text</w:t></w:r></w:p>`;
     const packageBytes = await buildDocxFromBodyXml(xml);
@@ -412,6 +428,10 @@ describe('paragraph move review regressions', () => {
   });
 
   for (const prior of ['ins', 'del'] as const) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.21
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.25
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.26
     test(`keeps prior ${prior} before new move paragraph marks in generated DOCX`, async () => {
       const marked = `<w:p><w:pPr><w:rPr><w:${prior} w:id="900" w:author="Prior" w:date="2020-01-01T00:00:00Z"/></w:rPr></w:pPr>${resultText('this complete paragraph moves away')}</w:p>`;
       const stable = paragraphWithText('stable paragraph');
@@ -438,6 +458,10 @@ describe('paragraph move review regressions', () => {
   }
 
   for (const directions of [['moveFrom'], ['moveTo'], ['moveFrom', 'moveTo']]) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.21
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.25
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.26
     test(`rejects missing content wrappers: ${directions.join(' and ')}`, () => {
       const { document, moves } = moveFixture();
       for (const direction of directions) {
@@ -451,6 +475,10 @@ describe('paragraph move review regressions', () => {
     });
   }
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.21
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.25
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.26
   test('rejects moved content outside its named range', () => {
     const { document, moves } = moveFixture();
     const content = Array.from(document.getElementsByTagNameNS(W_NS, 'moveFrom'))
@@ -464,6 +492,10 @@ describe('paragraph move review regressions', () => {
     expect(moveBalanceIssues(xml).length).toBeGreaterThan(0);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.21
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.25
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.26
   test('rejects the legacy terminal paragraph-marker ownership topology', () => {
     const { document, moves } = moveFixture();
     const deletedBreak = Array.from(document.getElementsByTagNameNS(W_NS, 'del'))
@@ -474,6 +506,10 @@ describe('paragraph move review regressions', () => {
       .toContain(`${moves[0]!.name} terminal paragraph move lacks Word-native break ownership`);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.21
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.25
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.26
   test('rejects duplicated move revision IDs but permits independently identified split content', () => {
     const { document, moves } = moveFixture();
     for (const direction of ['moveFrom', 'moveTo']) {
@@ -493,6 +529,10 @@ describe('paragraph move review regressions', () => {
     expect(verifySerializedMoveRanges(serialize(), moves)).toEqual([]);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.21
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.25
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.26
   test('ignores foreign-namespace range lookalikes', () => {
     const { document, moves } = moveFixture();
     const start = document.getElementsByTagNameNS(W_NS, 'moveFromRangeStart')[0]!;

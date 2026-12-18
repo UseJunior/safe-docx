@@ -3,15 +3,14 @@
  * whitespace-only run must not carry a format revision unless its own
  * formatting differs between the inputs.
  *
- * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.1
+ * Related spec section: ECMA-376 edition 5, Part 1 § 17.3.2.1
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
  * @see https://github.com/UseJunior/safe-docx/issues/743
  */
 
 import { DocxArchive, parseXml } from '@usejunior/docx-core';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { buildDocxFromBodyXml, completeField } from '../testing/ooxml-fixtures.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { compareDocumentsAtomizer } from './pipeline.js';
 import {
   acceptAllChanges,
@@ -19,17 +18,6 @@ import {
   rejectAllChanges,
 } from './trackChangesAcceptorAst.js';
 
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({
-    feature: 'In-Place Reconstruction',
-    story: 'Run Segmentation Independence',
-    severity: 'critical',
-  })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.2.1' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.31' },
-  );
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -88,18 +76,16 @@ function expectProjections(compared: Compared, originalBody: string, revisedBody
 }
 
 describe('run segmentation independence (#743)', () => {
-  test('identical currency amounts split at different run boundaries produce no revisions', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
-    const originalBody = await given('a purchase price split one way across runs', () => paragraph(
+  // Related spec section: ECMA-376 edition 5, Part 1 § 17.3.2.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  test('identical currency amounts split at different run boundaries produce no revisions', async () => {
+    const originalBody = await paragraph(
       run('The Purchase Price is '),
       run('$1,', '<w:b/>'),
       run('000,000', '<w:b/>'),
       run(' payable at the Closing, and the Holdback is $250,000.'),
-    ));
-    const revisedBody = await given('the same text and formatting split another way', () => paragraph(
+    );
+    const revisedBody = await paragraph(
       run('The Purchase Price is'),
       run(' '),
       run('$', '<w:b/>'),
@@ -107,31 +93,27 @@ describe('run segmentation independence (#743)', () => {
       run(',000', '<w:b/>'),
       run(' payable at the Closing, and the Holdback is $'),
       run('250,000.'),
-    ));
+    );
 
-    const compared = await when('the documents are compared', () => compare(originalBody, revisedBody));
+    const compared = await compare(originalBody, revisedBody);
 
-    await then('no insertion, deletion, or format revision is emitted', () => {
-      expectNoRevisions(compared);
-    });
+    expectNoRevisions(compared);
   });
 
-  test('a repeated word in a differently formatted run does not anchor the wrong run', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  // Related spec section: ECMA-376 edition 5, Part 1 § 17.3.2.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  test('a repeated word in a differently formatted run does not anchor the wrong run', async () => {
     // From the NVCA Investors' Rights Agreement: splitting `state ` gives the
     // revision a plain `state` run that run-text alignment used to pair with
     // the italic `state` placeholder further along.
-    const originalBody = await given('a clause with a plain and an italic `state`', () => paragraph(
+    const originalBody = await paragraph(
       run('Each party consents to jurisdiction in any '),
       run('state '),
       run('court of ['),
       run('state', '<w:i/>'),
       run('] having subject matter jurisdiction.'),
-    ));
-    const revisedBody = await given('the same clause re-split at its spaces', () => paragraph(
+    );
+    const revisedBody = await paragraph(
       run('Each party consents to jurisdiction in any '),
       run('state'),
       run(' '),
@@ -139,23 +121,19 @@ describe('run segmentation independence (#743)', () => {
       run(' of ['),
       run('state', '<w:i/>'),
       run('] having subject matter jurisdiction.'),
-    ));
+    );
 
-    const compared = await when('the documents are compared', () => compare(originalBody, revisedBody));
+    const compared = await compare(originalBody, revisedBody);
 
-    await then('no revision is emitted', () => {
-      expectNoRevisions(compared);
-    });
+    expectNoRevisions(compared);
   });
 
-  test('a standalone space run is not anchored to a space split from another run', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  // Related spec section: ECMA-376 edition 5, Part 1 § 17.3.2.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  test('a standalone space run is not anchored to a space split from another run', async () => {
     // From the NVCA Investors' Rights Agreement `Requisite Holders` definition.
     const lang = '<w:lang w:eastAsia="en-US"/>';
-    const originalBody = await given('a definition with a standalone space run', () => paragraph(
+    const originalBody = await paragraph(
       run('“'),
       run('Requisite Holders', '<w:b/>'),
       run('” means the Investors holding a majority of the Preferred Stock'),
@@ -163,8 +141,8 @@ describe('run segmentation independence (#743)', () => {
       run(' '),
       run('definition', lang),
       run('.'),
-    ));
-    const revisedBody = await given('the same definition re-split, leaving a space run earlier on', () => paragraph(
+    );
+    const revisedBody = await paragraph(
       run('“'),
       run('Requisite Holders', '<w:b/>'),
       run('” means'),
@@ -175,50 +153,41 @@ describe('run segmentation independence (#743)', () => {
       run(' '),
       run('definition', lang),
       run('.'),
-    ));
+    );
 
-    const compared = await when('the documents are compared', () => compare(originalBody, revisedBody));
+    const compared = await compare(originalBody, revisedBody);
 
-    await then('no revision is emitted', () => {
-      expectNoRevisions(compared);
-    });
+    expectNoRevisions(compared);
   });
 
-  test('xml:space on text without edge whitespace does not make identical text a revision', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
-    const originalBody = await given('runs whose text elements declare xml:space="preserve"', () => paragraph(
+  // Related spec section: ECMA-376 edition 5, Part 1 § 17.3.2.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  test('xml:space on text without edge whitespace does not make identical text a revision', async () => {
+    const originalBody = await paragraph(
       run('The Company shall', '', true),
       run(', within ten days,', '', true),
-    ));
-    const revisedBody = await given('the same runs without the redundant declaration', () => paragraph(
+    );
+    const revisedBody = await paragraph(
       run('The Company shall', '', false),
       run(', within ten days,', '', false),
-    ));
+    );
 
-    const compared = await when('the documents are compared', () => compare(originalBody, revisedBody));
+    const compared = await compare(originalBody, revisedBody);
 
-    await then('no revision is emitted', () => {
-      expectNoRevisions(compared);
-    });
+    expectNoRevisions(compared);
   });
 
-  test('a one-word replacement emits no format revision on whitespace-only runs', async ({
-    given,
-    when,
-    then,
-    and,
-  }: AllureBddContext) => {
-    const originalBody = await given('a paragraph mixing underlined, bold, and plain runs', () => paragraph(
+  // Related spec section: ECMA-376 edition 5, Part 1 § 17.3.2.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  test('a one-word replacement emits no format revision on whitespace-only runs', async () => {
+    const originalBody = await paragraph(
       run('The '),
       run('Company', '<w:u w:val="single"/>'),
       run(' shall deliver to each '),
       run('Investor', '<w:b/>'),
       run(' a copy of the annual budget within thirty days.'),
-    ));
-    const revisedBody = await given('one word replaced and the text re-split at spaces', () => paragraph(
+    );
+    const revisedBody = await paragraph(
       run('The'),
       run(' '),
       run('Company', '<w:u w:val="single"/>'),
@@ -228,34 +197,27 @@ describe('run segmentation independence (#743)', () => {
       run('Investor', '<w:b/>'),
       run(' '),
       run('a copy of the annual operating budget within thirty days.'),
-    ));
+    );
 
-    const compared = await when('the documents are compared', () => compare(originalBody, revisedBody));
+    const compared = await compare(originalBody, revisedBody);
 
-    await then('exactly one insertion and no deletion or format revision is emitted', () => {
-      expect(compared.stats).toMatchObject({ insertions: 1, deletions: 0, formatChanges: 0 });
-      expect(whitespaceFormatRevisions(compared.xml)).toBe(0);
-    });
-    await and('accept and reject reproduce the inputs', () => {
-      expectProjections(compared, originalBody, revisedBody);
-    });
+    expect(compared.stats).toMatchObject({ insertions: 1, deletions: 0, formatChanges: 0 });
+    expect(whitespaceFormatRevisions(compared.xml)).toBe(0);
+    expectProjections(compared, originalBody, revisedBody);
   });
 
-  test('a phrase inserted after a bold run does not restyle the existing space', async ({
-    given,
-    when,
-    then,
-    and,
-  }: AllureBddContext) => {
+  // Related spec section: ECMA-376 edition 5, Part 1 § 17.3.2.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  test('a phrase inserted after a bold run does not restyle the existing space', async () => {
     // From the NVCA ROFR and Co-Sale Agreement recitals: the inserted bold
     // words were aligned with the plain space after `WHEREAS,`, emitting a
     // bold space with `w:rPrChange` — a detached format revision.
-    const originalBody = await given('a recital opening with a bold WHEREAS', () => paragraph(
+    const originalBody = await paragraph(
       run('WHEREAS,', '<w:b/>'),
       run(' each Key Holder is the beneficial owner of shares of Capital Stock'),
       run(';'),
-    ));
-    const revisedBody = await given('bold words inserted after WHEREAS, split at spaces', () => paragraph(
+    );
+    const revisedBody = await paragraph(
       run('WHEREAS,', '<w:b/>'),
       run(' ', '<w:b/>'),
       run('and', '<w:b/>'),
@@ -266,25 +228,19 @@ describe('run segmentation independence (#743)', () => {
       run(' '),
       run('Key Holder is the beneficial owner of shares of Capital Stock'),
       run(';'),
-    ));
+    );
 
-    const compared = await when('the documents are compared', () => compare(originalBody, revisedBody));
+    const compared = await compare(originalBody, revisedBody);
 
-    await then('no whitespace-only run carries a format revision', () => {
-      expect(whitespaceFormatRevisions(compared.xml)).toBe(0);
-      expect(compared.stats).toMatchObject({ deletions: 0, formatChanges: 0 });
-    });
-    await and('accept and reject reproduce the inputs', () => {
-      expectProjections(compared, originalBody, revisedBody);
-    });
+    expect(whitespaceFormatRevisions(compared.xml)).toBe(0);
+    expect(compared.stats).toMatchObject({ deletions: 0, formatChanges: 0 });
+    expectProjections(compared, originalBody, revisedBody);
   });
 
-  test('repeated text inserted before a run with a tab, break, field, or several text elements keeps that run anchored', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
-    const cases = await given('unchanged structural runs preceded by an insertion of their text', () => [
+  // Related spec section: ECMA-376 edition 5, Part 1 § 17.3.2.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  test('repeated text inserted before a run with a tab, break, field, or several text elements keeps that run anchored', async () => {
+    const cases = await ([
       { stable: run('alpha', '').replace('</w:t>', '</w:t><w:tab/>'), inserted: 'alpha ' },
       { stable: run('alpha', '').replace('</w:t>', '</w:t><w:br/>'), inserted: 'alpha ' },
       { stable: completeField(' PAGE ', '1'), inserted: ' PAGE 1 ' },
@@ -294,48 +250,46 @@ describe('run segmentation independence (#743)', () => {
     const multiText = '<w:r><w:t>al</w:t><w:t>pha</w:t></w:r>';
     const multiTextBold = '<w:r><w:rPr><w:b/></w:rPr><w:t>al</w:t><w:t>pha</w:t></w:r>';
 
-    const results = await when('each pair is compared', () => Promise.all(cases.map(({ stable, inserted }) => compare(
+    const results = await Promise.all(cases.map(({ stable, inserted }) => compare(
       paragraph(stable, run(' beta')),
       paragraph(run(inserted), stable, run(' beta')),
-    ))));
+    )));
 
-    const multiTextResult = await when('a multi-text run is restyled after repeated text', () => compare(
+    const multiTextResult = await compare(
       paragraph(multiText, run(' beta')),
       paragraph(run('alpha '), multiTextBold, run(' beta')),
-    ));
+    );
 
-    await then('only the inserted text is revised', () => {
+    {
       for (const compared of results) {
         expect(compared.stats).toMatchObject({ insertions: 1, deletions: 0, formatChanges: 0 });
       }
       expect(multiTextResult.stats).toMatchObject({ insertions: 1, deletions: 0 });
       expect(parseXml(multiTextResult.xml).getElementsByTagNameNS(W_NS, 'rPrChange')).toHaveLength(1);
-    });
+    }
   });
 
-  test('repeated text inserted in a structural run keeps the following plain run anchored', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
-    const insertions = await given('inserted runs with a tab, break, several text elements, or a hyperlink', () => [
+  // Related spec section: ECMA-376 edition 5, Part 1 § 17.3.2.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  test('repeated text inserted in a structural run keeps the following plain run anchored', async () => {
+    const insertions = await ([
       run('alpha ').replace('</w:t>', '</w:t><w:tab/>'),
       run('alpha ').replace('</w:t>', '</w:t><w:br/>'),
       '<w:r><w:t>alpha</w:t><w:t xml:space="preserve"> </w:t></w:r>',
       `<w:hyperlink w:anchor="dest">${run('alpha ')}</w:hyperlink>`,
     ]);
 
-    const results = await when('each insertion precedes an unchanged plain `alpha` run', () => Promise.all(
+    const results = await Promise.all(
       insertions.map((inserted) => compare(
         paragraph(run('alpha'), run(' beta')),
         paragraph(inserted, run('alpha'), run(' beta')),
       )),
-    ));
+    );
 
-    await then('only the inserted run is revised', () => {
+    {
       for (const compared of results) {
         expect(compared.stats).toMatchObject({ insertions: 1, deletions: 0, formatChanges: 0 });
       }
-    });
+    }
   });
 });

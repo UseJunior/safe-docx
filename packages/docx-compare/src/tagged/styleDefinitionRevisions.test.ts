@@ -1,4 +1,4 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import JSZip from 'jszip';
 import { XMLSerializer } from '@xmldom/xmldom';
 import { spawnSync } from 'node:child_process';
@@ -11,11 +11,7 @@ import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import { adoptMarkupCompatibility } from './styleDefinitionRevisions.js';
 import { compareDocumentsAtomizer } from './pipeline.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
-import { testAllure } from '../testing/allure-test.js';
 
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: 'Pipeline Auxiliary Note Merge' });
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const schemaScript = fileURLToPath(new URL('../../../../scripts/check_emitted_document_schema.mjs', import.meta.url));
@@ -124,7 +120,8 @@ const REVISED: StyleSide = { jc: 'right', bold: true, fontSize: '24' };
 describe('style references that resolve to different definitions on each side (#1578)', () => {
   for (const story of ['footnote', 'endnote', 'body'] as const) {
     for (const noteId of [1, 2]) {
-      test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.29' })(
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+      test(
         `a ${story} whose identical pStyle/rStyle resolves differently${noteId === 2 ? ' (note renumbered)' : ''} keeps the original definitions on Reject`,
         async () => {
           const original = await build(ORIGINAL, story, 'old');
@@ -139,14 +136,16 @@ describe('style references that resolve to different definitions on each side (#
     }
   }
 
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.31' })('leaves the styles part untouched when the definitions match', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  test('leaves the styles part untouched when the definitions match', async () => {
     const original = await build(ORIGINAL, 'footnote', 'old');
     const revised = await build(ORIGINAL, 'footnote', 'new');
     const result = await compareDocumentsAtomizer(original, revised, { moveDetection: { detectMoves: false } });
     expect(await stylesOf(result.document)).toBe(await stylesOf(revised));
   });
 
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.29' })('keeps a prior style record and its author when the current properties are unchanged', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  test('keeps a prior style record and its author when the current properties are unchanged', async () => {
     const original = await build({ ...ORIGINAL, jc: 'right', priorRecord: true }, 'endnote', 'old');
     const revised = await build({ ...ORIGINAL, jc: 'right' }, 'endnote', 'new');
     const result = await compareDocumentsAtomizer(original, revised, { moveDetection: { detectMoves: false } });
@@ -158,7 +157,8 @@ describe('style references that resolve to different definitions on each side (#
     expect(result.stats.styleDefinitionChanges).toBe(1);
   });
 
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.29' })('records the original Reject projection when the original style has a prior record', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  test('records the original Reject projection when the original style has a prior record', async () => {
     const original = await build({ ...ORIGINAL, priorRecord: true }, 'footnote', 'old');
     const revised = await build(REVISED, 'footnote', 'new');
     const result = await compareDocumentsAtomizer(original, revised, { moveDetection: { detectMoves: false } });
@@ -166,7 +166,8 @@ describe('style references that resolve to different definitions on each side (#
   });
 
   for (const spelling of [`w:id='5'`, 'w:id="+5"', 'w:id="005"', 'w:id="9007199254740991"']) {
-    test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.31' })(`allocates an identifier above an existing ${spelling} record`, async () => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+    test(`allocates an identifier above an existing ${spelling} record`, async () => {
       const withRecord = async (docx: Buffer): Promise<Buffer> => {
         const zip = await JSZip.loadAsync(docx);
         const xml = await zip.file('word/styles.xml')!.async('string');
@@ -186,7 +187,8 @@ describe('style references that resolve to different definitions on each side (#
     });
   }
 
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.31' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  test(
     'declares an ignorable extension the original style snapshot carries into a styles part without it',
     async () => {
       const withGlow = async (docx: Buffer): Promise<Buffer> => {

@@ -1,4 +1,4 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxDocument } from '../src/primitives/document.js';
 import { DocxZip } from '../src/primitives/zip.js';
 import { getParagraphBookmarkId } from '../src/primitives/bookmarks.js';
@@ -6,16 +6,6 @@ import { createRevisionContext } from '../src/primitives/track-changes-emitter.j
 import { insertTableColumn as insertTableColumnCore } from '../src/primitives/table_columns.js';
 import { serializeXml } from '../src/primitives/xml.js';
 import { buildDocxFromBodyXml } from '../src/testing/ooxml-fixtures.js';
-import { testAllure } from './helpers/allure-test.js';
-
-const TEST_FEATURE = 'add-structural-table-column-operations';
-const test = testAllure.epic('DOCX Primitives').withLabels({ feature: TEST_FEATURE })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.4.16' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.4.17' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.4.48' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.4.71' },
-  );
 
 const BODY = `<w:tbl><w:tblPr><w:tblW w:w="300" w:type="dxa"/></w:tblPr>
   <w:tblGrid><w:gridCol w:w="100"/><w:gridCol w:w="200"/></w:tblGrid>
@@ -37,7 +27,11 @@ async function xml(doc: DocxDocument): Promise<string> {
 }
 
 describe('clean logical table column operations', () => {
-  test.openspec('[SDX-TABLECOL-01] clean insertion across simple and spanning rows')('grows the title span and adds a physical cell in the second row', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.16
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.48
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.71
+  test('grows the title span and adds a physical cell in the second row', async () => {
     const { doc, anchorParagraphId } = await loaded();
     const result = doc.insertTableColumn({ anchorParagraphId, columnIndex: 1, widthTwips: 50,
       rowActions: [{ kind: 'growCell', side: 'left' }, { kind: 'cell', text: 'Middle' }] });
@@ -50,7 +44,11 @@ describe('clean logical table column operations', () => {
     expect(output).toContain('<w:tblW w:w="350" w:type="dxa"/>');
   });
 
-  test.openspec('[SDX-TABLECOL-02] clean deletion across simple and spanning rows')('removes a physical cell and shrinks the title span', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.16
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.48
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.71
+  test('removes a physical cell and shrinks the title span', async () => {
     const { doc, anchorParagraphId } = await loaded();
     const result = doc.deleteTableColumn({ anchorParagraphId, columnIndex: 1 });
     expect(result).toEqual({ gridColumns: 1, deleted: true });
@@ -61,7 +59,11 @@ describe('clean logical table column operations', () => {
     expect(output).toContain('<w:tcW w:w="100" w:type="dxa"/>');
   });
 
-  test.openspec('[SDX-TABLECOL-09] explicit width bookkeeping')('restores source widths after inserting and deleting the same column', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.16
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.48
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.71
+  test('restores source widths after inserting and deleting the same column', async () => {
     const { doc, anchorParagraphId } = await loaded();
     const before = await xml(doc);
     doc.insertTableColumn({ anchorParagraphId, columnIndex: 1, widthTwips: 50,
@@ -70,6 +72,10 @@ describe('clean logical table column operations', () => {
     expect(await xml(doc)).toBe(before);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.16
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.48
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.71
   test('grows a full-width title at the first and last grid boundaries', async () => {
     for (const [columnIndex, side] of [[0, 'right'], [2, 'left']] as const) {
       const { doc, anchorParagraphId } = await loaded();
@@ -80,6 +86,10 @@ describe('clean logical table column operations', () => {
     }
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.16
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.48
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.71
   test('rejects ambiguous width values without changing the document', async () => {
     for (const [body, operation] of [
       [BODY.replace('w:w="300" w:type="dxa"', 'w:w="300"'), 'insert'],
@@ -98,6 +108,10 @@ describe('clean logical table column operations', () => {
     }
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.16
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.48
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.71
   test('keeps non-dxa preferred widths unchanged', async () => {
     const body = BODY.replace('<w:tblW w:w="300" w:type="dxa"/>', '<w:tblW w:w="5000" w:type="pct"/>')
       .replace('<w:tcW w:w="300" w:type="dxa"/>', '<w:tcW w:w="5000" w:type="pct"/>');
@@ -109,6 +123,10 @@ describe('clean logical table column operations', () => {
     expect(output).toContain('<w:tcW w:w="5000" w:type="pct"/>');
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.16
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.48
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.71
   test('accepts nil cell and auto table widths without a w attribute', async () => {
     const body = BODY.replace('<w:tblW w:w="300" w:type="dxa"/>', '<w:tblW w:type="auto"/>')
       .replace('<w:tcW w:w="300" w:type="dxa"/>', '<w:tcW w:type="nil"/>');
@@ -120,6 +138,10 @@ describe('clean logical table column operations', () => {
     expect(output).toContain('<w:tcW w:type="nil"/>');
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.16
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.48
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.71
   test('places a new gridSpan after cnfStyle when tcW is absent', async () => {
     const body = BODY.replace('<w:tcW w:w="300" w:type="dxa"/><w:gridSpan w:val="2"/>',
       '<w:cnfStyle w:val="100000000000"/><w:gridSpan w:val="2"/><w:shd w:val="clear" w:fill="FFFF00"/>');
@@ -130,6 +152,10 @@ describe('clean logical table column operations', () => {
     expect(output).toContain('<w:cnfStyle w:val="100000000000"/><w:gridSpan w:val="3"/><w:shd w:val="clear" w:fill="FFFF00"/>');
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.16
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.48
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.71
   test('preserves the live paragraph element reference after successful insertion', async () => {
     const { doc, anchorParagraphId } = await loaded();
     const heldParagraph = doc.getParagraphs()[0]!;
@@ -139,6 +165,10 @@ describe('clean logical table column operations', () => {
     expect(heldParagraph.parentNode).not.toBeNull();
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.16
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.48
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.71
   test('keeps the exported core API transactional on a later-row width failure', async () => {
     const body = BODY.replace('<w:tcW w:w="100" w:type="dxa"/>', '<w:tcW w:w="1in" w:type="dxa"/>');
     const { doc, anchorParagraphId } = await loaded(body);
@@ -149,7 +179,11 @@ describe('clean logical table column operations', () => {
     expect(serializeXml(documentXml)).toBe(before);
   });
 
-  test.openspec('[SDX-TABLECOL-06] unsupported or invalid requests leave no trace')('rejects later-row action and tracked context without mutation or revision IDs', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.16
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.48
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.71
+  test('rejects later-row action and tracked context without mutation or revision IDs', async () => {
     const { doc, anchorParagraphId } = await loaded();
     const before = await xml(doc);
     expect(() => doc.insertTableColumn({ anchorParagraphId, columnIndex: 1, widthTwips: 50,
@@ -163,6 +197,10 @@ describe('clean logical table column operations', () => {
     expect(await xml(doc)).toBe(before);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.16
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.48
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.71
   test('rejects nested tables and vertical merges without mutation', async () => {
     const nested = BODY.replace('<w:p><w:r><w:t>Right</w:t></w:r></w:p>',
       '<w:p><w:r><w:t>Right</w:t></w:r></w:p><w:tbl><w:tblPr/><w:tblGrid><w:gridCol/></w:tblGrid><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl><w:p/>');
@@ -175,6 +213,10 @@ describe('clean logical table column operations', () => {
     }
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.16
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.48
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.71
   test('rejects removing a cell with pending tracked content', async () => {
     const body = BODY.replace('<w:r><w:t>Right</w:t></w:r>',
       '<w:ins w:id="8" w:author="Tester" w:date="2026-09-24T00:00:00Z"><w:r><w:t>Right</w:t></w:r></w:ins>');
@@ -184,7 +226,11 @@ describe('clean logical table column operations', () => {
     expect(await xml(doc)).toBe(before);
   });
 
-  test.openspec('[SDX-TABLECOL-07] unaffected content and identities survive')('preserves an unchanged bookmarked cell subtree exactly', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.16
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.48
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.71
+  test('preserves an unchanged bookmarked cell subtree exactly', async () => {
     const { doc, anchorParagraphId } = await loaded();
     const before = await xml(doc);
     const left = before.match(/<w:tc><w:tcPr><w:tcW w:w="100" w:type="dxa"\/><\/w:tcPr>.*?<\/w:tc>/s)?.[0];

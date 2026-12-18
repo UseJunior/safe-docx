@@ -1,20 +1,11 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import JSZip from 'jszip';
 import { buildSyntheticDocx, DocxDocument, parseXml } from '@usejunior/docx-core';
-import { testAllure } from '../../docx-core/src/testing/allure-test.js';
 import { compileMarkdoc } from './compile.js';
 import { createDocumentFromMarkdoc } from './create/create.js';
 import { pullCreationEdits } from './create/pull.js';
 import { importDocxToMarkdoc } from './import.js';
 import { requireMarkdoc } from './markdoc.js';
-
-const TEST_FEATURE = 'admit-annotation-smallcaps';
-const test = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Issue 1622 small caps in footnote and comment bodies',
-  severity: 'critical',
-});
-const smallCapsConformance = test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.2.33' });
 
 // Builds, compiles and re-imports real DOCX packages; the explicit bound keeps a
 // loaded full-suite run from tripping vitest's 5s default.
@@ -76,7 +67,8 @@ async function sourceWithSmallCapsComment(): Promise<Buffer> {
 }
 
 describe('Traceability: small caps in annotation bodies', () => {
-  smallCapsConformance.openspec('[SDX-MDOC-NOTESMALLCAPS-01] a footnote holding small caps builds with w:smallCaps on exactly the tagged text')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.33
+  test(
     'Scenario: a footnote holding small caps builds with w:smallCaps on exactly the tagged text',
     async () => {
       // The issue's repro: before #1622 this failed with INVALID_FOOTNOTE.
@@ -112,7 +104,8 @@ describe('Traceability: small caps in annotation bodies', () => {
     LOAD_SENSITIVE_TIMEOUT_MS,
   );
 
-  smallCapsConformance.openspec('[SDX-MDOC-NOTESMALLCAPS-02] annotation import keeps small caps and compile writes them back')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.33
+  test(
     'Scenario: annotation import keeps small caps and compile writes them back',
     async () => {
       // A created footnote: its canonical run keeps small caps, read from the source run.
@@ -152,7 +145,8 @@ describe('Traceability: small caps in annotation bodies', () => {
     LOAD_SENSITIVE_TIMEOUT_MS,
   );
 
-  smallCapsConformance.openspec('[SDX-MDOC-NOTESMALLCAPS-03] inherited and explicitly-off small caps round-trip and literal tag text stays text')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.33
+  test(
     'Scenario: inherited and explicitly-off small caps round-trip and literal tag text stays text',
     async () => {
       // A footnote run whose character style turns small caps on (`on`), and one that turns it off directly over that style (`off`).
@@ -282,14 +276,9 @@ async function projectAndReimport(source: Buffer, presentation: 'comment' | 'foo
   return { imported, compiled, reimported: await importDocxToMarkdoc(compiled.tracked) };
 }
 
-const literalTagTest = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Issue 1637 literal tag text in comment and footnote bodies',
-  severity: 'critical',
-});
 
 describe('Traceability: literal tag text in annotation bodies', () => {
-  literalTagTest.openspec('[SDX-MDOC-NOTESMALLCAPS-03] inherited and explicitly-off small caps round-trip and literal tag text stays text')(
+  test(
     'Scenario: comment and footnote text that looks like a b, i, u, highlight or font tag imports as that text and round-trips',
     async () => {
       // The issue's repro first: before #1637 its tags became bold and underline and the tag characters were lost.
@@ -320,7 +309,7 @@ describe('Traceability: literal tag text in annotation bodies', () => {
     LOAD_SENSITIVE_TIMEOUT_MS * 2,
   );
 
-  literalTagTest.openspec('[SDX-MDOC-NOTESMALLCAPS-03] inherited and explicitly-off small caps round-trip and literal tag text stays text')(
+  test(
     'Scenario: real run formatting beside literal tag text imports per run and round-trips through comments and footnotes',
     async () => {
       const expected = formattingOf(MIXED_RUNS);

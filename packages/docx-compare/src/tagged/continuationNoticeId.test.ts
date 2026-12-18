@@ -10,13 +10,10 @@
  * corpus reader oracle).
  */
 
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxArchive, buildSyntheticDocx, parseXml } from '@usejunior/docx-core';
-import { testAllure } from '../testing/allure-test.js';
 import { compareDocuments } from '../index.js';
 
-const TEST_FEATURE = 'Reserved Footnote Entries';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: TEST_FEATURE });
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
 /** One cited footnote (id 2) after a continuationNotice entry (id 1) whose markup carries `rsid`. */

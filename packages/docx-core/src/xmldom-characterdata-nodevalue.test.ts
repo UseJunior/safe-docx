@@ -25,13 +25,9 @@
  * Filed as companion to our merged PR #960 (ParentNode.children getter).
  */
 
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DOMParser, XMLSerializer } from '@xmldom/xmldom';
-import { testAllure } from './testing/allure-test.js';
 
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: 'xmldom CharacterData Sync' });
 
 describe('xmldom CharacterData nodeValue/data sync', () => {
   test('replaceData keeps nodeValue and data in sync', () => {

@@ -1,5 +1,4 @@
-import { describe, expect, vi } from 'vitest';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
+import { describe, expect, vi, test } from 'vitest';
 import {
   openSession,
   assertSuccess,
@@ -12,22 +11,39 @@ import { replaceText } from './replace_text.js';
 import { dispatchToolCall } from '../server.js';
 import { SessionManager } from '../session/manager.js';
 
-const TEST_FEATURE = 'document-paragraph-id-stability-and-fingerprint';
-
 describe('document-paragraph-id-stability-and-fingerprint — Optional Content Fingerprint on read_file JSON', () => {
-  const test = testAllure.epic('Document Reading').withLabels({ feature: TEST_FEATURE });
 
   registerCleanup();
 
-  test.openspec('opt-in fingerprint adds field on JSON output')(
-    'opt-in fingerprint adds field on JSON output',
-    async ({ given, when, then }: AllureBddContext) => {
-      const mgr = createTestSessionManager();
-      const { filePath } = await given('a DOCX session', () =>
-        openSession(['First paragraph.', 'Second paragraph.'], { mgr }),
-      );
+  test('only fingerprint-enabled JSON reads collect paragraph elements for fingerprints', async () => {
+    const { mgr, filePath } = await openSession(['Repeated clause', 'Repeated clause']);
+    const session = await mgr.getSessionByFilePath(filePath);
+    const getParagraphs = vi.spyOn(session!.doc, 'getParagraphs');
+    const page = { file_path: filePath, offset: 2, limit: 1, comment_rendering: 'none' };
 
-      const read = await when('read_file is called with format=json and include_fingerprint=true', async () => {
+    for (const format of ['simple', 'toon', 'json']) {
+      const result = await readFile(mgr, { ...page, format, include_fingerprint: format !== 'json' });
+      assertSuccess(result, format);
+    }
+    expect(getParagraphs).not.toHaveBeenCalled();
+
+    const result = await readFile(mgr, {
+      ...page, format: 'json', include_fingerprint: true, include_fingerprint_ordinal: true,
+    });
+    assertSuccess(result, 'fingerprinted JSON');
+    expect(getParagraphs).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(result.content))).toMatchObject([
+      { content_fingerprint_ordinal: 2, content_fingerprint_count_in_document: 2 },
+    ]);
+  });
+
+  test(
+    'opt-in fingerprint adds field on JSON output',
+    async () => {
+      const mgr = createTestSessionManager();
+      const { filePath } = await openSession(['First paragraph.', 'Second paragraph.'], { mgr });
+
+      const read = await (async () => {
         const result = await readFile(mgr, {
           file_path: filePath,
           format: 'json',
@@ -36,57 +52,53 @@ describe('document-paragraph-id-stability-and-fingerprint — Optional Content F
         });
         assertSuccess(result, 'read');
         return result;
-      });
+      })();
 
-      await then('each paragraph carries a sha256:nfkc:<16hex> fingerprint', async () => {
+      {
         const nodes = JSON.parse(String(read.content)) as Array<Record<string, unknown>>;
         expect(nodes.length).toBeGreaterThan(0);
         for (const node of nodes) {
           expect(typeof node.content_fingerprint).toBe('string');
           expect(String(node.content_fingerprint)).toMatch(/^sha256:nfkc:[0-9a-f]{16}$/);
         }
-      });
+      }
     },
   );
 
-  test.openspec('default JSON output omits fingerprint')(
+  test(
     'default JSON output omits fingerprint',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       const mgr = createTestSessionManager();
-      const { filePath } = await given('a DOCX session', () =>
-        openSession(['Some text.'], { mgr }),
-      );
+      const { filePath } = await openSession(['Some text.'], { mgr });
 
-      const read = await when('read_file is called with format=json and no include_fingerprint', async () => {
+      const read = await (async () => {
         const result = await readFile(mgr, { file_path: filePath, format: 'json', limit: 100 });
         assertSuccess(result, 'read');
         return result;
-      });
+      })();
 
-      await then('paragraph objects do not contain content_fingerprint', async () => {
+      {
         const nodes = JSON.parse(String(read.content)) as Array<Record<string, unknown>>;
         for (const node of nodes) {
           expect(node.content_fingerprint).toBeUndefined();
         }
-      });
+      }
     },
   );
 
-  test.openspec('TOON format ignores include_fingerprint')(
+  test(
     'TOON format ignores include_fingerprint',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       const mgr = createTestSessionManager();
-      const { filePath } = await given('a DOCX session', () =>
-        openSession(['Alpha.', 'Beta.'], { mgr }),
-      );
+      const { filePath } = await openSession(['Alpha.', 'Beta.'], { mgr });
 
-      const baseline = await when('read_file is called with format=toon and no include_fingerprint', async () => {
+      const baseline = await (async () => {
         const result = await readFile(mgr, { file_path: filePath, format: 'toon', limit: 100 });
         assertSuccess(result, 'read');
         return String(result.content);
-      });
+      })();
 
-      const withFlag = await when('read_file is called with format=toon and include_fingerprint=true', async () => {
+      const withFlag = await (async () => {
         const result = await readFile(mgr, {
           file_path: filePath,
           format: 'toon',
@@ -95,28 +107,22 @@ describe('document-paragraph-id-stability-and-fingerprint — Optional Content F
         });
         assertSuccess(result, 'read');
         return String(result.content);
-      });
+      })();
 
-      await then('TOON output is byte-identical', async () => {
-        expect(withFlag).toBe(baseline);
-      });
+      expect(withFlag).toBe(baseline);
     },
   );
 
-  test.openspec('same paragraph text produces same fingerprint across documents')(
+  test(
     'same paragraph text produces same fingerprint across documents',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       const sharedText = 'The Company shall indemnify the Customer against all claims.';
       const mgr = createTestSessionManager();
 
-      const docA = await given('two DOCX files containing the same paragraph text', () =>
-        openSession([sharedText, 'Doc A unique tail.'], { mgr }),
-      );
-      const docB = await given('a second DOCX file with the same paragraph text', () =>
-        openSession(['Doc B unique head.', sharedText], { mgr }),
-      );
+      const docA = await openSession([sharedText, 'Doc A unique tail.'], { mgr });
+      const docB = await openSession(['Doc B unique head.', sharedText], { mgr });
 
-      const fingerprintsA = await when('reading doc A with include_fingerprint=true', async () => {
+      const fingerprintsA = await (async () => {
         const result = await readFile(mgr, {
           file_path: docA.filePath,
           format: 'json',
@@ -126,9 +132,9 @@ describe('document-paragraph-id-stability-and-fingerprint — Optional Content F
         assertSuccess(result, 'read');
         const nodes = JSON.parse(String(result.content)) as Array<Record<string, unknown>>;
         return nodes.map((n) => String(n.content_fingerprint));
-      });
+      })();
 
-      const fingerprintsB = await when('reading doc B with include_fingerprint=true', async () => {
+      const fingerprintsB = await (async () => {
         const result = await readFile(mgr, {
           file_path: docB.filePath,
           format: 'json',
@@ -138,29 +144,23 @@ describe('document-paragraph-id-stability-and-fingerprint — Optional Content F
         assertSuccess(result, 'read');
         const nodes = JSON.parse(String(result.content)) as Array<Record<string, unknown>>;
         return nodes.map((n) => String(n.content_fingerprint));
-      });
+      })();
 
-      await then('the corresponding paragraphs receive byte-identical fingerprints', async () => {
+      {
         const shared = fingerprintsA.filter((fp) => fingerprintsB.includes(fp));
         expect(shared.length).toBeGreaterThanOrEqual(1);
         for (const fp of shared) {
           expect(fp).toMatch(/^sha256:nfkc:[0-9a-f]{16}$/);
         }
-      });
+      }
     },
   );
 
-  test('content_fingerprint matches paragraph visible text', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('content_fingerprint matches paragraph visible text', async () => {
     const mgr = createTestSessionManager();
-    const { filePath } = await given('a DOCX session with one paragraph', () =>
-      openSession(['Section 5: Termination clause.'], { mgr }),
-    );
+    const { filePath } = await openSession(['Section 5: Termination clause.'], { mgr });
 
-    const fingerprint = await when('reading with include_fingerprint=true', async () => {
+    const fingerprint = await (async () => {
       const result = await readFile(mgr, {
         file_path: filePath,
         format: 'json',
@@ -170,12 +170,12 @@ describe('document-paragraph-id-stability-and-fingerprint — Optional Content F
       assertSuccess(result, 'read');
       const nodes = JSON.parse(String(result.content)) as Array<Record<string, unknown>>;
       return String(nodes[0].content_fingerprint);
-    });
+    })();
 
-    await then('the fingerprint matches the sha256:nfkc hash of the visible text', async () => {
+    {
       const { computeContentFingerprint } = await import('@usejunior/docx-core');
       expect(fingerprint).toBe(computeContentFingerprint('Section 5: Termination clause.'));
-    });
+    }
   });
 
   // -------------------------------------------------------------------------
@@ -187,11 +187,7 @@ describe('document-paragraph-id-stability-and-fingerprint — Optional Content F
   // enrichment pipeline).
   // -------------------------------------------------------------------------
 
-  test('list label is NOT part of the fingerprint surface', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('list label is NOT part of the fingerprint surface', async () => {
     const sharedText = 'First list item text.';
     const mgr = createTestSessionManager();
 
@@ -232,17 +228,10 @@ describe('document-paragraph-id-stability-and-fingerprint — Optional Content F
         `</Relationships>`,
     };
 
-    const listDoc = await given('a DOCX with a numbered-list paragraph', () =>
-      openSession([], { mgr, xml: listDocXml, extraFiles: listExtraFiles }),
-    );
-    const plainDoc = await given(
-      'a second DOCX with the same raw text but no list formatting',
-      () => openSession([sharedText], { mgr }),
-    );
+    const listDoc = await openSession([], { mgr, xml: listDocXml, extraFiles: listExtraFiles });
+    const plainDoc = await openSession([sharedText], { mgr });
 
-    const [listFp, plainFp] = await when(
-      'reading both docs with include_fingerprint=true',
-      async () => {
+    const [listFp, plainFp] = await (async () => {
         const readWith = async (filePath: string) => {
           const result = await readFile(mgr, {
             file_path: filePath,
@@ -257,29 +246,17 @@ describe('document-paragraph-id-stability-and-fingerprint — Optional Content F
           return String(nodes[0]!.content_fingerprint);
         };
         return [await readWith(listDoc.filePath), await readWith(plainDoc.filePath)];
-      },
-    );
+      })();
 
-    await then(
-      'the fingerprints match (list label is not part of the hashed surface)',
-      async () => {
-        expect(listFp).toMatch(/^sha256:nfkc:[0-9a-f]{16}$/);
-        expect(listFp).toBe(plainFp);
-      },
-    );
+    expect(listFp).toMatch(/^sha256:nfkc:[0-9a-f]{16}$/);
+    expect(listFp).toBe(plainFp);
   });
 
-  test('footnote display marker is NOT part of the fingerprint surface', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('footnote display marker is NOT part of the fingerprint surface', async () => {
     const sharedText = 'This sentence has a footnote anchor.';
     const mgr = createTestSessionManager();
 
-    const footnoteDoc = await given(
-      'a DOCX where a paragraph has an attached footnote',
-      async () => {
+    const footnoteDoc = await (async () => {
         const opened = await openSession([sharedText, 'Filler tail paragraph.'], {
           mgr,
         });
@@ -290,16 +267,10 @@ describe('document-paragraph-id-stability-and-fingerprint — Optional Content F
         });
         assertSuccess(added, 'add_footnote');
         return opened;
-      },
-    );
-    const plainDoc = await given(
-      'a second DOCX with the same paragraph text and no footnote',
-      () => openSession([sharedText, 'Filler tail paragraph.'], { mgr }),
-    );
+      })();
+    const plainDoc = await openSession([sharedText, 'Filler tail paragraph.'], { mgr });
 
-    const [footnoteFp, plainFp] = await when(
-      'reading both docs with include_fingerprint=true',
-      async () => {
+    const [footnoteFp, plainFp] = await (async () => {
         const readWith = async (filePath: string) => {
           const result = await readFile(mgr, {
             file_path: filePath,
@@ -317,23 +288,13 @@ describe('document-paragraph-id-stability-and-fingerprint — Optional Content F
           await readWith(footnoteDoc.filePath),
           await readWith(plainDoc.filePath),
         ];
-      },
-    );
+      })();
 
-    await then(
-      'the fingerprints match ([^N] display marker is not part of the hashed surface)',
-      async () => {
-        expect(footnoteFp).toMatch(/^sha256:nfkc:[0-9a-f]{16}$/);
-        expect(footnoteFp).toBe(plainFp);
-      },
-    );
+    expect(footnoteFp).toMatch(/^sha256:nfkc:[0-9a-f]{16}$/);
+    expect(footnoteFp).toBe(plainFp);
   });
 
-  test('Google Docs sessions silently ignore include_fingerprint', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('Google Docs sessions silently ignore include_fingerprint', async () => {
     // The gdocs read_file handler does not implement include_fingerprint.
     // Spec contract: passing the flag with google_doc_id MUST NOT error and
     // MUST NOT add content_fingerprint to gdocs nodes. This test mocks the
@@ -342,7 +303,7 @@ describe('document-paragraph-id-stability-and-fingerprint — Optional Content F
 
     let manager: SessionManager;
 
-    await given('a mocked Google Docs session with three paragraphs', async () => {
+    {
       vi.doMock('@usejunior/google-docs-core', () => ({
         buildDocumentViewNodes: (paragraphs: any[]) =>
           paragraphs.map((p: any) => ({
@@ -431,23 +392,18 @@ describe('document-paragraph-id-stability-and-fingerprint — Optional Content F
         injectAnchors: vi.fn(),
       };
       manager.createGDocsSession('gdocs-test-id', mockDoc as any);
-    });
+    }
 
-    const result = await when(
-      'read_file is dispatched with google_doc_id and include_fingerprint=true',
-      async () => {
+    const result = await (async () => {
         return dispatchToolCall(manager!, 'read_file', {
           google_doc_id: 'gdocs-test-id',
           format: 'json',
           include_fingerprint: true,
           limit: 100,
         });
-      },
-    );
+      })();
 
-    await then(
-      'the call succeeds and gdocs nodes do NOT carry a content_fingerprint',
-      async () => {
+    {
         expect(result.success, JSON.stringify((result as any).error)).toBe(true);
         const nodes = JSON.parse(String((result as any).content)) as Array<
           Record<string, unknown>
@@ -456,27 +412,17 @@ describe('document-paragraph-id-stability-and-fingerprint — Optional Content F
         for (const node of nodes) {
           expect(node.content_fingerprint).toBeUndefined();
         }
-      },
-    );
+      }
 
     vi.doUnmock('@usejunior/google-docs-core');
     vi.doUnmock('../gdocs_loader.js');
   });
 
-  test('editing the paragraph text changes its fingerprint (regression)', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('editing the paragraph text changes its fingerprint (regression)', async () => {
     const mgr = createTestSessionManager();
-    const opened = await given(
-      'a DOCX session with a single paragraph containing known text',
-      () => openSession(['Original sentence that we will edit.'], { mgr }),
-    );
+    const opened = await openSession(['Original sentence that we will edit.'], { mgr });
 
-    const beforeFp = await when(
-      'reading the paragraph fingerprint before any edit',
-      async () => {
+    const beforeFp = await (async () => {
         const result = await readFile(mgr, {
           file_path: opened.filePath,
           format: 'json',
@@ -489,12 +435,9 @@ describe('document-paragraph-id-stability-and-fingerprint — Optional Content F
           Record<string, unknown>
         >;
         return String(nodes[0]!.content_fingerprint);
-      },
-    );
+      })();
 
-    const afterFp = await when(
-      'replacing some text in that paragraph and reading the fingerprint again',
-      async () => {
+    const afterFp = await (async () => {
         const replaced = await replaceText(mgr, {
           file_path: opened.filePath,
           target_paragraph_id: opened.firstParaId,
@@ -516,17 +459,11 @@ describe('document-paragraph-id-stability-and-fingerprint — Optional Content F
           Record<string, unknown>
         >;
         return String(nodes[0]!.content_fingerprint);
-      },
-    );
+      })();
 
-    await then(
-      'the post-edit fingerprint differs from the pre-edit fingerprint',
-      async () => {
-        expect(beforeFp).toMatch(/^sha256:nfkc:[0-9a-f]{16}$/);
-        expect(afterFp).toMatch(/^sha256:nfkc:[0-9a-f]{16}$/);
-        expect(afterFp).not.toBe(beforeFp);
-      },
-    );
+    expect(beforeFp).toMatch(/^sha256:nfkc:[0-9a-f]{16}$/);
+    expect(afterFp).toMatch(/^sha256:nfkc:[0-9a-f]{16}$/);
+    expect(afterFp).not.toBe(beforeFp);
   });
 });
 
@@ -539,7 +476,6 @@ describe('document-paragraph-id-stability-and-fingerprint — Optional Content F
  * be refreshed.
  */
 describe('document-paragraph-id-stability-and-fingerprint — fingerprints of symbol-bearing paragraphs', () => {
-  const test = testAllure.epic('Document Reading').withLabels({ feature: TEST_FEATURE });
 
   registerCleanup();
 
@@ -551,12 +487,10 @@ describe('document-paragraph-id-stability-and-fingerprint — fingerprints of sy
     '<w:r><w:t xml:space="preserve"> Bravo</w:t></w:r></w:p>' +
     '</w:body></w:document>';
 
-  test('the fingerprint hashes the glyph character', async ({ given, when, then }: AllureBddContext) => {
+  test('the fingerprint hashes the glyph character', async () => {
     const mgr = createTestSessionManager();
-    const opened = await given('a paragraph with a checkbox between two words', () =>
-      openSession([], { mgr, xml: DOCUMENT_XML }),
-    );
-    const node = await when('read_file is called with fingerprints', async () => {
+    const opened = await openSession([], { mgr, xml: DOCUMENT_XML });
+    const node = await (async () => {
       const result = await readFile(mgr, {
         file_path: opened.filePath,
         format: 'json',
@@ -566,12 +500,12 @@ describe('document-paragraph-id-stability-and-fingerprint — fingerprints of sy
       });
       assertSuccess(result, 'read');
       return (JSON.parse(String(result.content)) as Array<Record<string, unknown>>)[0]!;
-    });
-    await then('it equals the fingerprint of the text with U+F0A8, not of the text without it', async () => {
+    })();
+    {
       const { computeContentFingerprint } = await import('@usejunior/docx-core');
       expect(node.content_fingerprint).toBe(computeContentFingerprint('Alpha \uF0A8 Bravo'));
       expect(node.content_fingerprint).not.toBe(computeContentFingerprint('Alpha  Bravo'));
       expect(node.portable_paragraph_ref).toBe(`${computeContentFingerprint('Alpha \uF0A8 Bravo')}#1`);
-    });
+    }
   });
 });

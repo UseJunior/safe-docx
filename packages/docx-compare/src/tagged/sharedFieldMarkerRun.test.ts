@@ -12,7 +12,7 @@
  * @see https://github.com/UseJunior/safe-docx/issues/1283
  */
 
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -20,7 +20,6 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DocxArchive, OOXML, parseXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { compareDocumentsAtomizer } from './pipeline.js';
 import {
   acceptAllChanges,
@@ -32,15 +31,6 @@ const W_NS = OOXML.W_NS;
 const SCHEMA_GATE = fileURLToPath(
   new URL('../../../../scripts/check_emitted_document_schema.mjs', import.meta.url),
 );
-
-const TEST_FEATURE = 'Shared field-marker run revisions';
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE, story: 'Split runs at field characters', severity: 'critical' })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.2.25' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.18' },
-  );
 
 const BOLD = '<w:rPr><w:b/></w:rPr>';
 const TARGET = '<w:p><w:bookmarkStart w:id="0" w:name="_Ref1"/><w:r><w:t>Target</w:t></w:r><w:bookmarkEnd w:id="0"/></w:p>';
@@ -124,36 +114,27 @@ function expectSchemaValid(variants: Array<[string, string]>): void {
 
 describe('text sharing a run with a field character (#1283)', () => {
   for (const { name, revised } of CASES) {
-    test(`${name}: splits the run instead of nesting a revision in w:r`, async ({ given, when, then, and }: AllureBddContext) => {
-      const originalDocx = await given('a REF field whose begin, separate and end markers share runs with text', () =>
-        buildDocxFromBodyXml(sharedMarkerParagraph(BASE)));
-      const revisedDocx = await given('the same field with the neighbouring text edited', () =>
-        buildDocxFromBodyXml(sharedMarkerParagraph(revised)));
-      const result = await when('the documents are compared', () =>
-        compareDocumentsAtomizer(originalDocx, revisedDocx, { date: new Date('2026-11-05T00:00:00Z') }));
+    // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.25
+    // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+    test(`${name}: splits the run instead of nesting a revision in w:r`, async () => {
+      const originalDocx = await buildDocxFromBodyXml(sharedMarkerParagraph(BASE));
+      const revisedDocx = await buildDocxFromBodyXml(sharedMarkerParagraph(revised));
+      const result = await compareDocumentsAtomizer(originalDocx, revisedDocx, { date: new Date('2026-11-05T00:00:00Z') });
       const tracked = await documentXml(result.document);
       const accepted = acceptAllChanges(tracked);
       const rejected = rejectAllChanges(tracked);
 
-      await then('no revision wrapper is a child of w:r', () => {
-        expect(revisionsInsideRuns(tracked)).toEqual([]);
-      });
-      await and('the tracked output and both projections validate against the schema', () => {
-        expectSchemaValid([['tracked', tracked], ['accepted', accepted], ['rejected', rejected]]);
-      });
-      await and('Accept All yields the revised text and Reject All the original text', async () => {
-        expect(extractTextWithParagraphs(accepted)).toBe(extractTextWithParagraphs(await documentXml(revisedDocx)));
-        expect(extractTextWithParagraphs(rejected)).toBe(extractTextWithParagraphs(await documentXml(originalDocx)));
-      });
-      await and('begin, separate and end stay live and balanced everywhere', () => {
+      expect(revisionsInsideRuns(tracked)).toEqual([]);
+      expectSchemaValid([['tracked', tracked], ['accepted', accepted], ['rejected', rejected]]);
+      expect(extractTextWithParagraphs(accepted)).toBe(extractTextWithParagraphs(await documentXml(revisedDocx)));
+      expect(extractTextWithParagraphs(rejected)).toBe(extractTextWithParagraphs(await documentXml(originalDocx)));
+      {
         for (const xml of [tracked, accepted, rejected]) {
           expect(liveFieldSequence(xml)).toEqual(['begin', 'separate', 'end']);
         }
-      });
-      await and('split run fragments keep the source run properties', () => {
-        expect(boldRunTexts(rejected).join('|')).toBe('See | for details.');
-        expect(boldRunTexts(accepted).join('|')).toBe([revised.before, revised.after].filter(Boolean).join('|'));
-      });
+      }
+      expect(boldRunTexts(rejected).join('|')).toBe('See | for details.');
+      expect(boldRunTexts(accepted).join('|')).toBe([revised.before, revised.after].filter(Boolean).join('|'));
     });
   }
 });

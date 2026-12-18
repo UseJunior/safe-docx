@@ -1,4 +1,4 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -7,24 +7,10 @@ import { DocxDocument } from '../primitives/document.js';
 import { childElements, getDirectChildrenByName } from '../primitives/dom-helpers.js';
 import { parseXml } from '../primitives/xml.js';
 import { readZipText } from '../primitives/zip.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { generateDocx } from './compile.js';
 import { GenerationSpecError } from './errors.js';
 import { checkGeneratedPackage } from './structural-checks.js';
 import type { BlockSpec, DocumentSpec, FootnoteSpec, InlineSpec, ParagraphSpec, StyleSpec } from './types.js';
-
-const TEST_FEATURE = 'add-generated-document-footnotes';
-const test = testAllure.epic('Document Generation').withLabels({ feature: TEST_FEATURE });
-const conforming = test
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.11.14' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.11.10' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.11.13' });
-const partConforming = test
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.11.15' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.11.23' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.11.1' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.11.12' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.11.9' });
 
 const FOOTNOTES_REL_TYPE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes';
 const FOOTNOTES_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml';
@@ -109,31 +95,26 @@ async function specError(spec: DocumentSpec): Promise<GenerationSpecError> {
 }
 
 describe('Traceability: generated documents carry footnotes', () => {
-  conforming.openspec('[SDX-GEN-118] footnote inlines emit numbered references and FootnoteText note bodies')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.10
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.13
+  test(
     'Scenario: footnote inlines emit numbered references and FootnoteText note bodies',
-    async ({ given, when, then, attachPrettyJson, attachPrettyXml }: AllureBddContext) => {
+    async () => {
       let spec!: DocumentSpec;
-      await given('a spec with a plain note, a formatted two-paragraph note, and a note in a table cell', async () => {
-        spec = annotatedSpec();
-        await attachPrettyJson('spec', spec);
-      });
+      spec = annotatedSpec();
 
       let buffer!: Buffer;
       let documentXml!: string;
       let footnotesXml!: string;
-      await when('the document is generated', async () => {
-        buffer = await generateDocx(spec);
-        documentXml = (await readZipText(buffer, 'word/document.xml'))!;
-        footnotesXml = (await readZipText(buffer, 'word/footnotes.xml'))!;
-        await attachPrettyXml('word/footnotes.xml', footnotesXml);
-      });
+      buffer = await generateDocx(spec);
+      documentXml = (await readZipText(buffer, 'word/document.xml'))!;
+      footnotesXml = (await readZipText(buffer, 'word/footnotes.xml'))!;
 
-      await then('the package passes the structural check and is byte-identical when regenerated', async () => {
-        expect((await checkGeneratedPackage(buffer)).issues).toEqual([]);
-        expect(Buffer.compare(buffer, await generateDocx(spec))).toBe(0);
-      });
+      expect((await checkGeneratedPackage(buffer)).issues).toEqual([]);
+      expect(Buffer.compare(buffer, await generateDocx(spec))).toBe(0);
 
-      await then('each reference is a FootnoteReference superscript run naming ids 1, 2, 3 in document order', async () => {
+      {
         const references = elements(parseXml(documentXml), 'w:footnoteReference');
         expect(references.map((reference) => reference.getAttribute('w:id'))).toEqual(['1', '2', '3']);
         for (const reference of references) {
@@ -146,9 +127,9 @@ describe('Traceability: generated documents carry footnotes', () => {
         const firstParagraph = elements(parseXml(documentXml), 'w:p')[0]!;
         expect(childElements(firstParagraph).map((run) => runText(run) || run.getElementsByTagName('w:footnoteReference').length))
           .toEqual(['The Company', 1, ' shall indemnify.']);
-      });
+      }
 
-      await then('each note body opens with the footnoteRef mark and a space, and every paragraph is FootnoteText', async () => {
+      {
         const notes = userNotes(footnotesXml);
         expect(notes.map((note) => note.getAttribute('w:id'))).toEqual(['1', '2', '3']);
         expect(notes.map((note) => getDirectChildrenByName(note, 'p').length)).toEqual([1, 2, 1]);
@@ -169,20 +150,18 @@ describe('Traceability: generated documents carry footnotes', () => {
         });
         expect(flags).toEqual([['Bold', 'b'], [' and ', ''], ['italic', 'i'], [' and ', ''], ['underlined', 'u'], ['.', '']]);
         expect(getDirectChildrenByName(getDirectChildrenByName(notes[1]!, 'p')[1]!, 'r').map(runText)).toEqual(['A second paragraph of the same note.']);
-      });
+      }
 
-      await then('the document, footnotes, styles and settings parts validate against the transitional WML schema', async () => {
-        validateAgainstSchema({
-          'document.xml': documentXml,
-          'footnotes.xml': footnotesXml,
-          'styles.xml': (await readZipText(buffer, 'word/styles.xml'))!,
-          'settings.xml': (await readZipText(buffer, 'word/settings.xml'))!,
-        });
+      validateAgainstSchema({
+        'document.xml': documentXml,
+        'footnotes.xml': footnotesXml,
+        'styles.xml': (await readZipText(buffer, 'word/styles.xml'))!,
+        'settings.xml': (await readZipText(buffer, 'word/settings.xml'))!,
       });
     },
   );
 
-  test.openspec('[SDX-GEN-118] a footnote paragraph keeps a declared paragraph style and list numbering')(
+  test(
     'Scenario: a footnote paragraph keeps a declared paragraph style and list numbering',
     async () => {
       const spec = single(
@@ -204,51 +183,52 @@ describe('Traceability: generated documents carry footnotes', () => {
     },
   );
 
-  partConforming.openspec('[SDX-GEN-119] the footnotes part, settings and styles are added only when a footnote is used')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.23
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.9
+  test(
     'Scenario: the footnotes part, settings and styles are added only when a footnote is used',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let withNotes!: Buffer;
       let withoutNotes!: Buffer;
-      await given('one spec with footnotes and one without', async () => {
-        withNotes = await generateDocx(annotatedSpec());
-        withoutNotes = await generateDocx({ sections: [{ blocks: [paragraph([text('No notes here.')])], headers: { even: { blocks: [paragraph([text('Even')])] } } }] });
-      });
+      withNotes = await generateDocx(annotatedSpec());
+      withoutNotes = await generateDocx({ sections: [{ blocks: [paragraph([text('No notes here.')])], headers: { even: { blocks: [paragraph([text('Even')])] } } }] });
 
       let contentTypes!: Document;
       let rels!: Document;
       let settings!: Document;
       let stylesXml!: string;
-      await when('their package parts are read back', async () => {
-        contentTypes = parseXml((await readZipText(withNotes, '[Content_Types].xml'))!);
-        rels = parseXml((await readZipText(withNotes, 'word/_rels/document.xml.rels'))!);
-        settings = parseXml((await readZipText(withNotes, 'word/settings.xml'))!);
-        stylesXml = (await readZipText(withNotes, 'word/styles.xml'))!;
-      });
+      contentTypes = parseXml((await readZipText(withNotes, '[Content_Types].xml'))!);
+      rels = parseXml((await readZipText(withNotes, 'word/_rels/document.xml.rels'))!);
+      settings = parseXml((await readZipText(withNotes, 'word/settings.xml'))!);
+      stylesXml = (await readZipText(withNotes, 'word/styles.xml'))!;
 
-      await then('word/footnotes.xml is registered with its content type and relationship', async () => {
+      {
         const override = elements(contentTypes, 'Override').find((element) => element.getAttribute('PartName') === '/word/footnotes.xml');
         expect(override?.getAttribute('ContentType')).toBe(FOOTNOTES_CONTENT_TYPE);
         const relationship = elements(rels, 'Relationship').filter((element) => element.getAttribute('Type') === FOOTNOTES_REL_TYPE);
         expect(relationship.map((element) => element.getAttribute('Target'))).toEqual(['footnotes.xml']);
-      });
+      }
 
-      await then('the part holds the separator (id -1) and continuation separator (id 0) ahead of the notes', async () => {
+      {
         const notes = elements(parseXml((await readZipText(withNotes, 'word/footnotes.xml'))!), 'w:footnote');
         expect(notes.slice(0, 2).map((note) => [note.getAttribute('w:type'), note.getAttribute('w:id')]))
           .toEqual([['separator', '-1'], ['continuationSeparator', '0']]);
         expect(notes[0]!.getElementsByTagName('w:separator')).toHaveLength(1);
         expect(notes[1]!.getElementsByTagName('w:continuationSeparator')).toHaveLength(1);
-      });
+      }
 
-      await then('settings list both special notes in footnotePr, placed before compat', async () => {
+      {
         const children = childElements(settings.documentElement!).map((element) => element.nodeName);
         expect(children.indexOf('w:footnotePr')).toBeGreaterThanOrEqual(0);
         expect(children.indexOf('w:footnotePr')).toBeLessThan(children.indexOf('w:compat'));
         const listed = elements(settings, 'w:footnotePr')[0]!;
         expect(getDirectChildrenByName(listed, 'footnote').map((note) => note.getAttribute('w:id'))).toEqual(['-1', '0']);
-      });
+      }
 
-      await then('styles gain Word-shaped FootnoteText and FootnoteReference definitions', async () => {
+      {
         const textStyle = styleById(stylesXml, 'FootnoteText')!;
         expect(textStyle.getAttribute('w:type')).toBe('paragraph');
         expect(wVal(textStyle, 'name')).toBe('footnote text');
@@ -260,9 +240,9 @@ describe('Traceability: generated documents carry footnotes', () => {
         expect(referenceStyle.getAttribute('w:type')).toBe('character');
         expect(wVal(referenceStyle, 'name')).toBe('footnote reference');
         expect(wVal(getDirectChildrenByName(referenceStyle, 'rPr')[0]!, 'vertAlign')).toBe('superscript');
-      });
+      }
 
-      await then('a document without footnotes has no footnotes part, relationship, settings entry or footnote styles', async () => {
+      {
         expect(await readZipText(withoutNotes, 'word/footnotes.xml')).toBeNull();
         expect((await readZipText(withoutNotes, '[Content_Types].xml'))!).not.toContain('footnotes');
         expect((await readZipText(withoutNotes, 'word/_rels/document.xml.rels'))!).not.toContain(FOOTNOTES_REL_TYPE);
@@ -272,11 +252,11 @@ describe('Traceability: generated documents carry footnotes', () => {
         const plainStyles = (await readZipText(withoutNotes, 'word/styles.xml'))!;
         expect(styleById(plainStyles, 'FootnoteText')).toBeUndefined();
         expect(styleById(plainStyles, 'FootnoteReference')).toBeUndefined();
-      });
+      }
     },
   );
 
-  test.openspec('[SDX-GEN-119] declared footnote styles replace the built-in definitions')(
+  test(
     'Scenario: declared footnote styles replace the built-in definitions',
     async () => {
       const styles: StyleSpec[] = [
@@ -299,7 +279,7 @@ describe('Traceability: generated documents carry footnotes', () => {
     },
   );
 
-  test.openspec('[SDX-GEN-120] invalid footnote specs are rejected before emission')(
+  test(
     'Scenario: invalid footnote specs are rejected before emission',
     async () => {
       const note = footnote(paragraph([text('Note.')]));
@@ -325,7 +305,7 @@ describe('Traceability: generated documents carry footnotes', () => {
     },
   );
 
-  test.openspec('[SDX-GEN-120] FootnoteText and FootnoteReference resolve only when the document uses footnotes')(
+  test(
     'Scenario: FootnoteText and FootnoteReference resolve only when the document uses footnotes',
     async () => {
       const error = await specError(single([paragraph([text('Body')], { styleId: 'FootnoteText' })]));
@@ -338,16 +318,17 @@ describe('Traceability: generated documents carry footnotes', () => {
     },
   );
 
-  conforming.openspec('[SDX-GEN-121] generated footnotes read back through getFootnotes and accept add_footnote')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.10
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.13
+  test(
     'Scenario: generated footnotes read back through getFootnotes and accept add_footnote',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let document!: DocxDocument;
-      await given('a generated document with three footnotes, loaded for editing', async () => {
-        document = await DocxDocument.load(await generateDocx(annotatedSpec()));
-        document.insertParagraphBookmarks('generated-footnotes');
-      });
+      document = await DocxDocument.load(await generateDocx(annotatedSpec()));
+      document.insertParagraphBookmarks('generated-footnotes');
 
-      await then('getFootnotes returns each note with its number, paragraphs, style and reference point', async () => {
+      {
         const notes = await document.getFootnotes();
         expect(notes.map((note) => [note.id, note.displayNumber])).toEqual([[1, 1], [2, 2], [3, 3]]);
         expect(notes.map((note) => note.paragraphs.map((p) => p.text))).toEqual([
@@ -360,15 +341,15 @@ describe('Traceability: generated documents carry footnotes', () => {
         expect(notes[1]!.paragraphs[0]!.tagged_text).toContain('<i>italic</i>');
         expect(notes[1]!.paragraphs[0]!.tagged_text).toContain('<u>underlined</u>');
         expect(notes.map((note) => note.referencePoints.map((point) => point.textOffset))).toEqual([[11], [6], [4]]);
-      });
+      }
 
       let addedId!: number;
-      await when('a footnote is added to the first paragraph with add_footnote', async () => {
+      {
         const paragraphId = document.buildDocumentView().nodes[0]!.id;
         addedId = (await document.addFootnote({ paragraphId, visibleOffset: 3, text: 'Added later.' })).noteId;
-      });
+      }
 
-      await then('the added note takes the next id and renumbers by document order after save', async () => {
+      {
         expect(addedId).toBe(4);
         const reopened = await DocxDocument.load((await document.toBuffer({ cleanBookmarks: false })).buffer);
         const notes = await reopened.getFootnotes();
@@ -378,11 +359,11 @@ describe('Traceability: generated documents carry footnotes', () => {
           [2, 3, ' Bold and italic and underlined.\nA second paragraph of the same note.'],
           [3, 4, ' Note from a table cell.'],
         ]);
-      });
+      }
     },
   );
 
-  test.openspec('[SDX-GEN-121] a multi-paragraph note added with add_footnote styles every paragraph FootnoteText')(
+  test(
     'Scenario: a multi-paragraph note added with add_footnote styles every paragraph FootnoteText',
     async () => {
       const document = await DocxDocument.load(await generateDocx(single([paragraph([text('Alpha beta.')])])));

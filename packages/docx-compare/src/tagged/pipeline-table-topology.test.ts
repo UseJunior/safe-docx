@@ -3,21 +3,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxArchive, DocxDocument, parseXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { testAllure } from '../testing/allure-test.js';
 import { compareDocuments } from '../index.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import { bodyTableFootprint } from './tableTopologyGuard.js';
 
-const TEST_FEATURE = 'Table Topology Comparison';
-const test = testAllure.epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.17' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.12' },
-  );
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const schemaScript = fileURLToPath(new URL('../../../../scripts/check_emitted_document_schema.mjs', import.meta.url));
 const paragraph = (text: string) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`;
@@ -70,7 +62,9 @@ async function assertProjections(original: Buffer, revised: Buffer, compared: Bu
 }
 
 describe('main-body table comparison topology', () => {
-  test.openspec('[SDX-COMPTABLE-01] whole-row insertion and deletion remain native')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  test(
     'keeps native whole-row revisions and exact structural projections', async () => {
       const original = await docx(table(2, twoRows));
       const revised = await docx(table(2, [...twoRows, row(['E', 'F'])]));
@@ -91,7 +85,9 @@ describe('main-body table comparison topology', () => {
     },
   );
 
-  test.openspec('[SDX-COMPTABLE-02] changed grids use native table revisions')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  test(
     'tracks changed column count and width with exact structural projections', async () => {
       const original = await docx(table(2, twoRows));
       const added = await docx(table(3, [row(['A', 'X', 'B']), row(['C', 'Y', 'D'])]));
@@ -109,7 +105,9 @@ describe('main-body table comparison topology', () => {
     },
   );
 
-  test.openspec('[SDX-COMPTABLE-03] individual-cell topology emits a native row replacement')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  test(
     'replaces a horizontally merged row with a deleted row and an inserted row', async () => {
       const original = await docx(table(2, twoRows));
       const merged = await docx(table(2, [twoRows[0]!,
@@ -124,7 +122,9 @@ describe('main-body table comparison topology', () => {
     },
   );
 
-  test.openspec('[SDX-COMPTABLE-04] ordinary table content remains comparable')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  test(
     'keeps ordinary text redlines and unusual but structurally unchanged row shapes', async () => {
       const cases = [
         [table(2, twoRows), table(2, [row(['AA', 'B']), twoRows[1]!])],
@@ -142,7 +142,9 @@ describe('main-body table comparison topology', () => {
     },
   );
 
-  test.openspec('[SDX-COMPTABLE-04] ordinary table content remains comparable')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  test(
     'treats omitted and explicit merge-continuation values as the same topology', async () => {
       const start = row(['Top']).replace('<w:tc>',
         '<w:tc><w:tcPr><w:vMerge w:val="restart"/></w:tcPr>');
@@ -165,7 +167,9 @@ describe('main-body table comparison topology', () => {
     },
   );
 
-  test.openspec('[SDX-COMPTABLE-05] row counts are independent of text ranges')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  test(
     'counts generated nested and whole-table rows but excludes a preserved input marker', async () => {
       const preExisting = row(['A', 'B']).replace('<w:tr>',
         '<w:tr><w:trPr><w:ins w:id="90" w:author="Earlier"/></w:trPr>');
@@ -180,7 +184,9 @@ describe('main-body table comparison topology', () => {
     },
   );
 
-  test.openspec('[SDX-COMPTABLE-06] unmatched whole tables use native row revisions')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  test(
     'inserts and deletes whole tables, including nested tables, with inverse structures', async () => {
       const nested = table(1, [`<w:tr><w:tc>${paragraph('Outer')}${table(1, [row(['Inner'])])}<w:p/></w:tc></w:tr>`]);
       for (const addedBody of [table(2, twoRows), nested]) {
@@ -205,7 +211,9 @@ describe('main-body table comparison topology', () => {
     },
   );
 
-  test.openspec('[SDX-COMPTABLE-06] unmatched whole tables use native row revisions')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  test(
     'removes only the newly inserted table beside an existing or already-empty table', async () => {
       const existing = table(1, [row(['Existing'])]);
       const inserted = table(1, [row(['Inserted'])]);
@@ -220,7 +228,9 @@ describe('main-body table comparison topology', () => {
     },
   );
 
-  test.openspec('[SDX-COMPTABLE-06] unmatched whole tables use native row revisions')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  test(
     'keeps a wrapped surviving row when an adjacent direct row is deleted', async () => {
       const wrapped = `<w:sdt><w:sdtPr/><w:sdtContent>${row(['Survivor'])}</w:sdtContent></w:sdt>`;
       const original = await docx(table(1, [wrapped, row(['Delete me'])]));
@@ -232,7 +242,9 @@ describe('main-body table comparison topology', () => {
     },
   );
 
-  test.openspec('[SDX-COMPTABLE-06] unmatched whole tables use native row revisions')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  test(
     'removes an emptied nested table without removing its surviving outer row', async () => {
       const outer = (inner: string) => table(1, [
         `<w:tr><w:tc>${paragraph('Outer')}${inner}<w:p/></w:tc></w:tr>`,
@@ -246,7 +258,9 @@ describe('main-body table comparison topology', () => {
     },
   );
 
-  test.openspec('[SDX-COMPTABLE-08] unsupported unmatched table shape fails closed')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  test(
     'refuses a newly added row-wrapped table', async () => {
       const before = await docx(paragraph('Before'));
       const wrapped = await docx(paragraph('Before') + table(1, [
@@ -256,7 +270,9 @@ describe('main-body table comparison topology', () => {
     },
   );
 
-  test.openspec('[SDX-COMPTABLE-03] individual-cell topology emits a native row replacement')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  test(
     'replaces a row whose legacy horizontal merge changes', async () => {
       const originalRow = row(['A', 'B', 'C'])
         .replace('<w:tc>', '<w:tc><w:tcPr><w:hMerge w:val="restart"/></w:tcPr>')
@@ -272,7 +288,9 @@ describe('main-body table comparison topology', () => {
     },
   );
 
-  test.openspec('[SDX-COMPTABLE-03] individual-cell topology emits a native row replacement')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  test(
     'replaces a row whose gridBefore offset changes', async () => {
       const original = await docx(table(2, [row(['A', 'B'])]));
       const offset = await docx(table(2, [row(['B']).replace('<w:tr>',
@@ -284,7 +302,9 @@ describe('main-body table comparison topology', () => {
     },
   );
 
-  test.openspec('[SDX-COMPTABLE-10] a vertical-merge change emits a native band replacement')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  test(
     'replaces a row whose vertical merge starts beside a horizontal span or legacy hMerge change', async () => {
       const original = await docx(table(2, [row(['A', 'B'])]));
       const verticallyMerged = await docx(table(2, [
@@ -301,7 +321,9 @@ describe('main-body table comparison topology', () => {
     },
   );
 
-  test.openspec('[SDX-COMPTABLE-12] a row holding a cell-level content control emits a native row replacement')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  test(
     'replaces a row whose cell moves into a cell-level content control, and a vertical-merge band holding one', async () => {
       const original = await docx(table(2, [row(['A', 'B'])]));
       const wrap = (source: string) => source.replace('</w:tc><w:tc>', '</w:tc><w:sdt><w:sdtPr/><w:sdtContent><w:tc>')

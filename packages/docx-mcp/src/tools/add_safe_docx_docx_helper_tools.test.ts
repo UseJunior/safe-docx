@@ -1,4 +1,4 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { readZipText } from '@usejunior/docx-core';
@@ -7,17 +7,8 @@ import { addComment as addCommentTool } from './add_comment.js';
 import { replaceText } from './replace_text.js';
 import { MCP_TOOLS } from '../server.js';
 import { makeDocxWithDocumentXml } from '../testing/docx_test_utils.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
-import {
-  assertSuccess,
-  assertFailure,
-  openSession,
-  registerCleanup,
-  createTestSessionManager,
-  createTrackedTempDir,
-} from '../testing/session-test-utils.js';
+import { assertSuccess, openSession, registerCleanup, createTestSessionManager, createTrackedTempDir } from '../testing/session-test-utils.js';
 
-const TEST_FEATURE = 'add-safe-docx-docx-helper-tools';
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
 // ── XML builder helpers ─────────────────────────────────────────────
@@ -47,131 +38,104 @@ async function readZipPart(docxPath: string, partPath: string): Promise<string> 
 // ── Tests ───────────────────────────────────────────────────────────
 
 describe('Traceability: DOCX Helper Tools', () => {
-  const test = testAllure.epic('Document Editing').withLabels({ feature: TEST_FEATURE });
-  const humanReadableTest = test.allure({
-    tags: ['human-readable'],
-    parameters: { audience: 'non-technical' },
-  });
-  registerCleanup();
+      registerCleanup();
 
   // ── add_comment scenarios ─────────────────────────────────────────
 
-  humanReadableTest.openspec('add root comment to target range')(
+  test(
     'Scenario: add root comment to target range',
-    async ({ when, then, attachPrettyJson }: AllureBddContext) => {
+    async () => {
       const opened = await openSession(['The quick brown fox jumps over the lazy dog.']);
 
-      const result = await when('Call add_comment', () =>
-        addCommentTool(opened.mgr, {
+      const result = await addCommentTool(opened.mgr, {
           file_path: opened.inputPath,
           target_paragraph_id: opened.firstParaId,
           anchor_text: 'brown fox',
           author: 'Reviewer',
           text: 'Consider changing this phrase.',
-        }),
-      );
+        });
 
       assertSuccess(result, 'add_comment');
-      await attachPrettyJson('result', result);
 
-      await then('Result includes comment_id', () => {
-        expect(result.comment_id).toBeTypeOf('number');
-        expect(result.mode).toBe('root');
-        expect(result.anchor_paragraph_id).toBe(opened.firstParaId);
-      });
+      expect(result.comment_id).toBeTypeOf('number');
+      expect(result.mode).toBe('root');
+      expect(result.anchor_paragraph_id).toBe(opened.firstParaId);
     },
   );
 
-  humanReadableTest.openspec('add threaded reply linked to parent comment')(
+  test(
     'Scenario: add threaded reply linked to parent comment',
-    async ({ given, when, then, attachPrettyJson }: AllureBddContext) => {
+    async () => {
       const opened = await openSession(['Review this clause carefully.']);
 
       // Add root comment first
-      const root = await given('Add root comment', () =>
-        addCommentTool(opened.mgr, {
+      const root = await addCommentTool(opened.mgr, {
           file_path: opened.inputPath,
           target_paragraph_id: opened.firstParaId,
           author: 'Attorney',
           text: 'Please clarify.',
-        }),
-      );
+        });
       assertSuccess(root, 'root comment');
 
       // Add reply
-      const reply = await when('Add threaded reply', () =>
-        addCommentTool(opened.mgr, {
+      const reply = await addCommentTool(opened.mgr, {
           file_path: opened.inputPath,
           parent_comment_id: root.comment_id as number,
           author: 'Associate',
           text: 'Will update per your note.',
-        }),
-      );
+        });
       assertSuccess(reply, 'reply comment');
-      await attachPrettyJson('reply-result', reply);
 
-      await then('Reply links to parent', () => {
-        expect(reply.comment_id).toBeTypeOf('number');
-        expect(reply.parent_comment_id).toBe(root.comment_id);
-        expect(reply.mode).toBe('reply');
-      });
+      expect(reply.comment_id).toBeTypeOf('number');
+      expect(reply.parent_comment_id).toBe(root.comment_id);
+      expect(reply.mode).toBe('reply');
     },
   );
 
-  humanReadableTest.openspec('comment parts are bootstrapped when missing')(
+  test(
     'Scenario: comment parts are bootstrapped when missing',
-    async ({ when, then, attachPrettyJson }: AllureBddContext) => {
+    async () => {
       // Create a docx with no comment parts at all
       const opened = await openSession(['Plain paragraph with no comments.']);
 
-      const result = await when('Add comment to bare doc', () =>
-        addCommentTool(opened.mgr, {
+      const result = await addCommentTool(opened.mgr, {
           file_path: opened.inputPath,
           target_paragraph_id: opened.firstParaId,
           author: 'Bootstrapper',
           text: 'This triggers bootstrap.',
-        }),
-      );
+        });
 
       assertSuccess(result, 'add_comment with bootstrap');
-      await attachPrettyJson('result', result);
 
-      await then('Comment was created successfully', () => {
-        expect(result.comment_id).toBeTypeOf('number');
-      });
+      expect(result.comment_id).toBeTypeOf('number');
     },
   );
 
   // ── replace_text normalize_first scenarios ───────────────────────────
 
-  humanReadableTest.openspec('replace_text performs formatting-preserving replacement')(
+  test(
     'Scenario: replace_text performs formatting-preserving replacement',
-    async ({ when, then, attachPrettyJson }: AllureBddContext) => {
+    async () => {
       const opened = await openSession(['The Agreement shall be binding.']);
 
-      const result = await when('Call replace_text', () =>
-        replaceText(opened.mgr, {
+      const result = await replaceText(opened.mgr, {
           file_path: opened.inputPath,
           target_paragraph_id: opened.firstParaId,
           old_string: 'binding',
           new_string: 'enforceable',
           instruction: 'Replace binding with enforceable',
-        }),
-      );
+        });
 
       assertSuccess(result, 'replace_text');
-      await attachPrettyJson('result', result);
 
-      await then('Replacement was applied', () => {
-        expect(result.replacements_made).toBe(1);
-        expect(result.after_text).toContain('enforceable');
-      });
+      expect(result.replacements_made).toBe(1);
+      expect(result.after_text).toContain('enforceable');
     },
   );
 
-  humanReadableTest.openspec('replace_text can normalize fragmented runs before search')(
+  test(
     'Scenario: replace_text can normalize fragmented runs before search',
-    async ({ when, then, attachPrettyJson }: AllureBddContext) => {
+    async () => {
       // Create a document with text fragmented across format-identical runs
       const bodyXml =
         `<w:p>` +
@@ -184,32 +148,27 @@ describe('Traceability: DOCX Helper Tools', () => {
       // Without normalize_first, searching for "Fragmented" should work since
       // getParagraphText concatenates across runs. But let's test that
       // normalize_first explicitly merges runs first.
-      const result = await when('Call replace_text with normalize_first', () =>
-        replaceText(opened.mgr, {
+      const result = await replaceText(opened.mgr, {
           file_path: opened.inputPath,
           target_paragraph_id: opened.firstParaId,
           old_string: 'Fragmented text',
           new_string: 'Merged text',
           instruction: 'Replace fragmented text',
           normalize_first: true,
-        }),
-      );
+        });
 
       assertSuccess(result, 'replace_text with normalize_first');
-      await attachPrettyJson('result', result);
 
-      await then('Replacement was applied after normalization', () => {
-        expect(result.replacements_made).toBe(1);
-        expect(result.after_text).toContain('Merged text');
-      });
+      expect(result.replacements_made).toBe(1);
+      expect(result.after_text).toContain('Merged text');
     },
   );
 
   // ── merge_runs / simplify_redlines (internal primitive behavior) ───
 
-  humanReadableTest.openspec('merge_runs consolidates adjacent format-identical runs')(
+  test(
     'Scenario: merge_runs consolidates adjacent format-identical runs',
-    async ({ then }: AllureBddContext) => {
+    async () => {
       // Verify merge_runs behavior through normalize-on-open
       const bodyXml =
         `<w:p>` +
@@ -218,16 +177,13 @@ describe('Traceability: DOCX Helper Tools', () => {
         `</w:p>`;
       const opened = await openSession([], { xml: wrapDoc(bodyXml) });
 
-      await then('Text is merged on open (normalize)', () => {
-        // The text is accessible as a single paragraph — open normalizes runs
-        expect(opened.content).toContain('Hello World');
-      });
+      expect(opened.content).toContain('Hello World');
     },
   );
 
-  humanReadableTest.openspec('simplify_redlines merges adjacent same-author tracked wrappers')(
+  test(
     'Scenario: simplify_redlines merges adjacent same-author tracked wrappers',
-    async ({ then }: AllureBddContext) => {
+    async () => {
       const bodyXml =
         `<w:p>` +
         `<w:ins w:id="1" w:author="Editor">` +
@@ -239,15 +195,13 @@ describe('Traceability: DOCX Helper Tools', () => {
         `</w:p>`;
       const opened = await openSession([], { xml: wrapDoc(bodyXml) });
 
-      await then('Adjacent wrappers from same author are readable', () => {
-        expect(opened.content).toContain('First Second');
-      });
+      expect(opened.content).toContain('First Second');
     },
   );
 
-  humanReadableTest.openspec('simplify_redlines reports tracked-change author summary')(
+  test(
     'Scenario: simplify_redlines reports tracked-change author summary',
-    async ({ when, then }: AllureBddContext) => {
+    async () => {
       // The normalize-on-open reports stats — verified through open_document
       const bodyXml =
         `<w:p>` +
@@ -260,41 +214,35 @@ describe('Traceability: DOCX Helper Tools', () => {
       const filePath = await writeTestDocx(dir, 'redline-author.docx', bodyXml);
 
       const { openDocument } = await import('./open_document.js');
-      const result = await when('Open document', () =>
-        openDocument(mgr, { file_path: filePath }),
-      );
+      const result = await openDocument(mgr, { file_path: filePath });
       assertSuccess(result, 'open');
 
-      await then('Normalization stats are returned', () => {
-        expect(result.normalization).toBeDefined();
-      });
+      expect(result.normalization).toBeDefined();
     },
   );
 
   // ── validate_document (internal primitive behavior) ───────────────
 
-  humanReadableTest.openspec('validate packed or unpacked DOCX inputs')(
+  test(
     'Scenario: validate packed or unpacked DOCX inputs',
-    async ({ when }: AllureBddContext) => {
+    async () => {
       // Validate behavior: download pre-check validates before output
       const opened = await openSession(['Valid paragraph.']);
       const { save } = await import('./save.js');
 
       const outPath = path.join(opened.tmpDir, 'validated.docx');
-      const result = await when('Download triggers validation', () =>
-        save(opened.mgr, {
+      const result = await save(opened.mgr, {
           file_path: opened.inputPath,
           save_to_local_path: outPath,
           save_format: 'clean',
-        }),
-      );
+        });
       assertSuccess(result, 'download with implicit validation');
     },
   );
 
-  humanReadableTest.openspec('redline validation runs when original baseline is provided')(
+  test(
     'Scenario: redline validation runs when original baseline is provided',
-    async ({ when, then }: AllureBddContext) => {
+    async () => {
       // Redline validation: edits to a document are validated against the original baseline
       // on download. Here we verify the edit + clean download pipeline succeeds.
       const opened = await openSession(['Original content.']);
@@ -311,25 +259,23 @@ describe('Traceability: DOCX Helper Tools', () => {
 
       const { save } = await import('./save.js');
       const cleanPath = path.join(opened.tmpDir, 'validated-clean.docx');
-      const result = await when('Download clean (validates on export)', () =>
-        save(opened.mgr, {
+      const result = await save(opened.mgr, {
           file_path: opened.inputPath,
           save_to_local_path: cleanPath,
           save_format: 'clean',
-        }),
-      );
+        });
       assertSuccess(result, 'validated download');
 
-      await then('Output file exists', async () => {
+      {
         const stat = await fs.stat(cleanPath);
         expect(stat.size).toBeGreaterThan(0);
-      });
+      }
     },
   );
 
-  humanReadableTest.openspec('auto-repair fixes known safe issues')(
+  test(
     'Scenario: auto-repair fixes known safe issues',
-    async ({ then }: AllureBddContext) => {
+    async () => {
       // Validation auto-repair is exercised through normalize-on-open
       // (proofErr removal, run merging)
       const bodyXml =
@@ -340,10 +286,7 @@ describe('Traceability: DOCX Helper Tools', () => {
         `</w:p>`;
       const opened = await openSession([], { xml: wrapDoc(bodyXml) });
 
-      await then('ProofErr elements are cleaned on normalize', () => {
-        // Document opens successfully and text is readable
-        expect(opened.content).toContain('sommisspelled');
-      });
+      expect(opened.content).toContain('sommisspelled');
     },
   );
 

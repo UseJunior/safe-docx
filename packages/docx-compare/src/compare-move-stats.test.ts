@@ -1,11 +1,8 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxArchive } from '@usejunior/docx-core';
 import { compareDocuments } from './index.js';
 import { buildDocxFromBodyXml, paragraphWithText } from './testing/ooxml-fixtures.js';
-import { testAllure } from './testing/allure-test.js';
 
-const TEST_FEATURE = 'expose-comparison-move-statistics';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: TEST_FEATURE });
 const DATE = new Date('2026-10-19T12:00:00Z');
 const MOVED = 'this complete paragraph moves away to a new place in the document';
 
@@ -20,7 +17,7 @@ async function compareParagraphs(original: string[], revised: string[], detectMo
 }
 
 describe('public comparison statistics report detected moves (#940)', () => {
-  test.openspec('A pure move is distinguishable from an unchanged document')(
+  test(
     'reports a pure paragraph move without insertions or deletions',
     async () => {
       const { stats, xml } = await compareParagraphs(
@@ -54,7 +51,7 @@ describe('public comparison statistics report detected moves (#940)', () => {
     },
   );
 
-  test.openspec('A move and an edit are reported separately')(
+  test(
     'reports a move plus an unrelated insertion in both stat families',
     async () => {
       const { stats } = await compareParagraphs(
@@ -76,7 +73,7 @@ describe('public comparison statistics report detected moves (#940)', () => {
     },
   );
 
-  test.openspec('A move and an edit are reported separately')(
+  test(
     'reports a move plus a paragraph split without attributing the split to the move',
     async () => {
       const { stats, xml } = await compareParagraphs(
@@ -91,7 +88,7 @@ describe('public comparison statistics report detected moves (#940)', () => {
     },
   );
 
-  test.openspec('Move fields are zero without detected moves')(
+  test(
     'reports zero move fields for identical documents and when move detection is off',
     async () => {
       const identical = await compareParagraphs(['alpha paragraph', 'beta paragraph'], ['alpha paragraph', 'beta paragraph']);

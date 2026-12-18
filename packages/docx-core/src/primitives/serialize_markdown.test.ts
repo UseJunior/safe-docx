@@ -1,12 +1,8 @@
-import { describe, expect } from 'vitest';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { inlineTagsToMarkdown, serializeToMarkdown } from './serialize_markdown.js';
 import type { DocumentViewNode, TableContext } from './document_view.js';
 import { LabelType } from './list_labels.js';
 import type { Footnote } from './footnotes.js';
-
-const TEST_FEATURE = 'add-markdown-export';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: TEST_FEATURE });
 
 // ── Minimal DocumentViewNode factory ────────────────────────────────────────
 // The serializer only reads `tagged_text`, `heading`, `list_metadata`, and `table_context`;
@@ -88,72 +84,60 @@ function footnote(displayNumber: number, text: string): Footnote {
 }
 
 describe('OpenSpec traceability: add-markdown-export (Markdown serializer)', () => {
-  test.openspec('word-style headings become ATX headings')(
+  test(
     'word-style headings become ATX headings',
-    async ({ then }: AllureBddContext) => {
+    async () => {
       const md = serializeToMarkdown([
         node({ tagged_text: 'Section Title', heading: { text: 'Section Title', source: 'word_style', level: 2 } }),
       ]);
-      await then('the heading renders with two leading #', async () => {
-        expect(md).toContain('## Section Title');
-      });
+      expect(md).toContain('## Section Title');
     },
   );
 
-  test.openspec('heuristic headings remain paragraphs')(
+  test(
     'heuristic headings remain paragraphs',
-    async ({ then }: AllureBddContext) => {
+    async () => {
       const md = serializeToMarkdown([
         node({
           tagged_text: '<b>Indemnification.</b> The Company shall indemnify.',
           heading: { text: 'Indemnification', source: 'run_in_header', level: null },
         }),
       ]);
-      await then('it is a bold paragraph, not an ATX heading', async () => {
-        expect(md).not.toMatch(/^#/m);
-        expect(md).toContain('**Indemnification.**');
-      });
+      expect(md).not.toMatch(/^#/m);
+      expect(md).toContain('**Indemnification.**');
     },
   );
 
-  test.openspec('inline bold italic and link tags map to Markdown')(
+  test(
     'inline bold italic and link tags map to Markdown',
-    async ({ then }: AllureBddContext) => {
+    async () => {
       const out = inlineTagsToMarkdown('<b>Bold</b> and <i>it</i> and <a href="https://x.com">link</a>');
-      await then('tags map to **, *, and [text](url)', async () => {
-        expect(out).toBe('**Bold** and *it* and [link](https://x.com)');
-      });
+      expect(out).toBe('**Bold** and *it* and [link](https://x.com)');
       // Run-split phrases must not produce stray `******`: adjacent close→open emphasis
       // toggles are coalesced back into a single span.
       const split = inlineTagsToMarkdown('<b><i>2 years</i></b><b><i> total</i></b>');
-      await then('run-split emphasis coalesces instead of emitting ******', async () => {
-        expect(split).toBe('***2 years total***');
-        expect(split).not.toContain('******');
-      });
+      expect(split).toBe('***2 years total***');
+      expect(split).not.toContain('******');
       // A run-split where the second run re-opens emphasis in the *opposite* order
       // (`<i><b>` vs `<b><i>`) leaves no adjacent same-kind toggle to cancel pairwise; the
       // state-machine reconciliation must still collapse it rather than emit `******`.
       const reordered = inlineTagsToMarkdown('<b><i>A</i></b><i><b>B</b></i>');
-      await then('opposite-order run-split also coalesces', async () => {
-        expect(reordered).toBe('***AB***');
-        expect(reordered).not.toContain('******');
-      });
+      expect(reordered).toBe('***AB***');
+      expect(reordered).not.toContain('******');
     },
   );
 
-  test.openspec('underline passes through as raw HTML and font and highlight tags are stripped')(
+  test(
     'underline passes through as raw HTML and font and highlight tags are stripped',
-    async ({ then }: AllureBddContext) => {
+    async () => {
       const out = inlineTagsToMarkdown('<u>under</u> <font color="FF0000">red</font> <highlight>hl</highlight>');
-      await then('underline is raw HTML; font/highlight drop their tags', async () => {
-        expect(out).toBe('<u>under</u> red hl');
-      });
+      expect(out).toBe('<u>under</u> red hl');
     },
   );
 
-  test.openspec('nested ordered and bullet lists are indented by level')(
+  test(
     'nested ordered and bullet lists are indented by level',
-    async ({ then }: AllureBddContext) => {
+    async () => {
       const md = serializeToMarkdown([
         node({
           tagged_text: 'First item',
@@ -164,58 +148,50 @@ describe('OpenSpec traceability: add-markdown-export (Markdown serializer)', () 
           list_metadata: { list_level: 1 },
         }),
       ]);
-      await then('ordered item uses 1. and the nested bullet is indented', async () => {
-        expect(md).toContain('1. First item');
-        expect(md).toContain('  - Nested bullet');
-      });
+      expect(md).toContain('1. First item');
+      expect(md).toContain('  - Nested bullet');
     },
   );
 
-  test.openspec('legal list labels are preserved')(
+  test(
     'legal list labels are preserved',
-    async ({ then }: AllureBddContext) => {
+    async () => {
       const md = serializeToMarkdown([
         node({
           tagged_text: 'The parties agree as follows.',
           list_metadata: { list_level: 0, label_type: LabelType.SECTION, label_string: 'Section 2.1' },
         }),
       ]);
-      await then('the literal legal label survives', async () => {
-        expect(md).toContain('Section 2.1 The parties agree as follows.');
-        expect(md).not.toContain('1. The parties agree');
-      });
+      expect(md).toContain('Section 2.1 The parties agree as follows.');
+      expect(md).not.toContain('1. The parties agree');
     },
   );
 
-  test.openspec('a table renders as a GFM table')(
+  test(
     'a table renders as a GFM table',
-    async ({ then }: AllureBddContext) => {
+    async () => {
       const md = serializeToMarkdown([
         tableCell(0, 0, 'Name', { isHeader: true }),
         tableCell(0, 1, 'Age', { isHeader: true }),
         tableCell(1, 0, 'Alice'),
         tableCell(1, 1, '30'),
       ]);
-      await then('a header row, separator, and body row are emitted', async () => {
-        expect(md).toContain('| Name | Age |');
-        expect(md).toContain('| --- | --- |');
-        expect(md).toContain('| Alice | 30 |');
-      });
+      expect(md).toContain('| Name | Age |');
+      expect(md).toContain('| --- | --- |');
+      expect(md).toContain('| Alice | 30 |');
       // A line break inside a cell must not split the GFM row.
       const withBreak = serializeToMarkdown([
         tableCell(0, 0, 'H', { isHeader: true, totalCols: 1 }),
         tableCell(1, 0, 'Line1\nLine2', { totalCols: 1 }),
       ]);
-      await then('intra-cell newlines become <br> rather than breaking the row', async () => {
-        expect(withBreak).toContain('| Line1<br>Line2 |');
-        expect(withBreak).not.toContain('Line1\nLine2');
-      });
+      expect(withBreak).toContain('| Line1<br>Line2 |');
+      expect(withBreak).not.toContain('Line1\nLine2');
     },
   );
 
-  test.openspec('merged cell gaps are filled to preserve the grid')(
+  test(
     'merged cell gaps are filled to preserve the grid',
-    async ({ then }: AllureBddContext) => {
+    async () => {
       // Row 1 skips col_index 1 (a horizontally merged cell), leaving a grid gap.
       const md = serializeToMarkdown([
         tableCell(0, 0, 'A', { isHeader: true, totalCols: 3 }),
@@ -224,46 +200,38 @@ describe('OpenSpec traceability: add-markdown-export (Markdown serializer)', () 
         tableCell(1, 0, 'X', { totalCols: 3 }),
         tableCell(1, 2, 'Z', { totalCols: 3 }),
       ]);
-      await then('the skipped column is filled with an empty cell', async () => {
-        expect(md).toContain('| X |  | Z |');
-      });
+      expect(md).toContain('| X |  | Z |');
     },
   );
 
-  test.openspec('footnote definitions are appended')(
+  test(
     'footnote definitions are appended',
-    async ({ then }: AllureBddContext) => {
+    async () => {
       const md = serializeToMarkdown(
         [node({ tagged_text: 'A clause with a note[^1] here.' })],
         [footnote(1, 'The footnote body.')],
       );
-      await then('the [^1] definition is appended', async () => {
-        expect(md).toContain('A clause with a note[^1] here.');
-        expect(md).toContain('[^1]: The footnote body.');
-      });
+      expect(md).toContain('A clause with a note[^1] here.');
+      expect(md).toContain('[^1]: The footnote body.');
     },
   );
 
-  test.openspec('footnote markers are preserved when escaping text')(
+  test(
     'footnote markers are preserved when escaping text',
-    async ({ then }: AllureBddContext) => {
+    async () => {
       const out = inlineTagsToMarkdown('a*b[^2] tail');
-      await then('the marker stays intact while the * is escaped', async () => {
-        expect(out).toContain('[^2]');
-        expect(out).toContain('a\\*b');
-      });
+      expect(out).toContain('[^2]');
+      expect(out).toContain('a\\*b');
     },
   );
 
-  test.openspec('Markdown-significant characters in text are escaped')(
+  test(
     'Markdown-significant characters in text are escaped',
-    async ({ then }: AllureBddContext) => {
+    async () => {
       const inline = inlineTagsToMarkdown('use *stars* and _under_');
       const leading = serializeToMarkdown([node({ tagged_text: '# not a heading' })]);
-      await then('inline emphasis chars and a leading # are escaped', async () => {
-        expect(inline).toBe('use \\*stars\\* and \\_under\\_');
-        expect(leading).toContain('\\# not a heading');
-      });
+      expect(inline).toBe('use \\*stars\\* and \\_under\\_');
+      expect(leading).toContain('\\# not a heading');
     },
   );
 });

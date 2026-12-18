@@ -2,9 +2,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import JSZip from 'jszip';
 import { DocxDocument } from '@usejunior/docx-core';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { dispatchToolCall } from '../server.js';
-import { testAllure } from '../testing/allure-test.js';
 import {
   assertFailure,
   assertSuccess,
@@ -13,15 +12,6 @@ import {
   openSession,
   registerCleanup,
 } from '../testing/session-test-utils.js';
-
-const TEST_FEATURE = 'add-header-footer-tools';
-const test = testAllure
-  .epic('Document Editing')
-  .withLabels({ feature: TEST_FEATURE })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.5' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.2' },
-  );
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -95,7 +85,9 @@ const SECT_FIRST_AND_DEFAULT = '<w:sectPr><w:footerReference w:type="default" r:
 describe('Header and footer tools', () => {
   registerCleanup();
 
-  test.openspec('Distinct first-page and default footers are read with paragraph ids')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  test(
     'reports first and default footers with part names, text and _bk_ ids',
     async () => {
       const opened = await open(para('Body text.') + SECT_FIRST_AND_DEFAULT, ['Confidential', 'Cover Page']);
@@ -113,7 +105,9 @@ describe('Header and footer tools', () => {
     },
   );
 
-  test.openspec('An inheriting section reports the inherited part')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  test(
     'a section without a footer reference reports the previous section footer',
     async () => {
       const body = para('One.', '<w:sectPr><w:footerReference w:type="default" r:id="rIdF1"/></w:sectPr>') + para('Two.') + '<w:sectPr/>';
@@ -125,7 +119,9 @@ describe('Header and footer tools', () => {
     },
   );
 
-  test.openspec('A tracked footer replacement accepts and rejects to the new and old text')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  test(
     'writes w:del/w:ins into the footer part; accept and reject give new and old text',
     async () => {
       const opened = await open(para('Body.') + '<w:sectPr><w:footerReference w:type="default" r:id="rIdF1"/></w:sectPr>', ['Draft of March 1'], true);
@@ -153,7 +149,9 @@ describe('Header and footer tools', () => {
     },
   );
 
-  test.openspec('A clean save keeps untouched parts byte-identical')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  test(
     'only document.xml and the edited footer differ from the input',
     async () => {
       const body = para('Body.') + SECT_FIRST_AND_DEFAULT;
@@ -179,7 +177,9 @@ describe('Header and footer tools', () => {
     },
   );
 
-  test.openspec('batch_edit refuses header and footer anchors')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  test(
     'fails validation naming the single-edit tools',
     async () => {
       const opened = await open(para('Body.') + '<w:sectPr><w:footerReference w:type="default" r:id="rIdF1"/></w:sectPr>', ['Footer']);
@@ -194,7 +194,9 @@ describe('Header and footer tools', () => {
     },
   );
 
-  test.openspec('Per-section footers after a section break')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  test(
     'issue #1200: page-number footer on section 0, "Signature Page" footer on section 1',
     async () => {
       const opened = await open(para('Page one.') + para('Page two.') + para('Page three.') + '<w:sectPr/>', []);
@@ -243,7 +245,9 @@ describe('Header and footer tools', () => {
     },
   );
 
-  test.openspec('Attaching to a middle section keeps the following sections')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  test(
     'the third section is pinned to the original inherited footer',
     async () => {
       const body = para('A.', '<w:sectPr><w:footerReference w:type="default" r:id="rIdF1"/></w:sectPr>')
@@ -269,7 +273,9 @@ describe('Header and footer tools', () => {
     },
   );
 
-  test.openspec('Tracked mode records the section change')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  test(
     'a first-page footer sets titlePg and records w:sectPrChange',
     async () => {
       const opened = await open(para('Body.') + '<w:sectPr><w:footerReference w:type="default" r:id="rIdF1"/><w:pgSz w:w="12240" w:h="15840"/></w:sectPr>', ['Default'], true);
@@ -285,6 +291,8 @@ describe('Header and footer tools', () => {
     },
   );
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   test('new content for a session-created part another section inherits gets its own part', async () => {
     const body = para('A.', '<w:sectPr/>') + para('B.') + '<w:sectPr/>';
     const opened = await open(body, []);
@@ -299,6 +307,8 @@ describe('Header and footer tools', () => {
     expect(def(1).paragraphs[0].text).toBe('Original');
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   test('reject_ai_edits reaches a tracked edit in a footer attached this session', async () => {
     const opened = await open(para('Body.') + '<w:sectPr/>', [], true);
     await call(opened.mgr, 'set_header_footer', { file_path: opened.inputPath, kind: 'footer', section_index: 0, paragraphs: [{ text: 'Old' }] });
@@ -311,6 +321,8 @@ describe('Header and footer tools', () => {
     expect(after.sections[0].footers[0].paragraphs[0].text).toBe('Old');
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   test('refuses to stack an AI section change on another author\'s sectPrChange', async () => {
     const sect = '<w:sectPr><w:footerReference w:type="default" r:id="rIdF1"/><w:sectPrChange w:id="90" w:author="Alice" w:date="2026-01-01T00:00:00Z"><w:sectPr/></w:sectPrChange></w:sectPr>';
     const opened = await open(para('Body.') + sect, ['Default'], true);
@@ -318,6 +330,8 @@ describe('Header and footer tools', () => {
     assertFailure(result as any, 'CONFLICTING_SECTION_REVISION');
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   test('rewrites a session-created footer under tracking and reports the package change', async () => {
     const opened = await open(para('Body.') + '<w:sectPr/>', [], true);
     const params = { file_path: opened.inputPath, kind: 'footer', section_index: 0 };
@@ -330,6 +344,8 @@ describe('Header and footer tools', () => {
     expect(JSON.stringify(result.non_revision_changes)).toContain('rewrote word/footer');
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   test('a reference-only change is listed in the save manifest', async () => {
     const body = para('A.', '<w:sectPr><w:footerReference w:type="default" r:id="rIdF1"/></w:sectPr>') + para('B.') + '<w:sectPr><w:footerReference w:type="default" r:id="rIdF2"/></w:sectPr>';
     const opened = await open(body, ['One', 'Two']);
@@ -339,6 +355,8 @@ describe('Header and footer tools', () => {
     expect(JSON.stringify(result.non_revision_changes)).toContain('reference set to rIdF1');
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   test('reading headers and footers adds nothing to a session comparison', async () => {
     const opened = await open(para('Body.') + '<w:sectPr><w:footerReference w:type="default" r:id="rIdF1"/></w:sectPr>', ['Footer text']);
     await call(opened.mgr, 'get_headers_footers', { file_path: opened.inputPath });
@@ -348,6 +366,8 @@ describe('Header and footer tools', () => {
     expect(JSON.stringify(compared.stats ?? compared)).toMatch(/"insertions":0/);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   test('validates set_header_footer parameters', async () => {
     const opened = await open(para('Body.') + '<w:sectPr/>', []);
     const f = opened.inputPath;
@@ -375,6 +395,8 @@ describe('Header and footer tools', () => {
     expect(same.changed).toBe(false);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   test('header/footer edits refuse formatting and report match errors', async () => {
     const opened = await open(para('Body.') + '<w:sectPr><w:footerReference w:type="default" r:id="rIdF1"/></w:sectPr>', ['Page Page footer']);
     const read = await call(opened.mgr, 'get_headers_footers', { file_path: opened.inputPath });
@@ -393,6 +415,8 @@ describe('Header and footer tools', () => {
     expect(before.part_name).toBe('word/footer1.xml');
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   test('refuses invalid requests before touching the session', async () => {
     const opened = await open(para('Body.') + '<w:sectPr/>', []);
     assertFailure(await call(opened.mgr, 'set_header_footer', { file_path: opened.inputPath, kind: 'footer', section_index: 0 }) as any, 'VALIDATION_ERROR');

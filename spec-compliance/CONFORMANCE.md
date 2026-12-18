@@ -4,9 +4,8 @@
 
 safe-docx targets a defined subset of **ECMA-376**.
 Each entry below carries a stable serial ID, the section it claims, and a
-binding into a vendored normative schema. Tests carry matching structured
-Allure labels via `testAllure.conformance({…})`; source code carries
-`@conformance` JSDoc tags. The citation-hygiene lint at
+binding into a vendored normative schema. Source and test citations use
+`@conformance` tags. The citation-hygiene lint at
 `scripts/check_conformance_citations.mjs` enforces both.
 
 ## Targeted sections

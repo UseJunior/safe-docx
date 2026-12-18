@@ -30,10 +30,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxArchive, DocxDocument, OOXML, parseXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { extractRoundTripComparisonText } from '../fieldComparisonSemantics.js';
 import { compareDocumentsAtomizer, type TaggedCompareResult } from './pipeline.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
@@ -43,19 +42,6 @@ import {
   pageStorySlots,
   resolveEffectiveStoryBindings,
 } from './effectiveStoryBindings.js';
-
-const TEST_FEATURE = 'Section Break Beside A Header Or Footer Text Box';
-
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE, severity: 'critical' })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.20' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.15' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.6.18' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.5' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.2' },
-  );
 
 const W_NS = OOXML.W_NS;
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -329,29 +315,26 @@ async function storyRevisionCount(buffer: Buffer): Promise<number> {
 }
 
 async function expectRoundTrip(
-  { then }: Pick<AllureBddContext, 'then'>,
   original: Buffer,
   revised: Buffer,
   result: TaggedCompareResult,
 ): Promise<void> {
-  await then('every page shows the revised headers and footers after Accept All and the original ones after Reject All, with both appliers', async () => {
+  {
     const [expectedAccepted, expectedRejected] = await Promise.all([shownPages(revised), shownPages(original)]);
     expect(await shownPages(result.document, acceptAllChanges)).toEqual(expectedAccepted);
     expect(await shownPages(result.document, rejectAllChanges)).toEqual(expectedRejected);
     expect(await shownPages(await appliedByDocxCore(result.document, 'accept'))).toEqual(expectedAccepted);
     expect(await shownPages(await appliedByDocxCore(result.document, 'reject'))).toEqual(expectedRejected);
-  });
-  await then('the body text and the section count round-trip with both appliers', async () => {
-    expect(await bodyText(result.document, acceptAllChanges)).toBe(await bodyText(revised));
-    expect(await bodyText(result.document, rejectAllChanges)).toBe(await bodyText(original));
-    expect(await bodyText(await appliedByDocxCore(result.document, 'accept'))).toBe(await bodyText(revised));
-    expect(await bodyText(await appliedByDocxCore(result.document, 'reject'))).toBe(await bodyText(original));
-    expect(await liveSectionCount(result.document, acceptAllChanges)).toBe(await liveSectionCount(revised));
-    expect(await liveSectionCount(result.document, rejectAllChanges)).toBe(await liveSectionCount(original));
-    expect(await liveSectionCount(await appliedByDocxCore(result.document, 'accept'))).toBe(await liveSectionCount(revised));
-    expect(await liveSectionCount(await appliedByDocxCore(result.document, 'reject'))).toBe(await liveSectionCount(original));
-  });
-  await then('the compared package passes the emitted-document schema gate', () => assertSchema(result.document));
+  }
+  expect(await bodyText(result.document, acceptAllChanges)).toBe(await bodyText(revised));
+  expect(await bodyText(result.document, rejectAllChanges)).toBe(await bodyText(original));
+  expect(await bodyText(await appliedByDocxCore(result.document, 'accept'))).toBe(await bodyText(revised));
+  expect(await bodyText(await appliedByDocxCore(result.document, 'reject'))).toBe(await bodyText(original));
+  expect(await liveSectionCount(result.document, acceptAllChanges)).toBe(await liveSectionCount(revised));
+  expect(await liveSectionCount(result.document, rejectAllChanges)).toBe(await liveSectionCount(original));
+  expect(await liveSectionCount(await appliedByDocxCore(result.document, 'accept'))).toBe(await liveSectionCount(revised));
+  expect(await liveSectionCount(await appliedByDocxCore(result.document, 'reject'))).toBe(await liveSectionCount(original));
+  await assertSchema(result.document);
 }
 
 /** The drawing entries a resize lists; nothing else may be listed. */
@@ -380,9 +363,14 @@ describe('a section break added or removed while a header or footer text box sto
       for (const flavour of ['VML', 'DrawingML'] as const) {
         for (const [changeName, change] of Object.entries(STORY_CHANGES) as Array<[StoryChange, Partial<Story>]>) {
           for (const shape of REFERENCE_SHAPES) {
-            test(`tracks ${changeName} in a ${kind} with a ${flavour} box when a section break is ${direction} (${shape} references)`, async ({ given, when, then }: AllureBddContext) => {
+            // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+            // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+            // @conformance ECMA-376 edition 5, Part 1 § 17.6.18
+            // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+            // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+            test(`tracks ${changeName} in a ${kind} with a ${flavour} box when a section break is ${direction} (${shape} references)`, async () => {
               const resized = change.wide === true;
-              const [original, revised] = await given(`one section and two sections sharing a ${kind} that holds a ${flavour} text box; the revision changes ${changeName}`, async () => {
+              const [original, revised] = await (async () => {
                 const part = (story: Story): PartSpec => ({ id: 'rIdStory', kind, target: `${kind}1.xml`, xml: storyXml(flavour, story) });
                 const before = part(BASE_STORY);
                 const after = part({ ...BASE_STORY, ...change });
@@ -393,15 +381,15 @@ describe('a section break added or removed while a header or footer text box sto
                 return direction === 'added'
                   ? Promise.all([one(before, 'Closing clause draft.'), two(after, 'Closing clause final.')])
                   : Promise.all([two(before, 'Closing clause draft.'), one(after, 'Closing clause final.')]);
-              });
-              const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-              await then('the break is a paragraph-mark revision and only a resized box is listed', async () => {
+              })();
+              const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+              {
                 const documentXml = await (await DocxArchive.load(result.document)).getDocumentXml();
                 expect(sectionBreakRevisions(documentXml)).toEqual(direction === 'added' ? { added: 1, removed: 0 } : { added: 0, removed: 1 });
                 expectListedOnlyDrawings(result, resized);
                 if (!resized) expect(await storyRevisionCount(result.document)).toBeGreaterThan(0);
-              });
-              await expectRoundTrip({ then }, original, revised, result);
+              }
+              await expectRoundTrip(original, revised, result);
             });
           }
         }
@@ -415,32 +403,42 @@ describe('a section break beside a header or footer text box whose part is share
     ({ id, kind: 'footer', target, xml: storyXml('DrawingML', story) });
   const EDITED: Story = { ...BASE_STORY, legend: 'Legend final' };
 
-  test('compares a footer shared by two sections once when a third section inherits it', async ({ given, when, then }: AllureBddContext) => {
-    const [original, revised] = await given('two sections naming one footer; the revision adds an inheriting break and edits the text beside the box', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  test('compares a footer shared by two sections once when a third section inherits it', async () => {
+    const [original, revised] = await (() => {
       const before = FOOTER('footer1.xml', BASE_STORY);
       const after = FOOTER('footer1.xml', EDITED);
       return Promise.all([
         sectionedPackage(['First.', 'Second draft.'], [[before], [before]], [before]),
         sectionedPackage(['First.', 'Middle.', 'Second final.'], [[after], [], [after]], [after]),
       ]);
-    });
-    const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-    await then('the shared footer carries one deletion and one insertion, not one pair per section', async () => {
+    })();
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+    {
       expect(result.unrepresentedChanges).toBeUndefined();
       const document = parseXml((await (await DocxArchive.load(result.document)).getFile('word/footer1.xml'))!);
       const outsideBox = (name: string): number => Array.from(document.getElementsByTagNameNS(W_NS, name))
         .filter((element) => !insideTextBox(element, document.documentElement)).length;
       expect([outsideBox('ins'), outsideBox('del')]).toEqual([1, 1]);
       expect(sectionBreakRevisions(await (await DocxArchive.load(result.document)).getDocumentXml())).toEqual({ added: 1, removed: 0 });
-    });
-    await expectRoundTrip({ then }, original, revised, result);
+    }
+    await expectRoundTrip(original, revised, result);
   });
 
   for (const direction of ['added', 'removed'] as const) {
     for (const newPartHoldsBox of [false, true]) {
       const newPartName = newPartHoldsBox ? 'a new footer with its own text box' : 'a new plain footer';
-      test(`tracks the changed footer when the ${direction} break's section has ${newPartName}`, async ({ given, when, then }: AllureBddContext) => {
-        const [original, revised] = await given(`one footer holding a text box; the ${direction} break's section names ${newPartName}`, () => {
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+      // @conformance ECMA-376 edition 5, Part 1 § 17.6.18
+      // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+      // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+      test(`tracks the changed footer when the ${direction} break's section has ${newPartName}`, async () => {
+        const [original, revised] = await (() => {
           const cover: PartSpec = newPartHoldsBox
             ? FOOTER('footer2.xml', { ...BASE_STORY, legend: 'Cover legend', boxText: 'Cover box' }, 'rIdCover')
             : { id: 'rIdCover', kind: 'footer', target: 'footer2.xml', xml: paragraph(text('Cover footer')) };
@@ -455,12 +453,10 @@ describe('a section break beside a header or footer text box whose part is share
           return direction === 'added'
             ? Promise.all([one(BASE_STORY, 'Closing clause draft.'), two(EDITED, 'Closing clause final.')])
             : Promise.all([two(BASE_STORY, 'Closing clause draft.'), one(EDITED, 'Closing clause final.')]);
-        });
-        const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-        await then('nothing is left unrepresented', () => {
-          expect(result.unrepresentedChanges).toBeUndefined();
-        });
-        await expectRoundTrip({ then }, original, revised, result);
+        })();
+        const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+        expect(result.unrepresentedChanges).toBeUndefined();
+        await expectRoundTrip(original, revised, result);
       });
     }
   }
@@ -474,8 +470,13 @@ describe('a section break beside a retained or a final section whose footer hold
   const FINAL = FOOTER('rIdC', 'footer2.xml', 'Final section footer', 'Final section box');
 
   for (const direction of ['added', 'removed'] as const) {
-    test(`tracks the edited footer of a retained first section when an inheriting section after it is ${direction}`, async ({ given, when, then }: AllureBddContext) => {
-      const [original, revised] = await given('a first section and a final section with footers of their own; the revision edits the text beside the first footer box', () => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+    // @conformance ECMA-376 edition 5, Part 1 § 17.6.18
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+    test(`tracks the edited footer of a retained first section when an inheriting section after it is ${direction}`, async () => {
+      const [original, revised] = await (() => {
         const two = (leading: PartSpec): Promise<Buffer> =>
           sectionedPackage(['First.', 'Last.'], [[leading], [FINAL]], [leading, FINAL]);
         const three = (leading: PartSpec): Promise<Buffer> =>
@@ -483,20 +484,23 @@ describe('a section break beside a retained or a final section whose footer hold
         return direction === 'added'
           ? Promise.all([two(LEADING), three(LEADING_EDITED)])
           : Promise.all([three(LEADING), two(LEADING_EDITED)]);
-      });
-      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-      await then('the break is a paragraph-mark revision, the footer edit is tracked and nothing is listed', async () => {
-        expect(result.unrepresentedChanges).toBeUndefined();
-        expect(await storyRevisionCount(result.document)).toBeGreaterThan(0);
-        expect(sectionBreakRevisions(await (await DocxArchive.load(result.document)).getDocumentXml()))
-          .toEqual(direction === 'added' ? { added: 1, removed: 0 } : { added: 0, removed: 1 });
-      });
-      await expectRoundTrip({ then }, original, revised, result);
+      })();
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      expect(result.unrepresentedChanges).toBeUndefined();
+      expect(await storyRevisionCount(result.document)).toBeGreaterThan(0);
+      expect(sectionBreakRevisions(await (await DocxArchive.load(result.document)).getDocumentXml()))
+        .toEqual(direction === 'added' ? { added: 1, removed: 0 } : { added: 0, removed: 1 });
+      await expectRoundTrip(original, revised, result);
     });
   }
 
-  test('tracks the boxed header of the last section when an inheriting section is added and a boxed footer shared by every section changes', async ({ given, when, then }: AllureBddContext) => {
-    const [original, revised] = await given('three sections with plain, plain and boxed headers and one shared boxed footer; the revision adds an inheriting final section and edits the boxed header and the footer', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  test('tracks the boxed header of the last section when an inheriting section is added and a boxed footer shared by every section changes', async () => {
+    const [original, revised] = await (() => {
       const plainHeader = (id: string, target: string, value: string): PartSpec =>
         ({ id, kind: 'header', target, xml: paragraph(text(value)) });
       const boxedHeader = (legend: string): PartSpec =>
@@ -511,18 +515,21 @@ describe('a section break beside a retained or a final section whose footer hold
         sectionedPackage(['First.', 'Second.', 'Third.', 'Added last.'],
           [[cover, after.footer], [middle], [after.header], []], [cover, middle, after.header, after.footer]),
       ]);
-    });
-    const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-    await then('the break is a paragraph-mark revision and nothing is listed', async () => {
-      expect(result.unrepresentedChanges).toBeUndefined();
-      expect(sectionBreakRevisions(await (await DocxArchive.load(result.document)).getDocumentXml())).toEqual({ added: 1, removed: 0 });
-    });
-    await expectRoundTrip({ then }, original, revised, result);
+    })();
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+    expect(result.unrepresentedChanges).toBeUndefined();
+    expect(sectionBreakRevisions(await (await DocxArchive.load(result.document)).getDocumentXml())).toEqual({ added: 1, removed: 0 });
+    await expectRoundTrip(original, revised, result);
   });
 
   for (const direction of ['added', 'removed'] as const) {
-    test(`pairs a leading footer through the unequal run when its content matches a footer the final sections already pair (break ${direction})`, async ({ given, when, then }: AllureBddContext) => {
-      const [original, revised] = await given('a first and a final section with boxed footers and one shared boxed header that changes; the leading footer gains a row and takes the content of the old final footer, and the final footer changes its legend', () => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+    // @conformance ECMA-376 edition 5, Part 1 § 17.6.18
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+    test(`pairs a leading footer through the unequal run when its content matches a footer the final sections already pair (break ${direction})`, async () => {
+      const [original, revised] = await (() => {
         const footer = (id: string, legend: string, rows: readonly string[]): PartSpec =>
           ({ id: `rId${id}`, kind: 'footer', target: `footer${id}.xml`, xml: storyXml('DrawingML', { ...BASE_STORY, legend, rows: [...rows] }) });
         const header = (legend: string): PartSpec =>
@@ -534,18 +541,21 @@ describe('a section break beside a retained or a final section whose footer hold
           [[footer('1', 'Shared legend', [COMPANY, ADDRESS]), header('Header final')], [], [footer('2', 'Final legend', [COMPANY, ADDRESS])]],
           [footer('1', 'Shared legend', [COMPANY, ADDRESS]), footer('2', 'Final legend', [COMPANY, ADDRESS]), header('Header final')]);
         return direction === 'added' ? Promise.all([two, three]) : Promise.all([three, two]);
-      });
-      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-      await then('the break is a paragraph-mark revision and nothing is listed', async () => {
-        expect(result.unrepresentedChanges).toBeUndefined();
-        expect(sectionBreakRevisions(await (await DocxArchive.load(result.document)).getDocumentXml()))
-          .toEqual(direction === 'added' ? { added: 1, removed: 0 } : { added: 0, removed: 1 });
-      });
-      await expectRoundTrip({ then }, original, revised, result);
+      })();
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      expect(result.unrepresentedChanges).toBeUndefined();
+      expect(sectionBreakRevisions(await (await DocxArchive.load(result.document)).getDocumentXml()))
+        .toEqual(direction === 'added' ? { added: 1, removed: 0 } : { added: 0, removed: 1 });
+      await expectRoundTrip(original, revised, result);
     });
 
-    test(`pairs unchanged boxed headers that change sections when a boxed footer shared by every section changes (break ${direction})`, async ({ given, when, then }: AllureBddContext) => {
-      const [original, revised] = await given('two sections with boxed headers A and B and one shared boxed footer; the revision shows B, B again (inherited) and A, and edits the footer', () => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+    // @conformance ECMA-376 edition 5, Part 1 § 17.6.18
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+    test(`pairs unchanged boxed headers that change sections when a boxed footer shared by every section changes (break ${direction})`, async () => {
+      const [original, revised] = await (() => {
         const header = (id: string, legend: string): PartSpec =>
           ({ id: `rIdH${id}`, kind: 'header', target: `header${id}.xml`, xml: storyXml('DrawingML', { ...BASE_STORY, legend, boxText: `${legend} box` }) });
         const a = header('1', 'Header A');
@@ -553,27 +563,28 @@ describe('a section break beside a retained or a final section whose footer hold
         const two = sectionedPackage(['First.', 'Last.'], [[LEADING, a], [b]], [LEADING, a, b]);
         const three = sectionedPackage(['First.', 'Middle.', 'Last.'], [[LEADING_EDITED, b], [], [a]], [LEADING_EDITED, a, b]);
         return direction === 'added' ? Promise.all([two, three]) : Promise.all([three, two]);
-      });
-      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-      await then('the break is a paragraph-mark revision and nothing is listed', async () => {
-        expect(result.unrepresentedChanges).toBeUndefined();
-        expect(sectionBreakRevisions(await (await DocxArchive.load(result.document)).getDocumentXml()))
-          .toEqual(direction === 'added' ? { added: 1, removed: 0 } : { added: 0, removed: 1 });
-      });
-      await expectRoundTrip({ then }, original, revised, result);
+      })();
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      expect(result.unrepresentedChanges).toBeUndefined();
+      expect(sectionBreakRevisions(await (await DocxArchive.load(result.document)).getDocumentXml()))
+        .toEqual(direction === 'added' ? { added: 1, removed: 0 } : { added: 0, removed: 1 });
+      await expectRoundTrip(original, revised, result);
     });
   }
 
-  test('tracks the edited first footer when a final section with a footer of its own is added', async ({ given, when, then }: AllureBddContext) => {
-    const [original, revised] = await given('one section; the revision edits its footer and adds a final section that names a new boxed footer', () => Promise.all([
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  test('tracks the edited first footer when a final section with a footer of its own is added', async () => {
+    const [original, revised] = await Promise.all([
       sectionedPackage(['First.'], [[LEADING]], [LEADING]),
       sectionedPackage(['First.', 'Added last.'], [[LEADING_EDITED], [FINAL]], [LEADING_EDITED, FINAL]),
-    ]));
-    const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-    await then('nothing is left unrepresented', () => {
-      expect(result.unrepresentedChanges).toBeUndefined();
-    });
-    await expectRoundTrip({ then }, original, revised, result);
+    ]);
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+    expect(result.unrepresentedChanges).toBeUndefined();
+    await expectRoundTrip(original, revised, result);
   });
 
   describe('a section-aligned pair never displaces a scaffold pair or hides an unpaired run story (#1502)', () => {
@@ -603,42 +614,50 @@ describe('a section break beside a retained or a final section whose footer hold
     const sectionPages = (pages: string[], sectionOrdinal: number): string[] =>
       pages.filter((page) => page.startsWith(`${sectionOrdinal}:`));
 
-    test('keeps the first section header paired by its scaffold when the revision adds sections with headers of their own', async ({ given, when, then }: AllureBddContext) => {
-      const [original, revised] = await given('headers [A, A inherited] become [A, B, C, C inherited], every box text changes and the shared footer changes', () =>
-        Promise.all([headed(['A', 'A'], false), headed(['A', 'B', 'C', 'C'], true)]));
-      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-      await then('the first section header is tracked in place, not listed, and Reject All restores it with both appliers', async () => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+    // @conformance ECMA-376 edition 5, Part 1 § 17.6.18
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+    test('keeps the first section header paired by its scaffold when the revision adds sections with headers of their own', async () => {
+      const [original, revised] = await Promise.all([headed(['A', 'A'], false), headed(['A', 'B', 'C', 'C'], true)]);
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      {
         expect(result.unrepresentedChanges?.filter((change) => change.sectionIndex === 0) ?? []).toEqual([]);
         const expected = sectionPages(await shownPages(original), 0);
         expect(sectionPages(await shownPages(result.document, rejectAllChanges), 0)).toEqual(expected);
         expect(sectionPages(await shownPages(await appliedByDocxCore(result.document, 'reject')), 0)).toEqual(expected);
         expect(await shownPages(result.document, acceptAllChanges)).toEqual(await shownPages(revised));
         await assertSchema(result.document);
-      });
+      }
     });
 
-    test('publishes a full redline or refuses, never a listed partial one, when the headers swap sections and new sections are added', async ({ given, when, then }: AllureBddContext) => {
-      const [original, revised] = await given('headers [B, A] become [A, B, C, C inherited], every box text changes and the shared footer changes', () =>
-        Promise.all([headed(['B', 'A'], false), headed(['A', 'B', 'C', 'C'], true)]));
-      const outcome = await when('the pair is compared', () =>
-        compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS).then(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+    // @conformance ECMA-376 edition 5, Part 1 § 17.6.18
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+    test('publishes a full redline or refuses, never a listed partial one, when the headers swap sections and new sections are added', async () => {
+      const [original, revised] = await Promise.all([headed(['B', 'A'], false), headed(['A', 'B', 'C', 'C'], true)]);
+      const outcome = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS).then(
           (result) => ({ result, error: undefined }),
           (error: unknown) => ({ result: undefined, error }),
-        ));
+        );
       if (outcome.result) {
-        await then('nothing is listed', () => {
-          expect(outcome.result!.unrepresentedChanges).toBeUndefined();
-        });
-        await expectRoundTrip({ then }, original, revised, outcome.result);
+        expect(outcome.result!.unrepresentedChanges).toBeUndefined();
+        await expectRoundTrip(original, revised, outcome.result);
       } else {
-        await then('the comparison refuses the story set', () => {
-          expect(outcome.error).toBeInstanceOf(UnsupportedTextBoxRevisionError);
-        });
+        expect(outcome.error).toBeInstanceOf(UnsupportedTextBoxRevisionError);
       }
     });
 
     for (const sharedKind of ['footer', 'header'] as const) {
-      test(`publishes a full redline or refuses when a section showing an edited ${sharedKind === 'footer' ? 'header' : 'footer'} is removed and another story moves into its place`, async ({ given, when, then }: AllureBddContext) => {
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+      // @conformance ECMA-376 edition 5, Part 1 § 17.6.18
+      // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+      // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+      test(`publishes a full redline or refuses when a section showing an edited ${sharedKind === 'footer' ? 'header' : 'footer'} is removed and another story moves into its place`, async () => {
         const perSection: Kind = sharedKind === 'footer' ? 'header' : 'footer';
         const build = (labels: readonly string[], edited: boolean): Promise<Buffer> => {
           const shared: PartSpec = {
@@ -656,28 +675,27 @@ describe('a section break beside a retained or a final section whose footer hold
           return sectionedPackage(labels.map((label, index) => `Body ${label} ${index}.`),
             labels.map((label, index) => [...(index === 0 ? [shared] : []), parts.get(label)!]), [shared, ...parts.values()]);
         };
-        const [original, revised] = await given(`${perSection}s [A, B, A] become [B, A]; A and the ${sharedKind} shared by every section are edited`, () =>
-          Promise.all([build(['A', 'B', 'A'], false), build(['B', 'A'], true)]));
-        const outcome = await when('the pair is compared', () =>
-          compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS).then(
+        const [original, revised] = await Promise.all([build(['A', 'B', 'A'], false), build(['B', 'A'], true)]);
+        const outcome = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS).then(
             (result) => ({ result, error: undefined }),
             (error: unknown) => ({ result: undefined, error }),
-          ));
+          );
         if (outcome.result) {
-          await then('nothing is listed', () => {
-            expect(outcome.result!.unrepresentedChanges).toBeUndefined();
-          });
-          await expectRoundTrip({ then }, original, revised, outcome.result);
+          expect(outcome.result!.unrepresentedChanges).toBeUndefined();
+          await expectRoundTrip(original, revised, outcome.result);
         } else {
-          await then('the comparison refuses the story set', () => {
-            expect(outcome.error).toBeInstanceOf(UnsupportedTextBoxRevisionError);
-          });
+          expect(outcome.error).toBeInstanceOf(UnsupportedTextBoxRevisionError);
         }
       });
     }
 
     for (const role of ['first', 'even'] as const) {
-      test(`publishes a full redline or refuses when a ${role}-page header the settings do not display changes beside the shared-footer shape`, async ({ given, when, then }: AllureBddContext) => {
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+      // @conformance ECMA-376 edition 5, Part 1 § 17.6.18
+      // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+      // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+      test(`publishes a full redline or refuses when a ${role}-page header the settings do not display changes beside the shared-footer shape`, async () => {
         const build = (edited: boolean, added: boolean): Promise<Buffer> => {
           const cover: PartSpec = { id: 'rIdH1', kind: 'header', target: 'header1.xml', xml: paragraph(text('Cover header')) };
           const middle: PartSpec = { id: 'rIdH3', kind: 'header', target: 'header3.xml', xml: paragraph(text('Middle header')) };
@@ -691,15 +709,13 @@ describe('a section break beside a retained or a final section whose footer hold
           const references = [[cover, shared, dormant], [middle], [last], ...(added ? [[]] : [])];
           return sectionedPackage(bodies, references, [cover, middle, last, shared, dormant]);
         };
-        const [original, revised] = await given(`the common-paper-csa shape, plus a ${role}-page header bound to the first section while its page setting is off; that header text changes`, () =>
-          Promise.all([build(false, false), build(true, true)]));
-        const outcome = await when('the pair is compared', () =>
-          compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS).then(
+        const [original, revised] = await Promise.all([build(false, false), build(true, true)]);
+        const outcome = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS).then(
             (result) => ({ result, error: undefined }),
             (error: unknown) => ({ result: undefined, error }),
-          ));
+          );
         if (outcome.result) {
-          await then('only drawings are listed and the undisplayed header rejects to its original text with both appliers', async () => {
+          {
             expect(outcome.result!.unrepresentedChanges?.filter((change) => change.scope !== 'drawing') ?? []).toEqual([]);
             const hidden = async (buffer: Buffer): Promise<string> =>
               extractRoundTripComparisonText((await (await DocxArchive.load(buffer)).getFile('word/header9.xml'))!);
@@ -708,16 +724,19 @@ describe('a section break beside a retained or a final section whose footer hold
             rejected.setFile('word/header9.xml', rejectAllChanges((await rejected.getFile('word/header9.xml'))!));
             expect(await hidden(await rejected.save())).toContain('Original hidden text');
             expect(await hidden(await appliedByDocxCore(compared, 'reject'))).toContain('Original hidden text');
-          });
+          }
         } else {
-          await then('the comparison refuses the story set', () => {
-            expect(outcome.error).toBeInstanceOf(UnsupportedTextBoxRevisionError);
-          });
+          expect(outcome.error).toBeInstanceOf(UnsupportedTextBoxRevisionError);
         }
       });
     }
 
-    test('publishes a full redline or refuses when a body content control property changes beside the shared-footer shape', async ({ given, when, then }: AllureBddContext) => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+    // @conformance ECMA-376 edition 5, Part 1 § 17.6.18
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+    test('publishes a full redline or refuses when a body content control property changes beside the shared-footer shape', async () => {
       const build = async (edited: boolean, added: boolean): Promise<Buffer> => {
         const cover: PartSpec = { id: 'rIdH1', kind: 'header', target: 'header1.xml', xml: paragraph(text('Cover header')) };
         const middle: PartSpec = { id: 'rIdH3', kind: 'header', target: 'header3.xml', xml: paragraph(text('Middle header')) };
@@ -731,37 +750,36 @@ describe('a section break beside a retained or a final section whose footer hold
         archive.setDocumentXml((await archive.getDocumentXml()).replace('<w:p>', `${control}<w:p>`));
         return archive.save();
       };
-      const [original, revised] = await given('the common-paper-csa shape, plus a block content control whose alias changes from Draft to Final', () =>
-        Promise.all([build(false, false), build(true, true)]));
-      const outcome = await when('the pair is compared', () =>
-        compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS).then(
+      const [original, revised] = await Promise.all([build(false, false), build(true, true)]);
+      const outcome = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS).then(
           (result) => ({ result, error: undefined }),
           (error: unknown) => ({ result: undefined, error }),
-        ));
+        );
       if (outcome.result) {
-        await then('only drawings are listed', () => {
-          expect(outcome.result!.unrepresentedChanges?.filter((change) => change.scope !== 'drawing') ?? []).toEqual([]);
-        });
+        expect(outcome.result!.unrepresentedChanges?.filter((change) => change.scope !== 'drawing') ?? []).toEqual([]);
       } else {
-        await then('the comparison refuses the story set', () => {
-          expect(outcome.error).toBeInstanceOf(UnsupportedTextBoxRevisionError);
-        });
+        expect(outcome.error).toBeInstanceOf(UnsupportedTextBoxRevisionError);
       }
     });
   });
 
-  test('keeps an unchanged first footer paired with itself when the final section and its footer are removed', async ({ given, when, then }: AllureBddContext) => {
-    const [original, revised] = await given('two sections with boxed footers of their own; the revision removes the final section and keeps the first footer unchanged', () => Promise.all([
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  test('keeps an unchanged first footer paired with itself when the final section and its footer are removed', async () => {
+    const [original, revised] = await Promise.all([
       sectionedPackage(['First.', 'Last.'], [[LEADING], [FINAL]], [LEADING, FINAL]),
       sectionedPackage(['First.'], [[LEADING]], [LEADING]),
-    ]));
-    const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+    ]);
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
     // The final section's pages show the revised body-level references after
     // Reject All too (a w:sectPrChange snapshot cannot carry them), so the
     // removed final footer cannot be shown again and stays listed. The
     // unchanged first footer must not be paired with the removed one, which
     // would show the removed story on the first section's pages instead.
-    await then('the removed final footer is listed and the first footer stays the original story', async () => {
+    {
       expect(result.unrepresentedChanges).toEqual([{ scope: 'footer', kind: 'removed', sectionIndex: 1, role: 'default' }]);
       const expectedAccepted = await shownPages(revised);
       expect(await shownPages(result.document, acceptAllChanges)).toEqual(expectedAccepted);
@@ -772,8 +790,8 @@ describe('a section break beside a retained or a final section whose footer hold
       expect(firstSection(await shownPages(await appliedByDocxCore(result.document, 'reject')))).toEqual(expectedFirst);
       expect(await bodyText(result.document, rejectAllChanges)).toBe(await bodyText(original));
       expect(await liveSectionCount(result.document, rejectAllChanges)).toBe(await liveSectionCount(original));
-    });
-    await then('the compared package passes the emitted-document schema gate', () => assertSchema(result.document));
+    }
+    await assertSchema(result.document);
   });
 });
 
@@ -805,6 +823,11 @@ async function odtView(odt: Buffer): Promise<{ body: string; header: string[]; f
 const reader = process.env.SAFE_DOCX_SECTION_BREAK_TEXT_BOX_READER_REQUIRED === '1' ? describe : describe.skip;
 reader('LibreOffice reads a footer text-box redline across a section break (#1487)', () => {
   for (const direction of ['added', 'removed'] as const) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+    // @conformance ECMA-376 edition 5, Part 1 § 17.6.18
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
     test(`accepts to the revised footer and rejects to the original one when a section break is ${direction}`, async () => {
       const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
       const part = (story: Story): PartSpec =>
