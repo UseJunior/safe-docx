@@ -8,20 +8,40 @@
  * source and package.json files, so it needs no build. It reuses the import
  * extraction of check_dependency_direction.mjs, so it sees the same import
  * forms (static, `import type`, `export … from`, dynamic `import()`,
- * `require`, `vi.mock` and friends) in the same files, plus the source files
- * and Markdown code fences under site/, skills/, examples/ and docs/.
+ * `require`, `vi.mock` and friends). It scans every source file inside each
+ * package directory (wider than the direction check: benchmarks/, examples/
+ * and the like too), top-level scripts/, the source files under site/,
+ * skills/, examples/ and docs/, and ts/js code fences in Markdown under
+ * those folders, packages/ and the repository root. A fence whose info
+ * string contains `subpath-check-ignore` (` ```ts subpath-check-ignore `)
+ * is skipped, for examples that show an old or made-up import on purpose.
  *
- * Resolution follows Node's rules closely enough for this repository: an
- * exact key wins; otherwise the single-`*` pattern key with the longest
- * prefix; a `null` target (or a conditional object whose every branch is
- * `null`) blocks the subpath. Results:
- *
+ * Resolution follows Node's PACKAGE_EXPORTS_RESOLVE closely enough for this
+ * repository:
+ *   - an exact key (without `*`) wins; otherwise the key with exactly one
+ *     `*`, not ending in `/`, whose prefix and suffix surround a NON-EMPTY
+ *     capture, preferring the longest prefix, then the longest key;
+ *   - the target is resolved in manifest key order under the conditions of
+ *     the form the import is written in: `node`, `import`, `default` for
+ *     ESM (static, `export from`, dynamic `import()`, `vi.mock`), and
+ *     `node`, `require`, `default` for `require`, `require.resolve` and
+ *     `import x = require()`; `null` blocks; an array falls through to its
+ *     first valid entry; after `*` substitution a target must start with
+ *     `./` and contain no `.`, `..` or `node_modules` segment.
+ * Results:
  *   - exact key: passes;
  *   - wildcard-only (matched only through a `*` key such as `./dist/*`):
- *     counted, and fails for a package named with `--forbid-wildcard`;
- *   - package without `exports`: any subpath loads today, so these are
+ *     counted, and fails for a package named with `--forbid-wildcard`
+ *     (manifest name, or directory name under packages/);
+ *   - package without `exports`: there is no exports-map restriction (the
+ *     file must still exist, which this check does not test), so these are
  *     counted as informational, not failures;
- *   - no matching key, or a blocked target: fails.
+ *   - no matching key, a blocked target or an invalid target: fails.
+ *
+ * Not handled, on purpose: a locally declared function named `require` is
+ * read as the CommonJS loader; `import.meta.resolve(...)` and computed
+ * specifiers are not read; the `types` condition TypeScript uses for type
+ * imports is not modelled.
  *
  * Exit codes: 0 clean, 1 failures, 2 usage or configuration error.
  *
@@ -30,10 +50,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { extractImports, listFiles, loadTypeScript, toPosix, walk } from './check_dependency_direction.mjs';
+import { extractImports, loadTypeScript, toPosix, walk } from './check_dependency_direction.mjs';
 
 const SCOPE = '@usejunior/';
 const EXTRA_DIRS = ['site', 'skills', 'examples', 'docs'];
+const IGNORE_FENCE = 'subpath-check-ignore';
+const CONDITIONS = {
+  import: ['node', 'import', 'default'],
+  require: ['node', 'require', 'default'],
+};
+// Node's invalidSegmentRegEx: '', '.', '..' and 'node_modules' segments, percent-encoded too.
+const INVALID_SEGMENT = /(^|\\|\/)((\.|%2e)(\.|%2e)?|(n|%6e|%4e)(o|%6f|%4f)(d|%64|%44)(e|%65|%45)(_|%5f)(m|%6d|%4d)(o|%6f|%4f)(d|%64|%44)(u|%75|%55)(l|%6c|%4c)(e|%65|%45)(s|%73|%53))?(\\|\/|$)/i;
 const SOURCE_EXT = /\.(?:[cm]?[jt]s|[jt]sx)$/;
 const FENCE_LANGS = new Map([
   ['ts', 'x.ts'], ['typescript', 'x.ts'], ['tsx', 'x.tsx'], ['mts', 'x.mts'], ['cts', 'x.cts'],
@@ -75,36 +102,70 @@ export function normaliseExports(exp, name = 'package') {
   return exp;
 }
 
-/** True when a target can load something: a string, or a branch that is one. */
-function hasTarget(target) {
-  if (typeof target === 'string') return true;
-  if (Array.isArray(target)) return target.some(hasTarget);
-  if (target && typeof target === 'object') return Object.values(target).some(hasTarget);
-  return false;
+/**
+ * Node's PACKAGE_TARGET_RESOLVE, reduced to what this check needs.
+ * Returns a string (resolved), null (blocked), undefined (no condition
+ * matched) or { invalid: reason }.
+ */
+export function resolveTarget(target, capture, conditions) {
+  if (typeof target === 'string') {
+    const resolved = capture === undefined ? target : target.replaceAll('*', capture);
+    if (!resolved.startsWith('./')) return { invalid: `target "${resolved}" does not start with "./"` };
+    if (INVALID_SEGMENT.test(resolved.slice(2))) return { invalid: `target "${resolved}" has an invalid segment` };
+    return resolved;
+  }
+  if (Array.isArray(target)) {
+    let last = undefined;
+    for (const item of target) {
+      const result = resolveTarget(item, capture, conditions);
+      if (typeof result === 'string') return result;
+      if (result === null || (result && result.invalid)) last = result;
+    }
+    return last === undefined ? null : last;
+  }
+  if (target && typeof target === 'object') {
+    for (const [key, value] of Object.entries(target)) {
+      if (key !== 'default' && !conditions.includes(key)) continue;
+      const result = resolveTarget(value, capture, conditions);
+      if (result !== undefined) return result;
+    }
+    return undefined;
+  }
+  return null;
 }
 
 /**
- * Resolve `./<subpath>` against a normalised exports object.
- * Returns { status: 'exact' | 'wildcard' | 'blocked' | 'missing', key? }.
+ * Resolve `./<subpath>` against a normalised exports object for one import
+ * form (`import` or `require`).
+ * Returns { status: 'exact' | 'wildcard' | 'blocked' | 'invalid' | 'missing', key?, reason? }.
  */
-export function resolveSubpath(exportsMap, subpath) {
-  if (Object.hasOwn(exportsMap, subpath)) {
-    return hasTarget(exportsMap[subpath]) ? { status: 'exact', key: subpath } : { status: 'blocked', key: subpath };
-  }
-  let best = null;
-  for (const key of Object.keys(exportsMap)) {
-    const star = key.indexOf('*');
-    if (star === -1 || key.indexOf('*', star + 1) !== -1) continue;
-    const prefix = key.slice(0, star);
-    const suffix = key.slice(star + 1);
-    if (subpath.length < key.length - 1 || !subpath.startsWith(prefix) || !subpath.endsWith(suffix)) continue;
-    // Node's PATTERN_KEY_COMPARE: the longer prefix wins, then the longer key.
-    if (!best || prefix.length > best.prefix.length || (prefix.length === best.prefix.length && key.length > best.key.length)) {
-      best = { key, prefix };
+export function resolveSubpath(exportsMap, subpath, form = 'import') {
+  let key = null;
+  let capture;
+  if (Object.hasOwn(exportsMap, subpath) && !subpath.includes('*')) {
+    key = subpath;
+  } else {
+    let bestPrefix = '';
+    for (const candidate of Object.keys(exportsMap)) {
+      const star = candidate.indexOf('*');
+      if (star === -1 || candidate.indexOf('*', star + 1) !== -1 || candidate.endsWith('/')) continue;
+      const prefix = candidate.slice(0, star);
+      const suffix = candidate.slice(star + 1);
+      // Node requires subpath.length >= key.length: the capture is non-empty.
+      if (subpath.length < candidate.length || !subpath.startsWith(prefix) || !subpath.endsWith(suffix)) continue;
+      // Node's PATTERN_KEY_COMPARE: the longer prefix wins, then the longer key.
+      if (!key || prefix.length > bestPrefix.length || (prefix.length === bestPrefix.length && candidate.length > key.length)) {
+        key = candidate;
+        bestPrefix = prefix;
+        capture = subpath.slice(prefix.length, subpath.length - suffix.length);
+      }
     }
   }
-  if (!best) return { status: 'missing' };
-  return hasTarget(exportsMap[best.key]) ? { status: 'wildcard', key: best.key } : { status: 'blocked', key: best.key };
+  if (!key) return { status: 'missing' };
+  const result = resolveTarget(exportsMap[key], capture, CONDITIONS[form] ?? CONDITIONS.import);
+  if (typeof result === 'string') return { status: capture === undefined ? 'exact' : 'wildcard', key };
+  if (result && result.invalid) return { status: 'invalid', key, reason: result.invalid };
+  return { status: 'blocked', key };
 }
 
 /** Split `@usejunior/name/sub/path` into the package name and `./sub/path`; null for a bare name. */
@@ -121,11 +182,14 @@ export function markdownFences(text) {
   const lines = text.split('\n');
   let open = null;
   for (let i = 0; i < lines.length; i++) {
-    const m = /^\s*(`{3,}|~{3,})\s*([\w-]*)/.exec(lines[i]);
+    const m = /^\s*(`{3,}|~{3,})\s*(.*)$/.exec(lines[i]);
     if (!open) {
-      if (m) open = { fence: m[1], lang: m[2].toLowerCase(), start: i + 1, body: [] };
-    } else if (m && m[1][0] === open.fence[0] && m[1].length >= open.fence.length && !m[2]) {
-      const file = FENCE_LANGS.get(open.lang);
+      if (m) {
+        const info = m[2].trim().split(/\s+/);
+        open = { fence: m[1], lang: info[0].toLowerCase(), ignore: info.includes(IGNORE_FENCE), start: i + 1, body: [] };
+      }
+    } else if (m && m[1][0] === open.fence[0] && m[1].length >= open.fence.length && !m[2].trim()) {
+      const file = open.ignore ? undefined : FENCE_LANGS.get(open.lang);
       if (file) out.push({ file, text: open.body.join('\n'), lineOffset: open.start });
       open = null;
     } else {
@@ -146,8 +210,10 @@ function listMarkdown(root) {
 export function analyze(root) {
   const ts = loadTypeScript(root);
   const packages = loadPackages(root);
-  const sources = listFiles(root, [...packages.values()].map((p) => p.dir));
-  for (const dir of EXTRA_DIRS) walk(path.join(root, dir), sources, (name) => SOURCE_EXT.test(name));
+  const sources = [];
+  const isSource = (name) => SOURCE_EXT.test(name);
+  for (const dir of fs.readdirSync(path.join(root, 'packages')).sort()) walk(path.join(root, 'packages', dir), sources, isSource);
+  for (const dir of ['scripts', ...EXTRA_DIRS]) walk(path.join(root, dir), sources, isSource);
   const units = [...new Set(sources)]
     .filter((f) => !f.split(path.sep).includes('_site'))
     .sort()
@@ -168,7 +234,7 @@ export function analyze(root) {
         results.push({ ...base, status: 'no-exports' });
         continue;
       }
-      results.push({ ...base, ...resolveSubpath(pkg.exports, parsed.subpath), keys: Object.keys(pkg.exports) });
+      results.push({ ...base, form: imp.form, ...resolveSubpath(pkg.exports, parsed.subpath, imp.form), keys: Object.keys(pkg.exports) });
     }
   }
   return { packages, fileCount: new Set(units.map((u) => u.abs)).size, results };
@@ -201,7 +267,8 @@ export function run(argv, { log = console.log, error = console.error } = {}) {
   const { packages, fileCount, results } = analysis;
   const forbidden = new Set();
   for (const f of forbid) {
-    const name = packages.has(f) ? f : packages.has(SCOPE + f) ? SCOPE + f : null;
+    const byDir = [...packages].find(([, p]) => p.dir === f)?.[0];
+    const name = packages.has(f) ? f : byDir ?? (packages.has(SCOPE + f) ? SCOPE + f : null);
     if (!name) {
       error(`package-subpath-imports: --forbid-wildcard ${f}: not a workspace package`);
       return 2;
@@ -213,7 +280,8 @@ export function run(argv, { log = console.log, error = console.error } = {}) {
   const failures = [];
   for (const r of results) {
     if (r.status === 'missing') failures.push(`${where(r)}: no "exports" key matches; ${keysOf(r)}`);
-    else if (r.status === 'blocked') failures.push(`${where(r)}: blocked by a null target at key "${r.key}"; ${keysOf(r)}`);
+    else if (r.status === 'blocked') failures.push(`${where(r)}: key "${r.key}" has no target for ${r.form} (null or no matching condition); ${keysOf(r)}`);
+    else if (r.status === 'invalid') failures.push(`${where(r)}: key "${r.key}": ${r.reason}; ${keysOf(r)}`);
     else if (r.status === 'wildcard' && forbidden.has(r.name)) {
       failures.push(`${where(r)}: matches only the wildcard key "${r.key}", forbidden by --forbid-wildcard; ${keysOf(r)}`);
     }

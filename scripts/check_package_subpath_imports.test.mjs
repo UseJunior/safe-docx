@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { run, resolveSubpath, normaliseExports } from './check_package_subpath_imports.mjs';
+import { run, resolveSubpath, resolveTarget, normaliseExports, markdownFences } from './check_package_subpath_imports.mjs';
 
 const CORE_EXPORTS = {
   '.': { types: './dist/index.d.ts', default: './dist/index.js' },
@@ -21,6 +21,7 @@ function fixture(files, { coreExports = CORE_EXPORTS } = {}) {
   write('package.json', '{"name":"root","private":true}');
   write('packages/core/package.json', JSON.stringify({ name: '@usejunior/core', exports: coreExports }));
   write('packages/loose/package.json', JSON.stringify({ name: '@usejunior/loose', main: 'dist/index.js' }));
+  write('packages/loose-dir/package.json', JSON.stringify({ name: '@usejunior/other-name', exports: { '.': './i.js', './dist/*': './dist/*' } }));
   write('packages/core/src/index.ts', 'export const x = 1;\n');
   for (const [rel, body] of Object.entries(files)) write(rel, body);
   return root;
@@ -89,7 +90,7 @@ test('import type, dynamic import, vi.mock and Markdown fences are seen', () => 
 test('a null target blocks the subpath', () => {
   const r = check(fixture({ 'packages/loose/src/a.ts': "import '@usejunior/core/internal/x.js';\n" }));
   assert.equal(r.code, 1);
-  assert.match(r.err, /a\.ts:1: @usejunior\/core\/internal\/x\.js: blocked by a null target at key "\.\/internal\/\*"/);
+  assert.match(r.err, /a\.ts:1: @usejunior\/core\/internal\/x\.js: key "\.\/internal\/\*" has no target for import/);
 });
 
 test('usage and configuration errors exit 2', () => {
@@ -105,4 +106,60 @@ test('resolution follows Node: exact key first, then the longest pattern prefix'
   assert.deepEqual(resolveSubpath(map, './a/b/c'), { status: 'blocked', key: './a/b/c' });
   assert.deepEqual(resolveSubpath(normaliseExports('./i.js'), './x'), { status: 'missing' });
   assert.deepEqual(resolveSubpath(normaliseExports({ node: null, default: null }), '.'), { status: 'blocked', key: '.' });
+});
+
+test('a wildcard capture must be non-empty, and keys ending in / are not patterns', () => {
+  const map = normaliseExports({ './dist/*': './dist/*', './x/*.js': './x/*.js', './old/': './old/' });
+  assert.deepEqual(resolveSubpath(map, './dist/'), { status: 'missing' });
+  assert.deepEqual(resolveSubpath(map, './x/.js'), { status: 'missing' });
+  assert.deepEqual(resolveSubpath(map, './x/a.js'), { status: 'wildcard', key: './x/*.js' });
+  assert.deepEqual(resolveSubpath(map, './old/a.js'), { status: 'missing' });
+  const r = check(fixture({ 'packages/loose/src/a.ts': "import '@usejunior/core/dist/';\n" }));
+  assert.equal(r.code, 1);
+  assert.match(r.err, /a\.ts:1: @usejunior\/core\/dist\/: no "exports" key matches/);
+});
+
+test('targets resolve per Node: condition order, import versus require, arrays, invalid targets', () => {
+  const esm = ['node', 'import', 'default'];
+  const cjs = ['node', 'require', 'default'];
+  // Manifest order decides: `default` before `import` wins even for ESM.
+  assert.equal(resolveTarget({ default: './d.js', import: null }, undefined, esm), './d.js');
+  assert.equal(resolveTarget({ import: './m.js' }, undefined, esm), './m.js');
+  assert.equal(resolveTarget({ import: './m.js' }, undefined, cjs), undefined);
+  assert.equal(resolveTarget({ browser: './b.js' }, undefined, esm), undefined);
+  assert.equal(resolveTarget(['../bad.js', './good.js'], undefined, esm), './good.js');
+  assert.deepEqual(resolveTarget('./a/*', '../../x', esm), { invalid: 'target "./a/../../x" has an invalid segment' });
+  assert.deepEqual(resolveTarget('./a/*', 'node_modules/x', esm), { invalid: 'target "./a/node_modules/x" has an invalid segment' });
+  assert.deepEqual(resolveTarget('dist/a.js', undefined, esm), { invalid: 'target "dist/a.js" does not start with "./"' });
+  const root = fixture({
+    'packages/loose/src/a.ts': "import '@usejunior/core/esm-only';\nconst c = require('@usejunior/core/esm-only');\n",
+  }, { coreExports: { '.': './i.js', './esm-only': { import: './m.js' } } });
+  const r = check(root);
+  assert.equal(r.code, 1);
+  assert.doesNotMatch(r.err, /a\.ts:1:/);
+  assert.match(r.err, /a\.ts:2: @usejunior\/core\/esm-only: key "\.\/esm-only" has no target for require/);
+  const bad = check(fixture({ 'packages/loose/src/a.ts': "import '@usejunior/core/p/x';\n" }, { coreExports: { '.': './i.js', './p/*': '../*' } }));
+  assert.equal(bad.code, 1);
+  assert.match(bad.err, /key "\.\/p\/\*": target "\.\.\/x" does not start with "\.\/"/);
+});
+
+test('every source file inside a package is scanned, not only src/', () => {
+  const r = check(fixture({ 'packages/loose/benchmarks/run.mjs': "import '@usejunior/core/nope';\n" }));
+  assert.equal(r.code, 1);
+  assert.match(r.err, /packages\/loose\/benchmarks\/run\.mjs:1: @usejunior\/core\/nope/);
+});
+
+test('--forbid-wildcard takes the directory name as well as the manifest name', () => {
+  const root = fixture({ 'packages/core/src/a.ts': "import '@usejunior/other-name/dist/a.js';\n" });
+  assert.equal(check(root, '--forbid-wildcard', 'loose-dir').code, 1);
+  assert.equal(check(root, '--forbid-wildcard', '@usejunior/other-name').code, 1);
+  assert.equal(check(root, '--forbid-wildcard', 'other-name-typo').code, 2);
+});
+
+test('a Markdown fence marked subpath-check-ignore is skipped', () => {
+  const md = "```ts subpath-check-ignore\nimport '@usejunior/core/old';\n```\n\n```ts\nimport '@usejunior/core/node';\n```\n";
+  assert.equal(markdownFences(md).length, 1);
+  const r = check(fixture({ 'docs/old.md': md }));
+  assert.equal(r.code, 0);
+  assert.match(r.out, /1 exact/);
 });

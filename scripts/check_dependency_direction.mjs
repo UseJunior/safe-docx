@@ -232,32 +232,34 @@ export function extractImports(ts, file, text) {
     const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
     return { line: line + 1, text: (text.split('\n', line + 1)[line] ?? '').trim() };
   };
-  const add = (spec, node) => {
-    if (spec != null) found.push({ spec, ...where(node) });
+  // `form` is 'require' for CommonJS loads and 'import' otherwise; the
+  // direction check ignores it, the subpath check picks export conditions by it.
+  const add = (spec, node, form = 'import') => {
+    if (spec != null) found.push({ spec, form, ...where(node) });
   };
-  const addCall = (arg, node) => {
+  const addCall = (arg, node, form = 'import') => {
     if (!arg) return;
     const spec = constString(ts, arg);
-    if (spec != null) found.push({ spec, ...where(node) });
+    if (spec != null) found.push({ spec, form, ...where(node) });
     else unresolved.push(where(node));
   };
   const visit = (node) => {
     if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier) {
       add(constString(ts, node.moduleSpecifier), node);
     } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
-      add(constString(ts, node.moduleReference.expression), node);
+      add(constString(ts, node.moduleReference.expression), node, 'require');
     } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
       add(constString(ts, node.argument.literal), node);
     } else if (ts.isCallExpression(node)) {
       const callee = unwrap(ts, node.expression);
       const first = node.arguments[0];
       if (callee.kind === ts.SyntaxKind.ImportKeyword) addCall(first, node);
-      else if (ts.isIdentifier(callee) && callee.text === 'require') addCall(first, node);
+      else if (ts.isIdentifier(callee) && callee.text === 'require') addCall(first, node, 'require');
       else if (ts.isPropertyAccessExpression(callee) && ts.isIdentifier(unwrap(ts, callee.expression))) {
         const obj = unwrap(ts, callee.expression).text;
         const m = callee.name.text;
-        if (obj === 'require' && m === 'resolve') addCall(first, node);
-        else if ((obj === 'vi' || obj === 'jest') && MOCK_METHODS.has(m)) addCall(first, node);
+        if (obj === 'require' && m === 'resolve') addCall(first, node, 'require');
+        else if ((obj === 'vi' || obj === 'jest') && MOCK_METHODS.has(m)) addCall(first, node, m.startsWith('require') ? 'require' : 'import');
       }
     }
     ts.forEachChild(node, visit);
