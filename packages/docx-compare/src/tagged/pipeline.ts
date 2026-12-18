@@ -12,7 +12,7 @@ import {
   parseXml,
   OOXML,
 } from '@usejunior/docx-core';
-import { DocxArchive, XmlPartParseError, countOperation } from '@usejunior/docx-core';
+import { DocxArchive, XmlPartParseError, countOperation, formatDate } from '@usejunior/docx-core';
 import type {
   CompareResult,
   CompareStats,
@@ -150,7 +150,6 @@ import {
 import {
   allocateRevisionId,
   createRevisionIdState,
-  formatDate,
   renumberDuplicateRevisionIds,
   renumberDuplicateRevisionIdsAcrossParts,
 } from './revisionMarkup.js';

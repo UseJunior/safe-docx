@@ -324,11 +324,6 @@ export async function renumberDuplicateRevisionIdsAcrossParts(
   return archive.save();
 }
 
-/** Format a date for OOXML (ISO 8601 without milliseconds). */
-export function formatDate(date: Date): string {
-  return date.toISOString().replace(/\.\d{3}Z$/, 'Z');
-}
-
 function convertToDeletedText(element: Element): void {
   // An outer deletion cannot own deleted text inside another story (#1749).
   if (element.namespaceURI === W_NS && element.localName === 'txbxContent') return;
