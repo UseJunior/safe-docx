@@ -103,8 +103,8 @@ those documents report `revision-markup-remains` or an earlier class.
 An `errorName` starting `HarnessRead:` means the product produced or accepted
 bytes the harness's own reader could not read. The runner exits non-zero when
 any document has a `HarnessRead:*` error, a child that could not start, a
-mismatched reply or no record at all; other outcomes leave it at exit 0 until
-the baseline comparison lands (#1908).
+mismatched reply or no record at all. Product outcomes are judged against the
+baseline (next section).
 
 A document that hits the per-document watchdog is recorded as `timeout` and
 the run completes, but a timeout depends on host load and is not a
@@ -115,6 +115,104 @@ expected SHA-256 and an outcome with a known status for each of `roundTrip`,
 `acceptAll` and `rejectAll`; anything else is `HarnessReplyMismatch`. A
 failure to send a document to a worker over IPC is `HarnessSendFailed`. Both
 are harness failures: listed, and the run exits non-zero.
+
+## Baseline
+
+Without a record of today's results, a change that breaks a document that
+passed yesterday, or fixes one that failed, goes unnoticed. `baseline.json`
+is that record, and every run is compared with it.
+
+What it holds:
+
+- `documentSet`: the pinned commit and manifest SHA-256 of the external set
+  (equal to `test-documents.pin.json`; a unit test checks it) and the number
+  of distinct documents in its manifest.
+- `inRepo`: the SHA-256 of every in-repo document, so adding or removing one
+  shows up as a baseline change.
+- `exceptions`: every document, by SHA-256, with at least one check that does
+  not pass, with the stable result of all three checks and either the
+  `issue` that tracks it or the `intended` reason it is correct (Strict-format
+  refusals, the `.odt` file). Every covered document not listed here passes
+  all three checks.
+- `unstable`: documents whose result varies from run to run, with the
+  results allowed per check and the issue that tracks the variation. A
+  document listed here is never also an exception.
+
+Any difference fails the run, in either direction: a document that failed
+and now passes is a difference too, so the baseline is updated in the same
+pull request that fixes it. Other differences: a document the baseline does
+not cover, a covered document without a result, an unstable document outside
+its allowed results, and a pin or manifest that does not match.
+
+### Reading a failure
+
+The runner prints one line per difference:
+
+```
+baseline difference: <path> <first 12 of SHA-256> <check>: <recorded> -> <now>
+```
+
+for example `... acceptAll: pass -> error:RangeError`. Results read
+`status:reason`, `status:code` or `status:errorName`. Run that one document
+again with `--only <sha-prefix> --details details.json` to see the message.
+In the ordinary test run, `document-checks-baseline.test.ts` compares the
+in-repo documents under the size cap the same way and lists the same lines.
+
+### Runner exit codes
+
+| exit | meaning |
+|---|---|
+| 0 | complete run; with `--check-baseline`, no difference; with `--write-baseline`, file written. Without `SAFE_DOCX_TEST_DOCUMENTS_DIR` only in-repo documents are compared, and the summary line says `the external set was not checked` |
+| 1 | harness failure, a document without a record, a timeout, or (with `--check-baseline`) at least one difference |
+| 2 | bad arguments, unreadable baseline or external manifest, or `--write-baseline` refused (the reason is printed) |
+
+With `--limit`, `--only` or `--no-in-repo`, `--check-baseline` compares only
+the documents that ran.
+
+Before checking a document the worker hashes the bytes it read (one read)
+and compares the hash with the SHA-256 the record is filed under. A mismatch
+(a set file replaced behind an intact manifest) is `HarnessRead:HashMismatch`
+and a read error `HarnessRead:ReadFailed`: harness failures, exit 1, and no
+baseline can be written from such a run.
+
+The runner rewrites the results file every 50 documents, then once more at
+the end. Limit: several hung documents can use up the workflow job's time
+(each may take up to the per-document timeout) before the run ends; the
+uploaded results file then holds the documents finished up to that point,
+and details and timings are missing.
+
+### Rewriting it
+
+```
+SAFE_DOCX_TEST_DOCUMENTS_DIR=<set dir> npx tsx scripts/run_document_checks.ts \
+  --output results.json --write-baseline
+```
+
+It refuses a partial run (`--limit`, `--only`, `--no-in-repo`), a run without
+the external set, a set whose manifest does not match the pin, and a run with
+a harness failure or timeout, duplicate result records, and an unstable
+document outside its allowed results. It prints every result that moved, keeps the
+`issue` or `intended` annotation of unchanged entries, and writes a new or
+changed exception with `issue: null`, which the unit test on the committed
+file rejects: fill in the issue number or the intended reason before
+committing. `unstable` is never changed by the writer: no document enters or
+leaves it, and its allowed lists are edited by hand, with the reason in the
+pull request.
+
+Adding or removing an in-repo document does not need the external set:
+
+```
+npx tsx scripts/run_document_checks.ts --output results.json --write-baseline --in-repo-only
+```
+
+runs the in-repo documents only and rewrites `inRepo` and the exceptions of
+in-repo documents, keeping the pin, external exceptions and `unstable`. It
+refuses when an in-repo document is listed as unstable or the run had a
+harness failure. The ordinary test run names an added or removed in-repo
+document and prints this command.
+
+A pull request that rewrites the baseline says, for each result that moved,
+why it moved.
 
 ## Reading rules
 

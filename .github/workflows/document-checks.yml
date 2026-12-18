@@ -4,9 +4,20 @@ name: Document checks
 # in-repo Word documents and, when the token grants access, the pinned
 # external test-document set (#1907).
 #
-# Results are informational until the baseline comparison lands (#1908): the
-# job fails only when the harness itself fails or the fetched set does not
-# verify, not on fail/error/refused outcomes.
+# Every result is compared with the recorded baseline
+# (packages/docx-core/src/testing/document-checks/baseline.json, #1908): the
+# job fails when any result differs from it, in either direction, when the
+# harness fails or a document times out, or when the fetched set does not
+# verify. Without access to the external set only the in-repo documents are
+# compared, and the log says so.
+#
+# Per-document timeout: 600 s. The slowest document took 85 s on a GitHub
+# runner (30 s locally); the next slowest 28 s. A timeout is a harness
+# failure, so the limit has to sit far above normal variation, while still
+# ending a hung document well inside the job's 60-minute limit. Limit: with
+# two workers, several hung documents in one run can still use up the job's
+# 60 minutes; the runner rewrites the results file every 50 documents, so
+# the uploaded artifact then holds the results up to that point.
 
 on:
   workflow_dispatch:
@@ -14,6 +25,11 @@ on:
     paths:
       - 'packages/docx-core/**'
       - 'packages/docx-compare/**'
+      # Every root in IN_REPO_DOCUMENT_ROOTS (document-set.ts); a unit test
+      # checks that this list covers them all.
+      - 'tests/test_documents/**'
+      - 'packages/docx-render-verifier/fixtures/**'
+      - 'scripts/oracle/word/evidence/**'
       - 'scripts/run_document_checks*'
       - 'scripts/fetch_test_documents*'
       - '.github/workflows/document-checks.yml'
@@ -64,7 +80,7 @@ jobs:
       - name: Run document checks
         env:
           SAFE_DOCX_TEST_DOCUMENTS_DIR: ${{ steps.fetch.outputs.dir }}
-        run: npx tsx scripts/run_document_checks.ts --output document-check-results.json --details document-check-details.json --timings document-check-timings.json
+        run: npx tsx scripts/run_document_checks.ts --output document-check-results.json --details document-check-details.json --timings document-check-timings.json --timeout-ms 600000 --check-baseline
 
       - name: Upload results
         if: always()

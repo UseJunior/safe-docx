@@ -1,6 +1,6 @@
 /** Runs the three checks on one document. Never throws. */
 import { type CheckOutcome, type DocumentCheckRecord, outcomeFromThrow } from './types.js';
-import type { DocumentFormat } from './document-set.js';
+import { type DocumentFormat, sha256Hex } from './document-set.js';
 import { flatOpcToZip, looksLikeFlatOpc } from './flat-opc.js';
 import { runRoundTripCheck } from './round-trip-check.js';
 import { runAcceptAllCheck } from './accept-all-check.js';
@@ -15,6 +15,19 @@ async function guarded(run: () => Promise<CheckOutcome>): Promise<CheckOutcome> 
   } catch (error) {
     return outcomeFromThrow(error);
   }
+}
+
+/**
+ * The bytes checked must be the bytes the record is filed under: a set
+ * directory whose file was replaced behind an intact manifest would otherwise
+ * report another document's results under the pinned SHA-256. Returns a
+ * harness-failure record on a mismatch, null when the hash matches.
+ */
+export function hashMismatchRecord(sha256: string, bytes: Uint8Array): DocumentCheckRecord | null {
+  const actual = sha256Hex(bytes);
+  if (actual === sha256) return null;
+  const outcome: CheckOutcome = { status: 'error', errorName: 'HarnessRead:HashMismatch', message: `bytes hash to ${actual}` };
+  return { sha256, checks: { roundTrip: outcome, acceptAll: outcome, rejectAll: outcome } };
 }
 
 export async function runDocumentChecks(

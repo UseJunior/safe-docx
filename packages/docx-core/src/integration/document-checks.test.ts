@@ -3,9 +3,9 @@
  * Word document in the repository, plus unit tests of the harness's
  * independent revision reader and its outcome mapping.
  *
- * This stage asserts only that each document yields a well-formed record for
- * all three checks and that the run never throws. Stage 3 compares the
- * records with recorded results.
+ * This file asserts that each document yields a well-formed record for all
+ * three checks and that the run never throws; document-checks-baseline.test.ts
+ * compares the records with the recorded baseline (#1908).
  */
 import { readFileSync, statSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
