@@ -19,7 +19,7 @@
  */
 
 import { OOXML } from './namespaces.js';
-import { TRACKED_CHANGE_ELEMENT_NAME_SET } from './revision-vocabulary.js';
+import { TRACKED_CHANGE_ELEMENT_NAME_SET } from '../revisions/vocabulary.js';
 import {
   acceptChanges,
   revisionElementId,

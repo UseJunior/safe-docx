@@ -2,7 +2,7 @@ import { findParagraphByBookmarkId } from './bookmarks.js';
 import { childElements, createWmlElement, getDirectChildrenByName, isW } from './dom-helpers.js';
 import { SafeDocxError } from './errors.js';
 import { OOXML } from './namespaces.js';
-import { REVISION_ID_ELEMENT_NAME_SET } from './revision-vocabulary.js';
+import { REVISION_ID_ELEMENT_NAME_SET } from '../revisions/vocabulary.js';
 import { inventoryTableOccupancy, TableOccupancyError, type OccupiedCell, type OccupiedRow } from './table_occupancy.js';
 
 export type TableEditDetail = {

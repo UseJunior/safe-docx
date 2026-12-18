@@ -5,11 +5,11 @@ import { DocxZip } from './zip.js';
 import {
   REVISION_SIDE_PART_PATHS,
   REVISION_STORY_PART_PATHS,
-} from './revision-parts.js';
+} from '../revisions/parts.js';
 import {
   REVISION_RANGE_ELEMENT_NAMES,
   TRACKED_CHANGE_ELEMENT_NAMES,
-} from './revision-vocabulary.js';
+} from '../revisions/vocabulary.js';
 import {
   collectFieldStructureIssues,
   type FieldStory,

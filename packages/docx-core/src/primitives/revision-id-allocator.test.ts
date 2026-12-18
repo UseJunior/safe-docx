@@ -4,7 +4,7 @@ import { allocateRevisionId, createRevisionIdState, inferStartingRevisionIdState
 import { parseXml, serializeXml } from './xml.js';
 import { DocxDocument } from './document.js';
 import { DocxZip } from './zip.js';
-import { getSidePartRevisionSeedDocs } from './revision-parts.js';
+import { getSidePartRevisionSeedDocs } from '../revisions/parts.js';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import { OOXML } from './namespaces.js';
 

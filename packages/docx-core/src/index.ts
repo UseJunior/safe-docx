@@ -50,7 +50,7 @@ export {
   wrapElementWithIns,
 } from './primitives/track-changes-emitter.js';
 export { RevisionIdAllocator } from './primitives/revision-id-allocator.js';
-export { getSidePartRevisionSeedDocs } from './primitives/revision-parts.js';
+export { getSidePartRevisionSeedDocs } from './revisions/parts.js';
 export type {
   RevisionContext,
   RevisionContextOptions,
@@ -115,7 +115,7 @@ export {
 export {
   REVISION_ID_ELEMENT_NAMES,
   REVISION_ID_ELEMENT_NAME_SET,
-} from './primitives/revision-vocabulary.js';
+} from './revisions/vocabulary.js';
 export type {
   BlockSpec,
   BorderSpec,

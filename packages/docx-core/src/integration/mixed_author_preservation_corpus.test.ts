@@ -18,7 +18,7 @@ import { describe, expect, it } from 'vitest';
 import { XMLSerializer } from '@xmldom/xmldom';
 import { parseXml } from '../primitives/xml.js';
 import { AmbiguousRevisionOverlapError } from '../primitives/accept_ai_edits.js';
-import { TRACKED_CHANGE_ELEMENT_NAME_SET } from '../primitives/revision-vocabulary.js';
+import { TRACKED_CHANGE_ELEMENT_NAME_SET } from '../revisions/vocabulary.js';
 import { DocxDocument } from '../primitives/document.js';
 import { DocxZip } from '../primitives/zip.js';
 
