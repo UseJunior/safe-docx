@@ -32,7 +32,7 @@ import {
   insertSingleParagraphBookmark,
   type BookmarkReservation,
 } from './bookmarks.js';
-import { formatParagraphTextRange, getParagraphRuns, getParagraphText, replaceParagraphTextRange, type ReplacementPart, type TextRangeRunFormat } from './text.js';
+import { formatParagraphTextRange, getParagraphRuns, getParagraphText, replaceParagraphTextRange, type ReplacementControls, type ReplacementPart, type TextRangeRunFormat } from './text.js';
 import {
   allocateRevisionId,
   createRevisionContainer,
@@ -1304,7 +1304,7 @@ export class DocxDocument {
     return { nodes, styles };
   }
 
-  replaceText(params: { targetParagraphId: string; findText: string; replaceText: string | ReplacementPart[] }): void {
+  replaceText(params: ReplacementControls & { targetParagraphId: string; findText: string; replaceText: string | ReplacementPart[] }): void {
     const { targetParagraphId, findText, replaceText } = params;
     const p = findParagraphByBookmarkId(this.documentXml, targetParagraphId);
     if (!p) throw new Error(`Paragraph not found: ${targetParagraphId}`);
@@ -1319,6 +1319,8 @@ export class DocxDocument {
       );
     }
     replaceParagraphTextRange(p, match.start, match.end, replaceText, undefined, {
+      formattingMode: params.formattingMode,
+      preserveReferences: params.preserveReferences,
       paragraphIsNumbered: this.isParagraphNumbered(p),
     });
     this.markMutated();
@@ -1338,11 +1340,13 @@ export class DocxDocument {
    * Replace text at a known character range without re-searching.
    * Used by the range-trimming approach where the caller has already located the match.
    */
-  replaceTextAtRange(params: { targetParagraphId: string; start: number; end: number; replaceText: string | ReplacementPart[] }): void {
+  replaceTextAtRange(params: ReplacementControls & { targetParagraphId: string; start: number; end: number; replaceText: string | ReplacementPart[] }): void {
     const { targetParagraphId, start, end, replaceText } = params;
     const p = findParagraphByBookmarkId(this.documentXml, targetParagraphId);
     if (!p) throw new Error(`Paragraph not found: ${targetParagraphId}`);
     replaceParagraphTextRange(p, start, end, replaceText, undefined, {
+      formattingMode: params.formattingMode,
+      preserveReferences: params.preserveReferences,
       paragraphIsNumbered: this.isParagraphNumbered(p),
     });
     this.markMutated();

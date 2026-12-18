@@ -196,6 +196,10 @@ export async function dispatchToolCall(
     case 'batch_edit':
       return await batchEdit(sessions, args as Parameters<typeof batchEdit>[1]);
     case 'replace_text':
+      if ((args.formatting_mode === 'explicit' || args.preserve_references)
+          && (isGDocsRequest(args) || isOdfRequest(args))) {
+        return { success: false, error: { code: 'UNSUPPORTED_EDIT', message: 'Replacement controls require a DOCX body paragraph.' } };
+      }
       if (isGDocsRequest(args)) return await dispatchGDocs(sessions, args, 'replace_text');
       if (isOdfRequest(args)) return await dispatchOdf(sessions, args, 'replace_text');
       return await replaceText(sessions, args as Parameters<typeof replaceText>[1]);
