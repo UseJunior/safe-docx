@@ -4,3 +4,12 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    groups:
+      # CodeQL refuses to run when the init and analyze steps of one analysis
+      # use different versions of github/codeql-action, so a pull request that
+      # moves only one of them fails its own `codeql` check. A group moves
+      # every github/codeql-action step, upload-sarif included, in one pull
+      # request.
+      codeql-action:
+        patterns:
+          - "github/codeql-action/*"
