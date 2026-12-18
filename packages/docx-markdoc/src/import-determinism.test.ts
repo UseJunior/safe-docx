@@ -1,6 +1,6 @@
 import JSZip from 'jszip';
 import { afterEach, describe, expect, vi, test } from 'vitest';
-import { OOXML, ZIP_EPOCH } from '@usejunior/docx-core';
+import { buildSyntheticDocx, DocxDocument, OOXML, ZIP_EPOCH } from '@usejunior/docx-core';
 import { buildDocxWithAncillaryParts } from '../../docx-core/src/testing/ooxml-fixtures.js';
 import { compileMarkdoc } from './compile.js';
 import { importDocxToMarkdoc } from './import.js';
@@ -33,6 +33,16 @@ async function entryDates(buffer: Buffer): Promise<Record<string, number>> {
 describe('deterministic Markdoc import', () => {
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  test('import resolves the whole body with one canonical index', async () => {
+    const source = await buildSyntheticDocx({ paragraphs: ['First', 'Second', 'Third'] });
+    const build = vi.spyOn(DocxDocument.prototype, 'buildParagraphBookmarkIndex');
+    const lookup = vi.spyOn(DocxDocument.prototype, 'getParagraphElementById');
+    const imported = await importDocxToMarkdoc(source);
+    expect(requireMarkdoc(imported.markdoc).scaffold.map(p => p.originalText)).toEqual(['First', 'Second', 'Third']);
+    expect(build).toHaveBeenCalledTimes(1);
+    expect(lookup).not.toHaveBeenCalled();
   });
 
   test('[SDX-MDOC-154] importing the same DOCX across a ZIP timestamp tick is byte-identical and still compiles', async () => {

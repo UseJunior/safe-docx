@@ -632,11 +632,12 @@ export async function importDocxToMarkdoc(source: Buffer): Promise<ImportResult>
   const descriptor = { sha256: sha256(anchoredSource), paragraphs: nodes.length };
   const lines = [`{% source sha256="${descriptor.sha256}" paragraphs=${nodes.length} /%}`, ''];
   const bookmarks = documentBookmarkTargets(anchored.getDocumentXmlClone());
+  const paragraphsById = anchored.buildParagraphBookmarkIndex();
   const report: ImportedCrossReferences = { restored: 0, keptAsText: [] };
   const controlReport: ImportedContentControls = { protected: [], readOnly: [] };
   for (const node of nodes) {
     const text = node.raw_text ?? node.text;
-    const element = anchored.getParagraphElementById(node.id);
+    const element = paragraphsById.get(node.id);
     const found = element ? paragraphCrossReferences(element, { bookmarks }) : undefined;
     for (const item of found?.unsupported ?? []) report.keptAsText.push({ location: node.id, instruction: item.instruction, reason: item.reason });
     let references = found?.references ?? [];

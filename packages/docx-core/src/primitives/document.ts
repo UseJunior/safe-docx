@@ -604,6 +604,24 @@ export class DocxDocument {
     return findParagraphByBookmarkId(this.documentXml, bookmarkId);
   }
 
+  /**
+   * Snapshot canonical bookmark targets for one read-only pass. Discard it
+   * before editing or switching documents. Foreign names need range validation
+   * through getParagraphElementById.
+   */
+  buildParagraphBookmarkIndex(): ReadonlyMap<string, Element> {
+    const index = new Map<string, Element>();
+    // Match the resolver's document-wide search and first match for duplicate names.
+    const paragraphs = this.documentXml.getElementsByTagNameNS(OOXML.W_NS, W.p);
+    for (let i = 0; i < paragraphs.length; i++) {
+      const paragraph = paragraphs.item(i);
+      if (!paragraph) continue;
+      const id = getParagraphBookmarkId(paragraph);
+      if (id && !index.has(id)) index.set(id, paragraph);
+    }
+    return index;
+  }
+
   getParagraphTextById(bookmarkId: string): string | null {
     const p = this.getParagraphElementById(bookmarkId);
     if (!p) return null;
