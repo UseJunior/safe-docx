@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, vi, it } from 'vitest';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { buildDocxFromBodyXml } from '../../docx-core/src/testing/ooxml-fixtures.js';
@@ -21,6 +21,32 @@ function withBeforeAfterEdit(markdoc: string): string {
     `{% change ${match[1]} edit="rename" format="inherit-source-paragraph" %}\n{% before %}\nThe Old Name.\n{% /before %}\n{% after %}\nThe New Name.\n{% /after %}\n{% /change %}`,
   ) + '\n{% rationale for="rename" visibility="internal" %}\nUse the current name.\n{% /rationale %}\n';
 }
+
+it('inspection indexes only multi-record reads and preserves document order', async () => {
+  const { anchoredSource } = await importDocxToMarkdoc(await buildSyntheticDocx({ paragraphs: ['A', 'B', 'C'] }));
+  const build = vi.spyOn(DocxDocument.prototype, 'buildParagraphBookmarkIndex');
+  const lookup = vi.spyOn(DocxDocument.prototype, 'getParagraphElementById');
+  try {
+    const all = await inspectMarkdocSource(anchoredSource);
+    expect(all.map(record => record.text)).toEqual(['A', 'B', 'C']);
+    const first = all[0]!;
+    const last = all[2]!;
+    const select = (paragraphIds: string[]) => inspectMarkdocSource(anchoredSource, { paragraphIds });
+    expect(await select([last.id, first.id])).toEqual([first, last]);
+    expect(build).toHaveBeenCalledTimes(2);
+    expect(lookup).not.toHaveBeenCalled();
+    expect(await select([])).toEqual([]);
+    expect(await select([last.id, last.id])).toEqual([last]);
+    expect(build).toHaveBeenCalledTimes(2);
+    expect(lookup).toHaveBeenCalledTimes(1);
+    await expect(select([first.id, '_bk_missing'])).rejects.toMatchObject({
+      code: 'UNKNOWN_INSPECTION_ANCHOR', message: 'Unknown paragraph IDs: _bk_missing',
+    });
+  } finally {
+    build.mockRestore();
+    lookup.mockRestore();
+  }
+});
 
 describe('brownfield Markdoc authoring', () => {
   it('[SDX-MDOC-01][SDX-MDOC-02] imports a complete hash-pinned scaffold without mutating input', async () => {
