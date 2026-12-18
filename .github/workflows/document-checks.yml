@@ -14,7 +14,10 @@ name: Document checks
 # Per-document timeout: 600 s. The slowest document took 85 s on a GitHub
 # runner (30 s locally); the next slowest 28 s. A timeout is a harness
 # failure, so the limit has to sit far above normal variation, while still
-# ending a hung document well inside the job's 60-minute limit.
+# ending a hung document well inside the job's 60-minute limit. Limit: with
+# two workers, several hung documents in one run can still use up the job's
+# 60 minutes; the runner rewrites the results file every 50 documents, so
+# the uploaded artifact then holds the results up to that point.
 
 on:
   workflow_dispatch:
@@ -22,6 +25,11 @@ on:
     paths:
       - 'packages/docx-core/**'
       - 'packages/docx-compare/**'
+      # Every root in IN_REPO_DOCUMENT_ROOTS (document-set.ts); a unit test
+      # checks that this list covers them all.
+      - 'tests/test_documents/**'
+      - 'packages/docx-render-verifier/fixtures/**'
+      - 'scripts/oracle/word/evidence/**'
       - 'scripts/run_document_checks*'
       - 'scripts/fetch_test_documents*'
       - '.github/workflows/document-checks.yml'

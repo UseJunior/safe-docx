@@ -164,10 +164,22 @@ in-repo documents under the size cap the same way and lists the same lines.
 |---|---|
 | 0 | complete run; with `--check-baseline`, no difference; with `--write-baseline`, file written. Without `SAFE_DOCX_TEST_DOCUMENTS_DIR` only in-repo documents are compared, and the summary line says `the external set was not checked` |
 | 1 | harness failure, a document without a record, a timeout, or (with `--check-baseline`) at least one difference |
-| 2 | bad arguments, unreadable baseline, or `--write-baseline` refused |
+| 2 | bad arguments, unreadable baseline or external manifest, or `--write-baseline` refused (the reason is printed) |
 
 With `--limit`, `--only` or `--no-in-repo`, `--check-baseline` compares only
 the documents that ran.
+
+Before checking a document the worker hashes the bytes it read (one read)
+and compares the hash with the SHA-256 the record is filed under. A mismatch
+(a set file replaced behind an intact manifest) is `HarnessRead:HashMismatch`
+and a read error `HarnessRead:ReadFailed`: harness failures, exit 1, and no
+baseline can be written from such a run.
+
+The runner rewrites the results file every 50 documents, then once more at
+the end. Limit: several hung documents can use up the workflow job's time
+(each may take up to the per-document timeout) before the run ends; the
+uploaded results file then holds the documents finished up to that point,
+and details and timings are missing.
 
 ### Rewriting it
 
@@ -178,12 +190,26 @@ SAFE_DOCX_TEST_DOCUMENTS_DIR=<set dir> npx tsx scripts/run_document_checks.ts \
 
 It refuses a partial run (`--limit`, `--only`, `--no-in-repo`), a run without
 the external set, a set whose manifest does not match the pin, and a run with
-a harness failure or timeout. It prints every result that moved, keeps the
+a harness failure or timeout, duplicate result records, and an unstable
+document outside its allowed results. It prints every result that moved, keeps the
 `issue` or `intended` annotation of unchanged entries, and writes a new or
 changed exception with `issue: null`, which the unit test on the committed
 file rejects: fill in the issue number or the intended reason before
-committing. An unstable entry is kept; a new result outside its list is
-added to the list.
+committing. `unstable` is never changed by the writer: no document enters or
+leaves it, and its allowed lists are edited by hand, with the reason in the
+pull request.
+
+Adding or removing an in-repo document does not need the external set:
+
+```
+npx tsx scripts/run_document_checks.ts --output results.json --write-baseline --in-repo-only
+```
+
+runs the in-repo documents only and rewrites `inRepo` and the exceptions of
+in-repo documents, keeping the pin, external exceptions and `unstable`. It
+refuses when an in-repo document is listed as unstable or the run had a
+harness failure. The ordinary test run names an added or removed in-repo
+document and prints this command.
 
 A pull request that rewrites the baseline says, for each result that moved,
 why it moved.

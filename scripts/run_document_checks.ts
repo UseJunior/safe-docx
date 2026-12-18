@@ -7,13 +7,15 @@
  *   tsx scripts/run_document_checks.ts --output results.json
  *     [--concurrency N] [--limit N] [--only <sha-prefix>]
  *     [--timeout-ms N] [--timings timings.json] [--details details.json]
- *     [--no-in-repo] [--check-baseline | --write-baseline]
+ *     [--no-in-repo] [--check-baseline | --write-baseline [--in-repo-only]]
  *
  * --check-baseline compares the results with
  * packages/docx-core/src/testing/document-checks/baseline.json and prints one
  * line per difference. --write-baseline rewrites that file from a complete
  * run (no --limit, --only or --no-in-repo; external set present; no harness
- * failure or timeout).
+ * failure or timeout). --write-baseline --in-repo-only runs the in-repo
+ * documents only and rewrites just their part of the baseline (inRepo and
+ * their exceptions), for adding or removing a fixture without the external set.
  *
  * Exit codes:
  *   0  run complete; with --check-baseline no difference (when the external
@@ -21,7 +23,8 @@
  *      summary line says so); with --write-baseline the file was written
  *   1  harness failure, document without a record or watchdog timeout; or,
  *      with --check-baseline, at least one difference from the baseline
- *   2  bad arguments, unreadable baseline, or --write-baseline refused
+ *   2  bad arguments, unreadable baseline or external manifest, or
+ *      --write-baseline refused (the reason is printed)
  *
  * Each document runs in a child process. A child that crashes, runs out of
  * memory or exceeds the per-document watchdog is killed, the document is
@@ -61,7 +64,9 @@ import {
   type ResultsFile,
   baselineJson,
   buildBaseline,
+  buildInRepoBaseline,
   compareWithBaseline,
+  writeRefusals,
   formatDifference,
 } from '../packages/docx-core/src/testing/document-checks/baseline.js';
 
@@ -83,12 +88,13 @@ interface Options {
   details: string | null;
   inRepo: boolean;
   baseline: 'none' | 'check' | 'write';
+  inRepoOnly: boolean;
 }
 
 export function parseArgs(argv: string[]): Options {
   const opts: Options = {
     output: null, concurrency: 2, limit: null, only: null, timeoutMs: DEFAULT_TIMEOUT_MS,
-    timings: null, details: null, inRepo: true, baseline: 'none',
+    timings: null, details: null, inRepo: true, baseline: 'none', inRepoOnly: false,
   };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]!;
@@ -112,6 +118,7 @@ export function parseArgs(argv: string[]): Options {
       case '--timings': opts.timings = value(); break;
       case '--details': opts.details = value(); break;
       case '--no-in-repo': opts.inRepo = false; break;
+      case '--in-repo-only': opts.inRepoOnly = true; break;
       case '--check-baseline':
       case '--write-baseline': {
         const mode = arg === '--check-baseline' ? 'check' : 'write';
@@ -127,17 +134,26 @@ export function parseArgs(argv: string[]): Options {
     const partial = [opts.limit !== null && '--limit', opts.only !== null && '--only', !opts.inRepo && '--no-in-repo'].filter(Boolean);
     if (partial.length > 0) throw new Error(`--write-baseline needs a complete run; remove ${partial.join(', ')}`);
   }
+  if (opts.inRepoOnly && opts.baseline !== 'write') throw new Error('--in-repo-only goes with --write-baseline');
   return opts;
 }
 
 // ── child side ──────────────────────────────────────────────────────────────
 
 async function childMain(): Promise<void> {
-  const { runDocumentChecks } = await import('../packages/docx-core/src/testing/document-checks/run-document-checks.js');
+  const { hashMismatchRecord, runDocumentChecks } = await import('../packages/docx-core/src/testing/document-checks/run-document-checks.js');
   process.on('message', async (msg: { sha256: string; path: string; format: string }) => {
     let record: DocumentCheckRecord;
+    let bytes: Uint8Array;
     try {
-      record = await runDocumentChecks(msg.sha256, readFileSync(msg.path), msg.format);
+      bytes = readFileSync(msg.path); // the one read; its SHA-256 is verified below
+    } catch (error) {
+      const outcome: CheckOutcome = { status: 'error', errorName: 'HarnessRead:ReadFailed', message: (error as Error).message };
+      process.send!(allChecks(outcome, msg.sha256));
+      return;
+    }
+    try {
+      record = hashMismatchRecord(msg.sha256, bytes) ?? await runDocumentChecks(msg.sha256, bytes, msg.format);
     } catch (error) {
       const outcome: CheckOutcome = { status: 'error', errorName: error instanceof Error ? error.constructor.name : 'unknown' };
       record = { sha256: msg.sha256, checks: { roundTrip: outcome, acceptAll: outcome, rejectAll: outcome } };
@@ -346,8 +362,8 @@ async function parentMain(argv: string[]): Promise<number> {
     process.stderr.write(`run_document_checks: ${(error as Error).message}\n`);
     return 2;
   }
-  const externalDir = process.env[EXTERNAL_SET_ENV] || null;
-  if (opts.baseline === 'write' && !externalDir) {
+  const externalDir = opts.inRepoOnly ? null : (process.env[EXTERNAL_SET_ENV] || null);
+  if (opts.baseline === 'write' && !externalDir && !opts.inRepoOnly) {
     process.stderr.write(`run_document_checks: --write-baseline needs the external set (${EXTERNAL_SET_ENV})\n`);
     return 2;
   }
@@ -362,7 +378,14 @@ async function parentMain(argv: string[]): Promise<number> {
       }
     }
   }
-  let docs = listDocumentSet(process.env, { inRepo: opts.inRepo });
+  let docs: DocumentEntry[];
+  try {
+    docs = listDocumentSet(opts.inRepoOnly ? {} : process.env, { inRepo: opts.inRepo });
+  } catch (error) {
+    const what = opts.baseline === 'write' ? '--write-baseline refused: ' : '';
+    process.stderr.write(`run_document_checks: ${what}cannot read the external set manifest: ${(error as Error).message}\n`);
+    return 2;
+  }
   if (opts.only) docs = docs.filter((d) => d.sha256.startsWith(opts.only!));
   if (opts.limit !== null) docs = docs.slice(0, opts.limit);
   process.stderr.write(`run_document_checks: ${docs.length} document(s), concurrency ${opts.concurrency}\n`);
@@ -376,7 +399,11 @@ async function parentMain(argv: string[]): Promise<number> {
       const doc = docs[next++]!;
       const timed = await worker.run(doc, opts.timeoutMs);
       results.push({ ...timed, doc });
-      if (results.length % 50 === 0) process.stderr.write(`  ${results.length}/${docs.length}\n`);
+      if (results.length % 50 === 0) {
+        process.stderr.write(`  ${results.length}/${docs.length}\n`);
+        // Partial results, so a run killed by an outer time limit still leaves a file.
+        writeFileSync(resolve(opts.output!), resultsJson(results.map((r) => r.record)));
+      }
     }
     worker.stop();
   }));
@@ -436,6 +463,27 @@ async function parentMain(argv: string[]): Promise<number> {
     if (code !== 0) {
       process.stderr.write('run_document_checks: --write-baseline refused: the run had a harness failure, a missing record or a timeout\n');
       return 2;
+    }
+    if (!previous && opts.inRepoOnly) {
+      process.stderr.write('run_document_checks: --write-baseline refused: --in-repo-only needs an existing baseline\n');
+      return 2;
+    }
+    const refusals = writeRefusals(parsed, previous);
+    if (refusals.length > 0) {
+      for (const r of refusals) process.stderr.write(`run_document_checks: --write-baseline refused: ${r}\n`);
+      return 2;
+    }
+    if (opts.inRepoOnly) {
+      const built = buildInRepoBaseline(parsed, previous!, records.map((r) => r.sha256));
+      if ('refusals' in built) {
+        for (const r of built.refusals) process.stderr.write(`run_document_checks: --write-baseline refused: ${r}\n`);
+        return 2;
+      }
+      writeFileSync(BASELINE_PATH, baselineJson(built.baseline));
+      const unexplained = Object.entries(built.baseline.exceptions).filter(([sha, e]) => e.issue === null && labels.has(sha));
+      process.stdout.write(`baseline written (in-repo part only): ${built.baseline.inRepo.length} in-repo document(s)\n`);
+      for (const [sha] of unexplained) process.stdout.write(`  needs an issue number or intended reason: ${label(sha)} ${sha.slice(0, 12)}\n`);
+      return 0;
     }
     if (manifestSha256 !== pin.manifestSha256) {
       process.stderr.write(`run_document_checks: --write-baseline refused: manifest.json SHA-256 ${manifestSha256} differs from the pin ${pin.manifestSha256}\n`);

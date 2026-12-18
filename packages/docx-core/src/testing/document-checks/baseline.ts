@@ -50,6 +50,7 @@ export type BaselineDifference =
   | { kind: 'unstable-outside'; sha256: string; check: CheckName; allowed: StableOutcome[]; actual: StableOutcome }
   | { kind: 'not-covered'; sha256: string }
   | { kind: 'missing'; sha256: string }
+  | { kind: 'duplicate'; sha256: string; count: number }
   | { kind: 'stale-entry'; sha256: string };
 
 export interface CompareOptions {
@@ -72,6 +73,8 @@ export interface CompareOptions {
 }
 
 const PASS: StableOutcome = { status: 'pass' };
+
+const bySha = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 export function outcomeKey(outcome: StableOutcome): string {
   switch (outcome.status) {
@@ -105,7 +108,13 @@ export function compareWithBaseline(results: ResultsFile, baseline: Baseline, op
 
   const covered = new Set<string>([...baseline.inRepo, ...(external ?? [])]);
   const seen = new Set<string>();
+  const counts = new Map<string, number>();
+  for (const doc of results.documents) counts.set(doc.sha256, (counts.get(doc.sha256) ?? 0) + 1);
+  for (const [sha, count] of [...counts].sort(([a], [b]) => bySha(a, b))) {
+    if (count > 1) diffs.push({ kind: 'duplicate', sha256: sha, count });
+  }
   for (const doc of results.documents) {
+    if (seen.has(doc.sha256)) continue;
     seen.add(doc.sha256);
     if (!covered.has(doc.sha256)) { diffs.push({ kind: 'not-covered', sha256: doc.sha256 }); continue; }
     const unstable = baseline.unstable[doc.sha256];
@@ -144,11 +153,10 @@ export function formatDifference(d: BaselineDifference, label: (sha256: string) 
     case 'unstable-outside': return `${who(d.sha256)} ${d.check}: one of [${d.allowed.map(outcomeKey).join(', ')}] -> ${outcomeKey(d.actual)}`;
     case 'not-covered': return `${who(d.sha256)}: not in the baseline -> new document`;
     case 'missing': return `${who(d.sha256)}: in the baseline -> no result`;
+    case 'duplicate': return `${who(d.sha256)}: one result -> ${d.count} result records`;
     case 'stale-entry': return `${who(d.sha256)}: baseline entry -> document not in the set`;
   }
 }
-
-const bySha = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 function sortedRecord<T>(record: Record<string, T>): Record<string, T> {
   return Object.fromEntries(Object.keys(record).sort(bySha).map((k) => [k, record[k]!]));
@@ -159,11 +167,42 @@ function sameChecks(a: Record<CheckName, StableOutcome>, b: Record<CheckName, St
 }
 
 /**
- * Builds a baseline from a complete run. Annotations (`issue`, `intended`)
- * of an existing exception are kept when its results are unchanged; a new or
- * changed exception gets `issue: null`. An existing unstable entry stays; a
- * result outside its allowed list is added to the list (and reported by the
- * caller, which compares before writing).
+ * Reasons `--write-baseline` must not write from these results: duplicate
+ * records, and an unstable document outside its allowed results (the allowed
+ * lists are edited by hand only, with the reason in the pull request).
+ */
+export function writeRefusals(results: ResultsFile, previous: Baseline | null): string[] {
+  const refusals: string[] = [];
+  const counts = new Map<string, number>();
+  for (const doc of results.documents) counts.set(doc.sha256, (counts.get(doc.sha256) ?? 0) + 1);
+  for (const [sha, count] of counts) if (count > 1) refusals.push(`${sha}: ${count} result records`);
+  for (const doc of results.documents) {
+    const unstable = previous?.unstable[doc.sha256];
+    if (!unstable) continue;
+    for (const c of CHECK_NAMES) {
+      if (!unstable.checks[c].some((o) => outcomeKey(o) === outcomeKey(doc.checks[c]))) {
+        refusals.push(`${doc.sha256} ${c}: unstable document gave ${outcomeKey(doc.checks[c])}, outside [${unstable.checks[c].map(outcomeKey).join(', ')}]; edit its allowed list by hand`);
+      }
+    }
+  }
+  return refusals;
+}
+
+function exceptionFor(doc: ResultsFile['documents'][number], previous: Baseline | null): BaselineException | null {
+  if (CHECK_NAMES.every((c) => doc.checks[c].status === 'pass')) return null;
+  const checks = Object.fromEntries(CHECK_NAMES.map((c) => [c, doc.checks[c]])) as Record<CheckName, StableOutcome>;
+  const prev = previous?.exceptions[doc.sha256];
+  if (prev && sameChecks(prev.checks, checks)) {
+    return { checks, ...(prev.intended !== undefined ? { intended: prev.intended } : { issue: prev.issue ?? null }) };
+  }
+  return { checks, issue: null };
+}
+
+/**
+ * Builds a baseline from a complete run (call `writeRefusals` first).
+ * Annotations (`issue`, `intended`) of an existing exception are kept when its
+ * results are unchanged; a new or changed exception gets `issue: null`.
+ * `unstable` is copied unchanged: no document enters or leaves it here.
  */
 export function buildBaseline(
   results: ResultsFile,
@@ -171,28 +210,12 @@ export function buildBaseline(
   documentSet: Baseline['documentSet'],
   inRepo: readonly string[],
 ): Baseline {
+  const unstable = previous?.unstable ?? {};
   const exceptions: Record<string, BaselineException> = {};
-  const unstable: Record<string, BaselineUnstable> = {};
   for (const doc of results.documents) {
-    const prevUnstable = previous?.unstable[doc.sha256];
-    if (prevUnstable) {
-      const checks = Object.fromEntries(CHECK_NAMES.map((c) => {
-        const allowed = [...prevUnstable.checks[c]];
-        if (!allowed.some((o) => outcomeKey(o) === outcomeKey(doc.checks[c]))) allowed.push(doc.checks[c]);
-        allowed.sort((x, y) => bySha(outcomeKey(x), outcomeKey(y)));
-        return [c, allowed];
-      })) as Record<CheckName, StableOutcome[]>;
-      unstable[doc.sha256] = { checks, issue: prevUnstable.issue };
-      continue;
-    }
-    if (CHECK_NAMES.every((c) => doc.checks[c].status === 'pass')) continue;
-    const checks = Object.fromEntries(CHECK_NAMES.map((c) => [c, doc.checks[c]])) as Record<CheckName, StableOutcome>;
-    const prev = previous?.exceptions[doc.sha256];
-    if (prev && sameChecks(prev.checks, checks)) {
-      exceptions[doc.sha256] = { checks, ...(prev.intended !== undefined ? { intended: prev.intended } : { issue: prev.issue ?? null }) };
-    } else {
-      exceptions[doc.sha256] = { checks, issue: null };
-    }
+    if (unstable[doc.sha256]) continue;
+    const e = exceptionFor(doc, previous);
+    if (e) exceptions[doc.sha256] = e;
   }
   return {
     schemaVersion: BASELINE_SCHEMA_VERSION,
@@ -200,6 +223,40 @@ export function buildBaseline(
     inRepo: [...new Set(inRepo)].sort(bySha),
     exceptions: sortedRecord(exceptions),
     unstable: sortedRecord(unstable),
+  };
+}
+
+/**
+ * Updates the in-repo part of a baseline from a run of the in-repo documents
+ * only: `inRepo` and the exceptions of in-repo documents (old and new) are
+ * rewritten; external exceptions, the pin and `unstable` stay as they are.
+ * Returns refusals instead when an in-repo document is unstable or the
+ * results hold a document outside `inRepo` or a duplicate.
+ */
+export function buildInRepoBaseline(
+  results: ResultsFile,
+  previous: Baseline,
+  inRepo: readonly string[],
+): { baseline: Baseline } | { refusals: string[] } {
+  const next = new Set(inRepo);
+  const refusals = writeRefusals(results, null);
+  for (const sha of next) if (previous.unstable[sha]) refusals.push(`${sha}: in-repo document is listed as unstable`);
+  for (const doc of results.documents) if (!next.has(doc.sha256)) refusals.push(`${doc.sha256}: result for a document that is not in-repo`);
+  if (refusals.length > 0) return { refusals };
+  const exceptions: Record<string, BaselineException> = {};
+  const rewritten = new Set([...previous.inRepo, ...next]);
+  for (const [sha, e] of Object.entries(previous.exceptions)) if (!rewritten.has(sha)) exceptions[sha] = e;
+  for (const doc of results.documents) {
+    const e = exceptionFor(doc, previous);
+    if (e) exceptions[doc.sha256] = e;
+  }
+  return {
+    baseline: {
+      ...previous,
+      inRepo: [...next].sort(bySha),
+      exceptions: sortedRecord(exceptions),
+      unstable: sortedRecord(previous.unstable),
+    },
   };
 }
 

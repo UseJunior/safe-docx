@@ -3,7 +3,10 @@
  * with the baseline, the committed baseline.json being well formed, and the
  * in-repo documents of the ordinary test run matching it.
  */
-import { readFileSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   type Baseline,
@@ -11,12 +14,15 @@ import {
   baselineJson,
   baselineProblems,
   buildBaseline,
+  buildInRepoBaseline,
   compareWithBaseline,
   formatDifference,
+  writeRefusals,
 } from '../testing/document-checks/baseline.js';
 import { CHECK_NAMES, type StableOutcome, stableOutcome } from '../testing/document-checks/types.js';
-import { VITEST_DOCUMENT_MAX_BYTES, dedupeDocuments, listInRepoDocuments } from '../testing/document-checks/document-set.js';
-import { runDocumentChecks } from '../testing/document-checks/run-document-checks.js';
+import { IN_REPO_DOCUMENT_ROOTS, REPO_ROOT, VITEST_DOCUMENT_MAX_BYTES, dedupeDocuments, listInRepoDocuments, sha256Hex } from '../testing/document-checks/document-set.js';
+import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
+import { hashMismatchRecord, runDocumentChecks } from '../testing/document-checks/run-document-checks.js';
 
 const BASELINE_URL = new URL('../testing/document-checks/baseline.json', import.meta.url);
 const PIN_URL = new URL('../testing/document-checks/test-documents.pin.json', import.meta.url);
@@ -84,13 +90,19 @@ describe('document checks — baseline comparison', () => {
     b.exceptions[sha('f')] = { checks: all(markup), issue: 1 };
     const diffs = compareWithBaseline(results(), b, {
       ...full,
-      externalShas: [sha('b'), sha('c'), sha('d'), sha('d')],
+      externalShas: [sha('b'), sha('c'), sha('d'), sha('e')],
       pin: { pinnedCommitSha: 'other', manifestSha256: 'feed' },
       manifestSha256: 'beef',
     });
     expect(diffs.map((d) => (d.kind === 'pin-mismatch' ? d.field : d.kind))).toEqual([
-      'pinnedCommitSha', 'fetched manifest.json SHA-256', 'stale-entry',
+      'pinnedCommitSha', 'fetched manifest.json SHA-256', 'externalDocumentCount', 'missing', 'stale-entry',
     ]);
+  });
+
+  it('reports duplicate result records for one document', () => {
+    const r = results();
+    r.documents.push({ sha256: sha('d'), checks: all(PASS) });
+    expect(compareWithBaseline(r, fixture(), full)).toEqual([{ kind: 'duplicate', sha256: sha('d'), count: 2 }]);
   });
 
   it('without the external set compares in-repo documents only', () => {
@@ -119,6 +131,46 @@ describe('document checks — baseline writing', () => {
     expect(next.exceptions[sha('d')]!.intended).toBe('strict format');
     expect(next.unstable[sha('c')]!.issue).toBe(1914);
     expect(baselineProblems(next)).toEqual([`${sha('a')}: needs exactly one of an issue number or an intended reason`]);
+  });
+
+  it('refuses to write when an unstable document leaves its allowed list, and never widens the list', () => {
+    const r = results({ [sha('c')]: { acceptAll: { status: 'error', errorName: 'TypeError' } } });
+    expect(writeRefusals(r, fixture())).toEqual([
+      `${sha('c')} acceptAll: unstable document gave error:TypeError, outside [pass, error:RangeError]; edit its allowed list by hand`,
+    ]);
+    expect(buildBaseline(r, fixture(), set, [sha('a')]).unstable).toEqual(fixture().unstable);
+  });
+
+  it('refuses to write from duplicate result records', () => {
+    const r = results();
+    r.documents.push(r.documents[0]!);
+    expect(writeRefusals(r, fixture())).toEqual([`${sha('a')}: 2 result records`]);
+  });
+
+  it('moves no document into or out of unstable', () => {
+    const b = fixture();
+    const r = results();
+    r.documents = r.documents.filter((d) => d.sha256 !== sha('c'));
+    expect(buildBaseline(r, b, set, [sha('a')]).unstable).toEqual(b.unstable);
+  });
+
+  it('in-repo-only write rewrites in-repo entries and keeps external entries, pin and unstable', () => {
+    const prev = fixture();
+    prev.exceptions[sha('a')] = { checks: all(markup), issue: 7 };
+    const r: ResultsFile = { schemaVersion: 1, documents: [{ sha256: sha('e'), checks: all({ status: 'error', errorName: 'Error' }) }] };
+    const out = buildInRepoBaseline(r, prev, [sha('e')]);
+    if (!('baseline' in out)) throw new Error(out.refusals.join('; '));
+    expect(out.baseline.inRepo).toEqual([sha('e')]);
+    expect(Object.keys(out.baseline.exceptions)).toEqual([sha('b'), sha('e')]);
+    expect(out.baseline.exceptions[sha('e')]!.issue).toBeNull();
+    expect(out.baseline.documentSet).toEqual(prev.documentSet);
+    expect(out.baseline.unstable).toEqual(prev.unstable);
+  });
+
+  it('in-repo-only write refuses an unstable in-repo document and a result outside the in-repo set', () => {
+    const r: ResultsFile = { schemaVersion: 1, documents: [{ sha256: sha('c'), checks: all(PASS) }] };
+    expect(buildInRepoBaseline(r, fixture(), [sha('c')])).toEqual({ refusals: [`${sha('c')}: in-repo document is listed as unstable`] });
+    expect(buildInRepoBaseline(r, fixture(), [sha('a')])).toEqual({ refusals: [`${sha('c')}: result for a document that is not in-repo`] });
   });
 
   it('drops an exception that now passes and keeps the unstable entry', () => {
@@ -151,8 +203,22 @@ describe('document checks — committed baseline', () => {
   });
 
   it('lists exactly the in-repo documents', () => {
-    const inRepo = [...new Set(listInRepoDocuments().map((d) => d.sha256))].sort();
-    expect(committed.inRepo).toEqual(inRepo);
+    const docs = listInRepoDocuments();
+    const now = new Set(docs.map((d) => d.sha256));
+    const recorded = new Set(committed.inRepo);
+    const problems = [
+      ...docs.filter((d) => !recorded.has(d.sha256)).map((d) => `added: ${d.label} ${d.sha256.slice(0, 12)}`),
+      ...committed.inRepo.filter((h) => !now.has(h)).map((h) => `removed: ${h}`),
+    ];
+    const fix = 'npx tsx scripts/run_document_checks.ts --output results.json --write-baseline --in-repo-only';
+    expect(problems.length === 0 ? '' : `${[...new Set(problems)].join('\n')}\nupdate the baseline with: ${fix}`).toBe('');
+  });
+
+  it('the workflow path filter covers every in-repo document root', () => {
+    const workflow = readFileSync(join(REPO_ROOT, '.github/workflows/document-checks.yml'), 'utf8');
+    const patterns = [...workflow.matchAll(/^\s*-\s*'([^']+)\/\*\*'\s*$/gm)].map((m) => m[1]!);
+    const uncovered = IN_REPO_DOCUMENT_ROOTS.filter((root) => !patterns.some((p) => root === p || root.startsWith(`${p}/`)));
+    expect(uncovered).toEqual([]);
   });
 });
 
@@ -162,11 +228,55 @@ describe('document checks — in-repo documents match the baseline', () => {
   it('every in-repo document under the size cap gives its recorded result for every check', async () => {
     const r: ResultsFile = { schemaVersion: 1, documents: [] };
     for (const entry of documents) {
-      const record = await runDocumentChecks(entry.sha256, readFileSync(entry.absolutePath), entry.format);
+      const bytes = readFileSync(entry.absolutePath);
+      const record = hashMismatchRecord(entry.sha256, bytes) ?? await runDocumentChecks(entry.sha256, bytes, entry.format);
       r.documents.push({ sha256: entry.sha256, checks: Object.fromEntries(CHECK_NAMES.map((n) => [n, stableOutcome(record.checks[n])])) as ResultsFile['documents'][number]['checks'] });
     }
     const labels = new Map(documents.map((d) => [d.sha256, d.label]));
     const diffs = compareWithBaseline(r, committed, { externalShas: null, expect: 'results-only' });
     expect(diffs.map((d) => formatDifference(d, (s) => labels.get(s) ?? ''))).toEqual([]);
+  }, 120_000);
+});
+
+describe('document checks — runner input checks', () => {
+  const script = join(REPO_ROOT, 'scripts/run_document_checks.ts');
+  const run = (args: string[], setDir: string) => spawnSync(process.execPath, ['--import', 'tsx', script, ...args], {
+    cwd: REPO_ROOT, encoding: 'utf8', env: { ...process.env, SAFE_DOCX_TEST_DOCUMENTS_DIR: setDir }, timeout: 110_000,
+  });
+
+  it('marks bytes that do not hash to the record SHA-256 as a harness failure', async () => {
+    const bytes = await buildDocxFromBodyXml('<w:p/>');
+    expect(hashMismatchRecord(sha256Hex(bytes), bytes)).toBeNull();
+    const r = hashMismatchRecord('0'.repeat(64), bytes)!;
+    for (const n of CHECK_NAMES) expect(r.checks[n]).toMatchObject({ status: 'error', errorName: 'HarnessRead:HashMismatch' });
+  });
+
+  it('a set whose manifest is intact but one file was replaced fails the run with HarnessRead:HashMismatch', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'doc-checks-set-'));
+    try {
+      const named = await buildDocxFromBodyXml('<w:p><w:r><w:t>a</w:t></w:r></w:p>');
+      const replaced = await buildDocxFromBodyXml('<w:p><w:r><w:t>b</w:t></w:r></w:p>');
+      writeFileSync(join(dir, 'a.docx'), replaced);
+      writeFileSync(join(dir, 'manifest.json'), JSON.stringify({ files: [{ path: 'a.docx', sha256: sha256Hex(named), size: named.length, format: 'docx' }] }));
+      const out = join(dir, 'results.json');
+      const res = run(['--output', out, '--no-in-repo'], dir);
+      expect(res.status).toBe(1);
+      expect(res.stderr).toContain('HarnessRead:HashMismatch');
+      const written = JSON.parse(readFileSync(out, 'utf8')) as ResultsFile;
+      expect(written.documents[0]!.checks.acceptAll).toEqual({ status: 'error', errorName: 'HarnessRead:HashMismatch' });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  it('refuses --write-baseline with exit 2 when the external manifest is missing', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'doc-checks-set-'));
+    try {
+      const res = run(['--output', join(dir, 'r.json'), '--write-baseline'], dir);
+      expect(res.status).toBe(2);
+      expect(res.stderr).toContain('--write-baseline refused: cannot read the external set manifest');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   }, 120_000);
 });
