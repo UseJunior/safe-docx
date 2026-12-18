@@ -102,7 +102,7 @@ import {
   enumerateSelectedHeaderFooterPartPaths,
   revisionStoryPartPathsFor,
   getSidePartRevisionSeedDocs,
-} from './revision-parts.js';
+} from '../revisions/parts.js';
 import { acceptChanges as acceptChangesImpl, type AcceptChangesResult } from './accept_changes.js';
 import { rejectChanges as rejectChangesImpl, type RejectChangesResult } from './reject_changes.js';
 import { acceptStylePropertyChanges, rejectStylePropertyChanges } from './style_revisions.js';
@@ -118,7 +118,7 @@ import {
   type AiRevisionOverlap,
 } from './accept_ai_edits.js';
 import { revisionElementId } from './accept_changes.js';
-import { TRACKED_CHANGE_ELEMENT_NAME_SET } from './revision-vocabulary.js';
+import { TRACKED_CHANGE_ELEMENT_NAME_SET } from '../revisions/vocabulary.js';
 import {
   insertTableRow as insertTableRowImpl,
   deleteTableRow as deleteTableRowImpl,

@@ -10,7 +10,7 @@ import {
 const [manifest, registry, vocabularySource, evidenceResults] = await Promise.all([
   readFile('spec-compliance/manifests/ecma-376-advanced-revisions.json', 'utf8').then(JSON.parse),
   readFile('spec-compliance/registry/ecma-376.md', 'utf8'),
-  readFile('packages/docx-core/src/primitives/revision-vocabulary.ts', 'utf8'),
+  readFile('packages/docx-core/src/revisions/vocabulary.ts', 'utf8'),
   readFile('spec-compliance/evidence/ecma-376-advanced-revisions.json', 'utf8').then(JSON.parse),
 ]);
 const vocabulary = parseRevisionVocabulary(vocabularySource);

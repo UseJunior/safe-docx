@@ -6,7 +6,7 @@ import ts from 'typescript';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const manifestPath = path.join(root, 'spec-compliance/manifests/ecma-376-advanced-revisions.json');
-const vocabularyPath = path.join(root, 'packages/docx-core/src/primitives/revision-vocabulary.ts');
+const vocabularyPath = path.join(root, 'packages/docx-core/src/revisions/vocabulary.ts');
 const registryPath = path.join(root, 'spec-compliance/registry/ecma-376.md');
 const evidenceResultsPath = path.join(root, 'spec-compliance/evidence/ecma-376-advanced-revisions.json');
 
@@ -60,7 +60,7 @@ const REQUIRED_ELEMENT_ANCHORS = new Map(Object.entries({
 }));
 
 export function parseRevisionVocabulary(source) {
-  const sourceFile = ts.createSourceFile('revision-vocabulary.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const sourceFile = ts.createSourceFile('vocabulary.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   const wanted = new Set(['TRACKED_CHANGE_ELEMENT_NAMES', 'REVISION_RANGE_ELEMENT_NAMES']);
   const found = new Map();
   for (const statement of sourceFile.statements) {

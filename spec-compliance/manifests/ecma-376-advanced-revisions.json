@@ -1809,7 +1809,7 @@
           "id": "ADV-STORY-SELECTED-01",
           "sources": [
             "packages/docx-core/src/primitives/document.ts",
-            "packages/docx-core/src/primitives/revision-parts.ts"
+            "packages/docx-core/src/revisions/parts.ts"
           ],
           "test": {
             "path": "packages/docx-core/src/integration/advanced-revision-classification.test.ts"
@@ -1869,7 +1869,7 @@
         {
           "id": "ADV-STORY-BOUNDARY-01",
           "sources": [
-            "packages/docx-core/src/primitives/revision-parts.ts"
+            "packages/docx-core/src/revisions/parts.ts"
           ],
           "test": {
             "path": "packages/docx-core/src/integration/advanced-revision-classification.test.ts"

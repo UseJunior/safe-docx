@@ -32,7 +32,7 @@ import { XMLSerializer } from '@xmldom/xmldom';
 import { parseXml, serializeXml } from '../primitives/xml.js';
 import { acceptAIEdits, rejectAIEdits } from '../primitives/accept_ai_edits.js';
 import { validateDocument } from '../primitives/validate_document.js';
-import { TRACKED_CHANGE_ELEMENT_NAME_SET } from '../primitives/revision-vocabulary.js';
+import { TRACKED_CHANGE_ELEMENT_NAME_SET } from '../revisions/vocabulary.js';
 import { DocxDocument } from '../primitives/document.js';
 import { DocxZip } from '../primitives/zip.js';
 

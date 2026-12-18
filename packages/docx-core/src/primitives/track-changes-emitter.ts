@@ -1,7 +1,7 @@
 import { parseXml, serializeXml } from './xml.js';
 import { childElements, createWmlElement, renameElement } from './dom-helpers.js';
 import { OOXML, W } from './namespaces.js';
-import { REVISION_ID_ELEMENT_NAME_SET } from './revision-vocabulary.js';
+import { REVISION_ID_ELEMENT_NAME_SET } from '../revisions/vocabulary.js';
 
 const SYNTHETIC_DOC = parseXml(
   '<root xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"/>',
