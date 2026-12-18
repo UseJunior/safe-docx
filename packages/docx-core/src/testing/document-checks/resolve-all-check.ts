@@ -7,8 +7,8 @@
  */
 import { DocxDocument } from '../../primitives/document.js';
 import { type CheckOutcome, outcomeFromThrow } from './types.js';
-import { type PackageContents, W_NS, readPackage, tryParsePart } from './package-reader.js';
-import { type StoryText, discoverStoryParts, readStories } from './revision-reading.js';
+import { type PackageContents, W_NS, tryParsePart } from './package-reader.js';
+import { HarnessReadError, type StoryText, discoverStoryParts, readStories, readStoryPackage } from './revision-reading.js';
 
 /**
  * Tracked-change elements the product's accept and reject document as
@@ -21,6 +21,9 @@ import { type StoryText, discoverStoryParts, readStories } from './revision-read
  */
 export const RESOLVED_REVISION_ELEMENTS: readonly string[] = [
   'ins', 'del', 'moveFrom', 'moveTo',
+  // Both accept_changes.ts and reject_changes.ts remove every move range
+  // marker (removeAllByLocalName for all four names).
+  'moveFromRangeStart', 'moveFromRangeEnd', 'moveToRangeStart', 'moveToRangeEnd',
   'rPrChange', 'pPrChange', 'sectPrChange', 'tblPrChange', 'trPrChange', 'tcPrChange',
 ];
 
@@ -98,18 +101,19 @@ export async function runResolveAllCheck(input: Uint8Array, resolution: Resoluti
     return outcomeFromThrow(error);
   }
   try {
-    const before = await readPackage(input, { onlyXmlLike: true });
-    const after = await readPackage(output, { onlyXmlLike: true });
-    const expected = readStories(before, resolution === 'accept' ? 'accepted' : 'rejected');
-    const actual = readStories(after, 'as-is');
+    const before = await readStoryPackage(input);
+    const after = await readStoryPackage(output);
+    const expected = await readStories(before, resolution === 'accept' ? 'accepted' : 'rejected');
+    const actual = await readStories(after, 'as-is');
     const textOutcome = compareStoryTexts(expected, actual);
     if (textOutcome) return textOutcome;
-    const remaining = countRemainingRevisionMarkup(after, discoverStoryParts(after));
+    const remaining = countRemainingRevisionMarkup(after, await discoverStoryParts(after));
     if (remaining.count > 0) {
       return { status: 'fail', reason: 'revision-markup-remains', detail: `${remaining.count} element(s); first ${remaining.first}` };
     }
     return { status: 'pass' };
   } catch (error) {
+    if (error instanceof HarnessReadError) return { status: 'error', errorName: `HarnessRead:${error.kind}`, message: error.message };
     return { status: 'error', errorName: `HarnessRead:${error instanceof Error ? error.constructor.name : 'unknown'}` };
   }
 }

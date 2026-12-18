@@ -22,6 +22,8 @@ import {
   type PackageContents,
   childElements,
   isW,
+  loadParts,
+  readPackage,
   readRelationships,
   relTypeIs,
   tryParsePart,
@@ -59,14 +61,21 @@ const DELETED_CONTENT = 'del';
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.25
  */
 const MOVE_SOURCE = 'moveFrom';
+
+/**
+ * Field instructions read exactly like run text: `w:instrText` like `w:t`
+ * and `w:delInstrText` like `w:delText`, in every mode, with no field-state
+ * tracking.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.16.13
+ */
+export const FIELD_INSTRUCTIONS_READ_AS_TEXT = true;
 const MOVE_DESTINATION = 'moveTo';
 
 /** Elements whose subtree never contributes text in any mode. */
 const SKIPPED_SUBTREES = new Set([
   'pPr', 'rPr', 'sectPr', 'tblPr', 'tblGrid', 'trPr', 'tcPr', 'tblPrEx',
-  'instrText', 'delInstrText',
   'sdtPr', 'sdtEndPr',
-  'txbxContent',
   'pPrChange', 'rPrChange', 'sectPrChange', 'tblPrChange', 'trPrChange', 'tcPrChange', 'tblGridChange', 'numberingChange',
 ]);
 
@@ -79,14 +88,14 @@ function dropsContent(local: string, mode: ReadingMode): boolean {
   return false;
 }
 
-function paragraphMarkRevision(p: Element): string | null {
+/** Every revision marker on a paragraph mark (a mark may be inserted and then deleted). */
+function paragraphMarkRevisions(p: Element): string[] {
   const pPr = childElements(p).find((el) => isW(el, 'pPr'));
   const rPr = pPr ? childElements(pPr).find((el) => isW(el, 'rPr')) : undefined;
-  if (!rPr) return null;
-  for (const el of childElements(rPr)) {
-    if (isW(el, 'del') || isW(el, 'ins') || isW(el, 'moveFrom') || isW(el, 'moveTo')) return el.localName;
-  }
-  return null;
+  if (!rPr) return [];
+  return childElements(rPr)
+    .filter((el) => isW(el, 'del') || isW(el, 'ins') || isW(el, 'moveFrom') || isW(el, 'moveTo'))
+    .map((el) => el.localName);
 }
 
 /**
@@ -100,18 +109,14 @@ function paragraphMarkRevision(p: Element): string | null {
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.26
  */
 export function paragraphMarkMerges(p: Element, mode: ReadingMode): boolean {
-  const kind = paragraphMarkRevision(p);
-  if (!kind) return false;
-  return dropsContent(kind, mode);
+  return paragraphMarkRevisions(p).some((kind) => dropsContent(kind, mode));
 }
 
-function rowRevision(tr: Element): string | null {
+/** Every revision marker on a row (a row may be inserted and then deleted). */
+function rowRevisions(tr: Element): string[] {
   const trPr = childElements(tr).find((el) => isW(el, 'trPr'));
-  if (!trPr) return null;
-  for (const el of childElements(trPr)) {
-    if (isW(el, 'del') || isW(el, 'ins')) return el.localName;
-  }
-  return null;
+  if (!trPr) return [];
+  return childElements(trPr).filter((el) => isW(el, 'del') || isW(el, 'ins')).map((el) => el.localName);
 }
 
 /**
@@ -122,8 +127,7 @@ function rowRevision(tr: Element): string | null {
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
  */
 export function rowIsDropped(tr: Element, mode: ReadingMode): boolean {
-  const kind = rowRevision(tr);
-  return kind !== null && dropsContent(kind, mode);
+  return rowRevisions(tr).some((kind) => dropsContent(kind, mode));
 }
 
 class ParagraphCollector {
@@ -143,6 +147,19 @@ class ParagraphCollector {
     this.paragraphs.push(this.buffer);
     this.buffer = '';
     this.pending = false;
+  }
+
+  /** Set aside the current paragraph while a nested story (a text box) is read. */
+  suspend(): { buffer: string; pending: boolean } {
+    const saved = { buffer: this.buffer, pending: this.pending };
+    this.buffer = '';
+    this.pending = false;
+    return saved;
+  }
+
+  resume(saved: { buffer: string; pending: boolean }): void {
+    this.buffer = saved.buffer;
+    this.pending = saved.pending;
   }
 
   /** Close any carried-over text at a container a merge cannot cross. */
@@ -191,11 +208,22 @@ function walk(root: Element, mode: ReadingMode, out: ParagraphCollector): void {
     if (dropsContent(local, mode)) continue;
     switch (local) {
       case 't':
+      case 'instrText':
+        // Field instructions read exactly like run text, in every mode.
         out.append(el.textContent ?? '');
         break;
       case 'delText':
+      case 'delInstrText':
         if (mode !== 'accepted') out.append(el.textContent ?? '');
         break;
+      case 'txbxContent': {
+        // A text box's paragraphs are emitted where the text box occurs,
+        // behind a merge barrier; the enclosing paragraph continues after it.
+        const saved = out.suspend();
+        stack.push(() => { out.barrier(); out.resume(saved); });
+        pushChildren(el);
+        break;
+      }
       case 'tab':
         // w:tab inside w:pPr/w:tabs is a tab stop; pPr is skipped above.
         out.append('\t');
@@ -237,41 +265,65 @@ export function readStoryParagraphs(root: Element, mode: ReadingMode): string[] 
 
 // ── story discovery ─────────────────────────────────────────────────────────
 
+export type HarnessReadKind = 'NoMainStory' | 'UnparseableStory';
+
+/** The harness could not read a package the product loaded or produced. */
+export class HarnessReadError extends Error {
+  constructor(readonly kind: HarnessReadKind, detail: string) {
+    super(`${kind}: ${detail}`);
+  }
+}
+
 /**
  * The stories the checks compare: the main document, every header and footer
  * a section references, footnotes, endnotes, comments and the glossary
- * document. Discovered through relationships, independently of the product.
+ * document. Discovered through relationships, independently of the product,
+ * and read whatever their file extension. Stories related to the glossary
+ * document (its own notes, comments, headers, footers) are not read.
+ *
+ * Throws HarnessReadError `NoMainStory` when no parseable main story is
+ * positively identified.
  */
-export function discoverStoryParts(pkg: PackageContents): string[] {
+export async function discoverStoryParts(pkg: PackageContents): Promise<string[]> {
   const main = readRelationships(pkg, '').find((r) => !r.external && relTypeIs(r, 'officeDocument'));
-  if (!main || !pkg.bytes.has(main.target)) return [];
+  if (!main) throw new HarnessReadError('NoMainStory', 'no officeDocument relationship');
+  await loadParts(pkg, [main.target]);
+  if (!pkg.bytes.has(main.target)) throw new HarnessReadError('NoMainStory', `missing ${main.target}`);
+  const mainDoc = tryParsePart(pkg, main.target);
+  if (!mainDoc) throw new HarnessReadError('NoMainStory', `${main.target} does not parse`);
   const stories = new Set<string>([main.target]);
   const rels = readRelationships(pkg, main.target);
   const byId = new Map(rels.map((r) => [r.id, r]));
-  const mainDoc = tryParsePart(pkg, main.target);
-  if (mainDoc) {
-    for (const local of ['headerReference', 'footerReference']) {
-      const refs = mainDoc.getElementsByTagNameNS('http://schemas.openxmlformats.org/wordprocessingml/2006/main', local);
-      for (let i = 0; i < refs.length; i += 1) {
-        const id = refs.item(i)!.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
-        const rel = id ? byId.get(id) : undefined;
-        if (rel && !rel.external && pkg.bytes.has(rel.target)) stories.add(rel.target);
-      }
+  const candidates: string[] = [];
+  for (const local of ['headerReference', 'footerReference']) {
+    const refs = mainDoc.getElementsByTagNameNS(W_NS, local);
+    for (let i = 0; i < refs.length; i += 1) {
+      const id = refs.item(i)!.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
+      const rel = id ? byId.get(id) : undefined;
+      if (rel && !rel.external) candidates.push(rel.target);
     }
   }
   for (const rel of rels) {
-    if (rel.external || !pkg.bytes.has(rel.target)) continue;
+    if (rel.external) continue;
     if (relTypeIs(rel, 'footnotes') || relTypeIs(rel, 'endnotes') || relTypeIs(rel, 'comments') || relTypeIs(rel, 'glossaryDocument')) {
-      stories.add(rel.target);
+      candidates.push(rel.target);
     }
   }
+  await loadParts(pkg, candidates);
+  for (const target of candidates) if (pkg.bytes.has(target)) stories.add(target);
   return [...stories].sort();
 }
 
-/** Read every story of a package. Unparseable stories read as no paragraphs. */
-export function readStories(pkg: PackageContents, mode: ReadingMode): StoryText[] {
-  return discoverStoryParts(pkg).map((part) => {
+/** Read a package for story reading: relationship parts first, stories on demand. */
+export async function readStoryPackage(data: Uint8Array): Promise<PackageContents> {
+  return readPackage(data, { only: (name) => /\.rels$/i.test(name) || name === '[Content_Types].xml' });
+}
+
+/** Read every story of a package. A story that does not parse throws `UnparseableStory`. */
+export async function readStories(pkg: PackageContents, mode: ReadingMode): Promise<StoryText[]> {
+  return (await discoverStoryParts(pkg)).map((part) => {
     const doc = tryParsePart(pkg, part);
-    return { part, paragraphs: doc ? readStoryParagraphs(doc.documentElement, mode) : [] };
+    if (!doc) throw new HarnessReadError('UnparseableStory', part);
+    return { part, paragraphs: readStoryParagraphs(doc.documentElement, mode) };
   });
 }

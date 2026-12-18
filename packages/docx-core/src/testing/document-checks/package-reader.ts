@@ -14,7 +14,6 @@ export const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relat
 export const PKG_REL_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
 export const CT_NS = 'http://schemas.openxmlformats.org/package/2006/content-types';
 export const MC_NS = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
-const XMLNS_NS = 'http://www.w3.org/2000/xmlns/';
 
 const REL_TYPE_BASES = [
   'http://schemas.openxmlformats.org/officeDocument/2006/relationships/',
@@ -25,6 +24,8 @@ export interface PackageContents {
   /** Part names without a leading slash, sorted. Directory entries excluded. */
   names: string[];
   bytes: Map<string, Uint8Array>;
+  /** The open archive, for loading parts not read up front (see loadParts). */
+  zip?: JSZip;
 }
 
 /**
@@ -33,7 +34,7 @@ export interface PackageContents {
  */
 export async function readPackage(
   data: Uint8Array,
-  opts: { onlyXmlLike?: boolean } = {},
+  opts: { only?: (name: string) => boolean } = {},
 ): Promise<PackageContents> {
   const zip = await JSZip.loadAsync(data);
   const bytes = new Map<string, Uint8Array>();
@@ -41,12 +42,21 @@ export async function readPackage(
   for (const entry of Object.values(zip.files)) {
     if (entry.dir) continue;
     names.push(entry.name);
-    // With onlyXmlLike, skip decompressing media and other binary parts.
-    if (opts.onlyXmlLike && !/\.(xml|rels)$/i.test(entry.name)) continue;
+    // With `only`, other parts are listed but not decompressed yet.
+    if (opts.only && !opts.only(entry.name)) continue;
     bytes.set(entry.name, await entry.async('uint8array'));
   }
   names.sort();
-  return { names, bytes };
+  return { names, bytes, zip };
+}
+
+/** Decompress named parts that `readPackage({ only })` skipped. */
+export async function loadParts(pkg: PackageContents, names: Iterable<string>): Promise<void> {
+  for (const name of names) {
+    if (pkg.bytes.has(name)) continue;
+    const entry = pkg.zip?.file(name);
+    if (entry) pkg.bytes.set(name, await entry.async('uint8array'));
+  }
 }
 
 export function isZipBytes(data: Uint8Array): boolean {
@@ -65,10 +75,11 @@ export function parseXmlStrict(text: string): Document {
   return doc;
 }
 
+/** Decode with `fatal: true`, so malformed bytes throw instead of becoming U+FFFD. */
 export function decodeUtf(bytes: Uint8Array): string {
-  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes.subarray(2));
-  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes.subarray(2));
-  return new TextDecoder('utf-8').decode(bytes);
+  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le', { fatal: true }).decode(bytes.subarray(2));
+  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be', { fatal: true }).decode(bytes.subarray(2));
+  return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
 }
 
 /** Parse a part as XML, or return null when it is absent or not parseable. */
@@ -179,25 +190,46 @@ export function relTypeIs(rel: Relationship, suffix: string): boolean {
 
 /**
  * Compare two parsed XML documents. Element and attribute names compare by
- * namespace URI + local name, attributes as an unordered set, text and
- * comments exactly. Namespace declarations (`xmlns`, `xmlns:*`) and the XML
- * declaration are ignored, so prefix spelling does not matter.
+ * namespace URI + local name, attributes as an unordered set. Namespace
+ * declarations (`xmlns`, `xmlns:*`) are compared like any other attribute,
+ * element by element, so a change of prefix binding is a difference.
+ * Processing instructions compare by target and data; comments exactly.
+ * Adjacent text and CDATA are coalesced into one logical string. Nodes
+ * outside the root element are compared too; only the XML declaration is
+ * ignored.
  *
  * Returns null when equal, else a short path to the first difference.
  */
 export function firstXmlDifference(a: Document, b: Document): string | null {
-  return compareNodes(a.documentElement, b.documentElement, '');
+  return compareChildren(a as unknown as Node, b as unknown as Node, '');
 }
 
 function nodeLabel(el: Element): string {
   return el.namespaceURI === W_NS ? `w:${el.localName}` : (el.localName ?? el.nodeName);
 }
 
-function significantChildren(node: Node): Node[] {
-  const out: Node[] = [];
+type LogicalNode =
+  | { kind: 'element'; el: Element }
+  | { kind: 'text'; value: string }
+  | { kind: 'comment'; value: string }
+  | { kind: 'pi'; target: string; value: string };
+
+function logicalChildren(node: Node): LogicalNode[] {
+  const out: LogicalNode[] = [];
   for (let c = node.firstChild; c; c = c.nextSibling) {
-    if (c.nodeType === 7 /* PI */ && (c as ProcessingInstruction).target === 'xml') continue;
-    if (c.nodeType === 1 || c.nodeType === 3 || c.nodeType === 4 || c.nodeType === 7 || c.nodeType === 8) out.push(c);
+    if (c.nodeType === 3 || c.nodeType === 4) {
+      const last = out[out.length - 1];
+      if (last && last.kind === 'text') last.value += c.nodeValue ?? '';
+      else out.push({ kind: 'text', value: c.nodeValue ?? '' });
+    } else if (c.nodeType === 1) {
+      out.push({ kind: 'element', el: c as Element });
+    } else if (c.nodeType === 8) {
+      out.push({ kind: 'comment', value: c.nodeValue ?? '' });
+    } else if (c.nodeType === 7) {
+      const pi = c as ProcessingInstruction;
+      if (pi.target === 'xml') continue; // the XML declaration
+      out.push({ kind: 'pi', target: pi.target, value: pi.data ?? '' });
+    }
   }
   return out;
 }
@@ -206,38 +238,50 @@ function attributeMap(el: Element): Map<string, string> {
   const map = new Map<string, string>();
   for (let i = 0; i < el.attributes.length; i += 1) {
     const attr = el.attributes.item(i)!;
-    if (attr.namespaceURI === XMLNS_NS || attr.name === 'xmlns' || attr.name.startsWith('xmlns:')) continue;
+    if (attr.name === 'xmlns' || attr.name.startsWith('xmlns:')) {
+      map.set(`{decl}${attr.name}`, attr.value);
+      continue;
+    }
     map.set(`{${attr.namespaceURI ?? ''}}${attr.localName ?? attr.name}`, attr.value);
   }
   return map;
 }
 
-/** Iterative depth-first comparison, so deeply nested parts cannot overflow the stack. */
-function compareNodes(rootA: Element, rootB: Element, rootPath: string): string | null {
-  const stack: Array<[Element, Element, string]> = [[rootA, rootB, rootPath]];
+function attrLabel(key: string): string {
+  return key.startsWith('{decl}') ? key.slice(6) : key.slice(key.indexOf('}') + 1);
+}
+
+/** Compare the logical children of two nodes; descends iteratively. */
+function compareChildren(rootA: Node, rootB: Node, rootPath: string): string | null {
+  const stack: Array<[Node, Node, string]> = [[rootA, rootB, rootPath]];
   while (stack.length > 0) {
-    const [a, b, path] = stack.pop()!;
-    const here = `${path}/${nodeLabel(a)}`;
-    if (a.namespaceURI !== b.namespaceURI || a.localName !== b.localName) return `${path}/${nodeLabel(a)}≠${nodeLabel(b)}`;
-    const aa = attributeMap(a);
-    const ba = attributeMap(b);
-    for (const [key, value] of aa) {
-      if (!ba.has(key)) return `${here}/@${key.slice(key.indexOf('}') + 1)} removed`;
-      if (ba.get(key) !== value) return `${here}/@${key.slice(key.indexOf('}') + 1)} changed`;
-    }
-    for (const key of ba.keys()) if (!aa.has(key)) return `${here}/@${key.slice(key.indexOf('}') + 1)} added`;
-    const ac = significantChildren(a);
-    const bc = significantChildren(b);
+    const [a, b, here] = stack.pop()!;
+    const ac = logicalChildren(a);
+    const bc = logicalChildren(b);
     const n = Math.min(ac.length, bc.length);
-    const nested: Array<[Element, Element, string]> = [];
+    const nested: Array<[Node, Node, string]> = [];
     for (let i = 0; i < n; i += 1) {
       const x = ac[i]!;
       const y = bc[i]!;
-      const xKind = x.nodeType === 4 ? 3 : x.nodeType;
-      const yKind = y.nodeType === 4 ? 3 : y.nodeType;
-      if (xKind !== yKind) return `${here}[${i}] node kind changed`;
-      if (xKind === 1) nested.push([x as Element, y as Element, `${here}[${i}]`]);
-      else if ((x.nodeValue ?? '') !== (y.nodeValue ?? '')) return `${here}[${i}] text changed`;
+      if (x.kind !== y.kind) return `${here}[${i}] node kind changed`;
+      if (x.kind === 'element' && y.kind === 'element') {
+        const path = `${here}[${i}]/${nodeLabel(x.el)}`;
+        if (x.el.namespaceURI !== y.el.namespaceURI || x.el.localName !== y.el.localName) {
+          return `${here}[${i}]/${nodeLabel(x.el)}≠${nodeLabel(y.el)}`;
+        }
+        const aa = attributeMap(x.el);
+        const ba = attributeMap(y.el);
+        for (const [key, value] of aa) {
+          if (!ba.has(key)) return `${path}/@${attrLabel(key)} removed`;
+          if (ba.get(key) !== value) return `${path}/@${attrLabel(key)} changed`;
+        }
+        for (const key of ba.keys()) if (!aa.has(key)) return `${path}/@${attrLabel(key)} added`;
+        nested.push([x.el, y.el, path]);
+      } else if (x.kind === 'pi' && y.kind === 'pi') {
+        if (x.target !== y.target || x.value !== y.value) return `${here}[${i}] processing instruction changed`;
+      } else if ((x as { value: string }).value !== (y as { value: string }).value) {
+        return `${here}[${i}] ${x.kind} changed`;
+      }
     }
     if (ac.length !== bc.length) return `${here} child count ${ac.length}→${bc.length}`;
     for (let i = nested.length - 1; i >= 0; i -= 1) stack.push(nested[i]!);

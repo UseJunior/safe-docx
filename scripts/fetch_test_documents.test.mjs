@@ -10,6 +10,7 @@ import test from 'node:test';
 import {
   TOKEN_ENV_VARS,
   UnavailableError,
+  UsageError,
   VerificationError,
   extractTarball,
   fetchTestDocuments,
@@ -204,6 +205,90 @@ test('404 without a token says the repository may be private and names the varia
         fetchTestDocuments({ env: { SAFE_DOCX_TEST_DOCUMENTS_CACHE: join(dir, 'c'), SAFE_DOCX_TEST_DOCUMENTS_API_BASE: base }, pinPath: pin, log: quiet }),
         (e) => e instanceof UnavailableError && /may be private/.test(e.message) && TOKEN_ENV_VARS.every((v) => e.message.includes(v)),
       );
+    });
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a symlinked sources directory or manifest is refused before anything is read', async () => {
+  const dir = scratch();
+  try {
+    const real = join(dir, 'real');
+    buildSet(real);
+    const viaSources = join(dir, 'via-sources');
+    mkdirSync(viaSources);
+    writeFileSync(join(viaSources, 'manifest.json'), readFileSync(join(real, 'manifest.json')));
+    symlinkSync(join(real, 'sources'), join(viaSources, 'sources'));
+    await assert.rejects(verifySetDir(viaSources), /symbolic link refused: sources/);
+
+    const viaManifest = join(dir, 'via-manifest');
+    buildSet(viaManifest);
+    rmSync(join(viaManifest, 'manifest.json'));
+    symlinkSync(join(real, 'manifest.json'), join(viaManifest, 'manifest.json'));
+    await assert.rejects(verifySetDir(viaManifest), /symbolic link refused: manifest.json/);
+
+    const viaComponent = join(dir, 'via-component');
+    buildSet(viaComponent);
+    rmSync(join(viaComponent, 'sources/demo'), { recursive: true });
+    symlinkSync(join(real, 'sources/demo'), join(viaComponent, 'sources/demo'));
+    await assert.rejects(verifySetDir(viaComponent), /symbolic link refused: sources\/demo/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a tarball holding a symbolic link is refused before extraction', () => {
+  const dir = scratch();
+  try {
+    mkdirSync(join(dir, 'top'));
+    symlinkSync('/etc/hosts', join(dir, 'top', 'link'));
+    const out = join(dir, 'link.tar.gz');
+    assert.equal(spawnSync('tar', ['-czf', out, '-C', dir, 'top']).status, 0);
+    assert.throws(() => extractTarball(out, join(dir, 'dest')), /unsupported tarball entry type/);
+    assert.equal(existsSync(join(dir, 'dest')), false);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a cache entry that fails verification is removed and fetched again', async () => {
+  const dir = scratch();
+  try {
+    const top = 'Owner-test-docs-y';
+    const { manifestSha } = buildSet(join(dir, top));
+    const tarball = tarballOf(dir, top);
+    const pin = writePin(dir, COMMIT, manifestSha);
+    const cache = join(dir, 'cache');
+    const stale = buildSet(join(cache, COMMIT), { 'sources/demo/a.docx': 'ZZZ' });
+    assert.notEqual(stale.manifestSha, manifestSha);
+    await withServer((req, res) => { res.writeHead(200); res.end(tarball); }, async (base, requests) => {
+      const out = await fetchTestDocuments({ env: { SAFE_DOCX_TEST_DOCUMENTS_CACHE: cache, SAFE_DOCX_TEST_DOCUMENTS_API_BASE: base }, pinPath: pin, log: quiet });
+      assert.equal(requests.length, 1);
+      assert.equal(readFileSync(join(out, 'sources/demo/a.docx'), 'utf8'), 'AAA');
+    });
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a token is never sent to a non-default, non-loopback API base', async () => {
+  const dir = scratch();
+  try {
+    const pin = writePin(dir, COMMIT, 'b'.repeat(64));
+    await assert.rejects(
+      fetchTestDocuments({ env: { GH_TOKEN: 'secret-value-9f3', SAFE_DOCX_TEST_DOCUMENTS_CACHE: join(dir, 'c'), SAFE_DOCX_TEST_DOCUMENTS_API_BASE: 'https://example.invalid' }, pinPath: pin, log: quiet }),
+      (e) => e instanceof UsageError && !e.message.includes('secret-value-9f3'),
+    );
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a redirect to a different origin does not receive the Authorization header', async () => {
+  const dir = scratch();
+  try {
+    const top = 'Owner-test-docs-z';
+    const { manifestSha } = buildSet(join(dir, top));
+    const tarball = tarballOf(dir, top);
+    const pin = writePin(dir, COMMIT, manifestSha);
+    await withServer((req, res) => { res.writeHead(200); res.end(tarball); }, async (codeload, codeloadRequests) => {
+      await withServer((req, res) => { res.writeHead(302, { Location: `${codeload}/archive.tar.gz` }); res.end(); }, async (api, apiRequests) => {
+        await fetchTestDocuments({ env: { GH_TOKEN: 'tok', SAFE_DOCX_TEST_DOCUMENTS_CACHE: join(dir, 'c'), SAFE_DOCX_TEST_DOCUMENTS_API_BASE: api }, pinPath: pin, log: quiet });
+        assert.equal(apiRequests[0].headers.authorization, 'Bearer tok');
+        assert.equal(codeloadRequests.length, 1);
+        assert.equal(codeloadRequests[0].headers.authorization, undefined);
+      });
     });
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

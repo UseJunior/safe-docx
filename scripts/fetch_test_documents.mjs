@@ -11,7 +11,8 @@
  * is private or public.
  *
  * Exit codes: 0 verified; 1 verification failed (hash/size mismatch, unsafe
- * path, unlisted file); 2 usage error; 3 set unavailable (pin not configured,
+ * path, unlisted file, link or special file); 2 usage error (including a
+ * token with a non-default API base); 3 set unavailable (pin not configured,
  * no access, network failure).
  */
 import { spawnSync } from 'node:child_process';
@@ -31,6 +32,9 @@ export const SOURCE_METADATA_FILES = ['LICENSE', 'source.json'];
 
 export class VerificationError extends Error {}
 export class UnavailableError extends Error {}
+export class UsageError extends Error {}
+
+export const DEFAULT_API_BASE = 'https://api.github.com';
 
 export function parseArgs(argv) {
   const opts = { fromDir: null, pin: PIN_PATH };
@@ -106,6 +110,19 @@ function walk(dir, rel, out) {
   }
 }
 
+function lstatOrNull(path) {
+  try { return lstatSync(path); } catch { return null; }
+}
+
+/** Refuse a symbolic link or anything but the expected kind at `path`. */
+function requireKind(path, label, kind) {
+  const st = lstatOrNull(path);
+  if (!st) throw new VerificationError(`missing ${label}`);
+  if (st.isSymbolicLink()) throw new VerificationError(`symbolic link refused: ${label}`);
+  if (kind === 'dir' ? !st.isDirectory() : !st.isFile()) throw new VerificationError(`not a ${kind === 'dir' ? 'directory' : 'regular file'}: ${label}`);
+  return st;
+}
+
 function isSourceMetadata(relPath) {
   const parts = relPath.split('/');
   return parts.length === 3 && parts[0] === 'sources' && SOURCE_METADATA_FILES.includes(parts[2]);
@@ -118,8 +135,11 @@ function isSourceMetadata(relPath) {
  * except each source folder's LICENSE and source.json.
  */
 export async function verifySetDir(dir, { expectedManifestSha256 = null } = {}) {
+  // lstat before reading anything: no links, no special files.
+  requireKind(dir, 'set directory', 'dir');
   const manifestPath = join(dir, 'manifest.json');
-  if (!existsSync(manifestPath)) throw new VerificationError(`no manifest.json in ${dir}`);
+  requireKind(manifestPath, 'manifest.json', 'file');
+  if (lstatOrNull(join(dir, 'sources'))) requireKind(join(dir, 'sources'), 'sources', 'dir');
   if (expectedManifestSha256) {
     const actual = await sha256File(manifestPath);
     if (actual !== expectedManifestSha256) {
@@ -140,10 +160,12 @@ export async function verifySetDir(dir, { expectedManifestSha256 = null } = {}) 
     }
     if (listed.has(entry.path)) throw new VerificationError(`duplicate manifest path: ${entry.path}`);
     listed.add(entry.path);
-    const full = join(dir, ...entry.path.split('/'));
-    if (!existsSync(full)) throw new VerificationError(`missing file: ${entry.path}`);
-    const st = lstatSync(full);
-    if (!st.isFile()) throw new VerificationError(`not a regular file: ${entry.path}`);
+    const segments = entry.path.split('/');
+    for (let i = 1; i < segments.length; i += 1) {
+      requireKind(join(dir, ...segments.slice(0, i)), segments.slice(0, i).join('/'), 'dir');
+    }
+    const full = join(dir, ...segments);
+    const st = requireKind(full, entry.path, 'file');
     if (st.size !== entry.size) throw new VerificationError(`size mismatch for ${entry.path}: manifest ${entry.size}, file ${st.size}`);
     const hash = await sha256File(full);
     if (hash !== entry.sha256) throw new VerificationError(`hash mismatch for ${entry.path}: manifest ${entry.sha256}, file ${hash}`);
@@ -157,15 +179,31 @@ export async function verifySetDir(dir, { expectedManifestSha256 = null } = {}) 
   return { fileCount: entries.length };
 }
 
-export async function downloadTarball({ repository, sha, token, apiBase = 'https://api.github.com', fetchImpl = fetch }) {
+/** A token is sent only to the default API base, or to a loopback host (tests). */
+export function tokenAllowedFor(apiBase) {
+  if (apiBase === DEFAULT_API_BASE) return true;
+  try {
+    const host = new URL(apiBase).hostname;
+    return host === '127.0.0.1' || host === 'localhost';
+  } catch {
+    return false;
+  }
+}
+
+export async function downloadTarball({ repository, sha, token, apiBase = DEFAULT_API_BASE, fetchImpl = fetch }) {
+  if (token && !tokenAllowedFor(apiBase)) {
+    throw new UsageError(`refusing to send a token to the non-default API base ${apiBase}`);
+  }
   const url = `${apiBase}/repos/${repository}/tarball/${sha}`;
   const headers = { Accept: 'application/vnd.github+json', 'User-Agent': 'safe-docx-test-documents-fetch' };
   if (token) headers.Authorization = `Bearer ${token}`;
   let response;
   try {
+    // Node's fetch drops Authorization on a cross-origin redirect.
     response = await fetchImpl(url, { headers, redirect: 'follow' });
   } catch (error) {
-    throw new UnavailableError(`download failed: ${error.message}`);
+    // Log only the error's name and cause code, never a raw message.
+    throw new UnavailableError(`download failed: ${error?.name ?? 'Error'}${error?.cause?.code ? ` (${error.cause.code})` : ''}`);
   }
   if (!response.ok) {
     if (!token && [401, 403, 404].includes(response.status)) {
@@ -184,6 +222,18 @@ export function extractTarball(tarballPath, destDir) {
   const list = spawnSync('tar', ['-tzf', tarballPath], { encoding: 'utf8', maxBuffer: 1 << 30 });
   if (list.status !== 0) throw new VerificationError(`tar could not list the archive: ${list.stderr.trim()}`);
   const names = list.stdout.split('\n').filter(Boolean);
+  // Entry types, before extracting: only regular files and directories.
+  const verbose = spawnSync('tar', ['-tvzf', tarballPath], { encoding: 'utf8', maxBuffer: 1 << 30 });
+  if (verbose.status !== 0) throw new VerificationError(`tar could not list the archive: ${verbose.stderr.trim()}`);
+  const lines = verbose.stdout.split('\n').filter(Boolean);
+  if (lines.length !== names.length) throw new VerificationError('tar listings disagree; refusing the archive');
+  lines.forEach((line, i) => {
+    if (names[i] === 'pax_global_header') return;
+    const type = line[0];
+    if ((type !== '-' && type !== 'd') || / link to /.test(line) || / -> /.test(line)) {
+      throw new VerificationError(`unsupported tarball entry type for ${JSON.stringify(names[i])}: only regular files and directories are allowed`);
+    }
+  });
   const roots = new Set();
   for (const name of names) {
     // GitHub tarballs carry a pax_global_header entry with the commit id.
@@ -202,22 +252,30 @@ export function extractTarball(tarballPath, destDir) {
 
 export async function fetchTestDocuments({ env = process.env, pinPath = PIN_PATH, fetchImpl = fetch, log = (m) => process.stderr.write(`${m}\n`) } = {}) {
   const pin = readPin(pinPath);
+  const apiBase = env[API_BASE_ENV] || DEFAULT_API_BASE;
+  const token = tokenFromEnv(env);
+  if (token && !tokenAllowedFor(apiBase)) {
+    throw new UsageError(`refusing to send a token to the non-default API base ${apiBase}`);
+  }
   const cacheRoot = defaultCacheRoot(env);
   const finalDir = join(cacheRoot, pin.pinnedCommitSha);
-  if (existsSync(finalDir)) {
+  if (lstatOrNull(finalDir)) {
     log(`cache hit ${finalDir}; re-verifying`);
-    await verifySetDir(finalDir, { expectedManifestSha256: pin.manifestSha256 });
-    return finalDir;
+    try {
+      await verifySetDir(finalDir, { expectedManifestSha256: pin.manifestSha256 });
+      return finalDir;
+    } catch (error) {
+      if (!(error instanceof VerificationError)) throw error;
+      log(`cache entry failed verification (${error.message}); removing it and fetching again`);
+      rmSync(finalDir, { recursive: true, force: true });
+    }
   }
   mkdirSync(cacheRoot, { recursive: true });
   const work = join(cacheRoot, `.tmp-${pin.pinnedCommitSha}-${process.pid}-${Date.now()}`);
   mkdirSync(work, { recursive: true });
   try {
-    const token = tokenFromEnv(env);
     log(`downloading ${pin.repository}@${pin.pinnedCommitSha}${token ? ' with a token' : ''}`);
-    const bytes = await downloadTarball({
-      repository: pin.repository, sha: pin.pinnedCommitSha, token, apiBase: env[API_BASE_ENV] || undefined, fetchImpl,
-    });
+    const bytes = await downloadTarball({ repository: pin.repository, sha: pin.pinnedCommitSha, token, apiBase, fetchImpl });
     const tarballPath = join(work, 'set.tar.gz');
     writeFileSync(tarballPath, bytes);
     const extracted = join(work, 'set');
@@ -226,7 +284,9 @@ export async function fetchTestDocuments({ env = process.env, pinPath = PIN_PATH
     try {
       renameSync(extracted, finalDir);
     } catch (error) {
-      if (!existsSync(finalDir)) throw error; // a concurrent fetch won the rename
+      if (!lstatOrNull(finalDir)) throw error;
+      // A concurrent fetch won the rename: verify its copy before using it.
+      await verifySetDir(finalDir, { expectedManifestSha256: pin.manifestSha256 });
     }
     return finalDir;
   } finally {
@@ -255,6 +315,7 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
     return 0;
   } catch (error) {
     process.stderr.write(`fetch_test_documents: ${error.message}\n`);
+    if (error instanceof UsageError) return 2;
     return error instanceof UnavailableError ? 3 : 1;
   }
 }

@@ -3,6 +3,10 @@ name: Document checks
 # Runs the round-trip, accept-all and reject-all document checks over the
 # in-repo Word documents and, when the token grants access, the pinned
 # external test-document set (#1907).
+#
+# Results are informational until the baseline comparison lands (#1908): the
+# job fails only when the harness itself fails or the fetched set does not
+# verify, not on fail/error/refused outcomes.
 
 on:
   workflow_dispatch:
@@ -38,6 +42,8 @@ jobs:
         env:
           SAFE_DOCX_TEST_DOCUMENTS_TOKEN: ${{ secrets.SAFE_DOCX_TEST_DOCUMENTS_TOKEN }}
           SAFE_DOCX_TEST_DOCUMENTS_CACHE: ${{ runner.temp }}/test-documents
+          # The set is required when a token is configured or the repository says so.
+          SET_REQUIRED: ${{ (secrets.SAFE_DOCX_TEST_DOCUMENTS_TOKEN != '' || vars.SAFE_DOCX_TEST_DOCUMENTS_REQUIRED == '1') && '1' || '0' }}
         run: |
           set +e
           dir="$(node scripts/fetch_test_documents.mjs)"
@@ -45,6 +51,9 @@ jobs:
           set -e
           if [ "$status" -eq 0 ]; then
             echo "dir=$dir" >> "$GITHUB_OUTPUT"
+          elif [ "$status" -eq 3 ] && [ "$SET_REQUIRED" = "1" ]; then
+            echo "::error::External test-document set is required (token configured or SAFE_DOCX_TEST_DOCUMENTS_REQUIRED=1) but could not be fetched."
+            exit 3
           elif [ "$status" -eq 3 ]; then
             echo "::notice::External test-document set unavailable (no access or pin not configured); the large set was skipped and only the in-repo documents run."
           else

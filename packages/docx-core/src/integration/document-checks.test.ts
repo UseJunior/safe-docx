@@ -7,10 +7,17 @@
  * all three checks and that the run never throws. Stage 3 compares the
  * records with recorded results.
  */
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import JSZip from 'jszip';
-import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
+import {
+  FIELD_INSTRUCTIONS,
+  buildDocxFromBodyXml,
+  completeField,
+  delInstrText,
+  fldChar,
+  paragraphWithField,
+} from '../testing/ooxml-fixtures.js';
 import { SafeDocxError } from '../primitives/errors.js';
 import {
   CHECK_NAMES,
@@ -19,10 +26,10 @@ import {
   outcomeFromThrow,
   stableOutcome,
 } from '../testing/document-checks/types.js';
-import { listInRepoDocuments, dedupeDocuments } from '../testing/document-checks/document-set.js';
+import { VITEST_DOCUMENT_MAX_BYTES, listInRepoDocuments, dedupeDocuments } from '../testing/document-checks/document-set.js';
 import { runDocumentChecks } from '../testing/document-checks/run-document-checks.js';
 import { readPackage, parseXmlStrict } from '../testing/document-checks/package-reader.js';
-import { readStories, readStoryParagraphs, type ReadingMode } from '../testing/document-checks/revision-reading.js';
+import { readStories, readStoryPackage, readStoryParagraphs, type ReadingMode } from '../testing/document-checks/revision-reading.js';
 import { comparePackages, runRoundTripCheck } from '../testing/document-checks/round-trip-check.js';
 import { compareStoryTexts, resolveAllWithProduct } from '../testing/document-checks/resolve-all-check.js';
 import { runAcceptAllCheck } from '../testing/document-checks/accept-all-check.js';
@@ -55,65 +62,117 @@ function expectWellFormed(outcome: CheckOutcome): void {
   expect(stable).not.toHaveProperty('message');
 }
 
-/** Each revision construct the reader must handle, with expected readings. */
-const READER_CASES: Array<{ name: string; body: string; accepted: string[]; rejected: string[]; asIs: string[] }> = [
-  {
-    name: 'insertion',
-    body: p(`${r('A ')}${ins(1, r('new '))}${r('B')}`),
-    accepted: ['A new B'], rejected: ['A B'], asIs: ['A new B'],
-  },
-  {
-    name: 'deletion',
-    body: p(`${r('A ')}${del(1, dr('old '))}${r('B')}`),
-    accepted: ['A B'], rejected: ['A old B'], asIs: ['A old B'],
-  },
-  {
-    name: 'move pair',
-    body:
-      p(`${r('X')}<w:moveFrom w:id="1" ${meta}>${dr('M')}</w:moveFrom>`) +
-      p(`${r('Y')}<w:moveTo w:id="2" ${meta}>${r('M')}</w:moveTo>`),
-    accepted: ['X', 'YM'], rejected: ['XM', 'Y'], asIs: ['XM', 'YM'],
-  },
-  {
-    name: 'deleted paragraph mark',
-    body: p(r('One'), `<w:del w:id="1" ${meta}/>`) + p(r('Two')),
-    accepted: ['OneTwo'], rejected: ['One', 'Two'], asIs: ['One', 'Two'],
-  },
-  {
-    name: 'inserted paragraph mark',
-    body: p(r('One'), `<w:ins w:id="1" ${meta}/>`) + p(r('Two')),
-    accepted: ['One', 'Two'], rejected: ['OneTwo'], asIs: ['One', 'Two'],
-  },
-  {
-    name: 'tracked table rows',
-    body: table(row(r('kept')) + row(ins(1, r('added')), `<w:ins w:id="2" ${meta}/>`) + row(del(3, dr('gone')), `<w:del w:id="4" ${meta}/>`)) + p(''),
-    accepted: ['kept', 'added', ''], rejected: ['kept', 'gone', ''], asIs: ['kept', 'added', 'gone', ''],
-  },
-  {
-    name: 'tabs, breaks, hyphens and field instructions',
-    body: p(`<w:r><w:t>a</w:t><w:tab/><w:t>b</w:t><w:br/><w:noBreakHyphen/><w:instrText> PAGE </w:instrText><w:t>c</w:t></w:r>`),
-    accepted: ['a\tb\n-c'], rejected: ['a\tb\n-c'], asIs: ['a\tb\n-c'],
-  },
-];
+interface ReaderCase { body: string; accepted: string[]; rejected: string[]; asIs: string[]; productAgrees?: boolean }
+
+/** Reader expectations in all three modes, plus end-to-end agreement with the product. */
+function readerCase(name: string, c: ReaderCase): void {
+  it(`reads ${name} in accepted, rejected and as-is modes`, () => {
+    expect(readBody(c.body, 'accepted')).toEqual(c.accepted);
+    expect(readBody(c.body, 'rejected')).toEqual(c.rejected);
+    expect(readBody(c.body, 'as-is')).toEqual(c.asIs);
+  });
+  it(`product accept, reject and round trip agree with the reader on a synthetic ${name}`, async () => {
+    const docx = await buildDocxFromBodyXml(c.body);
+    expect(await runAcceptAllCheck(docx)).toEqual({ status: 'pass' });
+    expect(await runRejectAllCheck(docx)).toEqual({ status: 'pass' });
+    expect(await runRoundTripCheck(docx)).toEqual({ status: 'pass' });
+  });
+}
+
+const moveFromRange = (id: number, inner: string): string =>
+  `<w:moveFromRangeStart w:id="${id}" w:name="move${id}" ${meta}/>${inner}<w:moveFromRangeEnd w:id="${id}"/>`;
+const moveToRange = (id: number, inner: string): string =>
+  `<w:moveToRangeStart w:id="${id}" w:name="move${id}" ${meta}/>${inner}<w:moveToRangeEnd w:id="${id}"/>`;
+const moveFrom = (id: number, inner: string): string => `<w:moveFrom w:id="${id}" ${meta}>${inner}</w:moveFrom>`;
+const moveTo = (id: number, inner: string): string => `<w:moveTo w:id="${id}" ${meta}>${inner}</w:moveTo>`;
 
 describe('document checks — independent revision reader', () => {
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  readerCase('an insertion', {
+    body: p(`${r('A ')}${ins(1, r('new '))}${r('B')}`),
+    accepted: ['A new B'], rejected: ['A B'], asIs: ['A new B'],
+  });
+
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  readerCase('a deletion', {
+    body: p(`${r('A ')}${del(1, dr('old '))}${r('B')}`),
+    accepted: ['A B'], rejected: ['A old B'], asIs: ['A old B'],
+  });
+
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.25
+  readerCase('a run move with paired range markers', {
+    body:
+      p(`${r('X')}${moveFromRange(10, moveFrom(1, dr('M')))}`) +
+      p(`${r('Y')}${moveToRange(11, moveTo(2, r('M')))}`),
+    accepted: ['X', 'YM'], rejected: ['XM', 'Y'], asIs: ['XM', 'YM'],
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.21
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.26
+  readerCase('a moved paragraph mark with paired range markers', {
+    body:
+      moveFromRange(10, p(moveFrom(1, dr('Moved')), `<w:moveFrom w:id="2" ${meta}/>`)) +
+      p(r('Stay')) +
+      moveToRange(11, p(moveTo(3, r('Moved')), `<w:moveTo w:id="4" ${meta}/>`)) +
+      p(r('End')),
+    accepted: ['Stay', 'Moved', 'End'], rejected: ['Moved', 'Stay', 'End'], asIs: ['Moved', 'Stay', 'Moved', 'End'],
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  readerCase('a deleted paragraph mark', {
+    body: p(r('One'), `<w:del w:id="1" ${meta}/>`) + p(r('Two')),
+    accepted: ['OneTwo'], rejected: ['One', 'Two'], asIs: ['One', 'Two'],
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  readerCase('an inserted paragraph mark', {
+    body: p(r('One'), `<w:ins w:id="1" ${meta}/>`) + p(r('Two')),
+    accepted: ['One', 'Two'], rejected: ['OneTwo'], asIs: ['One', 'Two'],
+  });
+
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
-  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
-  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
-  for (const c of READER_CASES) {
-    it(`reads ${c.name} in accepted, rejected and as-is modes`, () => {
-      expect(readBody(c.body, 'accepted')).toEqual(c.accepted);
-      expect(readBody(c.body, 'rejected')).toEqual(c.rejected);
-      expect(readBody(c.body, 'as-is')).toEqual(c.asIs);
+  for (const [order, marks] of [['ins then del', `<w:ins w:id="1" ${meta}/><w:del w:id="2" ${meta}/>`], ['del then ins', `<w:del w:id="2" ${meta}/><w:ins w:id="1" ${meta}/>`]] as const) {
+    readerCase(`an inserted-then-deleted paragraph mark (${order})`, {
+      body: p(ins(3, del(4, dr('One'))), marks) + p(r('Two')),
+      accepted: ['Two'], rejected: ['Two'], asIs: ['One', 'Two'],
     });
   }
 
-  it('reads only the first mc:Choice of alternate content and skips text boxes', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  readerCase('tracked table rows', {
+    body: table(row(r('kept')) + row(ins(1, r('added')), `<w:ins w:id="2" ${meta}/>`) + row(del(3, dr('gone')), `<w:del w:id="4" ${meta}/>`)) + p(''),
+    accepted: ['kept', 'added', ''], rejected: ['kept', 'gone', ''], asIs: ['kept', 'added', 'gone', ''],
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  for (const [order, marks] of [['ins then del', `<w:ins w:id="2" ${meta}/><w:del w:id="3" ${meta}/>`], ['del then ins', `<w:del w:id="3" ${meta}/><w:ins w:id="2" ${meta}/>`]] as const) {
+    readerCase(`an inserted-then-deleted table row (${order})`, {
+      body: table(row(r('kept')) + row(ins(4, del(5, dr('transient'))), marks)) + p(''),
+      accepted: ['kept', ''], rejected: ['kept', ''], asIs: ['kept', 'transient', ''],
+    });
+  }
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
+  readerCase('field instructions read as text, inserted and deleted', {
+    body:
+      paragraphWithField('Page ', completeField(FIELD_INSTRUCTIONS.PAGE, '1'), '.') +
+      p(`${r('A')}${ins(1, completeField(FIELD_INSTRUCTIONS.NUMPAGES, '3'))}`) +
+      p(`${r('B')}${del(2, fldChar('begin') + delInstrText(FIELD_INSTRUCTIONS.NUMPAGES, { preserve: true }) + fldChar('separate') + dr('3') + fldChar('end'))}`),
+    accepted: ['Page  PAGE 1.', 'A NUMPAGES 3', 'B'],
+    rejected: ['Page  PAGE 1.', 'A', 'B NUMPAGES 3'],
+    asIs: ['Page  PAGE 1.', 'A NUMPAGES 3', 'B NUMPAGES 3'],
+  });
+
+  readerCase('tabs, breaks and non-breaking hyphens', {
+    body: p(`<w:r><w:t>a</w:t><w:tab/><w:t>b</w:t><w:br/><w:noBreakHyphen/><w:t>c</w:t></w:r>`),
+    accepted: ['a\tb\n-c'], rejected: ['a\tb\n-c'], asIs: ['a\tb\n-c'],
+  });
+
+  it('reads only the first mc:Choice of alternate content', () => {
     const body = p(
       `<w:r><mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">` +
       `<mc:Choice Requires="w14"><w:t>choice</w:t></mc:Choice><mc:Fallback><w:t>fallback</w:t></mc:Fallback>` +
@@ -122,14 +181,12 @@ describe('document checks — independent revision reader', () => {
     expect(readBody(body, 'accepted')).toEqual(['choice after']);
   });
 
-  for (const c of READER_CASES) {
-    it(`product accept and reject agree with the reader on a synthetic ${c.name}`, async () => {
-      const docx = await buildDocxFromBodyXml(c.body);
-      expect(await runAcceptAllCheck(docx)).toEqual({ status: 'pass' });
-      expect(await runRejectAllCheck(docx)).toEqual({ status: 'pass' });
-      expect(await runRoundTripCheck(docx)).toEqual({ status: 'pass' });
-    });
-  }
+  it('reads a text box as its own paragraphs behind a merge barrier', () => {
+    const box = `<w:r><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml"><v:textbox><w:txbxContent>` +
+      `${p(r('Box'), `<w:del w:id="9" ${meta}/>`)}</w:txbxContent></v:textbox></v:shape></w:pict></w:r>`;
+    const body = p(`${r('A')}${box}${r(' after')}`);
+    for (const mode of ['accepted', 'rejected', 'as-is'] as const) expect(readBody(body, mode)).toEqual(['Box', 'A after']);
+  });
 });
 
 describe('document checks — outcome mapping', () => {
@@ -151,9 +208,17 @@ describe('document checks — outcome mapping', () => {
     expect(await mutate((z) => { z.remove('[Content_Types].xml'); })).toMatchObject({ reason: 'parts-removed' });
     const docXml = new TextDecoder().decode(base.bytes.get('word/document.xml'));
     expect(await mutate((z) => { z.file('word/document.xml', docXml.replace('Hello', 'Hullo')); })).toMatchObject({ status: 'fail', reason: 'xml-part-changed' });
-    // Prefix spelling alone is not a difference.
+    // Namespace declarations compare like attributes: a prefix rebinding differs.
     const respelled = docXml.replace(/w:/g, 'q:').replace(/xmlns:w=/g, 'xmlns:q=');
-    expect(await mutate((z) => { z.file('word/document.xml', respelled.replace(/xmlns:q14=/, 'xmlns:w14=')); })).toBeNull();
+    expect(await mutate((z) => { z.file('word/document.xml', respelled.replace(/xmlns:q14=/, 'xmlns:w14=')); })).toMatchObject({ reason: 'xml-part-changed' });
+    // Processing-instruction target, document-level nodes and malformed bytes differ.
+    expect(await mutate((z) => { z.file('word/document.xml', docXml.replace('<w:body>', '<w:body><?one v?>')); })).toMatchObject({ reason: 'xml-part-changed' });
+    expect(await mutate((z) => { z.file('word/document.xml', `${docXml}<!-- trailing -->`); })).toMatchObject({ reason: 'xml-part-changed' });
+    const bad = new TextEncoder().encode(docXml.replace('Hello', 'Hel#lo'));
+    bad[bad.indexOf(0x23)] = 0xff;
+    expect(await mutate((z) => { z.file('word/document.xml', bad); })).toMatchObject({ reason: 'xml-part-changed' });
+    // Adjacent text and CDATA are one logical string.
+    expect(await mutate((z) => { z.file('word/document.xml', docXml.replace('Hello', 'Hel<![CDATA[lo]]>')); })).toBeNull();
     const withBinary = await JSZip.loadAsync(docx);
     withBinary.file('word/media/a.png', new Uint8Array([1, 2, 3]));
     const binBase = await readPackage(await withBinary.generateAsync({ type: 'uint8array' }));
@@ -171,9 +236,23 @@ describe('document checks — outcome mapping', () => {
 
   it('the reader in the wrong mode disagrees with the product accept (each check can fail)', async () => {
     const docx = await buildDocxFromBodyXml(p(`${r('A ')}${ins(1, r('new '))}${del(2, dr('old '))}${r('B')}`));
-    const wrongExpectation = readStories(await readPackage(docx), 'rejected');
-    const productAccepted = readStories(await readPackage(await resolveAllWithProduct(docx, 'accept')), 'as-is');
+    const wrongExpectation = await readStories(await readStoryPackage(docx), 'rejected');
+    const productAccepted = await readStories(await readStoryPackage(await resolveAllWithProduct(docx, 'accept')), 'as-is');
     expect(compareStoryTexts(wrongExpectation, productAccepted)).toMatchObject({ status: 'fail', reason: 'text-differs' });
+  });
+
+  it('reports a missing or unparseable main story as a harness read error, never a pass', async () => {
+    const docx = await buildDocxFromBodyXml(p(r('Hello')));
+    const noRel = await JSZip.loadAsync(docx);
+    noRel.file('_rels/.rels', '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>');
+    await expect(readStories(await readStoryPackage(await noRel.generateAsync({ type: 'uint8array' })), 'accepted'))
+      .rejects.toMatchObject({ kind: 'NoMainStory' });
+    const footnoteRel = await JSZip.loadAsync(docx);
+    footnoteRel.file('word/_rels/document.xml.rels', '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      '<Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="notes.bin"/></Relationships>');
+    footnoteRel.file('word/notes.bin', '<w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:footnote');
+    await expect(readStories(await readStoryPackage(await footnoteRel.generateAsync({ type: 'uint8array' })), 'accepted'))
+      .rejects.toMatchObject({ kind: 'UnparseableStory' });
   });
 
   it('marks .odt not-applicable and records a non-ZIP .docx without throwing', async () => {
@@ -185,10 +264,10 @@ describe('document checks — outcome mapping', () => {
 });
 
 describe('document checks — in-repo document set', () => {
-  const documents = dedupeDocuments(listInRepoDocuments());
+  const documents = dedupeDocuments(listInRepoDocuments()).filter((d) => statSync(d.absolutePath).size <= VITEST_DOCUMENT_MAX_BYTES);
 
-  it('finds the tracked Word documents', () => {
-    expect(documents.length).toBeGreaterThan(10);
+  it('finds the in-repo Word documents under the size cap', () => {
+    expect(documents.length).toBeGreaterThan(5);
   });
 
   it('yields a well-formed record for every document and every check', async () => {

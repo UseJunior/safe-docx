@@ -13,10 +13,15 @@ export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..
 export const IN_REPO_DOCUMENT_ROOTS: readonly string[] = [
   'tests/test_documents',
   'packages/docx-compare/src/testing/fixtures',
-  'packages/docx-core/src/testing/outputs',
   'packages/docx-render-verifier/fixtures',
   'scripts/oracle/word/evidence',
 ];
+
+/**
+ * The ordinary vitest run covers only in-repo documents up to this size, so
+ * the test file stays fast; the runner script covers every document.
+ */
+export const VITEST_DOCUMENT_MAX_BYTES = 25_000;
 
 export const EXTERNAL_SET_ENV = 'SAFE_DOCX_TEST_DOCUMENTS_DIR';
 
@@ -107,10 +112,21 @@ export function listExternalDocuments(setDir: string): DocumentEntry[] {
   });
 }
 
-/** Deduplicate by SHA-256 (first occurrence wins) and sort by SHA-256. */
+/**
+ * Deduplicate by SHA-256 and sort by SHA-256. When the same bytes appear more
+ * than once (possibly under different formats), the winner is deterministic:
+ * in-repo before external, then the lowest label by code-unit order.
+ */
 export function dedupeDocuments(entries: DocumentEntry[]): DocumentEntry[] {
+  const better = (a: DocumentEntry, b: DocumentEntry): boolean => {
+    if (a.origin !== b.origin) return a.origin === 'in-repo';
+    return a.label < b.label;
+  };
   const seen = new Map<string, DocumentEntry>();
-  for (const entry of entries) if (!seen.has(entry.sha256)) seen.set(entry.sha256, entry);
+  for (const entry of entries) {
+    const current = seen.get(entry.sha256);
+    if (!current || better(entry, current)) seen.set(entry.sha256, entry);
+  }
   return [...seen.values()].sort((a, b) => (a.sha256 < b.sha256 ? -1 : a.sha256 > b.sha256 ? 1 : 0));
 }
 
