@@ -65,7 +65,16 @@ function expectWellFormed(outcome: CheckOutcome): void {
   expect(stable).not.toHaveProperty('message');
 }
 
-interface ReaderCase { body: string; accepted: string[]; rejected: string[]; asIs: string[]; productAgrees?: boolean }
+interface ReaderCase {
+  body: string; accepted: string[]; rejected: string[]; asIs: string[]; productAgrees?: boolean;
+  /**
+   * Reader expectations only, no product run. For bodies that are deliberately
+   * out of schema order: every document the product saves during the test run
+   * is captured and validated against the ECMA-376 schema in CI, so a
+   * schema-invalid input must not be saved.
+   */
+  readerOnly?: boolean;
+}
 
 /** Reader expectations in all three modes, plus end-to-end agreement with the product. */
 function readerCase(name: string, c: ReaderCase): void {
@@ -74,6 +83,7 @@ function readerCase(name: string, c: ReaderCase): void {
     expect(readBody(c.body, 'rejected')).toEqual(c.rejected);
     expect(readBody(c.body, 'as-is')).toEqual(c.asIs);
   });
+  if (c.readerOnly) return;
   it(`product accept, reject and round trip agree with the reader on a synthetic ${name}`, async () => {
     const docx = await buildDocxFromBodyXml(c.body);
     expect(await runAcceptAllCheck(docx)).toEqual({ status: 'pass' });
@@ -140,6 +150,8 @@ describe('document checks — independent revision reader', () => {
     readerCase(`an inserted-then-deleted paragraph mark (${order})`, {
       body: p(ins(3, del(4, dr('One'))), marks) + p(r('Two')),
       accepted: ['Two'], rejected: ['Two'], asIs: ['One', 'Two'],
+      // The schema puts w:ins before w:del here; the reversed order is read, not saved.
+      readerOnly: order === 'del then ins',
     });
   }
 
@@ -156,6 +168,8 @@ describe('document checks — independent revision reader', () => {
     readerCase(`an inserted-then-deleted table row (${order})`, {
       body: table(row(r('kept')) + row(ins(4, del(5, dr('transient'))), marks)) + p(''),
       accepted: ['kept', ''], rejected: ['kept', ''], asIs: ['kept', 'transient', ''],
+      // The schema puts w:ins before w:del here; the reversed order is read, not saved.
+      readerOnly: order === 'del then ins',
     });
   }
 
