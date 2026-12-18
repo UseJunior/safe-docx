@@ -1332,17 +1332,15 @@ function declaresFormatting(operation: {
 function replacePreservingMixedFormatting(
   document: DocxDocument,
   id: string,
+  paragraph: Element,
   before: string,
-  after: string,
+  hunks: TextHunk[],
   formatSource?: string,
   runFormat?: RunFormat,
   runFormatSpans: RunFormatSpan[] = [],
-  keepDiffOffsets = true,
   operationId = id,
 ): void {
-  const paragraph = assertAdmittedStructure(document, id);
   const spans = runSpans(paragraph);
-  const hunks = bodyTextHunks(before, after, paragraph, keepDiffOffsets);
   const formatted = runFormat ? requireSingleGeneratedHunk(id, hunks) : undefined;
   validateInlineRunFormatSpans(id, hunks, runFormatSpans);
   const { controls } = paragraphContentControls(paragraph);
@@ -1812,6 +1810,7 @@ function markerRunSharesContent(marker: Element, side: 'after' | 'before'): bool
 function replaceAroundCrossReferences(
   document: DocxDocument,
   id: string,
+  paragraph: Element,
   hunks: readonly ReferenceHunk[],
   references: readonly CrossReferenceSpan[],
   revisedReferences: readonly CrossReferenceSpan[],
@@ -1819,8 +1818,6 @@ function replaceAroundCrossReferences(
   revised: string,
   formatSource: string | undefined,
 ): void {
-  const paragraph = document.getParagraphElementById(id);
-  if (!paragraph) throw new DocxMarkdocError('MISSING_ANCHOR', `Paragraph ${id} was not found.`);
   const unsupportedDescendants = new Set(['hyperlink', 'sdt', 'fldSimple']);
   const encountered = Array.from(paragraph.getElementsByTagName('*')).map((element) => element.localName).filter((name) => unsupportedDescendants.has(name));
   const fieldCount = buildParagraphIndex(paragraph).fields.length;
@@ -2673,11 +2670,13 @@ async function applyOperations(
       continue;
     }
     const references = operation.kind === 'delete-source' ? [] : operation.originalCrossReferences ?? [];
-    if (references.length === 0) assertAdmittedStructure(document, operation.id);
-    const original = document.getParagraphTextById(operation.id);
-    if (original === null) throw new DocxMarkdocError('MISSING_ANCHOR', `Paragraph ${operation.id} was not found.`);
+    const paragraph = references.length === 0
+      ? assertAdmittedStructure(document, operation.id)
+      : document.getParagraphElementById(operation.id);
+    if (!paragraph) throw new DocxMarkdocError('MISSING_ANCHOR', `Paragraph ${operation.id} was not found.`);
+    const original = getParagraphText(paragraph);
     if (operation.kind === 'delete-source') {
-      const control = paragraphContentControls(document.getParagraphElementById(operation.id)!).controls[0];
+      const control = paragraphContentControls(paragraph).controls[0];
       if (control) throw contentControlError('delete-paragraph', operation.operationId, operation.id, control);
       ranges.push({
         operationId: operation.operationId,
@@ -2687,18 +2686,14 @@ async function applyOperations(
         endParagraphId: operation.id,
         end: original.length,
       });
-      const paragraph = document.getParagraphElementById(operation.id);
-      paragraph?.parentNode?.removeChild(paragraph);
+      paragraph.parentNode?.removeChild(paragraph);
       continue;
     }
     // References keep their protected field ranges; ordinary body edits use
     // the same equivalent placement in preflight, application and rationale.
-    const operationParagraph = document.getParagraphElementById(operation.id);
     const operationHunks = references.length > 0
       ? hunksAroundCrossReferences(original, operation.revisedText, references, operation.revisedCrossReferences ?? [])
-      : operationParagraph
-        ? bodyTextHunks(original, operation.revisedText, operationParagraph, declaresFormatting(bodyFormatDeclaration(operation)))
-      : textHunks(original, operation.revisedText);
+      : bodyTextHunks(original, operation.revisedText, paragraph, declaresFormatting(bodyFormatDeclaration(operation)));
     const generated = operationHunks.filter((hunk) => hunk.replacement.length > 0);
     if (generated.length > 0) {
       ranges.push({
@@ -2723,6 +2718,7 @@ async function applyOperations(
       replaceAroundCrossReferences(
         document,
         operation.id,
+        paragraph,
         operationHunks,
         references,
         operation.revisedCrossReferences ?? [],
@@ -2734,12 +2730,12 @@ async function applyOperations(
       replacePreservingMixedFormatting(
         document,
         operation.id,
+        paragraph,
         original,
-        operation.revisedText,
+        operationHunks,
         operation.kind === 'replace-source' ? operation.formatSource : undefined,
         operation.runFormat,
         operation.runFormatSpans,
-        declaresFormatting(bodyFormatDeclaration(operation)),
         operation.operationId,
       );
     }
