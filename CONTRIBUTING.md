@@ -53,6 +53,27 @@ Do not add concepts tied to one downstream document type or product. A signature
 
 Agent affordances are appropriate when they solve a general model constraint, such as a token-efficient outline. Name them for that general function.
 
+## Package Dependency Direction
+
+Packages depend on each other in one direction. `docx-core` is at the bottom and `safe-docx` is on top. Each package may import only the packages below, by package name (`@usejunior/<name>` or a subpath):
+
+| Package | May import |
+|---|---|
+| `docx-core`, `google-docs-core`, `docx-release-verifier`, `docx-render-verifier` | no other workspace package |
+| `docx-compare`, `odf-core` | `docx-core` |
+| `docx-markdoc` | `docx-core`, `docx-compare` |
+| `docx-mcp` | `docx-core`, `docx-compare`, `odf-core`, `google-docs-core` |
+| `safe-docx` | `docx-mcp` |
+| `safe-docx-mcpb` | `safe-docx` |
+
+The table is written once, as data, in `scripts/dependency-direction.json`. A relative path that leaves a package and lands in another one (`../../docx-core/src/...`) is never allowed, whatever the direction, because it bypasses the package's public entry. Top-level `scripts/` may import any package by name, but not by such a relative path.
+
+`npm run check:dependency-direction` reads every import in `packages/*/src`, `packages/*/scripts`, `packages/*/test*` and `scripts/` (static, `export … from`, `import type`, dynamic `import()`, `require()`, `vi.mock()`/`vi.importActual()`). It needs no build and runs in CI and `preflight:ci`.
+
+Test code is any `*.test.*` or `*.spec.*` file, any file under a `testing/`, `test-primitives/`, `__tests__/`, `integration/`, `test/`, `tests/` or `fixtures/` directory, any file whose name contains `test-helper`, `test-utils` or `test-support`, and anything in `packages/*/scripts`, `packages/*/test*` or top-level `scripts/`. Everything else in `packages/*/src` is production code.
+
+Production code may not break the direction at all. Test code that broke it before the check existed is listed in `scripts/dependency-direction-baseline.json`, and that list may only shrink: a new violation fails, and so does an entry that no longer matches an import. When you remove a violation, delete its entry (or run `node scripts/check_dependency_direction.mjs --write-baseline`, which refuses to record production code). Never add entries by hand to get a new import through.
+
 ## Before You Start
 
 Read the instructions closest to the code you will change:
@@ -198,7 +219,8 @@ npm run test:full && \
 npm run check:conformance-evidence && \
 npm run check:conformance-citations && \
 npm run check:conformance-doc && \
-npm run check:cycles
+npm run check:cycles && \
+npm run check:dependency-direction
 ```
 
 Also run checks specific to the changed surface, including generated tool docs, site links, package manifests, or release-verification evidence where applicable. The required CI jobs `workspace-lint` and `spec-coverage` in `.github/workflows/ci.yml` are the authoritative list; they run a few further checks (for example `check:control-bytes` and `check:ecma-376-coverage`) that rarely fail locally.

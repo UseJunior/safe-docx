@@ -156,6 +156,9 @@ jobs:
       - name: Check for import cycles
         if: env.CI_RUN_HEAVY == 'true'
         run: npm run check:cycles
+      - name: Check dependency direction between packages
+        if: env.CI_RUN_HEAVY == 'true'
+        run: npm run check:dependency-direction
       - name: Check for raw control bytes in source
         if: env.CI_RUN_HEAVY == 'true'
         run: npm run check:control-bytes
