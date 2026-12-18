@@ -3,21 +3,13 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { OOXML, parseXml } from '@usejunior/docx-core';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { defaultPdfRenderTools } from '../pdf/tools.js';
 import { runCreateCommand } from './cli-create.js';
 import { createDocumentFromMarkdoc, tableOfContentsCheck } from './create.js';
 import { comparePdfWords, projectSourceText } from './oracle.js';
 import { readCreatedDocx } from './readback.js';
-
-const TEST_FEATURE = 'add-created-run-in-numbering-and-toc';
-const test = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Issue 1426 table of contents and roman page numbers in created documents',
-  severity: 'critical',
-});
 
 const W = OOXML.W_NS;
 
@@ -58,7 +50,7 @@ async function failure(source: string): Promise<{ code?: string; line?: number }
 }
 
 describe('Traceability: table of contents and roman page numbers in created documents', () => {
-  test.openspec('[SDX-MDOC-TOC-01] a toc tag writes a table of contents with its entries before fields are updated')(
+  test(
     'Scenario: a toc tag writes a table of contents with its entries before fields are updated',
     async () => {
       const created = await createDocumentFromMarkdoc(SOURCE);
@@ -85,7 +77,7 @@ describe('Traceability: table of contents and roman page numbers in created docu
     },
   );
 
-  test.openspec('[SDX-MDOC-TOC-02] numbered and unnumbered headings list in the table of contents')(
+  test(
     'Scenario: numbered and unnumbered headings list in the table of contents',
     async () => {
       const legal = await createDocumentFromMarkdoc('---\nheading-numbers: legal\n---\n\n# T\n\n{% toc /%}\n\n## Definitions\n\n### Defined Terms {% #terms %}\n\nSee {% xref to="terms" show="text" /%}.\n');
@@ -98,7 +90,7 @@ describe('Traceability: table of contents and roman page numbers in created docu
     },
   );
 
-  test.openspec('[SDX-MDOC-TOC-03] a stale or malformed table of contents fails closed')(
+  test(
     'Scenario: a stale or malformed table of contents fails closed',
     async () => {
       const created = await createDocumentFromMarkdoc(SOURCE);
@@ -115,7 +107,7 @@ describe('Traceability: table of contents and roman page numbers in created docu
     },
   );
 
-  test.openspec('[SDX-MDOC-TOC-04] a roman front-matter section and a body restarting at 1')(
+  test(
     'Scenario: a roman front-matter section and a body restarting at 1',
     async () => {
       const created = await createDocumentFromMarkdoc(SOURCE);
@@ -143,7 +135,7 @@ const realTools = defaultPdfRenderTools();
 const describeWithLibreOffice = realTools.resolve('soffice') && realTools.resolve('pdftotext') ? describe : describe.skip;
 
 describeWithLibreOffice('Traceability: table of contents in a real LibreOffice PDF', () => {
-  test.openspec('[SDX-MDOC-TOC-01] a toc tag writes a table of contents with its entries before fields are updated')(
+  test(
     'Scenario: a real LibreOffice PDF of a run-in agreement with a table of contents and roman pages passes the PDF checks',
     async () => {
       const dir = await mkdtemp(path.join(os.tmpdir(), 'sdx-create-toc-'));

@@ -1,7 +1,6 @@
-import { expect } from 'vitest';
+import { expect, test } from 'vitest';
 import { parseXml, OOXML } from '@usejunior/docx-core';
 import { readZipText } from '@usejunior/docx-core';
-import { testAllure } from '../testing/allure-test.js';
 import { buildParagraphRunLengths, readFile } from './read_file.js';
 import { assertSuccess, openSession, registerCleanup } from '../testing/session-test-utils.js';
 
@@ -16,14 +15,10 @@ const { buildDocxFromBodyXml, COMPLETE_PAGE_FIELD, fldChar, instrText, resultTex
   resultText(text: string): string;
 } = await import(new URL('../../../docx-core/src/testing/ooxml-fixtures.ts', import.meta.url).href);
 
-const TEST_FEATURE = 'refactor-nested-field-consumers';
-const test = testAllure.epic('Document Reading')
-  .withLabels({ feature: TEST_FEATURE })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.18' });
-
 registerCleanup();
 
-test.openspec('nested field results do not shift inline comment markers')(
+// @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+test(
   'nested field results do not shift inline comment markers', async () => {
     const xml = await readZipText(await buildDocxFromBodyXml(
       '<w:p><w:bookmarkStart w:id="1" w:name="_bk_nested_field"/>' +
@@ -46,7 +41,8 @@ test.openspec('nested field results do not shift inline comment markers')(
   },
 );
 
-test.openspec('comment coordinate traversal spans paragraphs without crossing stories')(
+// @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+test(
   'comment coordinate traversal spans paragraphs without crossing stories', async () => {
   const paragraph = (id: number, content: string) =>
     `<w:p><w:bookmarkStart w:id="${id}" w:name="_bk_field${id}"/>${content}<w:bookmarkEnd w:id="${id}"/></w:p>`;
@@ -69,6 +65,7 @@ test.openspec('comment coordinate traversal spans paragraphs without crossing st
   expect(lengths.get('_bk_field6')).toEqual([0, 0, 0, 0, 0, 5]);
 });
 
+// @conformance ECMA-376 edition 5, Part 1 § 17.16.18
 test('unbookmarked paragraphs still advance field traversal before cached anchors', async () => {
   const document = parseXml(`<w:document xmlns:w="${OOXML.W_NS}"><w:body>` +
     `<w:p>${fldChar('begin')}</w:p>` +

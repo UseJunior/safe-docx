@@ -1,11 +1,10 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildSyntheticDocx, DocxArchive, DocxDocument, parseXml } from '@usejunior/docx-core';
-import { testAllure } from '../testing/allure-test.js';
 import { compareDocuments } from '../index.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 
@@ -15,9 +14,6 @@ import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js
  * tracked inside the one surviving definition, and the field, hyperlink and
  * comment survive both projections (#1389).
  */
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: 'Note definitions with fields, hyperlinks and comments' });
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -291,7 +287,8 @@ async function expectInPlaceEdit(
 
 describe('a note holding a field, hyperlink or comment is compared in place', () => {
   for (const kind of ['footnote', 'endnote'] as const) {
-    test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.14' })(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+    test(
       `tracks one changed word in a ${kind} that holds a REF field, a hyperlink and a comment`,
       async () => {
         const original = await notedDocx(kind, BASE);
@@ -307,7 +304,8 @@ describe('a note holding a field, hyperlink or comment is compared in place', ()
     );
   }
 
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.18' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  test(
     'tracks a changed REF field result inside the field (the issue reproduction)',
     async () => {
       const original = await notedDocx('footnote', { ...BASE, comment: undefined });
@@ -320,7 +318,8 @@ describe('a note holding a field, hyperlink or comment is compared in place', ()
     },
   );
 
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.22' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.22
+  test(
     'tracks changed hyperlink text inside the hyperlink, never around it',
     async () => {
       const original = await notedDocx('footnote', { ...BASE, fieldResult: undefined, comment: undefined });
@@ -340,7 +339,8 @@ describe('a note holding a field, hyperlink or comment is compared in place', ()
     },
   );
 
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 2, section: '6.5.3.4' })(
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
+  test(
     'keeps an unchanged hyperlink stored under a different relationship id unchanged',
     async () => {
       const spec = { ...BASE, fieldResult: undefined, comment: undefined };
@@ -355,7 +355,8 @@ describe('a note holding a field, hyperlink or comment is compared in place', ()
     },
   );
 
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 2, section: '6.5.3.4' })(
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
+  test(
     'imports the original relationship of a hyperlink the revised note removes',
     async () => {
       const original = await notedDocx('footnote', {
@@ -374,7 +375,8 @@ describe('a note holding a field, hyperlink or comment is compared in place', ()
     },
   );
 
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.18' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  test(
     'tracks a note whose only change is its field instruction',
     async () => {
       const spec = { ...BASE, comment: undefined, link: undefined };
@@ -388,7 +390,8 @@ describe('a note holding a field, hyperlink or comment is compared in place', ()
     },
   );
 
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.4.4' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.4
+  test(
     'tracks a note whose only change adds a comment',
     async () => {
       const spec = { ...BASE, fieldResult: undefined, link: undefined, comment: undefined };
@@ -418,7 +421,8 @@ describe('a note holding a field, hyperlink or comment is compared in place', ()
     ['hyperlink start', undefined, run(' See ') + '<w:r><w:sym w:font="Symbol" w:char="F0B7"/></w:r>' + link('the filing') + run('.'),
       run(' See ') + `<w:hyperlink r:id="${BASE.link!.id}"><w:r><w:sym w:font="Symbol" w:char="F0B7"/></w:r>${run('the filing')}</w:hyperlink>` + run('.')],
   ] as const) {
-    test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.14' })(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+    test(
       `tracks a note whose ${label} moves over the same text`,
       async () => {
         const original = await notedDocx('footnote', { ...BASE, comment, raw: originalRaw });
@@ -431,7 +435,8 @@ describe('a note holding a field, hyperlink or comment is compared in place', ()
     );
   }
 
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.18' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  test(
     'tracks nothing when a note only splits its field instruction across runs',
     async () => {
       const split = run(' See ') + '<w:r><w:fldChar w:fldCharType="begin"/></w:r>' +
@@ -448,7 +453,8 @@ describe('a note holding a field, hyperlink or comment is compared in place', ()
     },
   );
 
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.22' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.22
+  test(
     'tracks a note whose only change unlinks its hyperlink',
     async () => {
       const spec = { ...BASE, fieldResult: undefined, comment: undefined };
@@ -462,7 +468,8 @@ describe('a note holding a field, hyperlink or comment is compared in place', ()
     },
   );
 
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.4.4' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.4
+  test(
     'keeps both comments when the note and its comment text both change',
     async () => {
       const spec = { ...BASE, fieldResult: undefined, link: undefined };
@@ -538,7 +545,8 @@ async function withUnrelatedNoteAtIdOne(docx: Buffer, kind: NoteKind): Promise<B
 
 describe('a note whose only change is outside its own XML keeps both sides (#1452)', () => {
   for (const kind of ['footnote', 'endnote'] as const) {
-    test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.4.4' })(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.4
+    test(
       `keeps both comments when only a ${kind} comment text changes`,
       async () => {
         const spec = { ...BASE, fieldResult: undefined, link: undefined };
@@ -554,7 +562,8 @@ describe('a note whose only change is outside its own XML keeps both sides (#145
       },
     );
 
-    test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.22' })(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.16.22
+    test(
       `keeps both targets when only a ${kind} hyperlink relationship target changes`,
       async () => {
         const spec = { ...BASE, fieldResult: undefined, comment: undefined };
@@ -568,7 +577,8 @@ describe('a note whose only change is outside its own XML keeps both sides (#145
       },
     );
 
-    test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.22' })(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.16.22
+    test(
       `keeps the original target when a ${kind} hyperlink target changes and an unrelated note takes its id`,
       async () => {
         const spec = { ...BASE, fieldResult: undefined, comment: undefined };
@@ -590,7 +600,8 @@ describe('a note whose only change is outside its own XML keeps both sides (#145
       },
     );
 
-    test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.22' })(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.16.22
+    test(
       `tracks a ${kind} whose only change is its internal bookmark hyperlink target`,
       async () => {
         const raw = (anchor: string) => '<w:r><w:t xml:space="preserve"> See </w:t></w:r>' +
@@ -621,7 +632,8 @@ function hasOdfNoteAncestor(element: Element, T: string): boolean {
 // run must fail, never silently skip an unusable installed LibreOffice.
 const reader = process.env.SAFE_DOCX_NOTE_READER_REQUIRED === '1' ? describe : describe.skip;
 reader('LibreOffice binds a note compared in place on both projections', () => {
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.11.14' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.14
+  test(
     'accepts and rejects notes holding fields, hyperlinks and comments with each anchor on its own body',
     async () => {
       const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');

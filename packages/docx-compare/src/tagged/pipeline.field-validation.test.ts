@@ -1,5 +1,4 @@
-import { describe, expect } from 'vitest';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import {
   COMPLETE_NUMPAGES_FIELD as COMPLETE_FIELD,
   FRAGMENTED_NUMPAGES_MODIFICATION as MODIFIED_FIELD_FRAGMENTED,
@@ -9,16 +8,6 @@ import {
   collectStrictFieldStructureIssues,
   validateStrictFieldStructure,
 } from '@usejunior/docx-core';
-
-const TEST_FEATURE = 'verify-ancillary-field-stories';
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.13' });
-const strictTest = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.18' });
 
 const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
 
@@ -31,67 +20,59 @@ function buildDoc(bodyXml: string): string {
 }
 
 describe('validateFieldStructure', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
   test(
     'field-free document is valid',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let xml = '';
       let ok = false;
 
-      await given('a document with only literal text runs', () => {
+      {
         xml = buildDoc(`<w:p><w:r><w:t>hello</w:t></w:r></w:p>`);
-      });
-      await when('the document is validated', () => {
-        ok = validateFieldStructure(xml);
-      });
-      await then('it passes', () => {
-        expect(ok).toBe(true);
-      });
+      }
+      ok = validateFieldStructure(xml);
+      expect(ok).toBe(true);
     },
   );
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
   test(
     'complete NUMPAGES field is valid',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let xml = '';
       let ok = false;
 
-      await given('a paragraph containing a well-formed NUMPAGES complex field', () => {
+      {
         xml = buildDoc(`<w:p>${COMPLETE_FIELD}</w:p>`);
-      });
-      await when('the document is validated', () => {
-        ok = validateFieldStructure(xml);
-      });
-      await then('it passes', () => {
-        expect(ok).toBe(true);
-      });
+      }
+      ok = validateFieldStructure(xml);
+      expect(ok).toBe(true);
     },
   );
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
   test(
     'orphan w:instrText outside any field is rejected',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let xml = '';
       let ok = true;
 
-      await given('a paragraph with a bare w:instrText and no surrounding w:fldChar', () => {
+      {
         xml = buildDoc(`<w:p><w:r><w:instrText> PAGE </w:instrText></w:r></w:p>`);
-      });
-      await when('the document is validated', () => {
-        ok = validateFieldStructure(xml);
-      });
-      await then('it is rejected', () => {
-        expect(ok).toBe(false);
-      });
+      }
+      ok = validateFieldStructure(xml);
+      expect(ok).toBe(false);
     },
   );
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
   test(
     'w:instrText after the separator (in the result section) is rejected',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let xml = '';
       let ok = true;
 
-      await given('a field whose w:instrText is placed AFTER w:fldChar separate', () => {
+      {
         xml = buildDoc(
           `<w:p>` +
             `<w:r><w:fldChar w:fldCharType="begin"/></w:r>` +
@@ -100,23 +81,20 @@ describe('validateFieldStructure', () => {
             `<w:r><w:fldChar w:fldCharType="end"/></w:r>` +
             `</w:p>`,
         );
-      });
-      await when('the document is validated', () => {
-        ok = validateFieldStructure(xml);
-      });
-      await then('it is rejected', () => {
-        expect(ok).toBe(false);
-      });
+      }
+      ok = validateFieldStructure(xml);
+      expect(ok).toBe(false);
     },
   );
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
   test(
     'unbalanced begin/end counts are rejected',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let xml = '';
       let ok = true;
 
-      await given('a field with two begins and only one end', () => {
+      {
         xml = buildDoc(
           `<w:p>` +
             `<w:r><w:fldChar w:fldCharType="begin"/></w:r>` +
@@ -124,44 +102,35 @@ describe('validateFieldStructure', () => {
             `<w:r><w:fldChar w:fldCharType="end"/></w:r>` +
             `</w:p>`,
         );
-      });
-      await when('the document is validated', () => {
-        ok = validateFieldStructure(xml);
-      });
-      await then('it is rejected', () => {
-        expect(ok).toBe(false);
-      });
+      }
+      ok = validateFieldStructure(xml);
+      expect(ok).toBe(false);
     },
   );
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
   test(
     'ECMA-376 fragmented field modification (unwrapped fldChars + ins/del instrText) is valid',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let xml = '';
       let ok = false;
 
-      await given(
-        'a field where w:fldChar markers remain unwrapped while w:instrText/w:delInstrText fragment into <w:ins>/<w:del>',
-        () => {
+      {
           xml = buildDoc(`<w:p>${MODIFIED_FIELD_FRAGMENTED}</w:p>`);
-        },
-      );
-      await when('the document is validated', () => {
-        ok = validateFieldStructure(xml);
-      });
-      await then('it passes', () => {
-        expect(ok).toBe(true);
-      });
+        }
+      ok = validateFieldStructure(xml);
+      expect(ok).toBe(true);
     },
   );
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
   test(
     'w:delInstrText outside <w:del> is rejected (ECMA-376 DeletedFieldCode)',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let xml = '';
       let ok = true;
 
-      await given('a field where w:delInstrText appears in a run NOT wrapped by <w:del>', () => {
+      {
         xml = buildDoc(
           `<w:p>` +
             `<w:r><w:fldChar w:fldCharType="begin"/></w:r>` +
@@ -170,45 +139,39 @@ describe('validateFieldStructure', () => {
             `<w:r><w:fldChar w:fldCharType="end"/></w:r>` +
             `</w:p>`,
         );
-      });
-      await when('the document is validated', () => {
-        ok = validateFieldStructure(xml);
-      });
-      await then('it is rejected', () => {
-        expect(ok).toBe(false);
-      });
+      }
+      ok = validateFieldStructure(xml);
+      expect(ok).toBe(false);
     },
   );
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
   test(
     'w:delInstrText inside <w:del> but outside any field body is rejected',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let xml = '';
       let ok = true;
 
-      await given('a <w:del> wrapping w:delInstrText with no enclosing field begin/separate', () => {
+      {
         xml = buildDoc(
           `<w:p>` +
             `<w:del><w:r><w:delInstrText> NUMPAGES </w:delInstrText></w:r></w:del>` +
             `</w:p>`,
         );
-      });
-      await when('the document is validated', () => {
-        ok = validateFieldStructure(xml);
-      });
-      await then('it is rejected', () => {
-        expect(ok).toBe(false);
-      });
+      }
+      ok = validateFieldStructure(xml);
+      expect(ok).toBe(false);
     },
   );
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
   test(
     'w:fldChar nested inside <w:del> is accepted (Word and Aspose both emit it)',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let xml = '';
       let ok = true;
 
-      await given('a <w:del> wrapping a balanced begin/end field-character pair', () => {
+      {
         xml = buildDoc(
           `<w:p>` +
             `<w:del>` +
@@ -217,45 +180,33 @@ describe('validateFieldStructure', () => {
             `</w:del>` +
             `</w:p>`,
         );
-      });
-      await when('the document is validated', () => {
-        ok = validateFieldStructure(xml);
-      });
-      await then('it is accepted', () => {
-        // Not a violation. The Transitional schema reaches w:fldChar from w:del
-        // (CT_RunTrackChange -> EG_ContentRunContent -> w:r -> EG_RunInnerContent),
-        // and Word 16.112 and Aspose.Words 25.10 both emit whole deleted fields
-        // this way on real input. The former rule (issue #217) came from a
-        // research summary rather than the standard, and enforcing it left
-        // deleted fields as unrenderable husks.
-        expect(ok).toBe(true);
-      });
+      }
+      ok = validateFieldStructure(xml);
+      expect(ok).toBe(true);
     },
   );
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
   test(
     'w:fldChar inside <w:ins> is allowed (insertion of a new field is conformant)',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let xml = '';
       let ok = false;
 
-      await given('an insertion wrapping a complete NUMPAGES field', () => {
+      {
         xml = buildDoc(`<w:p><w:ins>${COMPLETE_FIELD}</w:ins></w:p>`);
-      });
-      await when('the document is validated', () => {
-        ok = validateFieldStructure(xml);
-      });
-      await then('it passes', () => {
-        expect(ok).toBe(true);
-      });
+      }
+      ok = validateFieldStructure(xml);
+      expect(ok).toBe(true);
     },
   );
 });
 
 describe('strict ancillary field structure', () => {
-  strictTest.openspec('[SDX-ANC-STRICT-01] Strict-only malformed shapes are rejected')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  test(
     'rejects strict-only marker defects with distinct issue codes',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       const cases = [
         {
           code: 'FIELD_STRAY_SEPARATOR',
@@ -297,31 +248,29 @@ describe('strict ancillary field structure', () => {
       ];
       let observed: Array<{ code: string; strict: boolean; leanPinned: boolean }> = [];
 
-      await given('strict-only malformed field marker stories', () => {});
-      await when('both runtime predicates evaluate each story', () => {
-        observed = cases.map(({ code, xml }) => ({
-          code,
-          strict: validateStrictFieldStructure(xml),
-          leanPinned: validateFieldStructure(xml),
-        }));
-      });
-      await then('strict validation rejects every case with the expected code', () => {
+      observed = cases.map(({ code, xml }) => ({
+        code,
+        strict: validateStrictFieldStructure(xml),
+        leanPinned: validateFieldStructure(xml),
+      }));
+      {
         for (const [index, item] of observed.entries()) {
           expect(item.strict).toBe(false);
           expect(collectStrictFieldStructureIssues(cases[index]!.xml).map((issue) => issue.code))
             .toContain(item.code);
           expect(item.leanPinned).toBe(cases[index]!.leanPinnedPasses);
         }
-      });
+      }
     },
   );
 
-  strictTest.openspec('[SDX-ANC-STRICT-02] Valid optional separators and nested stacks pass')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  test(
     'accepts begin-end-only and properly stacked nested fields',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let stories: string[] = [];
 
-      await given('a begin-end-only field and a properly nested field', () => {
+      {
         stories = [
           buildDoc(
             `<w:p>` +
@@ -344,22 +293,22 @@ describe('strict ancillary field structure', () => {
               `</w:p>`,
           ),
         ];
-      });
-      await when('strict validation runs', () => {});
-      await then('both valid stack shapes pass', () => {
+      }
+      {
         for (const xml of stories) expect(validateStrictFieldStructure(xml)).toBe(true);
-      });
+      }
     },
   );
 
-  strictTest.openspec('[SDX-ANC-STRICT-03] Legacy permissive behavior remains stable')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  test(
     'keeps the original predicate intentionally unchanged',
-    async ({ then }: AllureBddContext) => {
-      await then('a stray separator remains tolerated only by the legacy predicate', () => {
+    async () => {
+      {
         const xml = buildDoc(`<w:p><w:r><w:fldChar w:fldCharType="separate"/></w:r></w:p>`);
         expect(validateFieldStructure(xml)).toBe(true);
         expect(validateStrictFieldStructure(xml)).toBe(false);
-      });
+      }
     },
   );
 });
@@ -414,37 +363,33 @@ const DOC_WITH_OPEN_FIELD_AND_FOOTNOTE_REF = buildDoc(
 );
 
 describe('validateFieldStructure: per-story (issue #212)', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
   test(
     'balanced field inside a footnote entry is valid',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let stories: ReturnType<typeof splitStories> = [];
       let ok = false;
 
-      await given('a footnote entry containing a complete NUMPAGES field', () => {
+      {
         const footnotesXml = buildFootnotes([
           { id: '1', content: `<w:p>${COMPLETE_FIELD}</w:p>` },
         ]);
         stories = splitStories(DOC_WITH_FOOTNOTE_REF, [footnotesXml], [null]);
-      });
-      await when('the multi-story input is validated', () => {
-        ok = validateFieldStructure(stories);
-      });
-      await then('it passes', () => {
-        expect(ok).toBe(true);
-      });
+      }
+      ok = validateFieldStructure(stories);
+      expect(ok).toBe(true);
     },
   );
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
   test(
     'field that opens in the main body and "ends" in a footnote is rejected',
-    async ({ given, when, then, and }: AllureBddContext) => {
+    async () => {
       let stories: ReturnType<typeof splitStories> = [];
       let ok = true;
       let globalCountsBalance = false;
 
-      await given(
-        'a body with an unclosed fldChar[begin] and a footnote whose only fldChar is an unbalanced end',
-        () => {
+      {
           const footnotesXml = buildFootnotes([
             {
               id: '1',
@@ -461,27 +406,21 @@ describe('validateFieldStructure: per-story (issue #212)', () => {
           const begins = (allXml.match(/w:fldCharType="begin"/g) ?? []).length;
           const ends = (allXml.match(/w:fldCharType="end"/g) ?? []).length;
           globalCountsBalance = begins === ends;
-        },
-      );
-      await and('global fldChar begin/end counts across all stories happen to balance', () => {
-        expect(globalCountsBalance).toBe(true);
-      });
-      await when('the multi-story input is validated', () => {
-        ok = validateFieldStructure(stories);
-      });
-      await then('it is rejected — the unbalanced body story trips the per-story check', () => {
-        expect(ok).toBe(false);
-      });
+        }
+      expect(globalCountsBalance).toBe(true);
+      ok = validateFieldStructure(stories);
+      expect(ok).toBe(false);
     },
   );
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
   test(
     'a footnote with an unclosed field is rejected',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let stories: ReturnType<typeof splitStories> = [];
       let ok = true;
 
-      await given('a body without fields and a footnote whose field begin has no matching end', () => {
+      {
         const footnotesXml = buildFootnotes([
           {
             id: '1',
@@ -495,23 +434,20 @@ describe('validateFieldStructure: per-story (issue #212)', () => {
           },
         ]);
         stories = splitStories(DOC_WITH_FOOTNOTE_REF, [footnotesXml], [null]);
-      });
-      await when('the multi-story input is validated', () => {
-        ok = validateFieldStructure(stories);
-      });
-      await then('it is rejected', () => {
-        expect(ok).toBe(false);
-      });
+      }
+      ok = validateFieldStructure(stories);
+      expect(ok).toBe(false);
     },
   );
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
   test(
     'separator footnote entries with no field content pass',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let stories: ReturnType<typeof splitStories> = [];
       let ok = false;
 
-      await given('a footnotes sidecar containing only the standard separator entries', () => {
+      {
         const footnotesXml = buildFootnotes([
           { id: '-1', type: 'separator', content: `<w:p><w:r><w:separator/></w:r></w:p>` },
           {
@@ -525,23 +461,20 @@ describe('validateFieldStructure: per-story (issue #212)', () => {
           [footnotesXml],
           [null],
         );
-      });
-      await when('the multi-story input is validated', () => {
-        ok = validateFieldStructure(stories);
-      });
-      await then('it passes', () => {
-        expect(ok).toBe(true);
-      });
+      }
+      ok = validateFieldStructure(stories);
+      expect(ok).toBe(true);
     },
   );
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
   test(
     'a balanced field inside an endnote entry is valid',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let stories: ReturnType<typeof splitStories> = [];
       let ok = false;
 
-      await given('an endnotes sidecar with one entry containing a complete field', () => {
+      {
         const endnotesXml = buildEndnotes([
           { id: '1', content: `<w:p>${COMPLETE_FIELD}</w:p>` },
         ]);
@@ -550,34 +483,24 @@ describe('validateFieldStructure: per-story (issue #212)', () => {
           [null],
           [endnotesXml],
         );
-      });
-      await when('the multi-story input is validated', () => {
-        ok = validateFieldStructure(stories);
-      });
-      await then('it passes', () => {
-        expect(ok).toBe(true);
-      });
+      }
+      ok = validateFieldStructure(stories);
+      expect(ok).toBe(true);
     },
   );
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
   test(
     'missing footnote/endnote sidecars yield a single document story',
-    async ({ given, when, then, and }: AllureBddContext) => {
+    async () => {
       let stories: ReturnType<typeof splitStories> = [];
 
-      await given('a document with no footnote or endnote sidecars', () => {
+      {
         stories = splitStories(buildDoc(`<w:p><w:r><w:t>hi</w:t></w:r></w:p>`), [null], [null]);
-      });
-      await when('split into stories', () => {
-        // no-op; splitStories already ran
-      });
-      await then('only the document story is emitted', () => {
-        expect(stories).toHaveLength(1);
-        expect(stories[0]?.label).toBe('document');
-      });
-      await and('validation still succeeds via the array path', () => {
-        expect(validateFieldStructure(stories)).toBe(true);
-      });
+      }
+      expect(stories).toHaveLength(1);
+      expect(stories[0]?.label).toBe('document');
+      expect(validateFieldStructure(stories)).toBe(true);
     },
   );
 });

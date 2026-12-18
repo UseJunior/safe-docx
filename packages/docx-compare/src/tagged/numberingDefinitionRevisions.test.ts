@@ -1,4 +1,4 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import JSZip from 'jszip';
 import { spawnSync } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -10,11 +10,7 @@ import { compareDocumentsAtomizer } from './pipeline.js';
 import { trackNumberingDefinitionChanges } from './numberingDefinitionRevisions.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import { formatUnrepresentedChangeWarnings } from '../unrepresented-change-warnings.js';
-import { testAllure } from '../testing/allure-test.js';
 
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: 'Numbering Definition Revisions' });
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const schemaScript = fileURLToPath(new URL('../../../../scripts/check_emitted_document_schema.mjs', import.meta.url));
@@ -120,7 +116,8 @@ function level0(xml: string, abstractNumId: string): Element {
 }
 
 describe('list definitions that differ between the two documents (#1644)', () => {
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.29' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  test(
     'records the level indent as a pPrChange and lists the level text as unrepresented',
     async () => {
       const original = await build();
@@ -156,7 +153,8 @@ describe('list definitions that differ between the two documents (#1644)', () =>
     60000,
   );
 
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.9.22' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.22
+  test(
     'reject restores the original level properties and accept keeps the revised ones with no record left',
     async () => {
       const original = await build();
@@ -180,7 +178,8 @@ describe('list definitions that differ between the two documents (#1644)', () =>
     },
   );
 
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.9.6' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.6
+  test(
     'leaves the numbering part untouched and lists nothing when the definitions match',
     async () => {
       const original = await build();
@@ -191,7 +190,8 @@ describe('list definitions that differ between the two documents (#1644)', () =>
     },
   );
 
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.31' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  test(
     'records number-text run properties and a level override, and lists a changed start override',
     async () => {
       const addOverride = (start: string, indent: string, bold: boolean) => (xml: string) => xml.replace(
@@ -232,7 +232,8 @@ describe('list definitions that differ between the two documents (#1644)', () =>
     60000,
   );
 
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.9.6' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.6
+  test(
     'pairs a renumbered definition by its nsid and records its level change',
     async () => {
       const original = await build();
@@ -251,7 +252,8 @@ describe('list definitions that differ between the two documents (#1644)', () =>
     },
   );
 
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.9.6' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.6
+  test(
     'does not pair a definition whose nsid changed: no record, its instance listed as rebound',
     async () => {
       const original = await build();
@@ -270,7 +272,8 @@ describe('list definitions that differ between the two documents (#1644)', () =>
     },
   );
 
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.9.6' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.6
+  test(
     'lists an instance rebound to another abstract definition without comparing its overrides',
     async () => {
       const original = await build();
@@ -288,7 +291,8 @@ describe('list definitions that differ between the two documents (#1644)', () =>
     },
   );
 
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.29' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  test(
     'keeps a prior level record and its author when the current properties are unchanged',
     async () => {
       const prior = (xml: string) => xml.replace(
@@ -306,7 +310,8 @@ describe('list definitions that differ between the two documents (#1644)', () =>
     },
   );
 
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.31' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  test(
     'carries the markup-compatibility context of an extension the original snapshot holds',
     async () => {
       // The original level's number-text run properties hold an ignorable
@@ -333,7 +338,8 @@ describe('list definitions that differ between the two documents (#1644)', () =>
     60000,
   );
 
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.31' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  test(
     'carries an ignorable scope the original declares below the part root',
     async () => {
       const W14 = 'http://schemas.microsoft.com/office/word/2010/wordml';
@@ -365,7 +371,8 @@ describe('list definitions that differ between the two documents (#1644)', () =>
     60000,
   );
 
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.29' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  test(
     'gives a new style record an identifier no numbering record holds',
     async () => {
       // An unchanged numbering record (id 1) on both sides; only Normal's

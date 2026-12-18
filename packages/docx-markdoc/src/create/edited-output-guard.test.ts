@@ -2,17 +2,9 @@ import { createHash } from 'node:crypto';
 import { link, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect } from 'vitest';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import type { PdfRenderTools } from '../pdf/tools.js';
 import { parseCreateCliArgs, runCreateCommand } from './cli-create.js';
-
-const TEST_FEATURE = 'add-markdoc-document-creation';
-const test = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Issue 1186 protect edited create outputs',
-  severity: 'critical',
-});
 
 const noPdf: PdfRenderTools = { resolve: () => null, run: async () => ({ code: 1, stdout: '', stderr: '' }) };
 const sha256 = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
@@ -79,7 +71,7 @@ describe('Traceability: create never silently replaces an edited DOCX', () => {
     }
   });
 
-  test.openspec('[SDX-MDOC-CREATE-14] --replace rebuilds only the DOCX the last build certified')(
+  test(
     'Scenario: --replace rebuilds only the DOCX the last build certified',
     async () => {
       const { dir, source, out, docx, certificate, snapshot, failure } = await setup();
@@ -131,7 +123,7 @@ describe('Traceability: create never silently replaces an edited DOCX', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-CREATE-14] --dangerously-overwrite-edited-docx keeps the exact edited bytes')(
+  test(
     'Scenario: --dangerously-overwrite-edited-docx keeps the exact edited bytes',
     async () => {
       const { dir, source, out, docx, certificate, failure, snapshot } = await setup();
@@ -183,7 +175,7 @@ describe('Traceability: create never silently replaces an edited DOCX', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-CREATE-14] an edit made during the build is caught at publication')(
+  test(
     'Scenario: an edit made during the build is caught at publication',
     async () => {
       const { dir, source, out, docx, failure, snapshot } = await setup();

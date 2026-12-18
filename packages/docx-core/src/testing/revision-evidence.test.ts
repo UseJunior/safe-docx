@@ -1,12 +1,10 @@
-import { describe, expect } from 'vitest';
-import { testAllure } from './allure-test.js';
+import { describe, expect, test } from 'vitest';
 import {
   revisionEvidence,
   revisionEvidenceCases,
   type RevisionEvidenceContext,
 } from './revision-evidence.js';
 
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Revision Evidence Contract' });
 
 interface Fixture {
   stories: Record<string, string>;

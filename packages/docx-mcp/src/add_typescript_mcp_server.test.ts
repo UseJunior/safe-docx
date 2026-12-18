@@ -1,4 +1,4 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -21,7 +21,6 @@ import {
   makeMinimalDocx,
   readDocumentXmlFromPath,
 } from './testing/docx_test_utils.js';
-import { testAllure, type AllureBddContext } from './testing/allure-test.js';
 import { openSession, assertSuccess, registerCleanup, createTrackedTempDir, createTestSessionManager } from './testing/session-test-utils.js';
 
 type ToolName = (typeof MCP_TOOLS)[number]['name'];
@@ -41,18 +40,11 @@ interface PackageJsonMetadata {
   license?: string;
 }
 
-const TEST_FEATURE = 'add-typescript-mcp-server';
-
 describe('TypeScript MCP server behavior', () => {
-  const test = testAllure.epic('Document Editing').withLabels({ feature: TEST_FEATURE });
-  const humanReadableTest = test.allure({
-    tags: ['human-readable'],
-    parameters: { audience: 'non-technical' },
-  });
 
   registerCleanup();
 
-  humanReadableTest.openspec('Zero-friction installation on Claude Desktop')('Scenario: Zero-friction installation on Claude Desktop + core tools registered', async () => {
+  test('Scenario: Zero-friction installation on Claude Desktop + core tools registered', async () => {
     const packageJsonPath = fileURLToPath(new URL('../package.json', import.meta.url));
     const pkg = JSON.parse(await fs.readFile(packageJsonPath, 'utf-8')) as PackageJsonMetadata;
 
@@ -83,7 +75,7 @@ describe('TypeScript MCP server behavior', () => {
     }
   });
 
-  humanReadableTest.openspec('NPM package availability')('Scenario: NPM package availability metadata includes type definitions', async () => {
+  test('Scenario: NPM package availability metadata includes type definitions', async () => {
     const packageJsonPath = fileURLToPath(new URL('../package.json', import.meta.url));
     const pkg = JSON.parse(await fs.readFile(packageJsonPath, 'utf-8')) as PackageJsonMetadata;
     expect(pkg.types).toBe('dist/index.d.ts');
@@ -91,7 +83,7 @@ describe('TypeScript MCP server behavior', () => {
     expect(pkg.license).toBe('Apache-2.0');
   });
 
-  humanReadableTest.openspec('Read-only tools annotated correctly')('Scenario: Read-only tools annotated correctly', async () => {
+  test('Scenario: Read-only tools annotated correctly', async () => {
     const readOnlyTools = new Set(['read_file', 'grep', 'get_sections', 'has_tracked_changes', 'get_file_status']);
     for (const tool of MCP_TOOLS) {
       if (!readOnlyTools.has(tool.name)) continue;
@@ -100,7 +92,7 @@ describe('TypeScript MCP server behavior', () => {
     }
   });
 
-  humanReadableTest.openspec('Destructive tools annotated correctly')('Scenario: Destructive tools annotated correctly', async () => {
+  test('Scenario: Destructive tools annotated correctly', async () => {
     const destructiveTools = new Set(['batch_edit', 'replace_text', 'insert_paragraph', 'format_layout', 'format_numbering', 'format_section', 'insert_section_break', 'save']);
     for (const tool of MCP_TOOLS) {
       if (!destructiveTools.has(tool.name)) continue;
@@ -109,7 +101,7 @@ describe('TypeScript MCP server behavior', () => {
     }
   });
 
-  humanReadableTest.openspec('Session creation')('Scenario: Session creation', async () => {
+  test('Scenario: Session creation', async () => {
     const mgr = createTestSessionManager();
     const { inputPath } = await openSession(['Hello world'], { mgr });
 
@@ -120,7 +112,7 @@ describe('TypeScript MCP server behavior', () => {
     expect(statusMeta.save_defaults?.default_save_format).toBe('both');
   });
 
-  humanReadableTest.openspec('Session expiration auto-reopens')('Scenario: Session expiration auto-reopens', async () => {
+  test('Scenario: Session expiration auto-reopens', async () => {
     const mgr = createTestSessionManager({ ttlMs: 5 });
     const { inputPath } = await openSession(['Hello world'], { mgr });
     await sleep(15);
@@ -130,7 +122,7 @@ describe('TypeScript MCP server behavior', () => {
     expect(read.session_resolution).toBe('opened');
   });
 
-  humanReadableTest.openspec('Concurrent sessions')('Scenario: Concurrent sessions', async () => {
+  test('Scenario: Concurrent sessions', async () => {
     const mgr = createTestSessionManager();
     const a = await openSession(['Alpha value'], { mgr });
     const b = await openSession(['Beta value'], { mgr });
@@ -152,7 +144,7 @@ describe('TypeScript MCP server behavior', () => {
     expect(String(readB.content)).toContain('Beta value');
   });
 
-  humanReadableTest.openspec('macOS compatibility')('Scenario: macOS compatibility (~ path expansion + stdio transport)', async () => {
+  test('Scenario: macOS compatibility (~ path expansion + stdio transport)', async () => {
     const mgr = createTestSessionManager();
     const tempHome = await createTrackedTempDir('safe-docx-home-');
     const inputName = 'tilde-open.docx';
@@ -171,10 +163,9 @@ describe('TypeScript MCP server behavior', () => {
     expect(MCP_TRANSPORT).toBe('stdio');
   });
 
-  humanReadableTest.openspec('Windows compatibility')('Scenario: Windows compatibility (backslash path handling + stdio transport)', async ({ and }: AllureBddContext) => {
+  test('Scenario: Windows compatibility (backslash path handling + stdio transport)', async () => {
     expect(MCP_TRANSPORT).toBe('stdio');
     if (process.platform !== 'win32') {
-      await and('Non-Windows runner: backslash path behavior validated in win32 CI only', async () => {});
       return;
     }
 
@@ -188,7 +179,7 @@ describe('TypeScript MCP server behavior', () => {
     expect(opened.success).toBe(true);
   });
 
-  humanReadableTest.openspec('File not found error')('Scenario: File not found error', async () => {
+  test('Scenario: File not found error', async () => {
     const mgr = createTestSessionManager();
     const opened = await openDocument(mgr, { file_path: '/definitely/not/found/input.docx' });
     expect(opened.success).toBe(false);
@@ -196,7 +187,7 @@ describe('TypeScript MCP server behavior', () => {
     expect(opened.error.code).toBe('FILE_NOT_FOUND');
   });
 
-  humanReadableTest.openspec('Invalid file type error')('Scenario: Invalid file type error', async () => {
+  test('Scenario: Invalid file type error', async () => {
     const mgr = createTestSessionManager();
     const tmpDir = await createTrackedTempDir('safe-docx-invalid-type-');
     const txtPath = path.join(tmpDir, 'input.txt');
@@ -208,7 +199,7 @@ describe('TypeScript MCP server behavior', () => {
     expect(opened.error.code).toBe('INVALID_FILE_TYPE');
   });
 
-  humanReadableTest.openspec('File not found error')('Scenario: File not found error', async () => {
+  test('Scenario: File not found error', async () => {
     const mgr = createTestSessionManager();
     const res = await readFile(mgr, { file_path: '/nonexistent/path/to/doc.docx' });
     expect(res.success).toBe(false);
@@ -216,7 +207,7 @@ describe('TypeScript MCP server behavior', () => {
     expect(res.error.code).toBe('FILE_NOT_FOUND');
   });
 
-  humanReadableTest.openspec('open_document tool')('Scenario: open_document tool', async () => {
+  test('Scenario: open_document tool', async () => {
     const mgr = createTestSessionManager();
     const tmpDir = await createTrackedTempDir('safe-docx-open-tool-');
     const inputPath = path.join(tmpDir, 'input.docx');
@@ -230,7 +221,7 @@ describe('TypeScript MCP server behavior', () => {
     expect(typeof openMeta.document?.paragraphs).toBe('number');
   });
 
-  humanReadableTest.openspec('read_file tool')('Scenario: read_file tool', async () => {
+  test('Scenario: read_file tool', async () => {
     const mgr = createTestSessionManager();
     const { inputPath } = await openSession(['Read tool paragraph'], { mgr });
     const read = await readFile(mgr, { file_path: inputPath, format: 'simple' });
@@ -240,7 +231,7 @@ describe('TypeScript MCP server behavior', () => {
     expect(typeof read.has_more).toBe('boolean');
   });
 
-  humanReadableTest.openspec('grep tool')('Scenario: grep tool', async () => {
+  test('Scenario: grep tool', async () => {
     const mgr = createTestSessionManager();
     const tmpDir = await createTrackedTempDir('safe-docx-grep-tool-');
     const inputPath = path.join(tmpDir, 'input.docx');
@@ -262,7 +253,7 @@ describe('TypeScript MCP server behavior', () => {
     expect(typeof (res.matches as Array<{ header: string }>)[0]?.header).toBe('string');
   });
 
-  humanReadableTest.openspec('replace_text tool')('Scenario: replace_text tool', async () => {
+  test('Scenario: replace_text tool', async () => {
     const mgr = createTestSessionManager();
     const { inputPath, firstParaId: paraId } = await openSession(['Edit me'], { mgr });
     const edited = await replaceText(mgr, {
@@ -276,7 +267,7 @@ describe('TypeScript MCP server behavior', () => {
     expect(edited.replacements_made).toBe(1);
   });
 
-  humanReadableTest.openspec('insert_paragraph tool')('Scenario: insert_paragraph tool', async () => {
+  test('Scenario: insert_paragraph tool', async () => {
     const mgr = createTestSessionManager();
     const { inputPath, firstParaId: paraId } = await openSession(['Anchor paragraph'], { mgr });
     const inserted = await insertParagraph(mgr, {
@@ -290,7 +281,7 @@ describe('TypeScript MCP server behavior', () => {
     expect(String(inserted.new_paragraph_id)).toMatch(/^_bk_[0-9a-f]{10}$/);
   });
 
-  humanReadableTest.openspec('Unsafe insertion returns corrective guidance')('Scenario: Unsafe insertion returns corrective guidance', async () => {
+  test('Scenario: Unsafe insertion returns corrective guidance', async () => {
     const paragraph = (level: number, text: string) => `<w:p><w:pPr><w:outlineLvl w:val="${level}"/></w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>`;
     const xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${paragraph(0, 'Parent.')}${paragraph(1, 'Child.')}${paragraph(2, 'Grandchild.')}${paragraph(0, 'Sibling.')}</w:body></w:document>`;
     const session = await openSession([], { xml });
@@ -309,7 +300,7 @@ describe('TypeScript MCP server behavior', () => {
     }));
   });
 
-  humanReadableTest.openspec('download tool')('Scenario: download tool', async () => {
+  test('Scenario: download tool', async () => {
     const mgr = createTestSessionManager();
     const tmpDir = await createTrackedTempDir('safe-docx-download-tool-');
     const inputPath = path.join(tmpDir, 'input.docx');
@@ -329,7 +320,7 @@ describe('TypeScript MCP server behavior', () => {
     await expect(fs.stat(outputPath)).resolves.toBeTruthy();
   });
 
-  humanReadableTest.openspec('get_file_status tool')('Scenario: get_file_status tool', async () => {
+  test('Scenario: get_file_status tool', async () => {
     const mgr = createTestSessionManager();
     const { inputPath } = await openSession(['Status paragraph'], { mgr });
     const status = await getFileStatus(mgr, { file_path: inputPath });
@@ -339,7 +330,7 @@ describe('TypeScript MCP server behavior', () => {
     expect(typeof status.edit_revision).toBe('number');
   });
 
-  humanReadableTest.openspec('Format-preserving text replacement')('Scenario: Format-preserving text replacement + bookmark-based targeting', async () => {
+  test('Scenario: Format-preserving text replacement + bookmark-based targeting', async () => {
     const mgr = createTestSessionManager();
     const xml =
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
@@ -356,7 +347,6 @@ describe('TypeScript MCP server behavior', () => {
 
     const opened = await openDocument(mgr, { file_path: inputPath });
     assertSuccess(opened, 'open');
-    const filePath = opened.file_path as string;
 
     const before = await readFile(mgr, { file_path: inputPath, format: 'simple' });
     assertSuccess(before, 'read before');
@@ -393,7 +383,7 @@ describe('TypeScript MCP server behavior', () => {
     expect(outXml.includes('<w:b')).toBe(true);
   });
 
-  humanReadableTest.openspec('Bookmark-based targeting')('Scenario: Bookmark-based targeting', async () => {
+  test('Scenario: Bookmark-based targeting', async () => {
     const mgr = createTestSessionManager();
     const xml =
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
@@ -433,7 +423,7 @@ describe('TypeScript MCP server behavior', () => {
     expect(String(secondOnly.content)).toContain('Updated paragraph text');
   });
 
-  humanReadableTest.openspec('No XML corruption')('Scenario: No XML corruption after edit + insert + download workflow', async () => {
+  test('Scenario: No XML corruption after edit + insert + download workflow', async () => {
     const mgr = createTestSessionManager();
     const tmpDir = await createTrackedTempDir('safe-docx-ooxml-');
     const inputPath = path.join(tmpDir, 'input.docx');

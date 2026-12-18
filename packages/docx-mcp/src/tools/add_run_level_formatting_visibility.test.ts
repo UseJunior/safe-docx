@@ -1,18 +1,15 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import path from 'node:path';
 
 import { readFile } from './read_file.js';
 import { replaceText } from './replace_text.js';
 import { save } from './save.js';
-import { testAllure } from '../testing/allure-test.js';
 import {
   assertSuccess,
   parseOutputXml,
   registerCleanup,
   openSession,
 } from '../testing/session-test-utils.js';
-
-const TEST_FEATURE = 'add-run-level-formatting-visibility';
 
 const CONTENT_TYPES_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
@@ -72,15 +69,10 @@ function buildEditFixtureXml(): string {
 }
 
 describe('Traceability: Run-Level Formatting Visibility', () => {
-  const test = testAllure.epic('Document Editing').withLabels({ feature: TEST_FEATURE });
-  const humanReadableTest = test.allure({
-    tags: ['human-readable'],
-    parameters: { audience: 'non-technical' },
-  });
 
   registerCleanup();
 
-  humanReadableTest.openspec('TOON output shows inline formatting tags at run boundaries by default')(
+  test(
     'Scenario: TOON output shows inline formatting tags at run boundaries by default',
     async () => {
       const { mgr, filePath } = await openSession([], {
@@ -104,7 +96,7 @@ describe('Traceability: Run-Level Formatting Visibility', () => {
     },
   );
 
-  humanReadableTest.openspec('show_formatting=false suppresses inline tags')(
+  test(
     'Scenario: show_formatting=false suppresses inline tags',
     async () => {
       const { mgr, filePath } = await openSession([], {
@@ -129,7 +121,7 @@ describe('Traceability: Run-Level Formatting Visibility', () => {
     },
   );
 
-  humanReadableTest.openspec('writable tag vocabulary matches replace_text new_string vocabulary')(
+  test(
     'Scenario: writable tag vocabulary matches replace_text new_string vocabulary',
     async () => {
       const { mgr, filePath, firstParaId, tmpDir } = await openSession([], {

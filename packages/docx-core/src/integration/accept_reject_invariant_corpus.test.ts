@@ -27,9 +27,8 @@
  * round-trip. Representative accepted fixtures were additionally opened in
  * LibreOffice headless locally without a recovery prompt (see SUPPORT.md).
  */
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { XMLSerializer } from '@xmldom/xmldom';
-import { itAllure as it } from '../testing/allure-test.js';
 import { parseXml, serializeXml } from '../primitives/xml.js';
 import { acceptAIEdits, rejectAIEdits } from '../primitives/accept_ai_edits.js';
 import { validateDocument } from '../primitives/validate_document.js';

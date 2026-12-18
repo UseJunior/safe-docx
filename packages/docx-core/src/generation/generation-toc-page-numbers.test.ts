@@ -11,8 +11,7 @@
  * refused before compilation.
  */
 
-import { describe, expect } from 'vitest';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { readZipText } from '../primitives/zip.js';
 import { parseXml } from '../primitives/xml.js';
 import { generateDocx } from './compile.js';
@@ -20,12 +19,6 @@ import { GenerationSpecError } from './errors.js';
 import { pageReferenceInstruction, tableOfContentsInstruction } from './emit/run.js';
 import { checkGeneratedPackage } from './structural-checks.js';
 import type { BlockSpec, DocumentSpec, ParagraphSpec } from './types.js';
-
-const TEST_FEATURE = 'add-created-toc-page-numbers';
-const test = testAllure
-  .epic('Document Generation')
-  .withLabels({ feature: TEST_FEATURE })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.5.45' });
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -89,16 +82,14 @@ async function paragraphTokens(buffer: Buffer): Promise<string[][]> {
 }
 
 describe('Page-numbered tables of contents', () => {
-  test.openspec('[SDX-GEN-140] a page-numbered table of contents writes page references to table-of-contents bookmarks')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
+  test(
     'Scenario: a page-numbered table of contents writes page references to table-of-contents bookmarks',
-    async ({ given, then, attachPrettyJson }: AllureBddContext) => {
+    async () => {
       let buffer!: Buffer;
-      await given('a two-entry page-numbered table of contents and the two paragraphs its entries name', async () => {
-        buffer = await generateDocx(tocSpec(PAGE_NUMBERED_BLOCKS));
-        await attachPrettyJson('paragraphs', await paragraphTokens(buffer));
-      });
+      buffer = await generateDocx(tocSpec(PAGE_NUMBERED_BLOCKS));
 
-      await then('the TOC instruction drops \\n and each entry ends in a tab and a PAGEREF with its cached page', async () => {
+      {
         const [first, last] = await paragraphTokens(buffer);
         expect(tableOfContentsInstruction(OPENS)).toBe(' TOC \\f \\l "1-3" ');
         expect(tableOfContentsInstruction({ levels: OPENS.levels })).toBe(' TOC \\f \\l "1-3" \\n ');
@@ -106,21 +97,21 @@ describe('Page-numbered tables of contents', () => {
         expect(first).toEqual(['<begin>', '{ TOC \\f \\l "1-3" }', '<separate>', '1. Services', '\t', '<begin>', '{ PAGEREF _Toc000000001 \\h }', '<separate>', '2', '<end>']);
         // An empty cached page writes no result run: the reader fills it when fields update.
         expect(last).toEqual(['1.01 Engagement', '\t', '<begin>', '{ PAGEREF _Toc000000002 \\h }', '<separate>', '<end>', '<end>']);
-      });
+      }
 
-      await then('each table-of-contents bookmark encloses the paragraph\'s own bookmark and runs, before its TC entry', async () => {
+      {
         const [, , heading, body] = await paragraphTokens(buffer);
         expect(heading).toEqual(['[_Toc000000001', '[services', 'Services.', 'services]', '_Toc000000001]', '<begin>', '{ TC "1. Services" \\l 1 }', '<end>']);
         expect(body).toEqual(['[_Toc000000002', 'Engagement.', '_Toc000000002]', '<begin>', '{ TC "1.01 Engagement" \\l 2 }', '<end>']);
-      });
+      }
 
-      await then('the package passes the structural checks and compiles byte-identically', async () => {
+      {
         const result = await checkGeneratedPackage(buffer);
         expect(result.ok, JSON.stringify(result.issues)).toBe(true);
         expect((await generateDocx(tocSpec(PAGE_NUMBERED_BLOCKS))).equals(buffer)).toBe(true);
-      });
+      }
 
-      await then('page references and table-of-contents bookmarks a reader cannot resolve are refused', async () => {
+      {
         const paragraph = (extra: Partial<ParagraphSpec>, runs: ParagraphSpec['runs'] = [{ kind: 'text', text: 'x' }]): ParagraphSpec => ({ kind: 'paragraph', runs, ...extra });
         const entry = (reference: ParagraphSpec['runs'][number], opens: ParagraphSpec['tableOfContents'] = { opens: OPENS, closes: true }) => paragraph({ tableOfContents: opens }, [{ kind: 'text', text: 'A' }, { kind: 'tab' }, reference]);
         const target = paragraph({ tableOfContentsBookmark: '_Toc1' });
@@ -144,7 +135,7 @@ describe('Page-numbered tables of contents', () => {
         // A table-of-contents bookmark alone, with no other bookmark in the document, still compiles.
         const alone = await generateDocx(tocSpec([entry({ kind: 'pageReference', bookmark: '_Toc1', cachedResult: 'iv' }), target]));
         expect((await checkGeneratedPackage(alone)).ok).toBe(true);
-      });
+      }
     },
   );
 });

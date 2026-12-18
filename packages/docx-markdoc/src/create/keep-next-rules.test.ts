@@ -1,16 +1,8 @@
-import { describe, expect } from 'vitest';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { keptWithNextBeforeStyle } from './keep-next-rules.js';
 import { CREATION_STYLE } from './profile.js';
 import { lowerCreationMarkdoc } from './lower.js';
 import { projectSourceText } from './oracle.js';
-
-const TEST_FEATURE = 'create-automatic-keep-next-rules';
-const test = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Issue 1522 one rule set for create and the round-trip oracle',
-  severity: 'critical',
-});
 
 /** One paragraph for each automatic keep-with-next rule, and paragraphs next to them that must not be kept. */
 const FIXTURE = [

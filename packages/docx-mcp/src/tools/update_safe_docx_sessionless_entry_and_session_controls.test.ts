@@ -1,4 +1,4 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { findUniqueSubstringMatch } from '@usejunior/docx-core';
@@ -12,10 +12,7 @@ import { save } from './save.js';
 import { getFileStatus } from './get_file_status.js';
 import { closeFile } from './close_file.js';
 import { firstParaIdFromToon, makeMinimalDocx } from '../testing/docx_test_utils.js';
-import { testAllure } from '../testing/allure-test.js';
 import { assertSuccess, assertFailure, registerCleanup, createTrackedTempDir, createTestSessionManager } from '../testing/session-test-utils.js';
-
-const TEST_FEATURE = 'update-safe-docx-sessionless-entry-and-session-controls';
 
 async function createDoc(paragraphs: string[], name = 'input.docx'): Promise<string> {
   const tmpDir = await createTrackedTempDir('safe-docx-sessionless-');
@@ -27,17 +24,9 @@ async function createDoc(paragraphs: string[], name = 'input.docx'): Promise<str
 describe('Traceability: Sessionless Entry and Session Controls', () => {
   registerCleanup();
 
-  const test = testAllure.epic('Document Editing').withLabels({ feature: TEST_FEATURE });
 
-  const humanReadableTest = test.allure({
-    
-    tags: ['human-readable'],
-    
-    parameters: { audience: 'non-technical' },
-    
-  });
 
-  humanReadableTest.openspec('document tools accept file-first entry without pre-open')('Scenario: document tools accept file-first entry without pre-open', async () => {
+  test('Scenario: document tools accept file-first entry without pre-open', async () => {
     const mgr = createTestSessionManager();
     const inputPath = await createDoc(['Alpha clause']);
     const outputPath = path.join(path.dirname(inputPath), 'out.docx');
@@ -80,7 +69,7 @@ describe('Traceability: Sessionless Entry and Session Controls', () => {
     expect(status.file_path).toBe(inputPath);
   });
 
-  humanReadableTest.openspec('reuse policy selects most-recently-used session')('Scenario: reuse policy selects most-recently-used session', async () => {
+  test('Scenario: reuse policy selects most-recently-used session', async () => {
     const mgr = createTestSessionManager();
     const inputPath = await createDoc(['Reuse policy text']);
 
@@ -97,7 +86,7 @@ describe('Traceability: Sessionless Entry and Session Controls', () => {
     expect(reused.resolved_file_path).toBeTruthy();
   });
 
-  humanReadableTest.openspec('existing session reuse is non-blocking and warns via metadata')('Scenario: existing session reuse is non-blocking and warns via metadata', async () => {
+  test('Scenario: existing session reuse is non-blocking and warns via metadata', async () => {
     const mgr = createTestSessionManager();
     const inputPath = await createDoc(['Warning metadata text']);
 
@@ -127,39 +116,35 @@ describe('Traceability: Sessionless Entry and Session Controls', () => {
     expect(typeof context.last_used_at).toBe('string');
   });
 
-  humanReadableTest.openspec('missing file_path is rejected')('Scenario: missing file_path is rejected', async () => {
+  test('Scenario: missing file_path is rejected', async () => {
     const mgr = createTestSessionManager();
 
     const read = await readFile(mgr, {} as Record<string, unknown>);
     assertFailure(read, 'MISSING_FILE_PATH', 'missing file_path');
   });
 
-  humanReadableTest.openspec('quote-normalized fallback matches smart quotes and ASCII quotes')('Scenario: quote-normalized fallback matches smart quotes and ASCII quotes', async () => {
+  test('Scenario: quote-normalized fallback matches smart quotes and ASCII quotes', async () => {
     const match = findUniqueSubstringMatch('\u201CCompany\u201D means ABC Corp.', '"Company" means ABC Corp.');
     expect(match.status).toBe('unique');
     if (match.status !== 'unique') return;
     expect(match.mode).toBe('quote_normalized');
   });
 
-  humanReadableTest.openspec('flexible-whitespace fallback ignores spacing variance')('Scenario: flexible-whitespace fallback ignores spacing variance', async () => {
+  test('Scenario: flexible-whitespace fallback ignores spacing variance', async () => {
     const match = findUniqueSubstringMatch('The   Purchase   Price', 'The Purchase Price');
     expect(match.status).toBe('unique');
     if (match.status !== 'unique') return;
     expect(match.mode).toBe('flexible_whitespace');
   });
 
-  humanReadableTest.openspec('quote-optional fallback matches quoted and unquoted term references')('Scenario: quote-optional fallback matches quoted and unquoted term references', async () => {
+  test('Scenario: quote-optional fallback matches quoted and unquoted term references', async () => {
     const match = findUniqueSubstringMatch('The defined term is "Company".', 'defined term is Company.');
     expect(match.status).toBe('unique');
     if (match.status !== 'unique') return;
     expect(match.mode).toBe('quote_optional');
   });
 
-  humanReadableTest.openspec('quote-normalization scenarios are test-mapped in Allure coverage')('Scenario: quote-normalization scenarios are test-mapped in Allure coverage', async () => {
-    expect(true).toBe(true);
-  });
-
-  humanReadableTest.openspec('close file by path')('Scenario: close file by path', async () => {
+  test('Scenario: close file by path', async () => {
     const mgr = createTestSessionManager();
     const inputPath = await createDoc(['Clear me']);
     const opened = await openDocument(mgr, { file_path: inputPath });
@@ -176,7 +161,7 @@ describe('Traceability: Sessionless Entry and Session Controls', () => {
     expect(status.session_resolution).toBe('opened');
   });
 
-  humanReadableTest.openspec('close file by path clears the session for that file')('Scenario: close file by path clears the session for that file', async () => {
+  test('Scenario: close file by path clears the session for that file', async () => {
     const mgr = createTestSessionManager();
     const inputPath = await createDoc(['Clear by path']);
     const a = await openDocument(mgr, { file_path: inputPath });
@@ -189,14 +174,14 @@ describe('Traceability: Sessionless Entry and Session Controls', () => {
     expect(clearedPaths.length).toBe(1);
   });
 
-  humanReadableTest.openspec('close all files requires explicit confirmation')('Scenario: close all files requires explicit confirmation', async () => {
+  test('Scenario: close all files requires explicit confirmation', async () => {
     const mgr = createTestSessionManager();
     const clearAttempt = await closeFile(mgr, { clear_all: true });
     assertFailure(clearAttempt, 'CONFIRMATION_REQUIRED', 'confirmation');
   });
 
 
-  humanReadableTest.openspec('open_document remains callable with deprecation warning')('Scenario: open_document remains callable with deprecation warning', async () => {
+  test('Scenario: open_document remains callable with deprecation warning', async () => {
     const mgr = createTestSessionManager();
     const inputPath = await createDoc(['Deprecation warning']);
     const opened = await openDocument(mgr, { file_path: inputPath });

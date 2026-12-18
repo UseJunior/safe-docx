@@ -8,19 +8,12 @@
  * catch on the way out turns a timeout into a fallback or another error.
  */
 
-import { afterEach, describe, expect, vi } from 'vitest';
+import { afterEach, describe, expect, vi, test } from 'vitest';
 import { buildSyntheticDocx } from '@usejunior/docx-core';
 import { compareDocuments, comparisonErrorInfo } from '../index.js';
 import { compareDocumentsAtomizer } from '../tagged/pipeline.js';
-import { testAllure } from '../testing/allure-test.js';
 import { defaultSuitePairs, directions } from '../testing/comparisonPairs.js';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-
-const TEST_FEATURE = 'add-docx-compare-v1-contract';
-
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE, story: 'Time Budget', severity: 'critical' });
 
 const injection = vi.hoisted(() => ({ tripAt: Number.POSITIVE_INFINITY, checks: 0 }));
 
@@ -42,7 +35,7 @@ afterEach(() => {
 const outcome = (run: Promise<unknown>) => run.then(() => 'success', (error: unknown) => error);
 
 describe('time budget', () => {
-  test.openspec('an exceeded budget raises a timeout')(
+  test(
     'a comparison past its budget raises ComparisonTimeout with the stage it stopped at',
     async () => {
       const paragraphs = (word: string) => Array.from({ length: 400 }, (_, index) =>
@@ -55,7 +48,7 @@ describe('time budget', () => {
     120_000,
   );
 
-  test.openspec('an exceeded budget raises a timeout')(
+  test(
     'expiry at every budget check surfaces as a timeout, on both entry points',
     async () => {
       const textBox = defaultSuitePairs().find((candidate) => candidate.name === 'word-authored text box')!;

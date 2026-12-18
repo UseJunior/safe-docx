@@ -5,7 +5,7 @@
  * document.
  */
 
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { XmlPartParseError } from '@usejunior/docx-core';
 import {
   compareDocuments,
@@ -16,14 +16,7 @@ import {
 import { toComparisonError } from './errors.js';
 import { compareWithRevisionAttribution } from './markdoc.js';
 import { redactComparisonError } from './redaction.js';
-import { testAllure } from './testing/allure-test.js';
 import { FUZZ_AUTHOR, FUZZ_DATE, renderFuzzDocx } from './testing/structuralFuzz.js';
-
-const TEST_FEATURE = 'add-docx-compare-v1-contract';
-
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE, story: 'Error Redaction', severity: 'critical' });
 
 const SECRET = 'Zanzibarquokka';
 
@@ -53,7 +46,7 @@ async function proofFailure(errorDetail?: 'redacted' | 'full'): Promise<unknown>
 }
 
 describe('error redaction', () => {
-  test.openspec('redacted errors contain no document text')(
+  test(
     'a redacted proof failure keeps its class, code and failed checks and no paragraph text',
     async () => {
       const full = await proofFailure('full');

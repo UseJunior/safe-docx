@@ -1,5 +1,4 @@
-import { describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { parseXml } from './xml.js';
 import { DocxDocument } from './document.js';
 import { DocxZip } from './zip.js';
@@ -12,13 +11,6 @@ import { acceptStylePropertyChanges, rejectStylePropertyChanges } from './style_
 // the change records behind).
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Style definition revisions across accept and reject' })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.7.4.17' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.7.5.1' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.29' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.31' },
-  );
 
 const REV = (id: number) => `w:id="${id}" w:author="Comparison" w:date="2026-01-01T00:00:00Z"`;
 
@@ -93,6 +85,10 @@ async function stylesAfter(buffer: Buffer): Promise<Document> {
 }
 
 describe('style-definition revisions (#1586)', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.5.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
   test('accept_changes keeps the revised style definitions and drops every change record', async () => {
     const doc = await DocxDocument.load(await buildPackage());
     const result = await doc.acceptChanges();
@@ -112,6 +108,10 @@ describe('style-definition revisions (#1586)', () => {
     expect(props(wChild(wChild(style(root, 'Grid'), 'tblStylePr'), 'rPr'))).toEqual(['caps[]']);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.5.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
   test('reject restores the original style definitions and drops every change record', async () => {
     const doc = await DocxDocument.load(await buildPackage());
     const result = await doc.rejectChanges();
@@ -134,6 +134,10 @@ describe('style-definition revisions (#1586)', () => {
     expect(children(style(root, 'Normal')).map((c) => c.localName)).toEqual(['name', 'pPr', 'rPr']);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.5.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
   test('a styles part without change records is left byte-identical', async () => {
     const plain =
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="${W}">` +
@@ -147,6 +151,10 @@ describe('style-definition revisions (#1586)', () => {
     expect(await zip.readText('word/styles.xml')).toBe(plain);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.5.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
   test('selective accept and reject resolve only the targeted style records', async () => {
     const accepted = await DocxDocument.load(await buildPackage());
     const acceptResult = await accepted.acceptAIEdits({ revisionIds: ['9004'] });
@@ -165,6 +173,10 @@ describe('style-definition revisions (#1586)', () => {
     expect(wChild(wChild(style(root, 'Normal'), 'rPr'), 'rPrChange')).toBeDefined();
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.5.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
   test('an author selector keeps style and body records apart when an imported package reuses an id', async () => {
     const stylesXml =
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="${W}">` +
@@ -201,11 +213,19 @@ describe('style-definition revisions (#1586)', () => {
     expect(wChild(wChild(style(root, 'Normal'), 'rPr'), 'rPrChange')).toBeDefined();
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.5.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
   test('new revision ids are seeded above the style records', async () => {
     const doc = await DocxDocument.load(await buildPackage());
     expect(inferStartingRevisionIdState(...await doc.getRevisionSeedDocuments()).nextId).toBe(9009);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.5.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
   test('a table style keeps its own row and cell markers across reject', () => {
     const styles = parseXml(
       `<w:styles xmlns:w="${W}"><w:style w:type="table" w:styleId="T">` +
@@ -219,6 +239,10 @@ describe('style-definition revisions (#1586)', () => {
     expect(children(wChild(host, 'tcPr')).map((c) => c.localName)).toEqual(['hideMark', 'cellMerge']);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.5.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
   test('records outside a style property container and parts that are not a styles part are left alone', () => {
     const stray = parseXml(
       `<w:styles xmlns:w="${W}"><w:style w:type="paragraph" w:styleId="S">` +

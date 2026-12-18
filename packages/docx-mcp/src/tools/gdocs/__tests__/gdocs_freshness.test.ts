@@ -1,5 +1,4 @@
-import { afterEach, expect, vi } from 'vitest';
-import { testAllure } from '../../../testing/allure-test.js';
+import { afterEach, expect, vi, test } from 'vitest';
 import { SessionManager, type GDocsSession } from '../../../session/manager.js';
 import { gdocsFormatLayout } from '../format_layout.js';
 import { gdocsInsertParagraph } from '../insert_paragraph.js';
@@ -11,9 +10,6 @@ import { resolveCredentials } from '../../../../../google-docs-core/src/auth.js'
 import type { GoogleApiClient } from '../../../../../google-docs-core/src/api-client.js';
 
 vi.mock('../../../../../google-docs-core/src/auth.js', () => ({ resolveCredentials: vi.fn() }));
-
-const TEST_FEATURE = 'track-google-structure-freshness';
-const test = testAllure.epic('Document Editing').withLabels({ feature: TEST_FEATURE });
 
 const anchor = '_bk_0000000000';
 const anchorId = `t.0:${anchor}`;
@@ -44,7 +40,7 @@ async function setup(present = true) {
   return { doc, manager, session, getDocument, batchUpdate };
 }
 
-test.openspec('Raw write precedes cached-index planning')('Google layout plans ranges only after queued raw write and refresh', async () => {
+test('Google layout plans ranges only after queued raw write and refresh', async () => {
   const { doc, manager, session, getDocument, batchUpdate } = await setup();
   let release!: () => void;
   const ack = new Promise<void>(resolve => { release = resolve; });
@@ -61,7 +57,7 @@ test.openspec('Raw write precedes cached-index planning')('Google layout plans r
   expect(session.editRevision).toBe(1);
 });
 
-test.openspec('Raw write precedes cached-index planning')('insertion precheck discovers an anchor absent from the stale snapshot', async () => {
+test('insertion precheck discovers an anchor absent from the stale snapshot', async () => {
   const { doc, manager, session, getDocument, batchUpdate } = await setup(false);
   await doc.executeBatchUpdate([{ insertText: { location: { index: 1 }, text: 'Alpha Beta\n' } }]);
   getDocument.mockResolvedValue(snapshot(8));
@@ -71,7 +67,7 @@ test.openspec('Raw write precedes cached-index planning')('insertion precheck di
   expect(session.editCount).toBe(1);
 });
 
-test.openspec('Raw write precedes cached-index planning')('replacement previews use refreshed text while preserving response fields', async () => {
+test('replacement previews use refreshed text while preserving response fields', async () => {
   const { doc, manager, session, getDocument } = await setup();
   await doc.executeBatchUpdate([{ insertText: { location: { index: 1 }, text: 'prefix ' } }]);
   getDocument.mockResolvedValueOnce(snapshot(1, 'prefix Alpha Beta')).mockResolvedValueOnce(snapshot(1, 'prefix Alpha Gamma'));
@@ -79,7 +75,7 @@ test.openspec('Raw write precedes cached-index planning')('replacement previews 
   expect(session.editCount).toBe(1);
 });
 
-test.openspec('Refresh fails after remote success')('failed refresh preserves actual cloud acknowledgement and blocks later stale layout writes', async () => {
+test('failed refresh preserves actual cloud acknowledgement and blocks later stale layout writes', async () => {
   const { doc, manager, session, getDocument, batchUpdate } = await setup();
   getDocument.mockRejectedValueOnce(new Error('post-edit refresh failed'));
   expect(await gdocsReplaceText(manager, session, { target_paragraph_id: anchorId, old_string: 'Beta', new_string: 'Gamma', instruction: 'test' }, {})).toMatchObject({ success: false, error: { code: 'EDIT_ERROR' } });
@@ -98,7 +94,7 @@ test.openspec('Refresh fails after remote success')('failed refresh preserves ac
   expect(session.editCount).toBe(2);
 });
 
-test.openspec('Concurrent writes and refreshes')('missing layout selectors after refresh never send partial requests and leave queue recoverable', async () => {
+test('missing layout selectors after refresh never send partial requests and leave queue recoverable', async () => {
   const { doc, manager, session, getDocument, batchUpdate } = await setup();
   await doc.executeBatchUpdate([{ insertText: { location: { index: 1 }, text: 'prefix\n' } }]);
   getDocument.mockResolvedValueOnce(snapshot(8));
@@ -116,7 +112,7 @@ for (const tool of ['read_file', 'grep'] as const) {
     ? gdocsReadFile(manager, session, { format: 'json', node_ids: [anchorId] }, { source: 'synthetic' })
     : gdocsGrep(manager, session, { patterns: ['Beta', 'Gamma'], whole_word: true, max_results: 1, context_chars: 3 }, { source: 'synthetic' });
 
-  test.openspec('Known-stale Google reads refresh before returning content')(`${tool} recovers acknowledged edits after failed mutation refresh without recording another edit`, async () => {
+  test(`${tool} recovers acknowledged edits after failed mutation refresh without recording another edit`, async () => {
     const { doc, manager, session, getDocument, batchUpdate } = await setup();
     getDocument.mockRejectedValueOnce(new Error('post-edit refresh failed'));
     expect((await gdocsReplaceText(manager, session, { target_paragraph_id: anchorId, old_string: 'Beta', new_string: 'Gamma', instruction: 'test' }, {})).success).toBe(false);
@@ -142,7 +138,7 @@ for (const tool of ['read_file', 'grep'] as const) {
     expect(session.editRevision).toBe(1);
   });
 
-  test.openspec('Known-stale Google reads fail rather than serve old content')(`${tool} returns its existing structured error if freshness retry fails and remains recoverable`, async () => {
+  test(`${tool} returns its existing structured error if freshness retry fails and remains recoverable`, async () => {
     const { doc, manager, session, getDocument, batchUpdate } = await setup();
     getDocument.mockRejectedValueOnce(new Error('post-edit refresh failed'));
     await gdocsReplaceText(manager, session, { target_paragraph_id: anchorId, old_string: 'Beta', new_string: 'Gamma', instruction: 'test' }, {});
@@ -165,7 +161,7 @@ for (const tool of ['read_file', 'grep'] as const) {
     expect(session.editRevision).toBe(1);
   });
 
-  test.openspec('Current Google reads do not refetch')(`${tool} preserves current-state refresh counts and never writes`, async () => {
+  test(`${tool} preserves current-state refresh counts and never writes`, async () => {
     const { doc, manager, session, getDocument, batchUpdate } = await setup();
     expect((await read(manager, session)).success).toBe(true);
     expect((await read(manager, session)).success).toBe(true);

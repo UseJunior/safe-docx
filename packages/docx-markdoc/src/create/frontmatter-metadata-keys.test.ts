@@ -2,21 +2,13 @@ import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
-import { afterEach, describe, expect } from 'vitest';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
+import { afterEach, describe, expect, test } from 'vitest';
 import { creationGrammarHelp } from '../cli-help.js';
 import { runCli } from '../cli-run.js';
 import { createDocumentFromMarkdoc } from './create.js';
 import { lowerCreationMarkdoc } from './lower.js';
 import { pullCreationEdits } from './pull.js';
 import { parseCreationFrontmatter } from './validate.js';
-
-const TEST_FEATURE = 'add-created-frontmatter-metadata-keys';
-const test = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Issue 1707 unrendered x- metadata keys in creation frontmatter',
-  severity: 'critical',
-});
 
 /** The issue's repro, with its bookkeeping keys moved into the x- namespace. */
 const WITH_METADATA = [
@@ -72,7 +64,7 @@ async function editDocument(docx: Buffer, body: [string, string], header: [strin
 }
 
 describe('Traceability: unrendered x- metadata keys in creation frontmatter', () => {
-  test.openspec('[SDX-MDOC-FMMETA-01] x- metadata keys build the same bytes as the source without them')(
+  test(
     'Scenario: x- metadata keys build the same bytes as the source without them',
     async () => {
       const withMetadata = await createDocumentFromMarkdoc(WITH_METADATA);
@@ -100,7 +92,7 @@ describe('Traceability: unrendered x- metadata keys in creation frontmatter', ()
     60_000,
   );
 
-  test.openspec('[SDX-MDOC-FMMETA-02] a misspelled or unknown real key still fails, with a hint')(
+  test(
     'Scenario: a misspelled or unknown real key still fails, with a hint',
     async () => {
       const body = '\nThe Provider will provide the Services.\n';
@@ -159,7 +151,7 @@ describe('Traceability: unrendered x- metadata keys in creation frontmatter', ()
     60_000,
   );
 
-  test.openspec('[SDX-MDOC-FMMETA-03] validate --create admits x- keys exactly as create does')(
+  test(
     'Scenario: validate --create admits x- keys exactly as create does',
     async () => {
       const directory = await scratchDir();
@@ -186,7 +178,7 @@ describe('Traceability: unrendered x- metadata keys in creation frontmatter', ()
     60_000,
   );
 
-  test.openspec('[SDX-MDOC-FMMETA-04] pull keeps x- metadata lines')(
+  test(
     'Scenario: pull keeps x- metadata lines',
     async () => {
       const source = WITH_METADATA.replace('x-version: 3\n', 'x-version: 3\nheader: Draft\n');

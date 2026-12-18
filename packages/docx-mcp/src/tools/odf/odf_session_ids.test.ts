@@ -1,14 +1,11 @@
-import { afterEach, expect, vi } from 'vitest';
+import { afterEach, expect, vi, test } from 'vitest';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { OdfArchive } from '@usejunior/odf-core';
-import { testAllure } from '../../testing/allure-test.js';
 import { SessionManager, isOdfSession } from '../../session/manager.js';
 import { dispatchToolCall } from '../../server.js';
 
-const TEST_FEATURE = 'preserve-odf-session-paragraph-ids';
-const test = testAllure.epic('Document Editing').withLabels({ feature: TEST_FEATURE });
 const managers: SessionManager[] = [];
 const dirs: string[] = [];
 
@@ -35,7 +32,7 @@ async function setup() {
   return { manager, session, dir, file, call };
 }
 
-test.openspec('[OSID-01] Retained anchors survive transactional insertions')(
+test(
   'MCP reads, grep, comments and later edits share stable IDs through before/after insertions', async () => {
     const { session, call } = await setup();
     expect(await call('add_comment', { target_paragraph_id: 'p1', author: 'Jane Doe', text: 'Original second' })).toMatchObject({ success: true });
@@ -63,7 +60,7 @@ test.openspec('[OSID-01] Retained anchors survive transactional insertions')(
   },
 );
 
-test.openspec('[OSID-02] Failed insertion leaves active identities intact')(
+test(
   'failure after candidate allocation preserves the active document, counter and next ID', async () => {
     const { manager, session, call } = await setup();
     expect(await call('insert_paragraph', { positional_anchor_node_id: 'p0', position: 'BEFORE', new_string: 'Inserted', instruction: 'insert' })).toMatchObject({ success: true, new_paragraph_ids: ['p2'] });
@@ -88,7 +85,7 @@ test.openspec('[OSID-02] Failed insertion leaves active identities intact')(
   },
 );
 
-test.openspec('[OSID-03] Reopen renumbers only stored order')(
+test(
   'save preserves active identities while actual close/reopen renumbers paragraphs and comment anchors', async () => {
     const { dir, file, call } = await setup();
     expect(await call('add_comment', { target_paragraph_id: 'p1', author: 'Jane Doe', text: 'Original second' })).toMatchObject({ success: true });

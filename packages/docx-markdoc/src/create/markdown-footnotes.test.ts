@@ -1,21 +1,13 @@
-import { describe, expect } from 'vitest';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { createDocumentFromMarkdoc as create } from './create.js';
 import { markdownFootnotes } from './markdown-footnotes.js';
 import { pullCreationEdits } from './pull.js';
-
-const TEST_FEATURE = 'add-markdown-footnotes';
-const test = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Markdown Footnotes',
-  severity: 'normal',
-});
 
 const sample = '# Sample\n\nThe Seller shall deliver the goods.[^1]\n\n[^1]: Delivery terms are set out in Schedule 2.';
 const twin = '# Sample\n\nThe Seller shall deliver the goods.{% fnref id="1" /%}\n\n{% footnote id="1" %}Delivery terms are set out in Schedule 2.{% /footnote %}';
 
 describe('Markdown footnotes', () => {
-  test.openspec('[SDX-MDOC-MDFN-01] Markdown and tagged footnotes produce identical documents')(
+  test(
     'Scenario: Markdown and tagged footnotes produce identical documents',
     async () => {
       const base = await create(sample);
@@ -30,7 +22,7 @@ describe('Markdown footnotes', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-MDFN-02] Footnote errors name authored lines')(
+  test(
     'Scenario: Footnote errors name authored lines',
     async () => {
       await expect(create('A[^a] and B[^b].\n\n[^a]: First.\n\n[^b]: Second.\n[^b]: Again.')).rejects.toThrow(/first at line 5/u);
@@ -49,7 +41,7 @@ describe('Markdown footnotes', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-MDFN-03] Pull reports conversion to tags')(
+  test(
     'Scenario: Pull reports conversion to tags',
     async () => {
       const cr = 'Deliver Text now[^n].\r\n\r\n[^n]: Note.\r\rTrailing paragraph.\n';

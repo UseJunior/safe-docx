@@ -2,9 +2,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import JSZip from 'jszip';
 import { checkGeneratedPackage, parseXml } from '@usejunior/docx-core';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { dispatchToolCall } from '../server.js';
-import { testAllure } from '../testing/allure-test.js';
 import {
   assertFailure,
   assertSuccess,
@@ -17,16 +16,6 @@ import { getDocumentProperties } from './get_document_properties.js';
 import { readFile } from './read_file.js';
 import { save } from './save.js';
 import { setDocumentProperties } from './set_document_properties.js';
-
-const TEST_FEATURE = 'add-document-properties-control';
-const test = testAllure
-  .epic('Document Editing')
-  .withLabels({ feature: TEST_FEATURE })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 2, section: '8.2' },
-    { spec: 'ECMA-376', edition: 5, part: 2, section: '8.3.4.3' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '22.2' },
-  );
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const CP = 'http://schemas.openxmlformats.org/package/2006/metadata/core-properties';
@@ -103,7 +92,10 @@ async function saveClean(mgr: ReturnType<typeof createTestSessionManager>, input
 describe('Document properties tools', () => {
   registerCleanup();
 
-  test.openspec('Document properties are read from the related parts')(
+  // @conformance ECMA-376 edition 5, Part 2 § 8.2
+  // @conformance ECMA-376 edition 5, Part 2 § 8.3.4.3
+  // @conformance ECMA-376 edition 5, Part 1 § 22.2
+  test(
     'reads every core and extended property, names the parts, and changes nothing',
     async () => {
       const opened = await openWithParts();
@@ -141,7 +133,10 @@ describe('Document properties tools', () => {
     },
   );
 
-  test.openspec('Properties are set and removed in place')(
+  // @conformance ECMA-376 edition 5, Part 2 § 8.2
+  // @conformance ECMA-376 edition 5, Part 2 § 8.3.4.3
+  // @conformance ECMA-376 edition 5, Part 1 § 22.2
+  test(
     'sets core and extended values, removes Application, and reports both states',
     async () => {
       const opened = await openWithParts();
@@ -176,7 +171,10 @@ describe('Document properties tools', () => {
     },
   );
 
-  test.openspec('Unknown content in the parts is preserved')(
+  // @conformance ECMA-376 edition 5, Part 2 § 8.2
+  // @conformance ECMA-376 edition 5, Part 2 § 8.3.4.3
+  // @conformance ECMA-376 edition 5, Part 1 § 22.2
+  test(
     'keeps unknown elements, declarations, prefixes and every other part',
     async () => {
       const opened = await openWithParts();
@@ -204,7 +202,10 @@ describe('Document properties tools', () => {
     },
   );
 
-  test.openspec('Missing property parts are created with relationship and content type')(
+  // @conformance ECMA-376 edition 5, Part 2 § 8.2
+  // @conformance ECMA-376 edition 5, Part 2 § 8.3.4.3
+  // @conformance ECMA-376 edition 5, Part 1 § 22.2
+  test(
     'creates both parts, their relationships and overrides, and the package reopens with the values',
     async () => {
       const opened = await openWithoutParts();
@@ -236,7 +237,10 @@ describe('Document properties tools', () => {
     },
   );
 
-  test.openspec('Matching values are a no-op')(
+  // @conformance ECMA-376 edition 5, Part 2 § 8.2
+  // @conformance ECMA-376 edition 5, Part 2 § 8.3.4.3
+  // @conformance ECMA-376 edition 5, Part 1 § 22.2
+  test(
     'reports changed=false and records no edit',
     async () => {
       const opened = await openWithParts();
@@ -255,7 +259,10 @@ describe('Document properties tools', () => {
     },
   );
 
-  test.openspec('Invalid property values are refused before writing')(
+  // @conformance ECMA-376 edition 5, Part 2 § 8.2
+  // @conformance ECMA-376 edition 5, Part 2 § 8.3.4.3
+  // @conformance ECMA-376 edition 5, Part 1 § 22.2
+  test(
     'returns structured validation errors and leaves the package unchanged',
     async () => {
       const opened = await openWithParts();
@@ -288,7 +295,10 @@ describe('Document properties tools', () => {
     },
   );
 
-  test.openspec('Effective property writes appear in the save report')(
+  // @conformance ECMA-376 edition 5, Part 2 § 8.2
+  // @conformance ECMA-376 edition 5, Part 2 § 8.3.4.3
+  // @conformance ECMA-376 edition 5, Part 1 § 22.2
+  test(
     'lists the change in the non-revision manifest and carries it into clean and tracked outputs',
     async () => {
       const opened = await openWithParts();
@@ -309,7 +319,10 @@ describe('Document properties tools', () => {
     },
   );
 
-  test.openspec('Unsupported providers are rejected for document properties')(
+  // @conformance ECMA-376 edition 5, Part 2 § 8.2
+  // @conformance ECMA-376 edition 5, Part 2 § 8.3.4.3
+  // @conformance ECMA-376 edition 5, Part 1 § 22.2
+  test(
     'routes ODT and Google Docs through provider chokepoints',
     async () => {
       const manager = createTestSessionManager();

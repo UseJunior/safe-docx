@@ -2,25 +2,13 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import JSZip from 'jszip';
-import { describe, expect, vi } from 'vitest';
+import { describe, expect, vi, test } from 'vitest';
 import { DocxDocument, buildParagraphIndex, parseXml } from '@usejunior/docx-core';
-import { testAllure } from '../../docx-core/src/testing/allure-test.js';
 import { compileMarkdoc } from './compile.js';
 import { createDocumentFromMarkdoc } from './create/create.js';
 import { importDocxToMarkdoc } from './import.js';
 import { parseMarkdoc } from './markdoc.js';
 import { slugForBookmarkName } from './xref.js';
-
-const TEST_FEATURE = 'restore-imported-cross-references';
-const test = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Issue 1260 cross-references survive import and compile',
-  severity: 'critical',
-});
-const conforming = test
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.5.51' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.18' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.6.2' });
 
 const EVIDENCE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../scripts/oracle/word/evidence');
 
@@ -166,7 +154,10 @@ async function acceptedText(docx: Buffer, projection: 'accept' | 'reject'): Prom
 }
 
 describe('Traceability: cross-references survive import and compile', () => {
-  conforming('adjacent edits resolve each target once on the document being written', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+  test('adjacent edits resolve each target once on the document being written', async () => {
     const created = await createDocumentFromMarkdoc([
       '---', 'title: Terms', 'heading-numbers: legal', '---', '',
       '# AGREEMENT', '', '## Terms {% #terms %}', '',
@@ -197,7 +188,7 @@ describe('Traceability: cross-references survive import and compile', () => {
     }
   });
 
-  conforming.openspec('[SDX-MDOC-XREFIMPORT-01] import restores each REF field as an xref tag and compile writes the same fields back')(
+  test(
     'Scenario: import restores each REF field as an xref tag and compile writes the same fields back',
     async () => {
       const created = await createDocumentFromMarkdoc(AGREEMENT);
@@ -256,7 +247,10 @@ describe('Traceability: cross-references survive import and compile', () => {
     LOAD_SENSITIVE_TIMEOUT_MS,
   );
 
-  conforming.openspec('[SDX-MDOC-XREFIMPORT-02] an edit beside cross-references changes the text around each field and keeps the field')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+  test(
     'Scenario: an edit beside cross-references changes the text around each field and keeps the field',
     async () => {
       const created = await createDocumentFromMarkdoc(AGREEMENT);
@@ -310,7 +304,10 @@ describe('Traceability: cross-references survive import and compile', () => {
     LOAD_SENSITIVE_TIMEOUT_MS,
   );
 
-  conforming.openspec('[SDX-MDOC-XREFIMPORT-03] the tag names its target by id where the bookmark name maps back, and by the bookmark name otherwise')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+  test(
     'Scenario: the tag names its target by id where the bookmark name maps back, and by the bookmark name otherwise',
     async () => {
       expect(slugForBookmarkName('price_adjustment')).toBe('price-adjustment');
@@ -354,7 +351,7 @@ describe('Traceability: cross-references survive import and compile', () => {
     LOAD_SENSITIVE_TIMEOUT_MS,
   );
 
-  test.openspec('[SDX-MDOC-XREFIMPORT-04] a REF field the dialect cannot carry stays text, and compile refuses to rewrite it')(
+  test(
     'Scenario: a REF field the dialect cannot carry stays text, and compile refuses to rewrite it',
     async () => {
       const created = await createDocumentFromMarkdoc(AGREEMENT);
@@ -426,7 +423,7 @@ describe('Traceability: cross-references survive import and compile', () => {
     LOAD_SENSITIVE_TIMEOUT_MS,
   );
 
-  test.openspec('[SDX-MDOC-XREFIMPORT-05] compile fails closed on xref tags that disagree with the source or that it cannot write')(
+  test(
     'Scenario: compile fails closed on xref tags that disagree with the source or that it cannot write',
     async () => {
       const created = await createDocumentFromMarkdoc(AGREEMENT);
@@ -470,7 +467,10 @@ describe('Traceability: cross-references survive import and compile', () => {
     },
     LOAD_SENSITIVE_TIMEOUT_MS,
   );
-  conforming.openspec('[SDX-MDOC-XREFIMPORT-06] a document Word edited and updated fields in imports with live references, and compile keeps each field')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+  test(
     'Scenario: a document Word edited and updated fields in imports with live references, and compile keeps each field',
     async () => {
       // Word 16.114.3 inserted clause (b) Services before Price and updated every field (issue-1260-word-16.114.json).
@@ -510,7 +510,10 @@ describe('Traceability: cross-references survive import and compile', () => {
     },
     LOAD_SENSITIVE_TIMEOUT_MS,
   );
-  conforming.openspec('[SDX-MDOC-XREFIMPORT-07] relative references import as number="relative" beside full and text references, and compile keeps each field')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+  test(
     'Scenario: relative references import as number="relative" beside full and text references, and compile keeps each field',
     async () => {
       // The legal-headings source Word 16.114 checked for #1258, with full and text references beside a relative one.

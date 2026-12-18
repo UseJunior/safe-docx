@@ -2,9 +2,8 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
-import { afterEach, describe, expect } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
 import { parseXml, serializeXml } from '@usejunior/docx-core';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { commandHelp } from '../cli-help.js';
 import { lintCreationSource, requiredPdfText, runCreateCommand } from './cli-create.js';
 import { createDocumentFromMarkdoc, headingFormatsCheck, type CreationCertificate } from './create.js';
@@ -13,17 +12,6 @@ import { capitalsAsShown, comparePdfWords, projectSourceText } from './oracle.js
 import { resolveCreationProfile } from './profile.js';
 import { readCreatedDocx } from './readback.js';
 import { pullCreationEdits } from './pull.js';
-
-const TEST_FEATURE = 'add-created-heading-formats';
-const test = testAllure
-  .epic('DOCX Markdoc')
-  .withLabels({
-    feature: TEST_FEATURE,
-    story: 'Issue 1758 heading formats and their numbering labels from the style profile',
-    severity: 'critical',
-  })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.9.24' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.2.40' });
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -153,7 +141,9 @@ afterEach(async () => {
 });
 
 describe('Traceability: heading formats in created documents', () => {
-  test.openspec('[SDX-MDOC-HEADFMT-01] a Section label stays plain while only its heading text is underlined')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.24
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.40
+  test(
     'Scenario: a Section label stays plain while only its heading text is underlined',
     async () => {
       const directory = await mkdtemp(path.join(tmpdir(), 'heading-formats-'));
@@ -188,7 +178,9 @@ describe('Traceability: heading formats in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-HEADFMT-02] a centered Article in capitals and a label underlined on its own')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.24
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.40
+  test(
     'Scenario: a centered Article in capitals and a label underlined on its own',
     async () => {
       const centered = await createDocumentFromMarkdoc(AGREEMENT, { profile: ARTICLE_PROFILE });
@@ -250,7 +242,9 @@ describe('Traceability: heading formats in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-HEADFMT-03] a profile without heading formats leaves the document unchanged')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.24
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.40
+  test(
     'Scenario: a profile without heading formats leaves the document unchanged',
     async () => {
       const none = await createDocumentFromMarkdoc(AGREEMENT);
@@ -281,7 +275,9 @@ describe('Traceability: heading formats in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-HEADFMT-04] a malformed headingFormats profile fails before any output')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.24
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.40
+  test(
     'Scenario: a malformed headingFormats profile fails before any output',
     async () => {
       const profiles: Array<[unknown, RegExp]> = [
@@ -319,7 +315,9 @@ describe('Traceability: heading formats in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-HEADFMT-05] verification fails when a heading label or text loses its format')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.24
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.40
+  test(
     'Scenario: verification fails when a heading label or text loses its format',
     async () => {
       const sectionLvl = (lowering: CreationLowering) => lowering.spec.numbering!.flatMap((definition) => definition.levels).find((level) => level.pStyle === 'Heading2')!;
@@ -412,7 +410,9 @@ describe('Traceability: heading formats in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-HEADFMT-06] pull keeps heading formats and reports a change to them')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.24
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.40
+  test(
     'Scenario: pull keeps heading formats and reports a change to them',
     async () => {
       const base = await createDocumentFromMarkdoc(AGREEMENT, { profile: ARTICLE_PROFILE });

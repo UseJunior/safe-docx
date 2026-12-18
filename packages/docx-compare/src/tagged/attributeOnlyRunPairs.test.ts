@@ -1,11 +1,8 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxArchive, DocxDocument, buildSyntheticDocx, parseXml } from '@usejunior/docx-core';
-import { testAllure } from '../testing/allure-test.js';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import { compareDocuments, acceptAllChanges, rejectAllChanges } from '../index.js';
 
-const TEST_FEATURE = 'Attribute-only run pairs';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: TEST_FEATURE });
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
 /** The revision wrapper (`ins` or `del`) enclosing an element, if any. */
@@ -35,7 +32,8 @@ async function nativeDocumentXml(docx: Buffer, operation: 'acceptChanges' | 'rej
  * @see https://github.com/UseJunior/safe-docx/issues/852
  */
 describe('attribute-only run pairs stay tracked', () => {
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.3.30' })('tracks a symbol whose only change is its character code', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.30
+  test('tracks a symbol whose only change is its character code', async () => {
     const body = (char: string) => '<w:p><w:r><w:t xml:space="preserve">Alpha </w:t></w:r>' +
       `<w:r><w:rPr><w:rFonts w:ascii="Wingdings" w:hAnsi="Wingdings"/></w:rPr><w:sym w:font="Wingdings" w:char="${char}"/></w:r>` +
       '<w:r><w:t xml:space="preserve"> Bravo</w:t></w:r></w:p>';
@@ -51,7 +49,8 @@ describe('attribute-only run pairs stay tracked', () => {
       expect(symbols(rejected!).map(sym => sym.getAttributeNS(W, 'char'))).toEqual(['F0A8']);
     }
   });
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.4.5' })('tracks a comment reference whose only change is the comment it names', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
+  test('tracks a comment reference whose only change is the comment it names', async () => {
     const original = await buildSyntheticDocx({ paragraphs: ['Commented clause stays'], commentOnParagraph: 0, commentText: 'Original remark' });
     const revised = await buildSyntheticDocx({ paragraphs: ['Commented clause stays'], commentOnParagraph: 0, commentText: 'Revised remark' });
     const result = await compareDocuments(original, revised);

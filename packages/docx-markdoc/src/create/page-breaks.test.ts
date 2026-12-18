@@ -1,17 +1,12 @@
-import { describe, expect } from 'vitest';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { createDocumentFromMarkdoc } from './create.js';
-
-const TEST_FEATURE = 'update-created-page-breaks';
-const test = testAllure.epic('DOCX Markdoc')
-  .withLabels({ feature: TEST_FEATURE, story: 'Page Break Placement', severity: 'normal' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.1.23' });
 
 const page = '{% page-break /%}';
 const build = (...blocks: string[]) => createDocumentFromMarkdoc(['First.', ...blocks].join('\n\n'));
 
 describe('Page break placement', () => {
-  test.openspec('[SDX-MDOC-BREAK-01] redundant and trailing breaks are discarded')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.23
+  test(
     'Scenario: redundant and trailing breaks are discarded',
     async () => {
       const section = '{% section /%}';
@@ -24,7 +19,8 @@ describe('Page break placement', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-BREAK-02] consecutive breaks collapse to one')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.23
+  test(
     'Scenario: consecutive breaks collapse to one',
     async () => {
       const created = await build(page, page, 'Next.');
@@ -34,7 +30,8 @@ describe('Page break placement', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-BREAK-03] a table starts on the next page')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.23
+  test(
     'Scenario: a table starts on the next page',
     async () => {
       const created = await build(page, '{% table %}\n* Item\n* Cost\n---\n* Tea\n* Five\n{% /table %}');

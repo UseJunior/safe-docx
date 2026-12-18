@@ -1,21 +1,13 @@
 import { readFile } from 'node:fs/promises';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { readZipText } from '@usejunior/docx-core';
-import { testAllure } from '../../docx-core/src/testing/allure-test.js';
 import { compileMarkdoc } from './compile.js';
 import { DocxMarkdocError } from './errors.js';
 import { importDocxToMarkdoc } from './import.js';
 import { selectedStories } from './story-inventory.js';
 
-const TEST_FEATURE = 'Selected header and footer Markdoc authoring';
-const storyTest = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Issue 1034 real-document running-story smoke',
-  severity: 'critical',
-});
-
 describe('real selected-story Markdoc authoring', () => {
-  storyTest.openspec('[SDX-MDOC-128] Accept and reject recover authentic header states')(
+  test(
     'edits the public OpenAgreements letter-of-intent footer without body substitution',
     async () => {
       const source = await readFile(new URL('../../../tests/test_documents/open-agreements/letter-of-intent.docx', import.meta.url));

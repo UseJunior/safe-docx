@@ -1,7 +1,6 @@
 import Markdoc from '@markdoc/markdoc';
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { buildSyntheticDocx, DocxDocument } from '@usejunior/docx-core';
-import { itAllure } from '../../docx-core/src/testing/allure-test.js';
 import { compileMarkdoc } from './compile.js';
 import { DocxMarkdocError } from './errors.js';
 import { importDocxToMarkdoc } from './import.js';
@@ -32,7 +31,7 @@ function invalidCodes(markdoc: string): string[] {
 }
 
 describe('edit= names an edit', () => {
-  itAllure('[SDX-MDOC-147] the new spelling resolves every cross-reference without warnings', async () => {
+  it('[SDX-MDOC-147] the new spelling resolves every cross-reference without warnings', async () => {
     const { anchored, markdoc, paragraph } = await fixture();
     const authored = [
       withChange(markdoc, paragraph, 'edit="add-cure-period"'),
@@ -62,7 +61,7 @@ describe('edit= names an edit', () => {
     expect(clean.buildDocumentView().nodes[0]?.raw_text).toBe('Either party may terminate this Agreement after a thirty-day cure period.');
   });
 
-  itAllure('[SDX-MDOC-147] edit= is read on every edit tag and on annotations', async () => {
+  it('[SDX-MDOC-147] edit= is read on every edit tag and on annotations', async () => {
     const { markdoc, paragraph } = await fixture();
     const second = requireMarkdoc(markdoc).scaffold[1]!;
     const authored = [
@@ -111,7 +110,7 @@ describe('edit= names an edit', () => {
     ]);
   });
 
-  itAllure('[SDX-MDOC-148] the removed operation= spelling fails validation with a migration message', async () => {
+  it('[SDX-MDOC-148] the removed operation= spelling fails validation with a migration message', async () => {
     const { anchored, markdoc, paragraph } = await fixture();
     const authored = [
       withChange(markdoc, paragraph, 'operation="add-cure-period"'),
@@ -141,7 +140,7 @@ describe('edit= names an edit', () => {
     expect(fixed.warnings).toEqual([]);
   });
 
-  itAllure('[SDX-MDOC-148] operation= is rejected on every edit tag and on annotations', async () => {
+  it('[SDX-MDOC-148] operation= is rejected on every edit tag and on annotations', async () => {
     const tags = [
       '{% source sha256="0000" paragraphs=2 /%}',
       '{% replace-source id="_bk_a" fingerprint="sha256:nfkc:a" style="Normal" operation="replace-a" format="inherit-source-paragraph" %}',
@@ -175,7 +174,7 @@ describe('edit= names an edit', () => {
     expect(parseMarkdoc(tags.replaceAll('operation=', 'edit=')).valid).toBe(true);
   });
 
-  itAllure('[SDX-MDOC-148] the exported markdocConfig rejects the removed spellings on its own', async () => {
+  it('[SDX-MDOC-148] the exported markdocConfig rejects the removed spellings on its own', async () => {
     const { markdoc, paragraph } = await fixture();
     const rawErrors = (source: string) => Markdoc.validate(Markdoc.parse(source), markdocConfig)
       .map((entry) => [entry.error.id, entry.error.level, entry.error.message]);
@@ -197,7 +196,7 @@ describe('edit= names an edit', () => {
     expect(rawErrors(renamed + changeSet('edits="add-cure-period"'))).toEqual([]);
   });
 
-  itAllure('[SDX-MDOC-149] the removed spelling is rejected even beside the new one', async () => {
+  it('[SDX-MDOC-149] the removed spelling is rejected even beside the new one', async () => {
     const { markdoc, paragraph } = await fixture();
     const bothOnChange = withChange(markdoc, paragraph, 'edit="add-cure-period" operation="add-cure-period"');
     expect(invalidCodes(bothOnChange)).toEqual(['REMOVED_EDIT_ATTRIBUTE']);
@@ -212,7 +211,7 @@ describe('edit= names an edit', () => {
     expect(invalidCodes(empty)).toEqual(['MISSING_EDIT_NAME']);
   });
 
-  itAllure('[SDX-MDOC-147] diagnostics about edit names say edit', async () => {
+  it('[SDX-MDOC-147] diagnostics about edit names say edit', async () => {
     const { markdoc, paragraph } = await fixture();
     const second = requireMarkdoc(markdoc).scaffold[1]!;
     const duplicate = [
@@ -236,7 +235,7 @@ describe('edit= names an edit', () => {
   // Imported Word comments carry no edit reference (import.ts builds them without
   // operationId), so this proves the emitter writes no old spelling and is
   // deterministic; the parser tests above cover `edit=` on an annotation.
-  itAllure('[SDX-MDOC-150] import emits only the new spelling and is byte-identical across runs', async () => {
+  it('[SDX-MDOC-150] import emits only the new spelling and is byte-identical across runs', async () => {
     const base = await buildSyntheticDocx({ paragraphs: ['Either party may terminate this Agreement.'] });
     const document = await DocxDocument.load(base);
     document.insertParagraphBookmarks('edit-attribute-test');

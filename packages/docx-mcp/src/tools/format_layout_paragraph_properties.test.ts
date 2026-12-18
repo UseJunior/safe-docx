@@ -1,6 +1,5 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { parseXml, readZipText } from '@usejunior/docx-core';
-import { testAllure } from '../testing/allure-test.js';
 import {
   assertFailure,
   assertSuccess,
@@ -14,15 +13,8 @@ import { gdocsFormatLayout } from './gdocs/format_layout.js';
 import { insertSectionBreakTool } from './insert_section_break.js';
 import { rejectAiEdits } from './reject_ai_edits.js';
 
-const TEST_FEATURE = 'add-paragraph-alignment-pagination-layout';
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const AI_AUTHOR = 'SafeDocX AI';
-const test = testAllure.epic('Document Editing').withLabels({ feature: TEST_FEATURE });
-const conformanceTest = test.conformance(
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.1.13' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.1.23' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.29' },
-);
 
 const TWO_PARAGRAPH_XML =
   `<w:document xmlns:w="${W_NS}"><w:body>`
@@ -68,7 +60,10 @@ function jcVal(el: Element | undefined): string | null {
 registerCleanup();
 
 describe('OpenSpec traceability: paragraph alignment and pagination layout controls', () => {
-  conformanceTest.openspec('Center an existing paragraph as a tracked property change')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.13
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.23
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  test(
     'centers paragraph 2 with w:jc center and a pPrChange holding the prior pPr',
     async () => {
       const opened = await openAiSession();
@@ -90,7 +85,10 @@ describe('OpenSpec traceability: paragraph alignment and pagination layout contr
     },
   );
 
-  conformanceTest.openspec('Remove a redundant page break before a new section')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.13
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.23
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  test(
     'clears pageBreakBefore after a nextPage section break precedes the paragraph',
     async () => {
       const opened = await openAiSession();
@@ -113,7 +111,7 @@ describe('OpenSpec traceability: paragraph alignment and pagination layout contr
     },
   );
 
-  test.openspec('Accept keeps and reject restores paragraph properties')(
+  test(
     'accept keeps the new alignment and flags; reject restores the prior ones',
     async () => {
       const request = (opened: Opened) => formatLayout(opened.mgr, {
@@ -142,7 +140,7 @@ describe('OpenSpec traceability: paragraph alignment and pagination layout contr
     },
   );
 
-  test.openspec('Existing paragraph-property revisions keep a sound baseline')(
+  test(
     'keeps the first snapshot across later AI edits and refuses foreign-authored revisions',
     async () => {
       const opened = await openAiSession();
@@ -196,7 +194,7 @@ describe('OpenSpec traceability: paragraph alignment and pagination layout contr
     },
   );
 
-  test.openspec('Pagination flags are set in schema order')(
+  test(
     'inserts keepNext, keepLines and pageBreakBefore at their CT_PPrBase positions',
     async () => {
       const xml =
@@ -223,7 +221,7 @@ describe('OpenSpec traceability: paragraph alignment and pagination layout contr
     },
   );
 
-  test.openspec('Unchanged paragraph properties are a no-op')(
+  test(
     'reports zero affected paragraphs and emits no pPrChange when values already match',
     async () => {
       const opened = await openAiSession();
@@ -259,7 +257,7 @@ describe('OpenSpec traceability: paragraph alignment and pagination layout contr
     },
   );
 
-  test.openspec('Invalid paragraph property input is rejected')(
+  test(
     'returns structured errors for bad input and Google Docs sessions',
     async () => {
       const opened = await openAiSession();

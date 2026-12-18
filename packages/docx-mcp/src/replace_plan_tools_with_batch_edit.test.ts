@@ -1,12 +1,11 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 
 import { MCP_TOOLS } from './server.js';
 import { batchEdit } from './tools/batch_edit.js';
 import { readFile } from './tools/read_file.js';
 import { save } from './tools/save.js';
-import { testAllure } from './testing/allure-test.js';
 import {
   assertFailure,
   assertSuccess,
@@ -16,17 +15,10 @@ import {
   registerCleanup,
 } from './testing/session-test-utils.js';
 
-const TEST_FEATURE = 'replace-plan-tools-with-batch-edit';
-
 describe('Traceability: replace plan tools with batch_edit', () => {
   registerCleanup();
-  const test = testAllure.epic('Document Editing').withLabels({ feature: TEST_FEATURE });
-  const humanReadableTest = test.allure({
-    tags: ['human-readable'],
-    parameters: { audience: 'non-technical' },
-  });
 
-  humanReadableTest.openspec('batch_edit applies all valid steps in order')('Scenario: batch_edit applies all valid steps in order', async () => {
+  test('Scenario: batch_edit applies all valid steps in order', async () => {
     const opened = await openSession(['Hello world', 'Anchor paragraph']);
     const result = await batchEdit(opened.mgr, {
       file_path: opened.inputPath,
@@ -60,7 +52,7 @@ describe('Traceability: replace plan tools with batch_edit', () => {
     expect(String(read.content)).toContain('Inserted paragraph');
   });
 
-  humanReadableTest.openspec('batch_edit validation failure applies zero steps')('Scenario: batch_edit validation failure applies zero steps', async () => {
+  test('Scenario: batch_edit validation failure applies zero steps', async () => {
     const opened = await openSession(['Hello world', 'Anchor paragraph']);
     const result = await batchEdit(opened.mgr, {
       file_path: opened.inputPath,
@@ -91,7 +83,7 @@ describe('Traceability: replace plan tools with batch_edit', () => {
     expect(String(read.content)).not.toContain('Inserted paragraph');
   });
 
-  humanReadableTest.openspec('batch_edit conflict pre-flight rejects overlapping replace ranges')('Scenario: batch_edit conflict pre-flight rejects overlapping replace ranges', async () => {
+  test('Scenario: batch_edit conflict pre-flight rejects overlapping replace ranges', async () => {
     const opened = await openSession(['abcdef']);
     const result = await batchEdit(opened.mgr, {
       file_path: opened.inputPath,
@@ -123,7 +115,7 @@ describe('Traceability: replace plan tools with batch_edit', () => {
     expect(String(read.content)).toContain('abcdef');
   });
 
-  humanReadableTest.openspec('batch_edit conflict pre-flight rejects duplicate step ids')('Scenario: batch_edit conflict pre-flight rejects duplicate step ids', async () => {
+  test('Scenario: batch_edit conflict pre-flight rejects duplicate step ids', async () => {
     const opened = await openSession(['Alpha', 'Beta']);
     const result = await batchEdit(opened.mgr, {
       file_path: opened.inputPath,
@@ -152,7 +144,7 @@ describe('Traceability: replace plan tools with batch_edit', () => {
     expect(conflicts.some((conflict) => conflict.code === 'DUPLICATE_STEP_ID')).toBe(true);
   });
 
-  humanReadableTest.openspec('batch_edit conflict pre-flight rejects insert-slot collision')('Scenario: batch_edit conflict pre-flight rejects insert-slot collision', async () => {
+  test('Scenario: batch_edit conflict pre-flight rejects insert-slot collision', async () => {
     const opened = await openSession(['Anchor']);
     const result = await batchEdit(opened.mgr, {
       file_path: opened.inputPath,
@@ -259,7 +251,7 @@ describe('Traceability: replace plan tools with batch_edit', () => {
     expect(reversed.conflicts as Array<{ code: string }>).toContainEqual(expect.objectContaining({ code: 'INSERT_SLOT_COLLISION' }));
   });
 
-  humanReadableTest.openspec('batch_edit preserves run formatting on replace')('Scenario: batch_edit preserves run formatting on replace', async () => {
+  test('Scenario: batch_edit preserves run formatting on replace', async () => {
     const xml =
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
       `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">` +
@@ -298,7 +290,7 @@ describe('Traceability: replace plan tools with batch_edit', () => {
     expect(hasBold(replacementRun!)).toBe(true);
   });
 
-  humanReadableTest.openspec('batch_edit execution failure stops at first failing step')('Scenario: batch_edit execution failure stops at first failing step', async () => {
+  test('Scenario: batch_edit execution failure stops at first failing step', async () => {
     const opened = await openSession(['Alpha Beta', 'Tail']);
     const result = await batchEdit(opened.mgr, {
       file_path: opened.inputPath,
@@ -341,7 +333,7 @@ describe('Traceability: replace plan tools with batch_edit', () => {
     expect(String(read.content)).not.toContain('Should not run');
   });
 
-  humanReadableTest.openspec('batch_edit reads steps from plan_file_path json array')('Scenario: batch_edit reads steps from plan_file_path json array', async () => {
+  test('Scenario: batch_edit reads steps from plan_file_path json array', async () => {
     const opened = await openSession(['Hello world']);
     const tmpDir = await createTrackedTempDir('batch-edit-plan-file-');
     const planPath = path.join(tmpDir, 'plan.json');
@@ -365,7 +357,7 @@ describe('Traceability: replace plan tools with batch_edit', () => {
     expect(result.completed_step_ids).toEqual(['s1']);
   });
 
-  humanReadableTest.openspec('batch_edit rejects both steps and plan_file_path together')('Scenario: batch_edit rejects both steps and plan_file_path together', async () => {
+  test('Scenario: batch_edit rejects both steps and plan_file_path together', async () => {
     const opened = await openSession(['Hello world']);
     const result = await batchEdit(opened.mgr, {
       file_path: opened.inputPath,
@@ -376,7 +368,7 @@ describe('Traceability: replace plan tools with batch_edit', () => {
     assertFailure(result, 'INVALID_PARAMS');
   });
 
-  humanReadableTest.openspec('batch_edit rejects unsupported operations and legacy aliases')('Scenario: batch_edit rejects unsupported operations and legacy aliases', async () => {
+  test('Scenario: batch_edit rejects unsupported operations and legacy aliases', async () => {
     const opened = await openSession(['Hello world']);
     const result = await batchEdit(opened.mgr, {
       file_path: opened.inputPath,
@@ -405,14 +397,14 @@ describe('Traceability: replace plan tools with batch_edit', () => {
     expect(message).toContain('insert_paragraph');
   });
 
-  humanReadableTest.openspec('canonical names are advertised')('Scenario: canonical names are advertised', async () => {
+  test('Scenario: canonical names are advertised', async () => {
     const toolNames = new Set<string>(MCP_TOOLS.map((tool) => tool.name));
     expect(toolNames.has('replace_text')).toBe(true);
     expect(toolNames.has('insert_paragraph')).toBe(true);
     expect(toolNames.has('batch_edit')).toBe(true);
   });
 
-  humanReadableTest.openspec('legacy aliases are unavailable')('Scenario: legacy aliases are unavailable', async () => {
+  test('Scenario: legacy aliases are unavailable', async () => {
     const toolNames = new Set<string>(MCP_TOOLS.map((tool) => tool.name));
     expect(toolNames.has('smart_edit')).toBe(false);
     expect(toolNames.has('smart_insert')).toBe(false);

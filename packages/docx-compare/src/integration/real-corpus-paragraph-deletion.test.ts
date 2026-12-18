@@ -30,9 +30,8 @@ import {
   type Node as XmlNode,
 } from '@xmldom/xmldom';
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { compareDocumentsAtomizer } from '../tagged/pipeline.js';
-import { testAllure } from '../testing/allure-test.js';
 import { stripXmlLeadingNoise } from '@usejunior/docx-core';
 import {
   deleteOneRealParagraph,
@@ -45,31 +44,11 @@ import {
 } from './real-corpus-fixtures.js';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-const TEST_FEATURE = 'docx-comparison';
-
 type CellOutcome =
   | { kind: 'pass' }
   | { kind: 'bookmark-range-failure'; names: string[] }
   | { kind: 'comparison-error'; errorName: string; message: string };
 
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({
-    feature: TEST_FEATURE,
-    story: 'Word-Authored Agreement Paragraph Deletion',
-    severity: 'critical',
-  })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.6.1' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.6.2' },
-  );
-const paragraphStyleTest = test.conformance({
-  spec: 'ECMA-376',
-  edition: 5,
-  part: 1,
-  section: '17.13.5.29',
-});
 
 function elements(node: XmlDocument | XmlElement, tagName: string): XmlElement[] {
   return Array.from(node.getElementsByTagName(tagName));
@@ -159,6 +138,9 @@ if (!corpusAvailability.available) {
 }
 
 describe('real-corpus gate availability', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
   test('an unset corpus directory resolves to a logged skip warning naming the variable', () => {
     const resolution = resolveRealCorpusAvailability('');
     expect(resolution.available).toBe(false);
@@ -167,6 +149,9 @@ describe('real-corpus gate availability', () => {
   });
 
   if (process.env[REAL_CORPUS_REQUIRED_ENV] === '1') {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
     test('required CI corpus is complete and SHA-256 verified', () => {
       expect(corpusAvailability.skipWarning).toBeNull();
       expect(corpusAvailability.available).toBe(true);
@@ -176,6 +161,9 @@ describe('real-corpus gate availability', () => {
 
 describe.skipIf(!corpusAvailability.available)('real-corpus paragraph deletion matrix', () => {
   for (const entry of corpusAvailability.entries) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
     test(
       `${entry.id} × tagged-spine × paragraph-deletion`,
       async () => {
@@ -188,7 +176,11 @@ describe.skipIf(!corpusAvailability.available)('real-corpus paragraph deletion m
 
 describe.skipIf(!corpusAvailability.available)('real-corpus paragraph style no-phantom matrix', () => {
   for (const entry of corpusAvailability.entries) {
-    paragraphStyleTest.openspec('[SDX-CMP-PSTYLE-07] Unchanged real paragraph styles produce no phantom markup')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+    test(
         `${entry.id} × tagged-spine × unchanged paragraph styles`,
         async () => {
           const source = readFileSync(join(corpusRoot, entry.id, 'source.docx'));
@@ -230,6 +222,9 @@ async function comparedDocumentXml(document: Buffer): Promise<string> {
 // a leading U+FEFF, and the result must match the clean comparison.
 describe.skipIf(!corpusAvailability.available)('real-corpus BOM-prefixed XML parts matrix', () => {
   for (const entry of corpusAvailability.entries) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
     test(
       `${entry.id} × tagged-spine × BOM-prefixed XML parts`,
       async () => {
@@ -271,6 +266,9 @@ describe.skipIf(!corpusAvailability.available)('real-corpus run re-segmentation'
       .map((wrapper) => `${wrapper.tagName}:${wrapper.textContent ?? ''}`);
   };
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
   test(`${entryId} × tagged-spine × re-segmented one-word edit`, async () => {
     const source = readFileSync(join(corpusRoot, entryId, 'source.docx'));
     const edited = await resegmentAndReplaceRealRunText(source, 'Company', 'SMOKEWORD');
@@ -281,6 +279,9 @@ describe.skipIf(!corpusAvailability.available)('real-corpus run re-segmentation'
     expect((await redlineRevisionTexts(result.document)).sort()).toEqual(['w:del:Company', 'w:ins:SMOKEWORD']);
   }, 120_000);
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
   test(`${entryId} × tagged-spine × re-segmentation alone`, async () => {
     const source = readFileSync(join(corpusRoot, entryId, 'source.docx'));
     const resegmented = await resegmentAndReplaceRealRunText(source, 'Company', 'Company');

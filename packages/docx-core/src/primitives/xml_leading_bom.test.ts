@@ -8,8 +8,7 @@
  */
 
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { buildDocxFromParts, buildSyntheticDocx } from '../integration/synthetic-docx-fixture.js';
 import { DocxArchive } from '../shared/docx/DocxArchive.js';
 import { DocxDocument } from './document.js';
@@ -24,9 +23,6 @@ import {
   XmlPartParseError,
 } from './xml.js';
 
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: 'XML part leading BOM tolerance' });
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const DECL = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';

@@ -13,9 +13,8 @@
  */
 import path from 'node:path';
 import fs from 'node:fs/promises';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxArchive, parseXml } from '@usejunior/docx-core';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import {
   openSession,
   assertSuccess,
@@ -26,7 +25,6 @@ import { replaceText } from './replace_text.js';
 import { save } from './save.js';
 import { openDocument } from './open_document.js';
 
-const test = testAllure.epic('Document Editing').withLabels({ feature: 'Paragraph Deletion' });
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -80,17 +78,15 @@ async function loadDocumentXml(outPath: string): Promise<Document> {
 describe('replace_text — blanking a numbered paragraph removes it on clean save (#740)', () => {
   registerCleanup();
 
-  test('untracked mode: the three-item list ends with two numbered paragraphs after clean save', async ({ given, when, then }: AllureBddContext) => {
+  test('untracked mode: the three-item list ends with two numbered paragraphs after clean save', async () => {
     const mgr = createTestSessionManager({ defaultAiAuthor: null });
 
-    const session = await given('a document with a three-item numbered list, opened with tracked emission disabled', () =>
-      openSession([], { mgr, xml: DOCUMENT_XML }),
-    );
+    const session = await openSession([], { mgr, xml: DOCUMENT_XML });
     const middleParaId = session.paraIds[2]!;
     expect(session.content).toContain('second obligation');
 
     const outPath = path.join(session.tmpDir, 'out-untracked-clean.docx');
-    await when('replace_text blanks the middle item\'s complete visible text and the session is saved clean', async () => {
+    {
       const replaced = await replaceText(mgr, {
         file_path: session.inputPath,
         target_paragraph_id: middleParaId,
@@ -100,9 +96,9 @@ describe('replace_text — blanking a numbered paragraph removes it on clean sav
       });
       assertSuccess(replaced, 'replace_text');
       expect(replaced.after_text).toBe('');
-    });
+    }
 
-    await then('in the same session the following paragraph id still resolves to its own paragraph and the removed id does not resolve', async () => {
+    {
       // Paragraph ids are sibling _bk_* bookmarks; removing the paragraph must
       // not re-point its id at the paragraph that follows.
       const third = await replaceText(mgr, {
@@ -124,18 +120,18 @@ describe('replace_text — blanking a numbered paragraph removes it on clean sav
       });
       expect(removed.success).toBe(false);
       expect((removed as { error?: { code?: string } }).error?.code).toBe('ANCHOR_NOT_FOUND');
-    });
+    }
 
-    await when('the session is saved clean', async () => {
+    {
       const saved = await save(mgr, {
         file_path: session.inputPath,
         save_to_local_path: outPath,
         save_format: 'clean',
       });
       assertSuccess(saved, 'save');
-    });
+    }
 
-    await then('two numbered paragraphs remain, none of them empty, and the package reopens', async () => {
+    {
       const doc = await loadDocumentXml(outPath);
       expect(numberedParagraphs(doc).map(textOf)).toEqual(['first obligation', 'third obligation (amended)']);
       expect(orphanNumberedParagraphs(doc)).toHaveLength(0);
@@ -143,20 +139,18 @@ describe('replace_text — blanking a numbered paragraph removes it on clean sav
 
       const reopened = await openDocument(createTestSessionManager(), { file_path: outPath });
       assertSuccess(reopened, 'reopen');
-    });
+    }
   });
 
-  test('tracked mode: clean save yields two numbered paragraphs and tracked save keeps the deletion for review', async ({ given, when, then }: AllureBddContext) => {
+  test('tracked mode: clean save yields two numbered paragraphs and tracked save keeps the deletion for review', async () => {
     const mgr = createTestSessionManager({ defaultAiAuthor: 'SafeDocX' });
 
-    const session = await given('a document with a three-item numbered list, opened with the default AI author', () =>
-      openSession([], { mgr, xml: DOCUMENT_XML }),
-    );
+    const session = await openSession([], { mgr, xml: DOCUMENT_XML });
     const middleParaId = session.paraIds[2]!;
 
     const cleanPath = path.join(session.tmpDir, 'out-tracked-clean.docx');
     const trackedPath = path.join(session.tmpDir, 'out-tracked-tracked.docx');
-    await when('replace_text blanks the middle item and the session is saved both clean and tracked', async () => {
+    {
       const replaced = await replaceText(mgr, {
         file_path: session.inputPath,
         target_paragraph_id: middleParaId,
@@ -167,15 +161,15 @@ describe('replace_text — blanking a numbered paragraph removes it on clean sav
       assertSuccess(replaced, 'replace_text');
       assertSuccess(await save(mgr, { file_path: session.inputPath, save_to_local_path: trackedPath, save_format: 'tracked' }), 'save tracked');
       assertSuccess(await save(mgr, { file_path: session.inputPath, save_to_local_path: cleanPath, save_format: 'clean' }), 'save clean');
-    });
+    }
 
-    await then('the clean save has two numbered paragraphs and no orphan label', async () => {
+    {
       const doc = await loadDocumentXml(cleanPath);
       expect(numberedParagraphs(doc).map(textOf)).toEqual(['first obligation', 'third obligation']);
       expect(orphanNumberedParagraphs(doc)).toHaveLength(0);
-    });
+    }
 
-    await then('the tracked save keeps the middle paragraph with its text in w:delText and a deleted paragraph mark', async () => {
+    {
       const doc = await loadDocumentXml(trackedPath);
       const numberedTexts = numberedParagraphs(doc).map(textOf);
       expect(numberedTexts).toEqual(['first obligation', 'second obligation', 'third obligation']);
@@ -186,6 +180,6 @@ describe('replace_text — blanking a numbered paragraph removes it on clean sav
       expect(Array.from(markRPr.childNodes).some((c) => c.nodeType === 1 && (c as Element).localName === 'del')).toBe(true);
       // A correctly tracked deletion is not an orphan: w:delText counts as text.
       expect(orphanNumberedParagraphs(doc)).toHaveLength(0);
-    });
+    }
   });
 });

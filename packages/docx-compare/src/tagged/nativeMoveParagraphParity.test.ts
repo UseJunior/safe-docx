@@ -1,11 +1,8 @@
-import { describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { parseXml, serializeXml, acceptChanges, rejectChanges, DocxArchive, buildSyntheticDocx } from '@usejunior/docx-core';
 import { compareDocuments } from '../index.js';
 import { acceptAllChanges, rejectAllChanges, extractTextWithParagraphs } from './trackChangesAcceptorAst.js';
 
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Native move paragraph parity' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.22' });
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const attrs = 'w:author="Comparator" w:date="2026-09-17T00:00:00Z"';
 const source = `<w:moveFromRangeStart w:id="1" w:name="move1" ${attrs}/>` +
@@ -30,6 +27,7 @@ describe('complete move ranges through native paragraph-mark resolution', () => 
     for (const [operation, nativeProject, astProject] of [
       ['Accept', acceptChanges, acceptAllChanges], ['Reject', rejectChanges, rejectAllChanges],
     ] as const) {
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
       test(`${operation}: ${name} agrees with AST without empty moved containers`, () => {
         const input = wrap(body!);
         const doc = parseXml(input);
@@ -44,6 +42,7 @@ describe('complete move ranges through native paragraph-mark resolution', () => 
     }
   }
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
   test('selective native resolution leaves foreign complete move endpoints and boundaries untouched', () => {
     const input = wrap(source + stable + destination);
     for (const project of [acceptChanges, rejectChanges]) {
@@ -54,6 +53,7 @@ describe('complete move ranges through native paragraph-mark resolution', () => 
     }
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
   test('content-only move wrappers retain untracked paragraph containers', () => {
     const input = wrap((source + stable + destination).replace(/<w:pPr>.*?<\/w:pPr>/g, ''));
     for (const [nativeProject, astProject] of [[acceptChanges, acceptAllChanges], [rejectChanges, rejectAllChanges]] as const) {
@@ -65,6 +65,7 @@ describe('complete move ranges through native paragraph-mark resolution', () => 
   });
 
   for (const movedContent of [false, true]) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
     test(`Reject preserves local bookmarks around ${movedContent ? 'mixed moved and' : 'only'} untracked surviving content`, () => {
       const surviving = '<w:bookmarkStart w:id="90" w:name="keepme"/><w:r><w:t>Untracked survivor</w:t></w:r><w:bookmarkEnd w:id="90"/>';
       const to = (movedContent ? destination : destination.replace(/<w:moveTo w:id="6"[\s\S]*?<\/w:moveTo>/, ''))
@@ -79,6 +80,7 @@ describe('complete move ranges through native paragraph-mark resolution', () => 
     });
   }
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
   test('selective resolution resolves one author while preserving another complete move', () => {
     const foreign = (source + stable + destination).replaceAll('Comparator', 'Human')
       .replaceAll('move1', 'move2').replace(/w:id="(\d+)"/g, (_, id: string) => `w:id="${Number(id) + 10}"`);
@@ -95,6 +97,7 @@ describe('complete move ranges through native paragraph-mark resolution', () => 
   });
 
   for (const terminal of [false, true]) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
     test(`resolves local endpoint bookmarks without relocating removed ${terminal ? 'terminal' : 'middle'} pairs`, () => {
       const bookmarked = (xml: string, id: number) => xml.replace('</w:pPr>', `</w:pPr><w:bookmarkStart w:id="${id}" w:name="anchor${id}"/>`)
         .replace('</w:p>', `<w:bookmarkEnd w:id="${id}"/></w:p>`);
@@ -115,6 +118,7 @@ describe('complete move ranges through native paragraph-mark resolution', () => 
     });
   }
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
   test('native Accept/Reject resolve actual comparison-authored terminal moves to source paragraphs', async () => {
     const moving = 'the complete movable paragraph changes its position in the document';
     const anchored = 'the long stable anchor paragraph remains unchanged in its position';

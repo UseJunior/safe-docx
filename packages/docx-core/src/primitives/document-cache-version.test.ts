@@ -1,6 +1,5 @@
-import { describe, expect, vi } from 'vitest';
+import { describe, expect, vi, test } from 'vitest';
 import JSZip from 'jszip';
-import { testAllure } from '../testing/allure-test.js';
 import { buildDocxFromBodyXml, buildDocxWithAncillaryParts, paragraphWithText } from '../testing/ooxml-fixtures.js';
 import { buildSyntheticDocx } from '../integration/synthetic-docx-fixture.js';
 import { DocxDocument } from './document.js';
@@ -9,11 +8,8 @@ import { OOXML } from './namespaces.js';
 import { parseXml } from './xml.js';
 import { DocxZip, readZipText } from './zip.js';
 
-const TEST_FEATURE = 'version-document-view-cache';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: TEST_FEATURE });
-
 describe('document mutation versions', () => {
-  test.openspec('Reads preserve mutation history and valid cache identity')('reading cached views never resets the mutation version', async () => {
+  test('reading cached views never resets the mutation version', async () => {
     const doc = await DocxDocument.load(await buildDocxFromBodyXml(paragraphWithText('before')));
     doc.insertParagraphBookmarks('cache-version');
     const version = doc.getMutationVersion();
@@ -29,7 +25,7 @@ describe('document mutation versions', () => {
     expect(doc.getMutationVersion()).toBe(changed);
   });
 
-  test.openspec('Built-in and notified edits invalidate older views')('official notification invalidates a view after exposed DOM mutation', async () => {
+  test('official notification invalidates a view after exposed DOM mutation', async () => {
     const doc = await DocxDocument.load(await buildDocxFromBodyXml(paragraphWithText('before')));
     doc.insertParagraphBookmarks('cache-notification');
     const first = doc.buildDocumentView();
@@ -116,7 +112,7 @@ describe('document mutation versions', () => {
     }
   }
 
-  test.openspec('Temporary story contexts restore body state without rewinding history')('temporary reads isolate their view and restore the body cache on success and failure', async () => {
+  test('temporary reads isolate their view and restore the body cache on success and failure', async () => {
     const doc = await DocxDocument.load(await buildDocxFromBodyXml(paragraphWithText('body')));
     doc.insertParagraphBookmarks('body');
     const storyDoc = await DocxDocument.load(await buildDocxFromBodyXml(paragraphWithText('story')));
@@ -214,7 +210,7 @@ describe('document mutation versions', () => {
     expect((await doc.getComments())[0]!.text).toBe('changed comment');
   });
 
-  test.openspec('Serialization failure preserves mutation history and baseline')('failed serialization preserves cache, version, and the minimal-reserialization baseline', async () => {
+  test('failed serialization preserves cache, version, and the minimal-reserialization baseline', async () => {
     const doc = await DocxDocument.load(await buildDocxFromBodyXml(
       '<w:p><w:proofErr w:type="spellStart"/><w:r><w:t>untouched</w:t></w:r></w:p>' + paragraphWithText('before'),
     ));

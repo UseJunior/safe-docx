@@ -1,10 +1,8 @@
-import { describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { buildDocxFromBodyXml, paragraphWithText } from '../testing/ooxml-fixtures.js';
 import { DocxDocument } from './document.js';
 import { DocxZip, createZipBuffer, readZipText } from './zip.js';
 
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Mutation snapshot isolation' });
 
 describe('official mutation snapshots and forks', () => {
   test('fork edits change deterministic contents without changing the source DOM, view or version', async () => {

@@ -1,14 +1,11 @@
 /** Public synthetic LibreOffice projection gate for block content-control boundary moves (#1028). */
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { compareDocuments } from '@usejunior/docx-compare';
 import { readZipText } from '../primitives/zip.js';
 import { parseXml } from '../primitives/xml.js';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { testAllure } from '../testing/allure-test.js';
 import { paragraphShape, probeSofficeUsable, resolveSoffice, runLibreOfficeOracle } from './libreoffice-oracle.js';
 
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Block Container Revisions' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.5.2.29' });
 const soffice = resolveSoffice();
 const usable = soffice ? await probeSofficeUsable(soffice) : false;
 const oracle = usable ? describe : describe.skip;
@@ -26,6 +23,7 @@ oracle('issue #1028 — LibreOffice block content-control boundary move projecti
     ['paragraph leaves the control', revisedBody, originalBody],
   ] as const) {
     for (const detectMoves of [false, true]) {
+      // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.29
       test(`${name} (detectMoves=${detectMoves}) keeps every paragraph on accept and reject`, async () => {
         const original = await buildDocxFromBodyXml(fromBody);
         const revised = await buildDocxFromBodyXml(toBody);
@@ -66,6 +64,7 @@ oracle('issue #1028 — LibreOffice block content-control boundary move projecti
   ] as const) {
     for (const detectMoves of [false, true]) {
       const exact = detectMoves && exactWithMoves;
+      // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.29
       test(`${name} (detectMoves=${detectMoves}) keeps every paragraph${exact ? ' and the paragraph shape' : "'s content"} on accept and reject`, async () => {
         const original = await buildDocxFromBodyXml(fromBody);
         const revised = await buildDocxFromBodyXml(toBody);
