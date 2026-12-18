@@ -1,6 +1,6 @@
 import { describe, expect, vi, test } from 'vitest';
 import { RevisionIdAllocator } from './revision-id-allocator.js';
-import { allocateRevisionId, createRevisionIdState, inferStartingRevisionIdState, createRevisionContext, wrapSerializedContentWithDel } from './track-changes-emitter.js';
+import { allocateRevisionId, createRevisionIdState, inferStartingRevisionIdState, createRevisionContext, wrapSerializedContentWithDel } from '../revisions/emit.js';
 import { parseXml, serializeXml } from './xml.js';
 import { DocxDocument } from './document.js';
 import { DocxZip } from './zip.js';

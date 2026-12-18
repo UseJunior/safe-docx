@@ -48,14 +48,14 @@ export {
   wrapSerializedContentWithIns,
   wrapElementWithDel,
   wrapElementWithIns,
-} from './primitives/track-changes-emitter.js';
+} from './revisions/emit.js';
 export { RevisionIdAllocator } from './primitives/revision-id-allocator.js';
 export { getSidePartRevisionSeedDocs } from './revisions/parts.js';
 export type {
   RevisionContext,
   RevisionContextOptions,
   RevisionIdState,
-} from './primitives/track-changes-emitter.js';
+} from './revisions/emit.js';
 
 // Effective run-formatting resolution (issue #684). These names already reach
 // the entry point through the star exports above; they are restated explicitly

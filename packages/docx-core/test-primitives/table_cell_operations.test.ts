@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { DocxDocument } from '../src/primitives/document.js';
 import { DocxZip } from '../src/primitives/zip.js';
 import { getParagraphBookmarkId } from '../src/primitives/bookmarks.js';
-import { createRevisionContext } from '../src/primitives/track-changes-emitter.js';
+import { createRevisionContext } from '../src/revisions/emit.js';
 import { absorbTableCell as absorbCore, splitTableCell as splitCore } from '../src/primitives/table_cells.js';
 import { inventoryTableOccupancy } from '../src/primitives/table_occupancy.js';
 import { getDirectChildrenByName } from '../src/primitives/dom-helpers.js';

@@ -5,7 +5,7 @@ import * as paragraphIndex from './paragraph-index.js';
 import { acceptChanges } from './accept_changes.js';
 import { rejectChanges } from './reject_changes.js';
 import { OOXML } from './namespaces.js';
-import { createRevisionContext, createRevisionIdState } from './track-changes-emitter.js';
+import { createRevisionContext, createRevisionIdState } from '../revisions/emit.js';
 import { getParagraphText, replaceParagraphTextRange } from './text.js';
 import { parseXml, serializeXml } from './xml.js';
 import { DocxZip } from './zip.js';

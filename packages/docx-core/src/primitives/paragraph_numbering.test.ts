@@ -7,7 +7,7 @@ import {
   getDirectParagraphNumbering,
   setDirectParagraphNumbering,
 } from './paragraph_numbering.js';
-import { createRevisionContext, createRevisionIdState } from './track-changes-emitter.js';
+import { createRevisionContext, createRevisionIdState } from '../revisions/emit.js';
 import { parseXml, serializeXml } from './xml.js';
 
 const W_NS = OOXML.W_NS;

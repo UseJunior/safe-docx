@@ -10,7 +10,7 @@ import {
   allocateRevisionId,
   buildSectPrChangeElement,
   type RevisionContext,
-} from './track-changes-emitter.js';
+} from '../revisions/emit.js';
 
 export type SectionBoundaryLocation = 'paragraph' | 'body';
 

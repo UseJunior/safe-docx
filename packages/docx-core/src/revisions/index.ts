@@ -3,3 +3,4 @@
 // time under #1911; each move keeps behaviour and public exports unchanged.
 export * from './vocabulary.js';
 export * from './parts.js';
+export * from './emit.js';

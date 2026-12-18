@@ -1,8 +1,8 @@
 import { XMLSerializer } from '@xmldom/xmldom';
 import { describe, expect, test } from 'vitest';
-import { childElements } from './dom-helpers.js';
-import { OOXML } from './namespaces.js';
-import { parseXml } from './xml.js';
+import { childElements } from '../primitives/dom-helpers.js';
+import { OOXML } from '../primitives/namespaces.js';
+import { parseXml } from '../primitives/xml.js';
 import {
   allocateRevisionId,
   buildPPrChangeElement,
@@ -18,7 +18,7 @@ import {
   wrapElementWithDel,
   wrapElementWithIns,
   wrapSerializedContentWithDel,
-} from './track-changes-emitter.js';
+} from './emit.js';
 
 
 function parseFragment(fragment: string): Element {

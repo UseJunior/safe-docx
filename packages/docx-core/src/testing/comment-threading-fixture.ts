@@ -1,5 +1,5 @@
 import { OOXML } from '../primitives/namespaces.js';
-import { escapeXmlAttr } from '../primitives/track-changes-emitter.js';
+import { escapeXmlAttr } from '../revisions/emit.js';
 import { buildDocxWithAncillaryParts } from './ooxml-fixtures.js';
 
 export type ThreadedCommentFixture = {

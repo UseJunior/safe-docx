@@ -37,7 +37,7 @@ import {
   allocateRevisionId,
   createRevisionContainer,
   type RevisionContext,
-} from './track-changes-emitter.js';
+} from '../revisions/emit.js';
 import { buildNodesForDocumentView, collectViewParagraphs, type DocumentStyles, type DocumentViewNode } from './document_view.js';
 import { serializeToMarkdown, type SerializeMarkdownOptions } from './serialize_markdown.js';
 import { serializeToHtml, type SerializeHtmlOptions } from './serialize_html.js';

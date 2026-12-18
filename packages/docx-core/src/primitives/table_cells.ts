@@ -7,7 +7,7 @@ import {
 } from './table_edit_common.js';
 import { inventoryTableOccupancy, type OccupiedCell, type OccupiedRow } from './table_occupancy.js';
 import { removeOrphanedRangeEndpointsForSubtree } from './table_rows.js';
-import type { RevisionContext } from './track-changes-emitter.js';
+import type { RevisionContext } from '../revisions/emit.js';
 
 export type SplitTableCellParams = {
   anchorParagraphId: string;

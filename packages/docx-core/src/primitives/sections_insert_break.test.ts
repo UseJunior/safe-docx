@@ -10,7 +10,7 @@ import {
   insertSectionBreak,
   SectionMutationError,
 } from './sections.js';
-import { createRevisionContext, createRevisionIdState } from './track-changes-emitter.js';
+import { createRevisionContext, createRevisionIdState } from '../revisions/emit.js';
 import { parseXml, serializeXml } from './xml.js';
 import { OOXML, W } from './namespaces.js';
 

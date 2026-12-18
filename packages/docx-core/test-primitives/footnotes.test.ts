@@ -14,7 +14,7 @@ import {
 import { DocxZip } from '../src/primitives/zip.js';
 import { getParagraphBookmarkId, insertParagraphBookmarks } from '../src/primitives/bookmarks.js';
 import { getParagraphText } from '../src/primitives/text.js';
-import { createRevisionContext, createRevisionIdState } from '../src/primitives/track-changes-emitter.js';
+import { createRevisionContext, createRevisionIdState } from '../src/revisions/emit.js';
 
 function makeDocument(bodyXml: string): Document {
   return parseXml(

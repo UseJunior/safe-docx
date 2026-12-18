@@ -38,7 +38,7 @@ import {
   createRevisionContainer,
   prepareElementForDeletion,
   type RevisionContext,
-} from './track-changes-emitter.js';
+} from '../revisions/emit.js';
 
 // ── Relationship & content types ────────────────────────────────────────
 

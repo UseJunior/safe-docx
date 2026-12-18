@@ -5,7 +5,7 @@ import {
   createRevisionContainer,
   prepareElementForDeletion,
   type RevisionContext,
-} from './track-changes-emitter.js';
+} from '../revisions/emit.js';
 import { buildParagraphIndex } from './paragraph-index.js';
 import { canSafelyRemoveEmptyParagraph } from './paragraph_structure.js';
 import { runContentVisibleLength } from './run_content_visible_text.js';

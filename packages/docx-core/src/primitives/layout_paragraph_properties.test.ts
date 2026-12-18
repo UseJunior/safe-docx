@@ -7,7 +7,7 @@ import {
   setParagraphSpacing,
 } from './layout.js';
 import { OOXML, W } from './namespaces.js';
-import { createRevisionContext, createRevisionIdState, type RevisionContext } from './track-changes-emitter.js';
+import { createRevisionContext, createRevisionIdState, type RevisionContext } from '../revisions/emit.js';
 import { parseXml } from './xml.js';
 
 const W_NS = OOXML.W_NS;

@@ -3,7 +3,7 @@ import { parseXml } from '../src/primitives/xml.js';
 import { OOXML } from '../src/primitives/namespaces.js';
 import { getParagraphBookmarkId, getW14ParaId, insertParagraphBookmarks } from '../src/primitives/bookmarks.js';
 import { DocxDocument } from '../src/primitives/document.js';
-import { createRevisionContext, createRevisionIdState } from '../src/primitives/track-changes-emitter.js';
+import { createRevisionContext, createRevisionIdState } from '../src/revisions/emit.js';
 import { createZipBuffer, readZipText } from '../src/primitives/zip.js';
 
 function makeDoc(bodyXml: string): Document {

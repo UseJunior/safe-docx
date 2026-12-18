@@ -4,7 +4,7 @@ import { getParagraphBookmarkId } from './bookmarks.js';
 import { DocxDocument } from './document.js';
 import { getDirectChildrenByName } from './dom-helpers.js';
 import { OOXML, W } from './namespaces.js';
-import { createRevisionContext, createRevisionIdState } from './track-changes-emitter.js';
+import { createRevisionContext, createRevisionIdState } from '../revisions/emit.js';
 import { parseXml } from './xml.js';
 
 

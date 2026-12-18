@@ -13,7 +13,7 @@ import {
   updateCommentBody,
   addTrackedRangeComments,
 } from './comments.js';
-import { createRevisionContext, createRevisionIdState } from './track-changes-emitter.js';
+import { createRevisionContext, createRevisionIdState } from '../revisions/emit.js';
 import { DocxDocument } from './document.js';
 import { getParagraphText } from './text.js';
 

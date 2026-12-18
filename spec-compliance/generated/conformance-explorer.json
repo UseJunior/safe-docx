@@ -1276,7 +1276,7 @@
       "evidence": [
         {
           "kind": "source",
-          "path": "packages/docx-core/src/primitives/track-changes-emitter.ts"
+          "path": "packages/docx-core/src/revisions/emit.ts"
         },
         {
           "kind": "source",
@@ -1308,7 +1308,7 @@
       "evidence": [
         {
           "kind": "source",
-          "path": "packages/docx-core/src/primitives/track-changes-emitter.ts"
+          "path": "packages/docx-core/src/revisions/emit.ts"
         },
         {
           "kind": "source",
@@ -1352,7 +1352,7 @@
       "evidence": [
         {
           "kind": "source",
-          "path": "packages/docx-core/src/primitives/track-changes-emitter.ts"
+          "path": "packages/docx-core/src/revisions/emit.ts"
         },
         {
           "kind": "source",
@@ -1564,7 +1564,7 @@
       "evidence": [
         {
           "kind": "source",
-          "path": "packages/docx-core/src/primitives/track-changes-emitter.ts"
+          "path": "packages/docx-core/src/revisions/emit.ts"
         },
         {
           "kind": "source",
@@ -1604,7 +1604,7 @@
         },
         {
           "kind": "source",
-          "path": "packages/docx-core/src/primitives/track-changes-emitter.ts"
+          "path": "packages/docx-core/src/revisions/emit.ts"
         },
         {
           "kind": "source",

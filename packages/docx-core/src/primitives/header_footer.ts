@@ -3,7 +3,7 @@ import { OOXML, W } from './namespaces.js';
 import { normalizeOpcRelationshipTarget } from './opc-target.js';
 import { parseRelationshipEntries } from './relationships.js';
 import { claimedRelationshipTargets, CONVENTIONAL_MAIN_DOCUMENT_PART_PATH, relationshipTargetFrom, resolveDocxPartPaths, siblingPartPath } from './part-paths.js';
-import { buildSectPrChangeElement, type RevisionContext } from './track-changes-emitter.js';
+import { buildSectPrChangeElement, type RevisionContext } from '../revisions/emit.js';
 import { parseXml, serializeXml } from './xml.js';
 import type { DocxZip } from './zip.js';
 

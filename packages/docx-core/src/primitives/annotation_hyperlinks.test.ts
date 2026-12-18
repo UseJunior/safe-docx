@@ -4,7 +4,7 @@ import { buildSyntheticDocx } from '../integration/synthetic-docx-fixture.js';
 import { DocxDocument } from './document.js';
 import { OOXML, W } from './namespaces.js';
 import { ensureExternalHyperlinkRelationships, parseRelationshipEntries, relationshipPartPath } from './relationships.js';
-import { createRevisionContext } from './track-changes-emitter.js';
+import { createRevisionContext } from '../revisions/emit.js';
 import { serializeXml } from './xml.js';
 import { createZipBuffer, DocxZip } from './zip.js';
 

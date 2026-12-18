@@ -5,7 +5,7 @@ import { parseNumberingXml } from './numbering.js';
 import {
   recordPPrChange,
   type RevisionContext,
-} from './track-changes-emitter.js';
+} from '../revisions/emit.js';
 
 export type DirectParagraphNumbering = {
   numId: string;

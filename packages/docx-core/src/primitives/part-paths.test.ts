@@ -4,7 +4,7 @@ import { DocxDocument } from './document.js';
 import { DocxZip } from './zip.js';
 import { parseXml } from './xml.js';
 import { DocxArchive } from '../shared/docx/DocxArchive.js';
-import { createRevisionContext } from './track-changes-emitter.js';
+import { createRevisionContext } from '../revisions/emit.js';
 import { collectRevisionFidelityParts, assertRevisionFidelity } from './revision_fidelity.js';
 import {
   CONVENTIONAL_DOCX_PART_PATHS,
