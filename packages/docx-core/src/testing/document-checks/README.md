@@ -111,6 +111,16 @@ same way in all three readings, so it cannot create a difference on its own:
 - A paragraph-mark merge does not cross a table, a table cell, a footnote, an
   endnote or a comment: carried-over text ends there as its own paragraph.
 
+## Flat OPC
+
+A flat-OPC file holds a whole Word package in one XML file (root
+`pkg:package`, one `pkg:part` per part). `flat-opc.ts` unpacks it into a ZIP
+package in memory (synthesized `[Content_Types].xml`, deterministic member
+order and timestamps), and the three checks run on that package as on any
+`.docx`. A round-trip result for such a file therefore describes the package
+after unpacking, not the original XML file. A file that cannot be unpacked
+gives `HarnessRead:FlatOpc` for all three checks.
+
 ## Documents
 
 `document-set.ts` lists the in-repo roots (`IN_REPO_DOCUMENT_ROOTS`) and reads

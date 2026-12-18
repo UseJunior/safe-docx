@@ -1,6 +1,7 @@
 /** Runs the three checks on one document. Never throws. */
 import { type CheckOutcome, type DocumentCheckRecord, outcomeFromThrow } from './types.js';
 import type { DocumentFormat } from './document-set.js';
+import { flatOpcToZip, looksLikeFlatOpc } from './flat-opc.js';
 import { runRoundTripCheck } from './round-trip-check.js';
 import { runAcceptAllCheck } from './accept-all-check.js';
 import { runRejectAllCheck } from './reject-all-check.js';
@@ -24,6 +25,20 @@ export async function runDocumentChecks(
   if (NOT_TARGETED_FORMATS.has(format)) {
     const na: CheckOutcome = { status: 'not-applicable', reason: `format-${format}` };
     return { sha256, checks: { roundTrip: na, acceptAll: na, rejectAll: na } };
+  }
+  // Flat OPC (by manifest format, or by a pkg:package root) is unpacked into
+  // a ZIP package first; the checks then run on that package.
+  if (format === 'flat-opc' || looksLikeFlatOpc(bytes)) {
+    try {
+      bytes = await flatOpcToZip(bytes);
+    } catch (error) {
+      const outcome: CheckOutcome = {
+        status: 'error',
+        errorName: 'HarnessRead:FlatOpc',
+        message: error instanceof Error ? error.message : String(error),
+      };
+      return { sha256, checks: { roundTrip: outcome, acceptAll: outcome, rejectAll: outcome } };
+    }
   }
   // Non-ZIP containers (OLE, other) are still attempted: a clean refusal is a
   // result worth recording.

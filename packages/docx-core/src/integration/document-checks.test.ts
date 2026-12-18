@@ -19,6 +19,8 @@ import {
   paragraphWithField,
 } from '../testing/ooxml-fixtures.js';
 import { SafeDocxError } from '../primitives/errors.js';
+import { DocxDocument } from '../primitives/document.js';
+import { flatOpcToZip, looksLikeFlatOpc } from '../testing/document-checks/flat-opc.js';
 import {
   CHECK_NAMES,
   CHECK_STATUSES,
@@ -260,6 +262,42 @@ describe('document checks — outcome mapping', () => {
     expect(na.checks.roundTrip).toEqual({ status: 'not-applicable', reason: 'format-odt' });
     const junk = await runDocumentChecks('1'.repeat(64), new TextEncoder().encode('not a zip'), 'docx');
     for (const name of CHECK_NAMES) expect(['refused', 'error']).toContain(junk.checks[name].status);
+  });
+});
+
+describe('document checks — flat OPC', () => {
+  const pkg = (parts: string): string =>
+    `<?xml version="1.0" encoding="UTF-8"?><pkg:package xmlns:pkg="http://schemas.microsoft.com/office/2006/xmlPackage">${parts}</pkg:package>`;
+  const RELS_TYPE = 'application/vnd.openxmlformats-package.relationships+xml';
+  const FLAT = pkg(
+    `<pkg:part pkg:name="/_rels/.rels" pkg:contentType="${RELS_TYPE}"><pkg:xmlData>` +
+    `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+    `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>` +
+    `</Relationships></pkg:xmlData></pkg:part>` +
+    `<pkg:part pkg:name="/word/document.xml" pkg:contentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"><pkg:xmlData>` +
+    `<w:document xmlns:w="${W}"><w:body>${p(`${r('Flat ')}${ins(1, r('OPC'))}`)}<w:sectPr/></w:body></w:document>` +
+    `</pkg:xmlData></pkg:part>` +
+    `<pkg:part pkg:name="/word/media/blob.bin" pkg:contentType="application/octet-stream" pkg:compression="store"><pkg:binaryData>AQID\nBA==</pkg:binaryData></pkg:part>`,
+  );
+
+  it('unpacks parts, synthesizes content types and passes all three checks', async () => {
+    const bytes = new TextEncoder().encode(FLAT);
+    expect(looksLikeFlatOpc(bytes)).toBe(true);
+    const zip = await flatOpcToZip(bytes);
+    expect(await flatOpcToZip(bytes)).toEqual(zip); // deterministic bytes
+    const unpacked = await readPackage(zip);
+    expect(unpacked.names).toEqual(['[Content_Types].xml', '_rels/.rels', 'word/document.xml', 'word/media/blob.bin']);
+    expect([...unpacked.bytes.get('word/media/blob.bin')!]).toEqual([1, 2, 3, 4]);
+    await expect(DocxDocument.load(zip)).resolves.toBeDefined();
+    const record = await runDocumentChecks('2'.repeat(64), bytes, 'flat-opc');
+    expect(record.checks).toEqual({ roundTrip: { status: 'pass' }, acceptAll: { status: 'pass' }, rejectAll: { status: 'pass' } });
+  });
+
+  it('reports malformed flat OPC as HarnessRead:FlatOpc for all three checks', async () => {
+    for (const bad of [pkg(''), pkg('<pkg:part pkg:name="/a.xml" pkg:contentType="application/xml"/>'), '<pkg:package']) {
+      const record = await runDocumentChecks('3'.repeat(64), new TextEncoder().encode(bad), 'flat-opc');
+      for (const name of CHECK_NAMES) expect(record.checks[name]).toMatchObject({ status: 'error', errorName: 'HarnessRead:FlatOpc' });
+    }
   });
 });
 

@@ -27,7 +27,7 @@ export const EXTERNAL_SET_ENV = 'SAFE_DOCX_TEST_DOCUMENTS_DIR';
 
 const DOC_EXTENSIONS = ['.docx', '.dotx', '.docm', '.dotm', '.odt'];
 
-export type DocumentFormat = 'docx' | 'dotx' | 'docm' | 'dotm' | 'odt' | 'other';
+export type DocumentFormat = 'docx' | 'dotx' | 'docm' | 'dotm' | 'odt' | 'flat-opc' | 'other';
 
 export interface DocumentEntry {
   sha256: string;
@@ -106,7 +106,7 @@ export function listExternalDocuments(setDir: string): DocumentEntry[] {
       sha256: file.sha256,
       label: file.path,
       absolutePath: join(setDir, file.path),
-      format: DOC_EXTENSIONS.includes(`.${fmt}`) ? fmt : 'other',
+      format: DOC_EXTENSIONS.includes(`.${fmt}`) || fmt === 'flat-opc' ? fmt : 'other',
       origin: 'external' as const,
     };
   });
