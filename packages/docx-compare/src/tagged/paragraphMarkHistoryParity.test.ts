@@ -1,5 +1,4 @@
-import { describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { parseXml, serializeXml, rejectChanges } from '@usejunior/docx-core';
 import { rejectAllChanges } from './trackChangesAcceptorAst.js';
 
@@ -9,8 +8,6 @@ import { rejectAllChanges } from './trackChangesAcceptorAst.js';
  * surviving markers when it restores the snapshot; with no filter every
  * marker is resolved, so the native and AST projectors must still agree.
  */
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Paragraph-mark history parity' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.30' });
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const DT = 'w:date="2026-09-17T00:00:00Z"';
 const wrap = (body: string) => `<w:document xmlns:w="${W}"><w:body>${body}<w:sectPr/></w:body></w:document>`;
@@ -24,6 +21,7 @@ const texts = (doc: Document) => Array.from(doc.getElementsByTagNameNS(W, 'p')).
 describe('Reject All over a paragraph mark with a break marker and formatting history', () => {
   for (const kind of ['ins', 'del', 'moveFrom', 'moveTo']) {
     for (const markAuthor of ['AI', 'Human']) {
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.30
       test(`${kind} mark by ${markAuthor}: native agrees with AST`, () => {
         const input = fixture(kind, markAuthor);
         const doc = parseXml(input);
@@ -35,6 +33,7 @@ describe('Reject All over a paragraph mark with a break marker and formatting hi
     }
   }
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.30
   test('selective native reject keeps the foreign break marker the AST Reject All would resolve', () => {
     const doc = parseXml(fixture('ins', 'Human'));
     rejectChanges(doc, { filter: e => e.getAttributeNS(W, 'author') === 'AI' });

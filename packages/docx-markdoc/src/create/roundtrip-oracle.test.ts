@@ -2,21 +2,13 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect } from 'vitest';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import type { PdfWordBox } from '../pdf/plain-render.js';
 import { defaultPdfRenderTools, type PdfRenderTools } from '../pdf/tools.js';
 import { runCreateCommand } from './cli-create.js';
 import { createDocumentFromMarkdoc, type CreationCertificate } from './create.js';
 import type { CreationLowering } from './lower.js';
 import { PAGE_NUMBER_FIELD, comparePdfWords, compareParagraphs, listMarker, projectSourceText, type SourceBodyEntry, type SourceProjection } from './oracle.js';
-
-const TEST_FEATURE = 'add-markdoc-document-creation';
-const test = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Issue 1185 independent round-trip oracle',
-  severity: 'critical',
-});
 
 /** Every construct in the grammar, synthetic text only. */
 const FULL_SOURCE = [
@@ -90,7 +82,7 @@ function dropParagraph(needle: string): (lowering: CreationLowering) => Creation
 }
 
 describe('Traceability: independent round-trip oracle for created documents', () => {
-  test.openspec('[SDX-MDOC-CREATE-11] the created DOCX re-imports to the source text, with negative controls')(
+  test(
     'Scenario: the created DOCX re-imports to the source text, with negative controls',
     async () => {
       const { certificate } = await createDocumentFromMarkdoc(FULL_SOURCE);
@@ -111,7 +103,7 @@ describe('Traceability: independent round-trip oracle for created documents', ()
     },
   );
 
-  test.openspec('[SDX-MDOC-CREATE-11] a lowering that drops content from both the spec and its projection fails the round trip')(
+  test(
     'Scenario: a lowering that drops content from both the spec and its projection fails the round trip',
     async () => {
       // Dropped paragraph: the old read-back passes, the round trip names the paragraph and its source line.
@@ -140,7 +132,7 @@ describe('Traceability: independent round-trip oracle for created documents', ()
     },
   );
 
-  test.openspec('[SDX-MDOC-CREATE-11] paragraph comparison reports missing, extra and changed paragraphs')(
+  test(
     'Scenario: paragraph comparison reports missing, extra and changed paragraphs',
     async () => {
       const expected = [{ text: 'One two  three', line: 1 }, { text: 'Repeated.', line: 3 }, { text: 'Repeated.', line: 5 }];
@@ -156,7 +148,7 @@ describe('Traceability: independent round-trip oracle for created documents', ()
     },
   );
 
-  test.openspec('[SDX-MDOC-CREATE-12] the PDF text layer matches the source word for word')(
+  test(
     'Scenario: the PDF text layer matches the source word for word',
     async () => {
       const source: SourceProjection = {
@@ -201,7 +193,7 @@ describe('Traceability: independent round-trip oracle for created documents', ()
     },
   );
 
-  test.openspec('[SDX-MDOC-CREATE-12] a justified line exported without spaces still matches, and a real change on it still fails')(
+  test(
     'Scenario: a justified line exported without spaces still matches, and a real change on it still fails',
     async () => {
       // LibreOffice exported this justified line of the #1239 purchase agreement without space glyphs: pdftotext
@@ -322,7 +314,7 @@ describe('Traceability: independent round-trip oracle for created documents', ()
     30_000,
   );
 
-  test.openspec('[SDX-MDOC-CREATE-12] the first line of a justified paragraph that lost only some of its spaces still matches')(
+  test(
     'Scenario: the first line of a justified paragraph that lost only some of its spaces still matches',
     async () => {
       // Captured from LibreOffice 25.8 and pdftotext 26.04 for the #1291 repro (Letter, default body style):
@@ -347,7 +339,7 @@ describe('Traceability: independent round-trip oracle for created documents', ()
     },
   );
 
-  test.openspec('[SDX-MDOC-CREATE-12] a word wrapped after its own hyphen at a line end still matches, and a stray hyphen still fails')(
+  test(
     'Scenario: a word wrapped after its own hyphen at a line end still matches, and a stray hyphen still fails',
     async () => {
       // Captured from LibreOffice 25.8 and pdftotext 26.04 for the #1289 repro: "re-evaluate" wrapped after its
@@ -410,7 +402,7 @@ describe('Traceability: independent round-trip oracle for created documents', ()
     },
   );
 
-  test.openspec('[SDX-MDOC-CREATE-12] adjacent bracketed alternatives wrapped between the brackets still match, and a changed alternative still fails')(
+  test(
     'Scenario: adjacent bracketed alternatives wrapped between the brackets still match, and a changed alternative still fails',
     async () => {
       // Shape captured from LibreOffice 26.2 and pdftotext 26.04 for the #1757 repro: "[Sample Seller][the Company]."
@@ -439,7 +431,7 @@ describe('Traceability: independent round-trip oracle for created documents', ()
     },
   );
 
-  test.openspec('[SDX-MDOC-CREATE-12] a fallback-font glyph read at the end of its raw line matches where its box stands')(
+  test(
     'Scenario: a fallback-font glyph read at the end of its raw line matches where its box stands',
     async () => {
       // Shape captured from LibreOffice 26.2 and pdftotext 26.04 for the #1806 repro: Times New Roman has no "➔", so
@@ -633,7 +625,7 @@ describe('Traceability: independent round-trip oracle for created documents', ()
       expect(comparePdfWords({ body: [{ text: `➔ ${long}` }], footers: [null] }, [`${long} ➔`], undefined, { wordBoxes: [boxes([[`${long} ➔`, `➔ ${long}`]])] }).passed).toBe(true);
     },
   );
-  test.openspec('[SDX-MDOC-CREATE-12] a word wrapped across a page break still matches when the next page starts with its footer, and a changed word still fails')(
+  test(
     'Scenario: a word wrapped across a page break still matches when the next page starts with its footer, and a changed word still fails',
     async () => {
       // Shape captured from LibreOffice 26.2 and pdftotext 26.04 for the #1777 repro: page 1 ends with "[Alpha]",
@@ -718,7 +710,7 @@ describe('Traceability: independent round-trip oracle for created documents', ()
     },
   );
 
-  test.openspec('[SDX-MDOC-CREATE-12] each page carries the footer of its own section, and only a continuing table repeats its header')(
+  test(
     'Scenario: each page carries the footer of its own section, and only a continuing table repeats its header',
     async () => {
       // Sections: A, then inherited A, then B. A wrong-section footer fails.
@@ -882,7 +874,7 @@ describe('Traceability: independent round-trip oracle for created documents', ()
       expect(comparePdfWords({ body: [cell('HA', 0), cell('HB', 0), cell('r6', 1), cell('x6', 1), { text: 'END' }], footers: [null] }, ['HA HB r6 x6\n', 'HA HB\nEND\n'])).toMatchObject({ passed: true, knownGenerated: { repeatedTableHeaders: [{ page: 2, table: 0 }] } });
     },
   );
-  test.openspec('[SDX-MDOC-CREATE-12] texts too different to align fail rather than pass')(
+  test(
     'Scenario: texts too different to align fail rather than pass',
     async () => {
       const words = Array.from({ length: 1200 }, (_, index) => `w${index}`);
@@ -894,7 +886,7 @@ describe('Traceability: independent round-trip oracle for created documents', ()
     },
   );
 
-  test.openspec('[SDX-MDOC-CREATE-13] a failed verification leaves a mismatch report and publishes nothing')(
+  test(
     'Scenario: a failed verification leaves a mismatch report and publishes nothing',
     async () => {
       const dir = await realpath(await mkdtemp(path.join(os.tmpdir(), 'sdx-create-report-')));
@@ -984,7 +976,7 @@ const realTools = defaultPdfRenderTools();
 const describeWithLibreOffice = realTools.resolve('soffice') && realTools.resolve('pdftotext') ? describe : describe.skip;
 
 describeWithLibreOffice('Traceability: PDF word check with a real LibreOffice', () => {
-  test.openspec('[SDX-MDOC-CREATE-12] a real LibreOffice PDF of every construct matches the source word for word')(
+  test(
     'Scenario: a real LibreOffice PDF of every construct matches the source word for word',
     async () => {
       const dir = await mkdtemp(path.join(os.tmpdir(), 'sdx-create-pdf-words-'));
@@ -1013,7 +1005,7 @@ describeWithLibreOffice('Traceability: PDF word check with a real LibreOffice', 
     },
     120_000,
   );
-  test.openspec('[SDX-MDOC-CREATE-12] a real LibreOffice PDF with fallback-font arrows matches, and an arrow whose box moves fails')(
+  test(
     'Scenario: a real LibreOffice PDF with fallback-font arrows matches, and an arrow whose box moves fails',
     async () => {
       // The #1806 repro: Times New Roman has no "➔", so LibreOffice draws the arrows in a fallback font.
@@ -1054,7 +1046,7 @@ describeWithLibreOffice('Traceability: PDF word check with a real LibreOffice', 
     },
     180_000,
   );
-  test.openspec('[SDX-MDOC-CREATE-12] a real LibreOffice PDF that breaks a page between bracketed alternatives matches, and a changed alternative fails')(
+  test(
     'Scenario: a real LibreOffice PDF that breaks a page between bracketed alternatives matches, and a changed alternative fails',
     async () => {
       // The #1777 repro: slide "[Alpha][the Beta Company]" along the last lines of page 1. Where LibreOffice breaks
@@ -1100,7 +1092,7 @@ describeWithLibreOffice('Traceability: PDF word check with a real LibreOffice', 
     },
     300_000,
   );
-  test.openspec('[SDX-MDOC-CREATE-12] real multi-page PDFs: repeated table headers, section footers and numeric footers')(
+  test(
     'Scenario: real multi-page PDFs: repeated table headers, section footers and numeric footers',
     async () => {
       const dir = await realpath(await mkdtemp(path.join(os.tmpdir(), 'sdx-create-pdf-pages-')));

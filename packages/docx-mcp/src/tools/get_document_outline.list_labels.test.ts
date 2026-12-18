@@ -1,11 +1,10 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
 import { generateDocx, type DocumentSpec, type ParagraphSpec } from '@usejunior/docx-core';
 import { getDocumentOutline } from './get_document_outline.js';
 import { makeDocxWithDocumentXml } from '../testing/docx_test_utils.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import {
   assertSuccess,
   registerCleanup,
@@ -13,7 +12,6 @@ import {
   createTrackedTempDir,
 } from '../testing/session-test-utils.js';
 
-const TEST_FEATURE = 'add-outline-list-labels';
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
 type OutlineEntry = { paragraph_id: string; text: string; level: number | null; source: string; list_label?: string };
@@ -73,35 +71,29 @@ const UNNUMBERED_HEADINGS_XML =
   `</w:body></w:document>`;
 
 describe('Traceability: Outline List Labels', () => {
-  const test = testAllure.epic('Document Editing').withLabels({ feature: TEST_FEATURE });
-  registerCleanup();
+    registerCleanup();
 
-  test.openspec('numbered headings carry their list label')('Scenario: numbered headings carry their list label', async ({ given, when, then, and, attachPrettyJson }: AllureBddContext) => {
+  test('Scenario: numbered headings carry their list label', async () => {
     const mgr = createTestSessionManager();
     const tmpDir = await createTrackedTempDir('outline-list-labels-');
     const inputPath = path.join(tmpDir, 'agreement.docx');
-    await given('a generated agreement whose Heading 1 / Heading 2 styles are linked to ARTICLE / Section levels', async () => {
-      await fs.writeFile(inputPath, new Uint8Array(await generateDocx(styleNumberedAgreement())));
-    });
+    await fs.writeFile(inputPath, new Uint8Array(await generateDocx(styleNumberedAgreement())));
 
-    const json = await when('get_document_outline is called', async () => {
+    const json = await (async () => {
       const r = await getDocumentOutline(mgr, { file_path: inputPath });
       assertSuccess(r, 'get_document_outline');
-      await attachPrettyJson('get_document_outline response', r);
-      return r;
-    });
+            return r;
+    })();
 
-    await then('each heading entry SHALL carry the label Word displays', () => {
-      expect(outlineEntries(json).map(({ list_label, text: t }) => [list_label, t])).toEqual([
-        ['ARTICLE I', 'DEFINITIONS'],
-        ['Section 1.01', 'Defined Terms.'],
-        ['Section 1.02', 'Interpretation.'],
-        ['ARTICLE II', 'PURCHASE AND SALE'],
-        ['Section 2.01', 'Purchase and Sale of Shares.'],
-      ]);
-    });
+    expect(outlineEntries(json).map(({ list_label, text: t }) => [list_label, t])).toEqual([
+      ['ARTICLE I', 'DEFINITIONS'],
+      ['Section 1.01', 'Defined Terms.'],
+      ['Section 1.02', 'Interpretation.'],
+      ['ARTICLE II', 'PURCHASE AND SALE'],
+      ['Section 2.01', 'Purchase and Sale of Shares.'],
+    ]);
 
-    await and('the Markdown format SHALL prefix each heading with its label', async () => {
+    {
       const r = await getDocumentOutline(mgr, { file_path: inputPath, format: 'markdown' });
       assertSuccess(r, 'get_document_outline');
       expect(((r as { content?: string }).content ?? '').split('\n')).toEqual([
@@ -111,28 +103,25 @@ describe('Traceability: Outline List Labels', () => {
         '# ARTICLE II PURCHASE AND SALE',
         '## Section 2.01 Purchase and Sale of Shares.',
       ]);
-    });
+    }
   });
 
-  test.openspec('unnumbered headings omit the list label')('Scenario: unnumbered headings omit the list label', async ({ given, when, then, attachPrettyJson }: AllureBddContext) => {
+  test('Scenario: unnumbered headings omit the list label', async () => {
     const mgr = createTestSessionManager();
     const tmpDir = await createTrackedTempDir('outline-no-labels-');
     const inputPath = path.join(tmpDir, 'input.docx');
-    await given('a document with unnumbered Heading 1 / Heading 2 paragraphs', async () => {
-      await fs.writeFile(inputPath, new Uint8Array(await makeDocxWithDocumentXml(UNNUMBERED_HEADINGS_XML)));
-    });
+    await fs.writeFile(inputPath, new Uint8Array(await makeDocxWithDocumentXml(UNNUMBERED_HEADINGS_XML)));
 
-    const json = await when('get_document_outline is called', async () => {
+    const json = await (async () => {
       const r = await getDocumentOutline(mgr, { file_path: inputPath });
       assertSuccess(r, 'get_document_outline');
-      await attachPrettyJson('get_document_outline response', r);
-      return r;
-    });
+            return r;
+    })();
 
-    await then('no entry SHALL include a list_label field', () => {
+    {
       const outline = outlineEntries(json);
       expect(outline).toHaveLength(2);
       for (const entry of outline) expect(entry).not.toHaveProperty('list_label');
-    });
+    }
   });
 });

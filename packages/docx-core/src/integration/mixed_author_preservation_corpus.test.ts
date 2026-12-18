@@ -14,9 +14,8 @@
  * that resolving one actor leaves BOTH other actors' revisions byte-identical.
  * A dedicated ambiguous-overlap fixture exercises the #123 hard-error path.
  */
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { XMLSerializer } from '@xmldom/xmldom';
-import { itAllure as it } from '../testing/allure-test.js';
 import { parseXml } from '../primitives/xml.js';
 import { AmbiguousRevisionOverlapError } from '../primitives/accept_ai_edits.js';
 import { TRACKED_CHANGE_ELEMENT_NAME_SET } from '../primitives/revision-vocabulary.js';

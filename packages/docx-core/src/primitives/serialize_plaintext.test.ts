@@ -1,12 +1,8 @@
-import { describe, expect } from 'vitest';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { serializeToPlainText } from './serialize_plaintext.js';
 import type { DocumentViewNode, TableContext } from './document_view.js';
 import { LabelType } from './list_labels.js';
 import type { Footnote } from './footnotes.js';
-
-const TEST_FEATURE = 'add-text-export';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: TEST_FEATURE });
 
 // ── Minimal DocumentViewNode factory ────────────────────────────────────────
 // The serializer only reads `tagged_text`, `heading`, `list_metadata`, and `table_context`;
@@ -88,48 +84,42 @@ function footnote(displayNumber: number, text: string): Footnote {
 }
 
 describe('OpenSpec traceability: add-text-export (plain text serializer)', () => {
-  test.openspec('all inline and semantic tags are stripped')(
+  test(
     'all inline and semantic tags are stripped',
-    async ({ then }: AllureBddContext) => {
+    async () => {
       const out = serializeToPlainText([
         node({
           tagged_text:
             '<b>Bold</b> <i>it</i> <u>under</u> <a href="https://x.com">link</a> <font color="FF0000">red</font> <highlight>hl</highlight>',
         }),
       ]);
-      await then('every tag is removed and inner text is kept', async () => {
-        expect(out.trim()).toBe('Bold it under link red hl');
-        expect(out).not.toMatch(/<[^>]+>/);
-      });
+      expect(out.trim()).toBe('Bold it under link red hl');
+      expect(out).not.toMatch(/<[^>]+>/);
     },
   );
 
-  test.openspec('paragraphs are separated by a blank line')(
+  test(
     'paragraphs are separated by a blank line',
-    async ({ then }: AllureBddContext) => {
+    async () => {
       const out = serializeToPlainText([node({ tagged_text: 'First.' }), node({ tagged_text: 'Second.' })]);
-      await then('a blank line separates the two paragraphs', async () => {
-        expect(out).toBe('First.\n\nSecond.\n');
-      });
+      expect(out).toBe('First.\n\nSecond.\n');
     },
   );
 
-  test.openspec('headings render as plain paragraphs')(
+  test(
     'headings render as plain paragraphs',
-    async ({ then }: AllureBddContext) => {
+    async () => {
       const out = serializeToPlainText([
         node({ tagged_text: 'Section Title', heading: { text: 'Section Title', source: 'word_style', level: 2 } }),
       ]);
-      await then('the heading is plain text with no markup', async () => {
-        expect(out.trim()).toBe('Section Title');
-        expect(out).not.toContain('#');
-      });
+      expect(out.trim()).toBe('Section Title');
+      expect(out).not.toContain('#');
     },
   );
 
-  test.openspec('list items render as simple bullets indented by level')(
+  test(
     'list items render as simple bullets indented by level',
-    async ({ then }: AllureBddContext) => {
+    async () => {
       const out = serializeToPlainText([
         node({
           tagged_text: 'First item',
@@ -137,97 +127,83 @@ describe('OpenSpec traceability: add-text-export (plain text serializer)', () =>
         }),
         node({ tagged_text: 'Nested bullet', list_metadata: { list_level: 1 } }),
       ]);
-      await then('both render as - bullets and the nested one is indented', async () => {
-        expect(out).toContain('- First item');
-        expect(out).toContain('  - Nested bullet');
-        expect(out).not.toContain('1.');
-      });
+      expect(out).toContain('- First item');
+      expect(out).toContain('  - Nested bullet');
+      expect(out).not.toContain('1.');
     },
   );
 
-  test.openspec('literal list labels are preserved')(
+  test(
     'literal list labels are preserved',
-    async ({ then }: AllureBddContext) => {
+    async () => {
       const out = serializeToPlainText([
         node({ tagged_text: 'Definitions.', list_metadata: { list_level: 0, label_string: 'Section 2.1' } }),
       ]);
-      await then('the literal label appears in the bullet', async () => {
-        expect(out).toContain('- Section 2.1 Definitions.');
-      });
+      expect(out).toContain('- Section 2.1 Definitions.');
     },
   );
 
-  test.openspec('a table renders as tab-separated rows')(
+  test(
     'a table renders as tab-separated rows',
-    async ({ then }: AllureBddContext) => {
+    async () => {
       const out = serializeToPlainText([
         tableCell(0, 0, 'A'),
         tableCell(0, 1, 'B'),
         tableCell(1, 0, 'C'),
         tableCell(1, 1, 'D'),
       ]);
-      await then('cells are tab-separated, one row per line', async () => {
-        expect(out).toContain('A\tB');
-        expect(out).toContain('C\tD');
-      });
+      expect(out).toContain('A\tB');
+      expect(out).toContain('C\tD');
     },
   );
 
-  test.openspec('merged cell gaps are filled to keep the column count')(
+  test(
     'merged cell gaps are filled to keep the column count',
-    async ({ then }: AllureBddContext) => {
+    async () => {
       // A row with cols 0 and 2 populated (col 1 skipped by a horizontal merge).
       const out = serializeToPlainText([
         tableCell(0, 0, 'X', { totalCols: 3 }),
         tableCell(0, 2, 'Z', { totalCols: 3 }),
       ]);
-      await then('the skipped column renders as an empty tab field (X\\t\\tZ)', async () => {
-        expect(out).toContain('X\t\tZ');
-      });
+      expect(out).toContain('X\t\tZ');
     },
   );
 
-  test.openspec('intra-cell newlines collapse to a space')(
+  test(
     'intra-cell newlines collapse to a space',
-    async ({ then }: AllureBddContext) => {
+    async () => {
       const out = serializeToPlainText([tableCell(0, 0, 'line one\nline two'), tableCell(0, 1, 'B')]);
-      await then('the cell newline becomes a space, not a row break', async () => {
-        expect(out).toContain('line one line two\tB');
-      });
+      expect(out).toContain('line one line two\tB');
     },
   );
 
-  test.openspec('empty cells at table boundaries are preserved')(
+  test(
     'empty cells at table boundaries are preserved',
-    async ({ then }: AllureBddContext) => {
+    async () => {
       // A document that *starts* with a row whose first cell is empty, and *ends* with a row
       // whose last cell is empty. The boundary tabs must survive document-level trimming so
       // the column count stays consistent (regression: a whole-string `.trim()` ate them).
       const leading = serializeToPlainText([tableCell(0, 0, ''), tableCell(0, 1, 'Z')]);
       const trailing = serializeToPlainText([tableCell(0, 0, 'X'), tableCell(0, 1, '')]);
-      await then('the leading and trailing empty tab fields are kept', async () => {
-        expect(leading).toBe('\tZ\n');
-        expect(trailing).toBe('X\t\n');
-      });
+      expect(leading).toBe('\tZ\n');
+      expect(trailing).toBe('X\t\n');
     },
   );
 
-  test.openspec('footnote markers are preserved and definitions appended')(
+  test(
     'footnote markers are preserved and definitions appended',
-    async ({ then }: AllureBddContext) => {
+    async () => {
       const out = serializeToPlainText(
         [node({ tagged_text: 'See the note.[^1]' })],
         [footnote(1, 'The footnote body.')],
       );
-      await then('the inline marker survives and the definition is appended', async () => {
-        expect(out).toContain('See the note.[^1]');
-        expect(out).toContain('[^1] The footnote body.');
-        // The marker precedes its definition.
-        expect(out.indexOf('See the note.[^1]')).toBeLessThan(out.indexOf('[^1] The footnote body.'));
-      });
+      expect(out).toContain('See the note.[^1]');
+      expect(out).toContain('[^1] The footnote body.');
+      // The marker precedes its definition.
+      expect(out.indexOf('See the note.[^1]')).toBeLessThan(out.indexOf('[^1] The footnote body.'));
     },
   );
-  test('boundary newline trimming stays linear on long newline runs', async ({ given, when, then }: AllureBddContext) => {
+  test('boundary newline trimming stays linear on long newline runs', async () => {
     // CodeQL js/polynomial-redos (alert #40): `/\n+$/` restarts at every newline of a run that
     // does not reach the end. The boundary trim is now a scan. The collapse step before it already
     // capped newline runs at two, so the old code also passed this: it is an output and throughput
@@ -235,18 +211,16 @@ describe('OpenSpec traceability: add-text-export (plain text serializer)', () =>
     let nodes: DocumentViewNode[] = [];
     let out = '';
     let elapsedMs = 0;
-    await given('50,000 blank paragraphs either side of two text paragraphs', () => {
+    {
       const blanks = Array.from({ length: 50_000 }, () => node({ tagged_text: '' }));
       nodes = [...blanks, node({ tagged_text: 'First.' }), node({ tagged_text: 'Second.' }), ...blanks];
-    });
-    await when('it is serialized', () => {
+    }
+    {
       const started = performance.now();
       out = serializeToPlainText(nodes);
       elapsedMs = performance.now() - started;
-    });
-    await then('only the text survives, one blank line apart, well inside the time bound', () => {
-      expect(out).toBe('First.\n\nSecond.\n');
-      expect(elapsedMs).toBeLessThan(1000);
-    });
+    }
+    expect(out).toBe('First.\n\nSecond.\n');
+    expect(elapsedMs).toBeLessThan(1000);
   });
 });

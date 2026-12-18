@@ -1,4 +1,4 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import path from 'node:path';
 
 import { readFile } from './tools/read_file.js';
@@ -6,41 +6,21 @@ import { replaceText } from './tools/replace_text.js';
 import { insertParagraph } from './tools/insert_paragraph.js';
 import { save } from './tools/save.js';
 import { openDocument } from './tools/open_document.js';
-import {
-  firstParaIdFromToon,
-  makeDocxWithDocumentXml,
-  makeMinimalDocx,
-} from './testing/docx_test_utils.js';
-import { testAllure } from './testing/allure-test.js';
-import {
-  openSession,
-  assertSuccess,
-  assertFailure,
-  registerCleanup,
-  createTrackedTempDir,
-  createTestSessionManager,
-  parseOutputXml,
-} from './testing/session-test-utils.js';
+import { makeDocxWithDocumentXml } from './testing/docx_test_utils.js';
+import { openSession, assertSuccess, registerCleanup, createTrackedTempDir, createTestSessionManager, parseOutputXml } from './testing/session-test-utils.js';
 import fs from 'node:fs/promises';
 
-const TEST_FEATURE = 'add-safe-docx-ts-formatting-parity';
-
 describe('Traceability: TypeScript Formatting Parity', () => {
-  const test = testAllure.epic('Document Editing').withLabels({ feature: TEST_FEATURE });
-  const humanReadableTest = test.allure({
-    tags: ['human-readable'],
-    parameters: { audience: 'non-technical' },
-  });
 
   registerCleanup();
 
-  humanReadableTest.openspec('read_file returns TOON schema with structure columns')('Scenario: read_file returns TOON schema with structure columns', async () => {
+  test('Scenario: read_file returns TOON schema with structure columns', async () => {
     const { content } = await openSession(['Body paragraph']);
     expect(content).toContain('#SCHEMA id | list_label | header | style | text');
     expect(content).toContain('Body paragraph');
   });
 
-  humanReadableTest.openspec('read_file JSON mode returns node metadata')('Scenario: read_file JSON mode returns node metadata', async () => {
+  test('Scenario: read_file JSON mode returns node metadata', async () => {
     const { mgr, inputPath } = await openSession(['Alpha']);
 
     const read = await readFile(mgr, { file_path: inputPath, format: 'json' });
@@ -58,7 +38,7 @@ describe('Traceability: TypeScript Formatting Parity', () => {
     expect(node).toHaveProperty('numbering');
   });
 
-  humanReadableTest.openspec('fingerprint ignores volatile attributes')('Scenario: fingerprint ignores volatile attributes', async () => {
+  test('Scenario: fingerprint ignores volatile attributes', async () => {
     const base =
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
       `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">` +
@@ -92,7 +72,7 @@ describe('Traceability: TypeScript Formatting Parity', () => {
     expect(nodeA.style).toEqual(nodeB.style);
   });
 
-  humanReadableTest.openspec('stable style IDs within a session')('Scenario: stable style IDs within a session', async () => {
+  test('Scenario: stable style IDs within a session', async () => {
     const { mgr, inputPath } = await openSession(['One', 'Two']);
 
     const read1 = await readFile(mgr, { file_path: inputPath, format: 'json' });
@@ -105,7 +85,7 @@ describe('Traceability: TypeScript Formatting Parity', () => {
     expect(nodes1.map((n) => n.style)).toEqual(nodes2.map((n) => n.style));
   });
 
-  humanReadableTest.openspec('formatting-based header detection')('Scenario: formatting-based header detection', async () => {
+  test('Scenario: formatting-based header detection', async () => {
     const xml =
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
       `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">` +
@@ -131,7 +111,7 @@ describe('Traceability: TypeScript Formatting Parity', () => {
     expect(cols[4]).not.toContain('Security Incidents:');
   });
 
-  humanReadableTest.openspec('replace_text preserves mixed-run formatting')('Scenario: replace_text preserves mixed-run formatting', async () => {
+  test('Scenario: replace_text preserves mixed-run formatting', async () => {
     // When old text spans mixed-formatting runs and the replacement has no shared
     // prefix/suffix, the non-markup branch uses a single template run (the
     // predominant run by character overlap). The result is uniform formatting.
@@ -176,7 +156,7 @@ describe('Traceability: TypeScript Formatting Parity', () => {
     expect(fullRun).toBeTruthy();
   });
 
-  humanReadableTest.openspec('insert_paragraph preserves header semantics')('Scenario: insert_paragraph preserves header semantics', async () => {
+  test('Scenario: insert_paragraph preserves header semantics', async () => {
     const xml =
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
       `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">` +
@@ -229,7 +209,7 @@ describe('Traceability: TypeScript Formatting Parity', () => {
     expect(hasBold(headerRun!)).toBe(true);
   });
 
-  humanReadableTest.openspec('header semantics accepted via tags for backward compatibility')('Scenario: header semantics accepted via tags for backward compatibility', async () => {
+  test('Scenario: header semantics accepted via tags for backward compatibility', async () => {
     const xml =
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
       `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">` +
@@ -315,7 +295,7 @@ describe('Traceability: TypeScript Formatting Parity', () => {
     expect(headerRuns.every((r) => hasBold(r))).toBe(true);
   });
 
-  humanReadableTest.openspec('field-aware visible text does not destroy fields')('Scenario: field-aware visible text does not destroy fields', async () => {
+  test('Scenario: field-aware visible text does not destroy fields', async () => {
     const xml =
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
       `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">` +
@@ -351,7 +331,7 @@ describe('Traceability: TypeScript Formatting Parity', () => {
     ).toHaveLength(3);
   });
 
-  humanReadableTest.openspec('pagination rules deterministic for zero offset')('Scenario: pagination rules deterministic for offset=0', async () => {
+  test('Scenario: pagination rules deterministic for offset=0', async () => {
     const { mgr, inputPath } = await openSession(['A', 'B']);
 
     const read = await readFile(mgr, { file_path: inputPath, offset: 0, limit: 1, format: 'simple' });
@@ -359,7 +339,7 @@ describe('Traceability: TypeScript Formatting Parity', () => {
     expect(String(read.content)).toContain(' | A');
   });
 
-  humanReadableTest.openspec('post-edit invariants prevent empty paragraph stubs')('Scenario: post-edit invariants prevent empty paragraph stubs', async () => {
+  test('Scenario: post-edit invariants prevent empty paragraph stubs', async () => {
     const xml =
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
       `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">` +

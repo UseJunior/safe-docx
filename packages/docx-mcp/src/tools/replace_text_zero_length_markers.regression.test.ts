@@ -11,9 +11,8 @@
  */
 import path from 'node:path';
 import fs from 'node:fs/promises';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxArchive, acceptChanges, parseXml, rejectChanges } from '@usejunior/docx-core';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import {
   openSession,
   assertSuccess,
@@ -23,7 +22,6 @@ import {
 import { replaceText } from './replace_text.js';
 import { save } from './save.js';
 
-const test = testAllure.epic('Document Editing').withLabels({ feature: 'Tracked Change Emission' });
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const CT = 'application/vnd.openxmlformats-officedocument.wordprocessingml';
@@ -129,14 +127,12 @@ describe('replace_text — zero-length markers inside a tracked replace stay in 
   registerCleanup();
 
   for (const c of CASES) {
-    test(`tracked save (${c.name}): markers stay live in place, reject-all equals the original, accept-all the target`, async ({ given, when, then }: AllureBddContext) => {
+    test(`tracked save (${c.name}): markers stay live in place, reject-all equals the original, accept-all the target`, async () => {
       const mgr = createTestSessionManager({ defaultAiAuthor: 'SafeDocX' });
-      const session = await given('a paragraph with zero-length markers inside the text to replace', () =>
-        openSession([], { mgr, xml: wrapDoc(c.paragraph), extraFiles: COMMENT_PARTS }),
-      );
+      const session = await openSession([], { mgr, xml: wrapDoc(c.paragraph), extraFiles: COMMENT_PARTS });
       const trackedPath = path.join(session.tmpDir, 'out-tracked.docx');
 
-      await when(`replace_text replaces "${c.oldString}" with "X" and the session is saved tracked`, async () => {
+      {
         const replaced = await replaceText(mgr, {
           file_path: session.inputPath,
           target_paragraph_id: session.paraIds[1]!,
@@ -147,9 +143,9 @@ describe('replace_text — zero-length markers inside a tracked replace stay in 
         assertSuccess(replaced, 'replace_text');
         expect(replaced.after_text).toBe('AlphXravo');
         assertSuccess(await save(mgr, { file_path: session.inputPath, save_to_local_path: trackedPath, save_format: 'tracked' }), 'save tracked');
-      });
+      }
 
-      await then('no marker is inside a w:del or w:ins', async () => {
+      {
         const { paragraph } = await loadBodyParagraph(trackedPath);
         const markers = Array.from(paragraph().getElementsByTagNameNS(W_NS, '*'))
           .filter((el) => MARKERS.includes(el.localName ?? ''));
@@ -158,15 +154,15 @@ describe('replace_text — zero-length markers inside a tracked replace stay in 
           expect(inside(m, 'del')).toBe(false);
           expect(inside(m, 'ins')).toBe(false);
         }
-      });
+      }
 
-      await then('reject-all equals the original paragraph, marker positions included', async () => {
+      {
         const { doc, paragraph } = await loadBodyParagraph(trackedPath);
         rejectChanges(doc);
         expect(signature(paragraph())).toBe(c.original);
-      });
+      }
 
-      await then('accept-all equals the target text, and every live comment range has its reference', async () => {
+      {
         const { doc, paragraph } = await loadBodyParagraph(trackedPath);
         acceptChanges(doc);
         expect(signature(paragraph())).toBe(c.accepted);
@@ -174,7 +170,7 @@ describe('replace_text — zero-length markers inside a tracked replace stay in 
         for (const id of [...liveIds(paragraph(), 'commentRangeStart'), ...liveIds(paragraph(), 'commentRangeEnd')]) {
           expect(refs.has(id)).toBe(true);
         }
-      });
+      }
     });
   }
 });

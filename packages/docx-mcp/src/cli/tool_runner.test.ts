@@ -1,8 +1,6 @@
-import { describe, expect, beforeEach, afterEach } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, beforeEach, afterEach, test } from 'vitest';
 import { resolveCliAiAuthor } from './tool_runner.js';
 
-const test = testAllure.epic('Document Editing').withLabels({ feature: 'CLI Tracked Author' });
 
 describe('resolveCliAiAuthor', () => {
   let savedEnv: string | undefined;

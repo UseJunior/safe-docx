@@ -29,25 +29,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxArchive, DocxDocument, parseXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { testAllure } from '../testing/allure-test.js';
 import { duplicateRevisionIdsInPackage } from '../testing/revisionIdUniqueness.js';
 import { compareDocuments, formatUnrepresentedChangeWarnings } from '../index.js';
 import { acceptAllChanges, extractTextWithParagraphs, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import { bodyTableFootprint } from './tableTopologyGuard.js';
-
-const TEST_FEATURE = 'Table Topology Pending Revisions';
-const test = testAllure.epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.12' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.17' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.1' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.2' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.3' },
-  );
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -174,7 +162,12 @@ describe('a table holding pending cell-level revisions from an earlier reviewer 
   for (const [name, revision] of Object.entries(PENDING)) {
     const pendingRow = row([cell('Acme'), cell('Corp', revision)]);
 
-    test.openspec('[SDX-COMPTABLE-09] a row holding a pending cell-level revision emits a native row replacement')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.1
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.2
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.3
+    test(
       `keeps an in-cell redline beside a pending ${name} whose row keeps its skeleton`, async () => {
         for (const revisedRow of [pendingRow.replace('Acme', 'Acme Holdings'), pendingRow.replace('Corp', 'Corp Ltd')]) {
           const { xml } = await compareChecked(
@@ -188,7 +181,12 @@ describe('a table holding pending cell-level revisions from an earlier reviewer 
       30000,
     );
 
-    test.openspec('[SDX-COMPTABLE-09] a row holding a pending cell-level revision emits a native row replacement')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.1
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.2
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.3
+    test(
       `replaces a row whose skeleton changes beside a pending ${name}, each copy keeping it`, async () => {
         const grown = row([cell('Acme'), cell('Corp', revision), cell('Inc')]);
         const { xml, result } = await compareChecked(
@@ -204,7 +202,12 @@ describe('a table holding pending cell-level revisions from an earlier reviewer 
       30000,
     );
 
-    test.openspec('[SDX-COMPTABLE-09] a row holding a pending cell-level revision emits a native row replacement')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.1
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.2
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.3
+    test(
       `replaces a row whose pending ${name} is added or resolved between the documents`, async () => {
         for (const [before, after] of [[plain('Acme', 'Corp'), pendingRow], [pendingRow, plain('Acme', 'Corp')]]) {
           const { xml } = await compareChecked(
@@ -220,7 +223,12 @@ describe('a table holding pending cell-level revisions from an earlier reviewer 
     );
   }
 
-  test.openspec('[SDX-COMPTABLE-09] a row holding a pending cell-level revision emits a native row replacement')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.3
+  test(
     'replaces a vertical-merge band whose rows hold a pending cell insertion', async () => {
       const restart = row([cell('Acme', '<w:vMerge w:val="restart"/>'), cell('Corp')]);
       const continuation = row([cell('', '<w:vMerge/>'), cell('Delta', PENDING.cellIns)]);
@@ -234,7 +242,12 @@ describe('a table holding pending cell-level revisions from an earlier reviewer 
     30000,
   );
 
-  test.openspec('[SDX-COMPTABLE-09] a row holding a pending cell-level revision emits a native row replacement')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.3
+  test(
     'keeps a pending table-grid revision beside an ordinary cell edit', async () => {
       const grid = `<w:tblGridChange w:id="83"><w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="1000"/></w:tblGrid></w:tblGridChange>`;
       const { xml } = await compareChecked(
@@ -264,7 +277,12 @@ describe('a pending cell-level revision renumbered between the documents (#1508)
   const renumber = (marker: string) => marker.replace(/w:id="\d+"/, 'w:id="7001"')
     .replace('2026-01-01T00:00:00Z', '2026-03-04T05:06:07Z');
   for (const [name, revision] of Object.entries(PENDING)) {
-    test.openspec('[SDX-COMPTABLE-09] a row holding a pending cell-level revision emits a native row replacement')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.1
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.2
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.3
+    test(
       `records no cell property change for a renumbered pending ${name}`, async () => {
         const pendingRow = (marker: string, text: string) => row([cell(text), cell('Corp', marker)]);
         const { xml, result } = await compareChecked(
@@ -283,7 +301,12 @@ describe('a pending cell-level revision renumbered between the documents (#1508)
   }
 
   for (const [name, revision] of Object.entries(PENDING)) {
-    test.openspec('[SDX-COMPTABLE-09] a row holding a pending cell-level revision emits a native row replacement')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.1
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.2
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.3
+    test(
       `records no cell property change for a pending ${name} that differs only by author (#1595)`, async () => {
         const reauthored = revision.replace(/w:author="[^"]*"/u, 'w:author="Second Reviewer"');
         const pendingRow = (marker: string, text: string) => row([cell(text), cell('Corp', marker)]);
@@ -301,7 +324,12 @@ describe('a pending cell-level revision renumbered between the documents (#1508)
     );
   }
 
-  test.openspec('[SDX-COMPTABLE-09] a row holding a pending cell-level revision emits a native row replacement')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.3
+  test(
     'still replaces a row whose pending cell merge records different merge states', async () => {
       const changed = PENDING.cellMerge.replace('w:id="82"', 'w:id="7002"').replace('w:vMerge="cont"', 'w:vMerge="rest"');
       const { xml } = await compareChecked(
@@ -318,7 +346,12 @@ describe('a pending cell-level revision renumbered between the documents (#1508)
 
 describe('a table whose rows carry pending row revisions from an earlier reviewer (#1400)', () => {
   for (const [name, marker] of [['insertion', rowIns], ['deletion', rowDel]] as const) {
-    test.openspec('[SDX-COMPTABLE-13] pending row revisions in a changed table keep each projection')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.1
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.2
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.3
+    test(
       `inserts and deletes a whole table whose row carries a pending row ${name}`, async () => {
         const tracked = table([row([cell('Acme'), cell('Corp')], marker), plain('Delta', 'Echo')]);
         for (const [before, after, kind] of [[p('Lead'), p('Lead') + tracked, 'ins'], [p('Lead') + tracked, p('Lead'), 'del']] as const) {
@@ -340,7 +373,12 @@ describe('a table whose rows carry pending row revisions from an earlier reviewe
   for (const [from, fromMarkers] of Object.entries(states) as Array<[keyof typeof states, string]>) {
     for (const [to, toMarkers] of Object.entries(states) as Array<[keyof typeof states, string]>) {
       if (from === to) continue;
-      test.openspec('[SDX-COMPTABLE-13] pending row revisions in a changed table keep each projection')(
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.1
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.2
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.3
+      test(
         `replaces a matched row whose pending row markers change from ${from} to ${to}`, async () => {
           const { xml } = await compareChecked(
             body(table([row([cell('Acme'), cell('Corp')], fromMarkers), plain('Delta', 'Echo')])),
@@ -360,7 +398,12 @@ describe('a table whose rows carry pending row revisions from an earlier reviewe
     }
   }
 
-  test.openspec('[SDX-COMPTABLE-13] pending row revisions in a changed table keep each projection')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.3
+  test(
     'records a row height change beside an unchanged pending row marker without copying the marker', async () => {
       for (const marker of [rowIns, rowDel]) {
         const { xml } = await compareChecked(
@@ -397,7 +440,12 @@ describe('an unmatched table with no rows (#1400)', () => {
     ['added', body(''), body(empty, edited)],
     ['removed', body(empty), body('', edited)],
   ] as const) {
-    test.openspec('[SDX-COMPTABLE-14] an unmatched table with no rows is left out and reported')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.1
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.2
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.3
+    test(
       `leaves out and reports a table with no rows ${kind} beside a body edit`, async () => {
         const original = await docx(before);
         const revised = await docx(after);
@@ -418,7 +466,12 @@ describe('an unmatched table with no rows (#1400)', () => {
     );
   }
 
-  test.openspec('[SDX-COMPTABLE-14] an unmatched table with no rows is left out and reported')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.3
+  test(
     'refuses a table with no rows that holds a bookmark start, instead of unbalancing the range', async () => {
       const held = table([]).replace('<w:tblPr/>', '<w:bookmarkStart w:id="5" w:name="Target"/><w:tblPr/>');
       const target = '<w:p><w:bookmarkEnd w:id="5"/><w:r><w:t>Target text</w:t></w:r></w:p>';
@@ -431,7 +484,12 @@ describe('an unmatched table with no rows (#1400)', () => {
     30000,
   );
 
-  test.openspec('[SDX-COMPTABLE-14] an unmatched table with no rows is left out and reported')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.3
+  test(
     'names the section that holds a removed table in the original document', async () => {
       const sectionBreak = '<w:p><w:pPr><w:sectPr/></w:pPr><w:r><w:t>End of section one</w:t></w:r></w:p>';
       const result = await compareDocuments(
@@ -445,7 +503,12 @@ describe('an unmatched table with no rows (#1400)', () => {
     30000,
   );
 
-  test.openspec('[SDX-COMPTABLE-14] an unmatched table with no rows is left out and reported')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.3
+  test(
     'names the left-out table by its ordinal beside a table with rows', async () => {
       const kept = table([plain('Acme', 'Corp')]);
       const result = await compareDocuments(await docx(body(kept)), await docx(body(kept + p('Between') + empty)));
@@ -457,7 +520,12 @@ describe('an unmatched table with no rows (#1400)', () => {
     30000,
   );
 
-  test.openspec('[SDX-COMPTABLE-14] an unmatched table with no rows is left out and reported')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.3
+  test(
     'publishes a table with no rows present in both documents as it is', async () => {
       const original = await docx(body(empty));
       const revised = await docx(body(empty, edited));
@@ -469,7 +537,12 @@ describe('an unmatched table with no rows (#1400)', () => {
     30000,
   );
 
-  test.openspec('[SDX-COMPTABLE-14] an unmatched table with no rows is left out and reported')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.3
+  test(
     'keeps the header contract for a header gaining a table with no rows', async () => {
       const original = await headerPackage(body(''), p('Header'));
       const revised = await headerPackage(body('', edited), p('Header') + empty);

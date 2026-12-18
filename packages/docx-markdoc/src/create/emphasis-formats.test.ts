@@ -2,23 +2,13 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
-import { afterEach, describe, expect } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
 import { parseXml, serializeXml } from '@usejunior/docx-core';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { lintCreationSource } from './cli-create.js';
 import { createDocumentFromMarkdoc } from './create.js';
 import { emphasisFormatsCheck } from './emphasis-formats.js';
 import { resolveCreationProfile } from './profile.js';
 import { pullCreationEdits } from './pull.js';
-
-const TEST_FEATURE = 'add-created-emphasis-formats';
-const test = testAllure
-  .epic('DOCX Markdoc')
-  .withLabels({
-    feature: TEST_FEATURE,
-    story: 'Issue 1801 emphasis formats and bold and italic tags',
-    severity: 'critical',
-  });
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 /** Strong underlined and not bold: the issue's house style. */
@@ -87,7 +77,7 @@ afterEach(async () => {
 });
 
 describe('Traceability: emphasis formats and bold and italic tags', () => {
-  test.openspec('[SDX-MDOC-EMPH-01] {% b %} and {% i %} always set bold and italic')(
+  test(
     'Scenario: {% b %} and {% i %} always set bold and italic',
     async () => {
       for (const profile of [undefined, PROFILE, { emphasisFormats: { strong: { bold: false }, emphasis: { italic: false } } }]) {
@@ -111,7 +101,7 @@ describe('Traceability: emphasis formats and bold and italic tags', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-EMPH-02] emphasisFormats sets how strong and emphasis format their text everywhere')(
+  test(
     'Scenario: emphasisFormats sets how strong and emphasis format their text everywhere',
     async () => {
       const created = await createDocumentFromMarkdoc(SOURCE, { profile: PROFILE });
@@ -198,7 +188,7 @@ describe('Traceability: emphasis formats and bold and italic tags', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-EMPH-03] verification catches emphasis not formatted as the profile sets')(
+  test(
     'Scenario: verification catches emphasis not formatted as the profile sets',
     async () => {
       const created = await createDocumentFromMarkdoc(SOURCE, { profile: PROFILE });
@@ -295,7 +285,7 @@ describe('Traceability: emphasis formats and bold and italic tags', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-EMPH-04] pull reads the formats back as the source markup')(
+  test(
     'Scenario: pull reads the formats back as the source markup',
     async () => {
       const source = '# T\n\n"**Widget**" means the device and {% b %}Bold Term{% /b %} applies.\n\nAn anchor paragraph.\n';
@@ -367,7 +357,7 @@ describe('Traceability: emphasis formats and bold and italic tags', () => {
       expect(housePulled.pulledSource).toContain('**Bold**');
     },
   );
-  test.openspec('[SDX-MDOC-EMPH-05] strongEmphasis sets how strong emphasis formats its text')(
+  test(
     'Scenario: strongEmphasis sets how strong emphasis formats its text',
     async () => {
       const profileInput = { emphasisFormats: { strongEmphasis: { bold: false, italic: false, underline: 'single' } } };

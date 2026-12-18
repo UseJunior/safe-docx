@@ -1,8 +1,6 @@
-import { describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { parseXml, withXmlParseHardening, XmlParseLimitError, XmlPartParseError } from './xml.js';
 
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'XML parse hardening' });
 
 const nested = (depth: number) => '<a>'.repeat(depth) + 'x' + '</a>'.repeat(depth);
 const DOCTYPE = '<?xml version="1.0"?><!DOCTYPE r [<!ENTITY e "expanded">]><r>&e;</r>';

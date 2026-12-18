@@ -2,8 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DocxArchive, parseXml } from '@usejunior/docx-core';
-import { describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { compareDocuments } from '../index.js';
 import { collectBookmarkReferenceNamesInXml } from '../tagged/bookmarkProjectionCompatibility.js';
 import { buildTaggedTreeShadowXml } from '../tagged/taggedTreeShadow.js';
@@ -16,10 +15,9 @@ const ORIGINAL = resolve(ROOT, 'tests/test_documents/redline/ILPA-Model-Limited-
 const REVISED = resolve(ROOT, 'tests/test_documents/redline/ILPA-Model-Limited-Partnership-Agreement-WOF_v2.docx');
 
 describe('public ILPA tagged-tree redline minimality', () => {
-  const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Tagged-tree corpus minimality' });
-  test('publishes balanced, unique, resolved bookmarks in both ILPA directions', async () => {
-    testAllure.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.14' });
-    testAllure.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.18' });
+    test('publishes balanced, unique, resolved bookmarks in both ILPA directions', async () => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
     const [deal, wof] = await Promise.all([readFile(ORIGINAL), readFile(REVISED)]);
     const projectionIssues = (xml: string): {
       duplicateNames: string[];

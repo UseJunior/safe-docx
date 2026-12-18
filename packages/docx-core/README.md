@@ -48,7 +48,7 @@ empty-paragraph rendering. ODF supplies its own heading and list predicates:
 manual labels stay literal paragraphs, and unsurfaced body spacing splits lists via
 `shouldBreakList(currentNode, previousNode)`. Renderers still own table-cell
 paragraphs, list nesting, inline formatting, and output syntax. The iterator does
-not mutate the input nodes. See [the proposal](../../openspec/changes/refactor-serializer-block-boundaries/proposal.md).
+not mutate the input nodes. See [the proposal](https://github.com/UseJunior/safe-docx/blob/b28c8e6b7753836a844defae47a83ae2d4fd3335/openspec/changes/archive/2026-12-05-refactor-serializer-block-boundaries/proposal.md).
 
 ## Document mutation versions
 

@@ -1,7 +1,6 @@
-import { describe, expect, vi } from 'vitest';
+import { describe, expect, vi, test } from 'vitest';
 import { buildDocumentViewNodes, type CachedParagraph } from '@usejunior/google-docs-core';
 import { renderToon, type DocumentViewNode } from '@usejunior/docx-core';
-import { testAllure } from '../testing/allure-test.js';
 import { createTestSessionManager, openSession, registerCleanup, assertSuccess } from '../testing/session-test-utils.js';
 import { ReadBudget, renderTextWithBudget, renderJsonWithBudget } from './read_budget.js';
 import { buildPaginationMeta, estimateTokens } from './pagination.js';
@@ -9,8 +8,6 @@ import { readFile } from './read_file.js';
 import { gdocsReadFile } from './gdocs/read_file.js';
 import { type GDocsSession } from '../session/manager.js';
 
-const TEST_FEATURE = 'refactor-read-pagination-budget';
-const test = testAllure.epic('Document Reading').withLabels({ feature: TEST_FEATURE });
 const formats = ['toon', 'simple', 'json'] as const;
 type Format = typeof formats[number];
 
@@ -170,7 +167,7 @@ describe('shared budget admission', () => {
       },
     );
 
-    test.openspec('Google formats and explicit selectors')(`${format}: Google fakes render the selected format and walk exact cursors with no remote writes`, async () => {
+    test(`${format}: Google fakes render the selected format and walk exact cursors with no remote writes`, async () => {
       const input = paragraphs(Array.from({ length: 150 }, (_, i) => `${i}: ${'text '.repeat(120)}`));
       const write = vi.fn(() => { throw new Error('remote write forbidden'); });
       const doc = { ensureCurrentStructure: vi.fn(async () => undefined), getParagraphs: () => input, executeBatchUpdate: write, replaceText: write };
@@ -237,7 +234,7 @@ describe('shared budget admission', () => {
     expect((await gdocsReadFile(mgr, session, { offset: 1 }, {})).success).toBe(true);
   });
 
-  test.openspec('A table spans pages')(
+  test(
     'text tables close once at a rejected cell and never emit an unadmitted table marker', () => {
       const input = nodes(['small', 'X'.repeat(1000), 'tail']);
       input[0] = cell(input[0]!);
@@ -255,7 +252,7 @@ describe('shared budget admission', () => {
     },
   );
 
-  test.openspec('First node exceeds the budget')(
+  test(
     'comment endnotes count toward first-node overflow and repeated tables remain separate', () => {
       const input = nodes(['first', 'list', 'last']);
       input[0] = cell(input[0]!);

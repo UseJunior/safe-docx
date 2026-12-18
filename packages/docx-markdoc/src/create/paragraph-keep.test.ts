@@ -1,18 +1,10 @@
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { parseXml } from '@usejunior/docx-core';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { createDocumentFromMarkdoc, type CreationCertificate } from './create.js';
 import type { CreationLowering } from './lower.js';
 import { projectSourceText } from './oracle.js';
 import { pullCreationEdits } from './pull.js';
-
-const TEST_FEATURE = 'add-created-paragraph-keep';
-const test = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Issue 1496 keep-with-next and keep-lines on paragraph layout',
-  severity: 'critical',
-});
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -62,7 +54,7 @@ async function editDocument(docx: Buffer, change: (xml: string) => string): Prom
 }
 
 describe('Traceability: keep-with-next and keep-lines on created paragraph layout', () => {
-  test.openspec('[SDX-MDOC-PARAKEEP-01] keep flags are written once, in schema order, and verified')(
+  test(
     'Scenario: keep flags are written once, in schema order, and verified',
     async () => {
       const created = await createDocumentFromMarkdoc(NOTICES);
@@ -98,7 +90,7 @@ describe('Traceability: keep-with-next and keep-lines on created paragraph layou
     },
   );
 
-  test.openspec('[SDX-MDOC-PARAKEEP-02] verification fails when an authored keep is lost')(
+  test(
     'Scenario: verification fails when an authored keep is lost',
     async () => {
       const dropKeep = (lowering: CreationLowering): CreationLowering => {
@@ -164,7 +156,7 @@ describe('Traceability: keep-with-next and keep-lines on created paragraph layou
     },
   );
 
-  test.openspec('[SDX-MDOC-PARAKEEP-03] a keep flag with any value but true fails closed')(
+  test(
     'Scenario: a keep flag with any value but true fails closed',
     async () => {
       for (const attribute of ['keep-with-next="true"', 'keep-with-next=false', 'keep-lines="yes"']) {
@@ -178,7 +170,7 @@ describe('Traceability: keep-with-next and keep-lines on created paragraph layou
     },
   );
 
-  test.openspec('[SDX-MDOC-PARAKEEP-04] pull writes the keep flags back')(
+  test(
     'Scenario: pull writes the keep flags back',
     async () => {
       for (const [source, expected] of [

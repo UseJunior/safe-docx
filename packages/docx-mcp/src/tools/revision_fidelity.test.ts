@@ -1,19 +1,14 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { expect } from 'vitest';
+import { expect, test } from 'vitest';
 import { buildSyntheticDocx } from '@usejunior/docx-core';
 import { SessionManager, getRevisionContextForSession } from '../session/manager.js';
 import { preflightAiRevisionMutation } from './ai_revision_guard.js';
 import { compareDocuments_tool } from './compare_documents.js';
 import { ok } from './types.js';
-import { testAllure } from '../testing/allure-test.js';
 import { fileURLToPath } from 'node:url';
-const TEST_FEATURE = 'add-runtime-revision-fidelity';
-const test = testAllure.epic('Document Editing').withLabels({feature:TEST_FEATURE});
-
-
-test.openspec('Broken edit preserves active state')('discards a non-reversible preview before session publication', async () => {
+test('discards a non-reversible preview before session publication', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(),'fidelity-edit-'));
   const manager = new SessionManager({defaultAiAuthor:'Guard'});
   try {
@@ -39,7 +34,7 @@ test.openspec('Broken edit preserves active state')('discards a non-reversible p
   } finally { await manager.clearAllSessions(); await fs.rm(dir,{recursive:true,force:true}); }
 });
 
-test.openspec('Compare refuses before writing output')('preserves structured guard diagnostics and creates no output file', async () => {
+test('preserves structured guard diagnostics and creates no output file', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(),'fidelity-compare-'));
   const manager = new SessionManager();
   try {

@@ -8,7 +8,7 @@
  * @see https://github.com/UseJunior/safe-docx/issues/1740
  */
 
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import {
   DocxArchive,
   acceptChanges,
@@ -35,13 +35,7 @@ import {
 import { siblingAlignmentKeys } from './taggedTreeConstruction.js';
 import { computeNumberingIdentities } from './numberingIntegration.js';
 import { XMLSerializer } from '@xmldom/xmldom';
-import { testAllure } from '../testing/allure-test.js';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-
-const TEST_FEATURE = 'add-docx-compare-v1-contract';
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE, story: 'Unchanged Run Elision', severity: 'critical' });
 
 const DATE = new Date('2026-01-01T00:00:00Z');
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -139,7 +133,7 @@ describe('unchanged-run elision', () => {
     }
   });
 
-  test.openspec('a redline with unchanged runs set aside matches the full comparison')(
+  test(
     'a long document with two edits: same redline and statistics as the full comparison, and both round trips hold',
     async () => {
       const original = await buildDocxFromBodyXml(body(60));
@@ -164,7 +158,7 @@ describe('unchanged-run elision', () => {
     120_000,
   );
 
-  test.openspec('a move across a set-aside run is still detected')(
+  test(
     'a paragraph moved past a long unchanged run is the same move as in the full comparison',
     async () => {
       const moved = clause(-1, 'The Supplier shall maintain insurance cover with a reputable insurer for the full term of this agreement and for six years after it ends.');
@@ -197,7 +191,7 @@ describe('unchanged-run elision', () => {
     expect(await documentXml(elided.document)).toBe(await documentXml(full.document));
   }, 120_000);
 
-  test.openspec('content that depends on the rest of the document is never set aside')(
+  test(
     'section properties, note and relationship references, drawings and open fields or bookmarks keep a block',
     () => {
       const p = (inner: string) => `<w:p>${inner}<w:r><w:t>Text.</w:t></w:r></w:p>`;
@@ -764,7 +758,7 @@ describe('set-aside blocks are ones every longest alignment pairs', () => {
     ['same text, bold and plain alternating, the first deleted', boldAndPlain, boldAndPlain.slice(1)],
   ];
   for (const [label, original, revised] of ambiguous) {
-    test.openspec('a redline with unchanged runs set aside matches the full comparison')(
+    test(
       `${label}: the redline and statistics match the full comparison`,
       async () => {
         const { full } = await expectSameAsFull(
@@ -952,7 +946,7 @@ describe('set-aside blocks are ones every longest alignment pairs', () => {
 });
 
 describe('the paragraph limit counts what is compared', () => {
-  test.openspec('a long document with local edits is admitted past the paragraph limit')(
+  test(
     'documents over the limit with one local edit are admitted, with the same redline as an unlimited comparison',
     async () => {
       const original = await buildDocxFromBodyXml(body(60));

@@ -1,14 +1,9 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DOMParser, XMLSerializer } from '@xmldom/xmldom';
-import { testAllure } from './helpers/allure-test.js';
 import { acceptChanges, type RevisionFilter } from '../src/primitives/accept_changes.js';
 import { rejectChanges } from '../src/primitives/reject_changes.js';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-const TEST_FEATURE = 'add-structural-table-row-operations';
-const test = testAllure.epic('DOCX Primitives').withLabels({ feature: TEST_FEATURE })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.12' });
-
 function docWithRows(markers: Array<{ kind: 'ins' | 'del'; id: string; text: string; inner?: string }>): Document {
   const rowXml = markers.map(({ kind, id, text, inner = '' }) =>
     `<w:tr><w:trPr><w:${kind} w:id="${id}" w:author="${id}" w:date="2026-01-01T00:00:00Z"/></w:trPr>`
@@ -23,7 +18,8 @@ const xml = (doc: Document): string => new XMLSerializer().serializeToString(doc
 const rows = (doc: Document): number => doc.getElementsByTagNameNS(W_NS, 'tr').length;
 
 describe('row-level revision resolution', () => {
-  test.openspec('[SDX-TABLEROW-06] selective row resolution is explicit and honest')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  test(
     'applies selected row-removal semantics and preserves a foreign row marker',
     () => {
       const deleted = docWithRows([{ kind: 'del', id: '7', text: 'gone' }, { kind: 'ins', id: '99', text: 'foreign' }]);
@@ -42,7 +38,8 @@ describe('row-level revision resolution', () => {
     },
   );
 
-  test.openspec('[SDX-TABLEROW-06] selective row resolution is explicit and honest')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  test(
     'preserves a foreign row marker while restoring a selected trPrChange',
     () => {
       const doc = new DOMParser().parseFromString(
@@ -60,7 +57,8 @@ describe('row-level revision resolution', () => {
     },
   );
 
-  test.openspec('[SDX-TABLEROW-06] selective row resolution is explicit and honest')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  test(
     'keeps a selected inserted row on accept and a selected deleted row on reject',
     () => {
       const inserted = docWithRows([{ kind: 'ins', id: '7', text: 'keep' }]);
@@ -75,7 +73,8 @@ describe('row-level revision resolution', () => {
     },
   );
 
-  test.openspec('[SDX-TABLEROW-06] selective row resolution is explicit and honest')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  test(
     'does not count inner unselected revisions when a selected row disappears',
     () => {
       const doc = docWithRows([{ kind: 'del', id: '7', text: 'gone', inner: '<w:ins w:id="8" w:author="foreign"><w:r><w:t>inner</w:t></w:r></w:ins>' }]);
@@ -86,7 +85,8 @@ describe('row-level revision resolution', () => {
     },
   );
 
-  test.openspec('[SDX-TABLEROW-06] selective row resolution is explicit and honest')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  test(
     'repairs a cross-table bookmark when rejecting its inserted row',
     () => {
       const doc = new DOMParser().parseFromString(

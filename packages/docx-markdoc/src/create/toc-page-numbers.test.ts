@@ -3,9 +3,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { OOXML, parseXml } from '@usejunior/docx-core';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { defaultPdfRenderTools, type PdfRenderTools } from '../pdf/tools.js';
 import { runCreateCommand } from './cli-create.js';
 import { createDocumentFromMarkdoc, tableOfContentsCheck } from './create.js';
@@ -13,13 +12,6 @@ import { comparePdfWords, projectSourceText } from './oracle.js';
 import { pullCreationEdits } from './pull.js';
 import { readCreatedDocx } from './readback.js';
 import { TOC_PAGE_NUMBERS_WARNING, TOC_PAGE_ROUNDS, measuredTableOfContentsPages, samePages, tableOfContentsPagesCheck } from './toc-page-numbers.js';
-
-const TEST_FEATURE = 'add-created-toc-page-numbers';
-const test = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Issue 1781 page numbers in a created table of contents',
-  severity: 'critical',
-});
 
 const W = OOXML.W_NS;
 
@@ -118,7 +110,7 @@ async function scratch(prefix: string): Promise<string> {
 }
 
 describe('Traceability: page numbers in a created table of contents', () => {
-  test.openspec('[SDX-MDOC-TOCPAGE-01] a page-numbered toc writes dot-leader entries whose PAGEREF fields name each heading\'s bookmark')(
+  test(
     'Scenario: a page-numbered toc writes dot-leader entries whose PAGEREF fields name each heading\'s bookmark',
     async () => {
       const created = await createDocumentFromMarkdoc(SHORT, { tableOfContentsPages: ['2', '3', '3'] });
@@ -171,7 +163,7 @@ describe('Traceability: page numbers in a created table of contents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-TOCPAGE-02] without a PDF render the page numbers are left empty and the build warns')(
+  test(
     'Scenario: without a PDF render the page numbers are left empty and the build warns',
     async () => {
       const dir = await scratch('sdx-toc-pages-nopdf-');
@@ -216,7 +208,7 @@ describe('Traceability: page numbers in a created table of contents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-TOCPAGE-03] the cached page numbers come from the render and must match where each heading is printed')(
+  test(
     'Scenario: the cached page numbers come from the render and must match where each heading is printed',
     async () => {
       const dir = await scratch('sdx-toc-pages-rounds-');
@@ -321,7 +313,7 @@ describe('Traceability: page numbers in a created table of contents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-TOCPAGE-04] pull keeps a page-numbered toc and reads a changed page number as no edit')(
+  test(
     'Scenario: pull keeps a page-numbered toc and reads a changed page number as no edit',
     async () => {
       const base = await createDocumentFromMarkdoc(SHORT, { tableOfContentsPages: ['2', '3', '3'] });
@@ -349,7 +341,7 @@ const realTools = defaultPdfRenderTools();
 const describeWithLibreOffice = realTools.resolve('soffice') && realTools.resolve('pdftotext') ? describe : describe.skip;
 
 describeWithLibreOffice('Traceability: page numbers in a created table of contents in a real LibreOffice PDF', () => {
-  test.openspec('[SDX-MDOC-TOCPAGE-03] the cached page numbers come from the render and must match where each heading is printed')(
+  test(
     'Scenario: a real LibreOffice PDF prints each heading on the page its contents entry caches, roman front matter and a restart included',
     async () => {
       const dir = await scratch('sdx-toc-pages-real-');
@@ -381,7 +373,7 @@ describeWithLibreOffice('Traceability: page numbers in a created table of conten
     120_000,
   );
 
-  test.openspec('[SDX-MDOC-TOCPAGE-03] the cached page numbers come from the render and must match where each heading is printed')(
+  test(
     'Scenario: a real LibreOffice PDF of one unnumbered heading, whose entry repeats the heading word, passes the PDF word check',
     async () => {
       const dir = await scratch('sdx-toc-pages-single-');

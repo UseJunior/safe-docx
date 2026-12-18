@@ -1,14 +1,11 @@
 /** Public synthetic LibreOffice projection gate for whole-paragraph moves (#973). */
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { compareDocuments } from '@usejunior/docx-compare';
 import { readZipText } from '../primitives/zip.js';
 import { parseXml } from '../primitives/xml.js';
 import { buildDocxFromBodyXml, paragraphWithText } from '../testing/ooxml-fixtures.js';
-import { testAllure } from '../testing/allure-test.js';
 import { paragraphShape, probeSofficeUsable, resolveSoffice, runLibreOfficeOracle } from './libreoffice-oracle.js';
 
-const TEST_FEATURE = 'refactor-tracked-paragraph-move-ownership';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: TEST_FEATURE });
 const soffice = resolveSoffice();
 const usable = soffice ? await probeSofficeUsable(soffice) : false;
 const oracle = usable ? describe : describe.skip;
@@ -27,7 +24,7 @@ oracle('issue #973 — LibreOffice whole-paragraph move projection', () => {
     ['terminal destination', [0, 1, 2], [1, 2, 0]],
     ['terminal source', [1, 2, 0], [0, 1, 2]],
   ] as const) {
-    test.openspec('Supported readers project exact states')(`${name} accepts and rejects to the exact paragraph state`, async () => {
+    test(`${name} accepts and rejects to the exact paragraph state`, async () => {
       const build = (order: readonly number[]) => buildDocxFromBodyXml(
         order.map(index => paragraphWithText(paragraphs[index]!)).join(''),
       );

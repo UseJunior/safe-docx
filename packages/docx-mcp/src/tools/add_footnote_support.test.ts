@@ -1,5 +1,4 @@
-import { describe, expect } from 'vitest';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import {
   assertFailure,
   assertSuccess,
@@ -13,17 +12,10 @@ import { deleteFootnote } from './delete_footnote.js';
 import { readFile } from './read_file.js';
 import { replaceText } from './replace_text.js';
 
-const TEST_FEATURE = 'add-footnote-support';
-const test = testAllure.epic('Document Editing').withLabels({ feature: TEST_FEATURE });
-const humanReadableTest = test.allure({
-  tags: ['human-readable'],
-  parameters: { audience: 'non-technical' },
-});
-
 describe('OpenSpec traceability: add-footnote-support', () => {
   registerCleanup();
 
-  humanReadableTest.openspec('read all footnotes')('Scenario: read all footnotes', async () => {
+  test('Scenario: read all footnotes', async () => {
     const opened = await openSession([
       'Alpha paragraph for note one.',
       'Beta paragraph for note two.',
@@ -62,7 +54,7 @@ describe('OpenSpec traceability: add-footnote-support', () => {
     }));
   });
 
-  humanReadableTest.openspec('empty document returns empty array')(
+  test(
     'Scenario: empty document returns empty array',
     async () => {
       const opened = await openSession(['No footnotes in this paragraph.']);
@@ -73,7 +65,7 @@ describe('OpenSpec traceability: add-footnote-support', () => {
     },
   );
 
-  humanReadableTest.openspec('add footnote successfully')('Scenario: add footnote successfully', async () => {
+  test('Scenario: add footnote successfully', async () => {
     const opened = await openSession(['Contract text paragraph.']);
 
     const result = await addFootnote(opened.mgr, {
@@ -87,7 +79,7 @@ describe('OpenSpec traceability: add-footnote-support', () => {
     expect(result.file_path).toBe(opened.filePath);
   });
 
-  humanReadableTest.openspec('error when anchor paragraph not found')(
+  test(
     'Scenario: error when anchor paragraph not found',
     async () => {
       const opened = await openSession(['Anchor validation.']);
@@ -102,7 +94,7 @@ describe('OpenSpec traceability: add-footnote-support', () => {
     },
   );
 
-  humanReadableTest.openspec('error when after_text not found')(
+  test(
     'Scenario: error when after_text not found',
     async () => {
       const opened = await openSession(['Anchor text present here.']);
@@ -118,7 +110,7 @@ describe('OpenSpec traceability: add-footnote-support', () => {
     },
   );
 
-  humanReadableTest.openspec('update footnote successfully')(
+  test(
     'Scenario: update footnote successfully',
     async () => {
       const opened = await openSession(['Update flow paragraph.']);
@@ -143,7 +135,7 @@ describe('OpenSpec traceability: add-footnote-support', () => {
     },
   );
 
-  humanReadableTest.openspec('update_footnote errors when the note is not found')('Scenario: update_footnote errors when the note is not found', async () => {
+  test('Scenario: update_footnote errors when the note is not found', async () => {
     const opened = await openSession(['Missing-note validation paragraph.']);
 
     const result = await updateFootnote(opened.mgr, {
@@ -155,7 +147,7 @@ describe('OpenSpec traceability: add-footnote-support', () => {
     assertFailure(result, 'NOTE_NOT_FOUND', 'update_footnote');
   });
 
-  humanReadableTest.openspec('delete footnote successfully')(
+  test(
     'Scenario: delete footnote successfully',
     async () => {
       const opened = await openSession(['Delete flow paragraph.']);
@@ -178,7 +170,7 @@ describe('OpenSpec traceability: add-footnote-support', () => {
     },
   );
 
-  humanReadableTest.openspec('delete_footnote errors when the note is not found')(
+  test(
     'Scenario: delete_footnote errors when the note is not found',
     async () => {
       const opened = await openSession(['Delete-missing validation paragraph.']);
@@ -192,7 +184,7 @@ describe('OpenSpec traceability: add-footnote-support', () => {
     },
   );
 
-  humanReadableTest.openspec('error when deleting reserved type')(
+  test(
     'Scenario: error when deleting reserved type',
     async () => {
       const opened = await openSession(['Reserved delete validation paragraph.']);
@@ -212,7 +204,7 @@ describe('OpenSpec traceability: add-footnote-support', () => {
     },
   );
 
-  humanReadableTest.openspec('markers present in document view')(
+  test(
     'Scenario: markers present in document view',
     async () => {
       const opened = await openSession(['Marker display paragraph.']);
@@ -234,7 +226,7 @@ describe('OpenSpec traceability: add-footnote-support', () => {
     },
   );
 
-  humanReadableTest.openspec('markers absent from edit matching')(
+  test(
     'Scenario: markers absent from edit matching',
     async () => {
       const opened = await openSession(['Replace target sentence.']);
@@ -283,13 +275,11 @@ describe('add_footnote — symbol characters in the anchor text (#1046)', () => 
     '<w:t xml:space="preserve"> Bravo</w:t></w:r></w:p>' +
     '</w:body></w:document>';
 
-  test('a footnote anchored after a mid-run symbol lands right after the glyph', async ({ given, when, then }: AllureBddContext) => {
-    const opened = await given('one run "Alpha <checkbox> Bravo" with the checkbox mid-run', () =>
-      openSession([], { xml: DOCUMENT_XML }),
-    );
+  test('a footnote anchored after a mid-run symbol lands right after the glyph', async () => {
+    const opened = await openSession([], { xml: DOCUMENT_XML });
     expect(opened.content).toContain('Alpha \uF0A8 Bravo');
 
-    await when('add_footnote anchors a note after "Alpha <checkbox>"', async () => {
+    {
       const added = await addFootnote(opened.mgr, {
         file_path: opened.inputPath,
         target_paragraph_id: opened.paraIds[0]!,
@@ -297,15 +287,15 @@ describe('add_footnote — symbol characters in the anchor text (#1046)', () => 
         text: 'About the checkbox',
       });
       assertSuccess(added, 'add_footnote');
-    });
+    }
 
-    await then('read_file shows the marker between the glyph and " Bravo", and the raw paragraph text is unchanged', async () => {
+    {
       const read = await readFile(opened.mgr, { file_path: opened.inputPath, format: 'json' });
       assertSuccess(read, 'read_file');
       const [node] = JSON.parse(String(read.content)) as Array<{ raw_text: string; text: string; tagged_text: string }>;
       expect(node!.raw_text).toBe('Alpha \uF0A8 Bravo');
       expect(node!.text).toBe('Alpha \uF0A8[^1] Bravo');
       expect(node!.tagged_text).toBe('Alpha \uF0A8[^1] Bravo');
-    });
+    }
   });
 });

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -6,12 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { createZipBuffer } from '@usejunior/docx-core';
 import { OdfArchive } from '@usejunior/odf-core';
 
-import { testAllure as it, type AllureBddContext } from '../../testing/allure-test.js';
 import { dispatchToolCall } from '../../server.js';
 import { SessionManager } from '../../session/manager.js';
-
-const TEST_FEATURE = 'add-odf-compare-session';
-const test = it.epic('Document Editing').withLabels({ feature: TEST_FEATURE });
 
 const FIXTURE = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -118,25 +114,23 @@ async function writeTestDocx(dir: string, name: string, paragraphs: string[]): P
 }
 
 describe('ODF compare_documents session mode', () => {
-  test.openspec('[OPCS-01] Session edits produce a tracked-changes redline')(
+  test(
     'a .odt file_path routes to the ODF session handler and writes a redline of the edits',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let result: Record<string, unknown> = {};
       let out = '';
-      await given('a .odt session with one edited paragraph', async () => {
+      {
         const dir = await tmpdir();
         const manager = new SessionManager();
         const filePath = await copyFixtureTo(dir, 'session.odt');
         await editSession(manager, filePath);
         out = path.join(dir, 'redline.odt');
-        await when('compare_documents runs with the session file_path', async () => {
-          result = await dispatchToolCall(manager, 'compare_documents', {
-            file_path: filePath,
-            save_to_local_path: out,
-          });
+        result = await dispatchToolCall(manager, 'compare_documents', {
+          file_path: filePath,
+          save_to_local_path: out,
         });
-      });
-      await then('an inline-granularity session redline is written', async () => {
+      }
+      {
         assertSuccess(result, 'compare_documents');
         expect(result.provider).toBe('odf');
         expect(result.mode).toBe('session');
@@ -153,15 +147,15 @@ describe('ODF compare_documents session mode', () => {
         // inserted words in the raw XML — assert them individually, not as one substring.
         expect(content).toContain('Globex');
         expect(content).toContain('Corporation');
-      });
+      }
     },
   );
 
-  test.openspec('[OPCS-02] An unedited session produces an empty redline')(
+  test(
     'no-op compares yield zero stats, including on serialization-sensitive content',
-    async ({ given, then }: AllureBddContext) => {
+    async () => {
       const allStats: Array<{ insertions: number; deletions: number; modifications: number }> = [];
-      await given('unedited sessions over the sample fixture and a serialization-sensitive .odt', async () => {
+      {
         const dir = await tmpdir();
         for (const filePath of [
           await copyFixtureTo(dir, 'plain.odt'),
@@ -174,20 +168,20 @@ describe('ODF compare_documents session mode', () => {
           assertSuccess(result, `compare_documents (${path.basename(filePath)})`);
           allStats.push(result.stats as (typeof allStats)[number]);
         }
-      });
-      await then('both compares succeed with zero insertions, deletions, and modifications', () => {
+      }
+      {
         for (const stats of allStats) {
           expect(stats).toEqual({ insertions: 0, deletions: 0, modifications: 0 });
         }
-      });
+      }
     },
   );
 
-  test.openspec('[OPCS-03] The session redline reopens with deleted content out-of-line')(
+  test(
     'the redline shows the revised text and does not leak the deleted original text',
-    async ({ given, then }: AllureBddContext) => {
+    async () => {
       let content = '';
-      await given('a session redline produced from a one-paragraph modification', async () => {
+      {
         const dir = await tmpdir();
         const manager = new SessionManager();
         const filePath = await copyFixtureTo(dir, 'session.odt');
@@ -202,22 +196,20 @@ describe('ODF compare_documents session mode', () => {
         const reread = await dispatchToolCall(new SessionManager(), 'read_file', { file_path: out });
         assertSuccess(reread, 'read_file');
         content = String(reread.content ?? '');
-      });
-      await then('the body shows the revised text and the deleted original stays out-of-line', () => {
-        expect(content).toContain('quick brown fox'); // unchanged paragraph preserved
-        expect(content).toContain('Globex Corporation'); // revised paragraph
-        expect(content).not.toContain('Acme Manufacturing'); // deleted content stays out-of-line
-      });
+      }
+      expect(content).toContain('quick brown fox'); // unchanged paragraph preserved
+      expect(content).toContain('Globex Corporation'); // revised paragraph
+      expect(content).not.toContain('Acme Manufacturing');
     },
   );
 
-  test.openspec("[OPCS-04] Output path may not overwrite the session's original")(
+  test(
     'save_to_local_path resolving to the session original is rejected',
-    async ({ given, then }: AllureBddContext) => {
+    async () => {
       let result: Record<string, unknown> = {};
       let filePath = '';
       let originalBytes = Buffer.alloc(0);
-      await given('a session compare whose save_to_local_path equals the session original', async () => {
+      {
         const dir = await tmpdir();
         const manager = new SessionManager();
         filePath = await copyFixtureTo(dir, 'session.odt');
@@ -227,38 +219,32 @@ describe('ODF compare_documents session mode', () => {
           file_path: filePath,
           save_to_local_path: filePath,
         });
-      });
-      await then('OVERWRITE_BLOCKED is returned and the original file is untouched', async () => {
-        assertError(result, 'OVERWRITE_BLOCKED');
-        expect(Buffer.compare(originalBytes, await fs.readFile(filePath))).toBe(0);
-      });
+      }
+      assertError(result, 'OVERWRITE_BLOCKED');
+      expect(Buffer.compare(originalBytes, await fs.readFile(filePath))).toBe(0);
     },
   );
 
-  test.openspec('[OPCS-05] Session-resolution metadata is attached')(
+  test(
     'a fresh path reports opened; a pre-edited session reports reused with context',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let opened: Record<string, unknown> = {};
       let reused: Record<string, unknown> = {};
       const manager = new SessionManager();
       let dir = '';
       let filePath = '';
-      await given('a never-opened .odt path', async () => {
-        dir = await tmpdir();
-        filePath = await copyFixtureTo(dir, 'session.odt');
-        opened = await dispatchToolCall(manager, 'compare_documents', {
-          file_path: filePath,
-          save_to_local_path: path.join(dir, 'noop.odt'),
-        });
+      dir = await tmpdir();
+      filePath = await copyFixtureTo(dir, 'session.odt');
+      opened = await dispatchToolCall(manager, 'compare_documents', {
+        file_path: filePath,
+        save_to_local_path: path.join(dir, 'noop.odt'),
       });
-      await when('the session is edited and compared again', async () => {
-        await editSession(manager, filePath);
-        reused = await dispatchToolCall(manager, 'compare_documents', {
-          file_path: filePath,
-          save_to_local_path: path.join(dir, 'redline.odt'),
-        });
+      await editSession(manager, filePath);
+      reused = await dispatchToolCall(manager, 'compare_documents', {
+        file_path: filePath,
+        save_to_local_path: path.join(dir, 'redline.odt'),
       });
-      await then('the first compare opened a session and the second reused it with context', () => {
+      {
         assertSuccess(opened, 'compare_documents (opened)');
         expect(opened.session_resolution).toBe('opened');
         expect(opened.resolved_file_path).toBeDefined();
@@ -267,15 +253,15 @@ describe('ODF compare_documents session mode', () => {
         const context = reused.reused_session_context as { edit_count: number } | undefined;
         expect(context).toBeDefined();
         expect(context!.edit_count).toBeGreaterThanOrEqual(1);
-      });
+      }
     },
   );
 
-  test.openspec('[OPCS-06] Comparison does not mutate the live session')(
+  test(
     'a save after compare writes the edited document without tracked-changes markup',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let savedContent = '';
-      await given('a .odt session with one edit that has been compared', async () => {
+      {
         const dir = await tmpdir();
         const manager = new SessionManager();
         const filePath = await copyFixtureTo(dir, 'session.odt');
@@ -285,26 +271,24 @@ describe('ODF compare_documents session mode', () => {
           save_to_local_path: path.join(dir, 'redline.odt'),
         });
         assertSuccess(compared, 'compare_documents');
-        await when('the session is saved', async () => {
+        {
           const out = path.join(dir, 'saved.odt');
           const saved = await dispatchToolCall(manager, 'save', { file_path: filePath, save_to_local_path: out });
           assertSuccess(saved, 'save');
           savedContent = await readContentXml(out);
-        });
-      });
-      await then('the saved document has the edits and no redline markup', () => {
-        expect(savedContent).toContain('Globex Corporation');
-        expect(savedContent).not.toContain('Acme Manufacturing');
-        expect(savedContent).not.toContain('tracked-changes');
-      });
+        }
+      }
+      expect(savedContent).toContain('Globex Corporation');
+      expect(savedContent).not.toContain('Acme Manufacturing');
+      expect(savedContent).not.toContain('tracked-changes');
     },
   );
 
-  test.openspec('[OPCS-07] Two-file mode keeps precedence over a stray `file_path`')(
+  test(
     'two .docx inputs plus a stray .odt file_path still run the DOCX two-file comparison',
-    async ({ given, then }: AllureBddContext) => {
+    async () => {
       let result: Record<string, unknown> = {};
-      await given('two .docx inputs and an unrelated .odt file_path', async () => {
+      {
         const dir = await tmpdir();
         const original = await writeTestDocx(dir, 'a.docx', ['Hello world']);
         const revised = await writeTestDocx(dir, 'b.docx', ['Hello brave new world']);
@@ -315,14 +299,12 @@ describe('ODF compare_documents session mode', () => {
           file_path: strayOdt,
           save_to_local_path: path.join(dir, 'out.docx'),
         });
-      });
-      await then('the DOCX two-file comparison runs and no ODF session logic is involved', () => {
-        assertSuccess(result, 'compare_documents');
-        expect(result.mode).toBe('two_file');
-        expect(result.package_base).toBe('revised');
-        expect(result.provider).not.toBe('odf');
-        expect(result.session_resolution).toBeUndefined();
-      });
+      }
+      assertSuccess(result, 'compare_documents');
+      expect(result.mode).toBe('two_file');
+      expect(result.package_base).toBe('revised');
+      expect(result.provider).not.toBe('odf');
+      expect(result.session_resolution).toBeUndefined();
     },
   );
 });

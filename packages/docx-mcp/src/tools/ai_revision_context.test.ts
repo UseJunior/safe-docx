@@ -1,8 +1,7 @@
 import path from 'node:path';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { parseXml } from '@usejunior/docx-core';
 import { SessionManager } from '../session/manager.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { readDocumentXmlFromPath } from '../testing/docx_test_utils.js';
 import { assertSuccess, openSession, registerCleanup } from '../testing/session-test-utils.js';
 import { formatLayout } from './format_layout.js';
@@ -13,7 +12,6 @@ import { save } from './save.js';
 
 const WORDPROCESSING_ML_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const AI_AUTHOR = 'SafeDocX';
-const test = testAllure.epic('Document Editing').withLabels({ feature: 'AI Revision Context' });
 
 function createManager(aiAuthor: string | null = AI_AUTHOR): SessionManager {
   return new SessionManager({ ttlMs: 60_000, defaultAiAuthor: aiAuthor });
@@ -62,57 +60,37 @@ async function saveCleanAndReadXml(
 describe('tracked AI revisions through MCP tools', () => {
   registerCleanup();
 
-  test('replace_text emits insertion and deletion wrappers with the configured author', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
-    const opened = await given('a tracked session with one paragraph', () =>
-      openSession(['Alpha Beta'], { mgr: createManager() }),
-    );
+  test('replace_text emits insertion and deletion wrappers with the configured author', async () => {
+    const opened = await openSession(['Alpha Beta'], { mgr: createManager() });
 
-    const edited = await when('replace_text edits the paragraph', () =>
-      replaceText(opened.mgr, {
+    const edited = await replaceText(opened.mgr, {
         file_path: opened.inputPath,
         target_paragraph_id: opened.firstParaId,
         old_string: 'Alpha',
         new_string: 'Gamma',
         instruction: 'Replace Alpha with Gamma.',
-      }),
-    );
+      });
     assertSuccess(edited, 'replace_text');
 
-    const saved = await then('the clean save contains AI-authored insertion and deletion markup', () =>
-      saveCleanAndReadXml(opened.mgr, opened.inputPath, path.join(opened.tmpDir, 'replace-text.docx')),
-    );
+    const saved = await saveCleanAndReadXml(opened.mgr, opened.inputPath, path.join(opened.tmpDir, 'replace-text.docx'));
 
     expect(findRevisionElements(saved.doc, 'ins', AI_AUTHOR)).toHaveLength(1);
     expect(findRevisionElements(saved.doc, 'del', AI_AUTHOR)).toHaveLength(1);
     expect(visibleDocumentText(saved.doc)).toContain('Gamma Beta');
   });
 
-  test('insert_paragraph emits paragraph-mark and run-level insertions with the configured author', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
-    const opened = await given('a tracked session with an anchor paragraph', () =>
-      openSession(['Anchor paragraph.'], { mgr: createManager() }),
-    );
+  test('insert_paragraph emits paragraph-mark and run-level insertions with the configured author', async () => {
+    const opened = await openSession(['Anchor paragraph.'], { mgr: createManager() });
 
-    const inserted = await when('insert_paragraph adds a paragraph after the anchor', () =>
-      insertParagraph(opened.mgr, {
+    const inserted = await insertParagraph(opened.mgr, {
         file_path: opened.inputPath,
         positional_anchor_node_id: opened.firstParaId,
         new_string: 'Inserted paragraph.',
         instruction: 'Insert a paragraph after the anchor.',
-      }),
-    );
+      });
     assertSuccess(inserted, 'insert_paragraph');
 
-    const saved = await then('the saved document preserves both insertion markers with the AI author', () =>
-      saveCleanAndReadXml(opened.mgr, opened.inputPath, path.join(opened.tmpDir, 'insert-paragraph.docx')),
-    );
+    const saved = await saveCleanAndReadXml(opened.mgr, opened.inputPath, path.join(opened.tmpDir, 'insert-paragraph.docx'));
 
     const insertions = findRevisionElements(saved.doc, 'ins', AI_AUTHOR);
     const paragraphMarkInsertion = insertions.find(
@@ -126,68 +104,43 @@ describe('tracked AI revisions through MCP tools', () => {
     expect(runLevelInsertion).toBeDefined();
   });
 
-  test('format_layout emits pPrChange with the configured author', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
-    const opened = await given('a tracked session with a paragraph to reformat', () =>
-      openSession(['Spacing paragraph.'], { mgr: createManager() }),
-    );
+  test('format_layout emits pPrChange with the configured author', async () => {
+    const opened = await openSession(['Spacing paragraph.'], { mgr: createManager() });
 
-    const formatted = await when('format_layout applies paragraph spacing', () =>
-      formatLayout(opened.mgr, {
+    const formatted = await formatLayout(opened.mgr, {
         file_path: opened.inputPath,
         paragraph_spacing: {
           paragraph_ids: [opened.firstParaId],
           before_twips: 240,
         },
-      }),
-    );
+      });
     assertSuccess(formatted, 'format_layout');
 
-    const saved = await then('the saved document contains a tracked paragraph property change', () =>
-      saveCleanAndReadXml(opened.mgr, opened.inputPath, path.join(opened.tmpDir, 'format-layout.docx')),
-    );
+    const saved = await saveCleanAndReadXml(opened.mgr, opened.inputPath, path.join(opened.tmpDir, 'format-layout.docx'));
 
     expect(findRevisionElements(saved.doc, 'pPrChange', AI_AUTHOR)).toHaveLength(1);
   });
 
-  test('replace_text stays byte-compatible with untracked mode when aiAuthor is null', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
-    const opened = await given('an untracked session', () =>
-      openSession(['Alpha Beta'], { mgr: createManager(null) }),
-    );
+  test('replace_text stays byte-compatible with untracked mode when aiAuthor is null', async () => {
+    const opened = await openSession(['Alpha Beta'], { mgr: createManager(null) });
 
-    const edited = await when('replace_text edits the paragraph', () =>
-      replaceText(opened.mgr, {
+    const edited = await replaceText(opened.mgr, {
         file_path: opened.inputPath,
         target_paragraph_id: opened.firstParaId,
         old_string: 'Alpha',
         new_string: 'Gamma',
         instruction: 'Replace Alpha with Gamma.',
-      }),
-    );
+      });
     assertSuccess(edited, 'replace_text');
 
-    const saved = await then('the clean save contains no tracked insertion or deletion markup', () =>
-      saveCleanAndReadXml(opened.mgr, opened.inputPath, path.join(opened.tmpDir, 'untracked.docx')),
-    );
+    const saved = await saveCleanAndReadXml(opened.mgr, opened.inputPath, path.join(opened.tmpDir, 'untracked.docx'));
 
     expect(saved.xml).not.toContain('<w:ins');
     expect(saved.xml).not.toContain('<w:del');
   });
 
-  test.conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.18' },
-  )('adjacent insertions keep their IDs for allocation and selective rejection after reopening', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('adjacent insertions keep their IDs for allocation and selective rejection after reopening', async () => {
     const xml =
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
       `<w:document xmlns:w="${WORDPROCESSING_ML_NS}">` +
@@ -197,24 +150,18 @@ describe('tracked AI revisions through MCP tools', () => {
       `<w:ins w:id="42" w:author="Existing" w:date="2026-01-02T00:00:00Z"><w:r><w:t>Second</w:t></w:r></w:ins></w:p>` +
       `</w:body></w:document>`;
 
-    const opened = await given('a tracked session whose source document already contains revision id 42', () =>
-      openSession([], { mgr: createManager(), xml }),
-    );
+    const opened = await openSession([], { mgr: createManager(), xml });
 
-    const edited = await when('replace_text emits a new tracked revision', () =>
-      replaceText(opened.mgr, {
+    const edited = await replaceText(opened.mgr, {
         file_path: opened.inputPath,
         target_paragraph_id: opened.paraIds[0]!,
         old_string: 'Alpha',
         new_string: 'Gamma',
         instruction: 'Replace Alpha with Gamma.',
-      }),
-    );
+      });
     assertSuccess(edited, 'replace_text');
 
-    const saved = await then('the new AI-authored revision ids avoid the existing id range', () =>
-      saveCleanAndReadXml(opened.mgr, opened.inputPath, path.join(opened.tmpDir, 'collision.docx')),
-    );
+    const saved = await saveCleanAndReadXml(opened.mgr, opened.inputPath, path.join(opened.tmpDir, 'collision.docx'));
 
     const ids = [
       ...findRevisionElements(saved.doc, 'ins', AI_AUTHOR),
@@ -241,50 +188,36 @@ describe('tracked AI revisions through MCP tools', () => {
     expect(findRevisionElements(resolved.doc, 'ins', 'Existing').map(el => wordAttr(el, 'id'))).toEqual(['41']);
   });
 
-  test('save reports AI-emitted revisions after multiple tracked MCP edits', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
-    const opened = await given('a tracked session with two paragraphs', () =>
-      openSession(['Alpha Beta', 'Spacing paragraph.'], { mgr: createManager() }),
-    );
+  test('save reports AI-emitted revisions after multiple tracked MCP edits', async () => {
+    const opened = await openSession(['Alpha Beta', 'Spacing paragraph.'], { mgr: createManager() });
 
-    const replaced = await when('replace_text edits the first paragraph', () =>
-      replaceText(opened.mgr, {
+    const replaced = await replaceText(opened.mgr, {
         file_path: opened.inputPath,
         target_paragraph_id: opened.paraIds[0]!,
         old_string: 'Alpha',
         new_string: 'Gamma',
         instruction: 'Replace Alpha with Gamma.',
-      }),
-    );
+      });
     assertSuccess(replaced, 'replace_text');
 
-    const inserted = await when('insert_paragraph adds a new paragraph', () =>
-      insertParagraph(opened.mgr, {
+    const inserted = await insertParagraph(opened.mgr, {
         file_path: opened.inputPath,
         positional_anchor_node_id: opened.paraIds[1]!,
         new_string: 'Inserted paragraph.',
         instruction: 'Insert a paragraph after the spacing paragraph.',
-      }),
-    );
+      });
     assertSuccess(inserted, 'insert_paragraph');
 
-    const formatted = await when('format_layout applies spacing to the second paragraph', () =>
-      formatLayout(opened.mgr, {
+    const formatted = await formatLayout(opened.mgr, {
         file_path: opened.inputPath,
         paragraph_spacing: {
           paragraph_ids: [opened.paraIds[1]!],
           before_twips: 240,
         },
-      }),
-    );
+      });
     assertSuccess(formatted, 'format_layout');
 
-    const saved = await then('save returns a revision summary for the emitted AI changes', () =>
-      saveCleanAndReadXml(opened.mgr, opened.inputPath, path.join(opened.tmpDir, 'summary.docx')),
-    );
+    const saved = await saveCleanAndReadXml(opened.mgr, opened.inputPath, path.join(opened.tmpDir, 'summary.docx'));
 
     const revisions = saved.result.revisions as { count: number; author: string; ids?: number[] } | undefined;
     expect(revisions).toBeDefined();

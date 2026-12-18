@@ -5,13 +5,10 @@
  * leaves comment paragraphs, which comment metadata is keyed on, alone.
  */
 
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxArchive, buildSyntheticDocx } from '@usejunior/docx-core';
-import { testAllure } from '../testing/allure-test.js';
 import { removeDuplicateParagraphIds } from './paragraphIdUniqueness.js';
 
-const TEST_FEATURE = 'Unique Paragraph Ids';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: TEST_FEATURE });
 const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"';
 const p = (paraId: string, text: string) => `<w:p w14:paraId="${paraId}" w14:textId="77777777"><w:r><w:t>${text}</w:t></w:r></w:p>`;
 

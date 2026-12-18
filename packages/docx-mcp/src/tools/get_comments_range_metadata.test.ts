@@ -1,18 +1,10 @@
-import { describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import {
   assertSuccess,
   openSession,
   registerCleanup,
 } from '../testing/session-test-utils.js';
 import { getComments } from './get_comments.js';
-
-const TEST_FEATURE = 'expose-comment-range-metadata';
-const test = testAllure.epic('Document Editing').withLabels({ feature: TEST_FEATURE });
-const humanReadableTest = test.allure({
-  tags: ['human-readable'],
-  parameters: { audience: 'non-technical' },
-});
 
 function makeDocumentXml(bodyXml: string): string {
   return (
@@ -70,7 +62,7 @@ async function openRangeFixture(params: {
 describe('OpenSpec traceability: expose-comment-range-metadata', () => {
   registerCleanup();
 
-  humanReadableTest.openspec('single-paragraph range comment exposes range metadata')(
+  test(
     'Scenario: single-paragraph range comment exposes range metadata',
     async () => {
       const opened = await openRangeFixture({
@@ -100,7 +92,7 @@ describe('OpenSpec traceability: expose-comment-range-metadata', () => {
     },
   );
 
-  humanReadableTest.openspec('multi-paragraph range comment exposes start and end paragraph ids')(
+  test(
     'Scenario: multi-paragraph range comment exposes start and end paragraph ids',
     async () => {
       const opened = await openRangeFixture({
@@ -127,7 +119,7 @@ describe('OpenSpec traceability: expose-comment-range-metadata', () => {
     },
   );
 
-  humanReadableTest.openspec('comment without range markers leaves range fields undefined')(
+  test(
     'Scenario: comment without range markers leaves range fields undefined',
     async () => {
       const opened = await openRangeFixture({
@@ -161,7 +153,7 @@ describe('OpenSpec traceability: expose-comment-range-metadata', () => {
     },
   );
 
-  humanReadableTest.openspec('threaded replies pass range metadata through')(
+  test(
     'Scenario: threaded replies pass range metadata through',
     async () => {
       const commentsExtendedXml =

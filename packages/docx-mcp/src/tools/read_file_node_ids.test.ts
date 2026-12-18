@@ -1,5 +1,4 @@
-import { describe, expect } from 'vitest';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import {
   assertSuccess,
   createTestSessionManager,
@@ -23,16 +22,13 @@ function makeDocumentXml(bodyXml: string): string {
 }
 
 describe('read_file node_ids bookmark resolution', () => {
-  const test = testAllure.epic('Document Reading').withLabels({
-    feature: 'Read File Node Ids',
-  });
 
   registerCleanup();
 
-  test
-    .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.6.2' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+  test(
       'accepts a foreign single-paragraph bookmark but refuses point and multi-paragraph bookmarks',
-      async ({ given, when, then, and }: AllureBddContext) => {
+      async () => {
         const documentXml = makeDocumentXml(
           `<w:bookmarkStart w:id="1" w:name="${FOREIGN_ID}"/>` +
             `<w:bookmarkStart w:id="2" w:name="${CANONICAL_ID}"/>` +
@@ -48,11 +44,9 @@ describe('read_file node_ids bookmark resolution', () => {
             `<w:bookmarkEnd w:id="4"/>`,
         );
         const mgr = createTestSessionManager();
-        const opened = await given('a DOCX with qualified and refused foreign bookmark ranges', () =>
-          openSession([], { mgr, xml: documentXml }),
-        );
+        const opened = await openSession([], { mgr, xml: documentXml });
 
-        const selected = await when('read_file targets the qualified foreign bookmark name', async () => {
+        const selected = await (async () => {
           const result = await readFile(mgr, {
             file_path: opened.filePath,
             format: 'json',
@@ -66,17 +60,15 @@ describe('read_file node_ids bookmark resolution', () => {
               clean_text: string;
             }>,
           };
-        });
+        })();
 
-        await then('the target paragraph is returned under its canonical safe-docx id', async () => {
-          expect(Number(selected.result.paragraphs_returned)).toBe(1);
-          expect(selected.nodes).toHaveLength(1);
-          expect(selected.nodes[0]?.clean_text).toBe('Foreign bookmark target');
-          expect(selected.nodes[0]?.id).toBe(CANONICAL_ID);
-          expect(selected.nodes[0]?.id).not.toBe(FOREIGN_ID);
-        });
+        expect(Number(selected.result.paragraphs_returned)).toBe(1);
+        expect(selected.nodes).toHaveLength(1);
+        expect(selected.nodes[0]?.clean_text).toBe('Foreign bookmark target');
+        expect(selected.nodes[0]?.id).toBe(CANONICAL_ID);
+        expect(selected.nodes[0]?.id).not.toBe(FOREIGN_ID);
 
-        const refused = await when('read_file targets point and multi-paragraph bookmark names', async () => {
+        const refused = await (async () => {
           const point = await readFile(mgr, {
             file_path: opened.filePath,
             format: 'json',
@@ -90,22 +82,16 @@ describe('read_file node_ids bookmark resolution', () => {
           assertSuccess(point, 'read point bookmark');
           assertSuccess(multiParagraph, 'read multi-paragraph bookmark');
           return { point, multiParagraph };
-        });
+        })();
 
-        await and('both refused selectors return zero rows', async () => {
-          expect(Number(refused.point.paragraphs_returned)).toBe(0);
-          expect(JSON.parse(String(refused.point.content))).toEqual([]);
-          expect(Number(refused.multiParagraph.paragraphs_returned)).toBe(0);
-          expect(JSON.parse(String(refused.multiParagraph.content))).toEqual([]);
-        });
+        expect(Number(refused.point.paragraphs_returned)).toBe(0);
+        expect(JSON.parse(String(refused.point.content))).toEqual([]);
+        expect(Number(refused.multiParagraph.paragraphs_returned)).toBe(0);
+        expect(JSON.parse(String(refused.multiParagraph.content))).toEqual([]);
       },
     );
 
-  test('de-duplicates aliased selectors and returns rows in document order', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('de-duplicates aliased selectors and returns rows in document order', async () => {
     const CANON_A = '_bk_aaaaaaaaaaaa';
     const CANON_B = '_bk_bbbbbbbbbbbb';
     const FOREIGN_A1 = 'jr_para_a_one';
@@ -125,9 +111,7 @@ describe('read_file node_ids bookmark resolution', () => {
         `<w:bookmarkEnd w:id="5"/><w:bookmarkEnd w:id="4"/>`,
     );
     const mgr = createTestSessionManager();
-    const opened = await given('a DOCX with two paragraphs each carrying foreign aliases', () =>
-      openSession([], { mgr, xml: documentXml }),
-    );
+    const opened = await openSession([], { mgr, xml: documentXml });
 
     const readIds = async (nodeIds: string[]) => {
       const result = await readFile(mgr, { file_path: opened.filePath, format: 'json', node_ids: nodeIds });
@@ -135,21 +119,21 @@ describe('read_file node_ids bookmark resolution', () => {
       return JSON.parse(String(result.content)) as Array<{ id: string; clean_text: string }>;
     };
 
-    await then('two foreign aliases for one paragraph emit exactly one canonical row', async () => {
+    {
       const rows = await readIds([FOREIGN_A1, FOREIGN_A2]);
       expect(rows).toHaveLength(1);
       expect(rows[0]?.id).toBe(CANON_A);
-    });
+    }
 
-    await when('a canonical id and a foreign alias select the same paragraph', async () => {
+    {
       const rows = await readIds([CANON_A, FOREIGN_A1]);
       expect(rows).toHaveLength(1);
       expect(rows[0]?.id).toBe(CANON_A);
-    });
+    }
 
-    await then('selectors given out of document order return document-ordered rows', async () => {
+    {
       const rows = await readIds([FOREIGN_B, FOREIGN_A1]);
       expect(rows.map((r) => r.id)).toEqual([CANON_A, CANON_B]);
-    });
+    }
   });
 });

@@ -1,5 +1,4 @@
-import { describe, expect } from 'vitest';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import {
   splitTaggedText,
   segmentAddRunProps,
@@ -17,7 +16,6 @@ import { replaceText } from './replace_text.js';
 import { insertParagraph } from './insert_paragraph.js';
 import { batchEdit } from './batch_edit.js';
 
-const test = testAllure.epic('Document Editing').withLabels({ feature: 'Tag Parser' });
 
 // ── Helpers ──────────────────────────────────────────────────────────
 
@@ -611,18 +609,12 @@ describe('tag_parser', () => {
       expect(findUnknownMarkupTags('<b>bold</b> <i>italic</i> <font face="<Fallback>">text</font>')).toEqual([]);
     });
 
-    test('replace_text, insert_paragraph, and batch_edit return warnings naming each unknown tag written as literal text', async ({
-      given,
-      when,
-      then,
-    }: AllureBddContext) => {
+    test('replace_text, insert_paragraph, and batch_edit return warnings naming each unknown tag written as literal text', async () => {
       let opened: Awaited<ReturnType<typeof openSession>>;
 
-      await given('a document with one paragraph', async () => {
-        opened = await openSession(['The first thing.']);
-      });
+      opened = await openSession(['The first thing.']);
 
-      await when('replace_text, insert_paragraph, and batch_edit write unknown inline tags and placeholders', async () => {
+      {
         const id = opened.firstParaId;
 
         const rSelfClosing = await replaceText(opened.mgr, {
@@ -697,11 +689,9 @@ describe('tag_parser', () => {
             warning: collectUnknownMarkupTagWarnings('<strike>gone</strike>')[0]!,
           },
         ]);
-      });
+      }
 
-      await then('all unknown tag warnings were surfaced without blocking literal text edits', () => {
-        expect(opened).toBeDefined();
-      });
+      expect(opened).toBeDefined();
     });
   });
 });

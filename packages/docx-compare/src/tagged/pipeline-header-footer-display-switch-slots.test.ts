@@ -25,10 +25,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxArchive, DocxDocument, OOXML } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { extractRoundTripComparisonText } from '../fieldComparisonSemantics.js';
 import { compareDocumentsAtomizer, type TaggedCompareResult } from './pipeline.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
@@ -37,18 +36,6 @@ import {
   pageStorySlots,
   resolveEffectiveStoryBindings,
 } from './effectiveStoryBindings.js';
-
-const TEST_FEATURE = 'track-header-footer-slot-lifecycle';
-
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE, severity: 'critical' })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.6' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.1' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.5' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.32' },
-  );
 
 const W_NS = OOXML.W_NS;
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -167,26 +154,23 @@ const bodyText = async (buffer: Buffer, project: Projection = (xml) => xml): Pro
  * output passes the schema gate.
  */
 async function expectRedline(
-  { then }: Pick<AllureBddContext, 'then'>,
   original: Buffer,
   revised: Buffer,
   result: TaggedCompareResult,
 ): Promise<void> {
-  await then('every page shows the revised story after Accept All, with both appliers', async () => {
+  {
     const expected = await shownPages(revised, acceptAllChanges);
     expect(await shownPages(result.document, acceptAllChanges)).toEqual(expected);
     expect(await shownPages(await projectedWithDocxCore(result.document, 'accept'))).toEqual(expected);
-  });
-  await then('every page shows the original story after Reject All, with both appliers', async () => {
+  }
+  {
     const expected = await shownPages(original, rejectAllChanges);
     expect(await shownPages(result.document, rejectAllChanges)).toEqual(expected);
     expect(await shownPages(await projectedWithDocxCore(result.document, 'reject'))).toEqual(expected);
-  });
-  await then('body text round-trips and the compared package passes the emitted-document schema gate', async () => {
-    expect(await bodyText(result.document, acceptAllChanges)).toBe(await bodyText(revised));
-    expect(await bodyText(result.document, rejectAllChanges)).toBe(await bodyText(original));
-    await assertSchema(result.document);
-  });
+  }
+  expect(await bodyText(result.document, acceptAllChanges)).toBe(await bodyText(revised));
+  expect(await bodyText(result.document, rejectAllChanges)).toBe(await bodyText(original));
+  await assertSchema(result.document);
 }
 
 const listedStories = (result: TaggedCompareResult): string[] =>
@@ -196,11 +180,14 @@ const listedStories = (result: TaggedCompareResult): string[] =>
     .sort();
 
 describe('header/footer slots with a changed first-page switch (#1665)', { timeout: LOAD_SENSITIVE_TIMEOUT_MS }, () => {
-  test.openspec('[SDX-CMP-SLOTLIFE-02] A header or footer dropped from a surviving section is tracked as deleted content')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.6
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'tracks first-page stories dropped together with w:titlePg',
-    async ({ given, when, then }: AllureBddContext) => {
-      const [original, revised] = await given('a title-page section with first-page header and footer; the revision drops both and the title page', () =>
-        Promise.all([
+    async () => {
+      const [original, revised] = await Promise.all([
           packageWith(paragraph('Body'), ref('header', 'rIdHf', 'first') + ref('footer', 'rIdFf', 'first') + ref('footer', 'rIdFd'), [
             part('rIdHf', 'header', 'header1.xml', 'Cover header'),
             part('rIdFf', 'footer', 'footer1.xml', 'Cover footer'),
@@ -209,28 +196,29 @@ describe('header/footer slots with a changed first-page switch (#1665)', { timeo
           packageWith(paragraph('Body, revised'), ref('footer', 'rIdFd'), [
             part('rIdFd', 'footer', 'footer2.xml', 'Page footer'),
           ]),
-        ]));
-      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-      await expectRedline({ then }, original, revised, result);
-      await then('the cover stories are tracked deletions and nothing is listed', async () => {
-        expect(await shownPages(result.document, rejectAllChanges)).toEqual(expect.arrayContaining([
-          '0:header:first=Cover header',
-          '0:footer:first=Cover footer',
-        ]));
-        expect(listedStories(result)).toEqual([]);
-      });
+        ]);
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      await expectRedline(original, revised, result);
+      expect(await shownPages(result.document, rejectAllChanges)).toEqual(expect.arrayContaining([
+        '0:header:first=Cover header',
+        '0:footer:first=Cover footer',
+      ]));
+      expect(listedStories(result)).toEqual([]);
     },
   );
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.6
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
   test(
     'publishes first-page stories added together with w:titlePg, listing them',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       // w:sectPrChange restores w:titlePg on Reject All (§17.13.5.32), so the
       // first-page stories are hidden there and shown after Accept All. The
       // story pairing compares only slots both sides show, so these stay
       // listed rather than tracked; every page is still right.
-      const [original, revised] = await given('a default footer; the revision adds first-page header and footer and the title page', () =>
-        Promise.all([
+      const [original, revised] = await Promise.all([
           packageWith(paragraph('Body'), ref('footer', 'rIdFd'), [
             part('rIdFd', 'footer', 'footer2.xml', 'Page footer'),
           ]),
@@ -239,12 +227,10 @@ describe('header/footer slots with a changed first-page switch (#1665)', { timeo
             part('rIdFf', 'footer', 'footer1.xml', 'Cover footer'),
             part('rIdFd', 'footer', 'footer2.xml', 'Page footer'),
           ], { titlePage: true }),
-        ]));
-      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-      await expectRedline({ then }, original, revised, result);
-      await then('the added first-page stories are listed', async () => {
-        expect(listedStories(result)).toEqual(['footer:added:0:first', 'header:added:0:first']);
-      });
+        ]);
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      await expectRedline(original, revised, result);
+      expect(listedStories(result)).toEqual(['footer:added:0:first', 'header:added:0:first']);
     },
   );
 });

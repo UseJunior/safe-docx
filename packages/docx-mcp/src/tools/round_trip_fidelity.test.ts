@@ -1,5 +1,4 @@
-import { describe, expect } from 'vitest';
-import { testAllure as test, type AllureBddContext } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import fs from 'node:fs/promises';
 import { DocxZip, parseXml, serializeXml } from '@usejunior/docx-core';
 
@@ -27,7 +26,7 @@ async function readZipXmlParts(filePath: string, parts: string[]): Promise<Recor
 describe('open_document/download: round-trip fidelity', () => {
   registerCleanup();
 
-  test('open + clean download without edits preserves canonical XML for core parts', async ({ given, when, then }: AllureBddContext) => {
+  test('open + clean download without edits preserves canonical XML for core parts', async () => {
     let opened: Awaited<ReturnType<typeof openSession>>;
     let outputPath: string;
     let inputParts: Record<string, string>;
@@ -42,7 +41,7 @@ describe('open_document/download: round-trip fidelity', () => {
       '[Content_Types].xml',
     ];
 
-    await given('a minimal document with all core XML parts open in a session', async () => {
+    {
       const documentXml =
         `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
         `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">` +
@@ -86,9 +85,9 @@ describe('open_document/download: round-trip fidelity', () => {
         prefix: 'safe-docx-roundtrip-fidelity-',
       });
       inputParts = await readZipXmlParts(opened.inputPath, xmlParts);
-    });
+    }
 
-    await when('a clean save is performed without any edits', async () => {
+    {
       outputPath = `${opened.tmpDir}/roundtrip-clean.docx`;
       const saved = await save(opened.mgr, {
         file_path: opened.filePath,
@@ -98,12 +97,12 @@ describe('open_document/download: round-trip fidelity', () => {
       });
       assertSuccess(saved, 'save');
       outputParts = await readZipXmlParts(outputPath, xmlParts);
-    });
+    }
 
-    await then('all core XML parts in the output are canonically identical to the input', () => {
+    {
       for (const part of xmlParts) {
         expect(canonicalizeXml(outputParts[part]!)).toBe(canonicalizeXml(inputParts[part]!));
       }
-    });
+    }
   });
 });

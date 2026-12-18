@@ -13,14 +13,10 @@
 
 import { readFileSync } from 'node:fs';
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { compareDocuments } from '../index.js';
-import { testAllure } from '../testing/allure-test.js';
 import { authoredPairPaths, authoredPairs, CORPUS_COMPARISON_LIMITS, missingAuthoredPairs, type AuthoredPair } from '../testing/authoredPairs.js';
 import { REAL_CORPUS_ENV } from './real-corpus-fixtures.js';
-
-const TEST_FEATURE = 'Redaction Corpus Scan';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: TEST_FEATURE, severity: 'critical' });
 
 const CORPUS_ROOT = process.env[REAL_CORPUS_ENV] ?? '';
 const TIMEOUT_MS = 1_200_000;

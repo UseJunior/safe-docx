@@ -1,4 +1,4 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import JSZip from 'jszip';
 import { spawnSync } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -7,20 +7,12 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DocxDocument, parseXml } from '@usejunior/docx-core';
 import { compareDocuments } from '../index.js';
-import { testAllure } from '../testing/allure-test.js';
 
 // #1645: comparison finds the styles and numbering parts through the main
 // document's relationships, but accept/reject read them only at
 // word/styles.xml and word/numbering.xml. In a package that names them
 // otherwise, Accept All kept the comparison's definition records and Reject
 // All kept the revised definitions.
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: 'Relocated Definition Parts' })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '11.3.11' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '11.3.12' },
-  );
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const schemaScript = fileURLToPath(new URL('../../../../scripts/check_emitted_document_schema.mjs', import.meta.url));
@@ -110,6 +102,8 @@ const RESOLUTIONS: Array<{ name: string; mode: 'accept' | 'reject'; run: Resolut
 ];
 
 describe('comparison and accept/reject on relocated styles and numbering parts', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.11
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.12
   test('comparison records the definition changes in the relocated parts', async () => {
     const result = await compareDocuments(await build(false), await build(true), { author: 'Comparison' });
     expect(records(await part(result.document, STYLES))).toBeGreaterThan(0);
@@ -120,6 +114,8 @@ describe('comparison and accept/reject on relocated styles and numbering parts',
   }, 60000);
 
   for (const resolution of RESOLUTIONS) {
+    // @conformance ECMA-376 edition 5, Part 1 § 11.3.11
+    // @conformance ECMA-376 edition 5, Part 1 § 11.3.12
     test(`${resolution.name} resolves every record in the relocated parts and writes them back there`, async () => {
       const original = await build(false);
       const revised = await build(true);

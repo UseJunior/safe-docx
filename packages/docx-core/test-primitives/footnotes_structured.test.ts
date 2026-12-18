@@ -1,16 +1,13 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import JSZip from 'jszip';
 import { OOXML } from '../src/primitives/namespaces.js';
 import { parseXml } from '../src/primitives/xml.js';
 import { getFootnote, getFootnotes } from '../src/primitives/footnotes.js';
 import { DocxZip } from '../src/primitives/zip.js';
 import { parseStylesXml } from '../src/primitives/styles.js';
-import { testAllure, type AllureBddContext } from './helpers/allure-test.js';
 
 // One TEST_FEATURE per file; this file covers the structured-footnote model
 // upgrade (multi-paragraph bodies + run-level formatting + plural refs).
-const TEST_FEATURE = 'add-read-file-structured-footnotes';
-const test = testAllure.epic('DOCX Primitives').withLabels({ feature: TEST_FEATURE });
 
 function makeDocumentXml(bodyXml: string): string {
   return (
@@ -74,58 +71,52 @@ const STYLES_XML =
   `<w:styles xmlns:w="${OOXML.W_NS}"></w:styles>`;
 
 describe('structured footnote model', () => {
-  test.openspec('Zero user footnotes yields empty result')(
+  test(
     'Zero user footnotes yields empty result',
-    async ({ given, when, then }: AllureBddContext) => {
-      const documentXml = await given('a document with no footnotes part', async () =>
-        makeDocumentXml(bookmarkedParagraph('_bk_a', '<w:r><w:t>Body.</w:t></w:r>')),
-      );
-      const notes = await when('footnotes are read', async () => {
+    async () => {
+      const documentXml = await makeDocumentXml(bookmarkedParagraph('_bk_a', '<w:r><w:t>Body.</w:t></w:r>'));
+      const notes = await (async () => {
         const zip = await loadZip({ 'word/document.xml': documentXml });
         return getFootnotes(zip, parseXml(documentXml));
-      });
-      await then('the result is an empty array', async () => {
-        expect(notes).toEqual([]);
-      });
+      })();
+      expect(notes).toEqual([]);
     },
   );
 
   test('single footnote exposes paragraphs and plural refs',
-    async ({ given, when, then }: AllureBddContext) => {
-      const files = await given('one anchored single-paragraph footnote', async () => {
+    async () => {
+      const files = await (async () => {
         const documentXml = makeDocumentXml(refParagraph('_bk_anchor', 'See note', 1));
         const fnXml = footnotesXml(
           `<w:footnote w:id="1">${footnoteBodyParagraph('<w:r><w:t>Alpha body.</w:t></w:r>')}</w:footnote>`,
         );
         return { documentXml, fnXml };
-      });
-      const note = await when('the footnote is read', async () => {
+      })();
+      const note = await (async () => {
         const zip = await loadZip({
           'word/document.xml': files.documentXml,
           'word/footnotes.xml': files.fnXml,
           'word/styles.xml': STYLES_XML,
         });
         return getFootnote(zip, parseXml(files.documentXml), 1, parseStylesXml(parseXml(STYLES_XML)));
-      });
-      await then('id, display, text, paragraphs and refs are populated', async () => {
-        expect(note).not.toBeNull();
-        expect(note!.id).toBe(1);
-        expect(note!.displayNumber).toBe(1);
-        // The leading separator space run (Word's number+space+text shape) is
-        // faithfully retained, exactly as extractFootnoteText has always done.
-        expect(note!.text).toBe(' Alpha body.');
-        expect(note!.anchoredParagraphId).toBe('_bk_anchor');
-        expect(note!.refParagraphIds).toEqual(['_bk_anchor']);
-        expect(note!.paragraphs).toHaveLength(1);
-        expect(note!.paragraphs[0]).toMatchObject({ text: ' Alpha body.', style: 'FootnoteText' });
-      });
+      })();
+      expect(note).not.toBeNull();
+      expect(note!.id).toBe(1);
+      expect(note!.displayNumber).toBe(1);
+      // The leading separator space run (Word's number+space+text shape) is
+      // faithfully retained, exactly as extractFootnoteText has always done.
+      expect(note!.text).toBe(' Alpha body.');
+      expect(note!.anchoredParagraphId).toBe('_bk_anchor');
+      expect(note!.refParagraphIds).toEqual(['_bk_anchor']);
+      expect(note!.paragraphs).toHaveLength(1);
+      expect(note!.paragraphs[0]).toMatchObject({ text: ' Alpha body.', style: 'FootnoteText' });
     },
   );
 
-  test.openspec('Multi-paragraph footnote body preserved')(
+  test(
     'Multi-paragraph footnote body preserved',
-    async ({ given, when, then }: AllureBddContext) => {
-      const files = await given('a two-paragraph footnote body', async () => {
+    async () => {
+      const files = await (async () => {
         const documentXml = makeDocumentXml(refParagraph('_bk_anchor', 'See', 1));
         const fnXml = footnotesXml(
           `<w:footnote w:id="1">` +
@@ -134,28 +125,26 @@ describe('structured footnote model', () => {
             `</w:footnote>`,
         );
         return { documentXml, fnXml };
-      });
-      const note = await when('the footnote is read', async () => {
+      })();
+      const note = await (async () => {
         const zip = await loadZip({
           'word/document.xml': files.documentXml,
           'word/footnotes.xml': files.fnXml,
         });
         return getFootnote(zip, parseXml(files.documentXml), 1);
-      });
-      await then('paragraphs has one entry per body paragraph and text is \\n-joined', async () => {
-        expect(note!.paragraphs).toHaveLength(2);
-        // First paragraph carries the separator space run; the second is a bare
-        // continuation paragraph with no glyph/space.
-        expect(note!.paragraphs.map((p) => p.text)).toEqual([' First para.', 'Second para.']);
-        expect(note!.text).toBe(' First para.\nSecond para.');
-      });
+      })();
+      expect(note!.paragraphs).toHaveLength(2);
+      // First paragraph carries the separator space run; the second is a bare
+      // continuation paragraph with no glyph/space.
+      expect(note!.paragraphs.map((p) => p.text)).toEqual([' First para.', 'Second para.']);
+      expect(note!.text).toBe(' First para.\nSecond para.');
     },
   );
 
-  test.openspec('Footnote-internal run formatting preserved')(
+  test(
     'Footnote-internal run formatting preserved',
-    async ({ given, when, then }: AllureBddContext) => {
-      const files = await given('a footnote paragraph mixing plain, bold, italic runs', async () => {
+    async () => {
+      const files = await (async () => {
         const documentXml = makeDocumentXml(refParagraph('_bk_anchor', 'See', 1));
         const body =
           `<w:r><w:t xml:space="preserve">plain </w:t></w:r>` +
@@ -166,26 +155,26 @@ describe('structured footnote model', () => {
           `<w:footnote w:id="1">${footnoteBodyParagraph(body)}</w:footnote>`,
         );
         return { documentXml, fnXml };
-      });
-      const note = await when('the footnote is read', async () => {
+      })();
+      const note = await (async () => {
         const zip = await loadZip({
           'word/document.xml': files.documentXml,
           'word/footnotes.xml': files.fnXml,
         });
         return getFootnote(zip, parseXml(files.documentXml), 1);
-      });
-      await then('tagged_text wraps the bold and italic runs', async () => {
+      })();
+      {
         const tagged = note!.paragraphs[0]!.tagged_text;
         expect(tagged).toContain('<b>bold</b>');
         expect(tagged).toContain('<i>italic</i>');
         expect(note!.paragraphs[0]!.text).toBe(' plain bold italic');
-      });
+      }
     },
   );
 
   test('footnote tags carry font and size only where declared above the document defaults (#753)',
-    async ({ given, when, then }: AllureBddContext) => {
-      const files = await given('Times New Roman 12pt document defaults, a 9pt footnote style, and one Arial run', async () => {
+    async () => {
+      const files = await (async () => {
         const documentXml = makeDocumentXml(refParagraph('_bk_anchor', 'See', 1));
         const body =
           `<w:r><w:t xml:space="preserve">inherited </w:t></w:r>` +
@@ -201,15 +190,15 @@ describe('structured footnote model', () => {
           `<w:style w:type="character" w:styleId="Sans"><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/></w:rPr></w:style>` +
           `</w:styles>`;
         return { documentXml, fnXml, stylesXml };
-      });
-      const note = await when('the footnote is read', async () => {
+      })();
+      const note = await (async () => {
         const zip = await loadZip({
           'word/document.xml': files.documentXml,
           'word/footnotes.xml': files.fnXml,
         });
         return getFootnote(zip, parseXml(files.documentXml), 1, parseStylesXml(parseXml(files.stylesXml)));
-      });
-      await then('the inherited default font is not tagged; the style size, the Arial run and a direct restatement are', async () => {
+      })();
+      {
         const tagged = note!.paragraphs[0]!.tagged_text;
         // Only the run that restates the default font directly, over a style
         // that would otherwise show through, carries it.
@@ -218,14 +207,14 @@ describe('structured footnote model', () => {
         expect(tagged).toContain('face="Arial"');
         expect(tagged).toContain('size="9"');
         expect(tagged).not.toContain('size="12"');
-      });
+      }
     },
   );
 
-  test.openspec('Reference paragraph ids are an array')(
+  test(
     'Reference paragraph ids are an array',
-    async ({ given, when, then }: AllureBddContext) => {
-      const files = await given('a malformed doc reusing one footnote id from two paragraphs', async () => {
+    async () => {
+      const files = await (async () => {
         const documentXml = makeDocumentXml(
           refParagraph('_bk_first', 'First anchor', 1) + refParagraph('_bk_second', 'Second anchor', 1),
         );
@@ -233,24 +222,22 @@ describe('structured footnote model', () => {
           `<w:footnote w:id="1">${footnoteBodyParagraph('<w:r><w:t>Shared note.</w:t></w:r>')}</w:footnote>`,
         );
         return { documentXml, fnXml };
-      });
-      const note = await when('the footnote is read', async () => {
+      })();
+      const note = await (async () => {
         const zip = await loadZip({
           'word/document.xml': files.documentXml,
           'word/footnotes.xml': files.fnXml,
         });
         return getFootnote(zip, parseXml(files.documentXml), 1);
-      });
-      await then('refParagraphIds contains both, anchoredParagraphId is the first', async () => {
-        expect(note!.refParagraphIds).toEqual(['_bk_first', '_bk_second']);
-        expect(note!.anchoredParagraphId).toBe('_bk_first');
-      });
+      })();
+      expect(note!.refParagraphIds).toEqual(['_bk_first', '_bk_second']);
+      expect(note!.anchoredParagraphId).toBe('_bk_first');
     },
   );
 
   test('footnote containing a nested footnote reference reads cleanly',
-    async ({ given, when, then }: AllureBddContext) => {
-      const files = await given('footnote 1 whose body references footnote 2', async () => {
+    async () => {
+      const files = await (async () => {
         const documentXml = makeDocumentXml(refParagraph('_bk_anchor', 'See', 1));
         const nestedBody =
           `<w:r><w:t xml:space="preserve">outer </w:t></w:r>` +
@@ -260,21 +247,21 @@ describe('structured footnote model', () => {
             `<w:footnote w:id="2">${footnoteBodyParagraph('<w:r><w:t>inner note.</w:t></w:r>')}</w:footnote>`,
         );
         return { documentXml, fnXml };
-      });
-      const notes = await when('all footnotes are read', async () => {
+      })();
+      const notes = await (async () => {
         const zip = await loadZip({
           'word/document.xml': files.documentXml,
           'word/footnotes.xml': files.fnXml,
         });
         return getFootnotes(zip, parseXml(files.documentXml));
-      });
-      await then('both footnotes are present and outer body text excludes the nested glyph', async () => {
+      })();
+      {
         const byId = new Map(notes.map((n) => [n.id, n]));
         // Outer body text is the separator space + "outer "; the nested
         // footnoteReference glyph run contributes no text.
         expect(byId.get(1)!.text).toBe(' outer ');
         expect(byId.get(2)!.text).toBe(' inner note.');
-      });
+      }
     },
   );
 });

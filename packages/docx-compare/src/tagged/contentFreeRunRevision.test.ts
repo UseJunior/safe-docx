@@ -1,5 +1,4 @@
-import { describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import { DocxArchive, parseXml } from '@usejunior/docx-core';
 import { compareForProof, finalPackageProofFailures } from '../testing/finalPackageProof.js';
@@ -8,7 +7,6 @@ import { compareForProof, finalPackageProofFailures } from '../testing/finalPack
 // empty w:del: Word listed an empty revision and a one-word edit reported
 // two deletions.
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Content Free Run Revisions' });
 
 const EMPTY_RUN = '<w:r><w:rPr><w:szCs w:val="22"/><w:u w:val="single"/></w:rPr></w:r>';
 const fieldParagraph = (extra: string) =>

@@ -7,9 +7,8 @@
  * @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
  */
 
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxArchive, parseXml } from '@usejunior/docx-core';
-import { testAllure } from '../testing/allure-test.js';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import {
   collectBookmarkReferenceNamesInXml,
@@ -19,20 +18,6 @@ import {
   renameBookmarkTargetsInXml,
   renameOriginalBookmarkTargetsAcrossWordParts,
 } from './bookmarkProjectionCompatibility.js';
-
-const TEST_FEATURE = 'Consumer Compatibility Bookmark Ranges';
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({
-    feature: TEST_FEATURE,
-    story: 'Original-Side Bookmark Target Renames',
-    severity: 'critical',
-  })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.6.2' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.5.45' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.22' },
-  );
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -46,7 +31,10 @@ function instruction(documentXml: string): string {
 }
 
 describe('original-side bookmark target compatibility', () => {
-  test.openspec('Cross-version bookmark IDs are package-local')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.22
+  test(
     'disambiguates equal cross-version IDs that name different nested ranges', () => {
       const original = `<w:document xmlns:w="${W_NS}"><w:body><w:p>` +
         '<w:bookmarkStart w:id="101" w:name="Inner"/>' +
@@ -71,6 +59,9 @@ describe('original-side bookmark target compatibility', () => {
     },
   );
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.22
   test('does not conflate a malformed duplicate original bookmark ID', () => {
     const original = `<w:document xmlns:w="${W_NS}"><w:body><w:p>` +
       '<w:bookmarkStart w:id="7" w:name="First"/><w:bookmarkEnd w:id="7"/>' +
@@ -86,7 +77,10 @@ describe('original-side bookmark target compatibility', () => {
     });
   });
 
-  test.openspec('Original-side bookmark collisions preserve reference targets')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.22
+  test(
     'rewrites a fragmented PAGEREF and a simple REF with the bookmark',
     () => {
       const renames = new Map([['SharedTarget', '_safe_docx_original_1']]);
@@ -114,6 +108,9 @@ describe('original-side bookmark target compatibility', () => {
     },
   );
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.22
   test('uses one deterministic collision-safe map across independent word stories', () => {
     const renames = createOriginalBookmarkRenameMap(
       ['SharedTarget'],
@@ -138,6 +135,9 @@ describe('original-side bookmark target compatibility', () => {
     expect(instruction(header.xml)).toBe(' REF _safe_docx_original_2 ');
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.22
   test('preserves fragment whitespace and rewrites every supported bookmark reference', () => {
     const sourceName = 'StraddlingRangeAlphaXY';
     const generatedName = '_safe_docx_original_1';
@@ -180,6 +180,9 @@ describe('original-side bookmark target compatibility', () => {
     expect(collectBookmarkReferenceNamesInXml(rewritten.xml)).toEqual([generatedName]);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.22
   test('applies one bookmark/field map to every WordprocessingML XML part', async () => {
     const archive = await DocxArchive.load(await buildDocxFromBodyXml(
       '<w:p><w:bookmarkStart w:id="1" w:name="SharedTarget"/>' +

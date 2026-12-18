@@ -18,23 +18,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxArchive, DocxDocument, parseXml, serializeXml, validateBookmarkIntegrity } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { testAllure } from '../testing/allure-test.js';
 import { compareDocuments } from '../index.js';
 import { acceptAllChanges, extractTextWithParagraphs, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import { bodyTableFootprint } from './tableTopologyGuard.js';
 import { REAL_CORPUS_ENV } from '../integration/real-corpus-fixtures.js';
-
-const TEST_FEATURE = 'Table Topology Vertical Merge Band';
-const test = testAllure.epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.12' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.17' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.4.84' },
-  );
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const schemaScript = fileURLToPath(new URL('../../../../scripts/check_emitted_document_schema.mjs', import.meta.url));
@@ -218,7 +208,10 @@ const CASES: MergeCase[] = [
 
 describe('a change to a vertical merge', () => {
   for (const entry of CASES) {
-    test.openspec('[SDX-COMPTABLE-10] a vertical-merge change emits a native band replacement')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+    // @conformance ECMA-376 edition 5, Part 1 § 17.4.84
+    test(
       `redlines ${entry.name} as the band's old rows deleted then its new rows inserted`, async () => {
         const { result, xml } = await compareChecked(body(entry.original), body(entry.revised, editedIntro));
         const rows = rowMarkers(xml);
@@ -237,7 +230,10 @@ describe('a change to a vertical merge', () => {
     );
   }
 
-  test.openspec('[SDX-COMPTABLE-10] a vertical-merge change emits a native band replacement')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.84
+  test(
     'deletes a merge continuation row as a plain whole-row deletion when no other row changes', async () => {
       // The merge stays whole on both sides (rows 1-3 become rows 1-2), so no
       // band is needed: a whole-row deletion projects to both chains.
@@ -250,7 +246,10 @@ describe('a change to a vertical merge', () => {
     },
   );
 
-  test.openspec('[SDX-COMPTABLE-10] a vertical-merge change emits a native band replacement')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.84
+  test(
     'keeps an ordinary text edit in the row next to the band as an in-row redline', async () => {
       const { xml } = await compareChecked(
         body(tableOf(['R', 'C', '', ''])),
@@ -264,7 +263,10 @@ describe('a change to a vertical merge', () => {
     },
   );
 
-  test.openspec('[SDX-COMPTABLE-10] a vertical-merge change emits a native band replacement')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.84
+  test(
     'replaces only the rows of the changed merge in a twenty-row table', async () => {
       const originalMerges: Merge[] = Array<Merge>(20).fill('');
       originalMerges[2] = 'R';
@@ -289,7 +291,10 @@ describe('a change to a vertical merge', () => {
     },
   );
 
-  test.openspec('[SDX-COMPTABLE-10] a vertical-merge change emits a native band replacement')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.84
+  test(
     'replaces two separate merge changes in one table as two bands with the row between them untouched', async () => {
       const { result, xml } = await compareChecked(body(tableOf(['R', 'C', '', '', 'R', 'C'])),
         body(tableOf(['R', 'C', 'C', '', '', ''])));
@@ -299,7 +304,10 @@ describe('a change to a vertical merge', () => {
     },
   );
 
-  test.openspec('[SDX-COMPTABLE-10] a vertical-merge change emits a native band replacement')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.84
+  test(
     'replaces a merge whose restart cell holds a nested table without corrupting either table', async () => {
       const nested = '<w:tbl><w:tblPr><w:tblW w:w="2000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="1000"/>' +
         '<w:gridCol w:w="1000"/></w:tblGrid>' +
@@ -331,7 +339,10 @@ describe('bookmarks and comments that cross the edge of a band', () => {
       cell(`<w:p>${before}<w:r><w:t xml:space="preserve">${NAMES[k]}</w:t></w:r>${after}</w:p>`),
       cell(p(`${k + 1} Main Street`))]);
 
-  test.openspec('[SDX-COMPTABLE-10] a vertical-merge change emits a native band replacement')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.84
+  test(
     'keeps a bookmark that crosses into or out of a band as balanced as its source in every projection', async () => {
       const extend = (rows: (merges: Merge[]) => string[], before = '', after = ''): [string, string] =>
         [before + table(rows(['R', 'C', '', ''])) + after, before + table(rows(['R', 'C', 'C', ''])) + after];
@@ -377,7 +388,10 @@ describe('bookmarks and comments that cross the edge of a band', () => {
     60000,
   );
 
-  test.openspec('[SDX-COMPTABLE-10] a vertical-merge change emits a native band replacement')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.84
+  test(
     'keeps a table-level bookmark between band rows once, whether it is kept, removed or inserted', async () => {
       const tableStart = '<w:bookmarkStart w:id="8" w:name="TableLevel"/>';
       const tableEnd = '<w:bookmarkEnd w:id="8"/>';
@@ -407,7 +421,10 @@ describe('bookmarks and comments that cross the edge of a band', () => {
     60000,
   );
 
-  test.openspec('[SDX-COMPTABLE-10] a vertical-merge change emits a native band replacement')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.84
+  test(
     'pins the comment anchors of a comment that crosses the edge of a band', async () => {
       const commentStart = '<w:commentRangeStart w:id="3"/>';
       const commentEnd = '<w:commentRangeEnd w:id="3"/><w:r><w:commentReference w:id="3"/></w:r>';
@@ -465,7 +482,10 @@ function odtParagraphs(content: string): string[] {
 // unusable LibreOffice or a missing corpus.
 const reader = process.env.SAFE_DOCX_TABLE_TOPOLOGY_READER_REQUIRED === '1' ? describe : describe.skip;
 reader('LibreOffice reads vertical-merge band replacements as the source tables', () => {
-  test.openspec('[SDX-COMPTABLE-10] a vertical-merge change emits a native band replacement')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.84
+  test(
     'accepts and rejects every synthetic band replacement to the revised and original tables', async () => {
       const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
       const readerCases: Array<{ name: string; original: string; revised: string }> = [...CASES,
@@ -496,7 +516,10 @@ reader('LibreOffice reads vertical-merge band replacements as the source tables'
     600000,
   );
 
-  test.openspec('[SDX-COMPTABLE-10] a vertical-merge change emits a native band replacement')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.84
+  test(
     'merges two cells vertically in an NVCA investors rights agreement table beside a body edit', async () => {
       const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
       const corpus = process.env[REAL_CORPUS_ENV];

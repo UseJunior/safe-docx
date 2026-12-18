@@ -1,5 +1,4 @@
-import { describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import { DocxArchive, parseXml } from '@usejunior/docx-core';
 import { compareForProof, finalPackageProofFailures } from '../testing/finalPackageProof.js';
@@ -8,7 +7,6 @@ import { compareForProof, finalPackageProofFailures } from '../testing/finalPack
 // deleted, inserted and retained fragments; the retained text carries this
 // comparison's w:rPrChange and is a format change in the statistics.
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Refined Format Change Statistics' });
 
 async function compare(original: string, revised: string) {
   const originalBytes = await buildDocxFromBodyXml(original);

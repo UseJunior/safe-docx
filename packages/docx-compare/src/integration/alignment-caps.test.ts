@@ -6,15 +6,11 @@
  * a cap of zero words.
  */
 
-import { describe, expect, vi } from 'vitest';
+import { describe, expect, vi, test } from 'vitest';
 import { compareDocuments } from '../index.js';
-import { testAllure } from '../testing/allure-test.js';
 import { defaultSuitePairs, directions } from '../testing/comparisonPairs.js';
 import { compareForProof, finalPackageProofFailures } from '../testing/finalPackageProof.js';
 
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: 'DOCX Comparison', story: 'Scaling', severity: 'critical' });
 
 vi.mock('../weightedAlignment.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../weightedAlignment.js')>();
