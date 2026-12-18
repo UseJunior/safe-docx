@@ -23,12 +23,11 @@
 import { DOMParser, type Element as XmlElement } from '@xmldom/xmldom';
 import fc from 'fast-check';
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { stripXmlLeadingNoise } from '@usejunior/docx-core';
 import { compareDocuments } from '../index.js';
 import { compareSourceProjectedFormattingFidelity } from '../tagged/formattingFidelity.js';
 import { TaggedPublicationSafetyError } from '../tagged/pipeline.js';
-import { testAllure } from '../testing/allure-test.js';
 import { compareForProof, finalPackageProofFailures, finalPackageSchemaFailure } from '../testing/finalPackageProof.js';
 import {
   applyEdits,
@@ -39,16 +38,6 @@ import {
   fuzzEdits,
   renderFuzzDocx,
 } from '../testing/structuralFuzz.js';
-
-const TEST_FEATURE = 'docx-comparison';
-
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({
-    feature: TEST_FEATURE,
-    story: 'Structural Fuzzer',
-    severity: 'critical',
-  });
 
 const RUNS = Number(process.env.SAFE_DOCX_FUZZ_RUNS ?? 12);
 const SEED = Number(process.env.SAFE_DOCX_FUZZ_SEED ?? 20261205);

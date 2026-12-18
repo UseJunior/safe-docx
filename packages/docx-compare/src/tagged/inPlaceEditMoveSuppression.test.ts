@@ -1,7 +1,6 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxArchive, parseXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml, paragraphWithText } from '../testing/ooxml-fixtures.js';
-import { testAllure } from '../testing/allure-test.js';
 import { compareDocuments } from '../index.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 
@@ -12,8 +11,6 @@ import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js
  * Verbatim text relocated between paired paragraphs is still a move: that
  * exact pass is unchanged and pinned by paragraphMoveReview.test.ts.
  */
-const TEST_FEATURE = 'refactor-tracked-paragraph-move-ownership';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: TEST_FEATURE });
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
 /** Deterministic PRNG so each seed reproduces the same document pair. */

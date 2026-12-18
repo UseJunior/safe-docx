@@ -1,6 +1,5 @@
-import { describe, expect, vi } from 'vitest';
+import { describe, expect, vi, test } from 'vitest';
 import { XMLSerializer } from '@xmldom/xmldom';
-import { testAllure } from '../testing/allure-test.js';
 import {
   buildDocxFromBodyXml, buildDocxWithAncillaryParts, COMPLETE_PAGE_FIELD,
   WHOLE_FIELD_IN_DEL, WHOLE_FIELD_IN_INS,
@@ -14,14 +13,7 @@ import { getParagraphText } from './text.js';
 import { parseXml } from './xml.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-const TEST_FEATURE = 'refactor-revision-resolution-phases';
 const serializeXml = (node: Node) => new XMLSerializer().serializeToString(node);
-const test = testAllure.epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.13' },
-  );
 const xml = (body: string) => parseXml(`<w:document xmlns:w="${W}"><w:body>${body}</w:body></w:document>`);
 const run = (text: string) => `<w:r><w:t>${text}</w:t></w:r>`;
 const revision = (kind: string, id: string, content = '', author = 'AI') =>
@@ -34,6 +26,8 @@ for (const mode of ['accept', 'reject'] as const) {
   const keep = mode === 'accept' ? 'ins' : 'del';
   const drop = mode === 'accept' ? 'del' : 'ins';
   describe(`${mode} phase preconditions`, () => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+    // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
     test('resolves row topology before discovering its marks or property histories', () => {
       const doc = xml(`<w:tbl><w:tr><w:trPr>${revision(drop, 'row')}</w:trPr><w:tc>` +
         `<w:p><w:pPr><w:rPr>${revision(drop, 'mark')}</w:rPr>` +
@@ -53,7 +47,9 @@ for (const mode of ['accept', 'reject'] as const) {
         : { insertionsRemoved: 1, deletionsRestored: 0, propertyChangesReverted: 0 });
     });
 
-    test.openspec('structural and nested revisions interact')('merges consecutive marked paragraphs only after wrappers and properties settle, retaining object order', () => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+    // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
+    test('merges consecutive marked paragraphs only after wrappers and properties settle, retaining object order', () => {
       const history = revision('pPrChange', 'history', '<w:pPr><w:jc w:val="left"/></w:pPr>');
       const doc = xml(`<w:tbl><w:tr><w:trPr>${revision(drop, 'row')}</w:trPr><w:tc>` +
         `<w:p><w:pPr><w:rPr>${revision(drop, 'removedMark')}</w:rPr>` +
@@ -82,6 +78,8 @@ for (const mode of ['accept', 'reject'] as const) {
       expect(serializeXml(doc)).not.toContain('discard');
     });
 
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+    // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
     test('harvests projected bookmark counterparts before deleting their wrapper', () => {
       const doc = xml(`<w:p>${revision(drop, 'drop', '<w:bookmarkStart w:id="9" w:name="Dropped"/>' + run('gone'))}` +
         `<w:bookmarkEnd w:id="9"/>${run('kept')}</w:p>`);
@@ -91,7 +89,9 @@ for (const mode of ['accept', 'reject'] as const) {
       expect(getParagraphText(elements(doc, 'p')[0]!)).toBe('kept');
     });
 
-    test.openspec('selective and deferred revisions survive')('keeps foreign nested wrappers, deferred cells and save IDs byte-identical during selective resolution', () => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+    // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
+    test('keeps foreign nested wrappers, deferred cells and save IDs byte-identical during selective resolution', () => {
       const foreign = revision(keep, 'foreign', '<w:r w:rsidDel="ABCD"><w:delText>foreign</w:delText></w:r>', 'Human');
       const doc = xml(`<w:p w:rsidDel="1234">${revision(keep, 'outer', run('A') + foreign + run('B'))}</w:p>` +
         `<w:tbl><w:tr><w:tc><w:tcPr>${revision('cellDel', 'deferred', '', 'Human')}</w:tcPr><w:p/></w:tc></w:tr></w:tbl>`);
@@ -103,6 +103,8 @@ for (const mode of ['accept', 'reject'] as const) {
       expect(elements(doc, 'p')[0]!.getAttributeNS(W, 'rsidDel')).toBe('1234');
     });
 
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+    // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
     test('preserves unselected cell/grid/numbering revisions as a no-op', () => {
       const doc = xml('<w:tbl><w:tblGrid><w:tblGridChange w:id="1" w:author="AI"><w:tblGrid/></w:tblGridChange></w:tblGrid>' +
         '<w:tr><w:tc><w:tcPr><w:cellIns w:id="2" w:author="AI"/><w:cellDel w:id="3" w:author="AI"/>' +
@@ -121,6 +123,8 @@ for (const mode of ['accept', 'reject'] as const) {
       ['trPr', '<w:trHeight w:val="400"/>', '<w:trHeight w:val="200"/>', 'row'],
       ['tcPr', '<w:tcW w:w="400"/>', '<w:tcW w:w="200"/>', 'cell'],
     ] as const) {
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+      // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
       test(`settles selected ${prop} history while preserving foreign history`, () => {
         const property = `<w:${prop}>${current}${revision(`${prop}Change`, 'change', `<w:${prop}>${original}</w:${prop}>`)}</w:${prop}>`;
         const body = host === 'run' ? `<w:p><w:r>${property}<w:t>text</w:t></w:r></w:p>`
@@ -140,6 +144,8 @@ for (const mode of ['accept', 'reject'] as const) {
       });
     }
 
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+    // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
     test('settles empty paragraph-mark history before final mark-property cleanup', () => {
       const doc = xml('<w:p><w:pPr><w:rPr><w:ins w:id="1"/>' +
         '<w:rPrChange w:id="2" w:author="A"><w:rPr/></w:rPrChange></w:rPr></w:pPr></w:p>');
@@ -147,6 +153,8 @@ for (const mode of ['accept', 'reject'] as const) {
       expect(serializeXml(doc)).toBe(serializeXml(xml('<w:p/>')));
     });
 
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+    // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
     test('preserves the selector observations across the ordered live-DOM passes', () => {
       const doc = xml(`<w:p><w:pPr><w:rPr>${revision('del', 'm')}</w:rPr></w:pPr>` +
         revision('ins', 'i', run('a')) + revision('del', 'd', '<w:r><w:delText>b</w:delText></w:r>') +
@@ -166,6 +174,8 @@ for (const mode of ['accept', 'reject'] as const) {
       ]);
     });
 
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+    // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
     test('keeps move-range selector behavior unchanged pending #1020', () => {
       const doc = xml(`<w:p><w:moveFromRangeStart w:id="1" w:author="AI"/>` +
         `${revision('moveFrom', '2', run('source'))}<w:moveFromRangeEnd w:id="1"/>` +
@@ -175,6 +185,8 @@ for (const mode of ['accept', 'reject'] as const) {
       for (const name of ['moveFromRangeEnd', 'moveToRangeEnd']) expect(elements(doc, name)).toHaveLength(1);
     });
 
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+    // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
     test('propagates a selector failure after earlier in-place row resolution', () => {
       const doc = xml(`<w:tbl><w:tr><w:trPr>${revision(drop, 'row')}</w:trPr><w:tc><w:p/></w:tc></w:tr></w:tbl>` +
         `<w:p><w:pPr><w:rPr>${revision('rPrChange', 'fail', '<w:rPr/>')}</w:rPr></w:pPr></w:p>`);
@@ -184,7 +196,9 @@ for (const mode of ['accept', 'reject'] as const) {
       expect(elements(doc, 'rPrChange')).toHaveLength(1);
     });
 
-    test.openspec('resolution fails on an unpublished mutation fork')('resolves fields across supported stories and isolates a late failure to the unpublished fork', async () => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+    // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
+    test('resolves fields across supported stories and isolates a late failure to the unpublished fork', async () => {
       const content = `<w:p>${WHOLE_FIELD_IN_INS(COMPLETE_PAGE_FIELD)}${WHOLE_FIELD_IN_DEL(convertSerializedDeletionContent(COMPLETE_PAGE_FIELD))}</w:p>`;
       const storyParts = [
         ['word/comments.xml', 'comments', 'comment'], ['word/footnotes.xml', 'footnotes', 'footnote'],
@@ -241,6 +255,8 @@ for (const mode of ['accept', 'reject'] as const) {
   });
 }
 
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+// @conformance ECMA-376 edition 5, Part 1 § 17.16.13
 test('uses the shared minimal package builder for an empty revision no-op', async () => {
   const document = await DocxDocument.load(await buildDocxFromBodyXml('<w:p/>'));
   expect(Object.values(await document.acceptChanges()).every(n => n === 0)).toBe(true);

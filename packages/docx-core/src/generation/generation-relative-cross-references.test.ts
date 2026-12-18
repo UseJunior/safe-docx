@@ -1,21 +1,14 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { parseNumberingXml, resolveReferenceNumber } from '../primitives/numbering.js';
 import { parseXml } from '../primitives/xml.js';
 import { readZipText } from '../primitives/zip.js';
-import { testAllure } from '../testing/allure-test.js';
 import { generateDocx } from './compile.js';
 import { GenerationSpecError } from './errors.js';
 import { checkGeneratedPackage } from './structural-checks.js';
 import type { BlockSpec, DocumentSpec, InlineSpec, NumberingSpec, ParagraphSpec, StyleSpec } from './types.js';
-
-const TEST_FEATURE = 'add-relative-cross-references';
-const test = testAllure.epic('Document Generation').withLabels({ feature: TEST_FEATURE });
-const refConforming = test
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.5.51' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.18' });
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const EVIDENCE_DIR = path.resolve(__dirname, '../../../../scripts/oracle/word/evidence');
@@ -113,7 +106,9 @@ function issue1236RelativeProbe(): DocumentSpec {
 }
 
 describe('Traceability: generated relative cross-references', () => {
-  refConforming.openspec("[SDX-GEN-130] relative cross-references emit REF fields with the relative switch whose cached results equal Word's")(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  test(
     "Scenario: relative cross-references emit REF fields with the relative switch whose cached results equal Word's",
     async () => {
       const evidence = JSON.parse(readFileSync(path.join(EVIDENCE_DIR, 'issue-1258-word-16.114.json'), 'utf8')) as Evidence;
@@ -156,7 +151,7 @@ describe('Traceability: generated relative cross-references', () => {
     },
   );
 
-  test.openspec('[SDX-GEN-131] a relative number drops the levels it shares with the target list at the field')(
+  test(
     'Scenario: a relative number drops the levels it shares with the target list at the field',
     async () => {
       const numbering = parseNumberingXml(parseXml(
@@ -208,7 +203,7 @@ describe('Traceability: generated relative cross-references', () => {
     },
   );
 
-  test.openspec('[SDX-GEN-132] relative cross-references Word would show unmeasured numbers for are rejected')(
+  test(
     'Scenario: relative cross-references Word would show unmeasured numbers for are rejected',
     async () => {
       const base = (footnote: ParagraphSpec): DocumentSpec => doc([
@@ -246,7 +241,9 @@ describe('Traceability: generated relative cross-references', () => {
         .toBe('/sections/0/blocks/1/runs/0/number');
     },
   );
-  refConforming.openspec("[SDX-GEN-133] a relative number compares a level shown at its start value at that value, as Word does")(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  test(
     "Scenario: a relative number compares a level shown at its start value at that value, as Word does",
     async () => {
       const evidence = JSON.parse(readFileSync(path.join(EVIDENCE_DIR, 'issue-1284-word-16.114.json'), 'utf8')) as Evidence;
@@ -276,7 +273,9 @@ describe('Traceability: generated relative cross-references', () => {
     },
   );
 
-  refConforming.openspec("[SDX-GEN-134] a relative reference in a footnote shows the full number unless a footnote paragraph is numbered by its target's list")(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  test(
     "Scenario: a relative reference in a footnote shows the full number unless a footnote paragraph is numbered by its target's list",
     async () => {
       const evidence = JSON.parse(readFileSync(path.join(EVIDENCE_DIR, 'issue-1284-word-16.114.json'), 'utf8')) as Evidence;

@@ -1,4 +1,4 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,7 +14,6 @@ import {
   makeDocxWithDocumentXml,
   makeMinimalDocx,
 } from '../testing/docx_test_utils.js';
-import { testAllure } from '../testing/allure-test.js';
 import {
   openSession,
   assertSuccess,
@@ -23,7 +22,6 @@ import {
   createTestSessionManager,
 } from '../testing/session-test-utils.js';
 
-const TEST_FEATURE = 'update-safe-docx-save-defaults-and-stable-node-ids';
 interface OpenSaveDefaults {
   save_defaults?: {
     default_variants?: string[];
@@ -37,15 +35,10 @@ const SIMPLE_WORD_CHANGE_FIXTURE = fileURLToPath(
 );
 
 describe('Traceability: Save Defaults and Stable Node IDs', () => {
-  const test = testAllure.epic('Document Editing').withLabels({ feature: TEST_FEATURE });
-  const humanReadableTest = test.allure({
-    tags: ['human-readable'],
-    parameters: { audience: 'non-technical' },
-  });
 
   registerCleanup();
 
-  humanReadableTest.openspec('Re-opening unchanged document yields same IDs')('Scenario: Re-opening unchanged document yields same IDs', async () => {
+  test('Scenario: Re-opening unchanged document yields same IDs', async () => {
     const tmpDir = await createTrackedTempDir('safe-docx-id-reopen-');
     const inputPath = path.join(tmpDir, 'input.docx');
     await fs.writeFile(inputPath, new Uint8Array(await makeMinimalDocx(['A', 'B', 'C'])));
@@ -68,7 +61,7 @@ describe('Traceability: Save Defaults and Stable Node IDs', () => {
     expect(idsA).toEqual(idsB);
   });
 
-  humanReadableTest.openspec('Inserting new paragraph does not renumber unrelated IDs')('Scenario: Inserting new paragraph does not renumber unrelated IDs', async () => {
+  test('Scenario: Inserting new paragraph does not renumber unrelated IDs', async () => {
     const mgr = createTestSessionManager();
     const opened = await openSession(['One', 'Two', 'Three'], { mgr });
     const [id1, id2, id3] = opened.paraIds;
@@ -95,7 +88,7 @@ describe('Traceability: Save Defaults and Stable Node IDs', () => {
     expect(afterIds.indexOf(id3!)).toBe(3);
   });
 
-  humanReadableTest.openspec('Two identical signature-block paragraphs remain uniquely addressable')('Scenario: Two identical signature-block paragraphs remain uniquely addressable', async () => {
+  test('Scenario: Two identical signature-block paragraphs remain uniquely addressable', async () => {
     const mgr = createTestSessionManager();
     const sig = 'Supplier / By: / Name: / Title:';
     const opened = await openSession([sig, sig], { mgr });
@@ -119,7 +112,7 @@ describe('Traceability: Save Defaults and Stable Node IDs', () => {
     expect(String(readSecond.content)).toContain('Supplier');
   });
 
-  humanReadableTest.openspec('Missing intrinsic IDs are backfilled once')('Scenario: Missing intrinsic IDs are backfilled once', async () => {
+  test('Scenario: Missing intrinsic IDs are backfilled once', async () => {
     const xml =
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
       `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">` +
@@ -150,7 +143,7 @@ describe('Traceability: Save Defaults and Stable Node IDs', () => {
     expect(ids2).toEqual(ids1);
   });
 
-  humanReadableTest.openspec('Default download returns both variants')('Scenario: Default download returns both variants', async () => {
+  test('Scenario: Default download returns both variants', async () => {
     const mgr = createTestSessionManager();
     const fixturePath = SIMPLE_WORD_CHANGE_FIXTURE;
     const tmpDir = await createTrackedTempDir('safe-docx-download-both-');
@@ -181,7 +174,7 @@ describe('Traceability: Save Defaults and Stable Node IDs', () => {
     expect(saved.cache_hit).toBe(false);
   });
 
-  humanReadableTest.openspec('Explicit variant override returns subset')('Scenario: Explicit variant override returns subset', async () => {
+  test('Scenario: Explicit variant override returns subset', async () => {
     const mgr = createTestSessionManager();
     const opened = await openSession(['Hello world'], { mgr, prefix: 'safe-docx-download-clean-only-' });
     const outputPath = path.join(opened.tmpDir, 'out.docx');
@@ -197,7 +190,7 @@ describe('Traceability: Save Defaults and Stable Node IDs', () => {
     expect(saved.tracked_saved_to).toBeNull();
   });
 
-  humanReadableTest.openspec('Repeat download reuses cached artifacts')('Scenario: Repeat download reuses cached artifacts', async () => {
+  test('Scenario: Repeat download reuses cached artifacts', async () => {
     const mgr = createTestSessionManager();
     const fixturePath = SIMPLE_WORD_CHANGE_FIXTURE;
     const tmpDir = await createTrackedTempDir('safe-docx-cache-hit-');
@@ -233,7 +226,7 @@ describe('Traceability: Save Defaults and Stable Node IDs', () => {
     expect(second.cache_hit).toBe(true);
   });
 
-  humanReadableTest.openspec('New edit invalidates previous revision cache')('Scenario: New edit invalidates previous revision cache', async () => {
+  test('Scenario: New edit invalidates previous revision cache', async () => {
     const mgr = createTestSessionManager();
     const fixturePath = SIMPLE_WORD_CHANGE_FIXTURE;
     const tmpDir = await createTrackedTempDir('safe-docx-cache-invalidate-');
@@ -279,7 +272,7 @@ describe('Traceability: Save Defaults and Stable Node IDs', () => {
     expect(second.cache_hit).toBe(false);
   });
 
-  humanReadableTest.openspec('Anchors unchanged after dual download')('Scenario: Anchors unchanged after dual download', async () => {
+  test('Scenario: Anchors unchanged after dual download', async () => {
     const mgr = createTestSessionManager();
     const fixturePath = SIMPLE_WORD_CHANGE_FIXTURE;
     const tmpDir = await createTrackedTempDir('safe-docx-anchor-stable-');
@@ -305,7 +298,7 @@ describe('Traceability: Save Defaults and Stable Node IDs', () => {
     expect(afterIds).toEqual(beforeIds);
   });
 
-  humanReadableTest.openspec('Generating clean artifact does not invalidate redline anchors')('Scenario: Generating clean artifact does not invalidate redline anchors', async () => {
+  test('Scenario: Generating clean artifact does not invalidate redline anchors', async () => {
     const mgr = createTestSessionManager();
     const fixturePath = SIMPLE_WORD_CHANGE_FIXTURE;
     const tmpDir = await createTrackedTempDir('safe-docx-clean-then-redline-');
@@ -339,7 +332,7 @@ describe('Traceability: Save Defaults and Stable Node IDs', () => {
     expect(extractParaIdsFromToon(String(afterRead.content))).toEqual(baselineIds);
   });
 
-  humanReadableTest.openspec('Open response advertises download defaults')('Scenario: Open response advertises download defaults', async () => {
+  test('Scenario: Open response advertises download defaults', async () => {
     const mgr = createTestSessionManager();
     const opened = await openSession(['A'], { mgr, prefix: 'safe-docx-open-metadata-' });
 
@@ -351,7 +344,7 @@ describe('Traceability: Save Defaults and Stable Node IDs', () => {
     expect(defaultsMeta.save_defaults?.supports_variant_override).toBe(true);
   });
 
-  humanReadableTest.openspec('Download response reports variant and cache details')('Scenario: Download response reports variant and cache details', async () => {
+  test('Scenario: Download response reports variant and cache details', async () => {
     const mgr = createTestSessionManager();
     const opened = await openSession(['A'], { mgr, prefix: 'safe-docx-download-metadata-' });
     const outputPath = path.join(opened.tmpDir, 'out.docx');

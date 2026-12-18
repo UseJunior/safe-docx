@@ -1,4 +1,4 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { readFile } from 'node:fs/promises';
 import {
   DocxArchive,
@@ -6,26 +6,15 @@ import {
   parseXml,
   OOXML,
 } from '@usejunior/docx-core';
-import { testAllure } from '../../docx-core/src/testing/allure-test.js';
 import { appendPlainTextRun, compileGreenfieldMarkdoc, parseGreenfieldMarkdoc } from './greenfield.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const REL = 'http://schemas.openxmlformats.org/package/2006/relationships';
-const TEST_FEATURE = 'Template-backed greenfield Markdoc generation';
 const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="${W}">` +
   ['Normal', 'Heading1', 'HouseBody', 'HouseTitle'].map((id) => `<w:style w:type="paragraph" w:styleId="${id}"/>`).join('') +
   '</w:styles>';
 
-const test = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Issue 998 greenfield generation',
-  severity: 'critical',
-});
-const conforming = test
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.2.2' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.1.27' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.2' });
 
 async function houseTemplate(): Promise<Buffer> {
   const base = await buildDocxFromParts({
@@ -44,7 +33,10 @@ async function houseTemplate(): Promise<Buffer> {
 }
 
 describe('template-backed greenfield Markdoc generation', () => {
-  conforming.openspec('headings and paragraphs use declared template styles')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.2.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.27
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  test(
     '[SDX-MDOC-GREEN-01] emits only canonical blocks with explicit house styles', async () => {
       const template = await houseTemplate();
       const result = await compileGreenfieldMarkdoc(template, '# Form title\n\nName: _____\n\nA & B\n\n#not-a-heading', {
@@ -63,7 +55,7 @@ describe('template-backed greenfield Markdoc generation', () => {
     },
   );
 
-  test.openspec('unsupported syntax or style mapping fails transactionally')(
+  test(
     '[SDX-MDOC-GREEN-02] distinguishes literal form text from parsed unsupported syntax', async () => {
       expect(parseGreenfieldMarkdoc('Name: _____\n\nA & B\n\n#not-a-heading')).toHaveLength(3);
       for (const source of ['*emphasis*', '_____', '---', '```text\nnope\n```', '---\ntitle: swallowed\n---\nBody']) {
@@ -76,7 +68,10 @@ describe('template-backed greenfield Markdoc generation', () => {
     },
   );
 
-  conforming('[SDX-MDOC-GREEN-RUN-01] shared plain-text emission escapes XML and preserves significant spacing', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.2.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.27
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  test('[SDX-MDOC-GREEN-RUN-01] shared plain-text emission escapes XML and preserves significant spacing', () => {
     const document = parseXml(`<w:p xmlns:w="${W}"/>`);
     appendPlainTextRun(document, document.documentElement, 'A & B  ');
     const xml = document.toString();
@@ -84,7 +79,10 @@ describe('template-backed greenfield Markdoc generation', () => {
     expect(xml).toContain('A &amp; B  ');
   });
 
-  conforming.openspec('house-style and running-story scaffolding survive body replacement')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.2.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.27
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  test(
     '[SDX-MDOC-GREEN-03] retains section, footer binding, and every non-document part byte-for-byte', async () => {
       const template = await houseTemplate();
       const before = await DocxArchive.load(template);
@@ -97,7 +95,10 @@ describe('template-backed greenfield Markdoc generation', () => {
     },
   );
 
-  conforming.openspec('ambiguous template topology is refused')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.2.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.27
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  test(
     '[SDX-MDOC-GREEN-04] rejects multiple sections and revisions in selected stories', async () => {
       const template = await houseTemplate();
       const archive = await DocxArchive.load(template);
@@ -110,7 +111,7 @@ describe('template-backed greenfield Markdoc generation', () => {
     },
   );
 
-  test.openspec('successful build is reproducible and independently auditable')(
+  test(
     '[SDX-MDOC-GREEN-05] produces byte-identical packages and hash-bound certificates', async () => {
       const template = await houseTemplate();
       const first = await compileGreenfieldMarkdoc(template, '# Title\n\nBody');
@@ -123,7 +124,7 @@ describe('template-backed greenfield Markdoc generation', () => {
     },
   );
 
-  test.openspec('greenfield output never invents a reject-state redline')(
+  test(
     '[SDX-MDOC-GREEN-06] returns only clean output and a certificate', async () => {
       const result = await compileGreenfieldMarkdoc(await houseTemplate(), 'Clean form body.');
       expect(Object.keys(result).sort()).toEqual(['certificate', 'clean']);
@@ -131,7 +132,10 @@ describe('template-backed greenfield Markdoc generation', () => {
     },
   );
 
-  conforming('[SDX-MDOC-GREEN-REAL-01] projects a real OpenAgreements house-style template without custom OOXML', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.2.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.27
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  test('[SDX-MDOC-GREEN-REAL-01] projects a real OpenAgreements house-style template without custom OOXML', async () => {
     const template = await readFile('../../tests/test_documents/open-agreements/letter-of-intent.docx');
     const before = await DocxArchive.load(template);
     const result = await compileGreenfieldMarkdoc(template, 'Template-backed synthetic form body.');

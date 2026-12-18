@@ -1,9 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { afterEach, describe, expect, vi } from 'vitest';
+import { afterEach, describe, expect, vi, test } from 'vitest';
 import { DocxDocument } from '@usejunior/docx-core';
 import { SessionManager } from '../session/manager.js';
-import { testAllure } from '../testing/allure-test.js';
 import { createTestSessionManager, createTrackedTempDir, registerCleanup } from '../testing/session-test-utils.js';
 import { makeMinimalDocx } from '../testing/docx_test_utils.js';
 import { openDocument } from './open_document.js';
@@ -28,8 +27,6 @@ function barrier() {
   return { promise, release };
 }
 
-const TEST_FEATURE = 'coordinate-session-opens';
-const test = testAllure.epic('Document Reading').withLabels({ feature: TEST_FEATURE });
 type Provider = 'docx' | 'odf' | 'gdocs';
 
 describe('provider opening and closure coordination', () => {
@@ -77,7 +74,7 @@ describe('provider opening and closure coordination', () => {
 
   for (const provider of ['docx', 'odf', 'gdocs'] as const) {
     for (const clearAll of [false, true]) {
-      test.openspec('Close during provider opening')(`${provider}: ${clearAll ? 'clear all' : 'close path'} cancels unobserved candidate`, async () => {
+      test(`${provider}: ${clearAll ? 'clear all' : 'close path'} cancels unobserved candidate`, async () => {
         const h = await setup(provider);
         const gate = h.pauseNext();
         const pending = h.open();
@@ -94,7 +91,7 @@ describe('provider opening and closure coordination', () => {
 
     for (const failOld of [false, true]) {
       for (const finishNewFirst of [false, true]) {
-        test.openspec('Reopen survives late old completion')(`${provider}: late old ${failOld ? 'failure' : 'success'} preserves newer ${finishNewFirst ? 'session' : 'pending identity'}`, async () => {
+        test(`${provider}: late old ${failOld ? 'failure' : 'success'} preserves newer ${finishNewFirst ? 'session' : 'pending identity'}`, async () => {
           const h = await setup(provider);
           const oldGate = h.pauseNext(failOld);
           const oldOpen = h.open();
@@ -131,7 +128,7 @@ describe('provider opening and closure coordination', () => {
       }
     }
 
-    test.openspec('Immediate provider failure permits retry')(`${provider}: synchronous provider failure leaves no poisoned pending entry`, async () => {
+    test(`${provider}: synchronous provider failure leaves no poisoned pending entry`, async () => {
       const h = await setup(provider);
       h.load.mockImplementationOnce(() => { throw new Error('immediate failure'); });
       await expect(h.open()).rejects.toThrow('immediate failure');
@@ -141,8 +138,7 @@ describe('provider opening and closure coordination', () => {
   }
 
   for (const explicit of [false, true]) {
-    const scenario = explicit ? test.openspec('Explicit local open respects closure') : test.openspec('Close during provider opening');
-    scenario(`${explicit ? 'explicit' : 'auto'} DOCX: close during finalization retires artifacts and preserves reopened session`, async () => {
+        test(`${explicit ? 'explicit' : 'auto'} DOCX: close during finalization retires artifacts and preserves reopened session`, async () => {
       const h = await setup('docx');
       const entered = barrier();
       const resume = barrier();
@@ -168,7 +164,7 @@ describe('provider opening and closure coordination', () => {
     });
   }
 
-  test.openspec('Immediate provider failure permits retry')('single-flight registers before synchronous reentry and isolates managers', async () => {
+  test('single-flight registers before synchronous reentry and isolates managers', async () => {
     const first = createTestSessionManager();
     const second = createTestSessionManager();
     managers.push(first, second);
@@ -196,7 +192,7 @@ describe('provider opening and closure coordination', () => {
     expect((await pending).ok).toBe(true);
   });
 
-  test.openspec('Close during provider opening')('ODF candidate written across close is retired without removing its replacement', async () => {
+  test('ODF candidate written across close is retired without removing its replacement', async () => {
     const h = await setup('odf');
     const entered = barrier();
     const resume = barrier();
@@ -219,7 +215,7 @@ describe('provider opening and closure coordination', () => {
     await expect(fs.stat(path.dirname(candidatePath))).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
-  test.openspec('Close during provider opening')('Google Docs close during anchor injection cannot publish', async () => {
+  test('Google Docs close during anchor injection cannot publish', async () => {
     const h = await setup('gdocs');
     const entered = barrier();
     const resume = barrier();
@@ -239,7 +235,7 @@ describe('provider opening and closure coordination', () => {
 
   for (const entry of ['auto', 'explicit', 'manager'] as const) {
     for (const clearAll of [false, true]) {
-      test.openspec('Close during provider opening')(`${entry}: close during canonical key resolution stays cancelled after reopen (${clearAll ? 'all' : 'path'})`, async () => {
+      test(`${entry}: close during canonical key resolution stays cancelled after reopen (${clearAll ? 'all' : 'path'})`, async () => {
         const h = await setup('docx');
         const content = await fs.readFile(h.filePath);
         const entered = barrier();

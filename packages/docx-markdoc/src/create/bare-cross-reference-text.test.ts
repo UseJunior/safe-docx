@@ -2,20 +2,12 @@ import { mkdtemp, open, readdir, readFile, rm, writeFile } from 'node:fs/promise
 import os from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
-import { afterEach, describe, expect } from 'vitest';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
+import { afterEach, describe, expect, test } from 'vitest';
 import { commandHelp } from '../cli-help.js';
 import { runCli } from '../cli-run.js';
 import { lintCreationSource, runCreateCommand } from './cli-create.js';
 import { createDocumentFromMarkdoc } from './create.js';
 import { lowerCreationMarkdoc } from './lower.js';
-
-const TEST_FEATURE = 'add-created-bare-xref-text-warning';
-const test = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Issue 1711 warning on section references typed as plain text',
-  severity: 'normal',
-});
 
 /** The issue's repro. */
 const REPRO = [
@@ -92,7 +84,7 @@ async function documentXml(docx: Buffer): Promise<string> {
 }
 
 describe('Traceability: warning on section references typed as plain text', () => {
-  test.openspec('[SDX-MDOC-BAREXREF-01] the issue repro warns once and names sec-delivery')(
+  test(
     'Scenario: the issue repro warns once and names sec-delivery',
     async () => {
       const file = await sourceFile(REPRO);
@@ -117,7 +109,7 @@ describe('Traceability: warning on section references typed as plain text', () =
     },
   );
 
-  test.openspec('[SDX-MDOC-BAREXREF-02] create warns on stderr and the outputs are unchanged by the warning')(
+  test(
     'Scenario: create warns on stderr and the outputs are unchanged by the warning',
     async () => {
       const file = await sourceFile(REPRO);
@@ -140,7 +132,7 @@ describe('Traceability: warning on section references typed as plain text', () =
     60_000,
   );
 
-  test.openspec('[SDX-MDOC-BAREXREF-03] --fail-on-bare-xref fails with every reference and writes nothing')(
+  test(
     'Scenario: --fail-on-bare-xref fails with every reference and writes nothing',
     async () => {
       const file = await sourceFile(REPRO);
@@ -202,7 +194,7 @@ describe('Traceability: warning on section references typed as plain text', () =
     90_000,
   );
 
-  test.openspec('[SDX-MDOC-BAREXREF-04] what is scanned and what matches')(
+  test(
     'Scenario: what is scanned and what matches',
     async () => {
       // A number no target renders still warns, with no suggestion; it may name another document, which can stay as
@@ -320,7 +312,7 @@ describe('Traceability: warning on section references typed as plain text', () =
     30_000,
   );
 
-  test.openspec('[SDX-MDOC-BAREXREF-05] list and run-in numbers resolve and the suggestion builds')(
+  test(
     'Scenario: list and run-in numbers resolve and the suggestion builds',
     async () => {
       // A numbered list item renders "2(b)", which an xref after the typed word replaces.
@@ -369,7 +361,7 @@ describe('Traceability: warning on section references typed as plain text', () =
     60_000,
   );
 
-  test.openspec('[SDX-MDOC-BAREXREF-06] by default nothing is scanned and nothing is reported')(
+  test(
     'Scenario: by default nothing is scanned and nothing is reported',
     async () => {
       const file = await sourceFile(REPRO);
@@ -409,7 +401,7 @@ describe('Traceability: warning on section references typed as plain text', () =
     90_000,
   );
 
-  test.openspec('[SDX-MDOC-BAREXREF-07] --warn-on-bare-xref reports the warnings and exits 0')(
+  test(
     'Scenario: --warn-on-bare-xref reports the warnings and exits 0',
     async () => {
       const source = legal('As set out in Section 1.01 and Section 2.01 of the Credit Agreement.');

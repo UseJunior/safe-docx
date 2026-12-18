@@ -2,9 +2,8 @@ import { spawnSync } from 'node:child_process';
 import { mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
 import { buildSyntheticDocx } from '@usejunior/docx-core';
-import { testAllure } from '../../docx-core/src/testing/allure-test.js';
 import { COMMAND_HELP, commandHelp, creationGrammarHelp, topLevelUsage, UNDOCUMENTED } from './cli-help.js';
 import { formatCliError } from './cli-options.js';
 import { runCli } from './cli-run.js';
@@ -26,13 +25,6 @@ import {
 import { CliUsageError } from './errors.js';
 import { importDocxToMarkdoc } from './import.js';
 import { requireMarkdoc } from './markdoc.js';
-
-const TEST_FEATURE = 'update-markdoc-cli-help-and-creation-lint';
-const test = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Issue 1223 subcommand help, one-line usage errors and validate --create',
-  severity: 'normal',
-});
 
 const CLI_ENTRY = path.resolve(import.meta.dirname, 'cli.ts');
 const SUBCOMMANDS = ['import', 'validate', 'inspect', 'compile', 'verify', 'compile-greenfield', 'create', 'pull', 'export-edits', 'comments-to-footnotes'];
@@ -105,7 +97,7 @@ function expectOneLine(stderr: string, pattern: RegExp): void {
 }
 
 describe('Traceability: subcommand help, usage errors and validate --create', () => {
-  test.openspec('[SDX-MDOC-CLIHELP-01] every subcommand prints its help and exits 0')(
+  test(
     'Scenario: every subcommand prints its help and exits 0',
     async () => {
       expect(Object.keys(COMMAND_HELP).sort()).toEqual([...SUBCOMMANDS].sort());
@@ -137,7 +129,7 @@ describe('Traceability: subcommand help, usage errors and validate --create', ()
     30_000,
   );
 
-  test.openspec('[SDX-MDOC-CLIHELP-02] usage errors print one line and no stack')(
+  test(
     'Scenario: usage errors print one line and no stack',
     async () => {
       for (const command of SUBCOMMANDS) {
@@ -215,7 +207,7 @@ describe('Traceability: subcommand help, usage errors and validate --create', ()
     30_000,
   );
 
-  test.openspec('[SDX-MDOC-CLIHELP-03] create help lists the whole creation grammar from its constants')(
+  test(
     'Scenario: create help lists the whole creation grammar from its constants',
     async () => {
       const help = commandHelp('create')!;
@@ -257,7 +249,7 @@ describe('Traceability: subcommand help, usage errors and validate --create', ()
     30_000,
   );
 
-  test.openspec("[SDX-MDOC-CLIHELP-04] the issue's creation source passes and nothing is written")(
+  test(
     'Scenario: the creation source of issue 1223 gap 5 passes validate --create and nothing is written',
     async () => {
       const directory = await scratchDir();
@@ -287,7 +279,7 @@ describe('Traceability: subcommand help, usage errors and validate --create', ()
     30_000,
   );
 
-  test.openspec('[SDX-MDOC-CLIHELP-05] a bad creation source fails with the message and line create prints')(
+  test(
     'Scenario: a bad creation source fails validate --create with the message and line create prints',
     async () => {
       const cases: Array<[string, string, RegExp]> = [
@@ -320,7 +312,7 @@ describe('Traceability: subcommand help, usage errors and validate --create', ()
     30_000,
   );
 
-  test.openspec('[SDX-MDOC-CLIHELP-06] brownfield validate is unchanged')(
+  test(
     'Scenario: brownfield validate is unchanged and does not detect creation sources',
     async () => {
       const directory = await scratchDir();

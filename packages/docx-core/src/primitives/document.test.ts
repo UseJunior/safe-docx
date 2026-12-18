@@ -1,6 +1,5 @@
-import { describe, expect } from 'vitest';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
+import { describe, expect, test } from 'vitest';
 import { getParagraphBookmarkId } from './bookmarks.js';
 import { DocxDocument } from './document.js';
 import { getDirectChildrenByName } from './dom-helpers.js';
@@ -8,7 +7,6 @@ import { OOXML, W } from './namespaces.js';
 import { createRevisionContext, createRevisionIdState } from './track-changes-emitter.js';
 import { parseXml } from './xml.js';
 
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Document Primitives' });
 
 const W_NS = OOXML.W_NS;
 
@@ -93,33 +91,29 @@ function trackedInsertionIds(document: DocxDocument): number[] {
   return Array.from(cloned.getElementsByTagNameNS(W_NS, 'ins')).map((element) => revisionId(element as Element));
 }
 
-test('the canonical index matches direct lookup and belongs to one document', async ({ given, when, then }: AllureBddContext) => {
-  const doc = await given('stacked names, a duplicate in a table and an unmarked paragraph', async () =>
-    DocxDocument.load(await buildDocxFromBodyXml([
-      '<w:bookmarkStart w:id="1" w:name="_bk_secondary"/>',
-      '<w:bookmarkStart w:id="2" w:name="_bk_first"/><w:p/><w:bookmarkEnd w:id="2"/>',
-      '<w:bookmarkEnd w:id="1"/><w:p/>',
-      '<w:tbl><w:tr><w:tc>',
-      '<w:bookmarkStart w:id="3" w:name="_bk_first"/><w:p/><w:bookmarkEnd w:id="3"/>',
-      '<w:p><w:bookmarkStart w:id="4" w:name="_bk_cell"/><w:r><w:t>Cell</w:t></w:r><w:bookmarkEnd w:id="4"/></w:p>',
-      '</w:tc></w:tr></w:tbl>',
-    ].join(''))),
-  );
-  const index = await when('the caller indexes canonical names', () => doc.buildParagraphBookmarkIndex());
-  await then('only reported names resolve and a fork points to its own elements', () => {
-    expect([...index.keys()]).toEqual(['_bk_first', '_bk_cell']);
-    for (const id of ['_bk_first', '_bk_cell', '_bk_secondary', '_bk_missing']) {
-      expect(index.get(id) ?? null).toBe(doc.getParagraphElementById(id));
-    }
-    const fork = doc.fork();
-    const cell = fork.buildParagraphBookmarkIndex().get('_bk_cell');
-    expect(cell).toBe(fork.getParagraphElementById('_bk_cell'));
-    expect(cell).not.toBe(index.get('_bk_cell'));
-  });
+test('the canonical index matches direct lookup and belongs to one document', async () => {
+  const doc = await DocxDocument.load(await buildDocxFromBodyXml([
+    '<w:bookmarkStart w:id="1" w:name="_bk_secondary"/>',
+    '<w:bookmarkStart w:id="2" w:name="_bk_first"/><w:p/><w:bookmarkEnd w:id="2"/>',
+    '<w:bookmarkEnd w:id="1"/><w:p/>',
+    '<w:tbl><w:tr><w:tc>',
+    '<w:bookmarkStart w:id="3" w:name="_bk_first"/><w:p/><w:bookmarkEnd w:id="3"/>',
+    '<w:p><w:bookmarkStart w:id="4" w:name="_bk_cell"/><w:r><w:t>Cell</w:t></w:r><w:bookmarkEnd w:id="4"/></w:p>',
+    '</w:tc></w:tr></w:tbl>',
+  ].join('')));
+  const index = doc.buildParagraphBookmarkIndex();
+  expect([...index.keys()]).toEqual(['_bk_first', '_bk_cell']);
+  for (const id of ['_bk_first', '_bk_cell', '_bk_secondary', '_bk_missing']) {
+    expect(index.get(id) ?? null).toBe(doc.getParagraphElementById(id));
+  }
+  const fork = doc.fork();
+  const cell = fork.buildParagraphBookmarkIndex().get('_bk_cell');
+  expect(cell).toBe(fork.getParagraphElementById('_bk_cell'));
+  expect(cell).not.toBe(index.get('_bk_cell'));
 });
 
 describe('DocxDocument.insertParagraph tracked-change emission', () => {
-  test('emits paragraph-mark and run-level insertion revisions for tracked AFTER insertion', async ({ given, when, then }: AllureBddContext) => {
+  test('emits paragraph-mark and run-level insertion revisions for tracked AFTER insertion', async () => {
     let document: DocxDocument;
     let anchorId: string;
     let insertedParagraphId: string;
@@ -131,16 +125,16 @@ describe('DocxDocument.insertParagraph tracked-change emission', () => {
       idState: createRevisionIdState(),
     });
 
-    await given('an indexed document with two formatted paragraphs', () => {
+    {
       const indexed = createIndexedDocument(
         `<w:p><w:pPr><w:pStyle w:val="BodyText"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>Anchor one</w:t></w:r></w:p>` +
         `<w:p><w:pPr><w:pStyle w:val="BodyText"/></w:pPr><w:r><w:t>Anchor two</w:t></w:r></w:p>`,
       );
       document = indexed.document;
       anchorId = indexed.paragraphIds[0]!;
-    });
+    }
 
-    await when('a tracked paragraph is inserted after the anchor', () => {
+    {
       const result = document.insertParagraph(
         {
           positionalAnchorNodeId: anchorId,
@@ -151,9 +145,9 @@ describe('DocxDocument.insertParagraph tracked-change emission', () => {
       );
       insertedParagraphId = result.newParagraphId;
       insertedParagraph = paragraphById(document, insertedParagraphId);
-    });
+    }
 
-    await then('the new paragraph carries distinct paragraph-mark and run-level insertion IDs after the anchor', () => {
+    {
       const { paragraphMark, runInsertion } = getTrackedInsertionNodes(insertedParagraph);
       expect(paragraphMark.getAttribute('w:author')).toBe('SafeDocX AI');
       expect(paragraphMark.getAttribute('w:date')).toBe('2026-05-03T14:15:16Z');
@@ -165,10 +159,10 @@ describe('DocxDocument.insertParagraph tracked-change emission', () => {
 
       const order = paragraphOrder(document);
       expect(order.indexOf(insertedParagraphId)).toBe(order.indexOf(anchorId) + 1);
-    });
+    }
   });
 
-  test('emits paragraph-mark and run-level insertion revisions for tracked BEFORE insertion', async ({ given, when, then }: AllureBddContext) => {
+  test('emits paragraph-mark and run-level insertion revisions for tracked BEFORE insertion', async () => {
     let document: DocxDocument;
     let anchorId: string;
     let insertedParagraphId: string;
@@ -180,16 +174,16 @@ describe('DocxDocument.insertParagraph tracked-change emission', () => {
       idState: createRevisionIdState(),
     });
 
-    await given('an indexed document with two paragraphs', () => {
+    {
       const indexed = createIndexedDocument(
         `<w:p><w:pPr><w:spacing w:after="120"/></w:pPr><w:r><w:t>Anchor one</w:t></w:r></w:p>` +
         `<w:p><w:r><w:t>Anchor two</w:t></w:r></w:p>`,
       );
       document = indexed.document;
       anchorId = indexed.paragraphIds[0]!;
-    });
+    }
 
-    await when('a tracked paragraph is inserted before the anchor', () => {
+    {
       const result = document.insertParagraph(
         {
           positionalAnchorNodeId: anchorId,
@@ -200,19 +194,19 @@ describe('DocxDocument.insertParagraph tracked-change emission', () => {
       );
       insertedParagraphId = result.newParagraphId;
       insertedParagraph = paragraphById(document, insertedParagraphId);
-    });
+    }
 
-    await then('the new paragraph is wrapped in tracked insertion markup before the anchor', () => {
+    {
       const { paragraphMark, runInsertion } = getTrackedInsertionNodes(insertedParagraph);
       expect(revisionId(paragraphMark)).not.toBe(revisionId(runInsertion));
       expect(paragraphText(insertedParagraph)).toBe('Inserted before');
 
       const order = paragraphOrder(document);
       expect(order.indexOf(insertedParagraphId)).toBe(order.indexOf(anchorId) - 1);
-    });
+    }
   });
 
-  test('allocates a unique tracked paragraph-mark and run-level insertion pair for each inserted paragraph', async ({ given, when, then }: AllureBddContext) => {
+  test('allocates a unique tracked paragraph-mark and run-level insertion pair for each inserted paragraph', async () => {
     let document: DocxDocument;
     let anchorId: string;
     let insertedParagraphIds: string[];
@@ -224,15 +218,15 @@ describe('DocxDocument.insertParagraph tracked-change emission', () => {
       idState: createRevisionIdState(),
     });
 
-    await given('an indexed document with a single anchor paragraph', () => {
+    {
       const indexed = createIndexedDocument(
         `<w:p><w:pPr><w:pStyle w:val="BodyText"/></w:pPr><w:r><w:t>Anchor</w:t></w:r></w:p>`,
       );
       document = indexed.document;
       anchorId = indexed.paragraphIds[0]!;
-    });
+    }
 
-    await when('two paragraphs are inserted in one tracked call', () => {
+    {
       const result = document.insertParagraph(
         {
           positionalAnchorNodeId: anchorId,
@@ -246,9 +240,9 @@ describe('DocxDocument.insertParagraph tracked-change emission', () => {
         const { paragraphMark, runInsertion } = getTrackedInsertionNodes(paragraphById(document, paragraphId));
         return [revisionId(paragraphMark), revisionId(runInsertion)];
       });
-    });
+    }
 
-    await then('each new paragraph gets its own distinct revision ID pair in insertion order', () => {
+    {
       expect(insertedParagraphIds).toHaveLength(2);
       expect(paragraphText(paragraphById(document, insertedParagraphIds[0]!))).toBe('Inserted one');
       expect(paragraphText(paragraphById(document, insertedParagraphIds[1]!))).toBe('Inserted two');
@@ -258,24 +252,24 @@ describe('DocxDocument.insertParagraph tracked-change emission', () => {
       const order = paragraphOrder(document);
       expect(order.indexOf(insertedParagraphIds[0]!)).toBe(order.indexOf(anchorId) + 1);
       expect(order.indexOf(insertedParagraphIds[1]!)).toBe(order.indexOf(insertedParagraphIds[0]!) + 1);
-    });
+    }
   });
 
-  test('preserves legacy untracked insertion behavior when revision context is omitted', async ({ given, when, then }: AllureBddContext) => {
+  test('preserves legacy untracked insertion behavior when revision context is omitted', async () => {
     let document: DocxDocument;
     let anchorId: string;
     let insertedParagraphId: string;
     let insertedParagraph: Element;
 
-    await given('an indexed document with a paragraph anchor', () => {
+    {
       const indexed = createIndexedDocument(
         `<w:p><w:r><w:t>Anchor</w:t></w:r></w:p>`,
       );
       document = indexed.document;
       anchorId = indexed.paragraphIds[0]!;
-    });
+    }
 
-    await when('a paragraph is inserted without tracked-change context', () => {
+    {
       const result = document.insertParagraph({
         positionalAnchorNodeId: anchorId,
         relativePosition: 'AFTER',
@@ -283,17 +277,15 @@ describe('DocxDocument.insertParagraph tracked-change emission', () => {
       });
       insertedParagraphId = result.newParagraphId;
       insertedParagraph = paragraphById(document, insertedParagraphId);
-    });
+    }
 
-    await then('the inserted paragraph remains unwrapped and no w:ins markup appears anywhere', () => {
-      expect(getDirectChildrenByName(insertedParagraph, 'ins')).toHaveLength(0);
-      expect(getDirectChildrenByName(insertedParagraph, W.r)).toHaveLength(1);
-      expect(paragraphText(insertedParagraph)).toBe('Plain insertion');
-      expect(document.getDocumentXmlClone().getElementsByTagNameNS(W_NS, 'ins')).toHaveLength(0);
-    });
+    expect(getDirectChildrenByName(insertedParagraph, 'ins')).toHaveLength(0);
+    expect(getDirectChildrenByName(insertedParagraph, W.r)).toHaveLength(1);
+    expect(paragraphText(insertedParagraph)).toBe('Plain insertion');
+    expect(document.getDocumentXmlClone().getElementsByTagNameNS(W_NS, 'ins')).toHaveLength(0);
   });
 
-  test('emits tracked paragraph insertion markup even when styleSourceId falls back to the anchor paragraph', async ({ given, when, then }: AllureBddContext) => {
+  test('emits tracked paragraph insertion markup even when styleSourceId falls back to the anchor paragraph', async () => {
     let document: DocxDocument;
     let anchorId: string;
     let insertedParagraphId: string;
@@ -305,15 +297,15 @@ describe('DocxDocument.insertParagraph tracked-change emission', () => {
       idState: createRevisionIdState(),
     });
 
-    await given('an indexed document with a single paragraph anchor', () => {
+    {
       const indexed = createIndexedDocument(
         `<w:p><w:pPr><w:spacing w:after="160"/></w:pPr><w:r><w:t>Anchor</w:t></w:r></w:p>`,
       );
       document = indexed.document;
       anchorId = indexed.paragraphIds[0]!;
-    });
+    }
 
-    await when('tracked insertion requests a missing style source', () => {
+    {
       const result = document.insertParagraph(
         {
           positionalAnchorNodeId: anchorId,
@@ -325,16 +317,16 @@ describe('DocxDocument.insertParagraph tracked-change emission', () => {
       );
       insertedParagraphId = result.newParagraphId;
       styleSourceFallback = result.styleSourceFallback;
-    });
+    }
 
-    await then('the insertion still emits paragraph-mark and run-level w:ins wrappers', () => {
+    {
       const { paragraphMark, runInsertion } = getTrackedInsertionNodes(paragraphById(document, insertedParagraphId));
       expect(styleSourceFallback).toBe(true);
       expect(revisionId(paragraphMark)).not.toBe(revisionId(runInsertion));
-    });
+    }
   });
 
-  test('reuses shared revision state across multiple tracked insertParagraph calls without ID collisions', async ({ given, when, then }: AllureBddContext) => {
+  test('reuses shared revision state across multiple tracked insertParagraph calls without ID collisions', async () => {
     let document: DocxDocument;
     let anchorId: string;
     let emittedIds: number[];
@@ -345,15 +337,15 @@ describe('DocxDocument.insertParagraph tracked-change emission', () => {
       idState: createRevisionIdState(),
     });
 
-    await given('an indexed document with one anchor paragraph and a shared revision context', () => {
+    {
       const indexed = createIndexedDocument(
         `<w:p><w:r><w:t>Anchor</w:t></w:r></w:p>`,
       );
       document = indexed.document;
       anchorId = indexed.paragraphIds[0]!;
-    });
+    }
 
-    await when('tracked paragraph insertion is invoked twice with the same context', () => {
+    {
       const first = document.insertParagraph(
         {
           positionalAnchorNodeId: anchorId,
@@ -371,22 +363,20 @@ describe('DocxDocument.insertParagraph tracked-change emission', () => {
         ctx,
       );
       emittedIds = trackedInsertionIds(document);
-    });
+    }
 
-    await then('all four emitted insertion IDs remain unique across both calls', () => {
-      expect(emittedIds).toHaveLength(4);
-      expect(new Set(emittedIds).size).toBe(4);
-      expect(emittedIds.slice().sort((left, right) => left - right)).toEqual([1, 2, 3, 4]);
-    });
+    expect(emittedIds).toHaveLength(4);
+    expect(new Set(emittedIds).size).toBe(4);
+    expect(emittedIds.slice().sort((left, right) => left - right)).toEqual([1, 2, 3, 4]);
   });
 
-  test('strips stale revision markup from style source while preserving inherited formatting', async ({ given, when, then }: AllureBddContext) => {
+  test('strips stale revision markup from style source while preserving inherited formatting', async () => {
     let document: DocxDocument;
     let anchorId: string;
     let styleSourceId: string;
     let insertedParagraph: Element;
 
-    await given('an anchor and a style-source paragraph that already carries revision markup', () => {
+    {
       const indexed = createIndexedDocument(
         `<w:p>` +
           `<w:pPr><w:jc w:val="center"/></w:pPr>` +
@@ -407,9 +397,9 @@ describe('DocxDocument.insertParagraph tracked-change emission', () => {
       );
       document = indexed.document;
       [anchorId, styleSourceId] = indexed.paragraphIds as [string, string];
-    });
+    }
 
-    await when('a tracked insertion uses that paragraph as the style source', () => {
+    {
       document.insertParagraph(
         {
           positionalAnchorNodeId: anchorId,
@@ -425,9 +415,9 @@ describe('DocxDocument.insertParagraph tracked-change emission', () => {
       );
       const insertedId = paragraphOrder(document)[1]!;
       insertedParagraph = paragraphById(document, insertedId);
-    });
+    }
 
-    await then('only the fresh AI revision markers remain and inherited formatting is preserved', () => {
+    {
       const pPr = getDirectChildrenByName(insertedParagraph, W.pPr)[0]!;
       const rPr = getDirectChildrenByName(pPr, W.rPr)[0]!;
 
@@ -458,6 +448,6 @@ describe('DocxDocument.insertParagraph tracked-change emission', () => {
 
       // Visible content is the new text.
       expect(paragraphText(insertedParagraph)).toBe('Fresh paragraph');
-    });
+    }
   });
 });

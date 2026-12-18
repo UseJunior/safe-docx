@@ -8,17 +8,9 @@ import { expandSignatureBlocks } from './signature-block.js';
 import { comparePdfWords, projectSourceText } from './oracle.js';
 import JSZip from 'jszip';
 import { parseXml } from '@usejunior/docx-core';
-import { describe, expect } from 'vitest';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { createDocumentFromMarkdoc } from './create.js';
 import { assertPullableSource, pullCreationEdits } from './pull.js';
-
-const TEST_FEATURE = 'add-created-signature-block';
-const test = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Issue 1842 Signature Blocks',
-  severity: 'critical',
-}).conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.1.38' });
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const sample = `{% signature-block party="SELLER:" %}
@@ -47,6 +39,7 @@ async function paragraphs(docx: Buffer) {
 }
 
 describe('Created signature blocks', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.38
   test('rendered: a literal trailing backslash keeps the rule on its own line', async () => {
     const tools = defaultPdfRenderTools();
     const reader = tools.resolve('pdftotext');
@@ -71,7 +64,8 @@ describe('Created signature blocks', () => {
     }
   }, 240_000);
 
-  test.openspec('[SDX-MDOC-SIGBLOCK-01] each party stays together with a blank line and a rule')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.38
+  test(
     'Scenario: each party stays together with a blank line and a rule',
     async () => {
       const built = await createDocumentFromMarkdoc(sample);
@@ -128,7 +122,8 @@ describe('Created signature blocks', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-SIGBLOCK-02] long names wrap at the configured column and anchors survive')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.38
+  test(
     'Scenario: long names wrap at the configured column and anchors survive',
     async () => {
       const marker = '{{sig:AliceWithAVeryLongSyntheticMarkerName}}';
@@ -174,7 +169,8 @@ describe('Created signature blocks', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-SIGBLOCK-03] pull preserves the authored tag and rule')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.38
+  test(
     'Scenario: pull preserves the authored tag and rule',
     async () => {
       const noteText = sample.replace('SAMPLE HOLDINGS LLC', 'A {% ntd %}Synthetic note{% /ntd %}');
@@ -208,7 +204,8 @@ describe('Created signature blocks', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-SIGBLOCK-04] invalid signature attributes and dimensions are refused')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.38
+  test(
     'Scenario: invalid signature attributes and dimensions are refused',
     async () => {
       for (const tag of ['party="A label long enough to extend beyond the requested signature column:"', 'extra="x" party="A"', 'party=3', '']) {

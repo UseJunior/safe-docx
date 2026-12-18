@@ -7,18 +7,11 @@
  */
 
 import JSZip from 'jszip';
-import { afterEach, describe, expect, vi } from 'vitest';
+import { afterEach, describe, expect, vi, test } from 'vitest';
 import { compareDocuments } from '../index.js';
 import { recordDegradations } from '../degradations.js';
 import { alignKeyedSequences } from '../textAlignment.js';
-import { testAllure } from '../testing/allure-test.js';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-
-const TEST_FEATURE = 'add-docx-compare-v1-contract';
-
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE, story: 'Comparison Degradations', severity: 'critical' });
 
 const OPTIONS = { author: 'Degradations', date: null } as const;
 const paragraph = (text: string) => `<w:p><w:r><w:t xml:space="preserve">${text}</w:t></w:r></w:p>`;
@@ -28,7 +21,7 @@ afterEach(() => {
 });
 
 describe('comparison degradations', () => {
-  test.openspec('a full comparison reports no degradation')(
+  test(
     'a one-word edit reports an empty degradation list',
     async () => {
       const result = await compareDocuments(
@@ -41,7 +34,7 @@ describe('comparison degradations', () => {
     60_000,
   );
 
-  test.openspec('a capped alignment is reported')(
+  test(
     'a paragraph past the run-anchor cell cap reports runAnchorAlignmentCapped for the body',
     async () => {
       // 1,200 words with every tenth one changed, first and last included, so

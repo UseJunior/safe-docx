@@ -1,4 +1,4 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,15 +6,12 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { parseXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { testAllure } from '../testing/allure-test.js';
 import { compareDocumentsAtomizer } from './pipeline.js';
 import { compareSourceProjectedFormattingFidelity } from './formattingFidelity.js';
 
-const TEST_FEATURE = 'Paragraph merge release gate';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: TEST_FEATURE });
 const reader = process.env.SAFE_DOCX_NOTE_READER_REQUIRED === '1' ? describe : describe.skip;
 reader('independent paragraph merge release readiness', () => {
-  test.openspec('Reader agreement does not bypass native formatting failure')(
+  test(
     'rejects an injected native formatting failure despite measured reader, schema and text agreement',
     async () => {
       const first = '<w:p><w:pPr><w:jc w:val="right"/></w:pPr><w:r><w:t>FIRST</w:t></w:r></w:p>';

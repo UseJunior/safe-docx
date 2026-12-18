@@ -3,8 +3,7 @@ import JSZip from 'jszip';
 import { link, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect } from 'vitest';
-import { itAllure } from '../../../docx-core/src/testing/allure-test.js';
+import { afterEach, describe, expect, it } from 'vitest';
 import { defaultPdfRenderTools, describeSofficeFailure } from './tools.js';
 import { parseBboxPages, renderPlainPdf, splitPdfTextPages } from './plain-render.js';
 import type { PdfRenderTools } from './tools.js';
@@ -42,14 +41,14 @@ function fakeTools(text: string, pdfBytes = '%PDF-fake', calls: Call[] = []): Pd
 }
 
 describe('plain PDF render for finished non-tracked documents', () => {
-  itAllure('reports not_run, never a pass, when LibreOffice or pdftotext is missing', async () => {
+  it('reports not_run, never a pass, when LibreOffice or pdftotext is missing', async () => {
     const { docx, pdf } = await workspace();
     const verdict = await renderPlainPdf({ docxPath: docx, outputPdfPath: pdf, requiredText: ['x'], tools: { resolve: () => null, run: async () => ({ code: 1, stdout: '', stderr: '' }) } });
     expect(verdict).toEqual({ status: 'not_run', reason: 'missing tools: soffice, pdftotext' });
     expect(existsSync(pdf)).toBe(false);
   });
 
-  itAllure('passes when every required text appears, comparing with collapsed whitespace, and counts pages', async () => {
+  it('passes when every required text appears, comparing with collapsed whitespace, and counts pages', async () => {
     const { docx, pdf } = await workspace();
     const verdict = await renderPlainPdf({
       docxPath: docx,
@@ -62,7 +61,7 @@ describe('plain PDF render for finished non-tracked documents', () => {
     expect(await readFile(pdf, 'utf8')).toBe('%PDF-fake');
   });
 
-  itAllure('reads -layout text too, so required text on a line exported without spaces is still found', async () => {
+  it('reads -layout text too, so required text on a line exported without spaces is still found', async () => {
     const { docx, pdf } = await workspace();
     const raw = 'Title\nanamountequalto(a)thePrice,\n\f';
     const layout = 'Title\n    an amount equal to (a) the Price,\n\f';
@@ -81,7 +80,7 @@ describe('plain PDF render for finished non-tracked documents', () => {
     expect(rawOnly.layoutPageTexts).toBeUndefined();
   });
 
-  itAllure('reads word boxes from pdftotext -raw -bbox, page by page, and keeps them only when the extraction ran and has one entry per page', async () => {
+  it('reads word boxes from pdftotext -raw -bbox, page by page, and keeps them only when the extraction ran and has one entry per page', async () => {
     const { docx, pdf } = await workspace();
     const bbox = [
       '<doc>',
@@ -107,7 +106,7 @@ describe('plain PDF render for finished non-tracked documents', () => {
     expect((await renderPlainPdf({ docxPath: docx, outputPdfPath: `${pdf}.c`, requiredText: [], tools: byMode('<doc><page></page></doc>') })).wordBoxes).toBeUndefined();
   });
 
-  itAllure('renders a private copy in a fresh profile and removes the workspace afterwards', async () => {
+  it('renders a private copy in a fresh profile and removes the workspace afterwards', async () => {
     const { docx, pdf } = await workspace();
     const calls: Call[] = [];
     await Promise.all([
@@ -126,7 +125,7 @@ describe('plain PDF render for finished non-tracked documents', () => {
     expect(existsSync(path.dirname(calls.at(-1)!.args.at(-1)!))).toBe(false);
   });
 
-  itAllure('counts blank pages and refuses to match text across a page break', async () => {
+  it('counts blank pages and refuses to match text across a page break', async () => {
     expect(splitPdfTextPages('Title\f\fSignature\f')).toEqual(['Title', '', 'Signature']);
     expect(splitPdfTextPages('Only page')).toEqual(['Only page']);
     const { docx, pdf } = await workspace();
@@ -136,7 +135,7 @@ describe('plain PDF render for finished non-tracked documents', () => {
     expect(split).toMatchObject({ status: 'failed', missingText: ['Approval granted'] });
   });
 
-  itAllure('never writes the PDF on a failed check and refuses an output that aliases the input', async () => {
+  it('never writes the PDF on a failed check and refuses an output that aliases the input', async () => {
     const { docx, pdf } = await workspace();
     await renderPlainPdf({ docxPath: docx, outputPdfPath: pdf, requiredText: ['Absent'], tools: fakeTools('Present\f') });
     expect(existsSync(pdf)).toBe(false);
@@ -150,7 +149,7 @@ describe('plain PDF render for finished non-tracked documents', () => {
     expect(await readFile(docx, 'utf8')).toBe('not inspected by the fake renderer');
   });
 
-  itAllure('never writes through an output alias that appears while rendering', async () => {
+  it('never writes through an output alias that appears while rendering', async () => {
     for (const makeAlias of [symlink, link] as const) {
       const { docx, pdf } = await workspace();
       const before = await readFile(docx);
@@ -169,7 +168,7 @@ describe('plain PDF render for finished non-tracked documents', () => {
     }
   });
 
-  itAllure('fails and names missing text, and fails an empty text layer', async () => {
+  it('fails and names missing text, and fails an empty text layer', async () => {
     const { docx, pdf } = await workspace();
     const missing = await renderPlainPdf({ docxPath: docx, outputPdfPath: pdf, requiredText: ['Title', 'Footer text'], tools: fakeTools('Title only') });
     expect(missing).toMatchObject({ status: 'failed', missingText: ['Footer text'] });
@@ -185,7 +184,7 @@ const realTools = defaultPdfRenderTools();
 const describeWithLibreOffice = realTools.resolve('soffice') && realTools.resolve('pdftotext') ? describe : describe.skip;
 
 describeWithLibreOffice('plain PDF render with a real LibreOffice', () => {
-  itAllure('renders a real two-paragraph DOCX through LibreOffice and finds both paragraphs', async () => {
+  it('renders a real two-paragraph DOCX through LibreOffice and finds both paragraphs', async () => {
     const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
     const zip = new JSZip();
     zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
@@ -202,7 +201,7 @@ describeWithLibreOffice('plain PDF render with a real LibreOffice', () => {
 });
 
 describe('local PDF tool resolver', () => {
-  itAllure('runs a tool and reports success, a non-zero exit and an unresolvable tool honestly', async () => {
+  it('runs a tool and reports success, a non-zero exit and an unresolvable tool honestly', async () => {
     const previous = process.env.SAFE_DOCX_SOFFICE_BIN;
     process.env.SAFE_DOCX_SOFFICE_BIN = process.execPath;
     try {
@@ -222,7 +221,7 @@ describe('local PDF tool resolver', () => {
     }
   });
 
-  itAllure('reports a failed LibreOffice render as failed with its message', async () => {
+  it('reports a failed LibreOffice render as failed with its message', async () => {
     const { docx, pdf } = await workspace();
     const failing: PdfRenderTools = {
       resolve: (name) => `/fake/${name}`,
@@ -251,45 +250,45 @@ describe('local PDF tool resolver', () => {
     };
   }
 
-  itAllure('names the exit code and drops benign macOS stderr when LibreOffice exits non-zero', async () => {
+  it('names the exit code and drops benign macOS stderr when LibreOffice exits non-zero', async () => {
     const { docx, pdf } = await workspace();
     const verdict = await renderPlainPdf({ docxPath: docx, outputPdfPath: pdf, requiredText: [], tools: sofficeStub({ code: 1, stdout: '', stderr: `${BENIGN_PERSISTENCE}\n${BENIGN_TASK_POLICY}\n` }) });
     expect(verdict).toEqual({ status: 'failed', reason: 'LibreOffice render failed: exit 1, no input.pdf written (output: only known-benign macOS LibreOffice messages)' });
     expect(existsSync(pdf)).toBe(false);
   });
 
-  itAllure('keeps meaningful stderr lines beside benign ones and reports a written PDF on a non-zero exit', async () => {
+  it('keeps meaningful stderr lines beside benign ones and reports a written PDF on a non-zero exit', async () => {
     const { docx, pdf } = await workspace();
     const verdict = await renderPlainPdf({ docxPath: docx, outputPdfPath: pdf, requiredText: [], tools: sofficeStub({ code: 81, stdout: '', stderr: `${BENIGN_PERSISTENCE}\nError: source file could not be loaded\n` }, true) });
     expect(verdict).toEqual({ status: 'failed', reason: 'LibreOffice render failed: exit 81, input.pdf written (output: Error: source file could not be loaded)' });
     expect(existsSync(pdf)).toBe(false);
   });
 
-  itAllure('keeps a meaningful stdout line when stderr holds only benign lines', async () => {
+  it('keeps a meaningful stdout line when stderr holds only benign lines', async () => {
     const { docx, pdf } = await workspace();
     const verdict = await renderPlainPdf({ docxPath: docx, outputPdfPath: pdf, requiredText: [], tools: sofficeStub({ code: 1, stdout: 'Error: PDF export failed\n', stderr: BENIGN_TASK_POLICY }) });
     expect(verdict).toEqual({ status: 'failed', reason: 'LibreOffice render failed: exit 1, no input.pdf written (output: Error: PDF export failed)' });
   });
 
-  itAllure('reports exit 0 with no PDF written as the failed condition', async () => {
+  it('reports exit 0 with no PDF written as the failed condition', async () => {
     const { docx, pdf } = await workspace();
     const verdict = await renderPlainPdf({ docxPath: docx, outputPdfPath: pdf, requiredText: [], tools: sofficeStub({ code: 0, stdout: '', stderr: BENIGN_PERSISTENCE }) });
     expect(verdict).toEqual({ status: 'failed', reason: 'LibreOffice render failed: exit 0, no input.pdf written (output: only known-benign macOS LibreOffice messages)' });
   });
 
-  itAllure('reports the signal when LibreOffice is killed', async () => {
+  it('reports the signal when LibreOffice is killed', async () => {
     const { docx, pdf } = await workspace();
     const verdict = await renderPlainPdf({ docxPath: docx, outputPdfPath: pdf, requiredText: [], tools: sofficeStub({ code: 1, stdout: '', stderr: '', signal: 'SIGKILL' }) });
     expect(verdict).toEqual({ status: 'failed', reason: 'LibreOffice render failed: killed by SIGKILL, no input.pdf written' });
   });
 
-  itAllure('the default runner reports the signal that killed the process', async () => {
+  it('the default runner reports the signal that killed the process', async () => {
     const killed = await defaultPdfRenderTools().run(process.execPath, ['-e', "process.kill(process.pid, 'SIGTERM')"]);
     expect(killed.signal).toBe('SIGTERM');
     expect(describeSofficeFailure(killed, 'input.pdf', false)).toMatch(/^killed by SIGTERM, no input.pdf written/);
   });
 
-  itAllure('a signal-killed run through the default runner reports the signal without the Command failed echo', async () => {
+  it('a signal-killed run through the default runner reports the signal without the Command failed echo', async () => {
     const killed = await defaultPdfRenderTools().run(process.execPath, ['-e', "process.stderr.write('Error: render aborted\\n'); process.kill(process.pid, 'SIGKILL')"]);
     expect(killed.signal).toBe('SIGKILL');
     expect(killed.stderr).not.toContain('Command failed');
@@ -298,7 +297,7 @@ describe('local PDF tool resolver', () => {
     expect(describeSofficeFailure(silent, 'input.pdf', false)).toBe('killed by SIGKILL, no input.pdf written');
   });
 
-  itAllure('a non-zero exit through the default runner keeps stderr, drops benign lines and has no Command failed echo', async () => {
+  it('a non-zero exit through the default runner keeps stderr, drops benign lines and has no Command failed echo', async () => {
     const script = `process.stderr.write(${JSON.stringify(`${BENIGN_TASK_POLICY}\nError: source file could not be loaded\n`)}); process.exit(81)`;
     const failed = await defaultPdfRenderTools().run(process.execPath, ['-e', script]);
     expect(describeSofficeFailure(failed, 'input.pdf', true)).toBe('exit 81, input.pdf written (output: Error: source file could not be loaded)');

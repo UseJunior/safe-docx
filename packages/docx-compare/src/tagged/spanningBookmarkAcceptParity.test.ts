@@ -1,5 +1,4 @@
-import { describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { parseXml, serializeXml, acceptChanges, rejectChanges } from '@usejunior/docx-core';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 
@@ -7,11 +6,6 @@ import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js
 // whose counterpart lives in a kept paragraph, in both the AST projector and
 // the native primitive. Word's projection of these shapes is UNVERIFIED; the
 // expectations mirror Reject of the w:ins case, not measured Word output.
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Spanning bookmark acceptance parity' })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.15' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.20' },
-  );
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const DATE = 'w:author="A" w:date="2026-01-01T00:00:00Z"';
 const wrap = (body: string) => `<w:document xmlns:w="${W}" xmlns:v="urn:schemas-microsoft-com:vml"><w:body>${body}<w:sectPr/></w:body></w:document>`;
@@ -138,6 +132,8 @@ describe('Accept keeps a bookmark spanning out of a deleted paragraph (#1019)', 
       rejectChanges, rejectAllChanges, [['bs:77', 't:STABLE', 'be:77']]],
   ];
   for (const [name, body, nativeProject, astProject, expected] of cases) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
     test(`${name}: native and AST keep balanced endpoints`, () => {
       const input = wrap(body);
       expect(shape(astProject(input))).toEqual(expected);

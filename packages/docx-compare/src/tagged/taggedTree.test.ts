@@ -1,6 +1,5 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import fc from 'fast-check';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { el } from '../testing/dom-test-helpers.js';
 import {
   assertTaggedTree,
@@ -15,9 +14,6 @@ import {
   type TaggedNode,
   verifyMoveRelations,
 } from './taggedTree.js';
-
-const TEST_FEATURE = 'refactor-tagged-tree-redline-construction';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: TEST_FEATURE });
 
 /** A `w:p` holding a single run of `text`, optionally with run properties. */
 function para(text: string, runProps?: Element[]): Element {
@@ -52,9 +48,9 @@ function obligations(violations: ProjectionViolation[]): string[] {
 }
 
 describe('side-tagged comparison tree', () => {
-  test.openspec('Matched-but-differing nodes retain both representatives')(
+  test(
     'a both node carries each side own representative and a scoped delta',
-    async ({ given, when, then, and }: AllureBddContext) => {
+    async () => {
       const originalRun = el('w:r', {}, [el('w:t', {}, undefined, 'Confidential')]);
       const revisedRun = el('w:r', {}, [
         el('w:rPr', {}, [el('w:b', {})]),
@@ -62,11 +58,9 @@ describe('side-tagged comparison tree', () => {
       ]);
       let node!: BothNode;
 
-      await given('the same text matched across a run-property difference', () => {
-        expect(originalRun.textContent).toBe(revisedRun.textContent);
-      });
+      expect(originalRun.textContent).toBe(revisedRun.textContent);
 
-      await when('the pair is tagged as one node with two representatives', () => {
+      {
         const delta: PropertyDelta = {
           scope: 'run',
           original: null,
@@ -81,33 +75,25 @@ describe('side-tagged comparison tree', () => {
           children: [],
           opaque: true,
         };
-      });
+      }
 
-      await then('each projection takes that side own element', () => {
-        expect(project(node, 'original')?.element).toBe(originalRun);
-        expect(project(node, 'revised')?.element).toBe(revisedRun);
-      });
+      expect(project(node, 'original')?.element).toBe(originalRun);
+      expect(project(node, 'revised')?.element).toBe(revisedRun);
 
-      await and('the difference is carried as a run-scoped delta', () => {
-        expect(node.propertyDelta?.scope).toBe('run');
-        expect(node.propertyDelta?.revised?.tagName).toBe('w:rPr');
-      });
+      expect(node.propertyDelta?.scope).toBe('run');
+      expect(node.propertyDelta?.revised?.tagName).toBe('w:rPr');
     },
   );
 
-  test.openspec('Property delta scope matches the property level')(
+  test(
     'a delta whose snapshot contradicts its scope is rejected',
-    async ({ given, when, then, and }: AllureBddContext) => {
+    async () => {
       const original = body([para('Clause.')]);
       const revised = body([para('Clause.')]);
       let wrong: ProjectionViolation[] = [];
       let right: ProjectionViolation[] = [];
 
-      await given('a paragraph-scoped delta carrying a w:rPr snapshot', () => {
-        expect(true).toBe(true);
-      });
-
-      await when('the tree is verified', () => {
+      {
         const tree = bothTree(original, revised);
         tree.propertyDelta = {
           scope: 'paragraph',
@@ -125,51 +111,36 @@ describe('side-tagged comparison tree', () => {
           changedProperties: ['justification'],
         };
         right = verifyTaggedTree(original, revised, corrected);
-      });
+      }
 
-      await then('the mismatched scope is reported', () => {
-        // A run-scoped and a paragraph-scoped change serialize to different
-        // revision elements, so a delta that mislabels its level cannot be
-        // serialized correctly.
-        expect(wrong.length).toBeGreaterThan(0);
-        expect(wrong.some((v) => v.detail.includes('w:pPr'))).toBe(true);
-      });
+      expect(wrong.length).toBeGreaterThan(0);
+      expect(wrong.some((v) => v.detail.includes('w:pPr'))).toBe(true);
 
-      await and('a correctly-scoped delta passes', () => {
-        expect(right).toEqual([]);
-      });
+      expect(right).toEqual([]);
     },
   );
 
-  test.openspec('Equal content is tagged both')(
+  test(
     'identical content projects to both sides from a single node',
-    async ({ given, when, then, and }: AllureBddContext) => {
+    async () => {
       const original = body([para('Unchanged clause.')]);
       const revised = body([para('Unchanged clause.')]);
       let tree!: TaggedNode;
 
-      await given('an identical clause on both sides', () => {
-        expect(original.textContent).toBe(revised.textContent);
-      });
+      expect(original.textContent).toBe(revised.textContent);
 
-      await when('the pair is aligned', () => {
-        tree = bothTree(original, revised);
-      });
+      tree = bothTree(original, revised);
 
-      await then('both projections reproduce their input', () => {
-        expect(verifyTaggedTree(original, revised, tree)).toEqual([]);
-      });
+      expect(verifyTaggedTree(original, revised, tree)).toEqual([]);
 
-      await and('the content reaches both sides from one node', () => {
-        expect(project(tree, 'original')?.children).toHaveLength(1);
-        expect(project(tree, 'revised')?.children).toHaveLength(1);
-      });
+      expect(project(tree, 'original')?.children).toHaveLength(1);
+      expect(project(tree, 'revised')?.children).toHaveLength(1);
     },
   );
 
-  test.openspec('Projections reproduce their input sides')(
+  test(
     'a tree with a deletion and an insertion projects back to both inputs',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       const keptOriginal = para('Term A.');
       const keptRevised = para('Term A.');
       const removed = para('Term B.');
@@ -178,73 +149,57 @@ describe('side-tagged comparison tree', () => {
       const revised = body([keptRevised, added]);
       let tree!: TaggedNode;
 
-      await given('one kept paragraph, one removed and one added', () => {
-        expect(elementChildren(original)).toHaveLength(2);
-        expect(elementChildren(revised)).toHaveLength(2);
-      });
+      expect(elementChildren(original)).toHaveLength(2);
+      expect(elementChildren(revised)).toHaveLength(2);
 
-      await when('the pair is aligned into a tagged tree', () => {
-        tree = {
-          tag: 'both',
-          original,
-          revised,
-          children: [
-            bothTree(keptOriginal, keptRevised),
-            { tag: 'original', node: removed, children: [], opaque: true },
-            { tag: 'revised', node: added, children: [], opaque: true },
-          ],
-        };
-      });
+      tree = {
+        tag: 'both',
+        original,
+        revised,
+        children: [
+          bothTree(keptOriginal, keptRevised),
+          { tag: 'original', node: removed, children: [], opaque: true },
+          { tag: 'revised', node: added, children: [], opaque: true },
+        ],
+      };
 
-      await then('both projections are isomorphic to their inputs', () => {
-        expect(verifyTaggedTree(original, revised, tree)).toEqual([]);
-      });
+      expect(verifyTaggedTree(original, revised, tree)).toEqual([]);
     },
   );
 
-  test.openspec('An unmodeled subtree must declare itself opaque')(
+  test(
     'forgetting descendants is reported; declaring them opaque verifies clean',
-    async ({ given, when, then, and }: AllureBddContext) => {
+    async () => {
       const original = body([para('Clause.')]);
       const revised = body([para('Clause.')]);
       let forgetful: ProjectionViolation[] = [];
       let deliberate: ProjectionViolation[] = [];
 
-      await given('a node whose input element has children', () => {
-        expect(elementChildren(original)).toHaveLength(1);
+      expect(elementChildren(original)).toHaveLength(1);
+
+      forgetful = verifyTaggedTree(original, revised, {
+        tag: 'both',
+        original,
+        revised,
+        children: [],
+      });
+      deliberate = verifyTaggedTree(original, revised, {
+        tag: 'both',
+        original,
+        revised,
+        children: [],
+        opaque: true,
       });
 
-      await when('one tree omits them silently and another marks itself opaque', () => {
-        forgetful = verifyTaggedTree(original, revised, {
-          tag: 'both',
-          original,
-          revised,
-          children: [],
-        });
-        deliberate = verifyTaggedTree(original, revised, {
-          tag: 'both',
-          original,
-          revised,
-          children: [],
-          opaque: true,
-        });
-      });
+      expect(obligations(forgetful)).toContain('P1-bijection');
 
-      await then('the silent omission is reported as unaccounted children', () => {
-        // An earlier revision read "no children" as "opaque" and compared the
-        // projected element against itself, so this tree passed clean.
-        expect(obligations(forgetful)).toContain('P1-bijection');
-      });
-
-      await and('the explicit declaration verifies clean', () => {
-        expect(deliberate).toEqual([]);
-      });
+      expect(deliberate).toEqual([]);
     },
   );
 
-  test.openspec('Reordering that satisfies coverage is rejected')(
+  test(
     'original [A,B] against revised [B,A] tagged [both(B),both(A)] violates P2',
-    async ({ given, when, then, and }: AllureBddContext) => {
+    async () => {
       const originalA = para('A');
       const originalB = para('B');
       const revisedB = para('B');
@@ -254,37 +209,33 @@ describe('side-tagged comparison tree', () => {
       let tree!: TaggedNode;
       let violations: ProjectionViolation[] = [];
 
-      await given('an original ordered [A, B] and a revised ordered [B, A]', () => {
-        expect(original.textContent).toBe('AB');
-        expect(revised.textContent).toBe('BA');
-      });
+      expect(original.textContent).toBe('AB');
+      expect(revised.textContent).toBe('BA');
 
-      await when('every node is tagged both, exactly once', () => {
-        tree = {
-          tag: 'both',
-          original,
-          revised,
-          children: [bothTree(originalB, revisedB), bothTree(originalA, revisedA)],
-        };
-        violations = verifyTaggedTree(original, revised, tree);
-      });
+      tree = {
+        tag: 'both',
+        original,
+        revised,
+        children: [bothTree(originalB, revisedB), bothTree(originalA, revisedA)],
+      };
+      violations = verifyTaggedTree(original, revised, tree);
 
-      await then('the contract rejects it for violating P2', () => {
+      {
         const ordering = violations.filter((v) => v.obligation === 'P2-order');
         expect(ordering.length).toBeGreaterThan(0);
         expect(ordering[0]?.side).toBe('original');
-      });
+      }
 
-      await and('the original projection really does read back in the wrong order', () => {
+      {
         const projected = project(tree, 'original');
         expect(projected?.children.map((c) => c.element.textContent).join('')).toBe('BA');
-      });
+      }
     },
   );
 
-  test.openspec('Contract violations name the offending node')(
+  test(
     'a violation reports its obligation and a document-order path, and asserts loudly',
-    async ({ given, when, then, and }: AllureBddContext) => {
+    async () => {
       const originalPara = para('Original text.');
       const revisedPara = para('Original text.');
       const dropped = para('Dropped clause.');
@@ -293,16 +244,12 @@ describe('side-tagged comparison tree', () => {
       let tree!: TaggedNode;
       let violations: ProjectionViolation[] = [];
 
-      await given('an original paragraph that the tree never tags', () => {
-        expect(elementChildren(original)).toHaveLength(2);
-      });
+      expect(elementChildren(original)).toHaveLength(2);
 
-      await when('the tree is verified against both inputs', () => {
-        tree = { tag: 'both', original, revised, children: [bothTree(originalPara, revisedPara)] };
-        violations = verifyTaggedTree(original, revised, tree);
-      });
+      tree = { tag: 'both', original, revised, children: [bothTree(originalPara, revisedPara)] };
+      violations = verifyTaggedTree(original, revised, tree);
 
-      await then('the untagged node is reported with its obligation and path', () => {
+      {
         const bijection = violations.filter((v) => v.obligation === 'P1-bijection');
         expect(bijection.length).toBeGreaterThan(0);
         expect(bijection.every((v) => v.side === 'original')).toBe(true);
@@ -313,17 +260,15 @@ describe('side-tagged comparison tree', () => {
         const named = bijection.find((v) => v.path.includes('w:p['));
         expect(named).toBeDefined();
         expect(named?.path).toBe('w:body/w:p[2]');
-      });
+      }
 
-      await and('the assert form throws rather than letting the tree continue', () => {
-        expect(() => assertTaggedTree(original, revised, tree)).toThrow(ProjectionContractError);
-      });
+      expect(() => assertTaggedTree(original, revised, tree)).toThrow(ProjectionContractError);
     },
   );
 
-  test.openspec('Pre-existing tracked changes are represented by construction invariants')(
+  test(
     'aligned content retains each side revision nesting and reserves non-colliding IDs',
-    async ({ given, when, then, and }: AllureBddContext) => {
+    async () => {
       const originalText = el('w:t', {}, undefined, 'shared');
       const revisedText = el('w:t', {}, undefined, 'shared');
       const original = el('w:body', {}, [
@@ -342,32 +287,22 @@ describe('side-tagged comparison tree', () => {
       let revisedProvenance: ReturnType<typeof revisionProvenance> = [];
       let firstAllocatedId = 0;
 
-      await given('matched content under stacked revisions from multiple authors', () => {
-        expect(originalText.textContent).toBe(revisedText.textContent);
-      });
+      expect(originalText.textContent).toBe(revisedText.textContent);
 
-      await when('the aligner captures each input side revision lineage', () => {
-        originalProvenance = revisionProvenance(originalText);
-        revisedProvenance = revisionProvenance(revisedText);
-        firstAllocatedId = nextRevisionId(original, revised);
-      });
+      originalProvenance = revisionProvenance(originalText);
+      revisedProvenance = revisionProvenance(revisedText);
+      firstAllocatedId = nextRevisionId(original, revised);
 
-      await then('the original lineage preserves nesting, author, and date on every boundary fragment', () => {
-        expect(originalProvenance).toEqual([
-          { kind: 'w:ins', id: '17', author: 'Original Author', date: '2024-01-01T00:00:00Z' },
-          { kind: 'w:del', id: '18', author: 'Second Original Author', date: '2024-01-02T00:00:00Z' },
-        ]);
-      });
+      expect(originalProvenance).toEqual([
+        { kind: 'w:ins', id: '17', author: 'Original Author', date: '2024-01-01T00:00:00Z' },
+        { kind: 'w:del', id: '18', author: 'Second Original Author', date: '2024-01-02T00:00:00Z' },
+      ]);
 
-      await and('the revised lineage remains independently available to the serializer', () => {
-        expect(revisedProvenance).toEqual([
-          { kind: 'w:ins', id: '42', author: 'Revised Author', date: '2024-02-01T00:00:00Z' },
-        ]);
-      });
+      expect(revisedProvenance).toEqual([
+        { kind: 'w:ins', id: '42', author: 'Revised Author', date: '2024-02-01T00:00:00Z' },
+      ]);
 
-      await and('comparison revisions allocate the first identifier not present in either input', () => {
-        expect(firstAllocatedId).toBe(1);
-      });
+      expect(firstAllocatedId).toBe(1);
     },
   );
 });

@@ -18,24 +18,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { XMLSerializer } from '@xmldom/xmldom';
 import { DocxArchive, DocxDocument, parseXml, validateBookmarkIntegrity } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml, COMPLETE_PAGE_FIELD } from '../testing/ooxml-fixtures.js';
-import { testAllure } from '../testing/allure-test.js';
 import { duplicateRevisionIdsInPackage } from '../testing/revisionIdUniqueness.js';
 import { compareDocuments } from '../index.js';
 import { acceptAllChanges, extractTextWithParagraphs, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import { bodyTableFootprint } from './tableTopologyGuard.js';
-
-const TEST_FEATURE = 'Table Topology Row Replacement';
-const test = testAllure.epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.12' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.17' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.5.2.32' },
-  );
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const serializer = new XMLSerializer();
@@ -188,7 +178,10 @@ async function compareChecked(originalBody: string, revisedBody: string) {
 
 describe('matched rows holding a cell-level content control whose cell skeleton changes (#1483)', () => {
   for (const [name, originalRow, revisedRow] of CASES) {
-    test.openspec('[SDX-COMPTABLE-12] a row holding a cell-level content control emits a native row replacement')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+    // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.32
+    test(
       `redlines a ${name} as the old row deleted then the new row inserted`, async () => {
         const { result, xml } = await compareChecked(
           body([originalRow, secondRow]),
@@ -212,7 +205,10 @@ describe('matched rows holding a cell-level content control whose cell skeleton 
     );
   }
 
-  test.openspec('[SDX-COMPTABLE-12] a row holding a cell-level content control emits a native row replacement')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.32
+  test(
     'keeps the pending insertion inside a replaced control cell with its attribution', async () => {
       const { xml } = await compareChecked(
         body([CASES[5]![1], secondRow]),
@@ -231,7 +227,10 @@ describe('matched rows holding a cell-level content control whose cell skeleton 
     30000,
   );
 
-  test.openspec('[SDX-COMPTABLE-12] a row holding a cell-level content control emits a native row replacement')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.32
+  test(
     'leaves a text-only edit inside a control cell as an in-cell redline', async () => {
       const { xml } = await compareChecked(
         body([row([control([text('Acme')]), text('Corp'), text('Inc')]), secondRow]),
@@ -243,7 +242,10 @@ describe('matched rows holding a cell-level content control whose cell skeleton 
     30000,
   );
 
-  test.openspec('[SDX-COMPTABLE-10] a vertical-merge change emits a native band replacement')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.32
+  test(
     'replaces a vertical-merge band whose rows hold a cell-level content control', async () => {
       const original = [row([text('Alpha'), control([text('Bravo')]), text('Charlie')]),
         row([text('Delta'), control([text('Echo')]), text('Foxtrot')])];
@@ -256,7 +258,10 @@ describe('matched rows holding a cell-level content control whose cell skeleton 
     30000,
   );
 
-  test.openspec('[SDX-COMPTABLE-09] a row holding a pending cell-level revision emits a native row replacement')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.32
+  test(
     'replaces a row beside a control whose skeleton changes and whose cell holds a pending cell insertion', async () => {
       const pending = row([control([text('Acme')]), cell(p('Corp'), '<w:cellIns w:id="80" w:author="Earlier"/>')], AFTER);
       const { xml } = await compareChecked(
@@ -297,7 +302,10 @@ function leadsWithControl(rowXml: string): boolean {
 // unusable LibreOffice.
 const reader = process.env.SAFE_DOCX_TABLE_TOPOLOGY_READER_REQUIRED === '1' ? describe : describe.skip;
 reader('LibreOffice reads a row replacement beside a cell-level content control as the source tables (#1483)', () => {
-  test.openspec('[SDX-COMPTABLE-12] a row holding a cell-level content control emits a native row replacement')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.32
+  test(
     'accepts and rejects every body replacement to the revised and original tables', async () => {
       const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
       const items = await Promise.all(CASES.map(async ([, originalRow, revisedRow]) => {

@@ -3,8 +3,7 @@ import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { describe, expect } from 'vitest';
-import { testAllure } from './allure-test.js';
+import { describe, expect, test } from 'vitest';
 
 interface Snapshot {
   schemaVersion: number;
@@ -21,11 +20,8 @@ const repoRoot = resolve(import.meta.dirname, '../../../..');
 const snapshot = JSON.parse(readFileSync(resolve(import.meta.dirname, 'oracles/aspose-field-oracle.v1.json'), 'utf8')) as Snapshot;
 const ilpa = JSON.parse(readFileSync(resolve(import.meta.dirname, 'oracles/word-aspose-ilpa-measurements.v1.json'), 'utf8')) as IlpaMeasurements;
 const hash = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
-const TEST_FEATURE = 'Add Aspose Field Differential Oracle';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: TEST_FEATURE });
-
 describe('Aspose field differential oracle trust boundary', () => {
-  test.openspec('[ASPOSE-FIELD-01] Instruction changes replace the complete complex field')('classifies all instruction changes as whole-field replacement', () => {
+  test('classifies all instruction changes as whole-field replacement', () => {
     expect(snapshot.schemaVersion).toBe(1);
     expect(snapshot.oracle).toMatchObject({ package: 'aspose-words', version: '25.10' });
     const expected = {
@@ -46,12 +42,12 @@ describe('Aspose field differential oracle trust boundary', () => {
     }
   });
 
-  test.openspec('[ASPOSE-FIELD-02] A cached-result-only change preserves field scaffolding')('classifies the NUMPAGES cache update as result-only', () => {
+  test('classifies the NUMPAGES cache update as result-only', () => {
     const verdict = snapshot.fieldCases.find((entry) => entry.id === 'numpages-result-only');
     expect(verdict).toMatchObject({ classification: 'cached-result-only', overlappingRevisions: false, deletedFldChars: 0, insertedFldChars: 0, outsideRevisionFldChars: 3, outsideRevisionInstruction: ' NUMPAGES ', deletedText: '3', insertedText: '4' });
   });
 
-  test.openspec('[ASPOSE-FIELD-03] CI validates evidence without Aspose or its license')('validates fixture inputs, verdict expectations, and provenance format without claiming runtime attestation', () => {
+  test('validates fixture inputs, verdict expectations, and provenance format without claiming runtime attestation', () => {
     expect(snapshot.fieldCases).toHaveLength(4);
     expect(ilpa.provenance.originalSha256).toBe(hash(resolve(repoRoot, 'tests/test_documents/redline/ILPA-Model-Limited-Partnership-Agreement-WOF_v2.docx')));
     expect(ilpa.provenance.revisedSha256).toBe(hash(resolve(repoRoot, 'tests/test_documents/redline/ILPA-Model-Limited-Parnership-Agreement-Deal-By-Deal_v1.docx')));
@@ -63,12 +59,12 @@ describe('Aspose field differential oracle trust boundary', () => {
     expect(selfTest.stdout).toContain('projection self-test passed without importing Aspose');
   });
 
-  test.openspec('[ASPOSE-FIELD-04] Local oracle configuration has a fail-closed trust boundary')('contains no license configuration or secret material', () => {
+  test('contains no license configuration or secret material', () => {
     expect(snapshot).not.toHaveProperty('license');
     expect(JSON.stringify(snapshot)).not.toMatch(/\.lic|SAFE_DOCX_ASPOSE_LICENSE/);
   });
 
-  test.openspec('[ASPOSE-FIELD-04] Local oracle configuration has a fail-closed trust boundary')('skips absent configuration and rejects partial configuration without writing', () => {
+  test('skips absent configuration and rejects partial configuration without writing', () => {
     const output = resolve(mkdtempSync(resolve(tmpdir(), 'aspose-oracle-boundary-')), 'snapshot.json');
     const script = resolve(repoRoot, 'scripts/aspose_field_oracle.py');
     const cleanEnv = { ...process.env };
@@ -96,7 +92,7 @@ describe('Aspose field differential oracle trust boundary', () => {
     expect(rejectedInvalidPaths.stderr).not.toContain('/private/nonexistent');
   });
 
-  test.openspec('[ASPOSE-FIELD-05] The ILPA trust boundary records agreement and divergence')('pins the dated manual measurement record and its authority boundary', () => {
+  test('pins the dated manual measurement record and its authority boundary', () => {
     const measured = ilpa.observations;
     expect(ilpa.provenance).toMatchObject({ wordVersion: '16.112', asposeVersion: '25.10' });
     expect(measured.wholeFieldDeletion).toMatchObject({ agreement: true, wordFldCharsInsideDeletion: 174, asposeFldCharsInsideDeletion: 45 });

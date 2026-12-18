@@ -1,6 +1,5 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { DocxArchive } from '@usejunior/docx-core';
-import { itAllure } from '../../docx-core/src/testing/allure-test.js';
 import { buildDocxFromBodyXml } from '../../docx-core/src/testing/ooxml-fixtures.js';
 import { compareDocumentsAtomizer } from '../../docx-compare/src/tagged/pipeline.js';
 import { emittedRedlineMinimality } from './minimality.js';
@@ -17,7 +16,7 @@ function check(original: string[], revised: string[], body: string) {
 }
 
 describe('independent emitted-redline minimality', () => {
-  itAllure('keeps tab-adjacent common words and punctuation outside the redline (#1017)', async () => {
+  it('keeps tab-adjacent common words and punctuation outside the redline (#1017)', async () => {
     const before = 'Section 1. Purchase price is one hundred dollars\tpayable at closing.';
     const after = 'Section 1. Purchase price is two hundred dollars\tpayable at closing.';
     const body = (word: string) => '<w:p><w:r>'
@@ -32,7 +31,7 @@ describe('independent emitted-redline minimality', () => {
     expect(evidence.lostTokensByClass).toMatchObject({ lexical: 0, punctuation: 0, structural: 0 });
   });
 
-  itAllure('[REL-VERIFY-13][REL-VERIFY-14] discloses grouped spaces without changing zero-loss', () => {
+  it('[REL-VERIFY-13][REL-VERIFY-14] discloses grouped spaces without changing zero-loss', () => {
     const minimal = check(
       ['The old red term.'], ['The new blue term.'],
       paragraph(`${plain('The ')}${del('old')}${ins('new')}${plain(' ')}${del('red')}${ins('blue')}${plain(' term.')}`),
@@ -48,7 +47,7 @@ describe('independent emitted-redline minimality', () => {
     ]);
   });
 
-  itAllure('passes a surgical replacement and fails a coarse exact replacement', () => {
+  it('passes a surgical replacement and fails a coarse exact replacement', () => {
     const surgical = check(['keep old tail'], ['keep new tail'], paragraph(`${plain('keep ')}${del('old')}${ins('new')}${plain(' tail')}`));
     expect(surgical).toMatchObject({ passed: true, lostTokens: 0, efficiencyPercent: 100 });
 
@@ -57,19 +56,19 @@ describe('independent emitted-redline minimality', () => {
     expect(coarse.lostTokens).toBeGreaterThan(0);
   });
 
-  itAllure('handles repeated tokens conservatively', () => {
+  it('handles repeated tokens conservatively', () => {
     const result = check(['x x x'], ['x y x'], paragraph(`${plain('x ')}${del('x')}${ins('y')}${plain(' x')}`));
     expect(result).toMatchObject({ passed: true, lostTokens: 0 });
   });
 
-  itAllure('preserves punctuation and whitespace tokens across revision wrappers', () => {
+  it('preserves punctuation and whitespace tokens across revision wrappers', () => {
     const punctuation = check(['Hello, world!'], ['Hello, brave world!'], paragraph(`${plain('Hello, ')}${ins('brave ')}${plain('world!')}`));
     const whitespace = check(['a  b'], ['a  c b'], paragraph(`${plain('a  ')}${ins('c ')}${plain('b')}`));
     expect(punctuation.passed).toBe(true);
     expect(whitespace.passed).toBe(true);
   });
 
-  itAllure('does not charge ordinary Word run, tab, or proofing fragmentation as a revision', () => {
+  it('does not charge ordinary Word run, tab, or proofing fragmentation as a revision', () => {
     const runAndTab = check(
       ['Hourly Rate: \t$48.86  \t \tHourly rate includes: '],
       ['Hourly Rate: \t$48.86  \t \tHourly rate includes: '],
@@ -84,32 +83,32 @@ describe('independent emitted-redline minimality', () => {
     expect(splitUnderscore).toMatchObject({ passed: true, lostTokens: 0 });
   });
 
-  itAllure('admits true insertion and deletion without charging neighboring text', () => {
+  it('admits true insertion and deletion without charging neighboring text', () => {
     const insertion = check(['a b'], ['a x b'], paragraph(`${plain('a ')}${ins('x ')}${plain('b')}`));
     const deletion = check(['a x b'], ['a b'], paragraph(`${plain('a ')}${del('x ')}${plain('b')}`));
     expect(insertion.passed).toBe(true);
     expect(deletion.passed).toBe(true);
   });
 
-  itAllure('fails a physical delete-paragraph/insert-paragraph split instead of excluding it', () => {
+  it('fails a physical delete-paragraph/insert-paragraph split instead of excluding it', () => {
     const result = check(['keep old tail'], ['keep new tail'], `${paragraph(del('keep old tail'))}${paragraph(ins('keep new tail'))}`);
     expect(result.passed).toBe(false);
     expect(result.unresolvedTopologyParagraphs).toBe(1);
     expect(result.lostTokens).toBeGreaterThan(0);
   });
 
-  itAllure('fails if any repeated matching physical paragraph is coarse', () => {
+  it('fails if any repeated matching physical paragraph is coarse', () => {
     const body = `${paragraph(plain('same text'))}${paragraph(`${del('same text')}${ins('same text')}`)}`;
     const result = check(['same text', 'same text'], ['same text', 'same text'], body);
     expect(result.passed).toBe(false);
   });
 
-  itAllure('does not charge unanchored whitespace to a complete phrase replacement', () => {
+  it('does not charge unanchored whitespace to a complete phrase replacement', () => {
     const result = check(['alpha beta gamma'], ['delta epsilon zeta'], paragraph(`${del('alpha beta gamma')}${ins('delta epsilon zeta')}`));
     expect(result).toMatchObject({ passed: true, availableTokens: 0, preservedTokens: 0, lostTokens: 0 });
   });
 
-  itAllure('[REL-VERIFY-15] still charges whitespace anchored to a genuinely matched neighbor', () => {
+  it('[REL-VERIFY-15] still charges whitespace anchored to a genuinely matched neighbor', () => {
     const surgical = check(['alpha beta gamma'], ['alpha epsilon zeta'], paragraph(`${plain('alpha ')}${del('beta gamma')}${ins('epsilon zeta')}`));
     expect(surgical).toMatchObject({ passed: true, lostTokens: 0 });
 
@@ -119,33 +118,33 @@ describe('independent emitted-redline minimality', () => {
     expect(coarse.lostTokensByClass).toEqual({ lexical: 1, punctuation: 0, structural: 0, whitespace: 1 });
   });
 
-  itAllure('still fails a needless whitespace-only rewrite between kept words', () => {
+  it('still fails a needless whitespace-only rewrite between kept words', () => {
     const result = check(['alpha beta'], ['alpha beta'], paragraph(`${plain('alpha')}${del(' ')}${ins(' ')}${plain('beta')}`));
     expect(result.passed).toBe(false);
     expect(result.lostTokens).toBe(1);
     expect(result.lostTokensByClass).toEqual({ lexical: 0, punctuation: 0, structural: 0, whitespace: 1 });
   });
 
-  itAllure('does not let an ordinary whitespace run beyond a revision wrapper stand in for a rewritten anchored space', () => {
+  it('does not let an ordinary whitespace run beyond a revision wrapper stand in for a rewritten anchored space', () => {
     const body = paragraph(`${plain('alpha beta')}${del(' ')}${ins(' ')}${del('x')}${ins('y')}${plain(' ')}${del('gamma')}${ins('delta')}`);
     const result = check(['alpha beta x gamma'], ['alpha beta y delta'], body);
     expect(result.passed).toBe(false);
     expect(result.lostTokensByClass).toEqual({ lexical: 0, punctuation: 0, structural: 0, whitespace: 1 });
   });
 
-  itAllure('credits an anchored ordinary space despite an earlier repeated space', () => {
+  it('credits an anchored ordinary space despite an earlier repeated space', () => {
     const body = paragraph(`${del('x')}${ins('y')}${plain(' ')}${del('x')}${ins('y')}${plain(' x')}`);
     const result = check(['x x x'], ['y y x'], body);
     expect(result).toMatchObject({ passed: true, lostTokens: 0 });
   });
 
-  itAllure('credits an anchored ordinary space despite a later repeated space', () => {
+  it('credits an anchored ordinary space despite a later repeated space', () => {
     const body = paragraph(`${plain('x ')}${del('x')}${ins('y')}${plain(' ')}${del('x')}${ins('y')}`);
     const result = check(['x x x'], ['x y y'], body);
     expect(result).toMatchObject({ passed: true, lostTokens: 0 });
   });
 
-  itAllure('anchors shared leading indentation by position', () => {
+  it('anchors shared leading indentation by position', () => {
     const surgical = check(['  alpha'], ['  beta'], paragraph(`${plain('  ')}${del('alpha')}${ins('beta')}`));
     expect(surgical).toMatchObject({ passed: true, lostTokens: 0 });
 
@@ -154,7 +153,7 @@ describe('independent emitted-redline minimality', () => {
     expect(coarse.lostTokensByClass).toEqual({ lexical: 0, punctuation: 0, structural: 0, whitespace: 1 });
   });
 
-  itAllure('classifies a needlessly rewritten tab as structural loss', () => {
+  it('classifies a needlessly rewritten tab as structural loss', () => {
     const result = check(['alpha\tbeta'], ['alpha\tbeta'], paragraph(`${plain('alpha')}${del('\t')}${ins('\t')}${plain('beta')}`));
     expect(result.passed).toBe(false);
     expect(result.lostTokensByClass).toEqual({ lexical: 0, punctuation: 0, structural: 1, whitespace: 0 });

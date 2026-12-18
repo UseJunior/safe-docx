@@ -1,4 +1,4 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -7,14 +7,11 @@ import { fileURLToPath } from 'node:url';
 import { DocxArchive, DocxDocument, parseXml, buildSyntheticDocx, buildDocxFromParts } from '@usejunior/docx-core';
 import JSZip from 'jszip';
 import { XMLSerializer } from '@xmldom/xmldom';
-import { testAllure } from '../testing/allure-test.js';
 import { compareDocuments, acceptAllChanges, rejectAllChanges, extractTextWithParagraphs } from '../index.js';
 import { canonicalizeNoteArchiveIds, separateRepeatedNoteReferences } from './noteReferenceIdentity.js';
 import { AncillaryStorySafetyError } from './ancillaryFieldSafety.js';
 import { compareSourceProjectedFormattingFidelity } from './formattingFidelity.js';
 
-const TEST_FEATURE = 'Note reference identity';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: TEST_FEATURE });
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const moving = 'the complete paragraph with an attached explanatory note moves here';
 const stable = 'a long stable paragraph that remains in the same relative position';
@@ -215,7 +212,9 @@ async function expectSchemaValid(compared: Buffer, kinds: readonly NoteKind[]) {
 
 describe('inline endnote definitions remain bound to their source sides', () => {
   for (const kind of ['endnote', 'footnote'] as const) {
-    test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: kind === 'endnote' ? '17.11.7' : '17.11.14' })(`keeps edited and unchanged ${kind} anchors stable with tracked definition history`, async () => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.11.7
+    // @conformance ECMA-376 edition 5, Part 1 § 17.11.14
+    test(`keeps edited and unchanged ${kind} anchors stable with tracked definition history`, async () => {
       const options = { kinds: [kind], edited: { [kind]: [1] } };
       const original = await alignedNotes(false, options), revised = await alignedNotes(true, options);
       const result = await compareDocuments(original, revised);
@@ -231,7 +230,8 @@ describe('inline endnote definitions remain bound to their source sides', () => 
     ['an edited endnote beside unchanged footnotes', { kinds: ['footnote', 'endnote'], edited: { endnote: [4] } }, ['endnote']],
   ];
   for (const [name, options, stabilized] of cases) for (const detectMoves of [false, true]) {
-    test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.11.7' })(`binds ${name} on AST and complete-package projections with moves=${detectMoves}`, async () => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.11.7
+    test(`binds ${name} on AST and complete-package projections with moves=${detectMoves}`, async () => {
       const original = await alignedNotes(false, options), revised = await alignedNotes(true, options);
       const result = await compareDocuments(original, revised, { detectMoves });
       for (const kind of options.kinds ?? ['endnote']) await expectNoteBindingsResolve(kind, original, revised, result.document);
@@ -261,7 +261,8 @@ describe('inline endnote definitions remain bound to their source sides', () => 
 });
 
 describe('inline footnote definitions remain bound to their source sides', () => {
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.11.14' })('keeps aligned edited and unchanged footnote IDs sequential with matched definitions', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.14
+  test('keeps aligned edited and unchanged footnote IDs sequential with matched definitions', async () => {
     const original = await fiveAlignedFootnotes(false), revised = await fiveAlignedFootnotes(true);
     const result = await compareDocuments(original, revised);
     const archive = await DocxArchive.load(result.document);
@@ -312,7 +313,8 @@ describe('inline footnote definitions remain bound to their source sides', () =>
       }
     });
   }
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.11.14' })('keeps an aligned anchor stable while redlining its definition without superseded projection text', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.14
+  test('keeps an aligned anchor stable while redlining its definition without superseded projection text', async () => {
     const result = await compareDocuments(await inlineFootnoteAndMovedEndnote(false, false, false), await inlineFootnoteAndMovedEndnote(true, false, false));
     const archive = await DocxArchive.load(result.document);
     const document = parseXml(await archive.getDocumentXml());
@@ -324,7 +326,8 @@ describe('inline footnote definitions remain bound to their source sides', () =>
     expect(acceptAllChanges(notes)).not.toContain('Before');
     expect(rejectAllChanges(notes)).not.toContain('After');
   });
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.11.14' })('normalizes only note identities without touching other story IDs', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.14
+  test('normalizes only note identities without touching other story IDs', async () => {
     const archive = await DocxArchive.load(await inlineFootnoteAndMovedEndnote(false, false, true));
     archive.setFile('word/header-control.xml', `<w:hdr xmlns:w="${W}"><w:p><w:bookmarkStart w:id="01" w:name="keep"/><w:r><w:t>Unchanged story</w:t></w:r></w:p></w:hdr>`);
     const header = await archive.getFile('word/header-control.xml');
@@ -336,7 +339,8 @@ describe('inline footnote definitions remain bound to their source sides', () =>
     expect(await archive.getFile('word/header-control.xml')).toBe(header);
     expect(parseXml((await archive.getFile('word/settings.xml'))!).getElementsByTagNameNS(W, 'footnote')[0]!.getAttributeNS(W, 'id')).toBe('-1');
   });
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.11.14' })('still rejects contributing numeric-equivalent duplicate definitions', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.14
+  test('still rejects contributing numeric-equivalent duplicate definitions', async () => {
     const original = await inlineFootnoteAndMovedEndnote(false, false, false);
     const archive = await DocxArchive.load(await inlineFootnoteAndMovedEndnote(true, false, false));
     const definitions = parseXml((await archive.getFile('word/footnotes.xml'))!);
@@ -347,7 +351,8 @@ describe('inline footnote definitions remain bound to their source sides', () =>
     await expect(compareDocuments(original, await archive.save())).rejects.toMatchObject({ name: 'AncillaryStorySafetyError' });
   });
   for (const mixed of [false, true]) for (const lexical of [false, true]) for (const detectMoves of [false, true]) {
-    test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.11.14' })(`preserves inline ${mixed ? 'and moved endnote' : 'only'} bindings with lexical=${lexical}, moves=${detectMoves}`, async () => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.11.14
+    test(`preserves inline ${mixed ? 'and moved endnote' : 'only'} bindings with lexical=${lexical}, moves=${detectMoves}`, async () => {
       const result = await compareDocuments(await inlineFootnoteAndMovedEndnote(false, mixed, lexical), await inlineFootnoteAndMovedEndnote(true, mixed, lexical), { detectMoves });
       const archive = await DocxArchive.load(result.document);
       for (const [project, expected] of [[acceptAllChanges, 'After note text'], [rejectAllChanges, 'Before note text']] as const) {
@@ -498,7 +503,9 @@ sharedParagraphCases.push(
 describe('notes sharing one paragraph pair by ordinal', () => {
   for (const [name, notes] of sharedParagraphCases) for (const detectMoves of [false, true]) {
     const kinds = [...new Set(notes.map(note => note.kind))];
-    test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: kinds.includes('footnote') ? '17.11.14' : '17.11.7' })(`keeps ${name} bound with definition history with moves=${detectMoves}`, async () => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.11.14
+    // @conformance ECMA-376 edition 5, Part 1 § 17.11.7
+    test(`keeps ${name} bound with definition history with moves=${detectMoves}`, async () => {
       const original = await sharedParagraphNotes(false, notes), revised = await sharedParagraphNotes(true, notes);
       const result = await compareDocuments(original, revised, { detectMoves });
       for (const kind of kinds) {
@@ -509,7 +516,8 @@ describe('notes sharing one paragraph pair by ordinal', () => {
       await expectSchemaValid(result.document, kinds);
     });
   }
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.11.14' })('reconciles a paired body that gains a field beside a plain pair in place', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.14
+  test('reconciles a paired body that gains a field beside a plain pair in place', async () => {
     const notes: SharedParagraphNote[] = [{ kind: 'footnote', lead: VOYAGER, edited: true }, { kind: 'footnote', lead: MERIDIAN, edited: true }];
     const original = await sharedParagraphNotes(false, notes);
     const revisedArchive = await DocxArchive.load(await sharedParagraphNotes(true, notes));
@@ -617,7 +625,8 @@ describe('copied note identity safety', () => {
       await expectUnsafe(separateRepeatedNoteReferences(archive, xml), 'unsupported annotations or structure');
     });
   }
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.11.14' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.14
+  test(
     'binds lexical note identifiers rather than treating them as display numbers or positions', async () => {
       const { archive, document } = await repeatedNotes();
       const refs = document.getElementsByTagNameNS(W, 'footnoteReference');
@@ -753,7 +762,8 @@ describe('note-bearing paragraph reorders', () => {
 const reader = process.env.SAFE_DOCX_NOTE_READER_REQUIRED === '1' ? describe : describe.skip;
 reader('LibreOffice note-bearing paragraph projections', () => {
   for (const kind of ['footnote', 'endnote'] as const) {
-    test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.11.14' })(`keeps five edited and unchanged inline ${kind} bodies attached to their own anchors`, async () => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.11.14
+    test(`keeps five edited and unchanged inline ${kind} bodies attached to their own anchors`, async () => {
       const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
       const original = await fiveAlignedNotes(kind, false), revised = await fiveAlignedNotes(kind, true);
       const result = await compareDocuments(original, revised);
@@ -780,7 +790,8 @@ reader('LibreOffice note-bearing paragraph projections', () => {
     ['an edited endnote whose anchor format changes', { edited: { endnote: [1, 3] }, boldRevisedFirstAnchor: 'endnote' }, false],
   ];
   for (const [name, options, detectMoves] of readerCases) {
-    test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.11.7' })(`binds ${name} on both reader projections`, async () => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.11.7
+    test(`binds ${name} on both reader projections`, async () => {
       const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
       const original = await alignedNotes(false, options), revised = await alignedNotes(true, options);
       const compared = await compareDocuments(original, revised, { detectMoves });
@@ -800,7 +811,8 @@ reader('LibreOffice note-bearing paragraph projections', () => {
       expect(project(states[3]!)).toEqual(project(states[0]!));
     }, 180_000);
   }
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.11.14' })('keeps a lone stable footnote beside a moved endnote on both reader projections', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.14
+  test('keeps a lone stable footnote beside a moved endnote on both reader projections', async () => {
     const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
     const original = await inlineFootnoteAndMovedEndnote(false, true, false, false);
     const revised = await inlineFootnoteAndMovedEndnote(true, true, false, false);
@@ -818,7 +830,8 @@ reader('LibreOffice note-bearing paragraph projections', () => {
       .filter(n => n.getAttributeNS(T, 'note-class') === 'footnote').map(n => n.getElementsByTagNameNS(T, 'note-body')[0]!.textContent)).toEqual(['Stable footnote text']);
   }, 180_000);
   for (const mixed of [false, true]) for (const lexical of [false, true]) for (const detectMoves of [false, true]) {
-    test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.11.14' })(`resolves edited footnote ${mixed ? 'beside a moved endnote' : 'alone'} with lexical=${lexical}, moves=${detectMoves}`, async () => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.11.14
+    test(`resolves edited footnote ${mixed ? 'beside a moved endnote' : 'alone'} with lexical=${lexical}, moves=${detectMoves}`, async () => {
       const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
       const original = await inlineFootnoteAndMovedEndnote(false, mixed, lexical);
       const revised = await inlineFootnoteAndMovedEndnote(true, mixed, lexical);
@@ -838,7 +851,7 @@ reader('LibreOffice note-bearing paragraph projections', () => {
       expect(notes(results[3]!)).toEqual(notes(results[0]!));
     }, 180_000);
   }
-  test.openspec('Reject restores the original numbered paragraph').openspec('Accept permits correct renumbering')('restores outline numbering and paragraph formatting on both reader projections', async () => {
+  test('restores outline numbering and paragraph formatting on both reader projections', async () => {
     const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
     const numbered = async (revised: boolean) => {
       const tail = 'unchanged final paragraph after every numbered item';
@@ -990,7 +1003,9 @@ reader('LibreOffice note-bearing paragraph projections', () => {
 reader('LibreOffice notes sharing one paragraph', () => {
   const fieldPair: SharedParagraphNote[] = [{ kind: 'footnote', lead: VOYAGER, edited: true }, { kind: 'footnote', lead: MERIDIAN, edited: true }];
   for (const [name, notes] of sharedParagraphCases) {
-    test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: notes.some(note => note.kind === 'footnote') ? '17.11.14' : '17.11.7' })(`binds ${name} on both reader projections`, async () => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.11.14
+    // @conformance ECMA-376 edition 5, Part 1 § 17.11.7
+    test(`binds ${name} on both reader projections`, async () => {
       const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
       const original = await sharedParagraphNotes(false, notes), revised = await sharedParagraphNotes(true, notes);
       const compared = await compareDocuments(original, revised);
@@ -1011,7 +1026,8 @@ reader('LibreOffice notes sharing one paragraph', () => {
       expect(project(states[3]!)).toEqual(project(states[0]!));
     }, 180_000);
   }
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.11.14' })('binds a reconciled pair beside a field-bearing fallback pair on both reader projections', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.14
+  test('binds a reconciled pair beside a field-bearing fallback pair on both reader projections', async () => {
     const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
     const original = await sharedParagraphNotes(false, fieldPair);
     const revisedArchive = await DocxArchive.load(await sharedParagraphNotes(true, fieldPair));

@@ -8,14 +8,11 @@
  * with the snapshot; the other author's surviving marker must follow the
  * restored properties, not precede them.
  */
-import { describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { parseXml } from './xml.js';
 import { rejectChanges } from './reject_changes.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Row marker schema order on reject' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.37' });
 
 const DT = 'w:date="2026-12-05T00:00:00Z"';
 const wrap = (trPr: string) =>
@@ -29,6 +26,7 @@ const trPrChildren = (doc: Document) => {
 
 describe('selective reject of a row trPrChange beside a foreign row marker', () => {
   for (const markers of [['ins'], ['del'], ['ins', 'del']]) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.37
     test(`the surviving ${markers.join('+')} marker follows the restored row properties`, () => {
       const live = markers.map((name, i) => `<w:${name} w:id="${10 + i}" w:author="Human" ${DT}/>`).join('');
       const doc = parseXml(wrap(
@@ -43,6 +41,7 @@ describe('selective reject of a row trPrChange beside a foreign row marker', () 
     });
   }
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.37
   test('a snapshot with no properties leaves only the surviving marker', () => {
     const doc = parseXml(wrap(
       `<w:trPr><w:tblHeader/><w:ins w:id="10" w:author="Human" ${DT}/>` +

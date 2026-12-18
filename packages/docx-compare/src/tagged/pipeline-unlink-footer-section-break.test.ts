@@ -21,10 +21,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxArchive, DocxDocument, OOXML, parseXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { testAllure } from '../testing/allure-test.js';
 import { extractRoundTripComparisonText } from '../fieldComparisonSemantics.js';
 import { compareDocumentsAtomizer } from './pipeline.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
@@ -33,16 +32,6 @@ import {
   pageStorySlots,
   resolveEffectiveStoryBindings,
 } from './effectiveStoryBindings.js';
-
-const TEST_FEATURE = 'Unlinked Footer Beside Section Break';
-
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE, severity: 'critical' })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.2' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '20.4.2.38' },
-  );
 
 const W_NS = OOXML.W_NS;
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -226,6 +215,8 @@ const DIRECTIONS = [
 describe("Word's unlink-from-previous footer beside a section break (#1500)", () => {
   for (const direction of DIRECTIONS) {
     for (const style of STYLES) {
+      // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+      // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
       test(`${direction.label}, ${style} footer: Accept All shows the revised footers and Reject All the original footers`, async () => {
         const original = await direction.original(style);
         const revised = await direction.revised(style);
@@ -258,6 +249,8 @@ describe("Word's unlink-from-previous footer beside a section break (#1500)", ()
     }
   }
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
   test('break added, first-page and default DrawingML footers both unlinked: every copied drawing gets its own id', async () => {
     const body = (breakReferences?: string): string =>
       paragraph('Alpha paragraph.') +

@@ -2,9 +2,8 @@ import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
-import { afterEach, describe, expect } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
 import { parseXml, serializeXml } from '@usejunior/docx-core';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { creationGrammarHelp } from '../cli-help.js';
 import { lintCreationSource, runCreateCommand } from './cli-create.js';
 import { createDocumentFromMarkdoc, crossReferenceStyleCheck } from './create.js';
@@ -13,16 +12,6 @@ import { projectSourceText } from './oracle.js';
 import { resolveCreationProfile } from './profile.js';
 import { pullCreationEdits } from './pull.js';
 import { readCreatedDocx } from './readback.js';
-
-const TEST_FEATURE = 'update-created-auto-cross-references';
-const test = testAllure
-  .epic('DOCX Markdoc')
-  .withLabels({
-    feature: TEST_FEATURE,
-    story: 'Issue 1824 auto-xref links lists after a singular word, self-references, parenthetical references and comma clauses',
-    severity: 'normal',
-  })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.5.51' });
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const PROFILE = { crossReference: {} };
@@ -129,7 +118,8 @@ afterEach(async () => {
 });
 
 describe('Traceability: auto-xref links the references #1824 found left as text', () => {
-  test.openspec('[SDX-MDOC-AUTOXREF-08] a list after a singular word links every number of the first number form')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'Scenario: a list after a singular word links every number of the first number form',
     async () => {
       expect(linked('Under Section 2.01 or 2.02; as set out in Section 2.01(a)(i), 2.01(a)(ii) or 2.02(a)(i); Article II or III; section 2.01 or 3.01; Section 2.01(a) and 2.02(b); Article II and III.')).toBe(
@@ -262,7 +252,8 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
     },
   );
 
-  test.openspec('[SDX-MDOC-AUTOXREF-09] a body reference to the Section or Article it sits in is linked')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'Scenario: a body reference to the Section or Article it sits in is linked',
     async () => {
       const source = agreement(['The provisions of this Section 3.02 survive Closing, as do this Article III and Section 3.02(a).', '', 'Under this Section 3.02, each of the Parties shall execute such further documents.']);
@@ -277,7 +268,8 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
     },
   );
 
-  test.openspec('[SDX-MDOC-AUTOXREF-10] references in a parenthetical after a reference are linked by their own rules')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'Scenario: references in a parenthetical after a reference are linked by their own rules',
     async () => {
       expect(linked('Article II (other than Section 2.01, to the extent Sections 2.02 and 3.01 apply) applies.')).toBe(
@@ -427,7 +419,8 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
     },
   );
 
-  test.openspec('[SDX-MDOC-AUTOXREF-11] a comma clause after a citation names another document only when its object can be one')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'Scenario: a comma clause after a citation names another document only when its object can be one',
     async () => {
       expect(linked('Any waiver of Sections 2.01, 2.02, 3.01(e) and 3.02, each of the Parties hereby agrees.')).toBe(
@@ -452,7 +445,8 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
     },
   );
 
-  test.openspec('[SDX-MDOC-XREFSUFFIX-01] a clause suffix after a fallback field is set in the cross-reference style')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'Scenario: a clause suffix after a fallback field is set in the cross-reference style',
     async () => {
       const source = agreement(['Under Section 2.01(a) and Sections 2.01(b) and 3.01(c)(i).']);
@@ -516,7 +510,8 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
     },
   );
 
-  test.openspec('[SDX-MDOC-XREFSUFFIX-02] a suffix that is not clause parts, or on a reference that takes no style, fails before any output')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'Scenario: a suffix that is not clause parts, or on a reference that takes no style, fails before any output',
     async () => {
       const directory = await mkdtemp(path.join(tmpdir(), 'xref-suffix-'));
@@ -546,7 +541,8 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
     },
   );
 
-  test.openspec('[SDX-MDOC-AUTOXREF-14] a profile styles the exact automatic reference label, space, number and suffix')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'Scenario: a profile styles the exact automatic reference label, space, number and suffix',
     async () => {
       const source = agreement([
@@ -632,7 +628,8 @@ describe('Traceability: auto-xref links the references #1824 found left as text'
     },
   );
 
-  test.openspec('[SDX-MDOC-AUTOXREF-12] the issue examples build with every intended number linked and the text unchanged')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'Scenario: the issue examples build with every intended number linked and the text unchanged',
     async () => {
       const body = [

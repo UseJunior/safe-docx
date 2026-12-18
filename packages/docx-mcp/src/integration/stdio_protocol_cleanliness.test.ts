@@ -35,14 +35,10 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, afterEach } from 'vitest';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
+import { describe, expect, afterEach, test } from 'vitest';
 import { createTrackedTempDir, registerCleanup } from '../testing/session-test-utils.js';
 import { DocxDocument, getParagraphText, OOXML, replaceParagraphTextRange } from '@usejunior/docx-core';
 
-const test = testAllure.epic('Document Comparison').withLabels({
-  feature: 'Stdio Protocol Cleanliness',
-});
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -196,13 +192,13 @@ describe('MCP stdio protocol cleanliness under concurrent compare_documents', ()
 
   test(
     'overlapping tools/call comparisons of a real document leave every stdout line valid JSON-RPC',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       const tmpDir = await createTrackedTempDir('safe-docx-stdio-cleanliness-');
       const revisedPath = path.join(tmpDir, 'mutual-nda-revised.docx');
       const outputA = path.join(tmpDir, 'redline-a.docx');
       const outputB = path.join(tmpDir, 'redline-b.docx');
 
-      await given('the real MCP server running over stdio and a real NDA with a revised copy', async () => {
+      {
         await writeMinimallyRevisedCopy(REAL_DOCUMENT, revisedPath);
         probe = new StdioProbe();
         probe.send({
@@ -218,11 +214,11 @@ describe('MCP stdio protocol cleanliness under concurrent compare_documents', ()
         const initResponse = await probe.waitForResponse(1, 60_000);
         expect(initResponse.error).toBeUndefined();
         probe.send({ jsonrpc: '2.0', method: 'notifications/initialized' });
-      });
+      }
 
       let resultA: Record<string, unknown>;
       let resultB: Record<string, unknown>;
-      await when('two compare_documents tools/call requests are issued back-to-back', async () => {
+      {
         const callParams = (savePath: string) => ({
           name: 'compare_documents',
           arguments: {
@@ -245,9 +241,9 @@ describe('MCP stdio protocol cleanliness under concurrent compare_documents', ()
         ]);
         resultA = parseToolResult(responseA);
         resultB = parseToolResult(responseB);
-      });
+      }
 
-      await then('both comparisons succeed and every stdout line parses as JSON-RPC', async () => {
+      {
         expect(resultA.success, JSON.stringify(resultA)).toBe(true);
         expect(resultB.success, JSON.stringify(resultB)).toBe(true);
         await fs.access(outputA);
@@ -261,19 +257,19 @@ describe('MCP stdio protocol cleanliness under concurrent compare_documents', ()
           }, `non-JSON line on the stdio protocol stream: ${line}`).not.toThrow();
           expect(parsed?.jsonrpc, `stdout line is JSON but not JSON-RPC: ${line}`).toBe('2.0');
         }
-      });
+      }
     },
     120_000,
   );
 
   test(
     'DOCX_COMPARISON_DEBUG=1 keeps stdout pure JSON-RPC and routes diagnostics to stderr',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       const tmpDir = await createTrackedTempDir('safe-docx-stdio-debug-');
       const revisedPath = path.join(tmpDir, 'mutual-nda-revised.docx');
       const outputPath = path.join(tmpDir, 'redline-debug.docx');
 
-      await given('the real MCP server running over stdio with DOCX_COMPARISON_DEBUG enabled', async () => {
+      {
         await writeMinimallyRevisedCopy(REAL_DOCUMENT, revisedPath);
         probe = new StdioProbe({ DOCX_COMPARISON_DEBUG: '1' });
         probe.send({
@@ -289,27 +285,25 @@ describe('MCP stdio protocol cleanliness under concurrent compare_documents', ()
         const initResponse = await probe.waitForResponse(1, 60_000);
         expect(initResponse.error).toBeUndefined();
         probe.send({ jsonrpc: '2.0', method: 'notifications/initialized' });
-      });
+      }
 
       let result: Record<string, unknown>;
-      await when('a compare_documents tools/call request runs with debug diagnostics live', async () => {
-        probe!.send({
-          jsonrpc: '2.0',
-          id: 2,
-          method: 'tools/call',
-          params: {
-            name: 'compare_documents',
-            arguments: {
-              original_file_path: REAL_DOCUMENT,
-              revised_file_path: revisedPath,
-              save_to_local_path: outputPath,
-            },
+      probe!.send({
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: {
+          name: 'compare_documents',
+          arguments: {
+            original_file_path: REAL_DOCUMENT,
+            revised_file_path: revisedPath,
+            save_to_local_path: outputPath,
           },
-        });
-        result = parseToolResult(await probe!.waitForResponse(2, 90_000));
+        },
       });
+      result = parseToolResult(await probe!.waitForResponse(2, 90_000));
 
-      await then('the comparison succeeds and every stdout line parses as JSON-RPC', async () => {
+      {
         expect(result.success, JSON.stringify(result)).toBe(true);
         await fs.access(outputPath);
 
@@ -320,14 +314,14 @@ describe('MCP stdio protocol cleanliness under concurrent compare_documents', ()
           }, `non-JSON line on the stdio protocol stream: ${line}`).not.toThrow();
           expect(parsed?.jsonrpc, `stdout line is JSON but not JSON-RPC: ${line}`).toBe('2.0');
         }
-      });
+      }
 
-      await then('the debug diagnostics appear on stderr instead of vanishing', () => {
+      {
         // Guards against "fixing" the corruption by deleting the diagnostics:
         // the enabled debug output must still exist, on the stderr channel.
         const stderrText = probe!.stderrChunks.join('');
         expect(stderrText, 'expected DOCX_COMPARISON_DEBUG diagnostics on stderr').toContain('[DEBUG] [');
-      });
+      }
     },
     120_000,
   );

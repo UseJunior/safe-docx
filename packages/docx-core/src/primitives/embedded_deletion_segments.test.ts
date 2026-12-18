@@ -1,6 +1,5 @@
-import { afterEach, describe, expect, vi } from 'vitest';
+import { afterEach, describe, expect, vi, test } from 'vitest';
 import { XMLSerializer } from '@xmldom/xmldom';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { buildDocxFromBodyXml, resultText } from '../testing/ooxml-fixtures.js';
 import * as paragraphIndex from './paragraph-index.js';
 import { acceptChanges } from './accept_changes.js';
@@ -11,12 +10,6 @@ import { getParagraphText, replaceParagraphTextRange } from './text.js';
 import { parseXml, serializeXml } from './xml.js';
 import { DocxZip } from './zip.js';
 
-const TEST_FEATURE = 'refactor-embedded-deletion-segments';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: TEST_FEATURE })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.14' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.15' },
-  );
 const trackedContext = () => createRevisionContext({
   author: 'Range test', date: '2026-11-07T12:00:00Z', idState: createRevisionIdState(),
 });
@@ -61,10 +54,12 @@ afterEach(() => vi.restoreAllMocks());
 
 describe('replacement endpoint validation before any DOM write (#1312)', () => {
   for (const invalid of ['reversed', 'detached start', 'detached end', 'non-sibling', 'unreachable end'] as const) {
-    test.openspec('Inconsistent endpoints fail without partial mutation')(`refuses ${invalid} indexed endpoints without changing the entire DOM`, async ({ given, when, then }: AllureBddContext) => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+    test(`refuses ${invalid} indexed endpoints without changing the entire DOM`, async () => {
       const { doc, p } = await fixture(resultText('Alpha') + resultText('Bravo'));
       const index = paragraphIndex.buildParagraphIndex(p);
-      await given('an inconsistent run index injected at the read boundary', () => {
+      {
         if (invalid === 'reversed') index.runs.reverse();
         if (invalid === 'detached start') p.removeChild(index.runs[0]!.element);
         if (invalid === 'detached end') p.removeChild(index.runs[1]!.element);
@@ -78,27 +73,23 @@ describe('replacement endpoint validation before any DOM write (#1312)', () => {
           Object.defineProperty(index.runs[0]!.element, 'nextSibling', { value: null, configurable: true });
         }
         vi.spyOn(paragraphIndex, 'buildParagraphIndex').mockReturnValue(index);
-      });
+      }
       const before = serializeXml(doc);
       const writes = vi.spyOn(p, 'insertBefore');
-      await when('a partial replacement would otherwise split both boundaries', () => {
-        expect(() => replaceParagraphTextRange(p, 1, 9, 'X', trackedContext())).toThrow();
-      });
-      await then('validation precedes splitting and preserves all XML', () => {
-        expect(writes).not.toHaveBeenCalled();
-        expect(serializeXml(doc)).toBe(before);
-      });
+      expect(() => replaceParagraphTextRange(p, 1, 9, 'X', trackedContext())).toThrow();
+      expect(writes).not.toHaveBeenCalled();
+      expect(serializeXml(doc)).toBe(before);
     });
   }
 
   for (const [start, end] of [[4, 2], [-1, 2], [0, 11]]) {
-    test(`refuses invalid numeric range [${start}, ${end}) without mutation`, async ({ then }: AllureBddContext) => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+    test(`refuses invalid numeric range [${start}, ${end}) without mutation`, async () => {
       const { doc, p } = await fixture(resultText('AlphaBravo'));
       const before = serializeXml(doc);
-      await then('the original DOM survives the failed edit', () => {
-        expect(() => replaceParagraphTextRange(p, start!, end!, 'X')).toThrow('Invalid range');
-        expect(serializeXml(doc)).toBe(before);
-      });
+      expect(() => replaceParagraphTextRange(p, start!, end!, 'X')).toThrow('Invalid range');
+      expect(serializeXml(doc)).toBe(before);
     });
   }
 });
@@ -125,23 +116,21 @@ describe('local deletion segments preserve accepted/rejected DOCX order (#1312)'
     { name: 'nested supported wrappers', xml: `<w:sdt><w:sdtContent><w:hyperlink w:anchor="target">${resultText('Alpha')}${run(drawing)}${resultText('Bravo')}</w:hyperlink></w:sdtContent></w:sdt>`, start: 1, end: 9 },
   ];
   for (const scenario of cases) {
-    test.openspec('A single-node range is reachable').openspec('Accept and reject survive DOCX serialization')(`${scenario.name}: accept matches clean editing and reject restores complete order after save/reopen`, async ({ given, when, then }: AllureBddContext) => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+    test(`${scenario.name}: accept matches clean editing and reject restores complete order after save/reopen`, async () => {
       const { zip, doc, p } = await fixture(scenario.xml);
       const original = contentOrder(p);
       const originalText = getParagraphText(p);
       const clean = await fixture(scenario.xml);
-      await given('an independently edited untracked reference', () => {
-        replaceParagraphTextRange(clean.p, scenario.start, scenario.end, 'X');
-      });
-      await when('the same range is edited with tracked changes and saved/reopened', async () => {
-        replaceParagraphTextRange(p, scenario.start, scenario.end, 'X', trackedContext());
-      });
+      replaceParagraphTextRange(clean.p, scenario.start, scenario.end, 'X');
+      replaceParagraphTextRange(p, scenario.start, scenario.end, 'X', trackedContext());
       const saved = await reopen(zip, doc);
       const accepted = parseXml(serializeXml(saved));
       const rejected = parseXml(serializeXml(saved));
       acceptChanges(accepted);
       rejectChanges(rejected);
-      await then('both projections preserve every text character and object subtree in order', async () => {
+      {
         const acceptedAgain = await reopen(zip, accepted);
         const rejectedAgain = await reopen(zip, rejected);
         expect(getParagraphText(firstParagraph(acceptedAgain))).toBe(originalText.slice(0, scenario.start) + 'X' + originalText.slice(scenario.end));
@@ -150,7 +139,7 @@ describe('local deletion segments preserve accepted/rejected DOCX order (#1312)'
         expect(contentOrder(firstParagraph(rejectedAgain))).toEqual(original);
         expect(acceptedAgain.getElementsByTagNameNS(OOXML.W_NS, 'del').length).toBe(0);
         expect(rejectedAgain.getElementsByTagNameNS(OOXML.W_NS, 'ins').length).toBe(0);
-      });
+      }
     });
   }
 });

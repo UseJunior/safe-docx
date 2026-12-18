@@ -2,23 +2,14 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { parseXml, type InlineSpec, type ParagraphSpec } from '@usejunior/docx-core';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { compileMarkdoc } from '../compile.js';
 import { importDocxToMarkdoc } from '../import.js';
 import { defaultPdfRenderTools } from '../pdf/tools.js';
 import { requiredPdfText, runCreateCommand } from './cli-create.js';
 import { createDocumentFromMarkdoc, type CreationCertificate } from './create.js';
 import { projectSourceText } from './oracle.js';
-
-const TEST_FEATURE = 'add-text-cross-references';
-const test = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Issue 1259 text cross-references in created documents',
-  severity: 'critical',
-});
-const conforming = test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.5.51' });
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -109,7 +100,8 @@ async function failure(source: string): Promise<{ code?: string; line?: number }
 }
 
 describe('Traceability: text cross-references in created documents', () => {
-  conforming.openspec('[SDX-MDOC-XREFTEXT-01] show="text" cross-references show the target text without its number or footnote marks')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'Scenario: show="text" cross-references show the target text without its number or footnote marks',
     async () => {
       const created = await createDocumentFromMarkdoc(SOURCE);
@@ -171,7 +163,7 @@ describe('Traceability: text cross-references in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-XREFTEXT-02] malformed text cross-references fail closed with a code and a line')(
+  test(
     'Scenario: malformed text cross-references fail closed with a code and a line',
     async () => {
       const heading = '# T\n\n## Price {% #price %}\n\n';
@@ -200,7 +192,7 @@ describe('Traceability: text cross-references in created documents', () => {
     },
   );
 
-  test.openspec("[SDX-MDOC-XREFTEXT-03] verification checks each text cross-reference's instruction, target and bookmarked text")(
+  test(
     "Scenario: verification checks each text cross-reference's instruction, target and bookmarked text",
     async () => {
       const source = '# T\n\n## Notices {% #notices %}\n\n## Governing Law {% #law %}\n\n## Notices {% #notices-again %}\n\nSee {% xref to="law" show="text" /%}.\n';
@@ -249,7 +241,7 @@ describe('Traceability: text cross-references in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-XREFTEXT-04] the CLI summary counts text cross-references')(
+  test(
     'Scenario: the CLI summary counts text cross-references',
     async () => {
       const dir = await mkdtemp(path.join(os.tmpdir(), 'sdx-create-xref-text-summary-'));
@@ -271,7 +263,7 @@ describe('Traceability: text cross-references in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-XREFTEXT-05] text cross-references import as xref tags and the PDF checks expect the same text')(
+  test(
     'Scenario: text cross-references import as xref tags and the PDF checks expect the same text',
     async () => {
       const created = await createDocumentFromMarkdoc(SOURCE);
@@ -302,7 +294,7 @@ const realTools = defaultPdfRenderTools();
 const describeWithLibreOffice = realTools.resolve('soffice') && realTools.resolve('pdftotext') ? describe : describe.skip;
 
 describeWithLibreOffice('Traceability: text cross-references in a real LibreOffice PDF', () => {
-  test.openspec('[SDX-MDOC-XREFTEXT-06] a real LibreOffice PDF of text cross-references passes the PDF checks')(
+  test(
     'Scenario: a real LibreOffice PDF of text cross-references passes the PDF checks',
     async () => {
       const dir = await mkdtemp(path.join(os.tmpdir(), 'sdx-create-xref-text-'));

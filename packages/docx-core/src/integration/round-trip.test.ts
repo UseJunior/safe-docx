@@ -9,10 +9,8 @@
  * This is the gold standard for comparison correctness.
  */
 
-import { describe, expect, beforeAll } from 'vitest';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
+import { describe, expect, beforeAll, test } from 'vitest';
 
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Round-Trip Correctness' });
 import { readFile } from 'fs/promises';
 import { join, dirname } from 'path';
 import { compareDocuments } from '@usejunior/docx-compare';
@@ -70,14 +68,12 @@ const fixturesPath = join(dirname(import.meta.url.replace('file://', '')), '../t
 
 describe('Round-Trip Tests - Accept All Changes', () => {
   describe('Simple Fixtures', () => {
-    test('simple-word-change: accept changes should match revised', async ({ given, when, then }: AllureBddContext) => {
+    test('simple-word-change: accept changes should match revised', async () => {
       let original: Buffer, revised: Buffer;
-      await given('simple-word-change fixture documents are loaded', async () => {
-        original = await readFile(join(fixturesPath, 'simple-word-change', 'original.docx'));
-        revised = await readFile(join(fixturesPath, 'simple-word-change', 'revised.docx'));
-      });
+      original = await readFile(join(fixturesPath, 'simple-word-change', 'original.docx'));
+      revised = await readFile(join(fixturesPath, 'simple-word-change', 'revised.docx'));
       let acceptedText: string, revisedText: string;
-      await when('documents are compared and all changes are accepted', async () => {
+      {
         // Compare documents
         const result = await compareDocuments(original, revised, {});
 
@@ -91,8 +87,8 @@ describe('Round-Trip Tests - Accept All Changes', () => {
         const revisedArchive = await DocxArchive.load(revised);
         const revisedXml = await revisedArchive.getDocumentXml();
         revisedText = extractTextWithParagraphs(revisedXml);
-      });
-      await then('accepted text matches revised text', () => {
+      }
+      {
         const comparison = compareTexts(revisedText, acceptedText);
 
         console.log('\n[simple-word-change] Accept changes comparison:');
@@ -106,17 +102,15 @@ describe('Round-Trip Tests - Accept All Changes', () => {
         }
 
         expect(comparison.normalizedIdentical).toBe(true);
-      });
+      }
     });
 
-    test('paragraph-insert: accept changes should match revised', async ({ given, when, then }: AllureBddContext) => {
+    test('paragraph-insert: accept changes should match revised', async () => {
       let original: Buffer, revised: Buffer;
-      await given('paragraph-insert fixture documents are loaded', async () => {
-        original = await readFile(join(fixturesPath, 'paragraph-insert', 'original.docx'));
-        revised = await readFile(join(fixturesPath, 'paragraph-insert', 'revised.docx'));
-      });
+      original = await readFile(join(fixturesPath, 'paragraph-insert', 'original.docx'));
+      revised = await readFile(join(fixturesPath, 'paragraph-insert', 'revised.docx'));
       let acceptedText: string, revisedText: string;
-      await when('documents are compared and all changes are accepted', async () => {
+      {
         const result = await compareDocuments(original, revised, {});
 
         const resultArchive = await DocxArchive.load(result.document);
@@ -127,8 +121,8 @@ describe('Round-Trip Tests - Accept All Changes', () => {
         const revisedArchive = await DocxArchive.load(revised);
         const revisedXml = await revisedArchive.getDocumentXml();
         revisedText = extractTextWithParagraphs(revisedXml);
-      });
-      await then('accepted text matches revised text', () => {
+      }
+      {
         const comparison = compareTexts(revisedText, acceptedText);
 
         console.log('\n[paragraph-insert] Accept changes comparison:');
@@ -137,17 +131,15 @@ describe('Round-Trip Tests - Accept All Changes', () => {
         console.log(`  Normalized identical: ${comparison.normalizedIdentical}`);
 
         expect(comparison.normalizedIdentical).toBe(true);
-      });
+      }
     });
 
-    test('paragraph-delete: accept changes should match revised', async ({ given, when, then }: AllureBddContext) => {
+    test('paragraph-delete: accept changes should match revised', async () => {
       let original: Buffer, revised: Buffer;
-      await given('paragraph-delete fixture documents are loaded', async () => {
-        original = await readFile(join(fixturesPath, 'paragraph-delete', 'original.docx'));
-        revised = await readFile(join(fixturesPath, 'paragraph-delete', 'revised.docx'));
-      });
+      original = await readFile(join(fixturesPath, 'paragraph-delete', 'original.docx'));
+      revised = await readFile(join(fixturesPath, 'paragraph-delete', 'revised.docx'));
       let acceptedText: string, revisedText: string;
-      await when('documents are compared and all changes are accepted', async () => {
+      {
         const result = await compareDocuments(original, revised, {});
 
         const resultArchive = await DocxArchive.load(result.document);
@@ -158,8 +150,8 @@ describe('Round-Trip Tests - Accept All Changes', () => {
         const revisedArchive = await DocxArchive.load(revised);
         const revisedXml = await revisedArchive.getDocumentXml();
         revisedText = extractTextWithParagraphs(revisedXml);
-      });
-      await then('accepted text matches revised text', () => {
+      }
+      {
         const comparison = compareTexts(revisedText, acceptedText);
 
         console.log('\n[paragraph-delete] Accept changes comparison:');
@@ -168,17 +160,15 @@ describe('Round-Trip Tests - Accept All Changes', () => {
         console.log(`  Normalized identical: ${comparison.normalizedIdentical}`);
 
         expect(comparison.normalizedIdentical).toBe(true);
-      });
+      }
     });
 
-    test('no-change: accept changes should match both original and revised', async ({ given, when, then }: AllureBddContext) => {
+    test('no-change: accept changes should match both original and revised', async () => {
       let original: Buffer, revised: Buffer;
-      await given('no-change fixture documents are loaded', async () => {
-        original = await readFile(join(fixturesPath, 'no-change', 'original.docx'));
-        revised = await readFile(join(fixturesPath, 'no-change', 'revised.docx'));
-      });
+      original = await readFile(join(fixturesPath, 'no-change', 'original.docx'));
+      revised = await readFile(join(fixturesPath, 'no-change', 'revised.docx'));
       let acceptedText: string, revisedText: string;
-      await when('identical documents are compared and all changes are accepted', async () => {
+      {
         const result = await compareDocuments(original, revised, {});
 
         const resultArchive = await DocxArchive.load(result.document);
@@ -189,15 +179,15 @@ describe('Round-Trip Tests - Accept All Changes', () => {
         const revisedArchive = await DocxArchive.load(revised);
         const revisedXml = await revisedArchive.getDocumentXml();
         revisedText = extractTextWithParagraphs(revisedXml);
-      });
-      await then('accepted text matches revised text', () => {
+      }
+      {
         const comparison = compareTexts(revisedText, acceptedText);
 
         console.log('\n[no-change] Accept changes comparison:');
         console.log(`  Normalized identical: ${comparison.normalizedIdentical}`);
 
         expect(comparison.normalizedIdentical).toBe(true);
-      });
+      }
     });
   });
 
@@ -211,10 +201,9 @@ describe('Round-Trip Tests - Accept All Changes', () => {
     // close to the historical 180-second ceiling on CI-class hosts.
     }, ILPA_COMPARISON_HOOK_TIMEOUT_MS);
 
-    test('accept all changes should produce text matching revised document', async ({ given, when, then }: AllureBddContext) => {
-      await given('ILPA comparison result is pre-computed in beforeAll', () => {});
+    test('accept all changes should produce text matching revised document', async () => {
       let acceptedText: string, revisedText: string;
-      await when('all changes are accepted from the comparison result', async () => {
+      {
         // Extract text from comparison result after accepting changes
         const resultArchive = await DocxArchive.load(comparisonResult.document);
         const resultXml = await resultArchive.getDocumentXml();
@@ -229,8 +218,8 @@ describe('Round-Trip Tests - Accept All Changes', () => {
         // Save for debugging
         await writeIntegrationArtifact('accepted_text.txt', acceptedText);
         await writeIntegrationArtifact('revised_text.txt', revisedText);
-      });
-      await then('accepted text matches the revised document text', () => {
+      }
+      {
         const comparison = compareTexts(revisedText, acceptedText);
 
         console.log('\n[ILPA Large Doc] Accept changes comparison:');
@@ -246,21 +235,19 @@ describe('Round-Trip Tests - Accept All Changes', () => {
 
         // This is the critical assertion
         expect(comparison.normalizedIdentical).toBe(true);
-      });
+      }
     });
   });
 });
 
 describe('Round-Trip Tests - Reject All Changes', () => {
   describe('Simple Fixtures', () => {
-    test('simple-word-change: reject changes should match original', async ({ given, when, then }: AllureBddContext) => {
+    test('simple-word-change: reject changes should match original', async () => {
       let original: Buffer, revised: Buffer;
-      await given('simple-word-change fixture documents are loaded', async () => {
-        original = await readFile(join(fixturesPath, 'simple-word-change', 'original.docx'));
-        revised = await readFile(join(fixturesPath, 'simple-word-change', 'revised.docx'));
-      });
+      original = await readFile(join(fixturesPath, 'simple-word-change', 'original.docx'));
+      revised = await readFile(join(fixturesPath, 'simple-word-change', 'revised.docx'));
       let rejectedText: string, originalText: string;
-      await when('documents are compared and all changes are rejected', async () => {
+      {
         const result = await compareDocuments(original, revised, {});
 
         const resultArchive = await DocxArchive.load(result.document);
@@ -271,8 +258,8 @@ describe('Round-Trip Tests - Reject All Changes', () => {
         const originalArchive = await DocxArchive.load(original);
         const originalXml = await originalArchive.getDocumentXml();
         originalText = extractTextWithParagraphs(originalXml);
-      });
-      await then('rejected text matches original text', () => {
+      }
+      {
         const comparison = compareTexts(originalText, rejectedText);
 
         console.log('\n[simple-word-change] Reject changes comparison:');
@@ -286,17 +273,15 @@ describe('Round-Trip Tests - Reject All Changes', () => {
         }
 
         expect(comparison.normalizedIdentical).toBe(true);
-      });
+      }
     });
 
-    test('paragraph-insert: reject changes should match original', async ({ given, when, then }: AllureBddContext) => {
+    test('paragraph-insert: reject changes should match original', async () => {
       let original: Buffer, revised: Buffer;
-      await given('paragraph-insert fixture documents are loaded', async () => {
-        original = await readFile(join(fixturesPath, 'paragraph-insert', 'original.docx'));
-        revised = await readFile(join(fixturesPath, 'paragraph-insert', 'revised.docx'));
-      });
+      original = await readFile(join(fixturesPath, 'paragraph-insert', 'original.docx'));
+      revised = await readFile(join(fixturesPath, 'paragraph-insert', 'revised.docx'));
       let rejectedText: string, originalText: string;
-      await when('documents are compared and all changes are rejected', async () => {
+      {
         const result = await compareDocuments(original, revised, {});
 
         const resultArchive = await DocxArchive.load(result.document);
@@ -307,8 +292,8 @@ describe('Round-Trip Tests - Reject All Changes', () => {
         const originalArchive = await DocxArchive.load(original);
         const originalXml = await originalArchive.getDocumentXml();
         originalText = extractTextWithParagraphs(originalXml);
-      });
-      await then('rejected text matches original text', () => {
+      }
+      {
         const comparison = compareTexts(originalText, rejectedText);
 
         console.log('\n[paragraph-insert] Reject changes comparison:');
@@ -317,17 +302,15 @@ describe('Round-Trip Tests - Reject All Changes', () => {
         console.log(`  Normalized identical: ${comparison.normalizedIdentical}`);
 
         expect(comparison.normalizedIdentical).toBe(true);
-      });
+      }
     });
 
-    test('paragraph-delete: reject changes should match original', async ({ given, when, then }: AllureBddContext) => {
+    test('paragraph-delete: reject changes should match original', async () => {
       let original: Buffer, revised: Buffer;
-      await given('paragraph-delete fixture documents are loaded', async () => {
-        original = await readFile(join(fixturesPath, 'paragraph-delete', 'original.docx'));
-        revised = await readFile(join(fixturesPath, 'paragraph-delete', 'revised.docx'));
-      });
+      original = await readFile(join(fixturesPath, 'paragraph-delete', 'original.docx'));
+      revised = await readFile(join(fixturesPath, 'paragraph-delete', 'revised.docx'));
       let rejectedText: string, originalText: string;
-      await when('documents are compared and all changes are rejected', async () => {
+      {
         const result = await compareDocuments(original, revised, {});
 
         const resultArchive = await DocxArchive.load(result.document);
@@ -338,8 +321,8 @@ describe('Round-Trip Tests - Reject All Changes', () => {
         const originalArchive = await DocxArchive.load(original);
         const originalXml = await originalArchive.getDocumentXml();
         originalText = extractTextWithParagraphs(originalXml);
-      });
-      await then('rejected text matches original text', () => {
+      }
+      {
         const comparison = compareTexts(originalText, rejectedText);
 
         console.log('\n[paragraph-delete] Reject changes comparison:');
@@ -348,17 +331,15 @@ describe('Round-Trip Tests - Reject All Changes', () => {
         console.log(`  Normalized identical: ${comparison.normalizedIdentical}`);
 
         expect(comparison.normalizedIdentical).toBe(true);
-      });
+      }
     });
 
-    test('no-change: reject changes should match both original and revised', async ({ given, when, then }: AllureBddContext) => {
+    test('no-change: reject changes should match both original and revised', async () => {
       let original: Buffer, revised: Buffer;
-      await given('no-change fixture documents are loaded', async () => {
-        original = await readFile(join(fixturesPath, 'no-change', 'original.docx'));
-        revised = await readFile(join(fixturesPath, 'no-change', 'revised.docx'));
-      });
+      original = await readFile(join(fixturesPath, 'no-change', 'original.docx'));
+      revised = await readFile(join(fixturesPath, 'no-change', 'revised.docx'));
       let rejectedText: string, originalText: string;
-      await when('identical documents are compared and all changes are rejected', async () => {
+      {
         const result = await compareDocuments(original, revised, {});
 
         const resultArchive = await DocxArchive.load(result.document);
@@ -369,15 +350,15 @@ describe('Round-Trip Tests - Reject All Changes', () => {
         const originalArchive = await DocxArchive.load(original);
         const originalXml = await originalArchive.getDocumentXml();
         originalText = extractTextWithParagraphs(originalXml);
-      });
-      await then('rejected text matches original text', () => {
+      }
+      {
         const comparison = compareTexts(originalText, rejectedText);
 
         console.log('\n[no-change] Reject changes comparison:');
         console.log(`  Normalized identical: ${comparison.normalizedIdentical}`);
 
         expect(comparison.normalizedIdentical).toBe(true);
-      });
+      }
     });
   });
 
@@ -390,10 +371,9 @@ describe('Round-Trip Tests - Reject All Changes', () => {
     // Keep the reject projection on the same coverage-aware budget as accept.
     }, ILPA_COMPARISON_HOOK_TIMEOUT_MS);
 
-    test('reject all changes should produce text matching original document', async ({ given, when, then }: AllureBddContext) => {
-      await given('ILPA comparison result is pre-computed in beforeAll', () => {});
+    test('reject all changes should produce text matching original document', async () => {
       let rejectedText: string, originalText: string;
-      await when('all changes are rejected from the comparison result', async () => {
+      {
         // Extract text from comparison result after rejecting changes
         const resultArchive = await DocxArchive.load(comparisonResult.document);
         const resultXml = await resultArchive.getDocumentXml();
@@ -416,8 +396,8 @@ describe('Round-Trip Tests - Reject All Changes', () => {
         // Save for debugging
         await writeIntegrationArtifact('rejected_text.txt', rejectedText);
         await writeIntegrationArtifact('original_text.txt', originalText);
-      });
-      await then('rejected text matches the original document text', () => {
+      }
+      {
         const comparison = compareTexts(originalText, rejectedText);
 
         console.log('\n[ILPA Large Doc] Reject changes comparison:');
@@ -433,7 +413,7 @@ describe('Round-Trip Tests - Reject All Changes', () => {
 
         // This is the critical assertion
         expect(comparison.normalizedIdentical).toBe(true);
-      });
+      }
     });
   });
 });

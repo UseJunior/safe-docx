@@ -1,15 +1,13 @@
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { buildSyntheticDocx } from '../integration/synthetic-docx-fixture.js';
-import { testAllure } from '../testing/allure-test.js';
 import { DocxDocument } from './document.js';
 import { convertCommentsToFootnotes } from './note_conversion.js';
 
 const TEST_FEATURE = 'add-configurable-note-presentation';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Note conversion' });
 
 describe(`OpenSpec traceability: ${TEST_FEATURE}`, () => {
-  test.openspec('[SDX-PRIM-210] Selected comments become footnotes')('Selected comments become footnotes', async () => {
+  test('Selected comments become footnotes', async () => {
     const source = await buildSyntheticDocx({
       paragraphs: ['The Guard shall remain properly licensed throughout the Term.'],
       commentOnParagraph: 0,
@@ -53,7 +51,7 @@ describe(`OpenSpec traceability: ${TEST_FEATURE}`, () => {
     expect(documentXml).toContain('<w:vertAlign w:val="superscript"/>');
   });
 
-  test.openspec('[SDX-PRIM-212] Footnote markers render as superscript')('Footnote markers render as superscript', async () => {
+  test('Footnote markers render as superscript', async () => {
     const source = await buildSyntheticDocx({
       paragraphs: ['Guard staffing requirement.'],
       commentOnParagraph: 0,
@@ -84,7 +82,7 @@ describe(`OpenSpec traceability: ${TEST_FEATURE}`, () => {
     ]);
   });
 
-  test.openspec('[SDX-PRIM-213] Thread is rejected by default')('Thread is rejected by default', async () => {
+  test('Thread is rejected by default', async () => {
     const source = await buildSyntheticDocx({
       paragraphs: ['Guard staffing requirement.'],
       commentOnParagraph: 0,
@@ -97,7 +95,7 @@ describe(`OpenSpec traceability: ${TEST_FEATURE}`, () => {
     await expect(convertCommentsToFootnotes(source)).rejects.toThrow(/has replies/);
   });
 
-  test.openspec('[SDX-PRIM-214] Explicit flattening is auditable')('Explicit flattening is auditable', async () => {
+  test('Explicit flattening is auditable', async () => {
     const source = await buildSyntheticDocx({
       paragraphs: ['Guard staffing requirement.'],
       commentOnParagraph: 0,
@@ -112,7 +110,7 @@ describe(`OpenSpec traceability: ${TEST_FEATURE}`, () => {
       .toContain('Reviewer: Reply note.');
   });
 
-  test.openspec('[SDX-PRIM-211] Unsupported selection is atomic')('Unsupported selection is atomic', async () => {
+  test('Unsupported selection is atomic', async () => {
     const source = await buildSyntheticDocx({
       paragraphs: ['Guard staffing requirement.'],
       commentOnParagraph: 0,
@@ -126,11 +124,11 @@ describe(`OpenSpec traceability: ${TEST_FEATURE}`, () => {
     })).rejects.toThrow(/Invalid Word highlight/);
   });
 
-  test
-    .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.4.4' })
-    .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.4.3' })
-    .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.4.5' })
-    .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.11.14' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.4
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.14
+  test(
       'round-trips structured comment and footnote bodies at exact visible points',
       async () => {
         const source = await buildSyntheticDocx({ paragraphs: ['Alpha beta gamma.'] });

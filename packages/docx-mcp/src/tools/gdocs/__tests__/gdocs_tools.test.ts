@@ -1,5 +1,4 @@
-import { describe, expect, vi, beforeEach } from 'vitest';
-import { testAllure as it } from '../../../testing/allure-test.js';
+import { describe, expect, vi, beforeEach, test } from 'vitest';
 import { SessionManager, type GDocsSession } from '../../../session/manager.js';
 import { dispatchToolCall } from '../../../server.js';
 
@@ -159,7 +158,7 @@ describe('Google Docs MCP tool dispatch', () => {
   });
 
   describe('read_file', () => {
-    it('returns document content in toon format', async () => {
+    test('returns document content in toon format', async () => {
       setupGDocsSession(manager);
       const result = await dispatchToolCall(manager, 'read_file', {
         google_doc_id: 'test-doc-id-123',
@@ -172,7 +171,7 @@ describe('Google Docs MCP tool dispatch', () => {
       expect(result.content as string).toContain('Hello world');
     });
 
-    it('supports pagination with offset/limit', async () => {
+    test('supports pagination with offset/limit', async () => {
       setupGDocsSession(manager);
       const result = await dispatchToolCall(manager, 'read_file', {
         google_doc_id: 'test-doc-id-123',
@@ -183,7 +182,7 @@ describe('Google Docs MCP tool dispatch', () => {
       expect(result.paragraphs_returned).toBe(1);
     });
 
-    it('supports node_ids filtering', async () => {
+    test('supports node_ids filtering', async () => {
       setupGDocsSession(manager);
       const result = await dispatchToolCall(manager, 'read_file', {
         google_doc_id: 'test-doc-id-123',
@@ -195,7 +194,7 @@ describe('Google Docs MCP tool dispatch', () => {
   });
 
   describe('replace_text', () => {
-    it('replaces text in a paragraph', async () => {
+    test('replaces text in a paragraph', async () => {
       const session = setupGDocsSession(manager);
       const result = await dispatchToolCall(manager, 'replace_text', {
         google_doc_id: 'test-doc-id-123',
@@ -210,7 +209,7 @@ describe('Google Docs MCP tool dispatch', () => {
       expect(session.doc.replaceText).toHaveBeenCalledWith('t.0:_bk_0', 'world', 'universe');
     });
 
-    it('returns error for missing paragraph', async () => {
+    test('returns error for missing paragraph', async () => {
       setupGDocsSession(manager);
       const result = await dispatchToolCall(manager, 'replace_text', {
         google_doc_id: 'test-doc-id-123',
@@ -225,7 +224,7 @@ describe('Google Docs MCP tool dispatch', () => {
   });
 
   describe('insert_paragraph', () => {
-    it('inserts a paragraph after anchor', async () => {
+    test('inserts a paragraph after anchor', async () => {
       const session = setupGDocsSession(manager);
       const result = await dispatchToolCall(manager, 'insert_paragraph', {
         google_doc_id: 'test-doc-id-123',
@@ -241,7 +240,7 @@ describe('Google Docs MCP tool dispatch', () => {
   });
 
   describe('grep', () => {
-    it('searches paragraphs with regex', async () => {
+    test('searches paragraphs with regex', async () => {
       setupGDocsSession(manager);
       const result = await dispatchToolCall(manager, 'grep', {
         google_doc_id: 'test-doc-id-123',
@@ -252,7 +251,7 @@ describe('Google Docs MCP tool dispatch', () => {
       expect(result.google_doc_id).toBe('test-doc-id-123');
     });
 
-    it('rejects search_xml for Google Docs', async () => {
+    test('rejects search_xml for Google Docs', async () => {
       setupGDocsSession(manager);
       const result = await dispatchToolCall(manager, 'grep', {
         google_doc_id: 'test-doc-id-123',
@@ -263,7 +262,7 @@ describe('Google Docs MCP tool dispatch', () => {
       expect((result as ErrorResult).error.code).toBe('UNSUPPORTED_FOR_PROVIDER');
     });
 
-    it('returns empty matches for no-hit pattern', async () => {
+    test('returns empty matches for no-hit pattern', async () => {
       setupGDocsSession(manager);
       const result = await dispatchToolCall(manager, 'grep', {
         google_doc_id: 'test-doc-id-123',
@@ -273,7 +272,7 @@ describe('Google Docs MCP tool dispatch', () => {
       expect(result.total_matches).toBe(0);
     });
 
-    it('rejects an invalid regex with INVALID_PATTERN', async () => {
+    test('rejects an invalid regex with INVALID_PATTERN', async () => {
       setupGDocsSession(manager);
       const result = await dispatchToolCall(manager, 'grep', {
         google_doc_id: 'test-doc-id-123',
@@ -285,7 +284,7 @@ describe('Google Docs MCP tool dispatch', () => {
   });
 
   describe('save', () => {
-    it('returns checkpoint by default (no save path)', async () => {
+    test('returns checkpoint by default (no save path)', async () => {
       setupGDocsSession(manager);
       const result = await dispatchToolCall(manager, 'save', {
         google_doc_id: 'test-doc-id-123',
@@ -295,7 +294,7 @@ describe('Google Docs MCP tool dispatch', () => {
       expect(result.revision_id).toBe('rev_abc123');
     });
 
-    it('exports as DOCX when save_to_local_path provided', async () => {
+    test('exports as DOCX when save_to_local_path provided', async () => {
       const os = await import('node:os');
       const path = await import('node:path');
       const session = setupGDocsSession(manager);
@@ -315,7 +314,7 @@ describe('Google Docs MCP tool dispatch', () => {
 
     // Issue #313: a snapshot save_to_local_path that is a symlink escaping the allowed roots must be
     // refused — covers the shared write-policy fix for the gdocs snapshot path (existing and dangling).
-    it('refuses a symlink save_to_local_path that escapes the allowed roots', async () => {
+    test('refuses a symlink save_to_local_path that escapes the allowed roots', async () => {
       if (process.platform === 'win32') return;
       const os = await import('node:os');
       const path = await import('node:path');
@@ -349,7 +348,7 @@ describe('Google Docs MCP tool dispatch', () => {
   });
 
   describe('get_file_status', () => {
-    it('returns session metadata', async () => {
+    test('returns session metadata', async () => {
       setupGDocsSession(manager);
       const result = await dispatchToolCall(manager, 'get_file_status', {
         google_doc_id: 'test-doc-id-123',
@@ -363,7 +362,7 @@ describe('Google Docs MCP tool dispatch', () => {
   });
 
   describe('close_file', () => {
-    it('clears the Google Docs session', async () => {
+    test('clears the Google Docs session', async () => {
       setupGDocsSession(manager);
 
       // Verify session exists
@@ -382,7 +381,7 @@ describe('Google Docs MCP tool dispatch', () => {
   });
 
   describe('session reuse', () => {
-    it('reuses existing session on second call', async () => {
+    test('reuses existing session on second call', async () => {
       setupGDocsSession(manager);
 
       const r1 = await dispatchToolCall(manager, 'read_file', {
@@ -401,7 +400,7 @@ describe('Google Docs MCP tool dispatch', () => {
   });
 
   describe('unsupported tools', () => {
-    it('returns UNSUPPORTED_FOR_PROVIDER for compare_documents', async () => {
+    test('returns UNSUPPORTED_FOR_PROVIDER for compare_documents', async () => {
       setupGDocsSession(manager);
       const result = await dispatchToolCall(manager, 'compare_documents', {
         google_doc_id: 'test-doc-id-123',
@@ -412,7 +411,7 @@ describe('Google Docs MCP tool dispatch', () => {
       // Instead, test the provider guard directly:
     });
 
-    it('returns UNSUPPORTED_FOR_PROVIDER for add_comment with google_doc_id', async () => {
+    test('returns UNSUPPORTED_FOR_PROVIDER for add_comment with google_doc_id', async () => {
       setupGDocsSession(manager);
       // add_comment doesn't have isGDocsRequest dispatch, so it won't route to gdocs.
       // The guard is only checked for the 8 supported tools.
@@ -426,7 +425,7 @@ describe('Google Docs MCP tool dispatch', () => {
   });
 
   describe('URL parsing', () => {
-    it('extracts doc ID from Google Docs URL', async () => {
+    test('extracts doc ID from Google Docs URL', async () => {
       // This test verifies the URL extraction in resolveGDocsSessionForTool
       // by passing a full URL as google_doc_id. Since we mock the doc loading,
       // this will fail at the session creation stage but proves the ID extraction works.
@@ -455,7 +454,7 @@ describe('Google Docs MCP tool dispatch', () => {
   });
 
   describe('format_layout', () => {
-    it('rejects row_height for Google Docs', async () => {
+    test('rejects row_height for Google Docs', async () => {
       setupGDocsSession(manager);
       const result = await dispatchToolCall(manager, 'format_layout', {
         google_doc_id: 'test-doc-id-123',
@@ -465,7 +464,7 @@ describe('Google Docs MCP tool dispatch', () => {
       expect((result as ErrorResult).error.code).toBe('UNSUPPORTED_FOR_PROVIDER');
     });
 
-    it('rejects cell_padding for Google Docs', async () => {
+    test('rejects cell_padding for Google Docs', async () => {
       setupGDocsSession(manager);
       const result = await dispatchToolCall(manager, 'format_layout', {
         google_doc_id: 'test-doc-id-123',

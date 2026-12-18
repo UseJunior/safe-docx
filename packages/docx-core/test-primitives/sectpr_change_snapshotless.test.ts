@@ -18,18 +18,11 @@
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
  * @see https://github.com/UseJunior/safe-docx/issues/987
  */
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { acceptAllChanges, rejectAllChanges } from '@usejunior/docx-compare';
 import { acceptChanges } from '../src/primitives/accept_changes.js';
 import { rejectChanges } from '../src/primitives/reject_changes.js';
 import { parseXml, serializeXml } from '../src/primitives/xml.js';
-import { testAllure, type AllureBddContext } from './helpers/allure-test.js';
-
-const TEST_FEATURE = 'preserve-section-on-snapshotless-sectprchange';
-const test = testAllure
-  .epic('DOCX Primitives')
-  .withLabels({ feature: TEST_FEATURE })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.32' });
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -158,32 +151,27 @@ const KEPT_PARAGRAPH_SECTION = (references: boolean, survivor: string[] = []) =>
 });
 
 describe('snapshot-less w:sectPrChange (Word 16 Accept All / Reject All)', () => {
-  test.openspec('rejecting a snapshot-less paragraph section change keeps the section break')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'rejecting a snapshot-less paragraph section change keeps the section break',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let withReferences!: string;
       let withoutReferences!: string;
       let survivorBound!: string;
-      await given('a paragraph-owned landscape title-page sectPr whose sectPrChange has no snapshot', async () => {
-        withReferences = paragraphSection({ references: true });
-        withoutReferences = paragraphSection({ references: false });
-        survivorBound = paragraphSection({ references: true, survivorReferences: true });
-      });
-      await when('all changes are rejected on both appliers', async () => {});
-      await then('only the record goes: the break, its page setup and its references stay', async () => {
-        expectWord(withReferences, 'reject', KEPT_PARAGRAPH_SECTION(true));
-        expectWord(withoutReferences, 'reject', KEPT_PARAGRAPH_SECTION(false));
-        expectWord(survivorBound, 'reject', KEPT_PARAGRAPH_SECTION(true, refs('B')));
-      });
+      withReferences = paragraphSection({ references: true });
+      withoutReferences = paragraphSection({ references: false });
+      survivorBound = paragraphSection({ references: true, survivorReferences: true });
+      expectWord(withReferences, 'reject', KEPT_PARAGRAPH_SECTION(true));
+      expectWord(withoutReferences, 'reject', KEPT_PARAGRAPH_SECTION(false));
+      expectWord(survivorBound, 'reject', KEPT_PARAGRAPH_SECTION(true, refs('B')));
     },
   );
 
-  test.openspec('rejecting a snapshot-less body section change keeps the final section')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'rejecting a snapshot-less body section change keeps the final section',
-    async ({ given, when, then }: AllureBddContext) => {
-      await given('a landscape title-page body sectPr whose sectPrChange has no snapshot, with and without references', async () => {});
-      await when('all changes are rejected on both appliers', async () => {});
-      await then('the body section keeps its page setup and references', async () => {
+    async () => {
+      {
         for (const references of [true, false]) {
           expectWord(bodySection(references), 'reject', {
             paragraphs: ['Only section'],
@@ -191,66 +179,57 @@ describe('snapshot-less w:sectPrChange (Word 16 Accept All / Reject All)', () =>
             revisions: 0,
           });
         }
-      });
+      }
     },
   );
 
-  test.openspec('accepting a snapshot-less section change keeps the live section')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'accepting a snapshot-less section change keeps the live section',
-    async ({ given, when, then }: AllureBddContext) => {
-      await given('paragraph-owned and body-level sectPrs whose sectPrChange has no snapshot', async () => {});
-      await when('all changes are accepted on both appliers', async () => {});
-      await then('only the record goes', async () => {
-        expectWord(paragraphSection({ references: true }), 'accept', KEPT_PARAGRAPH_SECTION(true));
-        expectWord(paragraphSection({ references: false }), 'accept', KEPT_PARAGRAPH_SECTION(false));
-        expectWord(bodySection(true), 'accept', {
-          paragraphs: ['Only section'],
-          sections: [{ owner: 'body', references: refs('B'), landscape: true, titlePg: true, margins: true }],
-          revisions: 0,
-        });
+    async () => {
+      expectWord(paragraphSection({ references: true }), 'accept', KEPT_PARAGRAPH_SECTION(true));
+      expectWord(paragraphSection({ references: false }), 'accept', KEPT_PARAGRAPH_SECTION(false));
+      expectWord(bodySection(true), 'accept', {
+        paragraphs: ['Only section'],
+        sections: [{ owner: 'body', references: refs('B'), landscape: true, titlePg: true, margins: true }],
+        revisions: 0,
       });
     },
   );
 
-  test.openspec('a snapshot-less section change on a removed break still carries its references')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'a snapshot-less section change on a removed break still carries its references',
-    async ({ given, when, then, and }: AllureBddContext) => {
-      await given('a section whose paragraph mark is inserted or deleted and whose sectPrChange has no snapshot', async () => {});
-      await when('rejecting the inserted mark', async () => {});
-      await then('the break goes, its paragraph merges forward and the body section receives its references', async () => {
-        expectWord(paragraphSection({ references: true, mark: INSERTED_MARK }), 'reject', {
-          paragraphs: ['First sectionSecond section'],
-          sections: [portraitBody(refs('A'))],
-          revisions: 0,
-        });
-        expectWord(paragraphSection({ references: false, mark: INSERTED_MARK }), 'reject', {
-          paragraphs: ['First sectionSecond section'],
-          sections: [portraitBody()],
-          revisions: 0,
-        });
+    async () => {
+      expectWord(paragraphSection({ references: true, mark: INSERTED_MARK }), 'reject', {
+        paragraphs: ['First sectionSecond section'],
+        sections: [portraitBody(refs('A'))],
+        revisions: 0,
       });
-      await and('accepting the inserted mark, or rejecting the deleted one, keeps the break', async () => {
-        expectWord(paragraphSection({ references: true, mark: INSERTED_MARK }), 'accept', KEPT_PARAGRAPH_SECTION(true));
-        expectWord(paragraphSection({ references: false, mark: INSERTED_MARK }), 'accept', KEPT_PARAGRAPH_SECTION(false));
-        expectWord(paragraphSection({ references: true, mark: DELETED_MARK }), 'reject', KEPT_PARAGRAPH_SECTION(true));
+      expectWord(paragraphSection({ references: false, mark: INSERTED_MARK }), 'reject', {
+        paragraphs: ['First sectionSecond section'],
+        sections: [portraitBody()],
+        revisions: 0,
       });
-      await and('accepting the deleted mark removes the break and carries its references', async () => {
-        expectWord(paragraphSection({ references: true, mark: DELETED_MARK }), 'accept', {
-          paragraphs: ['First sectionSecond section'],
-          sections: [portraitBody(refs('A'))],
-          revisions: 0,
-        });
+      expectWord(paragraphSection({ references: true, mark: INSERTED_MARK }), 'accept', KEPT_PARAGRAPH_SECTION(true));
+      expectWord(paragraphSection({ references: false, mark: INSERTED_MARK }), 'accept', KEPT_PARAGRAPH_SECTION(false));
+      expectWord(paragraphSection({ references: true, mark: DELETED_MARK }), 'reject', KEPT_PARAGRAPH_SECTION(true));
+      expectWord(paragraphSection({ references: true, mark: DELETED_MARK }), 'accept', {
+        paragraphs: ['First sectionSecond section'],
+        sections: [portraitBody(refs('A'))],
+        revisions: 0,
       });
     },
   );
 
-  test('an added default-property break recorded without a snapshot is kept', async ({ given, then }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test('an added default-property break recorded without a snapshot is kept', async () => {
     let xml!: string;
-    await given('a paragraph whose live sectPr holds only a snapshot-less sectPrChange', async () => {
+    {
       xml = wrap(paragraph('First section', `<w:sectPr>${NO_SNAPSHOT}</w:sectPr>`)
         + paragraph('Second section') + sectPr({ set: 'B', references: true }));
-    });
-    await then('both accept and reject keep the paragraph section break (Word writes it with default page setup)', async () => {
+    }
+    {
       for (const mode of ['accept', 'reject'] as const) {
         for (const applier of APPLIERS[mode]) {
           const out = summarize(applier.apply(xml));
@@ -259,50 +238,44 @@ describe('snapshot-less w:sectPrChange (Word 16 Accept All / Reject All)', () =>
           expect(out.revisions, applier.name).toBe(0);
         }
       }
-    });
+    }
   });
 
-  test('the #987 reproduction keeps its header binding and page size', async ({ given, when, then }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test('the #987 reproduction keeps its header binding and page size', async () => {
     let doc!: Document;
     let expected!: string;
     let result!: ReturnType<typeof rejectChanges>;
-    await given('the issue\'s schema-valid paragraph section with a default header and an AI sectPrChange', async () => {
+    {
       const xml = (change: string): string => wrap('<w:p><w:pPr><w:sectPr><w:headerReference w:type="default" r:id="rId4"/>'
         + `<w:pgSz w:w="12240" w:h="15840"/>${change}</w:sectPr></w:pPr>`
         + '<w:r><w:t>A</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="12240" w:h="15840"/></w:sectPr>');
       doc = parseXml(xml('<w:sectPrChange w:id="2" w:author="AI"/>'));
       expected = serializeXml(parseXml(xml('')));
-    });
-    await when('all changes are rejected natively', async () => {
-      result = rejectChanges(doc);
-    });
-    await then('the record is resolved and nothing else changes', async () => {
-      expect(result.propertyChangesReverted).toBe(1);
-      expect(serializeXml(doc)).toBe(expected);
-    });
+    }
+    result = rejectChanges(doc);
+    expect(result.propertyChangesReverted).toBe(1);
+    expect(serializeXml(doc)).toBe(expected);
   });
 
-  test('selective reject resolves the selected author\'s record and leaves a foreign one untouched', async ({ given, when, then, and }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test('selective reject resolves the selected author\'s record and leaves a foreign one untouched', async () => {
     let doc!: Document;
     let foreignBefore!: string;
     let result!: ReturnType<typeof rejectChanges>;
-    await given('a paragraph section with an AI snapshot-less sectPrChange and a body section with a Human one', async () => {
+    {
       const change = (author: string): string => `<w:sectPrChange w:id="9" w:author="${author}" w:date="2026-10-08T00:00:00Z"/>`;
       doc = parseXml(wrap(paragraph('First section', sectPr({ set: 'A', references: true, landscape: true, titlePg: true, change: change('AI') }))
         + paragraph('Second section') + sectPr({ set: 'B', references: true, change: change('Human') })));
       foreignBefore = serializeXml(doc.getElementsByTagNameNS(W_NS, 'body').item(0)!.lastChild!);
-    });
-    await when('only AI changes are rejected', async () => {
-      result = rejectChanges(doc, { filter: (el) => el.getAttributeNS(W_NS, 'author') === 'AI' });
-    });
-    await then('the AI record is resolved and its paragraph section is kept whole', async () => {
+    }
+    result = rejectChanges(doc, { filter: (el) => el.getAttributeNS(W_NS, 'author') === 'AI' });
+    {
       expect(result.propertyChangesReverted).toBe(1);
       const summary = summarize(serializeXml(doc));
       expect(summary.sections[0]).toEqual(landscapeA(true));
       expect(summary.revisions).toBe(1);
-    });
-    await and('the Human body section is byte-for-byte unchanged', async () => {
-      expect(serializeXml(doc.getElementsByTagNameNS(W_NS, 'body').item(0)!.lastChild!)).toBe(foreignBefore);
-    });
+    }
+    expect(serializeXml(doc.getElementsByTagNameNS(W_NS, 'body').item(0)!.lastChild!)).toBe(foreignBefore);
   });
 });

@@ -1,4 +1,4 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { DocxZip } from '@usejunior/docx-core';
@@ -8,16 +8,13 @@ import { rejectAiEdits } from './reject_ai_edits.js';
 import { acceptChanges } from './accept_changes.js';
 import { getFileStatus } from './get_file_status.js';
 import { save } from './save.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { assertFailure, assertSuccess, openSession, registerCleanup } from '../testing/session-test-utils.js';
 
-const TEST_FEATURE = 'add-selective-ai-accept-reject';
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const AI = 'SafeDocX AI';
 const HUMAN = 'Reviewer';
 const DATE = '2026-07-23T12:00:00Z';
 
-const test = testAllure.epic('Document Editing').withLabels({ feature: TEST_FEATURE });
 
 function manager(): SessionManager {
   return new SessionManager({ defaultAiAuthor: AI });
@@ -62,18 +59,14 @@ async function readDocumentXml(mgr: SessionManager, filePath: string): Promise<s
 describe('Selective accept/reject AI edits (#123)', () => {
   registerCleanup();
 
-  test.openspec('accept ai edits by author preserves foreign revisions')(
+  test(
     'Scenario: accept ai edits by author preserves foreign revisions',
-    async ({ given, when, then }: AllureBddContext) => {
-      const opened = await given('a session with interleaved AI and reviewer revisions', () =>
-        openSession([], { mgr: manager(), xml: documentXml(MIXED_AUTHOR_BODY) }),
-      );
+    async () => {
+      const opened = await openSession([], { mgr: manager(), xml: documentXml(MIXED_AUTHOR_BODY) });
 
-      const result = await when('accept_ai_edits is called with the AI author', () =>
-        acceptAiEdits(opened.mgr, { file_path: opened.filePath, author: AI }),
-      );
+      const result = await acceptAiEdits(opened.mgr, { file_path: opened.filePath, author: AI });
 
-      await then('AI revisions are accepted and reviewer revisions are preserved', async () => {
+      {
         assertSuccess(result, 'accept_ai_edits');
         expect(result.selected_revision_ids).toEqual(expect.arrayContaining(['101', '103']));
         const xml = await readDocumentXml(opened.mgr, opened.filePath);
@@ -83,22 +76,18 @@ describe('Selective accept/reject AI edits (#123)', () => {
         expect(xml).toContain('w:id="102"'); // reviewer insertion untouched
         expect(xml).toContain('human-del'); // reviewer deletion still deleted (delText kept)
         expect(xml).toContain('w:id="104"');
-      });
+      }
     },
   );
 
-  test.openspec('reject ai edits by author preserves foreign revisions')(
+  test(
     'Scenario: reject ai edits by author preserves foreign revisions',
-    async ({ given, when, then }: AllureBddContext) => {
-      const opened = await given('a session with interleaved AI and reviewer revisions', () =>
-        openSession([], { mgr: manager(), xml: documentXml(MIXED_AUTHOR_BODY) }),
-      );
+    async () => {
+      const opened = await openSession([], { mgr: manager(), xml: documentXml(MIXED_AUTHOR_BODY) });
 
-      const result = await when('reject_ai_edits is called with the AI author', () =>
-        rejectAiEdits(opened.mgr, { file_path: opened.filePath, author: AI }),
-      );
+      const result = await rejectAiEdits(opened.mgr, { file_path: opened.filePath, author: AI });
 
-      await then('AI revisions are reverted and reviewer revisions are preserved', async () => {
+      {
         assertSuccess(result, 'reject_ai_edits');
         const xml = await readDocumentXml(opened.mgr, opened.filePath);
         expect(xml).not.toContain('ai-add'); // AI insertion rejected (text gone)
@@ -106,29 +95,25 @@ describe('Selective accept/reject AI edits (#123)', () => {
         expect(xml).toContain('w:id="102"'); // reviewer insertion untouched
         expect(xml).toContain('w:id="104"'); // reviewer deletion untouched
         expect(xml).toContain('human-add');
-      });
+      }
     },
   );
 
-  test.openspec('accept ai edits by explicit revision ids')(
+  test(
     'Scenario: accept ai edits by explicit revision ids',
-    async ({ given, when, then }: AllureBddContext) => {
-      const opened = await given('a session containing several AI revisions', () =>
-        openSession([], { mgr: manager(), xml: documentXml(MIXED_AUTHOR_BODY) }),
-      );
+    async () => {
+      const opened = await openSession([], { mgr: manager(), xml: documentXml(MIXED_AUTHOR_BODY) });
 
-      const result = await when('accept_ai_edits is called with a subset of revision_ids', () =>
-        acceptAiEdits(opened.mgr, { file_path: opened.filePath, revision_ids: [101] }),
-      );
+      const result = await acceptAiEdits(opened.mgr, { file_path: opened.filePath, revision_ids: [101] });
 
-      await then('only the listed revision is accepted and reported', async () => {
+      {
         assertSuccess(result, 'accept_ai_edits');
         expect(result.selected_revision_ids).toEqual(['101']);
         const xml = await readDocumentXml(opened.mgr, opened.filePath);
         expect(xml).not.toContain('w:id="101"'); // id 1 accepted
         expect(xml).toContain('w:id="103"'); // other AI revision (id 3) untouched
         expect(xml).toContain('ai-del');
-      });
+      }
     },
   );
 
@@ -218,59 +203,45 @@ describe('Selective accept/reject AI edits (#123)', () => {
     await expect(fs.access(cleanPath)).resolves.toBeUndefined();
   });
 
-  test.openspec('missing selector is rejected')(
+  test(
     'Scenario: missing selector is rejected',
-    async ({ given, when, then }: AllureBddContext) => {
-      const opened = await given('a session document', () =>
-        openSession([], { mgr: manager(), xml: documentXml(MIXED_AUTHOR_BODY) }),
-      );
+    async () => {
+      const opened = await openSession([], { mgr: manager(), xml: documentXml(MIXED_AUTHOR_BODY) });
 
-      const result = await when('accept_ai_edits is called with neither revision_ids nor author', () =>
-        acceptAiEdits(opened.mgr, { file_path: opened.filePath }),
-      );
+      const result = await acceptAiEdits(opened.mgr, { file_path: opened.filePath });
 
-      await then('the request is rejected with MISSING_PARAMETER', () => {
-        assertFailure(result, 'MISSING_PARAMETER');
-      });
+      assertFailure(result, 'MISSING_PARAMETER');
     },
   );
 
-  test.openspec('ambiguous overlap hard-errors with structured overlaps')(
+  test(
     'Scenario: ambiguous overlap hard-errors with structured overlaps',
-    async ({ given, when, then }: AllureBddContext) => {
-      const opened = await given('a session where an AI revision contains a reviewer revision', () =>
-        openSession([], { mgr: manager(), xml: documentXml(OVERLAP_BODY) }),
-      );
+    async () => {
+      const opened = await openSession([], { mgr: manager(), xml: documentXml(OVERLAP_BODY) });
 
-      const result = await when('accept_ai_edits is called for the AI author without normalize_first', () =>
-        acceptAiEdits(opened.mgr, { file_path: opened.filePath, author: AI }),
-      );
+      const result = await acceptAiEdits(opened.mgr, { file_path: opened.filePath, author: AI });
 
-      await then('it fails with AMBIGUOUS_REVISION_OVERLAP and a structured overlaps list', () => {
+      {
         assertFailure(result, 'AMBIGUOUS_REVISION_OVERLAP');
         const overlaps = result.overlaps as Array<{ outerId: string; innerId: string; innerAuthor: string }>;
         expect(overlaps).toHaveLength(1);
         expect(overlaps[0]).toMatchObject({ outerId: '107', innerId: '108', innerAuthor: HUMAN });
-      });
+      }
     },
   );
 
-  test.openspec('normalize first bypasses the ambiguity error')(
+  test(
     'Scenario: normalize first bypasses the ambiguity error',
-    async ({ given, when, then }: AllureBddContext) => {
-      const opened = await given('a session with an ambiguous revision overlap', () =>
-        openSession([], { mgr: manager(), xml: documentXml(OVERLAP_BODY) }),
-      );
+    async () => {
+      const opened = await openSession([], { mgr: manager(), xml: documentXml(OVERLAP_BODY) });
 
-      const result = await when('accept_ai_edits is called with normalize_first', () =>
-        acceptAiEdits(opened.mgr, { file_path: opened.filePath, author: AI, normalize_first: true }),
-      );
+      const result = await acceptAiEdits(opened.mgr, { file_path: opened.filePath, author: AI, normalize_first: true });
 
-      await then('it succeeds best-effort and the reviewer revision survives', async () => {
+      {
         assertSuccess(result, 'accept_ai_edits');
         const xml = await readDocumentXml(opened.mgr, opened.filePath);
         expect(xml).toContain('w:id="108"'); // foreign (reviewer) revision still present
-      });
+      }
     },
   );
 });
@@ -292,106 +263,74 @@ describe('No-op accept/reject leaves the session unedited (#1084)', () => {
     return { edit_count: status.edit_count, edit_revision: status.edit_revision };
   }
 
-  test('accept_changes on a document with no tracked changes leaves edit counters unchanged', async ({ given, when, then }: AllureBddContext) => {
-    const opened = await given('a session on a document with no tracked changes', () =>
-      openSession([], { mgr: manager(), xml: documentXml(PLAIN_BODY) }),
-    );
+  test('accept_changes on a document with no tracked changes leaves edit counters unchanged', async () => {
+    const opened = await openSession([], { mgr: manager(), xml: documentXml(PLAIN_BODY) });
     const session = await docxSession(opened.mgr, opened.filePath);
     const before = counters(session);
     const statusBefore = await fileStatusCounters(opened.mgr, opened.filePath);
 
-    const result = await when('accept_changes is called', () =>
-      acceptChanges(opened.mgr, { file_path: opened.filePath }),
-    );
+    const result = await acceptChanges(opened.mgr, { file_path: opened.filePath });
 
-    await then('it succeeds with zero counts and the session is not marked edited', async () => {
-      assertSuccess(result, 'accept_changes');
-      expect(result.insertionsAccepted).toBe(0);
-      expect(result.deletionsAccepted).toBe(0);
-      expect(counters(session)).toEqual(before);
-      expect(await fileStatusCounters(opened.mgr, opened.filePath)).toEqual(statusBefore);
-    });
+    assertSuccess(result, 'accept_changes');
+    expect(result.insertionsAccepted).toBe(0);
+    expect(result.deletionsAccepted).toBe(0);
+    expect(counters(session)).toEqual(before);
+    expect(await fileStatusCounters(opened.mgr, opened.filePath)).toEqual(statusBefore);
   });
 
-  test('reject_ai_edits with a selector matching nothing leaves edit counters unchanged', async ({ given, when, then }: AllureBddContext) => {
-    const opened = await given('a session with AI and reviewer revisions', () =>
-      openSession([], { mgr: manager(), xml: documentXml(MIXED_AUTHOR_BODY) }),
-    );
+  test('reject_ai_edits with a selector matching nothing leaves edit counters unchanged', async () => {
+    const opened = await openSession([], { mgr: manager(), xml: documentXml(MIXED_AUTHOR_BODY) });
     const session = await docxSession(opened.mgr, opened.filePath);
     const before = counters(session);
 
-    const byAuthor = await when('reject_ai_edits targets an author with no revisions', () =>
-      rejectAiEdits(opened.mgr, { file_path: opened.filePath, author: 'Nobody' }),
-    );
-    const byIds = await when('reject_ai_edits targets revision ids that do not exist', () =>
-      rejectAiEdits(opened.mgr, { file_path: opened.filePath, revision_ids: [999] }),
-    );
+    const byAuthor = await rejectAiEdits(opened.mgr, { file_path: opened.filePath, author: 'Nobody' });
+    const byIds = await rejectAiEdits(opened.mgr, { file_path: opened.filePath, revision_ids: [999] });
 
-    await then('both succeed with no selection and the session is not marked edited', () => {
-      assertSuccess(byAuthor, 'reject_ai_edits');
-      assertSuccess(byIds, 'reject_ai_edits');
-      expect(byAuthor.selected_revision_ids).toEqual([]);
-      // Unknown revision_ids are no longer echoed back as selected (#1099);
-      // the zero counts are what prove nothing changed.
-      expect(byIds.selected_revision_ids).toEqual([]);
-      expect(byIds.insertionsRemoved).toBe(0);
-      expect(byIds.deletionsRestored).toBe(0);
-      expect(counters(session)).toEqual(before);
-    });
+    assertSuccess(byAuthor, 'reject_ai_edits');
+    assertSuccess(byIds, 'reject_ai_edits');
+    expect(byAuthor.selected_revision_ids).toEqual([]);
+    // Unknown revision_ids are no longer echoed back as selected (#1099);
+    // the zero counts are what prove nothing changed.
+    expect(byIds.selected_revision_ids).toEqual([]);
+    expect(byIds.insertionsRemoved).toBe(0);
+    expect(byIds.deletionsRestored).toBe(0);
+    expect(counters(session)).toEqual(before);
   });
 
-  test('accept_ai_edits with a selector matching nothing leaves edit counters unchanged', async ({ given, when, then }: AllureBddContext) => {
-    const opened = await given('a session with AI and reviewer revisions', () =>
-      openSession([], { mgr: manager(), xml: documentXml(MIXED_AUTHOR_BODY) }),
-    );
+  test('accept_ai_edits with a selector matching nothing leaves edit counters unchanged', async () => {
+    const opened = await openSession([], { mgr: manager(), xml: documentXml(MIXED_AUTHOR_BODY) });
     const session = await docxSession(opened.mgr, opened.filePath);
     const before = counters(session);
 
-    const result = await when('accept_ai_edits targets an author with no revisions', () =>
-      acceptAiEdits(opened.mgr, { file_path: opened.filePath, author: 'Nobody' }),
-    );
+    const result = await acceptAiEdits(opened.mgr, { file_path: opened.filePath, author: 'Nobody' });
 
-    await then('it succeeds with no selection and the session is not marked edited', () => {
-      assertSuccess(result, 'accept_ai_edits');
-      expect(result.selected_revision_ids).toEqual([]);
-      expect(counters(session)).toEqual(before);
-    });
+    assertSuccess(result, 'accept_ai_edits');
+    expect(result.selected_revision_ids).toEqual([]);
+    expect(counters(session)).toEqual(before);
   });
 
-  test('a real accept_changes, accept_ai_edits and reject_ai_edits still mark the session edited (control)', async ({ given, when, then }: AllureBddContext) => {
-    const acceptAll = await given('a session with tracked changes', () =>
-      openSession([], { mgr: manager(), xml: documentXml(MIXED_AUTHOR_BODY) }),
-    );
-    const selective = await given('a second session with tracked changes', () =>
-      openSession([], { mgr: manager(), xml: documentXml(MIXED_AUTHOR_BODY) }),
-    );
+  test('a real accept_changes, accept_ai_edits and reject_ai_edits still mark the session edited (control)', async () => {
+    const acceptAll = await openSession([], { mgr: manager(), xml: documentXml(MIXED_AUTHOR_BODY) });
+    const selective = await openSession([], { mgr: manager(), xml: documentXml(MIXED_AUTHOR_BODY) });
     const acceptSession = await docxSession(acceptAll.mgr, acceptAll.filePath);
     const selectiveSession = await docxSession(selective.mgr, selective.filePath);
     const acceptBefore = counters(acceptSession);
     const selectiveBefore = counters(selectiveSession);
 
-    const accepted = await when('accept_changes resolves every revision', () =>
-      acceptChanges(acceptAll.mgr, { file_path: acceptAll.filePath }),
-    );
-    const acceptedAi = await when('accept_ai_edits accepts one AI revision', () =>
-      acceptAiEdits(selective.mgr, { file_path: selective.filePath, revision_ids: [101] }),
-    );
-    const rejectedAi = await when('reject_ai_edits rejects another AI revision', () =>
-      rejectAiEdits(selective.mgr, { file_path: selective.filePath, revision_ids: [103] }),
-    );
+    const accepted = await acceptChanges(acceptAll.mgr, { file_path: acceptAll.filePath });
+    const acceptedAi = await acceptAiEdits(selective.mgr, { file_path: selective.filePath, revision_ids: [101] });
+    const rejectedAi = await rejectAiEdits(selective.mgr, { file_path: selective.filePath, revision_ids: [103] });
 
-    await then('each real change increments edit count and revision by one', () => {
-      assertSuccess(accepted, 'accept_changes');
-      assertSuccess(acceptedAi, 'accept_ai_edits');
-      assertSuccess(rejectedAi, 'reject_ai_edits');
-      expect(counters(acceptSession)).toEqual({
-        editCount: acceptBefore.editCount + 1,
-        editRevision: acceptBefore.editRevision + 1,
-      });
-      expect(counters(selectiveSession)).toEqual({
-        editCount: selectiveBefore.editCount + 2,
-        editRevision: selectiveBefore.editRevision + 2,
-      });
+    assertSuccess(accepted, 'accept_changes');
+    assertSuccess(acceptedAi, 'accept_ai_edits');
+    assertSuccess(rejectedAi, 'reject_ai_edits');
+    expect(counters(acceptSession)).toEqual({
+      editCount: acceptBefore.editCount + 1,
+      editRevision: acceptBefore.editRevision + 1,
+    });
+    expect(counters(selectiveSession)).toEqual({
+      editCount: selectiveBefore.editCount + 2,
+      editRevision: selectiveBefore.editRevision + 2,
     });
   });
 });
@@ -409,44 +348,32 @@ describe('No-op accept/reject by unknown revision id has nothing to persist (#10
   ] as const;
 
   for (const tool of TOOLS) {
-    test(`${tool.name} with revision ids that match no revision reports persistence_required: false and no next_step`, async ({ given, when, then }: AllureBddContext) => {
-      const opened = await given('a session with AI and reviewer revisions', () =>
-        openSession([], { mgr: manager(), xml: documentXml(MIXED_AUTHOR_BODY) }),
-      );
+    test(`${tool.name} with revision ids that match no revision reports persistence_required: false and no next_step`, async () => {
+      const opened = await openSession([], { mgr: manager(), xml: documentXml(MIXED_AUTHOR_BODY) });
       const session = await docxSession(opened.mgr, opened.filePath);
 
-      const result = await when(`${tool.name} targets revision ids that do not exist`, () =>
-        tool.call(opened.mgr, { file_path: opened.filePath, revision_ids: [999, '998'] }),
-      );
+      const result = await tool.call(opened.mgr, { file_path: opened.filePath, revision_ids: [999, '998'] });
 
-      await then('it succeeds, reports nothing to persist and records no selective action', () => {
-        assertSuccess(result, tool.name);
-        expect(result.persistence_required).toBe(false);
-        expect(result).not.toHaveProperty('next_step');
-        expect(result.selected_revision_ids).toEqual([]);
-        expect(session.selectiveRevisionPolicy).toEqual({ mode: 'ordinary' });
-      });
+      assertSuccess(result, tool.name);
+      expect(result.persistence_required).toBe(false);
+      expect(result).not.toHaveProperty('next_step');
+      expect(result.selected_revision_ids).toEqual([]);
+      expect(session.selectiveRevisionPolicy).toEqual({ mode: 'ordinary' });
     });
 
-    test(`a clean save after a no-op ${tool.name} succeeds exactly as it would without the call`, async ({ given, when, then }: AllureBddContext) => {
-      const opened = await given('a session with AI and reviewer revisions', () =>
-        openSession([], { mgr: manager(), xml: documentXml(MIXED_AUTHOR_BODY) }),
-      );
-      const control = await given('a control session on the same document with no accept/reject call', () =>
-        openSession([], { mgr: manager(), xml: documentXml(MIXED_AUTHOR_BODY) }),
-      );
+    test(`a clean save after a no-op ${tool.name} succeeds exactly as it would without the call`, async () => {
+      const opened = await openSession([], { mgr: manager(), xml: documentXml(MIXED_AUTHOR_BODY) });
+      const control = await openSession([], { mgr: manager(), xml: documentXml(MIXED_AUTHOR_BODY) });
       const cleanPath = path.join(opened.tmpDir, 'no-op-by-id-clean.docx');
       const controlPath = path.join(control.tmpDir, 'control-clean.docx');
 
-      const saved = await when(`${tool.name} targets an unknown revision id and the session is saved clean`, async () => {
+      const saved = await (async () => {
         assertSuccess(await tool.call(opened.mgr, { file_path: opened.filePath, revision_ids: [999] }), tool.name);
         return save(opened.mgr, { file_path: opened.filePath, save_to_local_path: cleanPath, save_format: 'clean' });
-      });
-      const controlSaved = await when('the control session is saved clean', () =>
-        save(control.mgr, { file_path: control.filePath, save_to_local_path: controlPath, save_format: 'clean' }),
-      );
+      })();
+      const controlSaved = await save(control.mgr, { file_path: control.filePath, save_to_local_path: controlPath, save_format: 'clean' });
 
-      await then('both clean saves succeed and write the same document.xml', async () => {
+      {
         assertSuccess(saved, 'clean save after no-op selection by id');
         assertSuccess(controlSaved, 'control clean save');
         expect(saved.selective_revision_disposition).toBeUndefined();
@@ -454,7 +381,7 @@ describe('No-op accept/reject by unknown revision id has nothing to persist (#10
         const xml = await (await DocxZip.load(await fs.readFile(cleanPath))).readText('word/document.xml');
         const controlXml = await (await DocxZip.load(await fs.readFile(controlPath))).readText('word/document.xml');
         expect(xml).toBe(controlXml);
-      });
+      }
     });
   }
 
@@ -462,70 +389,48 @@ describe('No-op accept/reject by unknown revision id has nothing to persist (#10
     { name: 'accept_ai_edits', call: acceptAiEdits, realId: '101' },
     { name: 'reject_ai_edits', call: rejectAiEdits, realId: '103' },
   ] as const) {
-    test(`${tool.name} with one real and one unknown revision id reports and records only the real id`, async ({ given, when, then }: AllureBddContext) => {
-      const opened = await given('a session with AI and reviewer revisions', () =>
-        openSession([], { mgr: manager(), xml: documentXml(MIXED_AUTHOR_BODY) }),
-      );
+    test(`${tool.name} with one real and one unknown revision id reports and records only the real id`, async () => {
+      const opened = await openSession([], { mgr: manager(), xml: documentXml(MIXED_AUTHOR_BODY) });
       const session = await docxSession(opened.mgr, opened.filePath);
 
-      const result = await when(`${tool.name} targets one existing and one nonexistent revision id`, () =>
-        tool.call(opened.mgr, { file_path: opened.filePath, revision_ids: [tool.realId, 999] }),
-      );
+      const result = await tool.call(opened.mgr, { file_path: opened.filePath, revision_ids: [tool.realId, 999] });
 
-      await then('the unknown id is neither reported as selected nor recorded on the session', () => {
-        assertSuccess(result, tool.name);
-        expect(result.selected_revision_ids).toEqual([tool.realId]);
-        expect(result.persistence_required).toBe(true);
-        expect(session.selectiveRevisionPolicy).toMatchObject({ mode: 'preserve', lastAction: { tool: tool.name, selectedRevisionIds: [tool.realId] } });
-      });
+      assertSuccess(result, tool.name);
+      expect(result.selected_revision_ids).toEqual([tool.realId]);
+      expect(result.persistence_required).toBe(true);
+      expect(session.selectiveRevisionPolicy).toMatchObject({ mode: 'preserve', lastAction: { tool: tool.name, selectedRevisionIds: [tool.realId] } });
     });
   }
 
-  test('a real selective accept still records the action and blocks a clean save that would discard remaining AI revisions (control)', async ({ given, when, then }: AllureBddContext) => {
-    const opened = await given('a session with AI and reviewer revisions', () =>
-      openSession([], { mgr: manager(), xml: documentXml(MIXED_AUTHOR_BODY) }),
-    );
+  test('a real selective accept still records the action and blocks a clean save that would discard remaining AI revisions (control)', async () => {
+    const opened = await openSession([], { mgr: manager(), xml: documentXml(MIXED_AUTHOR_BODY) });
     const session = await docxSession(opened.mgr, opened.filePath);
     const cleanPath = path.join(opened.tmpDir, 'real-selective-clean.docx');
 
-    const accepted = await when('accept_ai_edits accepts one of the two AI revisions by id', () =>
-      acceptAiEdits(opened.mgr, { file_path: opened.filePath, revision_ids: [101] }),
-    );
-    const blocked = await when('the session is saved clean without an acknowledgement', () =>
-      save(opened.mgr, { file_path: opened.filePath, save_to_local_path: cleanPath, save_format: 'clean' }),
-    );
+    const accepted = await acceptAiEdits(opened.mgr, { file_path: opened.filePath, revision_ids: [101] });
+    const blocked = await save(opened.mgr, { file_path: opened.filePath, save_to_local_path: cleanPath, save_format: 'clean' });
 
-    await then('the call reports the selection to persist and the clean save is refused', () => {
-      assertSuccess(accepted, 'accept_ai_edits');
-      expect(accepted.selected_revision_ids).toEqual(['101']);
-      expect(accepted.persistence_required).toBe(true);
-      expect(accepted.next_step).toMatch(/save_format='tracked'/u);
-      expect(session.selectiveRevisionPolicy).toMatchObject({ mode: 'preserve', lastAction: { tool: 'accept_ai_edits', selector: 'revision_ids', selectedRevisionIds: ['101'] } });
-      assertFailure(blocked, 'SELECTIVE_REVISIONS_WOULD_BE_DISCARDED');
-    });
+    assertSuccess(accepted, 'accept_ai_edits');
+    expect(accepted.selected_revision_ids).toEqual(['101']);
+    expect(accepted.persistence_required).toBe(true);
+    expect(accepted.next_step).toMatch(/save_format='tracked'/u);
+    expect(session.selectiveRevisionPolicy).toMatchObject({ mode: 'preserve', lastAction: { tool: 'accept_ai_edits', selector: 'revision_ids', selectedRevisionIds: ['101'] } });
+    assertFailure(blocked, 'SELECTIVE_REVISIONS_WOULD_BE_DISCARDED');
   });
 
-  test('a real selective reject still records the action and blocks a clean save that would discard remaining AI revisions (control)', async ({ given, when, then }: AllureBddContext) => {
-    const opened = await given('a session with AI and reviewer revisions', () =>
-      openSession([], { mgr: manager(), xml: documentXml(MIXED_AUTHOR_BODY) }),
-    );
+  test('a real selective reject still records the action and blocks a clean save that would discard remaining AI revisions (control)', async () => {
+    const opened = await openSession([], { mgr: manager(), xml: documentXml(MIXED_AUTHOR_BODY) });
     const session = await docxSession(opened.mgr, opened.filePath);
     const cleanPath = path.join(opened.tmpDir, 'real-selective-reject-clean.docx');
 
-    const rejected = await when('reject_ai_edits rejects one of the two AI revisions by id', () =>
-      rejectAiEdits(opened.mgr, { file_path: opened.filePath, revision_ids: [103] }),
-    );
-    const blocked = await when('the session is saved clean without an acknowledgement', () =>
-      save(opened.mgr, { file_path: opened.filePath, save_to_local_path: cleanPath, save_format: 'clean' }),
-    );
+    const rejected = await rejectAiEdits(opened.mgr, { file_path: opened.filePath, revision_ids: [103] });
+    const blocked = await save(opened.mgr, { file_path: opened.filePath, save_to_local_path: cleanPath, save_format: 'clean' });
 
-    await then('the call reports the selection to persist and the clean save is refused', () => {
-      assertSuccess(rejected, 'reject_ai_edits');
-      expect(rejected.selected_revision_ids).toEqual(['103']);
-      expect(rejected.persistence_required).toBe(true);
-      expect(rejected.next_step).toMatch(/save_format='tracked'/u);
-      expect(session.selectiveRevisionPolicy).toMatchObject({ mode: 'preserve', lastAction: { tool: 'reject_ai_edits', selector: 'revision_ids', selectedRevisionIds: ['103'] } });
-      assertFailure(blocked, 'SELECTIVE_REVISIONS_WOULD_BE_DISCARDED');
-    });
+    assertSuccess(rejected, 'reject_ai_edits');
+    expect(rejected.selected_revision_ids).toEqual(['103']);
+    expect(rejected.persistence_required).toBe(true);
+    expect(rejected.next_step).toMatch(/save_format='tracked'/u);
+    expect(session.selectiveRevisionPolicy).toMatchObject({ mode: 'preserve', lastAction: { tool: 'reject_ai_edits', selector: 'revision_ids', selectedRevisionIds: ['103'] } });
+    assertFailure(blocked, 'SELECTIVE_REVISIONS_WOULD_BE_DISCARDED');
   });
 });

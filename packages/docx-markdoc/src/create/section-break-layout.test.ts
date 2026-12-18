@@ -1,18 +1,15 @@
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import JSZip from 'jszip';
-import { expect } from 'vitest';
+import { expect, test } from 'vitest';
 import { DocxDocument, childElements, getParagraphText, parseXml } from '@usejunior/docx-core';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { createDocumentFromMarkdoc } from './create.js';
 import { lowerCreationMarkdoc } from './lower.js';
 import { pullCreationEdits } from './pull.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-const test = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: 'Created section break layout', story: 'Issue 1425 justified section endings',
-}).conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.6.18' });
 const section = '\n\n{% section footer="Exhibit A" /%}\n\nExhibit text.';
 
+// @conformance ECMA-376 edition 5, Part 1 § 17.6.18
 test('uses a dedicated break only for a table or an effectively justified final paragraph', () => {
   for (const [source, profile, expected] of [
     ['Final prose.', {}, 'ownParagraph'],
@@ -36,6 +33,7 @@ test('uses a dedicated break only for a table or an effectively justified final 
   }
 });
 
+// @conformance ECMA-376 edition 5, Part 1 § 17.6.18
 test('keeps a justified section mark on a collapsed generated paragraph and preserves pull mapping', async () => {
   const source = 'Original final prose.' + section;
   const created = await createDocumentFromMarkdoc(source);
@@ -58,6 +56,7 @@ test('keeps a justified section mark on a collapsed generated paragraph and pres
   expect(pulled).toMatchObject({ complete: true, diagnostics: [], pulledSource: source.replace('Exhibit text.', 'Revised exhibit text.') });
 });
 
+// @conformance ECMA-376 edition 5, Part 1 § 17.6.18
 test('creates verified sections from the public Mutual NDA without making the break editable content', async () => {
   const received = await DocxDocument.load(await readFile(new URL('../../../../tests/test_documents/open-agreements/mutual-nda.docx', import.meta.url)));
   const text = received.getParagraphs().map(getParagraphText).find(value => value.length > 200 && !/[`*_[\]{}<>\\]/u.test(value))!;
