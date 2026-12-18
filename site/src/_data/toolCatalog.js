@@ -5,7 +5,6 @@ export default [
     tools: [
       'read_file',
       'grep',
-      'get_session_status',
       'has_tracked_changes',
       'get_comments',
       'get_footnotes',
