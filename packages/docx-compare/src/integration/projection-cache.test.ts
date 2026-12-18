@@ -8,14 +8,10 @@
  */
 
 import { buildSyntheticDocx, startOperationCounting, stopOperationCounting } from '@usejunior/docx-core';
-import { describe, expect, vi } from 'vitest';
+import { describe, expect, vi, test } from 'vitest';
 import { compareDocuments } from '../index.js';
-import { testAllure } from '../testing/allure-test.js';
 import { defaultSuitePairs, directions } from '../testing/comparisonPairs.js';
 
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: 'DOCX Comparison', story: 'Deterministic Output', severity: 'critical' });
 
 const toggle = vi.hoisted(() => ({ enabled: true }));
 

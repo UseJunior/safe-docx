@@ -13,7 +13,7 @@
  * using the minimal scenarios below. Both produced those two behaviors.
  */
 
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DOMParser } from '@xmldom/xmldom';
 import { compareDocuments } from '@usejunior/docx-compare';
 import { DocxArchive } from '../shared/docx/DocxArchive.js';
@@ -22,7 +22,6 @@ import {
   acceptAllChanges,
   rejectAllChanges,
 } from '@usejunior/docx-compare';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import {
   buildDocxFromBodyXml,
   fldChar,
@@ -31,14 +30,6 @@ import {
 } from '../testing/ooxml-fixtures.js';
 import { validateBookmarkIntegrity } from '../shared/validators/structural.js';
 
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({
-    feature: 'Field Fragmentation (ECMA-376)',
-    story: 'Issue #217 retraction — preserve visible whole-field deletions',
-    severity: 'critical',
-  })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.13' });
 
 // =============================================================================
 // Helpers
@@ -152,14 +143,13 @@ function makeField(instr: string, result: string): string {
 // ---------------------------------------------------------------------------
 
 describe('Field fragmentation — modification scenarios', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
   test(
     'FORMCHECKBOX → FORMTEXT (with result change): replaces the whole field',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let combined: string;
 
-      await given(
-        'an original FORMCHECKBOX field (result "☐") and a revised FORMTEXT field (result "answer")',
-        async () => {
+      {
           const original = await buildDocxFromBodyXml(
             `<w:p><w:r><w:t>Status: </w:t></w:r>${makeField(' FORMCHECKBOX ', '☐')}</w:p>`,
           );
@@ -167,27 +157,22 @@ describe('Field fragmentation — modification scenarios', () => {
             `<w:p><w:r><w:t>Status: </w:t></w:r>${makeField(' FORMTEXT ', 'answer')}</w:p>`,
           );
           combined = await compareInplace(original, revised);
-        },
-      );
+        }
 
-      await when('the inplace combined output is produced', async () => {});
 
-      await then('both the deleted and inserted fields include their field markers', () => {
-        assertWholeFieldInside(combined, 'w:del');
-        assertWholeFieldInside(combined, 'w:ins');
-        assertFieldStructureSurvives(combined);
-      });
+      assertWholeFieldInside(combined, 'w:del');
+      assertWholeFieldInside(combined, 'w:ins');
+      assertFieldStructureSurvives(combined);
     },
   );
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
   test(
     'HYPERLINK target rewrite (with link-text change): replaces the whole field',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let combined: string;
 
-      await given(
-        'an original HYPERLINK "https://a.example" (text "old link") and a revised HYPERLINK "https://b.example" (text "new link")',
-        async () => {
+      {
           const original = await buildDocxFromBodyXml(
             `<w:p>${makeField(' HYPERLINK "https://a.example" ', 'old link')}</w:p>`,
           );
@@ -195,27 +180,22 @@ describe('Field fragmentation — modification scenarios', () => {
             `<w:p>${makeField(' HYPERLINK "https://b.example" ', 'new link')}</w:p>`,
           );
           combined = await compareInplace(original, revised);
-        },
-      );
+        }
 
-      await when('the inplace combined output is produced', async () => {});
 
-      await then('both the deleted and inserted fields include their field markers', () => {
-        assertWholeFieldInside(combined, 'w:del');
-        assertWholeFieldInside(combined, 'w:ins');
-        assertFieldStructureSurvives(combined);
-      });
+      assertWholeFieldInside(combined, 'w:del');
+      assertWholeFieldInside(combined, 'w:ins');
+      assertFieldStructureSurvives(combined);
     },
   );
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
   test(
     'PAGEREF target rewrite (with result-page change): replaces the whole field',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let combined: string;
 
-      await given(
-        'an original PAGEREF _Toc-A (result "12") and a revised PAGEREF _Toc-B (result "15")',
-        async () => {
+      {
           const original = await buildDocxFromBodyXml(
             `<w:p><w:r><w:t>See page </w:t></w:r>${makeField(' PAGEREF _Toc-A \\h ', '12')}</w:p>`,
           );
@@ -223,27 +203,22 @@ describe('Field fragmentation — modification scenarios', () => {
             `<w:p><w:r><w:t>See page </w:t></w:r>${makeField(' PAGEREF _Toc-B \\h ', '15')}</w:p>`,
           );
           combined = await compareInplace(original, revised);
-        },
-      );
+        }
 
-      await when('the inplace combined output is produced', async () => {});
 
-      await then('both the deleted and inserted fields include their field markers', () => {
-        assertWholeFieldInside(combined, 'w:del');
-        assertWholeFieldInside(combined, 'w:ins');
-        assertFieldStructureSurvives(combined);
-      });
+      assertWholeFieldInside(combined, 'w:del');
+      assertWholeFieldInside(combined, 'w:ins');
+      assertFieldStructureSurvives(combined);
     },
   );
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
   test(
     'bookmarked field modification (with result change): replaces the whole field',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let combined: string;
 
-      await given(
-        'an original bookmarked NUMPAGES (result "3") and a revised bookmarked SECTIONPAGES (result "1")',
-        async () => {
+      {
           const wrapBookmark = (inner: string) =>
             `<w:bookmarkStart w:id="1" w:name="fld"/>${inner}<w:bookmarkEnd w:id="1"/>`;
           const original = await buildDocxFromBodyXml(
@@ -253,27 +228,22 @@ describe('Field fragmentation — modification scenarios', () => {
             `<w:p>${wrapBookmark(makeField(' SECTIONPAGES ', '1'))}</w:p>`,
           );
           combined = await compareInplace(original, revised);
-        },
-      );
+        }
 
-      await when('the inplace combined output is produced', async () => {});
 
-      await then('both the deleted and inserted fields include their field markers', () => {
-        assertWholeFieldInside(combined, 'w:del');
-        assertWholeFieldInside(combined, 'w:ins');
-        assertFieldStructureSurvives(combined);
-      });
+      assertWholeFieldInside(combined, 'w:del');
+      assertWholeFieldInside(combined, 'w:ins');
+      assertFieldStructureSurvives(combined);
     },
   );
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
   test(
     'deleted field with an internal bookmark survives accept/reject (pre-existing first-source-run hoist; regression guard)',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let combined: string;
 
-      await given(
-        'a NUMPAGES field with bookmarkStart between begin and instrText in the original; field deleted in revised',
-        async () => {
+      {
           const fieldWithInternalBookmark =
             `<w:r><w:fldChar w:fldCharType="begin"/></w:r>` +
             `<w:bookmarkStart w:id="9" w:name="bm_inside_field"/>` +
@@ -289,12 +259,10 @@ describe('Field fragmentation — modification scenarios', () => {
             `<w:p><w:r><w:t>Pages total.</w:t></w:r></w:p>`,
           );
           combined = await compareInplace(original, revised);
-        },
-      );
+        }
 
-      await when('the inplace combined output is produced', async () => {});
 
-      await then('accept and reject reproduce the revised and original behavior exactly', () => {
+      {
         assertFieldStructureSurvives(combined);
 
         const accepted = acceptAllChanges(combined);
@@ -322,18 +290,17 @@ describe('Field fragmentation — modification scenarios', () => {
         expect(starts).toHaveLength(1);
         expect(ends).toHaveLength(1);
         expect(ends[0]!.getAttribute('w:id')).toBe(starts[0]!.getAttribute('w:id'));
-      });
+      }
     },
   );
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
   test(
     'result-text-only change (NUMPAGES 3 → 4): preserves fldChar and redlines only cached text',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let combined: string;
 
-      await given(
-        'an original NUMPAGES with result "3" and a revised with result "4" (instr unchanged)',
-        async () => {
+      {
           const original = await buildDocxFromBodyXml(
             `<w:p><w:r><w:t>Pages: </w:t></w:r>${makeField(' NUMPAGES ', '3')}</w:p>`,
           );
@@ -341,35 +308,31 @@ describe('Field fragmentation — modification scenarios', () => {
             `<w:p><w:r><w:t>Pages: </w:t></w:r>${makeField(' NUMPAGES ', '4')}</w:p>`,
           );
           combined = await compareInplace(original, revised);
-        },
-      );
+        }
 
-      await when('the inplace combined output is produced', async () => {});
 
-      await then('no w:fldChar appears inside <w:del>; field structure validates', () => {
-        assertNoFldCharInside(combined, 'w:del');
-        assertFieldStructureSurvives(combined);
-      });
+      assertNoFldCharInside(combined, 'w:del');
+      assertFieldStructureSurvives(combined);
     },
   );
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
   test(
     'result-only narrowing skips an outer field whose result contains a nested field',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let combined: string;
 
-      await given('the same outer IF instruction with a nested PAGE field in its changing result', async () => {
+      {
         const nestedResult = (value: string) =>
           fldChar('begin') + instrText(' IF ', { preserve: true }) + fldChar('separate') +
           makeField(' PAGE ', '7') + resultText(value) + fldChar('end');
         const original = await buildDocxFromBodyXml(`<w:p>${nestedResult('3')}</w:p>`);
         const revised = await buildDocxFromBodyXml(`<w:p>${nestedResult('4')}</w:p>`);
         combined = await compareInplace(original, revised);
-      });
+      }
 
-      await when('the inplace combined output is produced', async () => {});
 
-      await then('both projections preserve the balanced nested fields and select the intended cache', () => {
+      {
         assertEmitsTrackedChanges(combined);
         assertFieldStructureSurvives(combined);
 
@@ -384,16 +347,17 @@ describe('Field fragmentation — modification scenarios', () => {
         expect(countTag(rejected, 'w:fldChar')).toBe(6);
         expect(visibleText(accepted)).toBe('74');
         expect(visibleText(rejected)).toBe('73');
-      });
+      }
     },
   );
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
   test(
     'result-only narrowing survives an adjacent prose replacement',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let combined: string;
 
-      await given('changed prose beside a NUMPAGES cached-result update', async () => {
+      {
         const original = await buildDocxFromBodyXml(
           `<w:p><w:r><w:t>This agreement has old total pages: </w:t></w:r>${makeField(' NUMPAGES ', '3')}<w:r><w:t> as calculated here.</w:t></w:r></w:p>`,
         );
@@ -401,30 +365,28 @@ describe('Field fragmentation — modification scenarios', () => {
           `<w:p><w:r><w:t>This agreement has new total pages: </w:t></w:r>${makeField(' NUMPAGES ', '4')}<w:r><w:t> as calculated here.</w:t></w:r></w:p>`,
         );
         combined = await compareInplace(original, revised);
-      });
+      }
 
-      await when('the inplace combined output is produced', async () => {});
 
-      await then('the unchanged field scaffolding remains outside the result revisions', () => {
-        assertEmitsTrackedChanges(combined);
-        expect(countTag(combined, 'w:fldChar')).toBe(3);
-        assertNoFldCharInside(combined, 'w:del');
-        assertNoFldCharInside(combined, 'w:ins');
-        expect(rejectAllChanges(combined)).toContain('old');
-        expect(rejectAllChanges(combined)).toContain('3');
-        expect(acceptAllChanges(combined)).toContain('new');
-        expect(acceptAllChanges(combined)).toContain('4');
-        assertFieldStructureSurvives(combined);
-      });
+      assertEmitsTrackedChanges(combined);
+      expect(countTag(combined, 'w:fldChar')).toBe(3);
+      assertNoFldCharInside(combined, 'w:del');
+      assertNoFldCharInside(combined, 'w:ins');
+      expect(rejectAllChanges(combined)).toContain('old');
+      expect(rejectAllChanges(combined)).toContain('3');
+      expect(acceptAllChanges(combined)).toContain('new');
+      expect(acceptAllChanges(combined)).toContain('4');
+      assertFieldStructureSurvives(combined);
     },
   );
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
   test(
     'result-only narrowing skips fields whose marker attributes differ',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let combined: string;
 
-      await given('matching NUMPAGES instructions with original-only lock and dirty marker state', async () => {
+      {
         const originalField =
           '<w:r><w:fldChar w:fldCharType="begin" w:fldLock="true" w:dirty="true"/></w:r>' +
           instrText(' NUMPAGES ', { preserve: true }) + fldChar('separate') + resultText('3') + fldChar('end');
@@ -432,22 +394,22 @@ describe('Field fragmentation — modification scenarios', () => {
         const original = await buildDocxFromBodyXml(`<w:p>${originalField}</w:p>`);
         const revised = await buildDocxFromBodyXml(`<w:p>${revisedField}</w:p>`);
         combined = await compareInplace(original, revised);
-      });
+      }
 
-      await when('the inplace combined output is produced', async () => {});
 
-      await then('reject restores the original marker state instead of borrowing revised scaffolding', () => {
+      {
         assertEmitsTrackedChanges(combined);
         const rejected = rejectAllChanges(combined);
         expect(rejected).toMatch(/w:fldChar[^>]*w:fldCharType="begin"[^>]*w:fldLock="true"[^>]*w:dirty="true"/);
         assertFieldStructureSurvives(combined);
-      });
+      }
     },
   );
 
-  test('does not reuse one inserted field for repeated deleted instructions', async ({ given, when, then }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
+  test('does not reuse one inserted field for repeated deleted instructions', async () => {
     let combined: string;
-    await given('two original NUMPAGES fields and one revised NUMPAGES field in anchored prose', async () => {
+    {
       const original = await buildDocxFromBodyXml(
         `<w:p><w:r><w:t>Stable opening prose. </w:t></w:r>${makeField(' NUMPAGES ', '3')}<w:r><w:t> middle </w:t></w:r>${makeField(' NUMPAGES ', '3')}<w:r><w:t> stable closing prose.</w:t></w:r></w:p>`,
       );
@@ -455,15 +417,12 @@ describe('Field fragmentation — modification scenarios', () => {
         `<w:p><w:r><w:t>Stable opening prose. </w:t></w:r>${makeField(' NUMPAGES ', '4')}<w:r><w:t> middle stable closing prose.</w:t></w:r></w:p>`,
       );
       combined = await compareInplace(original, revised);
-    });
+    }
 
-    await when('the repeated-instruction paragraph is compared', async () => {});
 
-    await then('the insertion is consumed once and both projections remain exact', () => {
-      expect(rejectAllChanges(combined).match(/>3</g)).toHaveLength(2);
-      expect(acceptAllChanges(combined).match(/>4</g)).toHaveLength(1);
-      assertFieldStructureSurvives(combined);
-    });
+    expect(rejectAllChanges(combined).match(/>3</g)).toHaveLength(2);
+    expect(acceptAllChanges(combined).match(/>4</g)).toHaveLength(1);
+    assertFieldStructureSurvives(combined);
   });
 });
 
@@ -472,14 +431,13 @@ describe('Field fragmentation — modification scenarios', () => {
 // =============================================================================
 
 describe('Field fragmentation — whole-field deletion', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
   test(
     'whole-field deletion: w:fldChar runs are placed inside <w:del>',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let combined: string;
 
-      await given(
-        'an original document containing a NUMPAGES field and a revised document with the field removed',
-        async () => {
+      {
           const original = await buildDocxFromBodyXml(
             `<w:p><w:r><w:t>Total pages </w:t></w:r>${makeField(' NUMPAGES ', '3')}<w:r><w:t> here.</w:t></w:r></w:p>`,
           );
@@ -487,15 +445,11 @@ describe('Field fragmentation — whole-field deletion', () => {
             `<w:p><w:r><w:t>Total pages here.</w:t></w:r></w:p>`,
           );
           combined = await compareInplace(original, revised);
-        },
-      );
+        }
 
-      await when('the inplace combined output is produced', async () => {});
 
-      await then('the whole field is inside <w:del>; field structure validates on combined/accept/reject', () => {
-        assertWholeFieldInside(combined, 'w:del');
-        assertFieldStructureSurvives(combined);
-      });
+      assertWholeFieldInside(combined, 'w:del');
+      assertFieldStructureSurvives(combined);
     },
   );
 });

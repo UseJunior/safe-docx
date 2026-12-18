@@ -16,9 +16,8 @@
  *
  * @see https://github.com/UseJunior/safe-docx/issues/846
  */
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import JSZip from 'jszip';
-import { itAllure } from '../../docx-core/src/testing/allure-test.js';
 import { buildSyntheticDocx } from '@usejunior/docx-core';
 import { emittedRedlineMinimality } from '../../docx-release-verifier/src/minimality.js';
 import { compileMarkdoc } from './compile.js';
@@ -59,7 +58,7 @@ function expectZeroLoss(evidence: Awaited<ReturnType<typeof compileAndScore>>['e
 }
 
 describe('dense rewrite token minimality', () => {
-  itAllure('[SDX-MDOC-05][SDX-MDOC-13] preserves a retained adjective and entity phrase inside a larger rewrite', async () => {
+  it('[SDX-MDOC-05][SDX-MDOC-13] preserves a retained adjective and entity phrase inside a larger rewrite', async () => {
     // Retained: "diligent" (adjective) and "Meridian Fund" (entity phrase),
     // surrounded on both sides by a rewrite dense enough that the paragraph
     // pair fails every text-similarity heuristic (pre-fix loss: 3 lexical,
@@ -72,7 +71,7 @@ describe('dense rewrite token minimality', () => {
     expectZeroLoss(evidence);
   });
 
-  itAllure('[SDX-MDOC-05][SDX-MDOC-13] preserves a possessive entity reference and conjunction amid repeated nearby terms', async () => {
+  it('[SDX-MDOC-05][SDX-MDOC-13] preserves a possessive entity reference and conjunction amid repeated nearby terms', async () => {
     // Retained: one "Harbor Ltd's" possessive reference and the conjunction
     // "and", while the source repeats "Harbor Ltd's" three times and the
     // revision repeats "and" — multiple valid LCS alignments exist (pre-fix
@@ -85,7 +84,7 @@ describe('dense rewrite token minimality', () => {
     expectZeroLoss(evidence);
   });
 
-  itAllure('[SDX-MDOC-05][SDX-MDOC-13] preserves a retained entity noun and its adjacent comma amid a dense replacement', async () => {
+  it('[SDX-MDOC-05][SDX-MDOC-13] preserves a retained entity noun and its adjacent comma amid a dense replacement', async () => {
     // Retained: "Northwind" and the comma that follows it, amid a replacement
     // dense enough to defeat similarity alignment, with repeated commas and
     // repeated "and"/"its" nearby (pre-fix loss: 5 lexical, 4 punctuation).
@@ -97,7 +96,7 @@ describe('dense rewrite token minimality', () => {
     expectZeroLoss(evidence);
   });
 
-  itAllure('[SDX-MDOC-05][SDX-MDOC-13] does not match two source occurrences of a repeated token to one emitted occurrence', async () => {
+  it('[SDX-MDOC-05][SDX-MDOC-13] does not match two source occurrences of a repeated token to one emitted occurrence', async () => {
     // "agent" appears twice in the source and once in the revision. The
     // verifier's crediting is injective, so a passing verdict proves the one
     // surviving ordinary "agent" is not double-counted; the tracked XML must
@@ -114,7 +113,7 @@ describe('dense rewrite token minimality', () => {
     expect(allAgents).toHaveLength(2);
   });
 
-  itAllure('[SDX-MDOC-05][SDX-MDOC-13] does not credit one source occurrence against two emitted occurrences', async () => {
+  it('[SDX-MDOC-05][SDX-MDOC-13] does not credit one source occurrence against two emitted occurrences', async () => {
     // "Custodian" appears once in the source and twice in the revision. The
     // second occurrence must be a genuine insertion, not a phantom
     // preservation of the single source token.

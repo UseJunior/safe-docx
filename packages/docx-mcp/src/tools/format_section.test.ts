@@ -1,9 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { readZipText } from '@usejunior/docx-core';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { dispatchToolCall } from '../server.js';
-import { testAllure } from '../testing/allure-test.js';
 import {
   assertFailure,
   assertSuccess,
@@ -19,19 +18,6 @@ import { save } from './save.js';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
-const TEST_FEATURE = 'add-section-page-numbering-formatting';
-const test = testAllure.epic('Document Editing').withLabels({
-  feature: TEST_FEATURE,
-});
-const pageSetupTest = testAllure.epic('Document Editing').withLabels({
-  feature: 'Add Section Page Setup Formatting',
-});
-const pageSetupConformanceTest = pageSetupTest.conformance(
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.6.13' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.6.11' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.32' },
-);
-
 const DOCUMENT_XML =
   `<w:document xmlns:w="${W_NS}" xmlns:r="${R_NS}"><w:body>`
   + '<w:p><w:r><w:t>First section</w:t></w:r></w:p>'
@@ -71,7 +57,7 @@ async function getSessionSections(
 registerCleanup();
 
 describe('OpenSpec traceability: section tools', () => {
-  test.openspec('Section discovery returns selectable boundaries')(
+  test(
     'returns ordered boundary and page-setup metadata',
     async () => {
       const opened = await openSectionSession();
@@ -101,7 +87,7 @@ describe('OpenSpec traceability: section tools', () => {
     },
   );
 
-  test.openspec('File-first and session reuse are supported')(
+  test(
     'reuses the session without recording edits',
     async () => {
       const opened = await openSectionSession();
@@ -116,7 +102,7 @@ describe('OpenSpec traceability: section tools', () => {
     },
   );
 
-  test.openspec('Page numbering restarts at the requested value')(
+  test(
     'sets the final section restart with tracked metadata',
     async () => {
       const opened = await openSectionSession();
@@ -144,7 +130,7 @@ describe('OpenSpec traceability: section tools', () => {
     },
   );
 
-  test.openspec('Identical restart does not create an edit')(
+  test(
     'leaves edit accounting unchanged on an identical request',
     async () => {
       const opened = await openSectionSession();
@@ -161,7 +147,7 @@ describe('OpenSpec traceability: section tools', () => {
     },
   );
 
-  test.openspec('Invalid input is transactional')(
+  test(
     'rejects invalid and missing indexes without changing section state',
     async () => {
       const opened = await openSectionSession();
@@ -185,7 +171,7 @@ describe('OpenSpec traceability: section tools', () => {
     },
   );
 
-  test.openspec('Unsupported providers are rejected')(
+  test(
     'routes ODT and Google Docs through provider chokepoints',
     async () => {
       const manager = createTestSessionManager();
@@ -211,7 +197,7 @@ describe('OpenSpec traceability: section tools', () => {
     },
   );
 
-  test.openspec('Page setup and references survive formatting')(
+  test(
     'preserves every projected untargeted property and package side part',
     async () => {
       const opened = await openSectionSession();
@@ -240,7 +226,7 @@ describe('OpenSpec traceability: section tools', () => {
     },
   );
 
-  test.openspec('Clean and tracked saves agree on current state')(
+  test(
     'keeps the restart in both variants and review markup only in tracked',
     async () => {
       const opened = await openSectionSession();
@@ -272,7 +258,7 @@ describe('OpenSpec traceability: section tools', () => {
     },
   );
 
-  test.openspec('Accept and reject preserve section semantics')(
+  test(
     'keeps current restart on accept and restores the prior restart on reject',
     async () => {
       const accepted = await openSectionSession();
@@ -305,7 +291,10 @@ describe('OpenSpec traceability: section tools', () => {
 });
 
 describe('OpenSpec traceability: section page setup tool', () => {
-  pageSetupConformanceTest.openspec('Mixed page setup request is revisionable')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.13
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.11
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'updates numbering, paper geometry, and margins with one revision',
     async () => {
       const opened = await openSectionSession();
@@ -352,7 +341,10 @@ describe('OpenSpec traceability: section page setup tool', () => {
     },
   );
 
-  pageSetupConformanceTest.openspec('Page setup objects support partial updates')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.13
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.11
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'changes selected leaves and preserves every unspecified projection',
     async () => {
       const opened = await openSectionSession();
@@ -377,7 +369,7 @@ describe('OpenSpec traceability: section page setup tool', () => {
     },
   );
 
-  pageSetupTest.openspec('Empty or invalid requests are transactional')(
+  test(
     'rejects malformed values and incomplete missing-element creation',
     async () => {
       const opened = await openSectionSession();
@@ -423,7 +415,7 @@ describe('OpenSpec traceability: section page setup tool', () => {
     },
   );
 
-  pageSetupTest.openspec('Identical mixed request does not create an edit')(
+  test(
     'keeps XML and edit accounting unchanged',
     async () => {
       const opened = await openSectionSession();
@@ -450,7 +442,7 @@ describe('OpenSpec traceability: section page setup tool', () => {
     },
   );
 
-  pageSetupTest.openspec('Existing page-number-only calls remain compatible')(
+  test(
     'retains the original restart response fields',
     async () => {
       const opened = await openSectionSession();
@@ -469,7 +461,7 @@ describe('OpenSpec traceability: section page setup tool', () => {
     },
   );
 
-  pageSetupTest.openspec('Unsupported providers remain rejected')(
+  test(
     'rejects page setup calls at both provider chokepoints',
     async () => {
       const manager = createTestSessionManager();
@@ -494,7 +486,10 @@ describe('OpenSpec traceability: section page setup tool', () => {
     },
   );
 
-  pageSetupConformanceTest.openspec('Page setup and relationships remain narrowly scoped')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.13
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.11
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'preserves untargeted settings, side parts, and topology',
     async () => {
       const opened = await openSectionSession();
@@ -533,7 +528,10 @@ describe('OpenSpec traceability: section page setup tool', () => {
     },
   );
 
-  pageSetupConformanceTest.openspec('Clean and tracked saves agree on current page setup')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.13
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.11
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'keeps current geometry in both outputs and the prior snapshot only in tracked',
     async () => {
       const opened = await openSectionSession();

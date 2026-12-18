@@ -1,8 +1,6 @@
-import { describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { compareCodeUnits } from './code_unit_order.js';
 
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Code-unit string order' });
 
 describe('compareCodeUnits', () => {
   test('orders by UTF-16 code unit, unlike locale collation', () => {

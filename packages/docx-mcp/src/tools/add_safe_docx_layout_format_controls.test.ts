@@ -1,4 +1,4 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,7 +7,6 @@ import { readFile } from './read_file.js';
 import { save } from './save.js';
 import { formatLayout } from './format_layout.js';
 import { firstParaIdFromToon, extractParaIdsFromToon } from '../testing/docx_test_utils.js';
-import { testAllure } from '../testing/allure-test.js';
 import {
   assertFailure,
   assertSuccess,
@@ -16,7 +15,6 @@ import {
   registerCleanup,
 } from '../testing/session-test-utils.js';
 
-const TEST_FEATURE = 'add-safe-docx-layout-format-controls';
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
 function getWAttr(el: Element, localName: string): string | null {
@@ -24,14 +22,9 @@ function getWAttr(el: Element, localName: string): string | null {
 }
 
 describe('Traceability: Layout Format Controls', () => {
-  const test = testAllure.epic('Document Editing').withLabels({ feature: TEST_FEATURE });
-  const humanReadableTest = test.allure({
-    tags: ['human-readable'],
-    parameters: { audience: 'non-technical' },
-  });
-  registerCleanup();
+      registerCleanup();
 
-  humanReadableTest.openspec('format paragraph spacing by paragraph ID')('Scenario: format paragraph spacing by paragraph ID', async () => {
+  test('Scenario: format paragraph spacing by paragraph ID', async () => {
     const opened = await openSession(['Alpha clause', 'Beta clause']);
     const paraId = firstParaIdFromToon(opened.content);
 
@@ -70,7 +63,7 @@ describe('Traceability: Layout Format Controls', () => {
     expect(getWAttr(spacing!, 'lineRule')).toBe('auto');
   });
 
-  humanReadableTest.openspec('format table row height and cell padding')('Scenario: format table row height and cell padding', async () => {
+  test('Scenario: format table row height and cell padding', async () => {
     const xml =
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
       `<w:document xmlns:w="${W_NS}">` +
@@ -144,7 +137,7 @@ describe('Traceability: Layout Format Controls', () => {
     expect(getWAttr(right!, 'w')).toBe('60');
   });
 
-  humanReadableTest.openspec('invalid layout values are rejected with structured error')('Scenario: invalid layout values are rejected with structured error', async () => {
+  test('Scenario: invalid layout values are rejected with structured error', async () => {
     const opened = await openSession(['Alpha clause']);
     const paraId = firstParaIdFromToon(opened.content);
 
@@ -159,7 +152,7 @@ describe('Traceability: Layout Format Controls', () => {
     expect(invalid.error.hint).toContain('non-negative');
   });
 
-  humanReadableTest.openspec('no spacer paragraphs are introduced')('Scenario: no spacer paragraphs are introduced', async () => {
+  test('Scenario: no spacer paragraphs are introduced', async () => {
     const opened = await openSession(['One', 'Two', 'Three']);
     const beforeIds = extractParaIdsFromToon(opened.content);
 
@@ -179,7 +172,7 @@ describe('Traceability: Layout Format Controls', () => {
     expect(afterIds.length).toBe(beforeIds.length);
   });
 
-  humanReadableTest.openspec('paragraph IDs remain stable after layout formatting')('Scenario: paragraph IDs remain stable after layout formatting', async () => {
+  test('Scenario: paragraph IDs remain stable after layout formatting', async () => {
     const opened = await openSession(['First', 'Second', 'Third']);
     const beforeIds = extractParaIdsFromToon(opened.content);
 
@@ -199,7 +192,7 @@ describe('Traceability: Layout Format Controls', () => {
     expect(afterIds).toEqual(beforeIds);
   });
 
-  humanReadableTest.openspec('npx runtime remains Python-free')('Scenario: npx runtime remains Python-free', async () => {
+  test('Scenario: npx runtime remains Python-free', async () => {
     const packageJsonPath = fileURLToPath(new URL('../../package.json', import.meta.url));
     const pkg = JSON.parse(await fs.readFile(packageJsonPath, 'utf-8')) as {
       dependencies?: Record<string, string>;
@@ -215,7 +208,7 @@ describe('Traceability: Layout Format Controls', () => {
     expect(depNames.includes('aspose')).toBe(false);
   });
 
-  humanReadableTest.openspec('format_layout does not invoke external process tooling at runtime')(
+  test(
     'Scenario: format_layout does not invoke external process tooling at runtime',
     async () => {
       const opened = await openSession(['Runtime boundary']);

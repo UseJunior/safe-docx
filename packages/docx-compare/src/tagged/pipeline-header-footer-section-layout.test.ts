@@ -22,10 +22,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxArchive, DocxDocument, OOXML, parseXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { extractRoundTripComparisonText } from '../fieldComparisonSemantics.js';
 import { compareDocumentsAtomizer, type TaggedCompareResult } from './pipeline.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
@@ -34,18 +33,6 @@ import {
   pageStorySlots,
   resolveEffectiveStoryBindings,
 } from './effectiveStoryBindings.js';
-
-const TEST_FEATURE = 'pair-header-footer-stories-through-section-alignment';
-
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE, severity: 'critical' })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.5' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.2' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.6' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.1' },
-  );
 
 const W_NS = OOXML.W_NS;
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -185,33 +172,30 @@ const bodyText = async (buffer: Buffer, project: Projection = (xml) => xml): Pro
  * text, no header/footer left in `unrepresentedChanges`, schema-valid output.
  */
 async function expectRepresentedRedline(
-  { then }: Pick<AllureBddContext, 'then'>,
   original: Buffer,
   revised: Buffer,
   result: TaggedCompareResult,
   trackedParts: string[],
 ): Promise<void> {
-  await then('the edited header/footer parts carry tracked revisions', async () => {
+  {
     for (const path of trackedParts) {
       const counts = await revisionCounts(result.document, path);
       expect(counts.ins + counts.del, path).toBeGreaterThan(0);
     }
-  });
-  await then('every page shows the revised story after Accept All and the original after Reject All, with both appliers', async () => {
+  }
+  {
     const expectedAccepted = await shownPages(revised, acceptAllChanges);
     const expectedRejected = await shownPages(original, rejectAllChanges);
     expect(await shownPages(result.document, acceptAllChanges)).toEqual(expectedAccepted);
     expect(await shownPages(result.document, rejectAllChanges)).toEqual(expectedRejected);
     expect(await shownAfterDocxCore(result.document, 'accept')).toEqual(expectedAccepted);
     expect(await shownAfterDocxCore(result.document, 'reject')).toEqual(expectedRejected);
-  });
-  await then('body text round-trips and no header/footer change is left unrepresented', async () => {
-    expect(await bodyText(result.document, acceptAllChanges)).toBe(await bodyText(revised));
-    expect(await bodyText(result.document, rejectAllChanges)).toBe(await bodyText(original));
-    expect((result.unrepresentedChanges ?? []).filter((change) => change.scope === 'header' || change.scope === 'footer'))
-      .toEqual([]);
-  });
-  await then('the compared package passes the emitted-document schema gate', () => assertSchema(result.document));
+  }
+  expect(await bodyText(result.document, acceptAllChanges)).toBe(await bodyText(revised));
+  expect(await bodyText(result.document, rejectAllChanges)).toBe(await bodyText(original));
+  expect((result.unrepresentedChanges ?? []).filter((change) => change.scope === 'header' || change.scope === 'footer'))
+    .toEqual([]);
+  await assertSchema(result.document);
 }
 
 
@@ -356,30 +340,36 @@ async function withPrefixedRelationships(buffer: Buffer, relsPath: string): Prom
 }
 
 describe('header/footer edits across section-layout changes (#1390)', () => {
-  test.openspec('[SDX-CMP-SLOTPAIR-01] Header/footer edit across a page-layout change is tracked')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.6
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.1
+  test(
     'tracks a shared footer edit when the revision turns section 2 landscape (issue reproduction)',
-    async ({ given, when, then }: AllureBddContext) => {
-      const [original, revised] = await given('two sections sharing a default footer; the revision edits it and turns section 2 landscape', () =>
-        Promise.all([
+    async () => {
+      const [original, revised] = await Promise.all([
           packageWith(sectionEnd('One', ref('footer', 'rIdF')) + paragraph('Two'), ref('footer', 'rIdF'),
             [part('rIdF', 'footer', 'footer1.xml', 'Draft v1')]),
           packageWith(sectionEnd('One', ref('footer', 'rIdF')) + paragraph('Two'), ref('footer', 'rIdF') + LANDSCAPE,
             [part('rIdF', 'footer', 'footer1.xml', 'Draft v2')]),
-        ]));
-      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-      await expectRepresentedRedline({ then }, original, revised, result, ['word/footer1.xml']);
+        ]);
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      await expectRepresentedRedline(original, revised, result, ['word/footer1.xml']);
     },
   );
 
-  test.openspec('[SDX-CMP-SLOTPAIR-01] Header/footer edit across a page-layout change is tracked')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.6
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.1
+  test(
     'tracks inherited and explicit headers across three sections when one section changes margins',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       const margins = (left: number): string =>
         `<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="${left}" w:header="720" w:footer="720" w:gutter="0"/>`;
       const body = (middleMargin: number): string =>
         sectionEnd('One', ref('header', 'rIdA')) + sectionEnd('Two', margins(middleMargin)) + paragraph('Three');
-      const [original, revised] = await given('header A on section 0, inherited by section 1; header B on section 2', () =>
-        Promise.all([
+      const [original, revised] = await Promise.all([
           packageWith(body(1440), ref('header', 'rIdB'), [
             part('rIdA', 'header', 'header1.xml', 'Alpha draft'),
             part('rIdB', 'header', 'header2.xml', 'Beta draft'),
@@ -388,78 +378,93 @@ describe('header/footer edits across section-layout changes (#1390)', () => {
             part('rIdA', 'header', 'header1.xml', 'Alpha final'),
             part('rIdB', 'header', 'header2.xml', 'Beta final'),
           ]),
-        ]));
-      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-      await expectRepresentedRedline({ then }, original, revised, result, ['word/header1.xml', 'word/header2.xml']);
+        ]);
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      await expectRepresentedRedline(original, revised, result, ['word/header1.xml', 'word/header2.xml']);
     },
   );
 
-  test.openspec('[SDX-CMP-SLOTPAIR-02] Header/footer edit across an added or removed section is tracked')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.6
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.1
+  test(
     'tracks a footer edit when the revision adds a section',
-    async ({ given, when, then }: AllureBddContext) => {
-      const [original, revised] = await given('one section; the revision splits it in two and edits the footer both show', () =>
-        Promise.all([
+    async () => {
+      const [original, revised] = await Promise.all([
           packageWith(paragraph('One') + paragraph('Two'), ref('footer', 'rIdF'), [part('rIdF', 'footer', 'footer1.xml', 'Draft v1')]),
           packageWith(sectionEnd('One', ref('footer', 'rIdF')) + paragraph('Two'), ref('footer', 'rIdF'),
             [part('rIdF', 'footer', 'footer1.xml', 'Draft v2')]),
-        ]));
-      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-      await expectRepresentedRedline({ then }, original, revised, result, ['word/footer1.xml']);
+        ]);
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      await expectRepresentedRedline(original, revised, result, ['word/footer1.xml']);
     },
   );
 
-  test.openspec('[SDX-CMP-SLOTPAIR-02] Header/footer edit across an added or removed section is tracked')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.6
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.1
+  test(
     'tracks a footer edit when the revision removes a section',
-    async ({ given, when, then }: AllureBddContext) => {
-      const [original, revised] = await given('two sections sharing a footer; the revision merges them and edits it', () =>
-        Promise.all([
+    async () => {
+      const [original, revised] = await Promise.all([
           packageWith(sectionEnd('One', ref('footer', 'rIdF')) + paragraph('Two'), ref('footer', 'rIdF'),
             [part('rIdF', 'footer', 'footer1.xml', 'Draft v1')]),
           packageWith(paragraph('One') + paragraph('Two'), ref('footer', 'rIdF'), [part('rIdF', 'footer', 'footer1.xml', 'Draft v2')]),
-        ]));
-      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-      await expectRepresentedRedline({ then }, original, revised, result, ['word/footer1.xml']);
+        ]);
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      await expectRepresentedRedline(original, revised, result, ['word/footer1.xml']);
     },
   );
 
-  test.openspec('[SDX-CMP-SLOTPAIR-02] Header/footer edit across an added or removed section is tracked')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.6
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.1
+  test(
     'tracks the surviving footer edit next to a removed section\'s own footer',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       // Section 0 has a footer of its own that the revision removes with the
       // section (a tracked deletion, #754); the final section's footer is
       // edited and paired through the alignment.
-      const [original, revised] = await given('section 0 with its own footer, section 1 with another; the revision removes section 0', () =>
-        Promise.all([
+      const [original, revised] = await Promise.all([
           packageWith(sectionEnd('One', ref('footer', 'rIdGone')) + paragraph('Two'), ref('footer', 'rIdF'), [
             part('rIdGone', 'footer', 'footer2.xml', 'Removed section footer'),
             part('rIdF', 'footer', 'footer1.xml', 'Final draft'),
           ]),
           packageWith(paragraph('One') + paragraph('Two'), ref('footer', 'rIdF'), [part('rIdF', 'footer', 'footer1.xml', 'Final signed')]),
-        ]));
-      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-      await expectRepresentedRedline({ then }, original, revised, result, ['word/footer1.xml']);
+        ]);
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      await expectRepresentedRedline(original, revised, result, ['word/footer1.xml']);
     },
   );
 
-  test.openspec('[SDX-CMP-SLOTPAIR-03] Header/footer edit across a first-page switch is tracked, and first and even stories pair by role')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.6
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.1
+  test(
     'tracks a default footer edit when the revision turns on a distinct first page',
-    async ({ given, when, then }: AllureBddContext) => {
-      const [original, revised] = await given('a default footer; the revision sets w:titlePg and edits the footer', () =>
-        Promise.all([
+    async () => {
+      const [original, revised] = await Promise.all([
           packageWith(paragraph('Body'), ref('footer', 'rIdF'), [part('rIdF', 'footer', 'footer1.xml', 'Draft v1')]),
           packageWith(paragraph('Body'), ref('footer', 'rIdF') + '<w:titlePg/>', [part('rIdF', 'footer', 'footer1.xml', 'Draft v2')]),
-        ]));
-      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-      await expectRepresentedRedline({ then }, original, revised, result, ['word/footer1.xml']);
+        ]);
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      await expectRepresentedRedline(original, revised, result, ['word/footer1.xml']);
     },
   );
 
-  test.openspec('[SDX-CMP-SLOTPAIR-03] Header/footer edit across a first-page switch is tracked, and first and even stories pair by role')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.6
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.1
+  test(
     'tracks first-page and default header edits when the revision turns the section landscape',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       const sectPr = (layout: string): string => ref('header', 'rIdD') + ref('header', 'rIdFirst', 'first') + layout + '<w:titlePg/>';
-      const [original, revised] = await given('a title page header and a default header; the revision edits both and turns landscape', () =>
-        Promise.all([
+      const [original, revised] = await Promise.all([
           packageWith(paragraph('Body'), sectPr(''), [
             part('rIdD', 'header', 'header1.xml', 'Running draft'),
             part('rIdFirst', 'header', 'header2.xml', 'Cover draft'),
@@ -468,55 +473,65 @@ describe('header/footer edits across section-layout changes (#1390)', () => {
             part('rIdD', 'header', 'header1.xml', 'Running final'),
             part('rIdFirst', 'header', 'header2.xml', 'Cover final'),
           ]),
-        ]));
-      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-      await expectRepresentedRedline({ then }, original, revised, result, ['word/header1.xml', 'word/header2.xml']);
+        ]);
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      await expectRepresentedRedline(original, revised, result, ['word/header1.xml', 'word/header2.xml']);
     },
   );
 
-  test.openspec('[SDX-CMP-SLOTPAIR-03] Header/footer edit across a first-page switch is tracked, and first and even stories pair by role')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.6
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.1
+  test(
     'tracks an even-page footer edit when the revision adds a section',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       const references = ref('footer', 'rIdOdd') + ref('footer', 'rIdEven', 'even');
       const parts = (state: string): Part[] => [
         part('rIdOdd', 'footer', 'footer1.xml', 'Odd footer'),
         part('rIdEven', 'footer', 'footer2.xml', `Even footer ${state}`),
       ];
-      const [original, revised] = await given('different even pages on; the revision adds a section and edits the even footer', () =>
-        Promise.all([
+      const [original, revised] = await Promise.all([
           packageWith(paragraph('One') + paragraph('Two'), references, parts('draft'), '<w:evenAndOddHeaders/>'),
           packageWith(sectionEnd('One', references) + paragraph('Two'), references, parts('final'), '<w:evenAndOddHeaders/>'),
-        ]));
-      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-      await expectRepresentedRedline({ then }, original, revised, result, ['word/footer2.xml']);
+        ]);
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      await expectRepresentedRedline(original, revised, result, ['word/footer2.xml']);
     },
   );
 
-  test.openspec('[SDX-CMP-SLOTPAIR-06] Explicit, inherited and renamed bindings of one slot pair as one story')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.6
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.1
+  test(
     'pairs a header the revision moves to a new part name and onto an inherited reference',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       // Original: both sections name header1.xml. Revised: section 0 names
       // header7.xml, section 1 inherits it, and section 1 turns landscape.
-      const [original, revised] = await given('the same header slot under a different part name and binding', () =>
-        Promise.all([
+      const [original, revised] = await Promise.all([
           packageWith(sectionEnd('One', ref('header', 'rIdH')) + paragraph('Two'), ref('header', 'rIdH'),
             [part('rIdH', 'header', 'header1.xml', 'Header draft')]),
           packageWith(sectionEnd('One', ref('header', 'rIdNew')) + paragraph('Two'), LANDSCAPE,
             [part('rIdNew', 'header', 'header7.xml', 'Header final')]),
-        ]));
-      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-      await expectRepresentedRedline({ then }, original, revised, result, ['word/header7.xml']);
+        ]);
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      await expectRepresentedRedline(original, revised, result, ['word/header7.xml']);
     },
   );
 
-  test.openspec('[SDX-CMP-SLOTPAIR-07] Story identity includes what its relationship ids resolve to')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.6
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.1
+  test(
     'keeps two original footers with the same markup but different hyperlink targets apart',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       // The two original footers are byte-identical XML, but rIdLink in each
       // resolves to a different URL. The revision shares one edited footer.
       // Reject All of a redline in that shared part could only restore one
       // URL, so neither section may count as represented.
-      const [original, revised] = await given('identical footer markup linking to different URLs; the revision shares one edited footer', async () => {
+      const [original, revised] = await (async () => {
         let original = await packageWith(sectionEnd('One', ref('footer', 'rIdA')) + paragraph('Two'), ref('footer', 'rIdC'),
           [part('rIdA', 'footer', 'footer1.xml', 'x'), part('rIdC', 'footer', 'footer2.xml', 'x')]);
         original = await withLinkedFooter(original, 'footer1', 'Old', 'https://alpha.example');
@@ -525,24 +540,26 @@ describe('header/footer edits across section-layout changes (#1390)', () => {
           [part('rIdB', 'footer', 'footer1.xml', 'x')]);
         revised = await withLinkedFooter(revised, 'footer1', 'New', 'https://alpha.example');
         return [original, revised] as const;
-      });
-      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-      await then('the shared footer is not redlined and both footer changes stay reported', async () => {
-        expect(await oddFooterLinks(original, (xml) => xml)).toEqual(['https://alpha.example', 'https://beta.example']);
-        expect(await revisionCounts(result.document, 'word/footer1.xml')).toEqual({ ins: 0, del: 0 });
-        expect(result.unrepresentedChanges).toEqual(expect.arrayContaining([
-          expect.objectContaining({ scope: 'footer', sectionIndex: 0 }),
-          expect.objectContaining({ scope: 'footer', sectionIndex: 1 }),
-        ]));
-        await assertSchema(result.document);
-      });
+      })();
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      expect(await oddFooterLinks(original, (xml) => xml)).toEqual(['https://alpha.example', 'https://beta.example']);
+      expect(await revisionCounts(result.document, 'word/footer1.xml')).toEqual({ ins: 0, del: 0 });
+      expect(result.unrepresentedChanges).toEqual(expect.arrayContaining([
+        expect.objectContaining({ scope: 'footer', sectionIndex: 0 }),
+        expect.objectContaining({ scope: 'footer', sectionIndex: 1 }),
+      ]));
+      await assertSchema(result.document);
     },
   );
 
-  test.openspec('[SDX-CMP-SLOTPAIR-07] Story identity includes what its relationship ids resolve to')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.6
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.1
+  test(
     'redlines a shared linked footer whose hyperlink resolves to the same URL on both sides',
-    async ({ given, when, then }: AllureBddContext) => {
-      const [original, revised] = await given('one linked footer shared by two sections; the revision edits it and turns section 2 landscape', async () => {
+    async () => {
+      const [original, revised] = await (async () => {
         const original = await withLinkedFooter(
           await packageWith(sectionEnd('One', ref('footer', 'rIdF')) + paragraph('Two'), '', [part('rIdF', 'footer', 'footer1.xml', 'x')]),
           'footer1', 'Old', 'https://alpha.example');
@@ -550,56 +567,64 @@ describe('header/footer edits across section-layout changes (#1390)', () => {
           await packageWith(sectionEnd('One', ref('footer', 'rIdF')) + paragraph('Two'), LANDSCAPE, [part('rIdF', 'footer', 'footer1.xml', 'x')]),
           'footer1', 'New', 'https://alpha.example');
         return [original, revised] as const;
-      });
-      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-      await expectRepresentedRedline({ then }, original, revised, result, ['word/footer1.xml']);
-      await then('every page of both projections links to the same URL', async () => {
-        expect(await oddFooterLinks(result.document, rejectAllChanges)).toEqual(['https://alpha.example', 'https://alpha.example']);
-        expect(await oddFooterLinks(result.document, acceptAllChanges)).toEqual(['https://alpha.example', 'https://alpha.example']);
-      });
+      })();
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      await expectRepresentedRedline(original, revised, result, ['word/footer1.xml']);
+      expect(await oddFooterLinks(result.document, rejectAllChanges)).toEqual(['https://alpha.example', 'https://alpha.example']);
+      expect(await oddFooterLinks(result.document, acceptAllChanges)).toEqual(['https://alpha.example', 'https://alpha.example']);
     },
   );
 
-  test.openspec('[SDX-CMP-SLOTPAIR-07] Story identity includes what its relationship ids resolve to')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.6
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.1
+  test(
     'keeps two original footers apart whose pictures differ only in media bytes, for relative and package-absolute targets',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       for (const absolute of [false, true]) {
-        const [original, revised] = await given(`same footer markup with pictures of different bytes (${absolute ? 'absolute' : 'relative'} targets)`, async () => {
+        const [original, revised] = await (async () => {
           const shape = await twoFootersSharedInRevision();
           const media = (file: string): string => (absolute ? `/word/media/${file}` : `media/${file}`);
           let original = await withPictureFooter(shape.original, 'footer1', 'Old', media('a.png'), PNG_RED);
           original = await withPictureFooter(original, 'footer2', 'Old', media('b.png'), PNG_BLUE);
           const revised = await withPictureFooter(shape.revised, 'footer1', 'New', media('a.png'), PNG_RED);
           return [original, revised] as const;
-        });
-        const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-        await then('the shared footer is not redlined and both footer changes stay reported', async () => {
-          await expectBothFootersStayReported(result);
-          await assertSchema(result.document);
-        });
+        })();
+        const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+        await expectBothFootersStayReported(result);
+        await assertSchema(result.document);
       }
     },
   );
 
-  test.openspec('[SDX-CMP-SLOTPAIR-07] Story identity includes what its relationship ids resolve to')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.6
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.1
+  test(
     'keeps footers apart whose pictures point at media parts missing from the package',
-    async ({ given, when, then }: AllureBddContext) => {
-      const [original, revised] = await given('two original footers whose picture targets are absent', async () => {
+    async () => {
+      const [original, revised] = await (async () => {
         const shape = await twoFootersSharedInRevision();
         let original = await withPictureFooter(shape.original, 'footer1', 'Old', 'media/a.png', undefined);
         original = await withPictureFooter(original, 'footer2', 'Old', 'media/b.png', undefined);
         const revised = await withPictureFooter(shape.revised, 'footer1', 'New', 'media/a.png', undefined);
         return [original, revised] as const;
-      });
-      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-      await then('nothing that cannot be resolved counts as represented', () => expectBothFootersStayReported(result));
+      })();
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      await expectBothFootersStayReported(result);
     },
   );
 
-  test.openspec('[SDX-CMP-SLOTPAIR-07] Story identity includes what its relationship ids resolve to')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.6
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.1
+  test(
     'pairs two original footers that link to the same URL under different relationship ids',
-    async ({ given, when, then }: AllureBddContext) => {
-      const [original, revised] = await given('the same link under rIdLink in one footer and rIdOther in the other', async () => {
+    async () => {
+      const [original, revised] = await (async () => {
         const shape = await twoFootersSharedInRevision();
         let original = await withLinkedFooter(shape.original, 'footer1', 'Old', 'https://alpha.example');
         original = await withLinkedFooter(original, 'footer2', 'Old', 'https://alpha.example');
@@ -610,31 +635,39 @@ describe('header/footer edits across section-layout changes (#1390)', () => {
         original = await archive.save();
         const revised = await withLinkedFooter(shape.revised, 'footer1', 'New', 'https://alpha.example');
         return [original, revised] as const;
-      });
-      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-      await expectRepresentedRedline({ then }, original, revised, result, ['word/footer1.xml']);
+      })();
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      await expectRepresentedRedline(original, revised, result, ['word/footer1.xml']);
     },
   );
 
-  test.openspec('[SDX-CMP-SLOTPAIR-07] Story identity includes what its relationship ids resolve to')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.6
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.1
+  test(
     'keeps two original footers apart whose charts differ only in a drawing one relationship further away',
-    async ({ given, when, then }: AllureBddContext) => {
-      const [original, revised] = await given('equal chart XML whose user-shape drawings say ALPHA and BETA', async () => {
+    async () => {
+      const [original, revised] = await (async () => {
         const shape = await twoFootersSharedInRevision();
         let original = await withChartFooter(shape.original, 'footer1', 'Old', 'chart1', 'ALPHA');
         original = await withChartFooter(original, 'footer2', 'Old', 'chart2', 'BETA');
         const revised = await withChartFooter(shape.revised, 'footer1', 'New', 'chart1', 'ALPHA');
         return [original, revised] as const;
-      });
-      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-      await then('the shared footer is not redlined and both footer changes stay reported', () => expectBothFootersStayReported(result));
+      })();
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      await expectBothFootersStayReported(result);
     },
   );
 
-  test.openspec('[SDX-CMP-SLOTPAIR-07] Story identity includes what its relationship ids resolve to')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.6
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.1
+  test(
     'reads nested relationship parts by namespace, so prefixed chart relationships still tell the charts apart',
-    async ({ given, when, then }: AllureBddContext) => {
-      const [original, revised] = await given('the chart case with prefixed relationship elements in each chart part', async () => {
+    async () => {
+      const [original, revised] = await (async () => {
         const shape = await twoFootersSharedInRevision();
         let original = await withChartFooter(shape.original, 'footer1', 'Old', 'chart1', 'ALPHA');
         original = await withChartFooter(original, 'footer2', 'Old', 'chart2', 'BETA');
@@ -644,36 +677,42 @@ describe('header/footer edits across section-layout changes (#1390)', () => {
           await withChartFooter(shape.revised, 'footer1', 'New', 'chart1', 'ALPHA'),
           'word/charts/_rels/chart1.xml.rels');
         return [original, revised] as const;
-      });
-      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-      await then('the shared footer is not redlined and both footer changes stay reported', () => expectBothFootersStayReported(result));
+      })();
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      await expectBothFootersStayReported(result);
     },
   );
 
-  test.openspec('[SDX-CMP-SLOTPAIR-07] Story identity includes what its relationship ids resolve to')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.6
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.1
+  test(
     'resolves VML o:relid references, so footers whose VML pictures differ stay apart',
-    async ({ given, when, then }: AllureBddContext) => {
-      const [original, revised] = await given('equal VML markup naming red and blue images through o:relid', async () => {
+    async () => {
+      const [original, revised] = await (async () => {
         const shape = await twoFootersSharedInRevision();
         let original = await withVmlPictureFooter(shape.original, 'footer1', 'Old', 'a.png', PNG_RED);
         original = await withVmlPictureFooter(original, 'footer2', 'Old', 'b.png', PNG_BLUE);
         const revised = await withVmlPictureFooter(shape.revised, 'footer1', 'New', 'a.png', PNG_RED);
         return [original, revised] as const;
-      });
-      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-      await then('the shared footer is not redlined and both footer changes stay reported', async () => {
-        await expectBothFootersStayReported(result);
-        await assertSchema(result.document);
-      });
+      })();
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      await expectBothFootersStayReported(result);
+      await assertSchema(result.document);
     },
   );
 
-  test.openspec('[SDX-CMP-SLOTPAIR-07] Story identity includes what its relationship ids resolve to')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.6
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.1
+  test(
     'does not redline a footer whose VML picture the revision swaps for another image',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       // The text redline would restore "Old" on Reject All, but the picture
       // relationship stays on the revised image, so the footer stays reported.
-      const [original, revised] = await given('one footer, red picture to blue picture plus a text edit, section 2 turned landscape', async () => {
+      const [original, revised] = await (async () => {
         const original = await withVmlPictureFooter(
           await packageWith(sectionEnd('One', ref('footer', 'rIdF')) + paragraph('Two'), '', [part('rIdF', 'footer', 'footer1.xml', 'x')]),
           'footer1', 'Old', 'a.png', PNG_RED);
@@ -681,21 +720,23 @@ describe('header/footer edits across section-layout changes (#1390)', () => {
           await packageWith(sectionEnd('One', ref('footer', 'rIdF')) + paragraph('Two'), LANDSCAPE, [part('rIdF', 'footer', 'footer1.xml', 'x')]),
           'footer1', 'New', 'b.png', PNG_BLUE);
         return [original, revised] as const;
-      });
-      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-      await then('the footer carries no revision and stays reported', async () => {
-        expect(await revisionCounts(result.document, 'word/footer1.xml')).toEqual({ ins: 0, del: 0 });
-        expect(result.unrepresentedChanges).toEqual(expect.arrayContaining([
-          expect.objectContaining({ scope: 'footer', sectionIndex: 0 }),
-        ]));
-      });
+      })();
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      expect(await revisionCounts(result.document, 'word/footer1.xml')).toEqual({ ins: 0, del: 0 });
+      expect(result.unrepresentedChanges).toEqual(expect.arrayContaining([
+        expect.objectContaining({ scope: 'footer', sectionIndex: 0 }),
+      ]));
     },
   );
 
-  test.openspec('[SDX-CMP-SLOTPAIR-07] Story identity includes what its relationship ids resolve to')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.6
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.1
+  test(
     'redlines a shared footer whose VML picture is the same image on both sides',
-    async ({ given, when, then }: AllureBddContext) => {
-      const [original, revised] = await given('one footer with the same VML picture, a text edit, section 2 turned landscape', async () => {
+    async () => {
+      const [original, revised] = await (async () => {
         const original = await withVmlPictureFooter(
           await packageWith(sectionEnd('One', ref('footer', 'rIdF')) + paragraph('Two'), '', [part('rIdF', 'footer', 'footer1.xml', 'x')]),
           'footer1', 'Old', 'a.png', PNG_RED);
@@ -703,9 +744,9 @@ describe('header/footer edits across section-layout changes (#1390)', () => {
           await packageWith(sectionEnd('One', ref('footer', 'rIdF')) + paragraph('Two'), LANDSCAPE, [part('rIdF', 'footer', 'footer1.xml', 'x')]),
           'footer1', 'New', 'a.png', PNG_RED);
         return [original, revised] as const;
-      });
-      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-      await expectRepresentedRedline({ then }, original, revised, result, ['word/footer1.xml']);
+      })();
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      await expectRepresentedRedline(original, revised, result, ['word/footer1.xml']);
     },
   );
 });

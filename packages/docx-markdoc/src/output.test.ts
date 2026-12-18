@@ -1,5 +1,4 @@
-import { describe, expect } from 'vitest';
-import { itAllure as it } from '../../docx-core/src/testing/allure-test.js';
+import { describe, expect, it } from 'vitest';
 import { mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';

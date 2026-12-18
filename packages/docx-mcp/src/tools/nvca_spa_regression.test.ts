@@ -7,8 +7,7 @@
  * against a production-quality OOXML document with mixed-format runs,
  * defined terms (bold), smart quotes, and multi-section structure.
  */
-import { describe, expect, afterEach } from 'vitest';
-import { testAllure as test, type AllureBddContext } from '../testing/allure-test.js';
+import { describe, expect, afterEach, test } from 'vitest';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -85,86 +84,74 @@ function assertSuccess(result: { success: boolean }, label: string): void {
 // ---------------------------------------------------------------------------
 
 describe('NVCA SPA regression: redline edits', () => {
-  test('Change 1: title "SERIES A" → "SERIES A-1" preserves formatting', async ({ given, when, then }: AllureBddContext) => {
+  test('Change 1: title "SERIES A" → "SERIES A-1" preserves formatting', async () => {
     let mgr: ReturnType<typeof createMgr>;
     let sid: string;
     let filePath: string;
     const pid = '_bk_8c71639f14';
     let result: Awaited<ReturnType<typeof replaceText>>;
 
-    await given('the NVCA SPA source document is open in a new session', async () => {
-      ({ mgr, sid, filePath } = await openSPA());
+    ({ mgr, sid, filePath } = await openSPA());
+
+    result = await replaceText(mgr, {
+      file_path: filePath,
+      target_paragraph_id: pid,
+      old_string: 'SERIES [___] PREFERRED STOCK PURCHASE AGREEMENT',
+      new_string: 'SERIES A-1 PREFERRED STOCK PURCHASE AGREEMENT',
+      instruction: 'Change series designation from placeholder to A-1',
     });
 
-    await when('replaceText changes the series placeholder to SERIES A-1', async () => {
-      result = await replaceText(mgr, {
-        file_path: filePath,
-        target_paragraph_id: pid,
-        old_string: 'SERIES [___] PREFERRED STOCK PURCHASE AGREEMENT',
-        new_string: 'SERIES A-1 PREFERRED STOCK PURCHASE AGREEMENT',
-        instruction: 'Change series designation from placeholder to A-1',
-      });
-    });
-
-    await then('the replacement succeeds and the paragraph text is updated', async () => {
+    {
       assertSuccess(result, 'title replacement');
       const session = (await mgr.getSessionByFilePath(filePath))!;
       const afterText = session.doc.getParagraphTextById(pid);
       expect(afterText).toBe('SERIES A-1 PREFERRED STOCK PURCHASE AGREEMENT');
-    });
+    }
   });
 
-  test('Change 2: extra colon insertion after "as follows:"', async ({ given, when, then }: AllureBddContext) => {
+  test('Change 2: extra colon insertion after "as follows:"', async () => {
     let mgr: ReturnType<typeof createMgr>;
     let sid: string;
     let filePath: string;
     const pid = '_bk_00b3dd3a32';
     let result: Awaited<ReturnType<typeof replaceText>>;
 
-    await given('the NVCA SPA source document is open in a new session', async () => {
-      ({ mgr, sid, filePath } = await openSPA());
+    ({ mgr, sid, filePath } = await openSPA());
+
+    result = await replaceText(mgr, {
+      file_path: filePath,
+      target_paragraph_id: pid,
+      old_string: 'The parties hereby agree as follows:',
+      new_string: 'The parties hereby agree as follows::',
+      instruction: 'Insert extra colon (redline test)',
     });
 
-    await when('replaceText appends an extra colon after "as follows:"', async () => {
-      result = await replaceText(mgr, {
-        file_path: filePath,
-        target_paragraph_id: pid,
-        old_string: 'The parties hereby agree as follows:',
-        new_string: 'The parties hereby agree as follows::',
-        instruction: 'Insert extra colon (redline test)',
-      });
-    });
-
-    await then('the colon insertion succeeds and the paragraph contains the double colon', async () => {
+    {
       assertSuccess(result, 'colon insertion');
       const session = (await mgr.getSessionByFilePath(filePath))!;
       const afterText = session.doc.getParagraphTextById(pid);
       expect(afterText).toContain('follows::');
-    });
+    }
   });
 
-  test('Change 3: insert RECITALS paragraph before "as follows:"', async ({ given, when, then }: AllureBddContext) => {
+  test('Change 3: insert RECITALS paragraph before "as follows:"', async () => {
     let mgr: ReturnType<typeof createMgr>;
     let sid: string;
     let filePath: string;
     const anchorPid = '_bk_00b3dd3a32';
     let result: Awaited<ReturnType<typeof insertParagraph>>;
 
-    await given('the NVCA SPA source document is open in a new session', async () => {
-      ({ mgr, sid, filePath } = await openSPA());
+    ({ mgr, sid, filePath } = await openSPA());
+
+    result = await insertParagraph(mgr, {
+      file_path: filePath,
+      positional_anchor_node_id: anchorPid,
+      new_string: 'WHEREAS, the Company desires to sell shares of its Preferred Stock; and WHEREAS, the Purchasers desire to purchase such shares.',
+      instruction: 'Insert RECITALS paragraph',
+      position: 'BEFORE',
     });
 
-    await when('insertParagraph inserts a WHEREAS recitals paragraph before "as follows:"', async () => {
-      result = await insertParagraph(mgr, {
-        file_path: filePath,
-        positional_anchor_node_id: anchorPid,
-        new_string: 'WHEREAS, the Company desires to sell shares of its Preferred Stock; and WHEREAS, the Purchasers desire to purchase such shares.',
-        instruction: 'Insert RECITALS paragraph',
-        position: 'BEFORE',
-      });
-    });
-
-    await then('the insertion succeeds and the WHEREAS paragraph appears immediately before the anchor', async () => {
+    {
       assertSuccess(result, 'RECITALS insertion');
       const session = (await mgr.getSessionByFilePath(filePath))!;
       const view = session.doc.buildDocumentView({ includeSemanticTags: false });
@@ -172,38 +159,34 @@ describe('NVCA SPA regression: redline edits', () => {
       expect(followsIdx).toBeGreaterThan(0);
       const inserted = view.nodes[followsIdx - 1];
       expect(inserted?.text).toContain('WHEREAS');
-    });
+    }
   });
 
-  test('Change 4: Code definition expanded — appends clause preserving bold "Code"', async ({ given, when, then, and }: AllureBddContext) => {
+  test('Change 4: Code definition expanded — appends clause preserving bold "Code"', async () => {
     let mgr: ReturnType<typeof createMgr>;
     let sid: string;
     let filePath: string;
     const pid = '_bk_edef90d4bf';
     let result: Awaited<ReturnType<typeof replaceText>>;
 
-    await given('the NVCA SPA source document is open with the Code definition paragraph', async () => {
-      ({ mgr, sid, filePath } = await openSPA());
+    ({ mgr, sid, filePath } = await openSPA());
+
+    result = await replaceText(mgr, {
+      file_path: filePath,
+      target_paragraph_id: pid,
+      old_string: '\u201cCode\u201d means the Internal Revenue Code of 1986, as amended.',
+      new_string: '\u201cCode\u201d means the Internal Revenue Code of 1986, as amended, and the Treasury regulations promulgated thereunder.',
+      instruction: 'Expand Code definition to include Treasury regulations',
     });
 
-    await when('replaceText expands the Code definition to include Treasury regulations', async () => {
-      result = await replaceText(mgr, {
-        file_path: filePath,
-        target_paragraph_id: pid,
-        old_string: '\u201cCode\u201d means the Internal Revenue Code of 1986, as amended.',
-        new_string: '\u201cCode\u201d means the Internal Revenue Code of 1986, as amended, and the Treasury regulations promulgated thereunder.',
-        instruction: 'Expand Code definition to include Treasury regulations',
-      });
-    });
-
-    await then('the replacement succeeds and the paragraph contains the new clause', async () => {
+    {
       assertSuccess(result, 'Code definition expansion');
       const session = (await mgr.getSessionByFilePath(filePath))!;
       const afterText = session.doc.getParagraphTextById(pid);
       expect(afterText).toContain('Treasury regulations');
       expect(afterText).toContain('\u201cCode\u201d');
-    });
-    await and('"Code" run remains bold and Treasury regulations text is not bold', async () => {
+    }
+    {
       const session = (await mgr.getSessionByFilePath(filePath))!;
       const pEl = session.doc.getParagraphElementById(pid)!;
       const runs = getParagraphRuns(pEl);
@@ -219,10 +202,10 @@ describe('NVCA SPA regression: redline edits', () => {
       const tRPr = treasuryRun!.r.getElementsByTagNameNS(W_NS, 'rPr').item(0) as Element | null;
       const treasuryBold = tRPr ? tRPr.getElementsByTagNameNS(W_NS, 'b').length > 0 : false;
       expect(treasuryBold, '"Treasury regulations" should NOT be bold').toBe(false);
-    });
+    }
   });
 
-  test('Change 5: MAE definition expanded with carve-out — preserves bold defined term', async ({ given, when, then, and }: AllureBddContext) => {
+  test('Change 5: MAE definition expanded with carve-out — preserves bold defined term', async () => {
     let mgr: ReturnType<typeof createMgr>;
     let sid: string;
     let filePath: string;
@@ -231,28 +214,24 @@ describe('NVCA SPA regression: redline edits', () => {
     const oldText = '\u201cMaterial Adverse Effect\u201d means a material adverse effect on the business, assets (including intangible assets), liabilities, financial condition, property, or results of operations of the Company.';
     const newText = '\u201cMaterial Adverse Effect\u201d means a material adverse effect on the business, assets (including intangible assets), liabilities, financial condition, property, or results of operations of the Company; provided, however, that none of the following shall be deemed to constitute, and none of the following shall be taken into account in determining whether there has been, a Material Adverse Effect: (i) any adverse change, event, or effect arising from or relating to general business or economic conditions.';
 
-    await given('the NVCA SPA source document is open with the MAE definition paragraph', async () => {
-      ({ mgr, sid, filePath } = await openSPA());
+    ({ mgr, sid, filePath } = await openSPA());
+
+    result = await replaceText(mgr, {
+      file_path: filePath,
+      target_paragraph_id: pid,
+      old_string: oldText,
+      new_string: newText,
+      instruction: 'Expand MAE definition with carve-out provision',
     });
 
-    await when('replaceText expands the MAE definition with a carve-out proviso', async () => {
-      result = await replaceText(mgr, {
-        file_path: filePath,
-        target_paragraph_id: pid,
-        old_string: oldText,
-        new_string: newText,
-        instruction: 'Expand MAE definition with carve-out provision',
-      });
-    });
-
-    await then('the expansion succeeds and the paragraph contains the proviso', async () => {
+    {
       assertSuccess(result, 'MAE definition expansion');
       const session = (await mgr.getSessionByFilePath(filePath))!;
       const afterText = session.doc.getParagraphTextById(pid);
       expect(afterText).toContain('provided, however');
       expect(afterText).toContain('Material Adverse Effect');
-    });
-    await and('"Material Adverse Effect" run remains bold and proviso text is not bold', async () => {
+    }
+    {
       const session = (await mgr.getSessionByFilePath(filePath))!;
       const pEl = session.doc.getParagraphElementById(pid)!;
       const runs = getParagraphRuns(pEl);
@@ -268,41 +247,37 @@ describe('NVCA SPA regression: redline edits', () => {
       const pRPr = provisoRun!.r.getElementsByTagNameNS(W_NS, 'rPr').item(0) as Element | null;
       const provisoBold = pRPr ? pRPr.getElementsByTagNameNS(W_NS, 'b').length > 0 : false;
       expect(provisoBold, 'proviso text should NOT be bold').toBe(false);
-    });
+    }
   });
 
-  test('Change 6: Oxford comma — "Corporate Power and" → "Corporate Power, and"', async ({ given, when, then }: AllureBddContext) => {
+  test('Change 6: Oxford comma — "Corporate Power and" → "Corporate Power, and"', async () => {
     let mgr: ReturnType<typeof createMgr>;
     let sid: string;
     let filePath: string;
     const pid = '_bk_36e982f390';
     let result: Awaited<ReturnType<typeof replaceText>>;
 
-    await given('the NVCA SPA source document is open with the qualification paragraph', async () => {
-      ({ mgr, sid, filePath } = await openSPA());
+    ({ mgr, sid, filePath } = await openSPA());
+
+    result = await replaceText(mgr, {
+      file_path: filePath,
+      target_paragraph_id: pid,
+      old_string: 'Organization, Good Standing, Corporate Power and Qualification',
+      new_string: 'Organization, Good Standing, Corporate Power, and Qualification',
+      instruction: 'Add Oxford comma before "and Qualification"',
     });
 
-    await when('replaceText inserts an Oxford comma before "and Qualification"', async () => {
-      result = await replaceText(mgr, {
-        file_path: filePath,
-        target_paragraph_id: pid,
-        old_string: 'Organization, Good Standing, Corporate Power and Qualification',
-        new_string: 'Organization, Good Standing, Corporate Power, and Qualification',
-        instruction: 'Add Oxford comma before "and Qualification"',
-      });
-    });
-
-    await then('the paragraph text has the Oxford comma inserted', async () => {
+    {
       assertSuccess(result, 'Oxford comma insertion');
       const session = (await mgr.getSessionByFilePath(filePath))!;
       const afterText = session.doc.getParagraphTextById(pid);
       expect(afterText).toBe('Organization, Good Standing, Corporate Power, and Qualification');
-    });
+    }
   });
 });
 
 describe('NVCA SPA regression: batch edit + save round-trip', { timeout: 30_000 }, () => {
-  test('applies all 5 replacements in batch, saves clean output, formatting preserved', async ({ given, when, then, and }: AllureBddContext) => {
+  test('applies all 5 replacements in batch, saves clean output, formatting preserved', async () => {
     let mgr: ReturnType<typeof createMgr>;
     let sid: string;
     let filePath: string;
@@ -310,12 +285,10 @@ describe('NVCA SPA regression: batch edit + save round-trip', { timeout: 30_000 
     let savedCleanPath: string;
     let parsed: Awaited<ReturnType<typeof parseOutputXml>>;
 
-    await given('the NVCA SPA source document is open in a new session', async () => {
-      ({ mgr, sid, filePath } = await openSPA());
-      tmpDir = await makeTempDir();
-    });
+    ({ mgr, sid, filePath } = await openSPA());
+    tmpDir = await makeTempDir();
 
-    await when('all 5 replacement edits are applied sequentially and the clean output is saved', async () => {
+    {
       // Apply all 5 replacement edits sequentially (insert tested separately)
       const edits = [
         {
@@ -370,13 +343,13 @@ describe('NVCA SPA regression: batch edit + save round-trip', { timeout: 30_000 
       });
       assertSuccess(saveRes, 'save clean');
       parsed = await parseOutputXml(savedCleanPath);
-    });
+    }
 
-    await then('the saved clean file exists and is non-empty', async () => {
+    {
       const stat = await fs.stat(savedCleanPath);
       expect(stat.size).toBeGreaterThan(50_000);
-    });
-    await and('"Code" defined-term runs remain bold in the output', () => {
+    }
+    {
       // Find the bold "Code" defined term run.
       const codeRuns = parsed.runs.filter(r => {
         const text = parsed.runText(r).trim();
@@ -392,8 +365,8 @@ describe('NVCA SPA regression: batch edit + save round-trip', { timeout: 30_000 
       for (const r of codeRunsToCheck) {
         expect(parsed.hasBold(r), `"Code" run "${parsed.runText(r)}" should be bold`).toBe(true);
       }
-    });
-    await and('"Material Adverse Effect" runs remain bold and proviso/Treasury runs are not bold', () => {
+    }
+    {
       const maeRuns = parsed.runs.filter(r => {
         const text = parsed.runText(r).trim();
         return text === 'Material Adverse Effect';
@@ -420,17 +393,17 @@ describe('NVCA SPA regression: batch edit + save round-trip', { timeout: 30_000 
       for (const r of provisoRuns) {
         expect(parsed.hasBold(r), '"provided, however" run should NOT be bold').toBe(false);
       }
-    });
+    }
   });
 
-  test('saves tracked-changes output with correct redlines', async ({ given, when, then, and }: AllureBddContext) => {
+  test('saves tracked-changes output with correct redlines', async () => {
     let mgr: ReturnType<typeof createMgr>;
     let sid: string;
     let filePath: string;
     let trackedPath: string;
     let saveRes: Awaited<ReturnType<typeof save>>;
 
-    await given('the NVCA SPA source document is open and the Code definition has been expanded', async () => {
+    {
       // A tracked session emits write-time redline markup on edit (#126); the
       // author matches tracked_changes_author below.
       ({ mgr, sid, filePath } = await openSPA('NVCA Test'));
@@ -444,21 +417,17 @@ describe('NVCA SPA regression: batch edit + save round-trip', { timeout: 30_000 
       });
       assertSuccess(result, 'replace');
       trackedPath = path.join(tmpDir, 'nvca-edited-tracked.docx');
+    }
+
+    saveRes = await save(mgr, {
+      file_path: filePath,
+      save_to_local_path: trackedPath,
+      save_format: 'tracked',
+      tracked_changes_author: 'NVCA Test',
     });
 
-    await when('the document is saved with tracked-changes output', async () => {
-      saveRes = await save(mgr, {
-        file_path: filePath,
-        save_to_local_path: trackedPath,
-        save_format: 'tracked',
-        tracked_changes_author: 'NVCA Test',
-      });
-    });
-
-    await then('the save succeeds', () => {
-      assertSuccess(saveRes, 'save tracked');
-    });
-    await and('the tracked file contains w:ins revision markup with the inserted clause', async () => {
+    assertSuccess(saveRes, 'save tracked');
+    {
       const { readDocumentXmlFromPath } = await import('../testing/docx_test_utils.js');
       const trackedXml = await readDocumentXmlFromPath(trackedPath);
       // The Code definition was expanded by inserting a clause before the final
@@ -468,12 +437,12 @@ describe('NVCA SPA regression: batch edit + save round-trip', { timeout: 30_000 
       expect(trackedXml).toContain('w:ins');
       const insertedText = concatWordText(trackedXml);
       expect(insertedText).toContain('Treasury regulations promulgated thereunder');
-    });
+    }
   });
 });
 
 describe('NVCA SPA regression: heading detection (#179)', () => {
-  test('read_file(format=json) surfaces the SPA title via node.heading and omits heading on body paragraphs', async ({ given, when, then, and }: AllureBddContext) => {
+  test('read_file(format=json) surfaces the SPA title via node.heading and omits heading on body paragraphs', async () => {
     let mgr: ReturnType<typeof createMgr>;
     let filePath: string;
     let titleNode: {
@@ -488,11 +457,9 @@ describe('NVCA SPA regression: heading detection (#179)', () => {
     }>;
     const titlePid = '_bk_8c71639f14';
 
-    await given('the NVCA SPA source document is open in a new session', async () => {
-      ({ mgr, filePath } = await openSPA());
-    });
+    ({ mgr, filePath } = await openSPA());
 
-    await when('read_file is called with format=json for the title paragraph and the broader document', async () => {
+    {
       const titleRes = await readFile(mgr, {
         file_path: filePath,
         node_ids: [titlePid],
@@ -509,30 +476,26 @@ describe('NVCA SPA regression: heading detection (#179)', () => {
       });
       assertSuccess(allRes, 'read_file json full');
       allNodes = JSON.parse(allRes.content as string);
-    });
+    }
 
-    await then('the title paragraph is returned', async () => {
-      expect(titleNode.id).toBe(titlePid);
-    });
+    expect(titleNode.id).toBe(titlePid);
 
-    await and('the title paragraph exposes node.heading with title_caps_centered and null level', async () => {
-      expect(titleNode.heading).toEqual({
-        text: 'SERIES [___] PREFERRED STOCK PURCHASE AGREEMENT',
-        source: 'title_caps_centered',
-        level: null,
-      });
-      expect(titleNode.list_metadata.header_style).toBe('title_caps_centered');
-      expect(titleNode.list_metadata.header_text).toContain('PREFERRED STOCK PURCHASE AGREEMENT');
+    expect(titleNode.heading).toEqual({
+      text: 'SERIES [___] PREFERRED STOCK PURCHASE AGREEMENT',
+      source: 'title_caps_centered',
+      level: null,
     });
+    expect(titleNode.list_metadata.header_style).toBe('title_caps_centered');
+    expect(titleNode.list_metadata.header_text).toContain('PREFERRED STOCK PURCHASE AGREEMENT');
 
-    await and('a body paragraph omits the heading key entirely', async () => {
+    {
       const bodyNode = allNodes.find((node) => !Object.prototype.hasOwnProperty.call(node, 'heading'));
       expect(bodyNode).toBeDefined();
       expect(bodyNode!.heading).toBeUndefined();
-    });
+    }
   });
 
-  test('Bonterms NDA table-cell paragraphs do not emit heading styles (#187)', async ({ given, when, then, and }: AllureBddContext) => {
+  test('Bonterms NDA table-cell paragraphs do not emit heading styles (#187)', async () => {
     let mgr: ReturnType<typeof createMgr>;
     let filePath: string;
     let parsed: Array<{
@@ -541,30 +504,26 @@ describe('NVCA SPA regression: heading detection (#179)', () => {
       list_metadata: { header_style: string | null };
     }>;
 
-    await given('the Bonterms NDA fixture is open in a new session', async () => {
-      ({ mgr, filePath } = await openFixture(BONTERMS_NDA_SOURCE));
-    });
+    ({ mgr, filePath } = await openFixture(BONTERMS_NDA_SOURCE));
 
-    await when('read_file is called with format=json for the full document', async () => {
+    {
       const res = await readFile(mgr, {
         file_path: filePath,
         format: 'json',
       });
       assertSuccess(res, 'read_file bonterms json');
       parsed = JSON.parse(res.content as string);
-    });
+    }
 
-    await then('the fixture includes table-context paragraphs', async () => {
-      expect(parsed.some((node) => Boolean(node.table_context))).toBe(true);
-    });
+    expect(parsed.some((node) => Boolean(node.table_context))).toBe(true);
 
-    await and('every table-context paragraph has a null header style', async () => {
+    {
       const tableNodes = parsed.filter((node) => Boolean(node.table_context));
       expect(tableNodes.every((node) => node.list_metadata.header_style === null)).toBe(true);
-    });
+    }
   });
 
-  test('NVCA SPA signature-block paragraphs 312-321 have null header styles (#187)', async ({ given, when, then, and }: AllureBddContext) => {
+  test('NVCA SPA signature-block paragraphs 312-321 have null header styles (#187)', async () => {
     let mgr: ReturnType<typeof createMgr>;
     let filePath: string;
     let parsed: Array<{
@@ -572,11 +531,9 @@ describe('NVCA SPA regression: heading detection (#179)', () => {
       list_metadata: { header_style: string | null };
     }>;
 
-    await given('the NVCA SPA source document is open in a new session', async () => {
-      ({ mgr, filePath } = await openSPA());
-    });
+    ({ mgr, filePath } = await openSPA());
 
-    await when('read_file is called for paragraphs 312 through 321', async () => {
+    {
       const res = await readFile(mgr, {
         file_path: filePath,
         format: 'json',
@@ -585,26 +542,22 @@ describe('NVCA SPA regression: heading detection (#179)', () => {
       });
       assertSuccess(res, 'read_file spa signature block');
       parsed = JSON.parse(res.content as string);
-    });
+    }
 
-    await then('the signature-block window is returned', async () => {
-      expect(parsed).toHaveLength(10);
-    });
+    expect(parsed).toHaveLength(10);
 
-    await and('every paragraph in the window has a null header style', async () => {
-      expect(parsed.every((node) => node.list_metadata.header_style === null)).toBe(true);
-    });
+    expect(parsed.every((node) => node.list_metadata.header_style === null)).toBe(true);
   });
 });
 
 describe('NVCA SPA regression: footnote anchor surfacing (#185)', () => {
-  test('every anchored NVCA SPA footnote is reachable through the document view', async ({ given, when, then, and }: AllureBddContext) => {
+  test('every anchored NVCA SPA footnote is reachable through the document view', async () => {
     let mgr: ReturnType<typeof createMgr>;
     let filePath: string;
     let eligible: Array<{ id: number; display_number: number; anchored_paragraph_id: string }>;
     let nodes: Array<{ id: string; text: string }>;
 
-    await given('the NVCA SPA source document is open and its 108 footnotes are listed', async () => {
+    {
       ({ mgr, filePath } = await openSPA());
       const notes = await getFootnotes(mgr, { file_path: filePath });
       assertSuccess(notes, 'get_footnotes');
@@ -617,21 +570,21 @@ describe('NVCA SPA regression: footnote anchor surfacing (#185)', () => {
           n.display_number > 0 && n.text.trim().length > 0 && n.anchored_paragraph_id !== null,
       );
       expect(eligible).toHaveLength(108);
-    });
+    }
 
-    await when('read_file renders the full document view as JSON', async () => {
+    {
       const res = await readFile(mgr, { file_path: filePath, format: 'json', offset: 1, limit: 100000 });
       assertSuccess(res, 'read_file full json walk');
       nodes = JSON.parse(res.content as string);
-    });
+    }
 
-    await then('every eligible footnote anchor paragraph is present in the view', async () => {
+    {
       const viewIds = new Set(nodes.map((n) => n.id));
       const unsurfaced = eligible.filter((n) => !viewIds.has(n.anchored_paragraph_id));
       expect(unsurfaced, `footnotes whose anchor paragraph is missing from the view: ${JSON.stringify(unsurfaced.map((n) => ({ id: n.id, display: n.display_number })))}`).toHaveLength(0);
-    });
+    }
 
-    await and('the footnote-only paragraph anchoring note 47 renders its [^46] marker', async () => {
+    {
       // Footnote id=47 (display 46) anchors to a paragraph whose only content
       // is the footnote-reference run; before the #185 fix the view dropped it.
       const probe = await readFile(mgr, { file_path: filePath, format: 'json', node_ids: ['_bk_6d177a97f7'] });
@@ -641,14 +594,14 @@ describe('NVCA SPA regression: footnote anchor surfacing (#185)', () => {
       // Pure-marker node; exactly one [^46] — the view-level injection used to
       // be doubled by a read_file suffix pass. @see #382
       expect(probed[0]!.text).toBe('[^46]');
-    });
+    }
 
-    await and('no footnote marker anywhere in the walk is doubled', async () => {
+    {
       // Adjacent same-number markers ([^45][^45], with or without intervening
       // whitespace) are the #382 signature; distinct adjacent references
       // ([^1][^2]) remain legal.
       const doubled = nodes.filter((n) => /\[\^(\d+)\]\s*\[\^\1\]/.test(n.text));
       expect(doubled.map((n) => n.id)).toEqual([]);
-    });
+    }
   });
 });

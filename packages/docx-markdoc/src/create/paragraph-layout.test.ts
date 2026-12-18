@@ -1,19 +1,11 @@
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { parseXml } from '@usejunior/docx-core';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { creationGrammarHelp } from '../cli-help.js';
 import { createDocumentFromMarkdoc, type CreationCertificate } from './create.js';
 import type { CreationLowering } from './lower.js';
 import { projectSourceText } from './oracle.js';
 import { pullCreationEdits } from './pull.js';
-
-const TEST_FEATURE = 'add-created-paragraph-layout';
-const test = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Issues 1424 and 1196 paragraph layout in created documents',
-  severity: 'critical',
-});
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -82,7 +74,7 @@ async function editDocument(docx: Buffer, change: (xml: string) => string): Prom
 }
 
 describe('Traceability: paragraph layout in created documents', () => {
-  test.openspec('[SDX-MDOC-PARALAYOUT-01] a paragraph-layout tag gives each of its paragraphs its own alignment and indents')(
+  test(
     'Scenario: a paragraph-layout tag gives each of its paragraphs its own alignment and indents',
     async () => {
       const created = await createDocumentFromMarkdoc(AGREEMENT);
@@ -128,7 +120,7 @@ describe('Traceability: paragraph layout in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-PARALAYOUT-02] verification fails when a layout is lost, changed or added on the way')(
+  test(
     'Scenario: verification fails when a layout is lost, changed or added on the way',
     async () => {
       // The emitter loses the hanging indent: the read-back against the lowering fails, and so does the round trip.
@@ -202,7 +194,7 @@ describe('Traceability: paragraph layout in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-PARALAYOUT-03] a malformed paragraph-layout tag fails closed before any output')(
+  test(
     'Scenario: a malformed paragraph-layout tag fails closed before any output',
     async () => {
       const cases: Array<[string, string, RegExp]> = [
@@ -223,7 +215,7 @@ describe('Traceability: paragraph layout in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-PARALAYOUT-04] created documents do not stretch justified lines that end in a line break')(
+  test(
     'Scenario: created documents do not stretch justified lines that end in a line break',
     async () => {
       const created = await createDocumentFromMarkdoc('Return to:\\\nJane Roe\\\n1 Main Street\n');
@@ -238,7 +230,7 @@ describe('Traceability: paragraph layout in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-PARALAYOUT-05] pull carries a wording edit inside a paragraph-layout tag back into the tag')(
+  test(
     'Scenario: pull carries a wording edit inside a paragraph-layout tag back into the tag',
     async () => {
       const base = await createDocumentFromMarkdoc(AGREEMENT);

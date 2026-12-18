@@ -5,14 +5,10 @@
  */
 
 import { DocxArchive } from '@usejunior/docx-core';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { choosePlaceholderRevisionDate, finalizePlaceholderRevisionDates, MOVE_RANGE_NEUTRAL_DATE } from './revisionDateOmission.js';
-import { testAllure } from './testing/allure-test.js';
 import { buildDocxFromBodyXml } from './testing/ooxml-fixtures.js';
 
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: 'DOCX Comparison', story: 'Deterministic Output' });
 
 const PLACEHOLDER = new Date('1901-01-01T00:00:00Z');
 const STAMP = '1901-01-01T00:00:00Z';

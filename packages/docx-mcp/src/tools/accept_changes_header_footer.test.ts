@@ -1,10 +1,9 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxDocument, parseXml, readZipText, serializeXml } from '@usejunior/docx-core';
 import { type DocxSession } from '../session/manager.js';
 import { makeDocxWithDocumentXml } from '../testing/docx_test_utils.js';
-import { testAllure } from '../testing/allure-test.js';
 import {
   assertSuccess,
   createTestSessionManager,
@@ -13,17 +12,15 @@ import {
 } from '../testing/session-test-utils.js';
 import { acceptChanges } from './accept_changes.js';
 
-const TEST_FEATURE = 'add-markdoc-header-footer-authoring';
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const REL_BASE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const HEADER_CONTENT_TYPE =
   'application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml';
-const test = testAllure.epic('Document Editing').withLabels({ feature: TEST_FEATURE });
 
 describe('accept_changes selected header projection', () => {
   registerCleanup();
 
-  test.openspec('[SDX-MCP-STORY-01] accept_changes resolves a selected header revision')(
+  test(
     'accepts a selected header without sweeping an orphan header',
     async () => {
       const selected =
@@ -78,7 +75,7 @@ describe('accept_changes selected header projection', () => {
     },
   );
 
-  test.openspec('[SDX-ROWREV-MCP-01] accept_changes resolves a deleted table row')(
+  test(
     'retains the inherited resolved-row semantics while adding header support',
     async () => {
       const bodyXml =
@@ -104,7 +101,7 @@ describe('accept_changes selected header projection', () => {
     },
   );
 
-  test.openspec('accept_changes produces clean document body with no revision markup')(
+  test(
     'retains the inherited clean-body acceptance contract',
     async () => {
       const documentXml =
@@ -128,7 +125,7 @@ describe('accept_changes selected header projection', () => {
     },
   );
 
-  test.openspec('accepted document opens cleanly in Microsoft Word')(
+  test(
     'produces a package that reloads without structural repair',
     async () => {
       const source = await makeDocxWithDocumentXml(
@@ -143,7 +140,7 @@ describe('accept_changes selected header projection', () => {
     },
   );
 
-  test.openspec('original document is not mutated')(
+  test(
     'keeps the source bytes unchanged while projecting the working copy',
     async () => {
       const source = await makeDocxWithDocumentXml(
@@ -158,7 +155,7 @@ describe('accept_changes selected header projection', () => {
     },
   );
 
-  test.openspec('[SDX-ROWREV-MCP-02] accepted output has no row marker and remains structurally valid')(
+  test(
     'retains the inherited row-output structural contract',
     async () => {
       const source = await makeDocxWithDocumentXml(

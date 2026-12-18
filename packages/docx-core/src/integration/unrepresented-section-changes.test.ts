@@ -1,4 +1,4 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { compareDocuments } from '@usejunior/docx-compare';
 import { DocxArchive } from '../shared/docx/DocxArchive.js';
 import { auditSectPr } from '../primitives/sectPrAudit.js';
@@ -6,22 +6,17 @@ import {
   buildDocxWithAncillaryParts,
   paragraphWithText,
 } from '../testing/ooxml-fixtures.js';
-import { testAllure } from '../testing/allure-test.js';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const REL_BASE =
   'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const FOOTER_CONTENT_TYPE =
   'application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml';
-const TEST_FEATURE = 'Surface Unrepresented Section Changes';
 const LAYOUT =
   '<w:pgSz w:w="12240" w:h="15840"/>' +
   '<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"' +
   ' w:header="720" w:footer="720" w:gutter="0"/>';
 
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE });
 
 async function issue648Pair(): Promise<readonly [Buffer, Buffer]> {
   const body = paragraphWithText('Page one body.') + paragraphWithText('Page two body.');
@@ -74,21 +69,11 @@ async function packageWithFooter(id: string, text: string): Promise<Buffer> {
 }
 
 describe('unrepresented section and header/footer reporting', () => {
-  test.openspec('[SDX-CMP-UNREP-01] Added section and footer are surfaced')(
+  test(
     'reports issue #648 package-level changes on the tagged path',
     async () => {
-      testAllure.conformance({
-        spec: 'ECMA-376',
-        edition: 5,
-        part: 1,
-        section: '17.6.18',
-      });
-      testAllure.conformance({
-        spec: 'ECMA-376',
-        edition: 5,
-        part: 1,
-        section: '17.10.2',
-      });
+      // @conformance ECMA-376 edition 5, Part 1 § 17.6.18
+      // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
       const [original, revised] = await issue648Pair();
       const result = await compareDocuments(original, revised);
       // The section break lands on an aligned paragraph and is published as
@@ -152,7 +137,7 @@ describe('unrepresented section and header/footer reporting', () => {
     expect(result.unrepresentedChanges).toBeUndefined();
   });
 
-  test.openspec('[SDX-CMP-UNREP-02] Identical package state reports no unrepresented changes')(
+  test(
     'omits diagnostics for identical packages',
     async () => {
       const [document] = await issue648Pair();

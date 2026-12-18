@@ -5,15 +5,8 @@
  */
 
 import fc from 'fast-check';
-import { describe, expect } from 'vitest';
-import { testAllure } from './allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { comparisonChangedTokens, significantTokens, tokenEditDistance } from './redlineQuality.js';
-
-const TEST_FEATURE = 'docx-comparison';
-
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE, story: 'Redline Quality Ratchet' });
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 

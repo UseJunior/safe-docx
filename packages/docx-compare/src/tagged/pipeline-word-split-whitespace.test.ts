@@ -2,7 +2,7 @@
  * Word-split in-place reconstruction must retain source whitespace when an LCS
  * could otherwise align identical standalone space atoms across reordered text.
  *
- * @conformance ECMA-376 edition 5, Part 1 § 17.3.3.31
+ * Related spec section: ECMA-376 edition 5, Part 1 § 17.3.3.31
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
@@ -10,9 +10,8 @@
  */
 
 import { DocxArchive, parseXml } from '@usejunior/docx-core';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { compareDocumentsAtomizer } from './pipeline.js';
 import {
   acceptAllChanges,
@@ -20,19 +19,6 @@ import {
   rejectAllChanges,
 } from './trackChangesAcceptorAst.js';
 
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({
-    feature: 'In-Place Reconstruction',
-    story: 'Word-Split Whitespace Projection',
-    severity: 'critical',
-  })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.3.31' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.6.1' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.6.2' },
-  );
 
 const ORIGINAL_CHANGED_RUN =
   'vgjwsxyt zjq kotvr uajifak eofxjlas kkqje rb vue Uajifak';
@@ -64,35 +50,24 @@ function bodyText(bodyXml: string): string {
 }
 
 describe('adaptive word-split whitespace parity (#720)', () => {
-  test('keeps isolated spaces on both projections when words are reordered inside one run', async ({
-    given,
-    when,
-    then,
-    and,
-  }: AllureBddContext) => {
+  // Related spec section: ECMA-376 edition 5, Part 1 § 17.3.3.31
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+  test('keeps isolated spaces on both projections when words are reordered inside one run', async () => {
     const originalBody = body(ORIGINAL_CHANGED_RUN);
     const revisedBody = body(REVISED_CHANGED_RUN);
-    const original = await given('a paragraph with a multi-word source run', () =>
-      buildDocxFromBodyXml(originalBody),
-    );
-    const revised = await given('the paragraph with reordered and inserted words in that run', () =>
-      buildDocxFromBodyXml(revisedBody),
-    );
+    const original = await buildDocxFromBodyXml(originalBody);
+    const revised = await buildDocxFromBodyXml(revisedBody);
 
-    const result = await when('the adaptive in-place comparison runs', () =>
-      compareDocumentsAtomizer(original, revised, {
+    const result = await compareDocumentsAtomizer(original, revised, {
         date: new Date('2026-07-28T12:00:00Z'),
-      }),
-    );
+      });
     const xml = await documentXml(result.document);
 
-    await then('the sole tagged path satisfies the safety gate', () => {
-      expect(result.engine).toBe('tagged-tree');
-    });
+    expect(result.engine).toBe('tagged-tree');
 
-    await and('accept and reject preserve every character, including spaces', () => {
-      expect(extractTextWithParagraphs(acceptAllChanges(xml))).toBe(bodyText(revisedBody));
-      expect(extractTextWithParagraphs(rejectAllChanges(xml))).toBe(bodyText(originalBody));
-    });
+    expect(extractTextWithParagraphs(acceptAllChanges(xml))).toBe(bodyText(revisedBody));
+    expect(extractTextWithParagraphs(rejectAllChanges(xml))).toBe(bodyText(originalBody));
   });
 });

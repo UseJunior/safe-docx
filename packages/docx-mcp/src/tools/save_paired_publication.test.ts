@@ -1,18 +1,14 @@
-import { afterEach, describe, expect, vi } from 'vitest';
+import { afterEach, describe, expect, vi, test } from 'vitest';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { testAllure } from '../testing/allure-test.js';
 import { assertFailure, assertSuccess, createTestSessionManager, openSession, registerCleanup } from '../testing/session-test-utils.js';
 import { save } from './save.js';
-
-const TEST_FEATURE = 'stage-save-publication';
-const test = testAllure.epic('Document Editing').withLabels({ feature: TEST_FEATURE });
 
 describe('save destination coordination', () => {
   registerCleanup();
   afterEach(() => vi.restoreAllMocks());
 
-  test.openspec('Destination preflight')('rejects disallowed second output without creating clean parent directory', async () => {
+  test('rejects disallowed second output without creating clean parent directory', async () => {
     const { mgr, inputPath, tmpDir } = await openSession(['Synthetic'], { mgr: createTestSessionManager() });
     const output = path.join(tmpDir, 'new-parent', 'clean.docx');
     const result = await save(mgr, { file_path: inputPath, save_to_local_path: output, tracked_save_to_local_path: '/outside-allowed-roots/redline.docx' });
@@ -21,7 +17,7 @@ describe('save destination coordination', () => {
   });
 
   for (const kind of ['identical', 'symlink', 'missing-parent-symlink', 'dangling-symlink', 'hardlink']) {
-    test.openspec('Destination preflight')(`rejects ${kind} aliases without changing existing bytes`, async () => {
+    test(`rejects ${kind} aliases without changing existing bytes`, async () => {
       const { mgr, inputPath, tmpDir } = await openSession(['Synthetic'], { mgr: createTestSessionManager() });
       const target = path.join(tmpDir, 'target.docx');
       let alias = path.join(tmpDir, 'alias.docx');
@@ -41,7 +37,7 @@ describe('save destination coordination', () => {
   }
 
   for (const dangling of [false, true]) {
-    test.openspec('Destination preflight')(`writes through ${dangling ? 'dangling' : 'existing'} symlinks and retains link`, async () => {
+    test(`writes through ${dangling ? 'dangling' : 'existing'} symlinks and retains link`, async () => {
       const { mgr, inputPath, tmpDir } = await openSession(['Synthetic'], { mgr: createTestSessionManager() });
       const target = path.join(tmpDir, 'actual.docx');
       const alias = path.join(tmpDir, 'alias.docx');
@@ -54,7 +50,7 @@ describe('save destination coordination', () => {
     });
   }
 
-  test.openspec('Destination preflight')('refuses a symlink to a directory before any publication', async () => {
+  test('refuses a symlink to a directory before any publication', async () => {
     const { mgr, inputPath, tmpDir } = await openSession(['Synthetic'], { mgr: createTestSessionManager() });
     const alias = path.join(tmpDir, 'directory-link.docx');
     const output = path.join(tmpDir, 'clean.docx');
@@ -67,7 +63,7 @@ describe('save destination coordination', () => {
     await expect(fs.stat(output)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
-  test.openspec('Recovery needs attention')('surfaces exact rollback paths in the public error', async () => {
+  test('surfaces exact rollback paths in the public error', async () => {
     const { mgr, inputPath, tmpDir } = await openSession(['Synthetic'], { mgr: createTestSessionManager() });
     const canonicalDir = await fs.realpath(tmpDir);
     const clean = path.join(canonicalDir, 'clean.docx');

@@ -1,14 +1,6 @@
-import { describe, expect } from 'vitest';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { createDocumentFromMarkdoc } from './create.js';
 import { removeIgnorableTags } from './ignorable-tags.js';
-
-const TEST_FEATURE = 'update-created-table-markers';
-const test = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Ignorable Table Markers',
-  severity: 'normal',
-});
 
 const table = ['{% table %}', '* Item', '* Price', '---', '* Widget', '* 10', '---', '* Gadget', '* 20', '{% /table %}'];
 const marker = '{% x-source-page n=3 /%}';
@@ -17,7 +9,7 @@ function insert(index: number, text: string): string {
 }
 
 describe('Table metadata', () => {
-  test.openspec('[SDX-MDOC-TABLEMARK-01] marker lines preserve table bytes')(
+  test(
     'Scenario: marker lines preserve table bytes',
     async () => {
       const plain = await createDocumentFromMarkdoc(table.join('\n'));
@@ -50,7 +42,7 @@ describe('Table metadata', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-TABLEMARK-02] table errors and original lines survive removal')(
+  test(
     'Scenario: table errors and original lines survive removal',
     async () => {
       for (const first of ['{% page-break /%}', '{% page-break n= /%}', 'Unexpected text']) {

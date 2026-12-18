@@ -6,11 +6,9 @@
 
 import { XMLSerializer } from '@xmldom/xmldom';
 import { OOXML, parseXml } from '@usejunior/docx-core';
-import { describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { canonicalizeWordprocessingPrefixes } from './xmlToWmlElement.js';
 
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'DOCX Comparison' });
 
 const W = OOXML.W_NS;
 

@@ -7,22 +7,11 @@
  * Production-hardening plan item 0.5.
  */
 
-import { describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { compareDocuments } from '../index.js';
 import { directions, defaultSuitePairs } from '../testing/comparisonPairs.js';
 import { measureRedlineQuality } from '../testing/redlineQuality.js';
 import { ratchetVerdict, recordQualityBaseline, UPDATE_QUALITY_BASELINE } from '../testing/qualityRatchet.js';
-
-const TEST_FEATURE = 'docx-comparison';
-
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({
-    feature: TEST_FEATURE,
-    story: 'Redline Quality Ratchet',
-    severity: 'normal',
-  });
 
 const AUTHOR = 'Quality';
 const DATE = new Date('2026-01-02T03:04:05Z');

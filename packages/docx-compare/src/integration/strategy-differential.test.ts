@@ -10,7 +10,7 @@
  */
 
 import { DocxArchive, checkGeneratedPackage, childElements, parseXml } from '@usejunior/docx-core';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import {
   buildDocxFromBodyXml,
   completeField,
@@ -24,7 +24,6 @@ import {
   extractTextWithParagraphs,
   rejectAllChanges,
 } from '../tagged/trackChangesAcceptorAst.js';
-import { testAllure } from '../testing/allure-test.js';
 import {
   assertActiveDivergencesConsumed,
   assertCharacterizationSafety,
@@ -36,19 +35,6 @@ import {
   type StrategyDifferentialFixture,
 } from './strategy-differential-harness.js';
 
-const TEST_FEATURE = 'refactor-tagged-tree-spine';
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.6.1' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.6.2' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.18' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.5.45' },
-  );
-const policyTest = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE });
 const DATE = new Date('2026-08-17T12:00:00Z');
 
 async function compareXml(
@@ -110,6 +96,10 @@ function cacheInsensitiveText(documentXml: string): string {
 }
 
 describe('sole tagged-spine characterization', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
   test('generation accepts nesting while differential source and schema diagnostics stay pinned', async () => {
     const document = await buildDocxFromBodyXml(tocBody('1'));
     expect((await checkGeneratedPackage(document)).issues).toEqual([]);
@@ -128,7 +118,11 @@ describe('sole tagged-spine characterization', () => {
     expect(row.taggedTree.integrity.fieldIssues).toEqual([]);
   });
 
-  test.openspec('Revision and bookmark identifiers may overlap numerically')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
+  test(
     'keeps tagged bookmark hoisting equivalent with overlapping ID spaces',
     async () => {
       const trackedBody = '<w:p><w:bookmarkStart w:id="1" w:name="Overlap"/>'
@@ -156,7 +150,11 @@ describe('sole tagged-spine characterization', () => {
     },
   );
 
-  test.openspec('Volatile TOC cache changes are suppressed before final gates')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
+  test(
     'keeps volatile PAGEREF cache refreshes out of tracked revisions',
     async () => {
       const originalBody = tocBody('3');
@@ -175,6 +173,10 @@ describe('sole tagged-spine characterization', () => {
 });
 
 describe('strategy differential manifest evidence', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
   test('detects every illegal run-inner revision-wrapper topology', () => {
     const xml = '<?xml version="1.0" encoding="UTF-8"?>'
       + '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
@@ -193,7 +195,11 @@ describe('strategy differential manifest evidence', () => {
     ]);
   });
 
-  test.openspec('Missing corpus evidence fails loudly')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
+  test(
     'records complete deterministic evidence and rejects missing package coverage',
     async () => {
       const [original, revised] = await Promise.all([
@@ -240,7 +246,11 @@ describe('strategy differential manifest evidence', () => {
     },
   );
 
-  test.openspec('Missing corpus evidence fails loudly')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
+  test(
     'rejects fallback and projection drift instead of recording a green row',
     async () => {
       const [original, revised] = await Promise.all([
@@ -334,6 +344,10 @@ describe('strategy differential manifest evidence', () => {
     bookmarkName: 'target',
   };
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
   test('records a bookmark name both inputs repeat as a warning and passes the row', async () => {
     const [original, revised] = await Promise.all([
       buildDocxFromBodyXml(repeatedTargetBody('Old tail.')),
@@ -357,6 +371,10 @@ describe('strategy differential manifest evidence', () => {
     expect(() => assertCharacterizationSafety(row)).not.toThrow();
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
   test('fails a bookmark name the comparison repeats when no input repeats it in that part', async () => {
     const [unique, repeated] = await Promise.all([
       buildDocxFromBodyXml(
@@ -403,6 +421,10 @@ describe('strategy differential manifest evidence', () => {
       .toThrow(/introduced package structural failures: bookmark_name_uniqueness:word\/document\.xml/u);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
   test('fails a comparison that adds a further range under a name an input already repeats', async () => {
     // Two original "Target" ranges against one wholly rewritten revised range:
     // the comparison keeps both deleted ranges and adds the inserted one, so
@@ -429,6 +451,10 @@ describe('strategy differential manifest evidence', () => {
     }
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
   test('rejects active divergences that did not suppress an observed assertion', () => {
     expect(() => assertActiveDivergencesConsumed(
       new Set(['TD-OBSERVED-001', 'TD-UNOBSERVED-002']),
@@ -447,7 +473,7 @@ describe('strategy differential manifest evidence', () => {
       `<w:r><w:${textElement}>${text}</w:${textElement}></w:r></w:${kind}>`;
   };
 
-  policyTest.openspec('Sibling fragments of one logical revision may share an identifier')(
+  test(
     'allows same-signature sibling fragments separated by a bookmark boundary',
     async () => {
       const [candidate, emptySource] = await Promise.all([
@@ -464,7 +490,7 @@ describe('strategy differential manifest evidence', () => {
     },
   );
 
-  policyTest.openspec('Revision identifier reuse across logical signatures fails')(
+  test(
     'rejects cross-scope, cross-kind, metadata, and source collisions',
     async () => {
       const [emptySource, source] = await Promise.all([
@@ -507,7 +533,7 @@ describe('strategy differential manifest evidence', () => {
     },
   );
 
-  policyTest.openspec('Linked property-change facets share a normalized logical signature')(
+  test(
     'allows linked property-change facets in the same paragraph scope',
     async () => {
       const propertyChangeAttributes =

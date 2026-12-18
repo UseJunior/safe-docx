@@ -15,8 +15,7 @@
  * `compareDocuments`.
  */
 
-import { describe, expect } from 'vitest';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { generateDocx } from './compile.js';
 import { compareDocuments as compareDocumentsRedacted } from '@usejunior/docx-compare';
 import type { CompareResult } from '@usejunior/docx-compare';
@@ -74,9 +73,6 @@ function signatureLines(parties: Array<{ party: string; name: string; title: str
   }
   return blocks;
 }
-
-const TEST_FEATURE = 'add-generation-compare-roundtrip';
-const test = testAllure.epic('Document Generation').withLabels({ feature: TEST_FEATURE });
 
 const PUBLICATION_PATHS = ['tagged-tree'] as const;
 
@@ -255,119 +251,92 @@ async function assertAcceptRejectParity(artifacts: RoundTripArtifacts, context: 
 // --- Scenarios --------------------------------------------------------------
 
 describe('Author->compare round-trip guarantee', () => {
-  test.openspec('[SDX-GEN-100] self-compare of an authored document is empty')(
+  test(
     'Scenario: self-compare of an authored document is empty',
-    async ({ given, when, then, attachPrettyJson }: AllureBddContext) => {
+    async () => {
       let original!: Buffer;
       let copy!: Buffer;
-      await given('an authored document compiled twice (generation is deterministic)', async () => {
+      {
         const spec = datedSpec('January');
         original = await generateDocx(spec);
         copy = await generateDocx(spec);
         expect(copy.equals(original)).toBe(true);
-      });
+      }
 
       let result!: CompareResult;
-      await when('the two authored buffers are compared', async () => {
-        result = await compareDocuments(original, copy, {});
-        await attachPrettyJson('self-compare-stats', result.stats);
-      });
+      result = await compareDocuments(original, copy, {});
 
-      await then('the comparison reports no changes', async () => {
-        expect(result.stats.insertions).toBe(0);
-        expect(result.stats.deletions).toBe(0);
-        expect(result.stats.modifications).toBe(0);
-        expect(result.stats.formatChanges).toBe(0);
-        expect(result.stats.insertedAtoms).toBe(0);
-        expect(result.stats.deletedAtoms).toBe(0);
-      });
+      expect(result.stats.insertions).toBe(0);
+      expect(result.stats.deletions).toBe(0);
+      expect(result.stats.modifications).toBe(0);
+      expect(result.stats.formatChanges).toBe(0);
+      expect(result.stats.insertedAtoms).toBe(0);
+      expect(result.stats.deletedAtoms).toBe(0);
     },
   );
 
-  test.openspec('[SDX-GEN-101] a known single-paragraph edit produces exactly that redline')(
+  test(
     'Scenario: a known single-paragraph edit produces exactly that redline',
-    async ({ given, when, then, attachPrettyJson }: AllureBddContext) => {
+    async () => {
       let original!: Buffer;
       let revised!: Buffer;
-      await given('two authored documents differing by one paragraph word (a replacement)', async () => {
-        original = await generateDocx(datedSpec('January'));
-        revised = await generateDocx(datedSpec('February'));
-      });
+      original = await generateDocx(datedSpec('January'));
+      revised = await generateDocx(datedSpec('February'));
 
       let result!: CompareResult;
       let artifacts!: RoundTripArtifacts;
-      await when('they are compared and round-tripped', async () => {
-        artifacts = await buildRoundTripArtifacts(original, revised);
-        result = artifacts.result;
-        await attachPrettyJson('known-edit-stats', result.stats);
-      });
+      artifacts = await buildRoundTripArtifacts(original, revised);
+      result = artifacts.result;
 
-      await then('the redline is confined to one paragraph with no spurious changes', async () => {
-        // A word replacement trips both insert and delete on the same paragraph.
-        expect(result.stats.modifiedParagraphs).toBe(1);
-        expect(result.stats.insertions).toBe(1);
-        expect(result.stats.deletions).toBe(1);
-      });
+      expect(result.stats.modifiedParagraphs).toBe(1);
+      expect(result.stats.insertions).toBe(1);
+      expect(result.stats.deletions).toBe(1);
 
-      await then('accept-all yields the revised text and reject-all yields the original text', async () => {
-        await assertAcceptRejectParity(artifacts, 'SDX-GEN-101');
-      });
+      await assertAcceptRejectParity(artifacts, 'SDX-GEN-101');
 
-      await then('a format-only edit reports a format change and no text atoms', async () => {
+      {
         const formatOriginal = await generateDocx(emphasisSpec(false));
         const formatRevised = await generateDocx(emphasisSpec(true));
         const formatResult = await compareDocuments(formatOriginal, formatRevised, {});
-        await attachPrettyJson('format-edit-stats', formatResult.stats);
-        expect(formatResult.stats.formatChanges).toBeGreaterThanOrEqual(1);
+                expect(formatResult.stats.formatChanges).toBeGreaterThanOrEqual(1);
         expect(formatResult.stats.insertedAtoms).toBe(0);
         expect(formatResult.stats.deletedAtoms).toBe(0);
-      });
+      }
     },
   );
 
   for (const mode of PUBLICATION_PATHS) {
-    test.openspec('[SDX-GEN-102] accept-all equals revised and reject-all equals original')(
+    test(
       `Scenario: accept-all equals revised and reject-all equals original (${mode})`,
-      async ({ given, when, then }: AllureBddContext) => {
+      async () => {
         let original!: Buffer;
         let revised!: Buffer;
-        await given(`an authored original and revised document compared in '${mode}' mode`, async () => {
-          original = await generateDocx(datedSpec('January'));
-          revised = await generateDocx(datedSpec('February'));
-        });
+        original = await generateDocx(datedSpec('January'));
+        revised = await generateDocx(datedSpec('February'));
 
         let artifacts!: RoundTripArtifacts;
-        await when('all changes are accepted, and separately all are rejected', async () => {
-          artifacts = await buildRoundTripArtifacts(original, revised);
-        });
+        artifacts = await buildRoundTripArtifacts(original, revised);
 
-        await then('accepted text matches revised and rejected text matches original', async () => {
+        {
           await assertAcceptRejectParity(artifacts, `SDX-GEN-102/${mode}`);
-        });
+        }
       },
     );
   }
 
   for (const mode of PUBLICATION_PATHS) {
-    test.openspec('[SDX-GEN-103] authored fields and tables survive the compare round-trip')(
+    test(
       `Scenario: authored fields and tables survive the compare round-trip (${mode})`,
-      async ({ given, when, then, attachPrettyJson }: AllureBddContext) => {
+      async () => {
         let original!: Buffer;
         let revised!: Buffer;
-        await given('an authored document with a bordered header, a Page X of Y field, a cover-terms table, and a signature block', async () => {
-          original = await generateDocx(fieldsAndTablesSpec('June 11, 2026'));
-          revised = await generateDocx(fieldsAndTablesSpec('July 11, 2026'));
-        });
+        original = await generateDocx(fieldsAndTablesSpec('June 11, 2026'));
+        revised = await generateDocx(fieldsAndTablesSpec('July 11, 2026'));
 
         let artifacts!: RoundTripArtifacts;
-        await when(`it is edited, compared, and round-tripped in '${mode}' mode`, async () => {
-          artifacts = await buildRoundTripArtifacts(original, revised);
-          await attachPrettyJson('fields-tables-diagnostics', {
-            engine: artifacts.result.engine,
-          });
-        });
+        artifacts = await buildRoundTripArtifacts(original, revised);
 
-        await then('paragraph borders, field structure, and table-cell text round-trip', async () => {
+        {
           await assertAcceptRejectParity(artifacts, `SDX-GEN-103/${mode}`);
           expect(artifacts.result.engine).toBe('tagged-tree');
           for (const archive of [artifacts.resultArchive, artifacts.acceptedArchive, artifacts.rejectedArchive]) {
@@ -376,18 +345,18 @@ describe('Author->compare round-trip guarantee', () => {
               '<w:pBdr><w:bottom w:val="single" w:sz="8" w:space="0" w:color="2F75B5"/></w:pBdr>',
             );
           }
-        });
+        }
       },
     );
   }
 
   for (const mode of PUBLICATION_PATHS) {
-    test.openspec('[SDX-GEN-104] a malformed authored field is caught by the round-trip guard')(
+    test(
       `Scenario: a malformed authored field is caught by the round-trip guard (${mode})`,
-      async ({ given, when, then, attachPrettyJson }: AllureBddContext) => {
+      async () => {
         let original!: Buffer;
         let malformed!: Buffer;
-        await given('an authored document whose body field has a dropped fldChar end marker', async () => {
+        {
           original = await generateDocx(bodyFieldSpec());
           const archive = await DocxArchive.load(original);
           const documentXml = await archive.getDocumentXml();
@@ -395,39 +364,29 @@ describe('Author->compare round-trip guarantee', () => {
           expect(broken, 'mutation should remove a fldChar end marker').not.toBe(documentXml);
           archive.setDocumentXml(broken);
           malformed = await archive.save();
-        });
+        }
 
         let result: CompareResult | undefined;
         let rejectionMessage: string | undefined;
-        await when(`the original is compared against the malformed revision in '${mode}' mode`, async () => {
+        {
           try {
             result = await compareDocuments(original, malformed, {
             });
           } catch (error) {
             rejectionMessage = error instanceof Error ? error.message : String(error);
           }
-          await attachPrettyJson(
-            'guard-diagnostics',
-            result
-              ? {
-                  engine: result.engine,
-                }
-              : { rejectionMessage },
-          );
-        });
+                  }
 
-        await then('the tagged guard fails closed instead of publishing malformed fields', async () => {
-          expect(result).toBeUndefined();
-          expect(rejectionMessage).toMatch(
-            /Tagged publication failed safety checks: fieldStructure/,
-          );
-        });
+        expect(result).toBeUndefined();
+        expect(rejectionMessage).toMatch(
+          /Tagged publication failed safety checks: fieldStructure/,
+        );
 
-        await then('a well-formed revision in the same mode surfaces no safety failures (control)', async () => {
+        {
           const goodRevised = await generateDocx(bodyFieldSpec());
           const goodResult = await compareDocuments(original, goodRevised);
           expect(goodResult.engine).toBe('tagged-tree');
-        });
+        }
       },
     );
   }

@@ -22,7 +22,6 @@ const ROOT = resolve(import.meta.dirname, '..');
 
 const PACKAGE_JSONS = [
   'package.json',
-  'packages/allure-test-factory/package.json',
   'packages/docx-core/package.json',
   'packages/docx-compare/package.json',
   'packages/docx-markdoc/package.json',

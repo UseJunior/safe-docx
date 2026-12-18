@@ -1,5 +1,4 @@
-import { describe, expect } from 'vitest';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
@@ -9,7 +8,6 @@ import { compareDocuments_tool } from './compare_documents.js';
 import { createTestSessionManager, createTrackedTempDir, registerCleanup } from '../testing/session-test-utils.js';
 import { makeDocxWithDocumentXml } from '../testing/docx_test_utils.js';
 
-const test = testAllure.epic('Document Editing').withLabels({ feature: 'Session Resolution Baseline' });
 
 /**
  * Regression tests for comparison baseline capture during auto-open
@@ -53,7 +51,7 @@ async function createFragmentedDoc(dir: string, name = 'fragmented.docx'): Promi
 describe('auto-open baseline capture regression', () => {
   registerCleanup();
 
-  test('save(tracked) produces zero changes after auto-open of fragmented-runs doc', async ({ given, when, then }: AllureBddContext) => {
+  test('save(tracked) produces zero changes after auto-open of fragmented-runs doc', async () => {
     let mgr: ReturnType<typeof createTestSessionManager>;
     let inputPath: string;
     let savePath: string;
@@ -61,7 +59,7 @@ describe('auto-open baseline capture regression', () => {
     let resolved: Awaited<ReturnType<typeof resolveSessionForTool>>;
     let result: Awaited<ReturnType<typeof save>>;
 
-    await given('a fragmented-runs document auto-opened via session_resolution', async () => {
+    {
       mgr = createTestSessionManager();
       const tmpDir = await createTrackedTempDir('safe-docx-baseline-save-');
       inputPath = await createFragmentedDoc(tmpDir);
@@ -73,8 +71,8 @@ describe('auto-open baseline capture regression', () => {
       expect(resolved.ok).toBe(true);
       if (!resolved.ok) return;
       expect(resolved.metadata.session_resolution).toBe('opened');
-    });
-    await when('save is called with tracked format and no edits were made', async () => {
+    }
+    {
       if (!resolved.ok) return;
       result = await save(mgr, {
         file_path: inputPath,
@@ -82,8 +80,8 @@ describe('auto-open baseline capture regression', () => {
         save_format: 'tracked',
         tracked_save_to_local_path: trackedPath,
       });
-    });
-    await then('the tracked changes stats show zero insertions, deletions, and modifications', () => {
+    }
+    {
       expect(result.success).toBe(true);
       if (!result.success) return;
 
@@ -97,17 +95,17 @@ describe('auto-open baseline capture regression', () => {
         expect(stats.deletions).toBe(0);
         expect(stats.modifications).toBe(0);
       }
-    });
+    }
   });
 
-  test('compare_documents(session mode) produces zero changes after auto-open', async ({ given, when, then }: AllureBddContext) => {
+  test('compare_documents(session mode) produces zero changes after auto-open', async () => {
     let mgr: ReturnType<typeof createTestSessionManager>;
     let inputPath: string;
     let comparePath: string;
     let resolved: Awaited<ReturnType<typeof resolveSessionForTool>>;
     let result: Awaited<ReturnType<typeof compareDocuments_tool>>;
 
-    await given('a fragmented-runs document auto-opened via session_resolution', async () => {
+    {
       mgr = createTestSessionManager();
       const tmpDir = await createTrackedTempDir('safe-docx-baseline-compare-');
       inputPath = await createFragmentedDoc(tmpDir);
@@ -117,15 +115,15 @@ describe('auto-open baseline capture regression', () => {
       resolved = await resolveSessionForTool(mgr, { file_path: inputPath }, { toolName: 'compare_documents' });
       expect(resolved.ok).toBe(true);
       if (!resolved.ok) return;
-    });
-    await when('compareDocuments_tool is called in session mode with no edits', async () => {
+    }
+    {
       if (!resolved.ok) return;
       result = await compareDocuments_tool(mgr, {
         file_path: inputPath,
         save_to_local_path: comparePath,
       });
-    });
-    await then('the comparison stats show zero insertions, deletions, and modifications', () => {
+    }
+    {
       expect(result.success).toBe(true);
       if (!result.success) return;
 
@@ -137,31 +135,29 @@ describe('auto-open baseline capture regression', () => {
         expect(stats.deletions).toBe(0);
         expect(stats.modifications).toBe(0);
       }
-    });
+    }
   });
 
-  test('baselines are lazily generated via ensureBaselines', async ({ given, when, then, and }: AllureBddContext) => {
+  test('baselines are lazily generated via ensureBaselines', async () => {
     let mgr: ReturnType<typeof createTestSessionManager>;
     let inputPath: string;
     let resolved: Awaited<ReturnType<typeof resolveSessionForTool>>;
 
-    await given('a fragmented-runs document', async () => {
+    {
       mgr = createTestSessionManager();
       const tmpDir = await createTrackedTempDir('safe-docx-baseline-unit-');
       inputPath = await createFragmentedDoc(tmpDir);
-    });
-    await when('resolveSessionForTool auto-opens the document', async () => {
-      resolved = await resolveSessionForTool(mgr, { file_path: inputPath }, { toolName: 'read_file' });
-      expect(resolved.ok).toBe(true);
-      if (!resolved.ok) return;
-    });
-    await then('baselines are null immediately after open (lazy generation)', () => {
+    }
+    resolved = await resolveSessionForTool(mgr, { file_path: inputPath }, { toolName: 'read_file' });
+    expect(resolved.ok).toBe(true);
+    if (!resolved.ok) return;
+    {
       if (!resolved.ok) return;
       const session = resolved.session;
       expect(session.comparisonBaseline).toBeNull();
       expect(session.comparisonBaselineWithBookmarks).toBeNull();
-    });
-    await and('ensureBaselines generates non-null Buffer baselines', async () => {
+    }
+    {
       if (!resolved.ok) return;
       const session = resolved.session;
       await mgr.ensureBaselines(session);
@@ -171,6 +167,6 @@ describe('auto-open baseline capture regression', () => {
       expect(Buffer.isBuffer(session.comparisonBaselineWithBookmarks)).toBe(true);
       expect(session.comparisonBaseline!.length).toBeGreaterThan(0);
       expect(session.comparisonBaselineWithBookmarks!.length).toBeGreaterThan(0);
-    });
+    }
   });
 });

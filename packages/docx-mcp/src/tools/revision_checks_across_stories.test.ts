@@ -1,13 +1,12 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 
 import { acceptChanges } from './accept_changes.js';
 import { compareDocuments_tool } from './compare_documents.js';
 import { extractRevisions_tool } from './extract_revisions.js';
 import { hasTrackedChanges_tool } from './has_tracked_changes.js';
 import { openDocument } from './open_document.js';
-import { testAllure } from '../testing/allure-test.js';
 import { makeMinimalDocxWithFooter } from '../testing/docx_test_utils.js';
 import {
   assertSuccess,
@@ -21,16 +20,6 @@ import type { DocxSession } from '../session/manager.js';
 // #1643: has_tracked_changes / extract_revisions read only the body, so a
 // redline whose only changes sat in a footer, note, comment or definition
 // part was reported clean.
-const TEST_FEATURE = 'update-revision-checks-across-stories';
-const test = testAllure
-  .epic('Document Reading')
-  .withLabels({ feature: 'Revision Checks Across Stories' })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.3' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.11.15' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.4.6' },
-  );
-
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const REV = (id: number) => `w:id="${id}" w:author="Editor" w:date="2026-01-01T00:00:00Z"`;
@@ -64,7 +53,10 @@ async function check(mgr: Mgr, filePath: string, include?: boolean): Promise<{ h
 describe('Revision checks across stories', () => {
   registerCleanup();
 
-  test.openspec('A tracked change only in a section-selected footer is detected and located')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.6
+  test(
     'reports a footer-only tracked change with its part and story',
     async () => {
       const { mgr, filePath } = await openSession([], {
@@ -95,7 +87,10 @@ describe('Revision checks across stories', () => {
     },
   );
 
-  test.openspec('A tracked change only in a footnote is detected and located')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.6
+  test(
     'reports a footnote-only tracked change with its part and story',
     async () => {
       const { mgr, filePath } = await openSession([], {
@@ -118,7 +113,10 @@ describe('Revision checks across stories', () => {
     },
   );
 
-  test.openspec('A tracked change only in a comment is detected and located')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.6
+  test(
     'reports a comment-only tracked change with its part and story',
     async () => {
       const { mgr, filePath } = await openSession([], {
@@ -142,7 +140,10 @@ describe('Revision checks across stories', () => {
     },
   );
 
-  test.openspec('A body-only document reports the body as before')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.6
+  test(
     'keeps body-only results and reports the body as the only part checked',
     async () => {
       const { mgr, filePath } = await openSession([], {
@@ -173,7 +174,10 @@ describe('Revision checks across stories', () => {
     },
   );
 
-  test.openspec('A comparison that differs only in a footer produces a redline reported as changed')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.6
+  test(
     'compare_documents on a footer-only difference yields a redline has_tracked_changes reports',
     async () => {
       const dir = await createTrackedTempDir('revision-checks-footer-compare-');
@@ -202,7 +206,10 @@ describe('Revision checks across stories', () => {
     },
   );
 
-  test.openspec('A style-definition change is skipped by default and reported with the opt-in')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.6
+  test(
     'skips a style rPrChange by default and reports it with include_definition_changes',
     async () => {
       const { mgr, filePath } = await openSession([], {
@@ -253,6 +260,9 @@ describe('Revision checks across stories', () => {
     },
   );
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.6
   test('counts table-style row and cell property changes by the container they revise', async () => {
     const { mgr, filePath } = await openSession([], {
       xml: documentXml(PLAIN_BODY),
@@ -275,7 +285,10 @@ describe('Revision checks across stories', () => {
     ]);
   });
 
-  test.openspec('A table-grid change in a comment or the glossary is detected and cleared by accept')('reports a table-grid change in a comment or the glossary, which accept_changes resolves', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.6
+  test('reports a table-grid change in a comment or the glossary, which accept_changes resolves', async () => {
     const gridTable = '<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr>' +
       `<w:tblGrid><w:gridCol w:w="4000"/><w:tblGridChange ${REV(81)}><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid></w:tblGridChange></w:tblGrid>` +
       '<w:tr><w:tc><w:p><w:r><w:t>Cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl>';
@@ -305,6 +318,9 @@ describe('Revision checks across stories', () => {
     }
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.6
   test('reports a custom XML range in a text-box table cell, whether accept clears it or leaves it in place', async () => {
     const inTextBoxCell = (cellContent: string) =>
       `<w:p><w:r><w:t>Outer</w:t></w:r><w:r><w:pict><w:txbxContent><w:tbl><w:tr><w:tc>${cellContent}</w:tc></w:tr></w:tbl><w:p/></w:txbxContent></w:pict></w:r></w:p>`;
@@ -334,6 +350,9 @@ describe('Revision checks across stories', () => {
     }
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.6
   test('reports block-level insertion and move wrappers outside any paragraph, cleared by accept', async () => {
     const blockContent = `<w:ins ${REV(93)}><w:r><w:t>Loose</w:t></w:r></w:ins><w:moveTo ${REV(94)}><w:r><w:t>Moved</w:t></w:r></w:moveTo><w:p><w:r><w:t>Plain</w:t></w:r></w:p>`;
     for (const where of ['body', 'comment'] as const) {
@@ -359,6 +378,9 @@ describe('Revision checks across stories', () => {
     }
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.6
   test('reports each marker once when block wrappers and text boxes nest, cleared by accept', async () => {
     const bold = `<w:r><w:rPr><w:b/><w:rPrChange ${REV(96)}><w:rPr/></w:rPrChange></w:rPr><w:t>Bold</w:t></w:r>`;
     const content =
@@ -388,6 +410,9 @@ describe('Revision checks across stories', () => {
     }
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.6
   test('reports run property changes and rows that no paragraph owns, cleared by accept', async () => {
     const M = 'http://schemas.openxmlformats.org/officeDocument/2006/math';
     const change = (id: number) => `<w:rPr><w:b/><w:rPrChange ${REV(id)}><w:rPr/></w:rPrChange></w:rPr>`;
@@ -419,6 +444,9 @@ describe('Revision checks across stories', () => {
     }
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.6
   test('labels a result with the edit revision its snapshot was taken at when an edit lands mid-read', async () => {
     const { mgr, filePath } = await openSession([], {
       xml: documentXml(`<w:p><w:r><w:t>Base</w:t></w:r>${TRACKED_INSERTION}</w:p>`),
@@ -447,6 +475,9 @@ describe('Revision checks across stories', () => {
     expect(mgr.getExtractionCache(session)).toMatchObject({ revision: startRevision + 1, changes: [] });
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.6
   test('reads stories and comments from one document per attempt, even when edits outlast the retries', async () => {
     const { mgr, filePath } = await openSession([], {
       xml: documentXml(`<w:p><w:r><w:t>Base</w:t></w:r>${TRACKED_INSERTION}</w:p>`),
@@ -484,6 +515,9 @@ describe('Revision checks across stories', () => {
     expect(mgr.getExtractionCache(session)).toBeNull();
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.6
   test('has_tracked_changes retakes its snapshot when an edit lands mid-read', async () => {
     const { mgr, filePath } = await openSession([], {
       xml: documentXml(`<w:p><w:r><w:t>Base</w:t></w:r>${TRACKED_INSERTION}</w:p>`),
@@ -507,7 +541,10 @@ describe('Revision checks across stories', () => {
     expect(has).toMatchObject({ edit_revision: startRevision + 1, has_tracked_changes: false });
   });
 
-  test.openspec('A numbering-level change is skipped by default and reported with the opt-in')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.6
+  test(
     'skips a numbering level pPrChange by default and reports it with include_definition_changes',
     async () => {
       const { mgr, filePath } = await openSession([], {
