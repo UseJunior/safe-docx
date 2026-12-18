@@ -474,7 +474,7 @@ export function findParagraphByBookmarkId(doc: Document, bookmarkId: string): El
   if (!bookmarkId.startsWith('_bk_')) {
     // The name identifies the start marker. Its numeric w:id pairs it with the end.
     const covered = paragraphsCoveredByBookmarkName(doc, bookmarkId);
-    return covered.length === 1 ? (covered[0] ?? null) : null;
+    return covered.length === 1 ? covered[0]! : null;
   }
 
   // This search is read-only, so the live collection stays in document order.
