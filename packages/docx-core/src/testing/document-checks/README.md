@@ -159,7 +159,10 @@ harness follows the product here; none has been checked against Word yet.
    the text carried forward is empty when it reaches a table, a table cell, a
    block-level content control, a note, a comment or the end of the story, no
    paragraph is emitted for it. The only paragraph of a table cell is never
-   removed this way.
+   removed this way. Nor is a paragraph directly between two tables (the
+   previous block emitted in the same container is a table that survives the
+   reading, and the barrier reached is a table that survives the reading):
+   Word needs a paragraph there, or the two tables would join.
 3. A table all of whose rows are dropped in the reading is not a barrier: the
    table is gone, so the paragraphs before and after it are adjacent.
 

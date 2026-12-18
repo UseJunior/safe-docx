@@ -157,7 +157,10 @@ function tableIsDropped(tbl: Element, mode: ReadingMode): boolean {
   let rows = 0;
   for (const child of childElements(tbl)) {
     if (isW(child, 'tblPr') || isW(child, 'tblGrid')) continue;
-    if (!isW(child, 'tr')) return false; // row-level sdt or custom XML: keep the table
+    // Row-level content controls and custom XML may hold rows: keep the
+    // table. Other children (range markers, bookmarks) hold no content.
+    if (isW(child, 'sdt') || isW(child, 'customXml') || child.namespaceURI !== W_NS) return false;
+    if (!isW(child, 'tr')) continue;
     rows += 1;
     if (!rowIsDropped(child, mode)) return false;
   }
@@ -185,6 +188,8 @@ class ParagraphCollector {
   private buffer = '';
   private pending = false;
   private protectedCarry = false;
+  /** The last block emitted in this container was a table that survives the reading. */
+  private afterTable = false;
 
   append(text: string): void {
     this.buffer += text;
@@ -221,16 +226,26 @@ class ParagraphCollector {
    * `dropEmpty`, an empty carry disappears instead of becoming a paragraph
    * (README: "Rules where the standard is silent").
    */
-  barrier(dropEmpty = false): void {
+  barrier(dropEmpty = false, reachingTable = false): void {
+    const betweenTables = reachingTable && this.afterTable;
+    this.afterTable = false;
     if (!this.pending) return;
-    if (dropEmpty && this.buffer === '' && !this.protectedCarry) {
+    // A paragraph directly between two surviving tables stays: without it
+    // the tables would join.
+    if (dropEmpty && this.buffer === '' && !this.protectedCarry && !betweenTables) {
       this.pending = false;
       return;
     }
     this.flush();
   }
 
+  /** A surviving table has just ended. */
+  tableEnded(): void {
+    this.afterTable = true;
+  }
+
   private flush(): void {
+    this.afterTable = false;
     this.paragraphs.push(this.buffer);
     this.buffer = '';
     this.pending = false;
@@ -344,7 +359,8 @@ function walk(root: Element, mode: ReadingMode, out: ParagraphCollector, options
         break;
       case 'tbl':
         if (tableIsDropped(el, mode)) break;
-        enterBarrier();
+        out.barrier(true, true);
+        stack.push(() => { out.barrier(); out.tableEnded(); });
         pushChildren(el);
         break;
       case 'sdt':

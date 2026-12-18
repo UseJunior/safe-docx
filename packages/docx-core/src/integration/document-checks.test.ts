@@ -232,12 +232,23 @@ describe('document checks — reader rules for cells, barriers and empty carries
   });
 
   // Standard silent (README: rules where the standard is silent).
+  readerCase('an empty carry directly between two tables', {
+    body: table(row(r('x'))) + p('', delMark) + table(row(r('y'))) + p(''),
+    accepted: ['x', '', 'y', ''], rejected: ['x', '', 'y', ''], asIs: ['x', '', 'y', ''],
+  });
+
+  // Standard silent (README: rules where the standard is silent).
   readerCase('an empty carry reaching a block-level content control', {
     body: p(r('A')) + p(ins(1, r('New')), insMark) + sdtBlock(p(r('In'))) + p(''),
     accepted: ['A', 'New', 'In', ''], rejected: ['A', 'In', ''], asIs: ['A', 'New', 'In', ''],
   });
 
   // Standard silent (README: rules where the standard is silent).
+  readerCase('a table whose rows are all dropped, with a range marker beside its rows', {
+    body: p(r('One'), delMark) + table(row(del(3, dr('gone')), `<w:del w:id="4" ${meta}/>`) + '<w:bookmarkStart w:id="8" w:name="b"/><w:bookmarkEnd w:id="8"/>') + p(r('Two')),
+    accepted: ['OneTwo'], rejected: ['One', 'gone', 'Two'], asIs: ['One', 'gone', 'Two'],
+  });
+
   readerCase('a table whose rows are all dropped', {
     body: p(r('One'), delMark) + table(row(del(3, dr('gone')), `<w:del w:id="4" ${meta}/>`)) + p(r('Two')),
     accepted: ['OneTwo'], rejected: ['One', 'gone', 'Two'], asIs: ['One', 'gone', 'Two'],

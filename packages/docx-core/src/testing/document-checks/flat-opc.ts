@@ -74,10 +74,16 @@ function serializeXmlData(xmlData: Element, serializer: XMLSerializer): string {
  */
 function decodeBase64Strict(text: string): Uint8Array {
   const base64 = text.replace(XML_WHITESPACE, '');
-  if (base64.length % 4 !== 0 || !/^[A-Za-z0-9+/]*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(base64)) {
-    throw new FlatOpcError('pkg:binaryData is not valid base64');
-  }
-  return new Uint8Array(Buffer.from(base64, 'base64'));
+  const match = /^([A-Za-z0-9+/]*)(={0,2})$/.exec(base64);
+  // Strict alphabet; '=' only at the end, at most two. Missing padding is
+  // accepted (a remainder of 2 or 3 decodes as if padded; real flat-OPC
+  // files omit it, e.g. Test27097.xml); a remainder of 1 is never valid.
+  const data = match?.[1] ?? '';
+  const pad = match?.[2] ?? '';
+  const rest = data.length % 4;
+  const valid = !!match && rest !== 1 && (pad === '' || (pad.length === 1 && rest === 3) || (pad.length === 2 && rest === 2));
+  if (!valid) throw new FlatOpcError('pkg:binaryData is not valid base64');
+  return new Uint8Array(Buffer.from(data, 'base64'));
 }
 
 /** True when the bytes parse as XML with a `pkg:package` root. Never throws. */

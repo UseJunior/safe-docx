@@ -99,7 +99,8 @@ describe('document checks — flat OPC input validation', () => {
     ['a part with both payloads', pkg(RELS_PART + `<pkg:part pkg:name="/word/document.xml" pkg:contentType="${MAIN_TYPE}"><pkg:xmlData>${body}</pkg:xmlData><pkg:binaryData>AA==</pkg:binaryData></pkg:part>`)],
     ['a part with neither payload', pkg(RELS_PART + docPart(body) + `<pkg:part pkg:name="/x.bin" pkg:contentType="application/octet-stream"/>`)],
     ['base64 with a character outside the alphabet', pkg(RELS_PART + docPart(body) + binPart('/x.bin', 'Y!Q=='))],
-    ['base64 with a bad length', pkg(RELS_PART + docPart(body) + binPart('/x.bin', 'AQI'))],
+    ['base64 whose length leaves a remainder of 1', pkg(RELS_PART + docPart(body) + binPart('/x.bin', 'AQIDB'))],
+    ['base64 with too much padding', pkg(RELS_PART + docPart(body) + binPart('/x.bin', 'AQ==='))],
     ['base64 with misplaced padding', pkg(RELS_PART + docPart(body) + binPart('/x.bin', 'A=AA'))],
   ];
 
@@ -114,6 +115,12 @@ describe('document checks — flat OPC input validation', () => {
   it('accepts base64 split by XML whitespace', async () => {
     const unpacked = await readPackage(await flatOpcToZip(enc(pkg(RELS_PART + docPart(body) + binPart('/x.bin', ' AQID\r\n\tBA== ')))));
     expect([...unpacked.bytes.get('x.bin')!]).toEqual([1, 2, 3, 4]);
+  });
+
+  it('accepts base64 with missing padding (remainder 2 or 3)', async () => {
+    const bytesOf = async (data: string) => [...(await readPackage(await flatOpcToZip(enc(pkg(RELS_PART + docPart(body) + binPart('/x.bin', data)))))).bytes.get('x.bin')!];
+    expect(await bytesOf('AQIDBA')).toEqual([1, 2, 3, 4]);
+    expect(await bytesOf('AQIDBAU')).toEqual([1, 2, 3, 4, 5]);
   });
 });
 
