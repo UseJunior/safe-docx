@@ -6,6 +6,7 @@ import {
   collectFieldStructureIssues,
   parseXml,
   REVISION_ID_ELEMENT_NAMES,
+  REVISION_RANGE_ELEMENT_NAMES,
   validateBookmarkIntegrity,
 } from '@usejunior/docx-core';
 import JSZip from 'jszip';
@@ -417,13 +418,7 @@ function revisionIdentitySignature(identity: RevisionIdentity): string {
 
 function revisionIdentities(xml: string): RevisionIdentity[] {
   const document = parseXml(xml);
-  const rangeNames = new Set([
-    'moveFromRangeStart', 'moveFromRangeEnd', 'moveToRangeStart', 'moveToRangeEnd',
-    'customXmlInsRangeStart', 'customXmlInsRangeEnd',
-    'customXmlDelRangeStart', 'customXmlDelRangeEnd',
-    'customXmlMoveFromRangeStart', 'customXmlMoveFromRangeEnd',
-    'customXmlMoveToRangeStart', 'customXmlMoveToRangeEnd',
-  ]);
+  const rangeNames = new Set<string>(REVISION_RANGE_ELEMENT_NAMES);
   const scopeByElement = new Map<Element, string>();
   for (const scopeName of ['p', 'tc', 'tr', 'tbl'] as const) {
     for (const [index, element] of Array.from(

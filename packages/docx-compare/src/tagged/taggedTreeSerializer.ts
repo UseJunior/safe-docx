@@ -5,6 +5,7 @@ import {
   childElements,
   parseXml,
   REVISION_ID_ELEMENT_NAME_SET,
+  REVISION_WRAPPER_ELEMENT_NAME_SET,
   WML,
 } from '@usejunior/docx-core';
 import { alignKeyedSequences, tokenizeComparisonText } from '../textAlignment.js';
@@ -100,7 +101,7 @@ const RANGE_BOUNDARY_LOCALS = new Set([
   'moveFromRangeStart', 'moveFromRangeEnd', 'moveToRangeStart', 'moveToRangeEnd',
 ]);
 /** Tracked-change markers `CT_ParaRPr` admits on a paragraph mark, at most one of. */
-const PARAGRAPH_MARK_REVISION_LOCALS = new Set(['ins', 'del', 'moveFrom', 'moveTo']);
+const PARAGRAPH_MARK_REVISION_LOCALS = REVISION_WRAPPER_ELEMENT_NAME_SET;
 
 export interface ComparisonRevision {
   id: number;
@@ -558,7 +559,7 @@ function hoistFieldCharactersFromDeletions(root: WmlElement): void {
   }
 }
 
-const RUN_REVISION_WRAPPERS = new Set(['ins', 'del', 'moveFrom', 'moveTo']);
+const RUN_REVISION_WRAPPERS = REVISION_WRAPPER_ELEMENT_NAME_SET;
 
 /**
  * Re-express each simple field that sits directly in a run revision as the
@@ -1342,7 +1343,7 @@ function transferMergeProperties(
   containerProperties.appendChild(change);
 }
 
-const MARK_REVISION_LOCALS = new Set(['ins', 'del', 'moveFrom', 'moveTo']);
+const MARK_REVISION_LOCALS = REVISION_WRAPPER_ELEMENT_NAME_SET;
 
 /**
  * Whether nothing but range markers and the section properties follows
@@ -2018,7 +2019,7 @@ function buildSectionBoundaryParagraph(
   const rejectedMark = pendingMarkRecord && childElements(pendingMarkRecord).find((child) => child.localName === 'rPr');
   const markChildren = pendingMarkRecord
     ? (rejectedMark ? childElements(rejectedMark) : []).filter((child) =>
-      !['ins', 'del', 'moveFrom', 'moveTo'].includes(child.localName))
+      !REVISION_WRAPPER_ELEMENT_NAME_SET.has(child.localName))
     : originalMark ? childElements(originalMark) : [];
   for (const child of markChildren) {
     if (child.localName !== 'rPrChange') mark.appendChild(cloneElement(child));
@@ -3622,7 +3623,7 @@ export function resolveTaggedRevisionAttributions(
   expectedOperationIds: readonly string[],
 ): { xml: string; attributions: RevisionAttribution[] } {
   const document = parseXml(xml);
-  const revisionKinds = new Set(['ins', 'del', 'moveFrom', 'moveTo']);
+  const revisionKinds = REVISION_WRAPPER_ELEMENT_NAME_SET;
   const attributed = new Map<string, Array<{
     index: number;
     type: RevisionAttribution['startRevision']['type'];

@@ -24,7 +24,7 @@
  * @see https://github.com/UseJunior/safe-docx/issues/1493
  */
 
-import { childElements, findAllByTagName } from '@usejunior/docx-core';
+import { childElements, findAllByTagName, REVISION_WRAPPER_ELEMENT_NAME_SET } from '@usejunior/docx-core';
 import { parseDocumentXml, serializeToXml } from './xmlToWmlElement.js';
 import {
   acceptAllChanges,
@@ -159,7 +159,7 @@ export interface SurvivingMarkStampOptions {
   readonly keepSectionBoundaries?: boolean;
 }
 
-const MARK_REVISION_MARKERS = new Set(['ins', 'del', 'moveFrom', 'moveTo']);
+const MARK_REVISION_MARKERS = REVISION_WRAPPER_ELEMENT_NAME_SET;
 
 /**
  * Give a removed paragraph mark the run properties of the mark that survives

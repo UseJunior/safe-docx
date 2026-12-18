@@ -5,6 +5,8 @@ import {
   insertAfterElement,
   normalizeOpcRelationshipTarget,
   parseXml,
+  REVISION_ANNOTATION_ELEMENT_NAMES,
+  REVISION_WRAPPER_ELEMENT_NAMES,
   serializeXml,
   wrapElement,
 } from '@usejunior/docx-core';
@@ -96,24 +98,8 @@ export function allocateRevisionId(state: RevisionIdState): number {
   return id;
 }
 
-/**
- * Elements that each carry one revision identifier. A cross-structure range
- * is one revision written as two markers, so only its `*RangeStart` is listed;
- * the matching `*RangeEnd` repeats that identifier.
- *
- * @conformance ECMA-376 edition 5, Part 1 § 17.13.5
- * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.24
- * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.28
- */
-export const REVISION_ANNOTATION_LOCAL_NAMES: ReadonlySet<string> = new Set([
-  'ins', 'del', 'moveFrom', 'moveTo',
-  'moveFromRangeStart', 'moveToRangeStart',
-  'customXmlInsRangeStart', 'customXmlDelRangeStart',
-  'customXmlMoveFromRangeStart', 'customXmlMoveToRangeStart',
-  'cellIns', 'cellDel', 'cellMerge',
-  'rPrChange', 'pPrChange', 'sectPrChange', 'tblPrChange', 'tblPrExChange',
-  'tblGridChange', 'trPrChange', 'tcPrChange', 'numberingChange',
-]);
+/** Elements that each carry one revision identifier; see `REVISION_ANNOTATION_ELEMENT_NAMES`. */
+export const REVISION_ANNOTATION_LOCAL_NAMES: ReadonlySet<string> = new Set(REVISION_ANNOTATION_ELEMENT_NAMES);
 
 const MC_NS = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
 
@@ -435,7 +421,7 @@ export function placeParagraphMarkRevisionMarker(
   marker: Element,
   markerTag: 'w:ins' | 'w:del' | 'w:moveFrom' | 'w:moveTo',
 ): void {
-  const order = ['ins', 'del', 'moveFrom', 'moveTo'];
+  const order: readonly string[] = REVISION_WRAPPER_ELEMENT_NAMES;
   const preceding = order.slice(0, order.indexOf(markerTag.slice(2)));
   const insertionSibling = childElements(runProperties).filter(child =>
     child.namespaceURI === W_NS &&

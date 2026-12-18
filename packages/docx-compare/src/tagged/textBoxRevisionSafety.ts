@@ -9,7 +9,9 @@ import {
   DocxArchive,
   OOXML,
   parseXml,
+  REVISION_WRAPPER_ELEMENT_NAME_SET,
   type SectPrBinding,
+  TRACKED_CHANGE_ELEMENT_NAMES,
 } from '@usejunior/docx-core';
 import { canonicalNode } from './opaquePassthrough.js';
 import { createResolvedStoryReader, owningRelationshipsPath } from './storyRelationshipIdentity.js';
@@ -3720,15 +3722,10 @@ async function ancillaryStoryInputs(
   };
 }
 
-const TRACKED_REVISION_ELEMENTS = [
-  'ins', 'del', 'moveFrom', 'moveTo', 'rPrChange', 'pPrChange', 'sectPrChange', 'tblPrChange', 'trPrChange', 'tcPrChange',
-  'tblGridChange', 'tblPrExChange', 'numberingChange', 'cellIns', 'cellDel', 'cellMerge',
-];
-
 /** Whether a story part already carries tracked-change markup (§17.13.5). */
 function holdsTrackedRevision(partXml: string): boolean {
   const document = parseXml(partXml);
-  return TRACKED_REVISION_ELEMENTS.some((name) => document.getElementsByTagNameNS(OOXML.W_NS, name).length > 0);
+  return TRACKED_CHANGE_ELEMENT_NAMES.some((name) => document.getElementsByTagNameNS(OOXML.W_NS, name).length > 0);
 }
 
 /**
@@ -4934,7 +4931,7 @@ export async function markTrackedTextBoxLifecycles(
   return { document: await archive.save(), insertedParagraphs, deletedParagraphs };
 }
 
-const REVISION_WRAPPER_NAMES = new Set(['ins', 'del', 'moveFrom', 'moveTo']);
+const REVISION_WRAPPER_NAMES = REVISION_WRAPPER_ELEMENT_NAME_SET;
 
 function hasAncestorBelow(element: Element, stopAt: Element, localName: string): boolean {
   for (let current = element.parentElement; current && current !== stopAt; current = current.parentElement) {
