@@ -1,4 +1,4 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxArchive } from '@usejunior/docx-core';
 import {
   COMPLETE_NUMPAGES_FIELD,
@@ -11,21 +11,16 @@ import {
   paragraphWithText,
   resultText,
 } from '../testing/ooxml-fixtures.js';
-import { testAllure } from '../testing/allure-test.js';
 import {
   AncillaryStorySafetyError,
   evaluateAncillaryFieldSafety,
   type AncillaryNoteMergeResult,
 } from './ancillaryFieldSafety.js';
 
-const TEST_FEATURE = 'verify-ancillary-field-stories';
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const PR_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
 
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE });
 
 interface ArchiveOptions {
   footer?: string;
@@ -82,7 +77,7 @@ function noteMergeResults(
 }
 
 describe('source-first ancillary canonical inventories', () => {
-  test.openspec('[SDX-ANC-EVIDENCE-01] Selected header and footer source inventories match exactly')(
+  test(
     '[SDX-ANC-EVIDENCE-01] changed canonical range fails closed at its stable locator',
     async () => {
       const base = await archiveWith({
@@ -117,10 +112,10 @@ describe('source-first ancillary canonical inventories', () => {
     },
   );
 
-  test.openspec('[SDX-ANC-EVIDENCE-05] Repeated and excluded ranges are not confused')(
+  test(
     '[SDX-ANC-EVIDENCE-02] repeated fields use ordinals while nested and cross-paragraph ranges are excluded',
     async () => {
-      testAllure.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.18' });
+      // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
       const nested =
         fldChar('begin') +
         instrText(' PAGE ') +
@@ -169,7 +164,7 @@ describe('source-first ancillary canonical inventories', () => {
     },
   );
 
-  test.openspec('[SDX-ANC-EVIDENCE-04] Created parts and collision outcomes have defined provenance')(
+  test(
     '[SDX-ANC-EVIDENCE-03] created note parts assign imported provenance to reserved and user entries',
     async () => {
       const sourceNotes = footnotes([
@@ -209,7 +204,7 @@ describe('source-first ancillary canonical inventories', () => {
     },
   );
 
-  test.openspec('[SDX-ANC-EVIDENCE-01] Selected header and footer source inventories match exactly')(
+  test(
     '[SDX-ANC-EVIDENCE-04] instruction changes produce a reachable kind diagnostic',
     async () => {
       const base = await archiveWith({ footer: footer(COMPLETE_PAGE_FIELD) });
@@ -240,7 +235,7 @@ describe('source-first ancillary canonical inventories', () => {
     },
   );
 
-  test.openspec('[SDX-ANC-EVIDENCE-01] Selected header and footer source inventories match exactly')(
+  test(
     '[SDX-ANC-EVIDENCE-05] structurally missing and extra ranges retain distinct diagnostics',
     async () => {
       const base = await archiveWith({
@@ -269,7 +264,7 @@ describe('source-first ancillary canonical inventories', () => {
     },
   );
 
-  test.openspec('[SDX-ANC-EVIDENCE-02] Duplicate direct note IDs are rejected before mapping')(
+  test(
     '[SDX-ANC-EVIDENCE-06] numeric-equivalent note IDs reject with a canonical locator',
     async () => {
       const equivalentIds = footnotes([
@@ -299,7 +294,7 @@ describe('source-first ancillary canonical inventories', () => {
     },
   );
 
-  test.openspec('[SDX-ANC-EVIDENCE-02] Duplicate direct note IDs are rejected before mapping')(
+  test(
     '[SDX-ANC-EVIDENCE-07] invalid note ID lexical forms reject explicitly',
     async () => {
       const invalidIds = footnotes([{ id: '1.0', content: COMPLETE_REF_FIELD }]);
@@ -325,7 +320,7 @@ describe('source-first ancillary canonical inventories', () => {
     },
   );
 
-  test.openspec('[SDX-ANC-EVIDENCE-02] Duplicate direct note IDs are rejected before mapping')(
+  test(
     '[SDX-ANC-EVIDENCE-07] non-XML whitespace around a note ID remains lexically invalid',
     async () => {
       const invalidIds = footnotes([{
@@ -354,7 +349,7 @@ describe('source-first ancillary canonical inventories', () => {
     },
   );
 
-  test.openspec('[SDX-ANC-EVIDENCE-03] Note evidence follows actual assembly provenance')(
+  test(
     '[SDX-ANC-EVIDENCE-08] XML whitespace collapses before integer canonicalization',
     async () => {
       const base = await archiveWith({
@@ -387,7 +382,7 @@ describe('source-first ancillary canonical inventories', () => {
     },
   );
 
-  test.openspec('[SDX-ANC-EVIDENCE-03] Note evidence follows actual assembly provenance')(
+  test(
     '[SDX-ANC-EVIDENCE-08] numeric note IDs match provenance by integer value',
     async () => {
       const base = await archiveWith({
@@ -415,9 +410,7 @@ describe('source-first ancillary canonical inventories', () => {
     },
   );
 
-  test
-    .openspec('[SDX-ANC-EVIDENCE-03] Note evidence follows actual assembly provenance')
-    .openspec('[SDX-ANC-EVIDENCE-06] Unused merge-source defects do not poison evidence')(
+  test(
     '[SDX-ANC-EVIDENCE-09] unused malformed merge-source notes do not reject',
     async () => {
       const validNotes = footnotes([{ id: '1', content: COMPLETE_REF_FIELD }]);
@@ -448,7 +441,7 @@ describe('source-first ancillary canonical inventories', () => {
     },
   );
 
-  test.openspec('[SDX-ANC-EVIDENCE-06] Unused merge-source defects do not poison evidence')(
+  test(
     '[SDX-ANC-EVIDENCE-11] unused merge-source duplicate IDs do not reject',
     async () => {
       const validNotes = footnotes([{ id: '1', content: COMPLETE_REF_FIELD }]);
@@ -480,7 +473,7 @@ describe('source-first ancillary canonical inventories', () => {
     },
   );
 
-  test.openspec('[SDX-ANC-EVIDENCE-02] Duplicate direct note IDs are rejected before mapping')(
+  test(
     '[SDX-ANC-EVIDENCE-12] contributing merge-source duplicate IDs reject',
     async () => {
       const sourceNotes = footnotes([
@@ -517,7 +510,7 @@ describe('source-first ancillary canonical inventories', () => {
     },
   );
 
-  test.openspec('[SDX-ANC-EVIDENCE-03] Note evidence follows actual assembly provenance')(
+  test(
     '[SDX-ANC-EVIDENCE-10] contributing malformed merge-source notes reject',
     async () => {
       const base = await archiveWith({});
@@ -546,7 +539,7 @@ describe('source-first ancillary canonical inventories', () => {
     },
   );
 
-  test.openspec('[SDX-ANC-STORY-02] Reused targets validate once but retain all bindings')(
+  test(
     '[SDX-ANC-STORY-02] reused target validates once and retains every selecting binding',
     async () => {
       const base = await archiveWith({ footer: footer(COMPLETE_PAGE_FIELD) });
@@ -585,7 +578,7 @@ describe('source-first ancillary canonical inventories', () => {
     },
   );
 
-  test.openspec('[SDX-ANC-STORY-03] Every selected story has independent field state')(
+  test(
     '[SDX-ANC-STORY-03] note entries cannot balance field state across entry boundaries',
     async () => {
       const splitStateNotes = footnotes([
@@ -632,10 +625,10 @@ describe('stories imported under a collision name', () => {
   const RENAMED = 'word/footer1_merged1.xml';
   const sourceFooter = footer(resultText('- ') + COMPLETE_PAGE_FIELD);
 
-  test.openspec('[SDX-ANC-EVIDENCE-04] Created parts and collision outcomes have defined provenance')(
+  test(
     '[SDX-ANC-EVIDENCE-13] a footer copied aside is held to the merge-source part it came from',
     async () => {
-      testAllure.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.5.44' });
+      // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.44
       const base = await archiveWith({ footer: footer(COMPLETE_PAGE_FIELD) });
       const mergeSource = await archiveWith({ footer: sourceFooter });
       const result = await archiveWith({ footer: sourceFooter, footerPath: RENAMED });
@@ -669,7 +662,7 @@ describe('stories imported under a collision name', () => {
     },
   );
 
-  test.openspec('[SDX-ANC-EVIDENCE-01] Selected header and footer source inventories match exactly')(
+  test(
     '[SDX-ANC-EVIDENCE-14] a footer copied aside that lost its PAGE field still refuses',
     async () => {
       const base = await archiveWith({ footer: footer(COMPLETE_PAGE_FIELD) });
@@ -701,7 +694,7 @@ describe('stories imported under a collision name', () => {
     },
   );
 
-  test.openspec('[SDX-ANC-EVIDENCE-01] Selected header and footer source inventories match exactly')(
+  test(
     '[SDX-ANC-EVIDENCE-15] a story neither input holds and no import placed still refuses',
     async () => {
       const base = await archiveWith({ footer: footer(COMPLETE_PAGE_FIELD) });

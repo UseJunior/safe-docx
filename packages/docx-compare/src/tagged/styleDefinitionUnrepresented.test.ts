@@ -6,16 +6,13 @@
  * instead (#1578) and are not listed.
  */
 
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import JSZip from 'jszip';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { testAllure } from '../testing/allure-test.js';
 import { compareDocuments } from '../index.js';
 import { formatUnrepresentedChangeWarnings } from '../unrepresented-change-warnings.js';
 import type { UnrepresentedChange } from '../compare-types.js';
 
-const TEST_FEATURE = 'Style Definition Unrepresented Changes';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: TEST_FEATURE });
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
 const style = (type: string, id: string, inner: string) =>

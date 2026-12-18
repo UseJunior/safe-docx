@@ -1,4 +1,4 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import {
   DocxZip,
   TRACKED_CHANGE_ELEMENT_NAME_SET,
@@ -19,7 +19,6 @@ import { insertSectionBreakTool } from './insert_section_break.js';
 import { insertParagraph } from './insert_paragraph.js';
 import { replaceText } from './replace_text.js';
 import { save } from './save.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import {
   assertSuccess,
   createTrackedTempDir,
@@ -30,11 +29,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 // OpenSpec traceability: forbid-untracked-ai-mutations
-const TEST_FEATURE = 'forbid-untracked-ai-mutations';
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const AI = 'SafeDocX AI';
 
-const test = testAllure.epic('Document Editing').withLabels({ feature: TEST_FEATURE });
 
 function aiManager(): SessionManager {
   return new SessionManager({ defaultAiAuthor: AI });
@@ -242,12 +239,12 @@ async function assertInsertedTextIsTracked(doc: DocxDocument, insertedText: stri
 describe('Forbid untracked AI mutations (#122)', () => {
   registerCleanup();
 
-  test.openspec('every tool declares a contract surface')(
+  test(
     'Scenario: every tool declares a contract surface',
-    async ({ given, when, then }: AllureBddContext) => {
-      await given('the MCP tool catalog is loaded', () => undefined);
-      await when('each tool is inspected for a surface classification', () => undefined);
-      await then('every tool declares revisionable, package-mutation, or internal', () => {
+    async () => {
+
+
+      {
         for (const tool of SAFE_DOCX_MCP_TOOLS) {
           expect(TOOL_SURFACE_INDEX[tool.name], `tool ${tool.name} missing surface`).toBeDefined();
           expect(['revisionable', 'package-mutation', 'internal']).toContain(tool.surface);
@@ -272,40 +269,36 @@ describe('Forbid untracked AI mutations (#122)', () => {
           ...Object.keys(EXEMPT_REVISIONABLE_DESTRUCTIVE),
         ].sort();
         expect(accountedFor).toEqual(revisionableDestructive);
-      });
+      }
     },
   );
 
-  test.openspec('revisionable edit tools emit valid AI tracked changes')(
+  test(
     'Scenario: revisionable edit tools emit valid AI tracked changes',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       for (const editor of REVISIONABLE_EDITORS) {
-        const opened = await given(`an AI session for ${editor.name}`, () =>
-          openSession([], {
+        const opened = await openSession([], {
             mgr: aiManager(),
             xml: documentXml(editor.bodyXml ?? `<w:p><w:r><w:t>Alpha bravo charlie</w:t></w:r></w:p>`),
-          }),
-        );
+          });
 
-        const result = await when(`${editor.name} performs an AI write`, () =>
-          editor.run(opened.mgr, opened.filePath, opened.firstParaId, opened.paraIds),
-        );
+        const result = await editor.run(opened.mgr, opened.filePath, opened.firstParaId, opened.paraIds);
 
-        await then(`${editor.name} produced valid AI tracked changes`, async () => {
+        {
           assertSuccess(result as { success: boolean }, editor.name);
           const session = await docxSession(opened.mgr, opened.filePath);
           const validation = await session.doc.validateAiRevisions(AI);
           expect(validation.errors, `${editor.name} emitted invalid AI revisions`).toEqual([]);
           const revisions = await countAiRevisions(session.doc, AI);
           expect(revisions, `${editor.name} emitted no AI-authored tracked change`).toBeGreaterThan(0);
-        });
+        }
       }
     },
   );
 
-  test.openspec('revisionable edits produce no untracked AI body content')(
+  test(
     'Scenario: revisionable edits produce no untracked AI body content',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       // Each text-inserting editor introduces a unique sentinel token; the
       // token must appear only inside a w:ins wrapper afterwards.
       const cases: Array<{ name: string; token: string; run: (o: Awaited<ReturnType<typeof openSession>>) => Promise<unknown> }> = [
@@ -354,31 +347,29 @@ describe('Forbid untracked AI mutations (#122)', () => {
       ];
 
       for (const c of cases) {
-        const opened = await given(`an AI session for ${c.name}`, () =>
-          openSession([], {
+        const opened = await openSession([], {
             mgr: aiManager(),
             xml: documentXml(`<w:p><w:r><w:t>Alpha bravo charlie</w:t></w:r></w:p>`),
-          }),
-        );
+          });
 
-        const result = await when(`${c.name} introduces text under the AI actor`, () => c.run(opened));
+        const result = await c.run(opened);
 
-        await then(`${c.name}'s inserted text lands only inside w:ins`, async () => {
+        {
           assertSuccess(result as { success: boolean }, c.name);
           const session = await docxSession(opened.mgr, opened.filePath);
           const matched = await assertInsertedTextIsTracked(session.doc, c.token);
           expect(matched, `expected ${c.name} to insert "${c.token}"`).toBeGreaterThan(0);
           const validation = await session.doc.validateAiRevisions(AI);
           expect(validation.errors).toEqual([]);
-        });
+        }
       }
     },
   );
 
-  test.openspec('comment reply mode is package-only with no tracked element')(
+  test(
     'Scenario: comment reply mode is package-only with no tracked element',
-    async ({ given, when, then }: AllureBddContext) => {
-      const opened = await given('an AI session with a root comment', async () => {
+    async () => {
+      const opened = await (async () => {
         const o = await openSession([], {
           mgr: aiManager(),
           xml: documentXml(`<w:p><w:r><w:t>Alpha bravo charlie</w:t></w:r></w:p>`),
@@ -392,21 +383,19 @@ describe('Forbid untracked AI mutations (#122)', () => {
         });
         assertSuccess(root, 'root comment');
         return { ...o, rootCommentId: root.comment_id as number };
-      });
+      })();
 
       const before = await docxSession(opened.mgr, opened.filePath);
       const revisionsBeforeReply = await countAiRevisions(before.doc, AI);
 
-      const reply = await when('a threaded reply is added', () =>
-        addComment(opened.mgr, {
+      const reply = await addComment(opened.mgr, {
           file_path: opened.filePath,
           parent_comment_id: opened.rootCommentId,
           author: 'Reviewer',
           text: 'a reply',
-        }),
-      );
+        });
 
-      await then('the reply adds no tracked change and records a package-only manifest entry', async () => {
+      {
         assertSuccess(reply, 'reply');
         const session = await docxSession(opened.mgr, opened.filePath);
         const revisionsAfterReply = await countAiRevisions(session.doc, AI);
@@ -417,14 +406,14 @@ describe('Forbid untracked AI mutations (#122)', () => {
         );
         expect(replyEntry, 'expected a package-only reply manifest entry').toBeDefined();
         expect(replyEntry!.parts).toContain('word/commentsExtended.xml');
-      });
+      }
     },
   );
 
-  test.openspec('comment reply deletion is package-only')(
+  test(
     'Scenario: comment reply deletion is package-only',
-    async ({ given, when, then }: AllureBddContext) => {
-      const opened = await given('an AI session with a root comment and a reply', async () => {
+    async () => {
+      const opened = await (async () => {
         const o = await openSession([], {
           mgr: aiManager(),
           xml: documentXml(`<w:p><w:r><w:t>Alpha bravo charlie</w:t></w:r></w:p>`),
@@ -445,13 +434,11 @@ describe('Forbid untracked AI mutations (#122)', () => {
         });
         assertSuccess(reply, 'reply');
         return { ...o, replyId: reply.comment_id as number };
-      });
+      })();
 
-      const result = await when('the reply is deleted', () =>
-        deleteComment(opened.mgr, { file_path: opened.filePath, comment_id: opened.replyId }),
-      );
+      const result = await deleteComment(opened.mgr, { file_path: opened.filePath, comment_id: opened.replyId });
 
-      await then('the deletion records a package-only manifest entry without document.xml', async () => {
+      {
         assertSuccess(result, 'delete reply');
         const session = await docxSession(opened.mgr, opened.filePath);
         const entry = session.nonRevisionManifest.find(
@@ -460,31 +447,27 @@ describe('Forbid untracked AI mutations (#122)', () => {
         expect(entry, 'expected a delete_comment manifest entry').toBeDefined();
         expect(entry!.parts).not.toContain('word/document.xml');
         expect(entry!.parts).toContain('word/comments.xml');
-      });
+      }
     },
   );
 
-  test.openspec('comment side-part writes are recorded in the save manifest')(
+  test(
     'Scenario: comment side-part writes are recorded in the save manifest',
-    async ({ given, when, then }: AllureBddContext) => {
-      const opened = await given('an AI session with one paragraph', () =>
-        openSession([], {
+    async () => {
+      const opened = await openSession([], {
           mgr: aiManager(),
           xml: documentXml(`<w:p><w:r><w:t>Alpha bravo charlie</w:t></w:r></w:p>`),
-        }),
-      );
+        });
 
-      await when('a comment is added', () =>
-        addComment(opened.mgr, {
+      await addComment(opened.mgr, {
           file_path: opened.filePath,
           target_paragraph_id: opened.firstParaId,
           anchor_text: 'bravo',
           author: 'Reviewer',
           text: 'a note',
-        }),
-      );
+        });
 
-      await then('the save report lists the comment side parts as a non-revision change', async () => {
+      {
         const tmpDir = await createTrackedTempDir();
         const outPath = path.join(tmpDir, 'out.docx');
         const result = await save(opened.mgr, {
@@ -500,30 +483,26 @@ describe('Forbid untracked AI mutations (#122)', () => {
         expect(entry!.parts).toContain('word/comments.xml');
         // Ensure the artifact actually exists (save succeeded end-to-end).
         await fs.access(outPath);
-      });
+      }
     },
   );
 
-  test.openspec('footnote part creation is recorded in the save manifest')(
+  test(
     'Scenario: footnote part creation is recorded in the save manifest',
-    async ({ given, when, then }: AllureBddContext) => {
-      const opened = await given('an AI session with one paragraph', () =>
-        openSession([], {
+    async () => {
+      const opened = await openSession([], {
           mgr: aiManager(),
           xml: documentXml(`<w:p><w:r><w:t>Alpha bravo charlie</w:t></w:r></w:p>`),
-        }),
-      );
+        });
 
-      await when('a footnote is added', () =>
-        addFootnote(opened.mgr, {
+      await addFootnote(opened.mgr, {
           file_path: opened.filePath,
           target_paragraph_id: opened.firstParaId,
           after_text: 'bravo',
           text: 'a footnote',
-        }),
-      );
+        });
 
-      await then('the save report lists word/footnotes.xml as a non-revision change', async () => {
+      {
         const tmpDir = await createTrackedTempDir();
         const outPath = path.join(tmpDir, 'out.docx');
         const result = await save(opened.mgr, {
@@ -537,31 +516,27 @@ describe('Forbid untracked AI mutations (#122)', () => {
         const entry = manifest!.find((e) => e.tool === 'add_footnote');
         expect(entry, 'expected an add_footnote manifest entry').toBeDefined();
         expect(entry!.parts).toContain('word/footnotes.xml');
-      });
+      }
     },
   );
 
-  test.openspec('tracked-only edits report no non-revision changes')(
+  test(
     'Scenario: tracked-only edits report no non-revision changes',
-    async ({ given, when, then }: AllureBddContext) => {
-      const opened = await given('an AI session with one paragraph', () =>
-        openSession([], {
+    async () => {
+      const opened = await openSession([], {
           mgr: aiManager(),
           xml: documentXml(`<w:p><w:r><w:t>Alpha bravo charlie</w:t></w:r></w:p>`),
-        }),
-      );
+        });
 
-      await when('only a body text edit is performed', () =>
-        replaceText(opened.mgr, {
+      await replaceText(opened.mgr, {
           file_path: opened.filePath,
           target_paragraph_id: opened.firstParaId,
           old_string: 'bravo',
           new_string: 'BRAVO',
           instruction: 'uppercase bravo',
-        }),
-      );
+        });
 
-      await then('the save report contains no non-revision change manifest', async () => {
+      {
         const tmpDir = await createTrackedTempDir();
         const outPath = path.join(tmpDir, 'out.docx');
         const result = await save(opened.mgr, {
@@ -571,7 +546,7 @@ describe('Forbid untracked AI mutations (#122)', () => {
         });
         assertSuccess(result, 'save');
         expect(result.non_revision_changes).toBeUndefined();
-      });
+      }
     },
   );
 });

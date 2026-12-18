@@ -1,5 +1,4 @@
-import { describe, expect } from 'vitest';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import {
   assertFailure,
   assertSuccess,
@@ -11,17 +10,10 @@ import { getComments } from './get_comments.js';
 import { addComment } from './add_comment.js';
 import { MCP_TOOLS } from '../server.js';
 
-const TEST_FEATURE = 'add-comment-read-tool';
-const test = testAllure.epic('Document Editing').withLabels({ feature: TEST_FEATURE });
-const humanReadableTest = test.allure({
-  tags: ['human-readable'],
-  parameters: { audience: 'non-technical' },
-});
-
 describe('OpenSpec traceability: add-comment-read-tool', () => {
   registerCleanup();
 
-  humanReadableTest.openspec('get_comments returns comment metadata and text')(
+  test(
     'Scenario: get_comments returns comment metadata and text',
     async () => {
       const opened = await openSession([
@@ -87,7 +79,7 @@ describe('OpenSpec traceability: add-comment-read-tool', () => {
     },
   );
 
-  humanReadableTest.openspec('threaded replies are nested under parent comments')(
+  test(
     'Scenario: threaded replies are nested under parent comments',
     async () => {
       const opened = await openSession(['Contract clause for discussion.']);
@@ -129,7 +121,7 @@ describe('OpenSpec traceability: add-comment-read-tool', () => {
     },
   );
 
-  humanReadableTest.openspec('document with no comments returns empty array')(
+  test(
     'Scenario: document with no comments returns empty array',
     async () => {
       const opened = await openSession(['No comments in this document.']);
@@ -140,7 +132,7 @@ describe('OpenSpec traceability: add-comment-read-tool', () => {
     },
   );
 
-  humanReadableTest.openspec('get_comments supports session-or-file resolution')(
+  test(
     'Scenario: get_comments supports session-or-file resolution',
     async () => {
       const opened = await openSession(['File resolution paragraph.']);
@@ -160,7 +152,7 @@ describe('OpenSpec traceability: add-comment-read-tool', () => {
     },
   );
 
-  humanReadableTest.openspec('missing session context returns error')(
+  test(
     'Scenario: missing session context returns error',
     async () => {
       const mgr = createTestSessionManager();
@@ -169,7 +161,7 @@ describe('OpenSpec traceability: add-comment-read-tool', () => {
     },
   );
 
-  humanReadableTest.openspec('get_comments does not mutate session state')(
+  test(
     'Scenario: get_comments does not mutate session state',
     async () => {
       const opened = await openSession(['Immutability check paragraph.']);
@@ -193,16 +185,11 @@ describe('OpenSpec traceability: add-comment-read-tool', () => {
     },
   );
 
-  test('get_comments tool is registered in MCP_TOOLS as read-only', async ({ given, when, then }: AllureBddContext) => {
+  test('get_comments tool is registered in MCP_TOOLS as read-only', async () => {
     let tool: (typeof MCP_TOOLS)[number] | undefined;
-    await given('the MCP_TOOLS registry is loaded', () => {});
-    await when('the get_comments tool entry is looked up', () => {
-      tool = MCP_TOOLS.find((t) => t.name === 'get_comments');
-    });
-    await then('the tool is registered with readOnlyHint=true and destructiveHint=false', () => {
-      expect(tool).toBeTruthy();
-      expect(tool!.annotations.readOnlyHint).toBe(true);
-      expect(tool!.annotations.destructiveHint).toBe(false);
-    });
+    tool = MCP_TOOLS.find((t) => t.name === 'get_comments');
+    expect(tool).toBeTruthy();
+    expect(tool!.annotations.readOnlyHint).toBe(true);
+    expect(tool!.annotations.destructiveHint).toBe(false);
   });
 });

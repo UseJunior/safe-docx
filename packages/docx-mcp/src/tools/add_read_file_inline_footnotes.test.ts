@@ -1,7 +1,6 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import {
   assertSuccess,
   createTestSessionManager,
@@ -13,9 +12,6 @@ import { getFootnotes } from './get_footnotes.js';
 import { openDocument } from './open_document.js';
 import { DEFAULT_CONTENT_TOKEN_BUDGET, estimateTokens } from './pagination.js';
 import { readFile } from './read_file.js';
-
-const TEST_FEATURE = 'add-read-file-inline-footnotes';
-const test = testAllure.epic('Document Reading').withLabels({ feature: TEST_FEATURE });
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -99,13 +95,12 @@ async function walkNvcaJsonNodes(
 describe('OpenSpec traceability: add-read-file-inline-footnotes (read_file tool)', () => {
   registerCleanup();
 
-  test.openspec('include_footnotes attaches anchored footnote bodies to json paragraph nodes')(
+  test(
     'include_footnotes attaches anchored footnote bodies to json paragraph nodes',
-    async ({ given, when, then }: AllureBddContext) => {
-      const opened = await given('a document with footnotes on the first and last paragraphs', async () =>
-        openTwoFootnoteFixture());
+    async () => {
+      const opened = await openTwoFootnoteFixture();
 
-      const nodes = await when('read_file renders the document as json with include_footnotes', async () => {
+      const nodes = await (async () => {
         const read = await readFile(opened.mgr, {
           file_path: opened.inputPath,
           format: 'json',
@@ -113,51 +108,47 @@ describe('OpenSpec traceability: add-read-file-inline-footnotes (read_file tool)
         });
         assertSuccess(read, 'read_file');
         return parseNodes(read);
-      });
+      })();
 
-      await then('anchoring nodes carry the footnote bodies and the bare node carries none', async () => {
-        expect(nodes).toHaveLength(3);
-        // add_footnote stores the body with Word's conventional leading space
-        // after the reference mark, so match on the substantive text.
-        expect(nodes[0]!.footnotes).toEqual([
-          { id: expect.any(Number), display_number: 1, text: expect.stringContaining('First drafting note.') },
-        ]);
-        expect(nodes[2]!.footnotes).toEqual([
-          { id: expect.any(Number), display_number: 2, text: expect.stringContaining('Second drafting note.') },
-        ]);
-        expect('footnotes' in nodes[1]!).toBe(false);
-      });
+      expect(nodes).toHaveLength(3);
+      // add_footnote stores the body with Word's conventional leading space
+      // after the reference mark, so match on the substantive text.
+      expect(nodes[0]!.footnotes).toEqual([
+        { id: expect.any(Number), display_number: 1, text: expect.stringContaining('First drafting note.') },
+      ]);
+      expect(nodes[2]!.footnotes).toEqual([
+        { id: expect.any(Number), display_number: 2, text: expect.stringContaining('Second drafting note.') },
+      ]);
+      expect('footnotes' in nodes[1]!).toBe(false);
     },
   );
 
-  test.openspec('include_footnotes defaults off and existing json output is unchanged')(
+  test(
     'include_footnotes defaults off and existing json output is unchanged',
-    async ({ given, when, then }: AllureBddContext) => {
-      const opened = await given('a document with footnotes on the first and last paragraphs', async () =>
-        openTwoFootnoteFixture());
+    async () => {
+      const opened = await openTwoFootnoteFixture();
 
-      const nodes = await when('read_file renders the document as json without the flag', async () => {
+      const nodes = await (async () => {
         const read = await readFile(opened.mgr, { file_path: opened.inputPath, format: 'json' });
         assertSuccess(read, 'read_file');
         return parseNodes(read);
-      });
+      })();
 
-      await then('no node carries a footnotes key', async () => {
+      {
         expect(nodes).toHaveLength(3);
         for (const node of nodes) {
           expect('footnotes' in node).toBe(false);
         }
-      });
+      }
     },
   );
 
-  test.openspec('a paginated json walk returns each inline footnote exactly once')(
+  test(
     'a paginated json walk returns each inline footnote exactly once',
-    async ({ given, when, then }: AllureBddContext) => {
-      const opened = await given('a document with footnotes on the first and last paragraphs', async () =>
-        openTwoFootnoteFixture());
+    async () => {
+      const opened = await openTwoFootnoteFixture();
 
-      const pages = await when('the document is read as three single-paragraph json slices', async () => {
+      const pages = await (async () => {
         const slices: JsonNode[][] = [];
         for (let offset = 1; offset <= 3; offset++) {
           const read = await readFile(opened.mgr, {
@@ -171,22 +162,22 @@ describe('OpenSpec traceability: add-read-file-inline-footnotes (read_file tool)
           slices.push(parseNodes(read));
         }
         return slices;
-      });
+      })();
 
-      await then('each footnote appears only on the page anchoring it', async () => {
+      {
         expect(pages[0]![0]!.footnotes?.map((f) => f.text.trim())).toEqual(['First drafting note.']);
         expect('footnotes' in pages[1]![0]!).toBe(false);
         expect(pages[2]![0]!.footnotes?.map((f) => f.text.trim())).toEqual(['Second drafting note.']);
         const inlineTexts = pages.flat().flatMap((node) => node.footnotes ?? []).map((f) => f.text.trim());
         expect(inlineTexts.sort()).toEqual(['First drafting note.', 'Second drafting note.']);
-      });
+      }
     },
   );
 
-  test.openspec('inline footnote payload counts toward the read token budget')(
+  test(
     'inline footnote payload counts toward the read token budget',
-    async ({ given, when, then, and }: AllureBddContext) => {
-      const opened = await given('a small paragraph anchoring a footnote far larger than the read budget', async () => {
+    async () => {
+      const opened = await (async () => {
         const session = await openSession(['Anchor paragraph.', 'Second paragraph.']);
         const note = await addFootnote(session.mgr, {
           file_path: session.inputPath,
@@ -195,9 +186,9 @@ describe('OpenSpec traceability: add-read-file-inline-footnotes (read_file tool)
         });
         assertSuccess(note, 'add_footnote');
         return session;
-      });
+      })();
 
-      const reads = await when('budgeted json reads run with and without include_footnotes', async () => {
+      const reads = await (async () => {
         const withFootnotes = await readFile(opened.mgr, {
           file_path: opened.inputPath,
           format: 'json',
@@ -207,27 +198,25 @@ describe('OpenSpec traceability: add-read-file-inline-footnotes (read_file tool)
         const withoutFootnotes = await readFile(opened.mgr, { file_path: opened.inputPath, format: 'json' });
         assertSuccess(withoutFootnotes, 'read_file baseline');
         return { withFootnotes, withoutFootnotes };
-      });
+      })();
 
-      await then('the footnote payload pushes the read over budget and truncates the slice', async () => {
+      {
         expect(Number(reads.withFootnotes.paragraphs_returned)).toBe(1);
         expect(reads.withFootnotes.has_more).toBe(true);
         expect(reads.withFootnotes.warnings).toEqual(['budget_exceeded_by_first_node']);
         expect(estimateTokens(String(reads.withFootnotes.content))).toBeGreaterThan(DEFAULT_CONTENT_TOKEN_BUDGET);
         const nodes = parseNodes(reads.withFootnotes);
         expect(nodes[0]!.footnotes?.[0]?.text.trim()).toHaveLength(80_000);
-      });
+      }
 
-      await and('the same read without the flag fits both paragraphs in one page', async () => {
-        expect(Number(reads.withoutFootnotes.paragraphs_returned)).toBe(2);
-        expect(reads.withoutFootnotes.has_more).toBeFalsy();
-      });
+      expect(Number(reads.withoutFootnotes.paragraphs_returned)).toBe(2);
+      expect(reads.withoutFootnotes.has_more).toBeFalsy();
     },
   );
 
-  test.openspec('scaffolding and orphaned footnotes are excluded from inline output')(
+  test(
     'scaffolding and orphaned footnotes are excluded from inline output',
-    async ({ given, when, then, and }: AllureBddContext) => {
+    async () => {
       const documentXml =
         `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
         `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">` +
@@ -246,10 +235,9 @@ describe('OpenSpec traceability: add-read-file-inline-footnotes (read_file tool)
         `<w:footnote w:id="3"><w:p><w:r><w:t>Orphaned note.</w:t></w:r></w:p></w:footnote>` +
         `</w:footnotes>`;
 
-      const opened = await given('a footnotes part with one real, one empty-body, and one orphaned note', async () =>
-        openSession([], { xml: documentXml, extraFiles: { 'word/footnotes.xml': footnotesXml } }));
+      const opened = await openSession([], { xml: documentXml, extraFiles: { 'word/footnotes.xml': footnotesXml } });
 
-      const nodes = await when('read_file renders the document as json with include_footnotes', async () => {
+      const nodes = await (async () => {
         const read = await readFile(opened.mgr, {
           file_path: opened.inputPath,
           format: 'json',
@@ -257,14 +245,12 @@ describe('OpenSpec traceability: add-read-file-inline-footnotes (read_file tool)
         });
         assertSuccess(read, 'read_file');
         return parseNodes(read);
-      });
+      })();
 
-      await then('only the real anchored note attaches inline', async () => {
-        expect(nodes).toHaveLength(1);
-        expect(nodes[0]!.footnotes).toEqual([{ id: 1, display_number: 1, text: 'Real drafting note.' }]);
-      });
+      expect(nodes).toHaveLength(1);
+      expect(nodes[0]!.footnotes).toEqual([{ id: 1, display_number: 1, text: 'Real drafting note.' }]);
 
-      await and('get_footnotes still enumerates the empty and orphaned notes', async () => {
+      {
         const listing = await getFootnotes(opened.mgr, { file_path: opened.inputPath });
         assertSuccess(listing, 'get_footnotes');
         const all = listing.footnotes as Array<{ id: number; text: string; anchored_paragraph_id: string | null }>;
@@ -273,7 +259,7 @@ describe('OpenSpec traceability: add-read-file-inline-footnotes (read_file tool)
         expect(orphan.anchored_paragraph_id).toBeNull();
         const empty = all.find((f) => f.id === 2)!;
         expect(empty.text.trim()).toBe('');
-      });
+      }
     },
   );
 
@@ -281,13 +267,12 @@ describe('OpenSpec traceability: add-read-file-inline-footnotes (read_file tool)
   // (coverage maps by name). add-read-file-structured-footnotes (#207) restated
   // it as the second: simple stays unchanged; toon gains a trailing #FOOTNOTES
   // sidecar.
-  test.openspec('include_footnotes has no effect on toon and simple output').openspec('include_footnotes leaves simple output unchanged and adds only a toon sidecar')(
+  test(
     'include_footnotes leaves simple output unchanged and adds only a toon sidecar',
-    async ({ given, when, then }: AllureBddContext) => {
-      const opened = await given('a document with footnotes on the first and last paragraphs', async () =>
-        openTwoFootnoteFixture());
+    async () => {
+      const opened = await openTwoFootnoteFixture();
 
-      const rendered = await when('toon and simple reads run with and without include_footnotes', async () => {
+      const rendered = await (async () => {
         const out: Record<string, string> = {};
         for (const format of ['toon', 'simple'] as const) {
           for (const flag of [true, false]) {
@@ -301,9 +286,9 @@ describe('OpenSpec traceability: add-read-file-inline-footnotes (read_file tool)
           }
         }
         return out;
-      });
+      })();
 
-      await then('simple is byte-identical; toon gains only a trailing #FOOTNOTES sidecar (#207)', async () => {
+      {
         // simple output is unaffected by include_footnotes.
         expect(rendered['simple:true']).toBe(rendered['simple:false']);
         expect(rendered['simple:true']).not.toContain('#FOOTNOTES');
@@ -317,19 +302,18 @@ describe('OpenSpec traceability: add-read-file-inline-footnotes (read_file tool)
         expect(suffix).toContain('[^2]');
         // The top-level JSON `footnotes` field never leaks into toon text.
         expect(rendered['toon:true']).not.toContain('"footnotes"');
-      });
+      }
     },
   );
 
-  test.openspec('footnote markers stay single-rendered when bodies are inlined')(
+  test(
     'footnote markers stay single-rendered when bodies are inlined',
-    async ({ given, when, then }: AllureBddContext) => {
-      const nvca = await given('the NVCA SPA regression fixture', async () => openNvcaSession());
+    async () => {
+      const nvca = await openNvcaSession();
 
-      const nodes = await when('the full document is walked as json with include_footnotes', async () =>
-        walkNvcaJsonNodes(nvca.mgr, nvca.filePath));
+      const nodes = await walkNvcaJsonNodes(nvca.mgr, nvca.filePath);
 
-      await then('every marker derived from footnote_refs renders exactly once per field', async () => {
+      {
         const nodesWithRefs = nodes.filter((node) => (node.footnote_refs?.length ?? 0) > 0);
         expect(nodesWithRefs.length).toBeGreaterThan(50);
         let inlineReferenceSeen = false;
@@ -352,16 +336,16 @@ describe('OpenSpec traceability: add-read-file-inline-footnotes (read_file tool)
         // references sit mid-text, so the guard is vacuous unless the fixture
         // actually exercises that shape.
         expect(inlineReferenceSeen).toBe(true);
-      });
+      }
     },
   );
 
-  test.openspec('the NVCA fixture round-trips all anchored footnotes inline')(
+  test(
     'the NVCA fixture round-trips all anchored footnotes inline',
-    async ({ given, when, then }: AllureBddContext) => {
-      const nvca = await given('the NVCA SPA regression fixture', async () => openNvcaSession());
+    async () => {
+      const nvca = await openNvcaSession();
 
-      const collected = await when('get_footnotes and a full include_footnotes walk both run', async () => {
+      const collected = await (async () => {
         const listing = await getFootnotes(nvca.mgr, { file_path: nvca.filePath });
         assertSuccess(listing, 'get_footnotes');
         const all = listing.footnotes as Array<{
@@ -372,9 +356,9 @@ describe('OpenSpec traceability: add-read-file-inline-footnotes (read_file tool)
         }>;
         const nodes = await walkNvcaJsonNodes(nvca.mgr, nvca.filePath);
         return { all, nodes };
-      });
+      })();
 
-      await then('the inline union equals the eligible set, each footnote exactly once', async () => {
+      {
         const eligibleIds = collected.all
           .filter((f) => f.display_number > 0 && f.text.trim().length > 0 && f.anchored_paragraph_id != null)
           .map((f) => f.id)
@@ -386,7 +370,7 @@ describe('OpenSpec traceability: add-read-file-inline-footnotes (read_file tool)
           .map((f) => f.id)
           .sort((a, b) => a - b);
         expect(inlineIds).toEqual(eligibleIds);
-      });
+      }
     },
   );
 });

@@ -1,5 +1,4 @@
-import { expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { expect, test } from 'vitest';
 import {
   buildDocxFromBodyXml,
   buildDocxWithAncillaryParts,
@@ -11,12 +10,8 @@ import {
 } from '../testing/ooxml-fixtures.js';
 import { checkGeneratedPackage } from './structural-checks.js';
 
-const TEST_FEATURE = 'refactor-nested-field-consumers';
-const test = testAllure.epic('Document Generation')
-  .withLabels({ feature: TEST_FEATURE })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.18' });
-
-test.openspec('SDX-FIELD-001')('nested and spanning fields use strict story-local traversal', async () => {
+// @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+test('nested and spanning fields use strict story-local traversal', async () => {
   const nested = fldChar('begin') + instrText(' IF ') + COMPLETE_PAGE_FIELD +
     instrText(' = 1 ') + fldChar('separate') + resultText('Yes') + fldChar('end');
   for (const field of [nested, NESTED_IF_DOCPROPERTY_FIELD_WITH_INSTRUCTION_RESULT,
@@ -29,7 +24,8 @@ test.openspec('SDX-FIELD-001')('nested and spanning fields use strict story-loca
   }
 });
 
-test.openspec('SDX-FIELD-002')('malformed field markers fail strictly without requiring optional separators', async () => {
+// @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+test('malformed field markers fail strictly without requiring optional separators', async () => {
   for (const field of [
     fldChar('separate'), fldChar('end'), fldChar('begin'),
     fldChar('begin') + fldChar('separate') + fldChar('separate') + fldChar('end'),
@@ -44,6 +40,7 @@ test.openspec('SDX-FIELD-002')('malformed field markers fail strictly without re
   }
 });
 
+// @conformance ECMA-376 edition 5, Part 1 § 17.16.18
 test('legacy differential diagnostics preserve main marker policies and exact messages', async () => {
   const cases = [
     { field: fldChar('end'), messages: ['fldChar end without a matching begin'] },
@@ -67,7 +64,8 @@ test('legacy differential diagnostics preserve main marker policies and exact me
   }
 });
 
-test.openspec('SDX-FIELD-003')('field stacks do not pair body markers with footer markers', async () => {
+// @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+test('field stacks do not pair body markers with footer markers', async () => {
   const result = await checkGeneratedPackage(await buildDocxWithAncillaryParts({
     bodyXml: `<w:p>${fldChar('begin')}${instrText(' PAGE ')}</w:p>`,
     sectPrXml: '<w:sectPr><w:footerReference w:type="default" r:id="rId1"/></w:sectPr>',
@@ -81,7 +79,8 @@ test.openspec('SDX-FIELD-003')('field stacks do not pair body markers with foote
   ]);
 });
 
-test.openspec('SDX-FIELD-004')('notes and text boxes cannot close fields in another story in the same part', async () => {
+// @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+test('notes and text boxes cannot close fields in another story in the same part', async () => {
   for (const noteKind of ['footnote', 'endnote', 'comment']) {
     const plural = `${noteKind}s`;
     const result = await checkGeneratedPackage(await buildDocxWithAncillaryParts({

@@ -8,10 +8,8 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect } from 'vitest';
-import { testAllure } from './testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'DOCX Comparison', story: 'Deterministic Output' });
 
 const SOURCE = fileURLToPath(new URL('.', import.meta.url));
 // Built at run time so this file does not match itself.

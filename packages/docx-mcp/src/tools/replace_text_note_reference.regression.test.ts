@@ -15,9 +15,8 @@
  */
 import path from 'node:path';
 import fs from 'node:fs/promises';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxArchive, acceptChanges, parseXml, rejectChanges } from '@usejunior/docx-core';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import {
   openSession,
   assertSuccess,
@@ -27,7 +26,6 @@ import {
 import { replaceText } from './replace_text.js';
 import { save } from './save.js';
 
-const test = testAllure.epic('Document Editing').withLabels({ feature: 'Tracked Change Emission' });
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -118,17 +116,15 @@ describe('replace_text — a note reference alone in a styled run inside a track
 
   for (const note of NOTES) {
     for (const range of RANGES) {
-      test(`tracked save (w:${note.local}, ${range.name}): the reference is inside w:del, reject-all restores it, accept-all removes it`, async ({ given, when, then }: AllureBddContext) => {
+      test(`tracked save (w:${note.local}, ${range.name}): the reference is inside w:del, reject-all restores it, accept-all removes it`, async () => {
         const mgr = createTestSessionManager({ defaultAiAuthor: 'SafeDocX' });
         const original = 'Alpha⟨ref⟩ Bravo';
 
-        const session = await given(`a paragraph "Alpha Bravo" with a w:${note.local} alone in a w:rStyle run after "Alpha"`, () =>
-          openSession([], { mgr, xml: wrapDoc(issueParagraph(note.local, note.style)), extraFiles: NOTE_PARTS[note.local] }),
-        );
+        const session = await openSession([], { mgr, xml: wrapDoc(issueParagraph(note.local, note.style)), extraFiles: NOTE_PARTS[note.local] });
         const paraId = session.paraIds[1]!;
 
         const trackedPath = path.join(session.tmpDir, 'out-tracked.docx');
-        await when(`replace_text replaces "${range.oldString}" with "${range.newString}" and the session is saved tracked`, async () => {
+        {
           const replaced = await replaceText(mgr, {
             file_path: session.inputPath,
             target_paragraph_id: paraId,
@@ -139,18 +135,18 @@ describe('replace_text — a note reference alone in a styled run inside a track
           assertSuccess(replaced, 'replace_text');
           expect(replaced.after_text).toBe(range.afterText);
           assertSuccess(await save(mgr, { file_path: session.inputPath, save_to_local_path: trackedPath, save_format: 'tracked' }), 'save tracked');
-        });
+        }
 
-        await then('the reference is in the tracked save, inside w:del, in its styled run', async () => {
+        {
           const { paragraph } = await loadBodyParagraph(trackedPath);
           const refs = references(paragraph(), note.local);
           expect(refs).toHaveLength(1);
           expect(insideDeletion(refs[0]!)).toBe(true);
           const rPr = (refs[0]!.parentNode as Element).getElementsByTagNameNS(W_NS, 'rStyle').item(0);
           expect(rPr?.getAttribute('w:val')).toBe(note.style);
-        });
+        }
 
-        await then('reject-all equals the original paragraph, reference included', async () => {
+        {
           const { doc, paragraph } = await loadBodyParagraph(trackedPath);
           rejectChanges(doc);
           expect(signature(paragraph(), note.local)).toBe(original);
@@ -158,43 +154,39 @@ describe('replace_text — a note reference alone in a styled run inside a track
           expect(refs).toHaveLength(1);
           expect(refs[0]!.getAttribute('w:id')).toBe('1');
           expect(insideDeletion(refs[0]!)).toBe(false);
-        });
+        }
 
-        await then('accept-all equals the target text with the reference gone', async () => {
+        {
           const { doc, paragraph } = await loadBodyParagraph(trackedPath);
           acceptChanges(doc);
           expect(signature(paragraph(), note.local)).toBe(range.accepted);
           expect(references(paragraph(), note.local)).toHaveLength(0);
-        });
+        }
       });
     }
   }
 
-  test('control: an edit elsewhere in the paragraph leaves the styled reference live', async ({ given, when, then }: AllureBddContext) => {
+  test('control: an edit elsewhere in the paragraph leaves the styled reference live', async () => {
     const mgr = createTestSessionManager({ defaultAiAuthor: 'SafeDocX' });
-    const session = await given('the footnote paragraph', () =>
-      openSession([], { mgr, xml: wrapDoc(issueParagraph('footnoteReference', 'FootnoteReference')), extraFiles: NOTE_PARTS.footnoteReference }),
-    );
+    const session = await openSession([], { mgr, xml: wrapDoc(issueParagraph('footnoteReference', 'FootnoteReference')), extraFiles: NOTE_PARTS.footnoteReference });
     const trackedPath = path.join(session.tmpDir, 'out-tracked.docx');
 
-    await when('replace_text replaces "Bravo" (after the reference) with "Delta" and saves tracked', async () => {
-      assertSuccess(await replaceText(mgr, {
-        file_path: session.inputPath,
-        target_paragraph_id: session.paraIds[1]!,
-        old_string: 'Bravo',
-        new_string: 'Delta',
-        instruction: 'edit after the note',
-      }), 'replace_text');
-      assertSuccess(await save(mgr, { file_path: session.inputPath, save_to_local_path: trackedPath, save_format: 'tracked' }), 'save tracked');
-    });
+    assertSuccess(await replaceText(mgr, {
+      file_path: session.inputPath,
+      target_paragraph_id: session.paraIds[1]!,
+      old_string: 'Bravo',
+      new_string: 'Delta',
+      instruction: 'edit after the note',
+    }), 'replace_text');
+    assertSuccess(await save(mgr, { file_path: session.inputPath, save_to_local_path: trackedPath, save_format: 'tracked' }), 'save tracked');
 
-    await then('the reference is live, and accept-all keeps it before the new text', async () => {
+    {
       const { doc, paragraph } = await loadBodyParagraph(trackedPath);
       const refs = references(paragraph(), 'footnoteReference');
       expect(refs).toHaveLength(1);
       expect(insideDeletion(refs[0]!)).toBe(false);
       acceptChanges(doc);
       expect(signature(paragraph(), 'footnoteReference')).toBe('Alpha⟨ref⟩ Delta');
-    });
+    }
   });
 });

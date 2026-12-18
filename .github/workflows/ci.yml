@@ -6,6 +6,8 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+  schedule:
+    - cron: "17 6 * * 0"
 
 permissions:
   contents: read
@@ -28,7 +30,7 @@ jobs:
   # Docs-only means every changed path (including a rename's old path) is a
   # Markdown file at the repo root or under docs/, except GEMINI.md (the Gemini extension context file, whose
   # contents a docx-mcp test asserts). Markdown elsewhere is NOT docs-only:
-  # tests read openspec/**, packages/**/docs/** and other in-tree .md files.
+  # tests can read packages/**/docs/** and other in-tree Markdown files.
   # Pushes to main, manual dispatches, and any classification error always
   # run everything.
   changes:
@@ -39,6 +41,7 @@ jobs:
       pull-requests: read
     outputs:
       heavy: ${{ steps.classify.outputs.heavy }}
+      scope: ${{ steps.classify.outputs.scope }}
     steps:
       - name: Classify PR changes as docs-only or code
         id: classify
@@ -48,10 +51,12 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           DOCS_ONLY_RE: '^([^/]+|docs/.+)\.md$'
           # Markdown matched above that tests or builds read anyway.
+          PACKAGING_RE: '^packages/(safe-docx|safe-docx-mcpb)/'
           CODE_MD_RE: '^GEMINI\.md$'
         run: |
           set -uo pipefail
           heavy=true
+          scope=full
           if [ "$EVENT_NAME" = "pull_request" ]; then
             if files=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/files" \
                 --jq '.[] | .filename, (.previous_filename // empty)'); then
@@ -59,16 +64,25 @@ jobs:
               non_docs=$(printf '%s\n' "$files" | awk '
                 NF && ($0 !~ ENVIRON["DOCS_ONLY_RE"] || $0 ~ ENVIRON["CODE_MD_RE"]) { n++ }
                 END { print n + 0 }')
+              outside_packaging=$(printf '%s\n' "$files" | awk '
+                NF && ($0 !~ ENVIRON["DOCS_ONLY_RE"] || $0 ~ ENVIRON["CODE_MD_RE"]) &&
+                       $0 !~ ENVIRON["PACKAGING_RE"] { n++ }
+                END { print n + 0 }')
               echo "Changed paths: ${total}; non-docs paths: ${non_docs}"
               # The PR files API stops at 3000 entries; treat a full page as unknown.
-              if [ "$total" -gt 0 ] && [ "$total" -lt 3000 ] && [ "$non_docs" -eq 0 ]; then
-                heavy=false
+              if [ "$total" -gt 0 ] && [ "$total" -lt 3000 ]; then
+                if [ "$non_docs" -eq 0 ]; then
+                  heavy=false
+                elif [ "$outside_packaging" -eq 0 ]; then
+                  scope=packaging
+                fi
               fi
             else
               echo "::warning::Could not list PR files; running the full CI."
             fi
           fi
           echo "heavy=${heavy}" >> "$GITHUB_OUTPUT"
+          echo "scope=${scope}" >> "$GITHUB_OUTPUT"
           if [ "$heavy" = "false" ]; then
             echo "::notice::Docs-only change: build, lint, test, real-corpus and MCPB jobs report success without running."
           fi
@@ -181,14 +195,10 @@ jobs:
           done
           echo "npm ci failed after 3 attempts"
           exit 1
-      - name: Validate OpenSpec traceability coverage
-        run: npm run check:spec-coverage
-      - name: Verify ECMA-376 source artifacts and generated coverage
-        run: npm run check:ecma-376-coverage
-      - name: Verify ECMA-376 conformance citations
-        run: npm run check:conformance-citations
-      - name: Verify SafeDocX capability evidence projection
-        run: npm run check:capability-projection
+      - name: Validate conformance evidence
+        run: npm run check:conformance-evidence
+      - name: Run engine regression smoke checks
+        run: npm run test:quick
 
   site-check:
     runs-on: ubuntu-latest
@@ -266,56 +276,6 @@ jobs:
       - name: Validate MCPB manifest/tool contract
         run: npm run check:mcpb-manifest
 
-  allure-labels:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 20
-          cache: npm
-      - name: Install dependencies (npm ci with retry)
-        run: |
-          for attempt in 1 2 3; do
-            echo "npm ci attempt ${attempt}/3"
-            if npm ci; then
-              exit 0
-            fi
-            if [ "$attempt" -lt 3 ]; then
-              sleep $((attempt * 20))
-            fi
-          done
-          echo "npm ci failed after 3 attempts"
-          exit 1
-      - name: Validate Allure hierarchy labels
-        run: npm run check:allure-labels
-      - name: Enforce Allure filename migration policy
-        run: npm run check:allure-filenames
-
-  allure-quality:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 20
-          cache: npm
-      - name: Install dependencies (npm ci with retry)
-        run: |
-          for attempt in 1 2 3; do
-            echo "npm ci attempt ${attempt}/3"
-            if npm ci; then
-              exit 0
-            fi
-            if [ "$attempt" -lt 3 ]; then
-              sleep $((attempt * 20))
-            fi
-          done
-          echo "npm ci failed after 3 attempts"
-          exit 1
-      - name: Validate Allure quality conventions
-        run: npm run check:allure-quality
-
   codeql:
     runs-on: ubuntu-latest
     # Runs on every PR, docs-only ones included. The default branch has a
@@ -370,13 +330,14 @@ jobs:
       id-token: write
     # Both matrix legs always start so the required `workspace-test (20)` and
     # `workspace-test (22)` checks always report. On PRs only the Node 20 leg
-    # does work: it tests every workspace (the coverage set plus a step for
-    # all the others), then runs the ratchet and emitted-schema gate. The
+    # does work. App packaging-only PRs exercise both packaging workspaces and
+    # the installed runtime. Other code PRs run coverage and the schema gate. The
     # Node 22 leg's steps are skipped and it passes in seconds. Pushes to main
     # and manual dispatches run both legs in full. To get Node 22 results on
     # a PR branch before merge, run `gh workflow run ci.yml --ref <branch>`.
     env:
       CI_RUN_HEAVY: ${{ needs.changes.outputs.heavy == 'true' && (matrix.coverage || github.event_name != 'pull_request') }}
+      CI_TEST_SCOPE: ${{ needs.changes.outputs.scope }}
     strategy:
       matrix:
         node-version: [20, 22]
@@ -448,8 +409,13 @@ jobs:
           rm -rf "$pack_dir" "$run_dir"
           echo "runtime smoke failed after 3 attempts"
           exit 1
+      - name: Test the CLI and bundle packages
+        if: env.CI_RUN_HEAVY == 'true' && env.CI_TEST_SCOPE == 'packaging'
+        run: |
+          npm run test:built -w @usejunior/safe-docx
+          npm run test:run -w @usejunior/safedocx-mcpb
       - name: Test workspaces (with coverage)
-        if: ${{ env.CI_RUN_HEAVY == 'true' && matrix.coverage }}
+        if: ${{ env.CI_RUN_HEAVY == 'true' && env.CI_TEST_SCOPE == 'full' && matrix.coverage }}
         env:
           SDX_SCHEMA_CORPUS_DIR: ${{ runner.temp }}/schema-corpus
         run: |
@@ -460,7 +426,7 @@ jobs:
           npm run test:run -w @usejunior/safe-docx
           npm run test:run -w @usejunior/safedocx-mcpb
       - name: Exercise the browser comparison in Chromium
-        if: ${{ env.CI_RUN_HEAVY == 'true' && matrix.coverage }}
+        if: ${{ env.CI_RUN_HEAVY == 'true' && env.CI_TEST_SCOPE == 'full' && matrix.coverage }}
         run: |
           npm --prefix site ci
           npm --prefix site run build:prototype
@@ -472,7 +438,7 @@ jobs:
       # rest here. Discovered from packages/* so a new workspace is never
       # silently left out of pre-merge testing.
       - name: Test remaining workspaces
-        if: ${{ env.CI_RUN_HEAVY == 'true' && matrix.coverage }}
+        if: ${{ env.CI_RUN_HEAVY == 'true' && env.CI_TEST_SCOPE == 'full' && matrix.coverage }}
         env:
           SDX_SCHEMA_CORPUS_DIR: ${{ runner.temp }}/schema-corpus
         run: |
@@ -485,24 +451,24 @@ jobs:
             echo "::endgroup::"
           done
       - name: Test workspaces
-        if: ${{ env.CI_RUN_HEAVY == 'true' && !matrix.coverage }}
+        if: ${{ env.CI_RUN_HEAVY == 'true' && env.CI_TEST_SCOPE == 'full' && !matrix.coverage }}
         env:
           SDX_SCHEMA_CORPUS_DIR: ${{ runner.temp }}/schema-corpus
         run: npm run test
       - name: Validate emitted document.xml corpus against ECMA-376 schema
-        if: env.CI_RUN_HEAVY == 'true'
+        if: env.CI_RUN_HEAVY == 'true' && env.CI_TEST_SCOPE == 'full'
         run: |
           node scripts/check_emitted_document_schema.mjs --self-test \
             --known-failures coverage/emitted-schema-known-failures.json \
             "$RUNNER_TEMP/schema-corpus"
       - name: Generate package coverage dashboard + enforce ratchet
-        if: ${{ env.CI_RUN_HEAVY == 'true' && matrix.coverage }}
+        if: ${{ env.CI_RUN_HEAVY == 'true' && env.CI_TEST_SCOPE == 'full' && matrix.coverage }}
         run: |
           mkdir -p coverage
           npm run coverage:packages:check > coverage/package-coverage-table.txt
           cat coverage/package-coverage-table.txt
       - name: Upload package coverage artifacts
-        if: ${{ always() && env.CI_RUN_HEAVY == 'true' && matrix.coverage }}
+        if: ${{ always() && env.CI_RUN_HEAVY == 'true' && env.CI_TEST_SCOPE == 'full' && matrix.coverage }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-coverage
@@ -520,7 +486,7 @@ jobs:
             packages/docx-markdoc/coverage/lcov.info
             packages/docx-mcp/coverage/lcov.info
       - name: Upload coverage to Codecov
-        if: ${{ !cancelled() && env.CI_RUN_HEAVY == 'true' && matrix.coverage }}
+        if: ${{ !cancelled() && env.CI_RUN_HEAVY == 'true' && env.CI_TEST_SCOPE == 'full' && matrix.coverage }}
         continue-on-error: true
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
@@ -537,7 +503,7 @@ jobs:
     permissions:
       contents: read
     env:
-      CI_RUN_HEAVY: ${{ needs.changes.outputs.heavy }}
+      CI_RUN_HEAVY: ${{ needs.changes.outputs.heavy == 'true' && needs.changes.outputs.scope == 'full' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: env.CI_RUN_HEAVY == 'true'
@@ -635,7 +601,7 @@ jobs:
           path: packages/safe-docx-mcpb/safe-docx.mcpb
 
   deploy-test-evidence:
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: workspace-test
     runs-on: ubuntu-latest
     permissions:

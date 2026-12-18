@@ -1,16 +1,12 @@
-import { afterEach, describe, expect } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createZipBuffer } from '@usejunior/docx-core';
 
-import { testAllure as it, type AllureBddContext } from '../../testing/allure-test.js';
 import { dispatchToolCall } from '../../server.js';
 import { SessionManager } from '../../session/manager.js';
-
-const TEST_FEATURE = 'add-odf-compare';
-const test = it.epic('Document Editing').withLabels({ feature: TEST_FEATURE });
 
 const FIXTURE = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -90,13 +86,13 @@ async function buildOriginalAndRevised(dir: string): Promise<{ original: string;
 }
 
 describe('ODF compare_documents lane (two-file)', () => {
-  test.openspec('[OPCD-01] Two-file `.odt` compare produces a redline')(
+  test(
     'compare_documents routes to the ODF handler and writes a tracked-changes .odt',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let dir = '';
       let result: Record<string, unknown> = {};
       let out = '';
-      await given('an original and a revised .odt that differ by one paragraph', async () => {
+      {
         dir = await tmpdir();
         const { original, revised } = await buildOriginalAndRevised(dir);
         out = path.join(dir, 'redline.odt');
@@ -105,24 +101,23 @@ describe('ODF compare_documents lane (two-file)', () => {
           revised_file_path: revised,
           save_to_local_path: out,
         });
-      });
-      await when('the comparison runs', () => {});
-      await then('the ODF handler writes an inline-granularity redline .odt', async () => {
+      }
+      {
         assertSuccess(result, 'compare_documents');
         expect(result.provider).toBe('odf');
         expect(result.mode).toBe('two_file');
         expect(result.granularity).toBe('inline');
         const stat = await fs.stat(out);
         expect(stat.size).toBeGreaterThan(0);
-      });
+      }
     },
   );
 
-  test.openspec('[OPCD-02] Inserted and deleted paragraphs are counted')(
+  test(
     'a wholly-replaced (dissimilar) paragraph counts as one deletion and one insertion (modifications 0)',
-    async ({ given, then }: AllureBddContext) => {
+    async () => {
       let stats: { insertions: number; deletions: number; modifications: number } = { insertions: 0, deletions: 0, modifications: 0 };
-      await given('a compare of an original vs a revision whose paragraph was replaced wholesale', async () => {
+      {
         const dir = await tmpdir();
         // A replacement sharing no words stays below the similarity threshold, so it keeps the
         // whole-paragraph delete+insert shape (similar edits now pair as `modifications`).
@@ -146,20 +141,18 @@ describe('ODF compare_documents lane (two-file)', () => {
         });
         assertSuccess(result, 'compare_documents');
         stats = result.stats as typeof stats;
-      });
-      await then('insertions and deletions are each at least 1 and modifications is 0', () => {
-        expect(stats.insertions).toBeGreaterThanOrEqual(1);
-        expect(stats.deletions).toBeGreaterThanOrEqual(1);
-        expect(stats.modifications).toBe(0);
-      });
+      }
+      expect(stats.insertions).toBeGreaterThanOrEqual(1);
+      expect(stats.deletions).toBeGreaterThanOrEqual(1);
+      expect(stats.modifications).toBe(0);
     },
   );
 
-  test.openspec('[OPCD-03] DOCX two-file compare is unchanged')(
+  test(
     'two .docx inputs run the DOCX comparison and return the DOCX response shape',
-    async ({ given, then }: AllureBddContext) => {
+    async () => {
       let result: Record<string, unknown> = {};
-      await given('two .docx files', async () => {
+      {
         const dir = await tmpdir();
         const original = await writeTestDocx(dir, 'a.docx', ['Hello world']);
         const revised = await writeTestDocx(dir, 'b.docx', ['Hello brave new world']);
@@ -168,45 +161,39 @@ describe('ODF compare_documents lane (two-file)', () => {
           revised_file_path: revised,
           save_to_local_path: path.join(dir, 'out.docx'),
         });
-      });
-      await then('the revised-based DOCX comparison runs and no ODF granularity is set', () => {
-        assertSuccess(result, 'compare_documents');
-        expect(result.package_base).toBe('revised');
-        expect(result.granularity).toBeUndefined();
-        expect(result.provider).not.toBe('odf');
-      });
+      }
+      assertSuccess(result, 'compare_documents');
+      expect(result.package_base).toBe('revised');
+      expect(result.granularity).toBeUndefined();
+      expect(result.provider).not.toBe('odf');
     },
   );
 
-  test.openspec('[OPCD-04] Still-unsupported tools remain guarded for ODF sessions')(
+  test(
     'accept_changes against an open .odt session returns UNSUPPORTED_FOR_ODF',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       // Session-mode .odt compare became supported in add-odf-compare-session; this scenario was
       // re-pointed at a still-unsupported tool (the same flip OPLR-08 got when two-file compare
       // landed). Session-mode compare coverage lives in odf_compare_session.test.ts (OPCS-*).
       let result: Record<string, unknown> = {};
       const manager = new SessionManager();
       let odt = '';
-      await given('an open .odt session', async () => {
+      {
         const dir = await tmpdir();
         odt = await copyFixtureTo(dir, 'session.odt');
         const read = await dispatchToolCall(manager, 'read_file', { file_path: odt });
         assertSuccess(read, 'read_file');
-      });
-      await when('a still-unsupported tool targets the session', async () => {
-        result = await dispatchToolCall(manager, 'accept_changes', { file_path: odt });
-      });
-      await then('UNSUPPORTED_FOR_ODF is returned', () => {
-        assertError(result, 'UNSUPPORTED_FOR_ODF');
-      });
+      }
+      result = await dispatchToolCall(manager, 'accept_changes', { file_path: odt });
+      assertError(result, 'UNSUPPORTED_FOR_ODF');
     },
   );
 
-  test.openspec('[OPCD-05] The redline reopens with the changes preserved')(
+  test(
     'the redline parses back: unchanged paragraphs preserved, deleted content does not leak',
-    async ({ given, then }: AllureBddContext) => {
+    async () => {
       let content = '';
-      await given('a redline produced from a one-paragraph modification', async () => {
+      {
         const dir = await tmpdir();
         const { original, revised } = await buildOriginalAndRevised(dir);
         const out = path.join(dir, 'redline.odt');
@@ -220,21 +207,19 @@ describe('ODF compare_documents lane (two-file)', () => {
         const reread = await dispatchToolCall(new SessionManager(), 'read_file', { file_path: out });
         assertSuccess(reread, 'read_file');
         content = String(reread.content ?? '');
-      });
-      await then('the body shows the revised text and the deleted original text does not leak', () => {
-        expect(content).toContain('quick brown fox'); // unchanged paragraph preserved
-        expect(content).toContain('Globex Corporation'); // revised paragraph
-        expect(content).not.toContain('Acme Manufacturing'); // deleted content stays out-of-line
-      });
+      }
+      expect(content).toContain('quick brown fox'); // unchanged paragraph preserved
+      expect(content).toContain('Globex Corporation'); // revised paragraph
+      expect(content).not.toContain('Acme Manufacturing');
     },
   );
 
-  test.openspec('[OPCD-06] Output path may not overwrite a source')(
+  test(
     'save_to_local_path resolving to a source file is rejected',
-    async ({ given, then }: AllureBddContext) => {
+    async () => {
       let result: Record<string, unknown> = {};
       let original = '';
-      await given('a compare whose save_to_local_path equals the original source', async () => {
+      {
         const dir = await tmpdir();
         const built = await buildOriginalAndRevised(dir);
         original = built.original;
@@ -243,10 +228,8 @@ describe('ODF compare_documents lane (two-file)', () => {
           revised_file_path: built.revised,
           save_to_local_path: original,
         });
-      });
-      await then('OVERWRITE_BLOCKED is returned and the source is untouched', () => {
-        assertError(result, 'OVERWRITE_BLOCKED');
-      });
+      }
+      assertError(result, 'OVERWRITE_BLOCKED');
     },
   );
 });

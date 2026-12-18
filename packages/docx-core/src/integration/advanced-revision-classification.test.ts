@@ -1,5 +1,4 @@
-import { describe, expect } from 'vitest';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { acceptChanges } from '../primitives/accept_changes.js';
 import { rejectChanges } from '../primitives/reject_changes.js';
 import { parseXml, serializeXml } from '../primitives/xml.js';
@@ -12,9 +11,6 @@ import { buildSyntheticDocx, getResultParts } from './synthetic-docx-fixture.js'
 import { buildDocxFromBodyXml, buildDocxWithAncillaryParts, paragraphWithText } from '../testing/ooxml-fixtures.js';
 import { revisionEvidence, revisionEvidenceCases } from '../testing/revision-evidence.js';
 
-const test = testAllure.epic('Document Comparison').withLabels({
-  feature: 'Advanced Revision Classification',
-});
 
 const W_NS = OOXML.W_NS;
 const REL_BASE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -147,7 +143,7 @@ async function packageWithDocumentXml(documentXml: string): Promise<Buffer> {
 describe('ECMA-376 advanced revision records', () => {
   test(
       '[ADV-PROPERTY-RESOLUTION-01] accepts and rejects all six supported property-change record shapes with namespace aliases',
-      async ({ given, when, then, and }: AllureBddContext) => {
+      async () => {
         const cases = [
           { local: 'rPrChange', current: 'rPr', old: '<q:i/>', shape: (change: string) => `<q:p><q:r><q:rPr><q:b/>${change}</q:rPr><q:t>x</q:t></q:r></q:p>` },
           { local: 'rPrChange', current: 'rPr', old: '<q:i/>', shape: (change: string) => `<q:p><q:pPr><q:rPr><q:b/>${change}</q:rPr></q:pPr><q:r><q:t>x</q:t></q:r></q:p>` },
@@ -161,7 +157,6 @@ describe('ECMA-376 advanced revision records', () => {
         const rejectedByElement = new Map<string, Document>();
         const sourceByElement = new Map<string, Document>();
 
-        await given('run, paragraph-mark, paragraph, section, table, row, and cell property snapshots using a namespace alias', () => {});
 
         for (const revision of cases) {
           const change = `<q:${revision.local} ${metadata}><q:${revision.current}>${revision.old}</q:${revision.current}></q:${revision.local}>`;
@@ -171,19 +166,13 @@ describe('ECMA-376 advanced revision records', () => {
           acceptedByElement.set(revision.local, accepted);
           rejectedByElement.set(revision.local, rejected);
 
-          await when(`${revision.local} is accepted and rejected`, () => {
-            acceptChanges(accepted);
-            rejectChanges(rejected);
-          });
+          acceptChanges(accepted);
+          rejectChanges(rejected);
 
-          await then(`accept removes ${revision.local} while retaining current properties`, () => {
-            expect(count(accepted, revision.local)).toBe(0);
-          });
+          expect(count(accepted, revision.local)).toBe(0);
 
-          await and(`reject restores the prior ${revision.current} snapshot`, () => {
-            expect(count(rejected, revision.local)).toBe(0);
-            expect(serializeXml(rejected)).toContain(revision.old);
-          });
+          expect(count(rejected, revision.local)).toBe(0);
+          expect(serializeXml(rejected)).toContain(revision.old);
         }
         const hasPropertyMarker = (output: Document, element: string, operation: string): boolean => {
           const localByOperation: Record<string, { accept: string; reject: string }> = {
@@ -217,30 +206,26 @@ describe('ECMA-376 advanced revision records', () => {
       },
     );
 
-  test
-    .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  test(
       '[ADV-CONTENT-RESOLUTION-01] resolves ordinary insertion and deletion wrappers',
-      async ({ when, then }: AllureBddContext) => {
+      async () => {
         const body =
           `<q:p><q:ins ${metadata}><q:r><q:t>new</q:t></q:r></q:ins>` +
           `<q:del q:id="8" q:author="Reviewer" q:date="2026-07-20T12:00:00Z"><q:r><q:delText>old</q:delText></q:r></q:del></q:p>`;
         const accepted = documentWith(body);
         const rejected = documentWith(body);
         const source = cloneDocument(accepted);
-        await when('both projections are evaluated', () => {
-          acceptChanges(accepted);
-          rejectChanges(rejected);
-        });
-        await then('accept keeps ins and reject keeps del content while removing both wrappers', () => {
-          expect(serializeXml(accepted)).toContain('new');
-          expect(serializeXml(accepted)).not.toContain('old');
-          expect(serializeXml(rejected)).toContain('old');
-          expect(serializeXml(rejected)).not.toContain('new');
-          expect(count(accepted, 'ins')).toBe(0);
-          expect(count(accepted, 'del')).toBe(0);
-          expect(count(rejected, 'ins')).toBe(0);
-          expect(count(rejected, 'del')).toBe(0);
-        });
+        acceptChanges(accepted);
+        rejectChanges(rejected);
+        expect(serializeXml(accepted)).toContain('new');
+        expect(serializeXml(accepted)).not.toContain('old');
+        expect(serializeXml(rejected)).toContain('old');
+        expect(serializeXml(rejected)).not.toContain('new');
+        expect(count(accepted, 'ins')).toBe(0);
+        expect(count(accepted, 'del')).toBe(0);
+        expect(count(rejected, 'ins')).toBe(0);
+        expect(count(rejected, 'del')).toBe(0);
         await revisionEvidence('ADV-CONTENT-RESOLUTION-01', documentEvidenceCases({
           elements: ['ins', 'del'],
           operations: ['accept', 'reject'],
@@ -257,21 +242,17 @@ describe('ECMA-376 advanced revision records', () => {
       },
     );
 
-  test
-    .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  test(
       '[ADV-CONTENT-EMISSION-01] emits insertion and deletion wrappers through the tagged spine',
-      async ({ when, then }: AllureBddContext) => {
+      async () => {
         const original = await buildSyntheticDocx({ paragraphs: ['old clause'] });
         const revised = await buildSyntheticDocx({ paragraphs: ['new clause'] });
-        const result = await when('the tagged spine compares replacement text', () =>
-          compareDocuments(original, revised),
-        );
+        const result = await compareDocuments(original, revised);
         const doc = parseXml((await getResultParts(result.document)).documentXml);
-        await then('tagged publication emits both content wrappers', () => {
-          expect(result.engine).toBe('tagged-tree');
-          expect(doc.getElementsByTagNameNS(W_NS, 'ins').length).toBeGreaterThan(0);
-          expect(doc.getElementsByTagNameNS(W_NS, 'del').length).toBeGreaterThan(0);
-        });
+        expect(result.engine).toBe('tagged-tree');
+        expect(doc.getElementsByTagNameNS(W_NS, 'ins').length).toBeGreaterThan(0);
+        expect(doc.getElementsByTagNameNS(W_NS, 'del').length).toBeGreaterThan(0);
         await revisionEvidence('ADV-CONTENT-EMISSION-01', revisionEvidenceCases({
           elements: ['ins', 'del'],
           operations: ['emit', 'comparison.inplace'],
@@ -307,7 +288,7 @@ describe('ECMA-376 advanced revision records', () => {
 
   test(
     '[ADV-VALIDATOR-COVERAGE-01] validates exact advanced-record placements and range pairs',
-    async ({ when, then }: AllureBddContext) => {
+    async () => {
       const body =
         `<q:p><q:pPr><q:numPr><q:numberingChange ${metadata}/></q:numPr></q:pPr>` +
         `<q:r><q:fldChar q:fldCharType="begin"><q:numberingChange q:id="8" q:author="Reviewer" q:date="2026-07-20T12:00:00Z"/></q:fldChar></q:r>` +
@@ -321,14 +302,10 @@ describe('ECMA-376 advanced revision records', () => {
         `<q:tblGrid><q:tblGridChange q:id="30" q:author="Reviewer" q:date="2026-07-20T12:00:00Z"><q:tblGrid/></q:tblGridChange></q:tblGrid>` +
         `<q:tr><q:tc><q:tcPr><q:cellIns q:id="27" q:author="Reviewer" q:date="2026-07-20T12:00:00Z"/>` +
         `<q:cellDel q:id="28" q:author="Reviewer" q:date="2026-07-20T12:00:00Z"/><q:cellMerge q:id="29" q:author="Reviewer" q:date="2026-07-20T12:00:00Z"/></q:tcPr><q:p/></q:tc></q:tr></q:tbl>`;
-      const result = await when('the namespace-aliased story is validated', () =>
-        validateAiRevisions({ aiAuthor: 'SafeDocX AI', stories: [{ part: 'word/document.xml', doc: documentWith(body) }] }),
-      );
-      await then('all listed schema placements and balanced pairs avoid structural diagnostics', () => {
-        expect(result.errors.filter((error) =>
-          error.code === 'REVISION_PLACEMENT_INVALID' || error.code === 'RANGE_PAIR_UNBALANCED',
-        )).toEqual([]);
-      });
+      const result = await validateAiRevisions({ aiAuthor: 'SafeDocX AI', stories: [{ part: 'word/document.xml', doc: documentWith(body) }] });
+      expect(result.errors.filter((error) =>
+        error.code === 'REVISION_PLACEMENT_INVALID' || error.code === 'RANGE_PAIR_UNBALANCED',
+      )).toEqual([]);
       const validatorElements = [
         'moveFromRangeStart', 'moveFromRangeEnd', 'moveToRangeStart', 'moveToRangeEnd',
         'tblPrExChange', 'tblGridChange', 'cellDel', 'cellIns', 'cellMerge',
@@ -410,7 +387,7 @@ describe('ECMA-376 advanced revision records', () => {
 
   test(
     '[ADV-TOPOLOGY-PRESERVATION-01] retains unselected cell-topology records',
-    async ({ when, then }: AllureBddContext) => {
+    async () => {
       const body =
         `<q:tbl><q:tr><q:tc><q:tcPr>` +
         `<q:cellDel q:id="50" q:author="Reviewer" q:date="2026-07-20T12:00:00Z"/>` +
@@ -420,16 +397,14 @@ describe('ECMA-376 advanced revision records', () => {
       const accepted = documentWith(body);
       const rejected = documentWith(body);
       const source = cloneDocument(accepted);
-      await when('ordinary accept and reject run over topology records', () => {
-        acceptChanges(accepted, { filter: () => false });
-        rejectChanges(rejected, { filter: () => false });
-      });
-      await then('all three records remain in both projections', () => {
+      acceptChanges(accepted, { filter: () => false });
+      rejectChanges(rejected, { filter: () => false });
+      {
         for (const local of ['cellDel', 'cellIns', 'cellMerge']) {
           expect(count(accepted, local)).toBe(1);
           expect(count(rejected, local)).toBe(1);
         }
-      });
+      }
       await revisionEvidence('ADV-TOPOLOGY-PRESERVATION-01', documentEvidenceCases({
         elements: ['cellDel', 'cellIns', 'cellMerge'],
         operations: ['preserve'],
@@ -446,7 +421,7 @@ describe('ECMA-376 advanced revision records', () => {
 
   test(
       '[ADV-MOVE-RESOLUTION-01] resolves move content while removing range markers without claiming pair semantics',
-      async ({ given, when, then, and }: AllureBddContext) => {
+      async () => {
         const body =
           `<q:p>` +
           `<q:moveFromRangeStart ${metadata} q:name="source"/>` +
@@ -460,25 +435,18 @@ describe('ECMA-376 advanced revision records', () => {
         const rejected = documentWith(body);
         const source = cloneDocument(accepted);
 
-        await given('paired move wrappers and range milestones using a namespace alias', () => {});
-        await when('the move is accepted and rejected', () => {
-          acceptChanges(accepted);
-          rejectChanges(rejected);
-        });
-        await then('accept keeps destination content and drops source content', () => {
-          expect(serializeXml(accepted)).toContain('destination');
-          expect(serializeXml(accepted)).not.toContain('source');
-        });
-        await and('reject keeps source content and drops destination content', () => {
-          expect(serializeXml(rejected)).toContain('source');
-          expect(serializeXml(rejected)).not.toContain('destination');
-        });
-        await and('both projections remove move wrappers and range milestones', () => {
+        acceptChanges(accepted);
+        rejectChanges(rejected);
+        expect(serializeXml(accepted)).toContain('destination');
+        expect(serializeXml(accepted)).not.toContain('source');
+        expect(serializeXml(rejected)).toContain('source');
+        expect(serializeXml(rejected)).not.toContain('destination');
+        {
           for (const local of ['moveFrom', 'moveTo', 'moveFromRangeStart', 'moveFromRangeEnd', 'moveToRangeStart', 'moveToRangeEnd']) {
             expect(count(accepted, local)).toBe(0);
             expect(count(rejected, local)).toBe(0);
           }
-        });
+        }
         await revisionEvidence('ADV-MOVE-RESOLUTION-01', documentEvidenceCases({
           elements: ['moveFrom', 'moveTo', 'moveFromRangeStart', 'moveFromRangeEnd', 'moveToRangeStart', 'moveToRangeEnd'],
           operations: ['accept', 'reject'],
@@ -497,7 +465,7 @@ describe('ECMA-376 advanced revision records', () => {
 
   test(
       '[ADV-RANGE-PRESERVATION-01] preserves container-free custom XML ranges and every bookmark, comment, permission, and proofing marker',
-      async ({ given, when, then }: AllureBddContext) => {
+      async () => {
         const markers =
           `<q:customXmlInsRangeStart ${metadata}/><q:customXmlInsRangeEnd q:id="7"/>` +
           `<q:customXmlDelRangeStart q:id="11" q:author="Reviewer" q:date="2026-07-20T12:00:00Z"/><q:customXmlDelRangeEnd q:id="11"/>` +
@@ -512,12 +480,9 @@ describe('ECMA-376 advanced revision records', () => {
         const rejected = documentWith(`<q:p>${markers}<q:del ${metadata}><q:r><q:delText>x</q:delText></q:r></q:del></q:p>`);
         const source = cloneDocument(accepted);
 
-        await given('advanced range and annotation markup adjacent to ordinary revisions', () => {});
-        await when('ordinary insertions and deletions are resolved', () => {
-          acceptChanges(accepted);
-          rejectChanges(rejected);
-        });
-        await then('the non-semantic interaction markers remain in both outputs', () => {
+        acceptChanges(accepted);
+        rejectChanges(rejected);
+        {
           for (const local of [
             'customXmlInsRangeStart', 'customXmlInsRangeEnd',
             'customXmlDelRangeStart', 'customXmlDelRangeEnd',
@@ -529,7 +494,7 @@ describe('ECMA-376 advanced revision records', () => {
             expect(count(accepted, local)).toBe(1);
             expect(count(rejected, local)).toBe(1);
           }
-        });
+        }
         await revisionEvidence('ADV-RANGE-PRESERVATION-01', documentEvidenceCases({
           elements: [
             'customXmlInsRangeStart', 'customXmlInsRangeEnd', 'customXmlDelRangeStart',
@@ -553,7 +518,7 @@ describe('ECMA-376 advanced revision records', () => {
 
   test(
       '[ADV-UNRESOLVED-RECORDS-01] leaves unsupported numbering records unresolved',
-      async ({ given, when, then }: AllureBddContext) => {
+      async () => {
         const records =
           `<q:p><q:pPr><q:numPr><q:numberingChange ${metadata}/></q:numPr></q:pPr></q:p>` +
           `<q:tbl><q:tblPr><q:tblPrExChange ${metadata}><q:tblPrEx/></q:tblPrExChange></q:tblPr>` +
@@ -562,17 +527,14 @@ describe('ECMA-376 advanced revision records', () => {
         const rejected = documentWith(records);
         const source = cloneDocument(accepted);
 
-        await given('schema vocabulary that the resolver recognizes but does not implement', () => {});
-        await when('accept and reject are run', () => {
-          acceptChanges(accepted);
-          rejectChanges(rejected);
-        });
-        await then('the records remain, making the conformance gap executable and visible', () => {
+        acceptChanges(accepted);
+        rejectChanges(rejected);
+        {
           for (const local of ['numberingChange']) {
             expect(count(accepted, local)).toBe(1);
             expect(count(rejected, local)).toBe(1);
           }
-        });
+        }
         await revisionEvidence('ADV-UNRESOLVED-RECORDS-01', documentEvidenceCases({
           elements: ['numberingChange'],
           operations: ['accept', 'reject'],
@@ -589,7 +551,7 @@ describe('ECMA-376 advanced revision records', () => {
 
   test(
       '[ADV-STORY-BOUNDARY-01] sweeps fixed side stories while preserving header and footer parts no section selects',
-      async ({ given, when, then, and }: AllureBddContext) => {
+      async () => {
         const revision = `<w:ins w:id="7" w:author="Reviewer" w:date="2026-07-20T12:00:00Z"><w:r><w:t>tracked</w:t></w:r></w:ins>`;
         const packageBytes = await createZipBuffer({
           '[Content_Types].xml': '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>',
@@ -600,13 +562,10 @@ describe('ECMA-376 advanced revision records', () => {
           'word/footer1.xml': `<w:ftr xmlns:w="${W_NS}"><w:p>${revision}</w:p></w:ftr>`,
         });
 
-        await given('a DOCX with the same insertion in a swept note story and in header/footer parts no section selects', () => {});
         const doc = await DocxDocument.load(packageBytes);
         const rejectedDoc = await DocxDocument.load(packageBytes);
-        await when('package-wide accept is applied', async () => {
-          await doc.acceptChanges();
-          await rejectedDoc.rejectChanges();
-        });
+        await doc.acceptChanges();
+        await rejectedDoc.rejectChanges();
         const { buffer } = await doc.toBuffer({ cleanBookmarks: false });
         const footnotes = await readZipText(buffer, 'word/footnotes.xml');
         const header = await readZipText(buffer, 'word/header1.xml');
@@ -615,16 +574,12 @@ describe('ECMA-376 advanced revision records', () => {
         const rejectedHeader = await readZipText(rejectedBuffer, 'word/header1.xml');
         const rejectedFooter = await readZipText(rejectedBuffer, 'word/footer1.xml');
 
-        await then('the fixed footnote story has its insertion resolved', () => {
-          expect(footnotes).not.toContain('<w:ins');
-          expect(footnotes).toContain('tracked');
-        });
-        await and('revisions in unselected header and footer parts remain preservation-only', () => {
-          expect(header).toContain('<w:ins');
-          expect(footer).toContain('<w:ins');
-          expect(rejectedHeader).toContain('<w:ins');
-          expect(rejectedFooter).toContain('<w:ins');
-        });
+        expect(footnotes).not.toContain('<w:ins');
+        expect(footnotes).toContain('tracked');
+        expect(header).toContain('<w:ins');
+        expect(footer).toContain('<w:ins');
+        expect(rejectedHeader).toContain('<w:ins');
+        expect(rejectedFooter).toContain('<w:ins');
         await revisionEvidence('ADV-STORY-BOUNDARY-01', revisionEvidenceCases({
           elements: ['unselected header story revisions', 'unselected footer story revisions'],
           operations: ['accept', 'reject', 'preserve'],
@@ -661,10 +616,10 @@ describe('ECMA-376 advanced revision records', () => {
       },
     );
 
-  test
-    .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.5' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  test(
       '[ADV-STORY-SELECTED-01] resolves revisions in header and footer parts a section selects',
-      async ({ given, when, then }: AllureBddContext) => {
+      async () => {
         const story = (kind: 'header' | 'footer', content: string) => {
           const root = kind === 'header' ? 'hdr' : 'ftr';
           const tracked = content === 'none'
@@ -689,17 +644,12 @@ describe('ECMA-376 advanced revision records', () => {
           return readZipText((await loaded.toBuffer({ cleanBookmarks: false })).buffer, `word/${kind}1.xml`);
         };
 
-        await given('header and footer parts bound to the section through relationships, each holding an insertion', () => {});
-        const [accepted, rejected] = await when('package-wide accept and reject are applied', () =>
-          Promise.all([project('header', 'tracked', 'accept'), project('header', 'tracked', 'reject')]),
-        );
-        await then('accept keeps the inserted text and reject removes it, with no wrapper left', () => {
-          expect(accepted).not.toContain('<w:ins');
-          expect(accepted).toContain('tracked');
-          expect(rejected).not.toContain('<w:ins');
-          expect(rejected).not.toContain('tracked');
-          expect(rejected).toContain('kept');
-        });
+        const [accepted, rejected] = await Promise.all([project('header', 'tracked', 'accept'), project('header', 'tracked', 'reject')]);
+        expect(accepted).not.toContain('<w:ins');
+        expect(accepted).toContain('tracked');
+        expect(rejected).not.toContain('<w:ins');
+        expect(rejected).not.toContain('tracked');
+        expect(rejected).toContain('kept');
         await revisionEvidence('ADV-STORY-SELECTED-01', revisionEvidenceCases({
           elements: ['selected header story revisions', 'selected footer story revisions'],
           operations: ['accept', 'reject'],
@@ -728,10 +678,10 @@ describe('ECMA-376 advanced revision records', () => {
       },
     );
 
-  test
-    .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.9.22' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.22
+  test(
       '[ADV-NUMBERING-LEVEL-01] records, accepts and rejects numbering-level property changes',
-      async ({ given, when, then }: AllureBddContext) => {
+      async () => {
         type LevelFixture = {
           /** Where the accept/reject input places the record: in its container, nowhere, or loose under w:lvl. */
           placement: 'container' | 'none' | 'loose';
@@ -788,20 +738,17 @@ describe('ECMA-376 advanced revision records', () => {
           : undefined;
         const BASE: LevelFixture = { placement: 'container', revisedIndent: '1440', revisedBold: true, revisedNsid: '1A2B3C4D' };
 
-        await given('a numbering level whose pPr and rPr carry change records, and two documents whose list level differs', () => {});
-        const [accepted, rejected, compared] = await when('package-wide accept, reject and comparison run', () => Promise.all([
+        const [accepted, rejected, compared] = await Promise.all([
           resolve(recordedLevel('numbering level pPrChange', 'container'), 'accept'),
           resolve(recordedLevel('numbering level pPrChange', 'container'), 'reject'),
           compareLevels(BASE),
-        ]));
-        await then('accept keeps the revised level, reject restores the snapshot, comparison records the original', () => {
-          expect(accepted).not.toContain('PrChange');
-          expect(accepted).toContain('w:left="1440"');
-          expect(rejected).not.toContain('PrChange');
-          expect(rejected).toContain('w:left="720"');
-          expect(compared).toContain('<w:pPrChange');
-          expect(compared).toContain('<w:rPrChange');
-        });
+        ]);
+        expect(accepted).not.toContain('PrChange');
+        expect(accepted).toContain('w:left="1440"');
+        expect(rejected).not.toContain('PrChange');
+        expect(rejected).toContain('w:left="720"');
+        expect(compared).toContain('<w:pPrChange');
+        expect(compared).toContain('<w:rPrChange');
         await revisionEvidence('ADV-NUMBERING-LEVEL-01', revisionEvidenceCases<LevelFixture, { input: string; output: string }>({
           elements: ['numbering level pPrChange', 'numbering level rPrChange'],
           operations: ['accept', 'reject', 'comparison.inplace'],
@@ -852,16 +799,12 @@ describe('ECMA-376 advanced revision records', () => {
 
   test(
       '[ADV-COMPARE-MOVE-EMISSION-01] emits move wrappers and all range markers through the tagged spine',
-      async ({ given, when, then }: AllureBddContext) => {
-        const original = await given('a three-paragraph source document', () =>
-          buildSyntheticDocx({ paragraphs: ['this entire clause moves to another location', 'stable text', 'tail text'] }),
-        );
+      async () => {
+        const original = await buildSyntheticDocx({ paragraphs: ['this entire clause moves to another location', 'stable text', 'tail text'] });
         const revised = await buildSyntheticDocx({ paragraphs: ['stable text', 'this entire clause moves to another location', 'tail text'] });
-        const result = await when('the pair is compared through the tagged spine', () =>
-          compareDocuments(original, revised),
-        );
+        const result = await compareDocuments(original, revised);
         const xml = (await getResultParts(result.document)).documentXml;
-        await then('tagged output carries complete move markup', () => {
+        {
           expect(result.engine).toBe('tagged-tree');
           for (const local of [
             'moveFrom', 'moveTo', 'moveFromRangeStart', 'moveFromRangeEnd',
@@ -872,7 +815,7 @@ describe('ECMA-376 advanced revision records', () => {
               `tagged publication should emit ${local}`,
             ).toBeGreaterThan(0);
           }
-        });
+        }
         await revisionEvidence('ADV-COMPARE-MOVE-EMISSION-01', revisionEvidenceCases({
           elements: ['moveFrom', 'moveTo', 'moveFromRangeStart', 'moveFromRangeEnd', 'moveToRangeStart', 'moveToRangeEnd'],
           operations: ['emit', 'comparison.inplace'],
@@ -917,7 +860,7 @@ describe('ECMA-376 advanced revision records', () => {
 
   test(
       '[ADV-COMPARE-MODE-PRESERVATION-01] records tagged advanced-markup preservation',
-      async ({ given, when, then }: AllureBddContext) => {
+      async () => {
         const advanced =
           `<q:bookmarkStart q:id="20" q:name="b"/><q:bookmarkEnd q:id="20"/>` +
           `<q:commentRangeStart q:id="21"/><q:commentRangeEnd q:id="21"/><q:r><q:commentReference q:id="21"/></q:r>` +
@@ -943,17 +886,13 @@ describe('ECMA-376 advanced revision records', () => {
         const sourceXml = serializeXml(sourceDocument);
         expect(sourceXml).toContain('xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"');
         expect(sourceXml).toContain('mc:Ignorable="w14"');
-        const input = await given('namespace-equivalent input containing representative advanced records', () =>
-          packageWithDocumentXml(sourceXml),
-        );
+        const input = await packageWithDocumentXml(sourceXml);
 
-        const result = await when('the identical pair is compared through the tagged spine', () =>
-          compareDocuments(input, input),
-        );
+        const result = await compareDocuments(input, input);
         expect(result.engine).toBe('tagged-tree');
         const tagged = parseXml((await getResultParts(result.document)).documentXml);
 
-        await then('tagged publication preserves every sampled record and namespace aliases compare successfully', () => {
+        {
           for (const local of [
             'ins', 'del', 'moveFrom', 'moveTo', 'moveFromRangeStart', 'moveFromRangeEnd',
             'moveToRangeStart', 'moveToRangeEnd', 'customXmlInsRangeStart', 'customXmlInsRangeEnd',
@@ -964,7 +903,7 @@ describe('ECMA-376 advanced revision records', () => {
           ]) expect(tagged.getElementsByTagNameNS(W_NS, local).length).toBeGreaterThan(0);
           expect(tagged.getElementsByTagNameNS('http://schemas.microsoft.com/office/word/2010/wordml', 'conflictIns').length).toBe(1);
           expect(tagged.getElementsByTagNameNS('http://schemas.microsoft.com/office/word/2010/wordml', 'conflictDel').length).toBe(1);
-        });
+        }
 
         const preservationElements = [
           'ins', 'del', 'moveFrom', 'moveTo', 'moveFromRangeStart', 'moveFromRangeEnd',
@@ -974,12 +913,12 @@ describe('ECMA-376 advanced revision records', () => {
           'bookmarkStart', 'bookmarkEnd', 'commentRangeStart', 'commentRangeEnd',
           'commentReference', 'permStart', 'permEnd', 'proofErr', 'w14:conflictIns', 'w14:conflictDel',
         ];
-        await then('proofing-error corruption uses a schema-valid alternate type without adding an id', () => {
+        {
           const corrupted = corruptPreservationTarget(sourceDocument, 'proofErr');
           const proofErr = corrupted.getElementsByTagNameNS(W_NS, 'proofErr').item(0)!;
           expect(proofErr.getAttributeNS(W_NS, 'type')).toBe('gramStart');
           expect(proofErr.hasAttributeNS(W_NS, 'id')).toBe(false);
-        });
+        }
         await revisionEvidence('ADV-COMPARE-MODE-PRESERVATION-01', revisionEvidenceCases({
           elements: preservationElements,
           operations: ['reconstruction.inplace'],
@@ -1043,10 +982,9 @@ test('[ADV-TABLE-RESOLUTION-01] resolves table snapshots and cell revisions', as
   }
 });
 
-test.conformance(
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.33' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.35' },
-)('[ADV-GRID-COMPARISON-01] emits grid history and its Word row companions', async () => {
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.33
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.35
+test('[ADV-GRID-COMPARISON-01] emits grid history and its Word row companions', async () => {
   const body = (width: number) => `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="${width}"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>Cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>`;
   await revisionEvidence('ADV-GRID-COMPARISON-01', revisionEvidenceCases({
     elements: ['tblGridChange', 'tblPrExChange'], operations: ['emit', 'comparison.inplace'], story: 'main',

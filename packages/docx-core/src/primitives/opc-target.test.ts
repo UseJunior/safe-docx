@@ -1,13 +1,9 @@
-import { describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import {
   OpcRelationshipTargetError,
   normalizeOpcRelationshipTarget,
 } from './opc-target.js';
 
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: 'OPC Relationship Target Safety' });
 
 describe('normalizeOpcRelationshipTarget', () => {
   test('normalizes package-relative and package-absolute internal targets', () => {

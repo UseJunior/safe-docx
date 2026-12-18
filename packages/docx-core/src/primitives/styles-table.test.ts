@@ -1,12 +1,8 @@
-import { describe, expect } from 'vitest';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { OOXML } from './namespaces.js';
 import { extractEffectiveRunFormatting, parseStylesXml, type RunFormatting } from './styles.js';
 import { parseXml } from './xml.js';
 
-const test = testAllure.epic('Document Comparison').withLabels({
-  feature: 'Effective Run Formatting',
-});
 
 const STYLES = (inner: string): string =>
   `<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri"/><w:sz w:val="22"/></w:rPr></w:rPrDefault></w:docDefaults>` +
@@ -88,13 +84,12 @@ const LOOK_ALL_ON = '<w:tblLook w:firstRow="1" w:lastRow="1" w:firstColumn="1" w
 const LOOK_ALL_OFF = '<w:tblLook w:firstRow="0" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="1" w:noVBand="1"/>';
 
 describe('table-style effective run formatting (#1159)', () => {
-  test
-    .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.7.2' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.2
+  test(
       'a table style rPr sits between docDefaults and the paragraph style',
-      async ({ given, when, then }: AllureBddContext) => {
+      async () => {
         let result!: ReturnType<typeof resolveTable>;
-        await given('a table style declaring Arial 9pt red, and a paragraph style declaring 14pt', async () => {});
-        await when('runs inside and outside the table are resolved', async () => {
+        {
           result = resolveTable(
             STYLES(
               TABLE_STYLE('Grid', '<w:rPr><w:rFonts w:ascii="Arial"/><w:sz w:val="18"/><w:color w:val="FF0000"/></w:rPr>') +
@@ -102,102 +97,69 @@ describe('table-style effective run formatting (#1159)', () => {
             ),
             { tblPr: '<w:tblStyle w:val="Grid"/>', cols: 2, cell: (_r, c) => (c === 1 ? { pStyle: 'Big' } : {}) },
           );
-        });
-        await then('the table style supplies what the paragraph style leaves undeclared', async () => {
-          expect(result.cells[0]![0]).toMatchObject({ fontName: 'Arial', fontSizePt: 9, colorHex: 'FF0000' });
-          expect(result.cells[0]![1]).toMatchObject({ fontName: 'Arial', fontSizePt: 14, colorHex: 'FF0000' });
-          expect(result.outside).toMatchObject({ fontName: 'Calibri', fontSizePt: 11, colorHex: 'auto' });
-        });
+        }
+        expect(result.cells[0]![0]).toMatchObject({ fontName: 'Arial', fontSizePt: 9, colorHex: 'FF0000' });
+        expect(result.cells[0]![1]).toMatchObject({ fontName: 'Arial', fontSizePt: 14, colorHex: 'FF0000' });
+        expect(result.outside).toMatchObject({ fontName: 'Calibri', fontSizePt: 11, colorHex: 'auto' });
       },
     );
 
-  test('direct run formatting overrides the table style', async ({ given, when, then }: AllureBddContext) => {
+  test('direct run formatting overrides the table style', async () => {
     let result!: ReturnType<typeof resolveTable>;
-    await given('a table style declaring Arial bold, and a run declaring Verdana and bold off', async () => {});
-    await when('the run is resolved', async () => {
-      result = resolveTable(STYLES(TABLE_STYLE('Grid', '<w:rPr><w:rFonts w:ascii="Arial"/><w:b/></w:rPr>')), {
-        tblPr: '<w:tblStyle w:val="Grid"/>',
-        cell: () => ({ rPr: '<w:rFonts w:ascii="Verdana"/><w:b w:val="0"/>' }),
-      });
+    result = resolveTable(STYLES(TABLE_STYLE('Grid', '<w:rPr><w:rFonts w:ascii="Arial"/><w:b/></w:rPr>')), {
+      tblPr: '<w:tblStyle w:val="Grid"/>',
+      cell: () => ({ rPr: '<w:rFonts w:ascii="Verdana"/><w:b w:val="0"/>' }),
     });
-    await then('the direct values win', async () => {
-      expect(result.cells[0]![0]).toMatchObject({ fontName: 'Verdana', bold: false, fontSizePt: 11 });
-    });
+    expect(result.cells[0]![0]).toMatchObject({ fontName: 'Verdana', bold: false, fontSizePt: 11 });
   });
 
-  test('a basedOn table style contributes what the derived style leaves undeclared', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('a basedOn table style contributes what the derived style leaves undeclared', async () => {
     let result!: ReturnType<typeof resolveTable>;
-    await given('a base table style declaring Arial 9pt and a derived one declaring only 10pt', async () => {});
-    await when('a run in a table using the derived style is resolved', async () => {
-      result = resolveTable(
-        STYLES(
-          TABLE_STYLE('Base', '<w:rPr><w:rFonts w:ascii="Arial"/><w:sz w:val="18"/></w:rPr>') +
-            TABLE_STYLE('Derived', '<w:basedOn w:val="Base"/><w:rPr><w:sz w:val="20"/></w:rPr>'),
-        ),
-        { tblPr: '<w:tblStyle w:val="Derived"/>' },
-      );
-    });
-    await then('each property resolves independently along the chain', async () => {
-      expect(result.cells[0]![0]).toMatchObject({ fontName: 'Arial', fontSizePt: 10 });
-    });
+    result = resolveTable(
+      STYLES(
+        TABLE_STYLE('Base', '<w:rPr><w:rFonts w:ascii="Arial"/><w:sz w:val="18"/></w:rPr>') +
+          TABLE_STYLE('Derived', '<w:basedOn w:val="Base"/><w:rPr><w:sz w:val="20"/></w:rPr>'),
+      ),
+      { tblPr: '<w:tblStyle w:val="Derived"/>' },
+    );
+    expect(result.cells[0]![0]).toMatchObject({ fontName: 'Arial', fontSizePt: 10 });
   });
 
-  test('a table with no tblStyle uses the default table style', async ({ given, when, then }: AllureBddContext) => {
+  test('a table with no tblStyle uses the default table style', async () => {
     let result!: ReturnType<typeof resolveTable>;
-    await given('a default table style declaring Arial', async () => {});
-    await when('a run in an unstyled table is resolved', async () => {
-      result = resolveTable(
-        STYLES(TABLE_STYLE('TableNormal', '<w:rPr><w:rFonts w:ascii="Arial"/></w:rPr>', ' w:default="1"')),
-      );
-    });
-    await then('the default table style applies', async () => {
-      expect(result.cells[0]![0]!.fontName).toBe('Arial');
-      expect(result.outside.fontName).toBe('Calibri');
-    });
+    result = resolveTable(
+      STYLES(TABLE_STYLE('TableNormal', '<w:rPr><w:rFonts w:ascii="Arial"/></w:rPr>', ' w:default="1"')),
+    );
+    expect(result.cells[0]![0]!.fontName).toBe('Arial');
+    expect(result.outside.fontName).toBe('Calibri');
   });
 
-  test
-    .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.7.6' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.6
+  test(
       'a firstRow conditional applies only when tblLook enables it',
-      async ({ given, when, then, and }: AllureBddContext) => {
+      async () => {
         const styles = STYLES(TABLE_STYLE('Grid', COND('firstRow', '<w:b/><w:color w:val="FFFFFF"/>')));
         let on!: ReturnType<typeof resolveTable>;
         let off!: ReturnType<typeof resolveTable>;
         let legacyOn!: ReturnType<typeof resolveTable>;
         let legacyOff!: ReturnType<typeof resolveTable>;
-        await given('a table style whose firstRow condition sets bold white', async () => {});
-        await when('two-row tables with the switch on and off are resolved', async () => {
+        {
           on = resolveTable(styles, { tblPr: `<w:tblStyle w:val="Grid"/>${LOOK_ALL_ON}`, rows: 2 });
           off = resolveTable(styles, { tblPr: `<w:tblStyle w:val="Grid"/>${LOOK_ALL_OFF}`, rows: 2 });
           legacyOn = resolveTable(styles, { tblPr: '<w:tblStyle w:val="Grid"/><w:tblLook w:val="0020"/>', rows: 2 });
           legacyOff = resolveTable(styles, { tblPr: '<w:tblStyle w:val="Grid"/><w:tblLook w:val="0600"/>', rows: 2 });
-        });
-        await then('with the switch on, only the first row takes the condition', async () => {
-          expect(on.cells[0]![0]).toMatchObject({ bold: true, colorHex: 'FFFFFF' });
-          expect(on.cells[1]![0]).toMatchObject({ bold: false, colorHex: 'auto' });
-        });
-        await and('with the switch off, no row takes it', async () => {
-          expect(off.cells[0]![0]).toMatchObject({ bold: false, colorHex: 'auto' });
-          expect(off.cells[1]![0]).toMatchObject({ bold: false, colorHex: 'auto' });
-        });
-        await and('the transitional w:val bitmask is read the same way', async () => {
-          expect(legacyOn.cells[0]![0]!.bold).toBe(true);
-          expect(legacyOn.cells[1]![0]!.bold).toBe(false);
-          expect(legacyOff.cells[0]![0]!.bold).toBe(false);
-        });
+        }
+        expect(on.cells[0]![0]).toMatchObject({ bold: true, colorHex: 'FFFFFF' });
+        expect(on.cells[1]![0]).toMatchObject({ bold: false, colorHex: 'auto' });
+        expect(off.cells[0]![0]).toMatchObject({ bold: false, colorHex: 'auto' });
+        expect(off.cells[1]![0]).toMatchObject({ bold: false, colorHex: 'auto' });
+        expect(legacyOn.cells[0]![0]!.bold).toBe(true);
+        expect(legacyOn.cells[1]![0]!.bold).toBe(false);
+        expect(legacyOff.cells[0]![0]!.bold).toBe(false);
       },
     );
 
-  test('banded rows alternate after the header row, in groups of the row band size', async ({
-    given,
-    when,
-    then,
-    and,
-  }: AllureBddContext) => {
+  test('banded rows alternate after the header row, in groups of the row band size', async () => {
     const styles = STYLES(
       TABLE_STYLE(
         'Banded',
@@ -209,33 +171,23 @@ describe('table-style effective run formatting (#1159)', () => {
     let noHeader!: ReturnType<typeof resolveTable>;
     let pairs!: ReturnType<typeof resolveTable>;
     let noBanding!: ReturnType<typeof resolveTable>;
-    await given('a table style with odd, even and first-row colours', async () => {});
-    await when('tables with and without the header row, a band size of 2 and banding off are resolved', async () => {
+    {
       const look = (firstRow: string, noHBand: string): string =>
         `<w:tblStyle w:val="Banded"/><w:tblLook w:firstRow="${firstRow}" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="${noHBand}" w:noVBand="1"/>`;
       withHeader = resolveTable(styles, { tblPr: look('1', '0'), rows: 4 });
       noHeader = resolveTable(styles, { tblPr: look('0', '0'), rows: 3 });
       pairs = resolveTable(styles, { tblPr: `${look('0', '0')}<w:tblStyleRowBandSize w:val="2"/>`, rows: 4 });
       noBanding = resolveTable(styles, { tblPr: look('0', '1'), rows: 2 });
-    });
-    await then('the header row takes its own colour and banding starts below it', async () => {
-      expect(withHeader.cells.map((row) => row[0]!.colorHex)).toEqual(['000000', '111111', '222222', '111111']);
-      expect(noHeader.cells.map((row) => row[0]!.colorHex)).toEqual(['111111', '222222', '111111']);
-    });
-    await and('the band size groups rows, and noHBand turns banding off', async () => {
-      expect(pairs.cells.map((row) => row[0]!.colorHex)).toEqual(['111111', '111111', '222222', '222222']);
-      expect(noBanding.cells.map((row) => row[0]!.colorHex)).toEqual(['auto', 'auto']);
-    });
+    }
+    expect(withHeader.cells.map((row) => row[0]!.colorHex)).toEqual(['000000', '111111', '222222', '111111']);
+    expect(noHeader.cells.map((row) => row[0]!.colorHex)).toEqual(['111111', '222222', '111111']);
+    expect(pairs.cells.map((row) => row[0]!.colorHex)).toEqual(['111111', '111111', '222222', '222222']);
+    expect(noBanding.cells.map((row) => row[0]!.colorHex)).toEqual(['auto', 'auto']);
   });
 
-  test('later conditional types override earlier ones, and the corner overrides both edges', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('later conditional types override earlier ones, and the corner overrides both edges', async () => {
     let result!: ReturnType<typeof resolveTable>;
-    await given('a style whose firstCol, firstRow and nwCell conditions each set a colour', async () => {});
-    await when('a 2x2 table with every switch on is resolved', async () => {
+    {
       result = resolveTable(
         STYLES(
           TABLE_STYLE(
@@ -249,54 +201,42 @@ describe('table-style effective run formatting (#1159)', () => {
         ),
         { tblPr: `<w:tblStyle w:val="Grid"/>${LOOK_ALL_ON}`, rows: 3, cols: 2 },
       );
-    });
-    await then('each cell takes the highest-precedence applicable condition per property', async () => {
-      expect(result.cells[0]![0]!.colorHex).toBe('0000FF'); // nwCell
-      expect(result.cells[0]![1]!.colorHex).toBe('FF0000'); // firstRow
-      expect(result.cells[1]![0]!).toMatchObject({ colorHex: '00FF00', italic: true }); // firstCol over band1Horz
-      expect(result.cells[1]![1]!).toMatchObject({ colorHex: 'AAAAAA', italic: true }); // band1Horz
-      // Row 2 is the last row, which declares nothing; band2Horz declares nothing either.
-      expect(result.cells[2]![1]!).toMatchObject({ colorHex: 'auto', italic: false, fontSizePt: 9 });
-    });
+    }
+    expect(result.cells[0]![0]!.colorHex).toBe('0000FF'); // nwCell
+    expect(result.cells[0]![1]!.colorHex).toBe('FF0000'); // firstRow
+    expect(result.cells[1]![0]!).toMatchObject({ colorHex: '00FF00', italic: true }); // firstCol over band1Horz
+    expect(result.cells[1]![1]!).toMatchObject({ colorHex: 'AAAAAA', italic: true }); // band1Horz
+    // Row 2 is the last row, which declares nothing; band2Horz declares nothing either.
+    expect(result.cells[2]![1]!).toMatchObject({ colorHex: 'auto', italic: false, fontSizePt: 9 });
   });
 
-  test('a table without tblLook takes Word\'s default look: first row and first column, row banding only', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('a table without tblLook takes Word\'s default look: first row and first column, row banding only', async () => {
     let result!: ReturnType<typeof resolveTable>;
-    await given('a table style with first-row, first-column, last-row and banding conditions', async () => {});
-    await when('a 3x3 table with no tblLook is resolved', async () => {
-      result = resolveTable(
-        STYLES(
-          TABLE_STYLE(
-            'Grid',
-            COND('firstRow', '<w:b/>') +
-              COND('firstCol', '<w:i/>') +
-              COND('lastRow', '<w:caps/>') +
-              COND('band1Horz', '<w:color w:val="111111"/>') +
-              COND('band1Vert', '<w:u w:val="single"/>'),
-          ),
+    result = resolveTable(
+      STYLES(
+        TABLE_STYLE(
+          'Grid',
+          COND('firstRow', '<w:b/>') +
+            COND('firstCol', '<w:i/>') +
+            COND('lastRow', '<w:caps/>') +
+            COND('band1Horz', '<w:color w:val="111111"/>') +
+            COND('band1Vert', '<w:u w:val="single"/>'),
         ),
-        { tblPr: '<w:tblStyle w:val="Grid"/>', rows: 3, cols: 3 },
-      );
-    });
-    await then('0x04A0 applies: firstRow, firstColumn and row bands on; lastRow and column bands off', async () => {
-      expect(result.cells[0]![1]).toMatchObject({ bold: true, italic: false, colorHex: 'auto' });
-      expect(result.cells[1]![0]).toMatchObject({ bold: false, italic: true, colorHex: '111111' });
-      expect(result.cells[2]![2]).toMatchObject({ caps: false, underline: false, colorHex: 'auto' });
-    });
+      ),
+      { tblPr: '<w:tblStyle w:val="Grid"/>', rows: 3, cols: 3 },
+    );
+    expect(result.cells[0]![1]).toMatchObject({ bold: true, italic: false, colorHex: 'auto' });
+    expect(result.cells[1]![0]).toMatchObject({ bold: false, italic: true, colorHex: '111111' });
+    expect(result.cells[2]![2]).toMatchObject({ caps: false, underline: false, colorHex: 'auto' });
   });
 
-  test
-    .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.7.3' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.3
+  test(
       'a table-style toggle resets the value, and a paragraph style above it still toggles',
-      async ({ given, when, then }: AllureBddContext) => {
+      async () => {
         let result!: ReturnType<typeof resolveTable>;
         let boldDefaults!: ReturnType<typeof resolveTable>;
-        await given('bold-on and bold-off table styles, a bold paragraph style, and bold document defaults', async () => {});
-        await when('runs are resolved with and without the paragraph style and bold defaults', async () => {
+        {
           result = resolveTable(
             STYLES(
               TABLE_STYLE('Grid', '<w:rPr><w:b/></w:rPr>') +
@@ -316,27 +256,20 @@ describe('table-style effective run formatting (#1159)', () => {
               { tblPr: '<w:tblStyle w:val="Off"/>' },
             ).cells[0]!,
           );
-        });
-        await then('the table style assigns its value (Word), and the paragraph style toggles it', async () => {
-          expect(result.cells[0]![0]!.bold).toBe(true);
-          expect(result.cells[0]![1]!.bold).toBe(false);
-          // Over bold document defaults, a bold-on table style stays bold
-          // rather than toggling off, and a bold-off one turns it off.
-          expect(boldDefaults.cells[0]![0]!.bold).toBe(true);
-          expect(boldDefaults.cells[1]![0]!.bold).toBe(false);
-        });
+        }
+        expect(result.cells[0]![0]!.bold).toBe(true);
+        expect(result.cells[0]![1]!.bold).toBe(false);
+        // Over bold document defaults, a bold-on table style stays bold
+        // rather than toggling off, and a bold-off one turns it off.
+        expect(boldDefaults.cells[0]![0]!.bold).toBe(true);
+        expect(boldDefaults.cells[1]![0]!.bold).toBe(false);
       },
     );
 
-  test('tracked table-property changes are the previous state and are not read', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('tracked table-property changes are the previous state and are not read', async () => {
     let removedStyle!: ReturnType<typeof resolveTable>;
     let removedLook!: ReturnType<typeof resolveTable>;
-    await given('a table whose w:tblPrChange records an older style and look', async () => {});
-    await when('runs in tables with those tracked changes are resolved', async () => {
+    {
       const lookOff = LOOK_ALL_OFF;
       removedStyle = resolveTable(STYLES(TABLE_STYLE('Old', '<w:rPr><w:color w:val="FF0000"/></w:rPr>')), {
         tblPr: '<w:tblPrChange w:id="1" w:author="R"><w:tblPr><w:tblStyle w:val="Old"/></w:tblPr></w:tblPrChange>',
@@ -344,124 +277,88 @@ describe('table-style effective run formatting (#1159)', () => {
       removedLook = resolveTable(STYLES(TABLE_STYLE('Grid', COND('firstRow', '<w:color w:val="FF0000"/>'))), {
         tblPr: `<w:tblStyle w:val="Grid"/><w:tblPrChange w:id="1" w:author="R"><w:tblPr>${lookOff}</w:tblPr></w:tblPrChange>`,
       });
-    });
-    await then('only the current table properties count', async () => {
-      expect(removedStyle.cells[0]![0]!.colorHex).toBe('auto');
-      // No current tblLook: Word's default turns the first row on.
-      expect(removedLook.cells[0]![0]!.colorHex).toBe('FF0000');
-    });
+    }
+    expect(removedStyle.cells[0]![0]!.colorHex).toBe('auto');
+    // No current tblLook: Word's default turns the first row on.
+    expect(removedLook.cells[0]![0]!.colorHex).toBe('FF0000');
   });
 
-  test('columns are grid columns: gridBefore and gridSpan move a cell off the first or last column', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('columns are grid columns: gridBefore and gridSpan move a cell off the first or last column', async () => {
     let result!: ReturnType<typeof resolveTable>;
-    await given('first- and last-column conditions on a three-column grid', async () => {});
-    await when('a row skipping one grid column, and a row whose first cell spans two columns, are resolved', async () => {
-      result = resolveTable(
-        STYLES(
-          TABLE_STYLE(
-            'Grid',
-            COND('firstCol', '<w:color w:val="FF0000"/>') + COND('lastCol', '<w:color w:val="0000FF"/>'),
-          ),
+    result = resolveTable(
+      STYLES(
+        TABLE_STYLE(
+          'Grid',
+          COND('firstCol', '<w:color w:val="FF0000"/>') + COND('lastCol', '<w:color w:val="0000FF"/>'),
         ),
-        {
-          tblPr: '<w:tblStyle w:val="Grid"/><w:tblLook w:firstColumn="1" w:lastColumn="1" w:noHBand="1" w:noVBand="1"/>',
-          gridCols: 3,
-          rows: 2,
-          cols: 2,
-          trPr: (r) => (r === 0 ? '<w:gridBefore w:val="1"/>' : ''),
-          cell: (r, c) => (r === 1 && c === 0 ? { tcPr: '<w:gridSpan w:val="2"/>' } : {}),
-        },
-      );
-    });
-    await then('the cell after gridBefore is not the first column; spans reach the last column', async () => {
-      expect(result.cells[0]!.map((f) => f.colorHex)).toEqual(['auto', '0000FF']);
-      expect(result.cells[1]!.map((f) => f.colorHex)).toEqual(['FF0000', '0000FF']);
-    });
+      ),
+      {
+        tblPr: '<w:tblStyle w:val="Grid"/><w:tblLook w:firstColumn="1" w:lastColumn="1" w:noHBand="1" w:noVBand="1"/>',
+        gridCols: 3,
+        rows: 2,
+        cols: 2,
+        trPr: (r) => (r === 0 ? '<w:gridBefore w:val="1"/>' : ''),
+        cell: (r, c) => (r === 1 && c === 0 ? { tcPr: '<w:gridSpan w:val="2"/>' } : {}),
+      },
+    );
+    expect(result.cells[0]!.map((f) => f.colorHex)).toEqual(['auto', '0000FF']);
+    expect(result.cells[1]!.map((f) => f.colorHex)).toEqual(['FF0000', '0000FF']);
   });
 
-  test('a row-level tblPrEx look overrides the table look for that row', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('a row-level tblPrEx look overrides the table look for that row', async () => {
     let result!: ReturnType<typeof resolveTable>;
-    await given('a first-row condition switched on by the table but off by the first row\'s exception', async () => {});
-    await when('the table is resolved', async () => {
+    {
       result = resolveTable(STYLES(TABLE_STYLE('Grid', COND('firstRow', '<w:color w:val="FF0000"/>'))), {
         tblPr: `<w:tblStyle w:val="Grid"/>${LOOK_ALL_ON}`,
         rows: 2,
         tblPrEx: (r) => (r === 0 ? LOOK_ALL_OFF : ''),
       });
-    });
-    await then('the first row takes no first-row formatting', async () => {
-      expect(result.cells[0]![0]!.colorHex).toBe('auto');
-    });
+    }
+    expect(result.cells[0]![0]!.colorHex).toBe('auto');
   });
 
-  test('the last of several default table styles is the default', async ({ given, when, then }: AllureBddContext) => {
+  test('the last of several default table styles is the default', async () => {
     let result!: ReturnType<typeof resolveTable>;
-    await given('two table styles both marked default', async () => {});
-    await when('a run in an unstyled table is resolved', async () => {
-      result = resolveTable(
-        STYLES(
-          TABLE_STYLE('First', '<w:rPr><w:color w:val="111111"/></w:rPr>', ' w:default="1"') +
-            TABLE_STYLE('Last', '<w:rPr><w:color w:val="222222"/></w:rPr>', ' w:default="1"'),
-        ),
-      );
-    });
-    await then('the later one applies', async () => {
-      expect(result.cells[0]![0]!.colorHex).toBe('222222');
-    });
+    result = resolveTable(
+      STYLES(
+        TABLE_STYLE('First', '<w:rPr><w:color w:val="111111"/></w:rPr>', ' w:default="1"') +
+          TABLE_STYLE('Last', '<w:rPr><w:color w:val="222222"/></w:rPr>', ' w:default="1"'),
+      ),
+    );
+    expect(result.cells[0]![0]!.colorHex).toBe('222222');
   });
 
-  test('a wholeTable conditional is ignored, as Word does', async ({ given, when, then }: AllureBddContext) => {
+  test('a wholeTable conditional is ignored, as Word does', async () => {
     let result!: ReturnType<typeof resolveTable>;
-    await given('a table style with its own colour and a wholeTable conditional setting bold red', async () => {});
-    await when('a run in the table is resolved', async () => {
-      result = resolveTable(
-        STYLES(
-          TABLE_STYLE('Grid', '<w:rPr><w:color w:val="111111"/></w:rPr>' + COND('wholeTable', '<w:b/><w:color w:val="FF0000"/>')),
-        ),
-        { tblPr: '<w:tblStyle w:val="Grid"/>' },
-      );
-    });
-    await then('only the style\'s own run properties apply', async () => {
-      expect(result.cells[0]![0]).toMatchObject({ bold: false, colorHex: '111111' });
-    });
+    result = resolveTable(
+      STYLES(
+        TABLE_STYLE('Grid', '<w:rPr><w:color w:val="111111"/></w:rPr>' + COND('wholeTable', '<w:b/><w:color w:val="FF0000"/>')),
+      ),
+      { tblPr: '<w:tblStyle w:val="Grid"/>' },
+    );
+    expect(result.cells[0]![0]).toMatchObject({ bold: false, colorHex: '111111' });
   });
 
-  test('a tracked rPrChange inside a table style is the previous state and is not read', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('a tracked rPrChange inside a table style is the previous state and is not read', async () => {
     const old = '<w:rPrChange w:id="1" w:author="R"><w:rPr><w:b/><w:color w:val="FF0000"/></w:rPr></w:rPrChange>';
     let own!: ReturnType<typeof resolveTable>;
     let conditional!: ReturnType<typeof resolveTable>;
-    await given('table-style rPr blocks whose only bold and red sit in w:rPrChange', async () => {});
-    await when('runs in tables using them are resolved', async () => {
+    {
       own = resolveTable(STYLES(TABLE_STYLE('Grid', `<w:rPr><w:i/>${old}</w:rPr>`)), {
         tblPr: '<w:tblStyle w:val="Grid"/>',
       });
       conditional = resolveTable(STYLES(TABLE_STYLE('Grid', COND('firstRow', `<w:i/>${old}`))), {
         tblPr: '<w:tblStyle w:val="Grid"/>',
       });
-    });
-    await then('only the current properties apply', async () => {
-      expect(own.cells[0]![0]).toMatchObject({ italic: true, bold: false, colorHex: 'auto' });
-      expect(conditional.cells[0]![0]).toMatchObject({ italic: true, bold: false, colorHex: 'auto' });
-    });
+    }
+    expect(own.cells[0]![0]).toMatchObject({ italic: true, bold: false, colorHex: 'auto' });
+    expect(conditional.cells[0]![0]).toMatchObject({ italic: true, bold: false, colorHex: 'auto' });
   });
 
-  test('a run in a nested table takes the innermost table style', async ({ given, when, then }: AllureBddContext) => {
+  test('a run in a nested table takes the innermost table style', async () => {
     let inner!: RunFormatting;
     let outer!: RunFormatting;
-    await given('an outer table styled Arial containing an inner table styled Georgia', async () => {});
-    await when('runs in both tables are resolved', async () => {
+    {
       const styles = parseStylesXml(
         parseXml(
           `<w:styles xmlns:w="${OOXML.W_NS}">` +
@@ -481,10 +378,8 @@ describe('table-style effective run formatting (#1159)', () => {
         extractEffectiveRunFormatting({ run, paragraphPPr: null, paragraphStyleId: null, styles });
       outer = resolve(outerRun!);
       inner = resolve(innerRun!);
-    });
-    await then('each run follows its own table', async () => {
-      expect(outer.fontName).toBe('Arial');
-      expect(inner.fontName).toBe('Georgia');
-    });
+    }
+    expect(outer.fontName).toBe('Arial');
+    expect(inner.fontName).toBe('Georgia');
   });
 });

@@ -4,9 +4,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import JSZip from 'jszip';
-import { expect } from 'vitest';
+import { expect, test } from 'vitest';
 import { DocxDocument, childElements, parseXml, serializeXml } from '@usejunior/docx-core';
-import { testAllure } from '../../docx-core/src/testing/allure-test.js';
 import { buildDocxWithAncillaryParts } from '../../docx-core/src/testing/ooxml-fixtures.js';
 import { importDocxToMarkdoc } from './import.js';
 import { compileMarkdoc } from './compile.js';
@@ -15,9 +14,6 @@ import { exportAdjacentRevisionPairs, exportEditPairs } from './export.js';
 import type { ImportResult } from './types.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-const TEST_FEATURE = 'add-markdoc-table-columns';
-const test = testAllure.epic('DOCX Markdoc').withLabels({ feature: TEST_FEATURE })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.4.16' }, { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.33' });
 const schema = fileURLToPath(new URL('../../../scripts/check_emitted_document_schema.mjs', import.meta.url));
 const p = (text: string) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`;
 const cell = (text: string, fill: string) => '<w:tc><w:tcPr><w:tcW w:w="2400" w:type="dxa"/>'
@@ -74,7 +70,9 @@ async function verifyProjection(tracked: Buffer, expected: Buffer, mode: 'accept
   expect((await document(output)).getElementsByTagNameNS(W, 'tblGridChange')).toHaveLength(0);
 }
 
-test.openspec('[SDX-MDOC-COLUMN-01] a response column compiles with inverse tracked projections')(
+// @conformance ECMA-376 edition 5, Part 1 § 17.4.16
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.33
+test(
   'appends or inserts cells with multiple paragraphs, inherited properties and unchanged source cells', async () => {
     const imported = await importDocxToMarkdoc(await fixture());
     const before = await shape(imported.anchoredSource);
@@ -99,7 +97,9 @@ test.openspec('[SDX-MDOC-COLUMN-01] a response column compiles with inverse trac
   }, 30000,
 );
 
-test.openspec('[SDX-MDOC-COLUMN-02] landscape applies to the containing section')(
+// @conformance ECMA-376 edition 5, Part 1 § 17.4.16
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.33
+test(
   'rotates only the containing section and restores its source page setup on Reject All', async () => {
     const firstBoundary = '<w:p><w:pPr>' + page + '</w:pPr><w:r><w:t>First section.</w:t></w:r></w:p>';
     for (const boundary of [firstBoundary, '<w:sdt><w:sdtPr/><w:sdtContent>' + firstBoundary + '</w:sdtContent></w:sdt>']) {
@@ -115,6 +115,8 @@ test.openspec('[SDX-MDOC-COLUMN-02] landscape applies to the containing section'
   }, 30000,
 );
 
+// @conformance ECMA-376 edition 5, Part 1 § 17.4.16
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.33
 test('retains a required paragraph in empty response cells and refuses ambiguous column rationales', async () => {
   const imported = await importDocxToMarkdoc(await fixture());
   for (const cells of [[['Response'], ['']], [[''], ['']]]) {
@@ -136,6 +138,8 @@ test('retains a required paragraph in empty response cells and refuses ambiguous
   });
 }, 30000);
 
+// @conformance ECMA-376 edition 5, Part 1 § 17.4.16
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.33
 test('compiles a real public NDA response column and exposes verified clean landscape output', async () => {
   const imported = await importDocxToMarkdoc(await readFile(new URL('../../../tests/test_documents/open-agreements/mutual-nda.docx', import.meta.url)));
   const markdoc = authored(imported, Array.from({ length: 7 }, (_, row) => row === 0 ? ['Response'] : ['Reviewed.', 'No further comments.']), 'landscape=true', 'Purpose')
@@ -157,7 +161,9 @@ test('compiles a real public NDA response column and exposes verified clean land
   }
 }, 120000);
 
-test.openspec('[SDX-MDOC-COLUMN-03] ambiguous or unsupported column requests fail before output')(
+// @conformance ECMA-376 edition 5, Part 1 § 17.4.16
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.33
+test(
   'rejects wrong counts, bounds and structural conflicts, and refuses lossy paragraph exports', async () => {
     const imported = await importDocxToMarkdoc(await fixture()); const original = Buffer.from(imported.anchoredSource);
     const ir = requireMarkdoc(imported.markdoc); const anchor = ir.scaffold.find(p => p.originalText === 'A1')!;
@@ -180,7 +186,9 @@ test.openspec('[SDX-MDOC-COLUMN-03] ambiguous or unsupported column requests fai
   }, 30000,
 );
 
-test.openspec('[SDX-MDOC-COLUMN-03] ambiguous or unsupported column requests fail before output')(
+// @conformance ECMA-376 edition 5, Part 1 § 17.4.16
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.33
+test(
   'refuses merged, offset, nested, wrapped and previously revised tables without changing the source', async () => {
     const replaceFirstRow = (row: string) => table.replace(/<w:tr>.*?<\/w:tr>/u, row);
     const span = cell('A1', 'AABBCC').replace('<w:tcW w:w="2400" w:type="dxa"/>', '<w:tcW w:w="4800" w:type="dxa"/><w:gridSpan w:val="2"/>');

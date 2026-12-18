@@ -1,14 +1,11 @@
-import { afterEach, describe, expect } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { testAllure as it, type AllureBddContext } from '../../testing/allure-test.js';
 import { dispatchToolCall } from '../../server.js';
 import { SessionManager } from '../../session/manager.js';
 
-const TEST_FEATURE = 'add-odf-grep-insert';
-const test = it.epic('Document Editing').withLabels({ feature: TEST_FEATURE });
 const FIXTURE = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
   '../../../../odf-core/src/__fixtures__/sample.odt',
@@ -48,21 +45,17 @@ async function firstId(manager: SessionManager, filePath: string): Promise<strin
 }
 
 describe('ODF grep + insert_paragraph lane', () => {
-  test.openspec('[OPLR-06] `grep` searches an ODF session')(
+  test(
     'grep routes to the ODF handler and returns matches with paragraph IDs',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let manager: SessionManager;
       let filePath: string;
       let result: Awaited<ReturnType<typeof dispatchToolCall>>;
 
-      await given('a file-first ODF session', async () => {
-        manager = new SessionManager();
-        filePath = await copyFixture();
-      });
-      await when('grep is called with a pattern on the .odt path', async () => {
-        result = await dispatchToolCall(manager, 'grep', { file_path: filePath, pattern: 'quick brown fox' });
-      });
-      await then('the ODF handler returns matches with a paragraph id and context', () => {
+      manager = new SessionManager();
+      filePath = await copyFixture();
+      result = await dispatchToolCall(manager, 'grep', { file_path: filePath, pattern: 'quick brown fox' });
+      {
         assertSuccess(result, 'grep');
         expect(result.provider).toBe('odf');
         expect(result.total_matches as number).toBeGreaterThan(0);
@@ -72,99 +65,81 @@ describe('ODF grep + insert_paragraph lane', () => {
         // ODF carries no list-label / header context.
         expect(matches[0]!.list_label).toBe('');
         expect(matches[0]!.header).toBe('');
-      });
+      }
     },
   );
 
-  test('grep rejects an invalid regex on an ODF session with INVALID_PATTERN', async ({ given, when, then }: AllureBddContext) => {
+  test('grep rejects an invalid regex on an ODF session with INVALID_PATTERN', async () => {
     let manager: SessionManager;
     let filePath: string;
     let result: Awaited<ReturnType<typeof dispatchToolCall>>;
 
-    await given('a file-first ODF session', async () => {
-      manager = new SessionManager();
-      filePath = await copyFixture();
-    });
-    await when('grep is called with a pattern that is not a valid regular expression', async () => {
-      result = await dispatchToolCall(manager, 'grep', { file_path: filePath, pattern: '[' });
-    });
-    await then('the ODF handler returns the INVALID_PATTERN error envelope', () => {
-      assertError(result, 'INVALID_PATTERN');
-      expect((result as ErrorResult).error.message).toContain('Invalid regex pattern');
-    });
+    manager = new SessionManager();
+    filePath = await copyFixture();
+    result = await dispatchToolCall(manager, 'grep', { file_path: filePath, pattern: '[' });
+    assertError(result, 'INVALID_PATTERN');
+    expect((result as ErrorResult).error.message).toContain('Invalid regex pattern');
   });
 
-  test.openspec('[OPLR-07] `insert_paragraph` inserts into an ODF session')(
+  test(
     'insert_paragraph adds a paragraph and returns ID-invalidation fields',
-    async ({ given, when, then, and }: AllureBddContext) => {
+    async () => {
       let manager: SessionManager;
       let filePath: string;
       let anchorId: string;
       let result: Awaited<ReturnType<typeof dispatchToolCall>>;
 
-      await given('an ODF session with a known anchor paragraph', async () => {
-        manager = new SessionManager();
-        filePath = await copyFixture();
-        anchorId = await firstId(manager, filePath);
+      manager = new SessionManager();
+      filePath = await copyFixture();
+      anchorId = await firstId(manager, filePath);
+      result = await dispatchToolCall(manager, 'insert_paragraph', {
+        file_path: filePath,
+        positional_anchor_node_id: anchorId,
+        new_string: 'Inserted clause from the agent.',
+        instruction: 'add a clause',
+        position: 'AFTER',
       });
-      await when('insert_paragraph inserts AFTER the anchor', async () => {
-        result = await dispatchToolCall(manager, 'insert_paragraph', {
-          file_path: filePath,
-          positional_anchor_node_id: anchorId,
-          new_string: 'Inserted clause from the agent.',
-          instruction: 'add a clause',
-          position: 'AFTER',
-        });
-      });
-      await then('the response reports a new ID without invalidating existing IDs', () => {
-        assertSuccess(result, 'insert_paragraph');
-        expect(result.provider).toBe('odf');
-        expect(result.new_paragraph_id as string).toMatch(/^p\d+$/);
-        expect(result.invalidates_paragraph_ids_after).toBeNull();
-        expect(result.requires_reread_before_next_edit).toBe(false);
-      });
-      await and('re-reading the document reflects the inserted text', async () => {
+      assertSuccess(result, 'insert_paragraph');
+      expect(result.provider).toBe('odf');
+      expect(result.new_paragraph_id as string).toMatch(/^p\d+$/);
+      expect(result.invalidates_paragraph_ids_after).toBeNull();
+      expect(result.requires_reread_before_next_edit).toBe(false);
+      {
         const read = await dispatchToolCall(manager, 'read_file', { file_path: filePath, format: 'json', limit: 500 });
         assertSuccess(read, 'read_file');
         expect(String(read.content)).toContain('Inserted clause from the agent.');
-      });
+      }
     },
   );
 
-  test.openspec('[OPLR-08] Still-unsupported tools remain guarded')(
+  test(
     'a tool outside the ODF supported set still returns UNSUPPORTED_FOR_ODF after grep/insert are added',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let manager: SessionManager;
       let filePath: string;
       let result: Awaited<ReturnType<typeof dispatchToolCall>>;
 
-      await given('an ODF session', async () => {
-        manager = new SessionManager();
-        filePath = await copyFixture();
-        await firstId(manager, filePath);
+      manager = new SessionManager();
+      filePath = await copyFixture();
+      await firstId(manager, filePath);
+      result = await dispatchToolCall(manager, 'extract_revisions', {
+        file_path: filePath,
       });
-      await when('a still-unsupported tool targets the .odt path', async () => {
-        result = await dispatchToolCall(manager, 'extract_revisions', {
-          file_path: filePath,
-        });
-      });
-      await then('the provider guard returns UNSUPPORTED_FOR_ODF', () => {
-        assertError(result, 'UNSUPPORTED_FOR_ODF');
-      });
+      assertError(result, 'UNSUPPORTED_FOR_ODF');
     },
   );
 });
 
 // Branch-coverage tests for the ODF grep + insert handlers.
 describe('ODF grep + insert branch coverage', () => {
-  it('grep requires a pattern', async () => {
+  test('grep requires a pattern', async () => {
     const manager = new SessionManager();
     const filePath = await copyFixture();
     const res = await dispatchToolCall(manager, 'grep', { file_path: filePath });
     assertError(res, 'MISSING_PATTERN');
   });
 
-  it('grep returns zero matches for an absent pattern', async () => {
+  test('grep returns zero matches for an absent pattern', async () => {
     const manager = new SessionManager();
     const filePath = await copyFixture();
     const res = await dispatchToolCall(manager, 'grep', { file_path: filePath, pattern: 'zzz-not-present-zzz' });
@@ -173,7 +148,7 @@ describe('ODF grep + insert branch coverage', () => {
     expect((res.matches as unknown[]).length).toBe(0);
   });
 
-  it('grep honors dedupe_by_paragraph=false (per-match rows)', async () => {
+  test('grep honors dedupe_by_paragraph=false (per-match rows)', async () => {
     const manager = new SessionManager();
     const filePath = await copyFixture();
     const res = await dispatchToolCall(manager, 'grep', {
@@ -187,7 +162,7 @@ describe('ODF grep + insert branch coverage', () => {
     expect((res.matches as unknown[]).length).toBeLessThanOrEqual(5);
   });
 
-  it('grep supports search_xml over content.xml', async () => {
+  test('grep supports search_xml over content.xml', async () => {
     const manager = new SessionManager();
     const filePath = await copyFixture();
     const res = await dispatchToolCall(manager, 'grep', { file_path: filePath, pattern: 'text:p', search_xml: true });
@@ -196,7 +171,7 @@ describe('ODF grep + insert branch coverage', () => {
     expect(res.total_matches as number).toBeGreaterThan(0);
   });
 
-  it('grep supports whole_word matching', async () => {
+  test('grep supports whole_word matching', async () => {
     const manager = new SessionManager();
     const filePath = await copyFixture();
     const res = await dispatchToolCall(manager, 'grep', { file_path: filePath, pattern: 'fox', whole_word: true });
@@ -204,7 +179,7 @@ describe('ODF grep + insert branch coverage', () => {
     expect(res.total_matches as number).toBeGreaterThan(0);
   });
 
-  it('insert_paragraph rejects an invalid position', async () => {
+  test('insert_paragraph rejects an invalid position', async () => {
     const manager = new SessionManager();
     const filePath = await copyFixture();
     const id = await firstId(manager, filePath);
@@ -218,7 +193,7 @@ describe('ODF grep + insert branch coverage', () => {
     assertError(res, 'INVALID_POSITION');
   });
 
-  it('insert_paragraph reports ANCHOR_NOT_FOUND for an unknown id', async () => {
+  test('insert_paragraph reports ANCHOR_NOT_FOUND for an unknown id', async () => {
     const manager = new SessionManager();
     const filePath = await copyFixture();
     await firstId(manager, filePath);
@@ -231,7 +206,7 @@ describe('ODF grep + insert branch coverage', () => {
     assertError(res, 'ANCHOR_NOT_FOUND');
   });
 
-  it('insert_paragraph splits blank lines into multiple paragraphs', async () => {
+  test('insert_paragraph splits blank lines into multiple paragraphs', async () => {
     const manager = new SessionManager();
     const filePath = await copyFixture();
     const id = await firstId(manager, filePath);
@@ -246,7 +221,7 @@ describe('ODF grep + insert branch coverage', () => {
     expect((res.new_paragraph_ids as string[]).length).toBe(2);
   });
 
-  it('compare_documents with two .odt input paths now routes to the ODF handler (two-file form)', async () => {
+  test('compare_documents with two .odt input paths now routes to the ODF handler (two-file form)', async () => {
     // Two-file .odt compare became supported in add-odf-compare; the prior guard was flipped.
     // (Session-mode .odt compare became supported in add-odf-compare-session — covered by
     // odf_compare_session.test.ts OPCS-*.)
@@ -262,7 +237,7 @@ describe('ODF grep + insert branch coverage', () => {
     expect(res.provider).toBe('odf');
   });
 
-  it('two unsupported tools on the same .odt path name the correct tool (no stale pending replay)', async () => {
+  test('two unsupported tools on the same .odt path name the correct tool (no stale pending replay)', async () => {
     const manager = new SessionManager();
     const filePath = await copyFixture();
     const one = await dispatchToolCall(manager, 'extract_revisions', { file_path: filePath });
@@ -277,7 +252,7 @@ describe('ODF grep + insert branch coverage', () => {
     expect(read.provider).toBe('odf');
   });
 
-  it('insert_paragraph defaults to AFTER and round-trips through save', async () => {
+  test('insert_paragraph defaults to AFTER and round-trips through save', async () => {
     const manager = new SessionManager();
     const filePath = await copyFixture();
     const id = await firstId(manager, filePath);

@@ -22,11 +22,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import JSZip from 'jszip';
 import { DocxArchive, DocxDocument, OOXML, parseXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { extractRoundTripComparisonText } from '../fieldComparisonSemantics.js';
 import { compareDocumentsAtomizer as compareDocumentsAtomizerRedacted } from './pipeline.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
@@ -47,17 +46,6 @@ import {
 const compareDocumentsAtomizer: typeof compareDocumentsAtomizerRedacted = (original, revised, options = {}) =>
   compareDocumentsAtomizerRedacted(original, revised, { errorDetail: 'full', ...options });
 
-
-const TEST_FEATURE = 'Effective Header/Footer Story Checks';
-
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE, severity: 'critical' })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.5' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.2' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.15' },
-  );
 
 const W_NS = OOXML.W_NS;
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -325,41 +313,43 @@ const SURVIVOR_VARIANTS = [
 
 describe('removed section boundary whose footer holds a changed text box (#1204)', () => {
   for (const variant of SURVIVOR_VARIANTS) {
-    test(`redlines the text box when the surviving section ${variant.name}`, async ({ given, when, then }: AllureBddContext) => {
-      const [original, revised] = await given('a section boundary removed between two sections sharing the boxed footer', () =>
-        removedBoundaryPair(variant.survivor));
-      const result = await when('the pair is compared', () =>
-        compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+    test(`redlines the text box when the surviving section ${variant.name}`, async () => {
+      const [original, revised] = await removedBoundaryPair(variant.survivor);
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
       const archive = await DocxArchive.load(result.document);
       const footer = (await archive.getFile('word/footer1.xml'))!;
 
-      await then('the text box carries the tracked edit', () => {
+      {
         const box = parseXml(footer).getElementsByTagNameNS(W_NS, 'txbxContent').item(0)!;
         expect(Array.from(box.getElementsByTagNameNS(W_NS, 'delText')).map((t) => t.textContent).join('')).toContain('Original');
         expect(Array.from(box.getElementsByTagNameNS(W_NS, 'ins')).length).toBeGreaterThan(0);
-      });
+      }
 
-      await then('both appliers show, per section, the footer and header Word shows', async () => {
-        expect(await shownStories(revised)).toEqual(variant.accepted);
-        expect(await shownStories(original)).toEqual(variant.rejected);
-        expect(await shownStories(result.document, acceptAllChanges)).toEqual(variant.accepted);
-        expect(await shownStories(result.document, rejectAllChanges)).toEqual(variant.rejected);
-        expect(await shownAfterDocxCore(result.document, 'accept')).toEqual(variant.accepted);
-        expect(await shownAfterDocxCore(result.document, 'reject')).toEqual(variant.rejected);
-      });
+      expect(await shownStories(revised)).toEqual(variant.accepted);
+      expect(await shownStories(original)).toEqual(variant.rejected);
+      expect(await shownStories(result.document, acceptAllChanges)).toEqual(variant.accepted);
+      expect(await shownStories(result.document, rejectAllChanges)).toEqual(variant.rejected);
+      expect(await shownAfterDocxCore(result.document, 'accept')).toEqual(variant.accepted);
+      expect(await shownAfterDocxCore(result.document, 'reject')).toEqual(variant.rejected);
 
-      await then('accept-all and reject-all reproduce the body text, and the package is schema-valid', async () => {
+      {
         const documentXml = await archive.getDocumentXml();
         expect(bodyText(acceptAllChanges(documentXml))).toBe(bodyText(await (await DocxArchive.load(revised)).getDocumentXml()));
         expect(bodyText(rejectAllChanges(documentXml))).toBe(bodyText(await (await DocxArchive.load(original)).getDocumentXml()));
         await assertSchema(result.document);
-      });
+      }
     });
   }
 });
 
 describe('the projection check compares displayed stories, not literal references (#1204)', () => {
-  test('a survivor that names the inherited footer explicitly is the same story graph', async ({ given, when, then }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  test('a survivor that names the inherited footer explicitly is the same story graph', async () => {
     // Original: section 1 inherits footer1 from section 0. Revised: one
     // section that names footer1 itself. The compared output keeps the
     // removed boundary on a deleted paragraph mark, and its final section
@@ -368,8 +358,7 @@ describe('the projection check compares displayed stories, not literal reference
     // All / Reject All of this output reproduce the revised / original
     // footers and body text.
     const footerReference = reference('footer', 'rIdShared');
-    const [original, revised, compared] = await given('an original, a revision and its compared output', () =>
-      Promise.all([
+    const [original, revised, compared] = await Promise.all([
         packageWith(
           sectionParagraph('First section', footerReference) + paragraph('Second section'),
           '<w:sectPr/>',
@@ -399,22 +388,23 @@ describe('the projection check compares displayed stories, not literal reference
             ),
           }],
         ),
-      ]));
+      ]);
 
-    await then('the original and the rejected output show footer1 on both sections', async () => {
+    {
       expect(await shownStories(original)).toEqual(await shownStories(compared, rejectAllChanges));
       expect(await shownStories(revised)).toEqual(await shownStories(compared, acceptAllChanges));
       const comparedXml = await (await DocxArchive.load(compared)).getDocumentXml();
       expect(bodyText(acceptAllChanges(comparedXml))).toBe(bodyText(await (await DocxArchive.load(revised)).getDocumentXml()));
       expect(bodyText(rejectAllChanges(comparedXml))).toBe(bodyText(await (await DocxArchive.load(original)).getDocumentXml()));
-    });
+    }
 
-    await when('the projection check runs', async () => {
-      await expect(assertAncillaryTextBoxStoryProjection(original, revised, compared)).resolves.toBeUndefined();
-    });
+    await expect(assertAncillaryTextBoxStoryProjection(original, revised, compared)).resolves.toBeUndefined();
   });
 
-  test('a carried story that replaces an inherited footer on Accept All is tracked as content', async ({ given, when, then }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  test('a carried story that replaces an inherited footer on Accept All is tracked as content', async () => {
     // Original: footer0 on section 0, a boxed footer1 on section 1, and a
     // final section that inherits footer1. The revision removes section 1's
     // boundary, so its final section inherits footer0. Accept All of the
@@ -424,51 +414,46 @@ describe('the projection check compares displayed stories, not literal reference
     // cannot hold the reference (#944), so the display change is tracked as
     // content: footer1 also holds footer0's text as a tracked insertion after
     // its own deleted text (#1454).
-    const [original, revised] = await given('a removed section whose footer the final section inherited', () =>
-      carriedFooterPair('removed'));
+    const [original, revised] = await carriedFooterPair('removed');
 
-    await then('the revision shows footer0 on its final section', async () => {
-      expect(await shownStories(revised)).toEqual([
-        '0:header:default=-', '0:footer:default=Base footer',
-        '1:header:default=-', '1:footer:default=Base footer',
-      ]);
-    });
+    expect(await shownStories(revised)).toEqual([
+      '0:header:default=-', '0:footer:default=Base footer',
+      '1:header:default=-', '1:footer:default=Base footer',
+    ]);
 
-    const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
-    await then('footer1 holds footer0\'s text as a tracked insertion after its own deleted text', async () => {
+    {
       const footer = parseXml((await (await DocxArchive.load(result.document)).getFile('word/footer1.xml'))!);
       expect(Array.from(footer.getElementsByTagNameNS(W_NS, 'delText')).map((t) => t.textContent).join('')).toContain('Removed footer line');
       const inserted = Array.from(footer.getElementsByTagNameNS(W_NS, 'ins'))
         .flatMap((ins) => Array.from(ins.getElementsByTagNameNS(W_NS, 't'))).map((t) => t.textContent).join('');
       expect(inserted).toBe('Base footer');
-    });
+    }
 
-    await then('each section shows, under both appliers, the footer the revision or the original shows', async () => {
-      await expectDisplayedParity(original, revised, result.document);
-    });
+    await expectDisplayedParity(original, revised, result.document);
   });
 
-  test('a carried story that replaces an inherited footer on Reject All is tracked as content', async ({ given, when, then }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  test('a carried story that replaces an inherited footer on Reject All is tracked as content', async () => {
     // The mirror: the revision inserts a section whose boxed footer the final
     // section then inherits. Reject All removes the inserted boundary and
     // carries the new footer (all of it a tracked insertion) onto the final
     // section, which would show a blank footer instead of footer0, so
     // footer1 also holds footer0's text as a tracked deletion ahead of its
     // own inserted text (#1454).
-    const [original, revised] = await given('an inserted section whose footer the final section inherits', () =>
-      carriedFooterPair('inserted'));
+    const [original, revised] = await carriedFooterPair('inserted');
 
-    const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
-    await then('footer1 holds footer0\'s text as a tracked deletion', async () => {
+    {
       const footer = parseXml((await (await DocxArchive.load(result.document)).getFile('word/footer1.xml'))!);
       expect(Array.from(footer.getElementsByTagNameNS(W_NS, 'delText')).map((t) => t.textContent).join('')).toBe('Base footer');
-    });
+    }
 
-    await then('each section shows, under both appliers, the footer the revision or the original shows', async () => {
-      await expectDisplayedParity(original, revised, result.document);
-    });
+    await expectDisplayedParity(original, revised, result.document);
   });
 });
 
@@ -502,31 +487,31 @@ describe('a displaced story copied into the carried part (#1454)', () => {
     return (await (await DocxArchive.load((await document.toBuffer()).buffer)).getFile('word/footer1.xml'))!;
   };
 
-  test('a page-number footer is copied without its content control, with the final paragraph properties tracked', async ({ given, when, then }: AllureBddContext) => {
-    const [original, revised] = await given('a removed section whose footer displaces an inherited page-number footer', () =>
-      carriedFooterPair('removed', pageNumberFooter()));
-    const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  test('a page-number footer is copied without its content control, with the final paragraph properties tracked', async () => {
+    const [original, revised] = await carriedFooterPair('removed', pageNumberFooter());
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
     const compared = (await (await DocxArchive.load(result.document)).getFile('word/footer1.xml'))!;
 
-    await then('the copy carries no content control, and the final paragraph tracks its properties', () => {
+    {
       const footer = parseXml(compared);
       expect(footer.getElementsByTagNameNS(W_NS, 'sdt')).toHaveLength(0);
       expect(footer.getElementsByTagNameNS(W_NS, 'pPrChange')).toHaveLength(1);
       expect(Array.from(footer.getElementsByTagNameNS(W_NS, 'instrText')).map((t) => t.textContent).join('')).toBe(' PAGE ');
-    });
+    }
 
-    await then('each section shows, under both appliers, the footer the revision or the original shows', async () => {
-      await expectDisplayedParity(original, revised, result.document);
-    });
+    await expectDisplayedParity(original, revised, result.document);
 
-    await then('the carried footer lays out its paragraphs as the displayed story does, under both appliers', async () => {
+    {
       const revisedFooter0 = (await (await DocxArchive.load(revised)).getFile('word/footer0.xml'))!;
       const originalFooter1 = (await (await DocxArchive.load(original)).getFile('word/footer1.xml'))!;
       expect(paragraphLayout(acceptAllChanges(compared))).toEqual(paragraphLayout(revisedFooter0));
       expect(paragraphLayout(rejectAllChanges(compared))).toEqual(paragraphLayout(originalFooter1));
       expect(paragraphLayout(await footerAfterDocxCore(result.document, 'accept'))).toEqual(paragraphLayout(revisedFooter0));
       expect(paragraphLayout(await footerAfterDocxCore(result.document, 'reject'))).toEqual(paragraphLayout(originalFooter1));
-    });
+    }
   });
 
   // A story may end in a table (CT_HdrFtr does not require a final
@@ -543,34 +528,35 @@ describe('a displaced story copied into the carried part (#1454)', () => {
     { name: 'a displaced footer ending in a table, across a removed boundary', pair: () => carriedFooterPair('removed', tableEndingFooter) },
     { name: 'a displaced footer ending in a table, across an inserted boundary', pair: () => carriedFooterPair('inserted', tableEndingFooter) },
   ]) {
-    test(`${name} ends in a paragraph neither projection removes`, async ({ given, when, then }: AllureBddContext) => {
-      const [original, revised] = await given('the pair', pair);
-      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-      await then('the carried footer ends in a paragraph whose mark carries no revision', async () => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+    test(`${name} ends in a paragraph neither projection removes`, async () => {
+      const [original, revised] = await (pair)();
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      {
         const footer = parseXml((await (await DocxArchive.load(result.document)).getFile('word/footer1.xml'))!);
         const last = Array.from(footer.documentElement.childNodes).filter((node) => node.nodeType === 1).at(-1) as Element;
         expect(last.localName).toBe('p');
         const mark = last.getElementsByTagNameNS(W_NS, 'pPr').item(0)?.getElementsByTagNameNS(W_NS, 'rPr').item(0);
         expect(Array.from(mark?.childNodes ?? []).map((node) => (node as Element).localName)).not.toContain('ins');
         expect(Array.from(mark?.childNodes ?? []).map((node) => (node as Element).localName)).not.toContain('del');
-      });
-      await then('each section shows, under both appliers, the footer the revision or the original shows', async () => {
-        await expectDisplayedParity(original, revised, result.document);
-      });
+      }
+      await expectDisplayedParity(original, revised, result.document);
     });
   }
 
-  test('a displaced and a carried footer both ending in a table still fail closed', async ({ given, when }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  test('a displaced and a carried footer both ending in a table still fail closed', async () => {
     // Neither half ends in a paragraph that could close the story on both
     // sides; Word never writes such a story, as it always ends one with a
     // paragraph mark.
-    const [original, revised] = await given('both footers ending in a table', () =>
-      carriedFooterPair('removed', tableEndingFooter, tableEnding));
-    await when('the pair is compared, the comparison refuses instead of publishing', async () => {
-      await expect(compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS)).rejects.toThrow(
-        /accept\/reject package projection validation/u,
-      );
-    });
+    const [original, revised] = await carriedFooterPair('removed', tableEndingFooter, tableEnding);
+    await expect(compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS)).rejects.toThrow(
+      /accept\/reject package projection validation/u,
+    );
   });
 
   // The carried story's last paragraph inside a block content control or
@@ -590,13 +576,14 @@ describe('a displaced story copied into the carried part (#1454)', () => {
   ] as const;
   for (const direction of ['removed', 'inserted'] as const) {
     for (const [container, wrap, element] of containers) {
-      test(`a carried footer ending in ${container}, across ${direction === 'removed' ? 'a removed' : 'an inserted'} boundary, is tracked`, async ({ given, when, then }: AllureBddContext) => {
-        const [original, revised] = await given('the pair', () => carriedFooterPair(direction, BASE_FOOTER, '', wrap));
-        const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-        await then('each section shows, under both appliers, the footer the revision or the original shows', async () => {
-          await expectDisplayedParity(original, revised, result.document);
-        });
-        await then('the side that shows the carried story keeps its container; the other shows no empty one', async () => {
+      // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+      // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+      test(`a carried footer ending in ${container}, across ${direction === 'removed' ? 'a removed' : 'an inserted'} boundary, is tracked`, async () => {
+        const [original, revised] = await carriedFooterPair(direction, BASE_FOOTER, '', wrap);
+        const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+        await expectDisplayedParity(original, revised, result.document);
+        {
           const footer = (await (await DocxArchive.load(result.document)).getFile('word/footer1.xml'))!;
           const [withStory, withoutStory] = direction === 'removed'
             ? [rejectAllChanges(footer), acceptAllChanges(footer)]
@@ -605,94 +592,98 @@ describe('a displaced story copied into the carried part (#1454)', () => {
           const emptied = Array.from(parseXml(withoutStory).getElementsByTagNameNS(W_NS, 'p'))
             .filter((p) => p.getElementsByTagNameNS(W_NS, 't').length === 0 && p.getElementsByTagNameNS(W_NS, 'txbxContent').length === 0);
           expect(emptied).toHaveLength(0);
-        });
+        }
       });
     }
   }
 
   for (const direction of ['removed', 'inserted'] as const) {
-    test(`a carried footer ending in a data-bound content control, across ${direction === 'removed' ? 'a removed' : 'an inserted'} boundary, still fails closed`, async ({ given, when }: AllureBddContext) => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+    test(`a carried footer ending in a data-bound content control, across ${direction === 'removed' ? 'a removed' : 'an inserted'} boundary, still fails closed`, async () => {
       // Word refreshes a bound control's text from its custom XML part, so the
       // displaced copy is never joined into one.
       const wrap = (line: string) => '<w:sdt><w:sdtPr><w:dataBinding w:xpath="/root/title" w:storeItemID="{00000000-0000-0000-0000-000000000001}"/>' +
         `</w:sdtPr><w:sdtContent>${line}</w:sdtContent></w:sdt>`;
-      const [original, revised] = await given('the pair', () => carriedFooterPair(direction, BASE_FOOTER, '', wrap));
-      await when('the pair is compared, the comparison refuses instead of publishing', async () => {
-        await expect(compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS)).rejects.toThrow();
-      });
+      const [original, revised] = await carriedFooterPair(direction, BASE_FOOTER, '', wrap);
+      await expect(compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS)).rejects.toThrow();
     });
   }
 
-  test('a displaced footer holding a text box is copied and tracked like a text-only one', async ({ given, when, then }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  test('a displaced footer holding a text box is copied and tracked like a text-only one', async () => {
     // A text box with no relationship reference is self-contained, so the
     // displaced story is copied into the carried part with it (#1500).
     const footer0: Part = { id: 'rIdFooter0', kind: 'footer', target: 'footer0.xml', xml: story('footer', 'Base footer', paragraph('Base box')) };
-    const [original, revised] = await given('a removed section whose footer displaces an inherited footer with a text box', () =>
-      carriedFooterPair('removed', footer0));
-    const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-    await then('each section shows, under both appliers, the footer the revision or the original shows', async () => {
-      await expectDisplayedParity(original, revised, result.document);
-    });
+    const [original, revised] = await carriedFooterPair('removed', footer0);
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+    await expectDisplayedParity(original, revised, result.document);
   });
 });
 
 describe('content the projection check must not read as blank (review of PR #1409)', () => {
-  test('a removed footer whose bordered table is tracked with its rows', async ({ given, when, then }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  test('a removed footer whose bordered table is tracked with its rows', async () => {
     // The removed section's footer holds a text box and a bordered table.
     // Accept All carries the footer onto the final section; the text is a
     // tracked deletion, and the table's rows are tracked as deleted
     // (w:trPr/w:del), so the borders go with them and the final section
     // shows the revision's blank footer (#1454).
-    const [original, revised] = await given('a removed section whose footer holds a bordered table', () =>
-      tableFooterPair('removed', SINGLE_BORDERS));
+    const [original, revised] = await tableFooterPair('removed', SINGLE_BORDERS);
 
-    const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
-    await then('the table row carries a deleted-row marker', async () => {
+    {
       const footer = parseXml((await (await DocxArchive.load(result.document)).getFile('word/footer1.xml'))!);
       const rows = Array.from(footer.getElementsByTagNameNS(W_NS, 'tr'));
       expect(rows).toHaveLength(1);
       const trPr = Array.from(rows[0]!.childNodes).find((node) => (node as Element).localName === 'trPr') as Element;
       expect(Array.from(trPr.childNodes).map((node) => (node as Element).localName)).toContain('del');
-    });
+    }
 
-    await then('each section shows, under both appliers, the footer the revision or the original shows', async () => {
-      await expectDisplayedParity(original, revised, result.document);
-    });
+    await expectDisplayedParity(original, revised, result.document);
   });
 
-  test('an inserted footer whose bordered table is tracked with its rows', async ({ given, when, then }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  test('an inserted footer whose bordered table is tracked with its rows', async () => {
     // The mirror: Reject All carries the inserted section's footer onto the
     // final section, and its rows are tracked as inserted (w:trPr/w:ins).
-    const [original, revised] = await given('an inserted section whose footer holds a bordered table', () =>
-      tableFooterPair('inserted', SINGLE_BORDERS, 'Cell'));
-    const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+    const [original, revised] = await tableFooterPair('inserted', SINGLE_BORDERS, 'Cell');
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
-    await then('the table row carries an inserted-row marker, and the row count is reported', async () => {
+    {
       const footer = parseXml((await (await DocxArchive.load(result.document)).getFile('word/footer1.xml'))!);
       const trPr = footer.getElementsByTagNameNS(W_NS, 'trPr').item(0)!;
       expect(Array.from(trPr.childNodes).map((node) => (node as Element).localName)).toContain('ins');
       expect(result.stats.insertedTableRows).toBeGreaterThanOrEqual(1);
-    });
+    }
 
-    await then('each section shows, under both appliers, the footer the revision or the original shows', async () => {
-      await expectDisplayedParity(original, revised, result.document);
-    });
+    await expectDisplayedParity(original, revised, result.document);
   });
 
-  test('control: a removed footer whose table borders are all nil still publishes', async ({ given, when, then }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  test('control: a removed footer whose table borders are all nil still publishes', async () => {
     // Review round 2 of PR #1409: an unbordered layout table draws nothing
     // once Accept All empties its cells, so it must not read as content.
-    const [original, revised] = await given('a removed section whose footer holds an unbordered table', () =>
-      tableFooterPair('removed', NIL_BORDERS, 'Cell'));
+    const [original, revised] = await tableFooterPair('removed', NIL_BORDERS, 'Cell');
 
-    const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-    await then('the redline publishes and passes the schema gate', async () => {
-      await assertSchema(result.document);
-    });
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+    await assertSchema(result.document);
   });
 
-  test('turning on different even pages alongside a text-box edit publishes and reports the switch', async ({ given, when, then }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  test('turning on different even pages alongside a text-box edit publishes and reports the switch', async () => {
     // The settings part takes no revision, so the redline keeps
     // w:evenAndOddHeaders on, as Word's comparison does, and the switch is
     // reported: Reject All's even pages show no footer where the original
@@ -702,8 +693,7 @@ describe('content the projection check must not read as blank (review of PR #140
     });
     const settingsPart = (contents: string): string =>
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:settings xmlns:w="${W_NS}">${contents}</w:settings>`;
-    const [original, revised] = await given('a default footer whose text box changes while even pages are turned on', () =>
-      Promise.all([
+    const [original, revised] = await Promise.all([
         packageWith(paragraph('Body'), `<w:sectPr>${reference('footer', 'rIdFooter')}</w:sectPr>`, [footer('Old box')], settingsPart('')),
         packageWith(
           paragraph('Body'),
@@ -711,33 +701,35 @@ describe('content the projection check must not read as blank (review of PR #140
           [footer('New box')],
           settingsPart('<w:evenAndOddHeaders/>'),
         ),
-      ]));
+      ]);
 
-    const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-    await then('the box edit is tracked, the switch is reported and the output is schema-valid', async () => {
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+    {
       const footerXml = (await (await DocxArchive.load(result.document)).getFile('word/footer1.xml'))!;
       expect(extractRoundTripComparisonText(rejectAllChanges(footerXml))).toContain('Old box');
       expect(extractRoundTripComparisonText(acceptAllChanges(footerXml))).toContain('New box');
       expect((result.unrepresentedChanges ?? []).map((change) => `${change.scope}:${change.kind}`)).toEqual(['settings:added']);
       await assertSchema(result.document);
-    });
+    }
   });
 
-  test('control: the same text-box edit with the setting unchanged still redlines', async ({ given, when }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  test('control: the same text-box edit with the setting unchanged still redlines', async () => {
     const footer = (box: string): Part => ({
       id: 'rIdFooter', kind: 'footer', target: 'footer1.xml', xml: story('footer', 'Footer line', paragraph(box)),
     });
     const settingsPart = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:settings xmlns:w="${W_NS}"><w:evenAndOddHeaders/></w:settings>`;
-    const [original, revised] = await given('a default footer whose text box changes, even pages on in both', () =>
-      Promise.all([
+    const [original, revised] = await Promise.all([
         packageWith(paragraph('Body'), `<w:sectPr>${reference('footer', 'rIdFooter')}</w:sectPr>`, [footer('Old box')], settingsPart),
         packageWith(paragraph('Body'), `<w:sectPr>${reference('footer', 'rIdFooter')}</w:sectPr>`, [footer('New box')], settingsPart),
-      ]));
+      ]);
 
-    await when('the pair is compared, the redline publishes', async () => {
+    {
       const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
       await assertSchema(result.document);
-    });
+    }
   });
 });
 
@@ -747,38 +739,38 @@ describe('lifecycle story selection with the carry applied (#1204)', () => {
     xml: story('footer', 'Lifecycle footer line', paragraph('Lifecycle box')),
   };
 
-  test('a reference Reject All only carries from an inserted boundary does not select the story', async ({ given, then }: AllureBddContext) => {
-    const compared = await given('an inserted paragraph mark owning a section that selects the footer, over a final section with none', () =>
-      packageWith(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  test('a reference Reject All only carries from an inserted boundary does not select the story', async () => {
+    const compared = await packageWith(
         paragraph('Stable body') + sectionParagraph('Inserted section', reference('footer', 'rIdStory'), `<w:ins w:id="1" ${DATE}/>`) +
           paragraph('Final section'),
         '<w:sectPr/>',
         [footer],
-      ));
-    await then('Reject All carries the reference to the final section, as Word does', async () => {
-      expect([...await rejectedSelectedAncillaryStoryPaths(compared)]).toEqual(['word/footer1.xml']);
-    });
-    await then('with carried references ignored, the story is not selected', async () => {
-      expect([...await rejectedSelectedAncillaryStoryPaths(compared, { ignoreCarriedReferences: true })]).toEqual([]);
-    });
+      );
+    expect([...await rejectedSelectedAncillaryStoryPaths(compared)]).toEqual(['word/footer1.xml']);
+    expect([...await rejectedSelectedAncillaryStoryPaths(compared, { ignoreCarriedReferences: true })]).toEqual([]);
   });
 
-  test('a reference Reject All keeps in place still selects the story', async ({ given, then }: AllureBddContext) => {
-    const compared = await given('a final section that names the footer itself', () =>
-      packageWith(paragraph('Body'), `<w:sectPr>${reference('footer', 'rIdStory')}</w:sectPr>`, [footer]));
-    await then('the story stays selected', async () => {
-      expect([...await rejectedSelectedAncillaryStoryPaths(compared, { ignoreCarriedReferences: true })]).toEqual(['word/footer1.xml']);
-    });
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  test('a reference Reject All keeps in place still selects the story', async () => {
+    const compared = await packageWith(paragraph('Body'), `<w:sectPr>${reference('footer', 'rIdStory')}</w:sectPr>`, [footer]);
+    expect([...await rejectedSelectedAncillaryStoryPaths(compared, { ignoreCarriedReferences: true })]).toEqual(['word/footer1.xml']);
   });
 
-  test('a removed section\'s story carried onto the final section by Accept All stays representable', async ({ given, then }: AllureBddContext) => {
-    const compared = await given('a deleted paragraph mark owning a section that selects the footer, over a final section with none', () =>
-      packageWith(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  test('a removed section\'s story carried onto the final section by Accept All stays representable', async () => {
+    const compared = await packageWith(
         paragraph('Stable body') + sectionParagraph('Deleted section', reference('footer', 'rIdStory'), `<w:del w:id="1" ${DATE}/>`) +
           paragraph('Final section'),
         '<w:sectPr/>',
         [footer],
-      ));
+      );
     const story: TextBoxStoryInput = {
       index: 0,
       visualIndex: 0,
@@ -789,15 +781,15 @@ describe('lifecycle story selection with the carry applied (#1204)', () => {
       original: compared,
       revised: compared,
     };
-    await then('the story resolves to its output part', async () => {
+    {
       const resolved = await deletedAncillaryStoryOutputPaths(compared, [story]);
       expect(resolved.get(story)).toBe('word/footer1.xml');
-    });
-    await then('Accept All binds the final section to it by a carried reference', async () => {
+    }
+    {
       const accepted = acceptAllChanges(await (await DocxArchive.load(compared)).getDocumentXml());
       const references = parseXml(accepted).getElementsByTagNameNS(W_NS, 'footerReference');
       expect(references).toHaveLength(1);
-    });
+    }
   });
 });
 
@@ -846,6 +838,9 @@ async function odtFooterPerSection(bytes: Buffer): Promise<string[]> {
 // unusable LibreOffice.
 const reader = process.env.SAFE_DOCX_CARRIED_FOOTER_READER_REQUIRED === '1' ? describe : describe.skip;
 reader('LibreOffice accepts and rejects a carried footer per section (#1454)', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('displaced inherited footers and carried bordered tables', async () => {
     const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
     // `owner` is the last section whose footer is the first (or only) page

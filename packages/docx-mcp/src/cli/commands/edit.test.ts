@@ -1,17 +1,15 @@
 import { XMLSerializer } from '@xmldom/xmldom';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { inspectZipEntries, parseXml } from '@usejunior/docx-core';
-import { testAllure, type AllureBddContext } from '../../testing/allure-test.js';
 import { parseEditArgs, runEditCommand } from './edit.js';
 import { CliCommandFailure, UNSAVED_EDITS_DISCARDED } from '../tool_runner.js';
-import { makeMinimalDocx, extractParaIdsFromToon, readDocumentXmlFromPath } from '../../testing/docx_test_utils.js';
+import { readDocumentXmlFromPath } from '../../testing/docx_test_utils.js';
 import { createTrackedTempDir, registerCleanup, openSession } from '../../testing/session-test-utils.js';
 
 registerCleanup();
 
-const test = testAllure.epic('Document Editing').withLabels({ feature: 'CLI Edit Command' });
 
 describe('parseEditArgs', () => {
   test('parses --replace with 3 positional values', () => {
@@ -87,7 +85,7 @@ describe('parseEditArgs', () => {
 });
 
 describe('runEditCommand E2E', () => {
-  test('builds steps from flags, applies them, and refuses to report success without -o (#1048)', async ({ when, then }: AllureBddContext) => {
+  test('builds steps from flags, applies them, and refuses to report success without -o (#1048)', async () => {
     const { firstParaId, inputPath } = await openSession(['Hello world']);
     const before = await fs.readFile(inputPath);
 
@@ -95,7 +93,7 @@ describe('runEditCommand E2E', () => {
     const errors: string[] = [];
     let failure: unknown;
 
-    await when('Run edit command with --replace and no output path', async () => {
+    {
       try {
         await runEditCommand(
           {
@@ -108,9 +106,9 @@ describe('runEditCommand E2E', () => {
       } catch (e) {
         failure = e;
       }
-    });
+    }
 
-    await then('the edit was applied in memory but the command fails with UNSAVED_EDITS_DISCARDED', async () => {
+    {
       expect(failure).toBeInstanceOf(CliCommandFailure);
       expect(output).toHaveLength(0);
       const result = JSON.parse(errors[0]!) as {
@@ -122,10 +120,10 @@ describe('runEditCommand E2E', () => {
       expect(result.error.hint).toContain('safe-docx edit <file> ... --output <path>');
       expect(errors.join('\n')).not.toMatch(/"success":\s*true/);
       expect(await fs.readFile(inputPath)).toEqual(before);
-    });
+    }
   });
 
-  test('saves output when -o is specified', async ({ when, then }: AllureBddContext) => {
+  test('saves output when -o is specified', async () => {
     const { firstParaId, inputPath } = await openSession(['Hello world']);
     const tmpDir = await createTrackedTempDir();
     const outPath = path.join(tmpDir, 'output.docx');
@@ -133,7 +131,7 @@ describe('runEditCommand E2E', () => {
     const output: string[] = [];
     const errors: string[] = [];
 
-    await when('Run edit command with --replace and -o', async () => {
+    {
       try {
         await runEditCommand(
           {
@@ -151,22 +149,22 @@ describe('runEditCommand E2E', () => {
         }
         throw e;
       }
-    });
+    }
 
-    await then('Verify output file was created', async () => {
+    {
       expect(errors).toHaveLength(0);
       const stat = await fs.stat(outPath);
       expect(stat.size).toBeGreaterThan(0);
-    });
+    }
 
-    await then('Verify combined JSON output', () => {
+    {
       const result = JSON.parse(output[0]!) as { apply: { success: boolean }; save: { success: boolean } };
       expect(result.apply.success).toBe(true);
       expect(result.save.success).toBe(true);
-    });
+    }
   });
 
-  test('a single replace does not rewrite untouched paragraphs or inflate the archive (issue #408)', async ({ given, when, then }: AllureBddContext) => {
+  test('a single replace does not rewrite untouched paragraphs or inflate the archive (issue #408)', async () => {
     // Word-shaped fixture: untouched paragraphs carry volatile proofErr
     // markup and rsid-fragmented same-format runs — exactly what open-time
     // normalization rewrites in memory and must NOT persist to disk.
@@ -198,14 +196,14 @@ describe('runEditCommand E2E', () => {
     let targetParaId = '';
     let saveJson: { blocks_restored?: number } = {};
 
-    await given('a session over a proofErr-bearing three-paragraph document', async () => {
+    {
       const session = await openSession([], { xml: BLAST_XML });
       inputPath = session.inputPath;
       targetParaId = session.paraIds[1]!;
       outPath = path.join(await createTrackedTempDir(), 'revised.docx');
-    });
+    }
 
-    await when('one paragraph is replaced and the result saved', async () => {
+    {
       const output: string[] = [];
       const errors: string[] = [];
       await runEditCommand(
@@ -219,9 +217,9 @@ describe('runEditCommand E2E', () => {
       );
       expect(errors).toHaveLength(0);
       saveJson = (JSON.parse(output[0]!) as { save: { blocks_restored?: number } }).save;
-    });
+    }
 
-    await then('only the edited paragraph differs from the input', async () => {
+    {
       const inputBlocks = bodyBlocks(await readDocumentXmlFromPath(inputPath));
       const outputBlocks = bodyBlocks(await readDocumentXmlFromPath(outPath));
       expect(outputBlocks).toHaveLength(inputBlocks.length);
@@ -236,13 +234,13 @@ describe('runEditCommand E2E', () => {
       expect(outputBlocks[0]).toContain('w:rsidR="00AA0001"');
       expect(outputBlocks[2]).toContain('proofErr');
       expect(saveJson.blocks_restored).toBe(2);
-    });
+    }
 
-    await then('the archive is deflate-compressed with no directory entries', async () => {
+    {
       const entries = await inspectZipEntries(await fs.readFile(outPath));
       expect(entries.some((e) => e.isDirectory)).toBe(false);
       const doc = entries.find((e) => e.name === 'word/document.xml')!;
       expect(doc.compressedSize).toBeLessThan(doc.uncompressedSize);
-    });
+    }
   });
 });

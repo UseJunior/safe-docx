@@ -1,5 +1,4 @@
-import { describe, expect } from 'vitest';
-import { testAllure as test } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import type { DocumentViewNode } from './document_view-types.js';
 import { parseXml } from './xml.js';
 import {

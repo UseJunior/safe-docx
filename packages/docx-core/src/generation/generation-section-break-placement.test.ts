@@ -1,4 +1,4 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -7,15 +7,10 @@ import { childElements } from '../primitives/dom-helpers.js';
 import { auditSectPr } from '../primitives/sectPrAudit.js';
 import { parseXml } from '../primitives/xml.js';
 import { readZipText } from '../primitives/zip.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { generateDocx } from './compile.js';
 import { GenerationSpecError } from './errors.js';
 import { checkGeneratedPackage } from './structural-checks.js';
 import type { DocumentSpec, HeaderFooterSpec, ParagraphSpec } from './types.js';
-
-const TEST_FEATURE = 'add-generation-section-break-placement';
-const test = testAllure.epic('Document Generation').withLabels({ feature: TEST_FEATURE });
-const conforming = test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.6.18' });
 
 function paragraph(text: string, extra: Partial<ParagraphSpec> = {}): ParagraphSpec {
   return { kind: 'paragraph', runs: [{ kind: 'text', text }], ...extra };
@@ -63,7 +58,8 @@ function paragraphText(p: Element): string {
 }
 
 describe('Traceability: section break placement', () => {
-  conforming('dedicated section paragraphs override body line, spacing and paragraph-mark size', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.18
+  test('dedicated section paragraphs override body line, spacing and paragraph-mark size', async () => {
     const xml = (await readZipText(await generateDocx({
       defaults: { run: { sizePt: 18 }, paragraph: { spacing: { beforeTwips: 240, afterTwips: 240, lineTwips: 480 } } },
       sections: [{ blocks: [paragraph('First.')] }, { blocks: [paragraph('Next.')] }],
@@ -81,39 +77,34 @@ describe('Traceability: section break placement', () => {
     validateAgainstSchema(xml);
   });
 
-  conforming.openspec("[SDX-GEN-111] a section break can bind to the section's last paragraph")(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.18
+  test(
     "Scenario: a section break can bind to the section's last paragraph",
-    async ({ given, when, then, attachPrettyJson, attachPrettyXml }: AllureBddContext) => {
+    async () => {
       let spec!: DocumentSpec;
-      await given('three sections, the first with breakPlacement lastParagraph and the second with the default', async () => {
-        spec = threeSectionSpec();
-        await attachPrettyJson('spec', spec);
-      });
+      spec = threeSectionSpec();
 
       let documentXml!: string;
       let buffer!: Buffer;
-      await when('the document is generated', async () => {
-        buffer = await generateDocx(spec);
-        expect((await checkGeneratedPackage(buffer)).issues).toEqual([]);
-        documentXml = (await readZipText(buffer, 'word/document.xml'))!;
-        await attachPrettyXml('word/document.xml', documentXml);
-      });
+      buffer = await generateDocx(spec);
+      expect((await checkGeneratedPackage(buffer)).issues).toEqual([]);
+      documentXml = (await readZipText(buffer, 'word/document.xml'))!;
 
-      await then('only the default-placement break adds an empty paragraph', async () => {
+      {
         const body = parseXml(documentXml).getElementsByTagName('w:body').item(0)!;
         const paragraphs = childElements(body).filter((el) => el.nodeName === 'w:p');
         expect(paragraphs.map(paragraphText)).toEqual(['Resolutions.', 'Legend line.', 'Signature page.', '', 'Exhibit.']);
-      });
+      }
 
-      await then('the first sectPr is the last pPr child of the legend paragraph, after its own formatting', async () => {
+      {
         const body = parseXml(documentXml).getElementsByTagName('w:body').item(0)!;
         const legend = childElements(body).filter((el) => el.nodeName === 'w:p')[1]!;
         const pPr = childElements(legend)[0]!;
         expect(pPr.nodeName).toBe('w:pPr');
         expect(childElements(pPr).map((el) => el.nodeName)).toEqual(['w:jc', 'w:sectPr']);
-      });
+      }
 
-      await then('each section\'s footer reference resolves to that section\'s own footer text', async () => {
+      {
         const rels = parseXml((await readZipText(buffer, 'word/_rels/document.xml.rels'))!);
         const targets = new Map(Array.from(rels.getElementsByTagName('Relationship'))
           .map((rel) => [rel.getAttribute('Id')!, rel.getAttribute('Target')!]));
@@ -129,9 +120,9 @@ describe('Traceability: section break placement', () => {
           footerTexts.push(Array.from(part.getElementsByTagName('w:t')).map((t) => t.textContent).join(''));
         }
         expect(footerTexts).toEqual(['First footer', 'Signature page footer', null]);
-      });
+      }
 
-      await then('the section audit sees two paragraph-level breaks, one body-level sectPr and both footer bindings', async () => {
+      {
         const audit = auditSectPr(
           documentXml,
           await readZipText(buffer, 'word/_rels/document.xml.rels'),
@@ -144,15 +135,13 @@ describe('Traceability: section break placement', () => {
         expect(audit.stats.paragraphLevelSectPrCount).toBe(2);
         expect(audit.stats.bodyLevelSectPrCount).toBe(1);
         expect(audit.bindings.map((binding) => binding.kind)).toEqual(['footer', 'footer']);
-      });
+      }
 
-      await then('document.xml validates against the transitional WML schema', async () => {
-        validateAgainstSchema(documentXml);
-      });
+      validateAgainstSchema(documentXml);
     },
   );
 
-  test.openspec('[SDX-GEN-111] a paragraph without its own properties gains a pPr holding only the sectPr')(
+  test(
     'Scenario: a paragraph without its own properties gains a pPr holding only the sectPr',
     async () => {
       const xml = (await readZipText(await generateDocx({
@@ -170,7 +159,7 @@ describe('Traceability: section break placement', () => {
     },
   );
 
-  test.openspec('[SDX-GEN-111] a last-paragraph break keeps first-page footers, titlePg and page-number restarts')(
+  test(
     'Scenario: a last-paragraph break keeps first-page footers, titlePg and page-number restarts',
     async () => {
       const xml = (await readZipText(await generateDocx({
@@ -198,7 +187,7 @@ describe('Traceability: section break placement', () => {
     },
   );
 
-  test.openspec('[SDX-GEN-111] lastParagraph placement is rejected when a non-final section ends with a table')(
+  test(
     'Scenario: lastParagraph placement is rejected when a non-final section ends with a table',
     async () => {
       const table = {

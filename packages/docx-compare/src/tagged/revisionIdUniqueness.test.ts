@@ -26,10 +26,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { acceptChanges, DocxArchive, OOXML, parseXml, rejectChanges, serializeXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import {
   duplicateRevisionIdsInPackage,
   duplicateRevisionIdsInXml,
@@ -39,13 +38,6 @@ import { compareDocumentsAtomizer } from './pipeline.js';
 import { renumberDuplicateRevisionIds, renumberDuplicateRevisionIdsAcrossParts } from './revisionMarkup.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: 'Revision identifier uniqueness', severity: 'critical' })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.31' },
-  );
 
 const W_NS = OOXML.W_NS;
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -217,16 +209,18 @@ async function partXml(buffer: Buffer, part: string): Promise<string | null> {
 
 describe('revision identifiers stay unique when the comparison splits or combines pending revisions (#1466)', { timeout: LOAD_SENSITIVE_TIMEOUT_MS }, () => {
   for (const item of cases) {
-    test(`gives every revision its own identifier when ${item.name}`, async ({ given, when, then }: AllureBddContext) => {
-      const [original, revised] = await given(item.name, async () => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+    test(`gives every revision its own identifier when ${item.name}`, async () => {
+      const [original, revised] = await (async () => {
         const inputs = [await item.original(), await item.revised()] as const;
         for (const input of inputs) expect(await duplicateRevisionIdsInPackage(input)).toEqual([]);
         return inputs;
-      });
-      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+      })();
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
       const storyParts = ['word/document.xml', item.footerPart ?? 'word/footer1.xml'];
 
-      await then('no two revisions in any story part share an identifier, and the package passes the schema gate', async () => {
+      {
         expect(result.unrepresentedChanges).toBeUndefined();
         expect(await duplicateRevisionIdsInPackage(result.document)).toEqual([]);
         const all: string[] = [];
@@ -236,9 +230,9 @@ describe('revision identifiers stay unique when the comparison splits or combine
         }
         expect(new Set(all).size, 'no identifier is shared between the main story and the footer').toBe(all.length);
         await assertSchema(result.document);
-      });
+      }
 
-      await then('Accept All gives the revised document and Reject All the original, with both appliers', async () => {
+      {
         for (const part of storyParts) {
           const comparedXml = await partXml(result.document, part);
           if (comparedXml === null) continue;
@@ -251,9 +245,9 @@ describe('revision identifiers stay unique when the comparison splits or combine
               .toEqual(storyView(project(originalXml, 'reject', applier)));
           }
         }
-      });
+      }
 
-      await then('resolving only the comparison revisions, selected by identifier, gives each input with its pending records', async () => {
+      {
         for (const part of storyParts) {
           const comparedXml = await partXml(result.document, part);
           if (comparedXml === null) continue;
@@ -262,24 +256,25 @@ describe('revision identifiers stay unique when the comparison splits or combine
           expect(storyView(projectComparisonLayerById(comparedXml, 'accept'), true), part)
             .toEqual(storyView((await partXml(revised, part))!, true));
         }
-      });
+      }
     });
   }
 
-  test('renumbers a repeated revision and the range end that closes it, keeping the first copy', async ({ given, when, then }: AllureBddContext) => {
-    const xml = await given('a story holding a repeated rPrChange identifier and a repeated move range identifier', () =>
-      `<w:body xmlns:w="${W_NS}">` +
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  test('renumbers a repeated revision and the range end that closes it, keeping the first copy', async () => {
+    const xml = await (`<w:body xmlns:w="${W_NS}">` +
       paragraph(pendingRun('one') + pendingRun('two')) +
       paragraph('<w:moveFromRangeStart w:id="5" w:name="m"/><w:moveFrom w:id="6">' + run('moved') + '</w:moveFrom><w:moveFromRangeEnd w:id="5"/>') +
       paragraph('<w:moveToRangeStart w:id="5" w:name="m"/><w:moveTo w:id="7">' + run('moved') + '</w:moveTo><w:moveToRangeEnd w:id="5"/>') +
       '</w:body>');
-    const renumbered = await when('the repeated identifiers are renumbered', () => {
+    const renumbered = await (() => {
       const document = parseXml(xml);
       let next = 100;
       const count = renumberDuplicateRevisionIds(document.documentElement, () => next++);
       return { count, xml: serializeXml(document) };
-    });
-    await then('each copy after the first gets a fresh identifier and each range stays paired by start and end', () => {
+    })();
+    {
       expect(duplicateRevisionIdsInXml(xml)).not.toEqual([]);
       expect(renumbered.count).toBe(2);
       expect(duplicateRevisionIdsInXml(renumbered.xml)).toEqual([]);
@@ -289,64 +284,63 @@ describe('revision identifiers stay unique when the comparison splits or combine
       const document = parseXml(renumbered.xml);
       expect(document.getElementsByTagNameNS(W_NS, 'moveFromRangeEnd')[0]!.getAttributeNS(W_NS, 'id')).toBe('5');
       expect(document.getElementsByTagNameNS(W_NS, 'moveToRangeEnd')[0]!.getAttributeNS(W_NS, 'id')).toBe('101');
-    });
+    }
   });
 
-  test('pairs a range end with its start by decimal value when renumbering', async ({ given, when, then }: AllureBddContext) => {
-    const xml = await given('a repeated move range whose start writes the identifier 05 and whose end writes 5', () =>
-      `<w:body xmlns:w="${W_NS}">` +
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  test('pairs a range end with its start by decimal value when renumbering', async () => {
+    const xml = await (`<w:body xmlns:w="${W_NS}">` +
       paragraph('<w:moveFromRangeStart w:id="5" w:name="m"/><w:moveFrom w:id="6">' + run('moved') + '</w:moveFrom><w:moveFromRangeEnd w:id="5"/>') +
       paragraph('<w:moveToRangeStart w:id="05" w:name="m"/><w:moveTo w:id="7">' + run('moved') + '</w:moveTo><w:moveToRangeEnd w:id="5"/>') +
       '</w:body>');
-    const renumbered = await when('the repeated identifier is renumbered', () => {
+    const renumbered = await (() => {
       const document = parseXml(xml);
       let next = 100;
       renumberDuplicateRevisionIds(document.documentElement, () => next++);
       return parseXml(serializeXml(document));
-    });
-    await then('the start and the end that closes it get the same fresh identifier', () => {
-      expect(renumbered.getElementsByTagNameNS(W_NS, 'moveToRangeStart')[0]!.getAttributeNS(W_NS, 'id')).toBe('100');
-      expect(renumbered.getElementsByTagNameNS(W_NS, 'moveToRangeEnd')[0]!.getAttributeNS(W_NS, 'id')).toBe('100');
-      expect(renumbered.getElementsByTagNameNS(W_NS, 'moveFromRangeEnd')[0]!.getAttributeNS(W_NS, 'id')).toBe('5');
-    });
+    })();
+    expect(renumbered.getElementsByTagNameNS(W_NS, 'moveToRangeStart')[0]!.getAttributeNS(W_NS, 'id')).toBe('100');
+    expect(renumbered.getElementsByTagNameNS(W_NS, 'moveToRangeEnd')[0]!.getAttributeNS(W_NS, 'id')).toBe('100');
+    expect(renumbered.getElementsByTagNameNS(W_NS, 'moveFromRangeEnd')[0]!.getAttributeNS(W_NS, 'id')).toBe('5');
   });
 
-  test('keeps the comparison revision identifier against a copy in another part', async ({ given, when, then }: AllureBddContext) => {
-    const input = await given('a main-story pending record and a footer comparison insertion with the same identifier', () =>
-      buildWithFooter(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  test('keeps the comparison revision identifier against a copy in another part', async () => {
+    const input = await buildWithFooter(
         paragraph(pendingRun('Body text')),
         paragraph(`<w:ins w:id="71" w:author="${COMPARE_OPTIONS.author}" w:date="2026-11-14T00:00:00Z">${run('Footer')}</w:ins>`),
         'footer-custom.xml',
-      ));
-    const output = await when('identifiers are made unique across the parts', () =>
-      renumberDuplicateRevisionIdsAcrossParts(input, (element) => element.getAttributeNS(W_NS, 'author') === COMPARE_OPTIONS.author));
-    await then('the footer insertion keeps 71 and the main-story record gets a fresh identifier', async () => {
+      );
+    const output = await renumberDuplicateRevisionIdsAcrossParts(input, (element) => element.getAttributeNS(W_NS, 'author') === COMPARE_OPTIONS.author);
+    {
       expect(await duplicateRevisionIdsInPackage(input)).not.toEqual([]);
       expect(await duplicateRevisionIdsInPackage(output)).toEqual([]);
       expect(revisionIdOccurrences((await partXml(output, 'word/footer-custom.xml'))!)
         .map(({ name, id }) => `${name}#${id}`)).toEqual(['ins#71']);
       expect(revisionIdOccurrences((await partXml(output, 'word/document.xml'))!)
         .map(({ name, id }) => `${name}#${id}`)).not.toContain('rPrChange#71');
-    });
+    }
   });
 
-  test('still renumbers when another revision holds an identifier past 2^53', async ({ given, when, then }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  test('still renumbers when another revision holds an identifier past 2^53', async () => {
     const huge = '9007199254740993';
-    const input = await given('the same duplicate, plus a main-story pending record numbered past 2^53', () =>
-      buildWithFooter(
+    const input = await buildWithFooter(
         paragraph(pendingRun('Body text')) + paragraph(pendingRun('Large identifier', huge)),
         paragraph(`<w:ins w:id="71" w:author="${COMPARE_OPTIONS.author}" w:date="2026-11-14T00:00:00Z">${run('Footer')}</w:ins>`),
         'footer-custom.xml',
-      ));
-    const output = await when('identifiers are made unique across the parts', () =>
-      renumberDuplicateRevisionIdsAcrossParts(input, (element) => element.getAttributeNS(W_NS, 'author') === COMPARE_OPTIONS.author));
-    await then('the duplicate is renumbered, and the large identifier is kept exactly', async () => {
+      );
+    const output = await renumberDuplicateRevisionIdsAcrossParts(input, (element) => element.getAttributeNS(W_NS, 'author') === COMPARE_OPTIONS.author);
+    {
       expect(await duplicateRevisionIdsInPackage(output)).toEqual([]);
       const body = revisionIdOccurrences((await partXml(output, 'word/document.xml'))!).map(({ id }) => id);
       expect(body).toContain(huge);
       expect(body).not.toContain('71');
       // The fresh identifier is an ordinary one, above the largest exact identifier (71).
       expect(body.filter((id) => id !== huge).every((id) => Number(id) > 71 && Number.isSafeInteger(Number(id)))).toBe(true);
-    });
+    }
   });
 });

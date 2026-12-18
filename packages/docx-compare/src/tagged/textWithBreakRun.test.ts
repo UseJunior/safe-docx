@@ -1,5 +1,4 @@
-import { describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import { DocxArchive, parseXml } from '@usejunior/docx-core';
 import { compareForProof, finalPackageProofFailures } from '../testing/finalPackageProof.js';
@@ -7,7 +6,6 @@ import { compareForProof, finalPackageProofFailures } from '../testing/finalPack
 // #1169: a run holding text and a w:br (as Word and python-docx write it)
 // was deleted and reinserted whole when one word was added to its text.
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Text And Break In One Run' });
 
 const paragraph = (firstRun: string) => `<w:p>${firstRun}<w:r><w:t>Second line.</w:t></w:r></w:p>`;
 const cases = {

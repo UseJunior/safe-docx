@@ -1,5 +1,4 @@
-import { describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { parseXml, serializeXml } from './xml.js';
 import { DocxDocument } from './document.js';
 import { DocxZip } from './zip.js';
@@ -18,12 +17,6 @@ import { listStylePropertyChanges } from './style_revisions.js';
 // resolve.
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Revision Extraction Across Stories' })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.3' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.7.4.17' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.9.6' },
-  );
 
 const REV = (id: number, author = 'Editor') => `w:id="${id}" w:author="${author}" w:date="2026-01-01T00:00:00Z"`;
 
@@ -82,6 +75,9 @@ async function buildPackage(): Promise<Buffer> {
 }
 
 describe('revision extraction across stories (#1643)', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.6
   test('extracts a footer story without session bookmarks, with before/after text and part tags', () => {
     const footer = parseXml(FOOTER_XML);
     const before = FOOTER_XML;
@@ -104,6 +100,9 @@ describe('revision extraction across stories (#1643)', () => {
     expect(before).toBe(FOOTER_XML);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.6
   test('leaves records untagged when no part is named, and honors an explicit story', () => {
     const untagged = extractRevisions(parseXml(FOOTER_XML), []);
     expect(untagged.changes[0]).not.toHaveProperty('part');
@@ -112,6 +111,9 @@ describe('revision extraction across stories (#1643)', () => {
     expect(explicit.changes[0]).toMatchObject({ part: 'word/x.xml', story: 'header' });
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.6
   test('reports table, cell, row-exception, section and range revisions that sit outside any paragraph', () => {
     const body = (inner: string) => parseXml(`<w:document xmlns:w="${W}"><w:body>${inner}</w:body></w:document>`);
     const cell = (text: string, tcPr = '') => `<w:tc>${tcPr ? `<w:tcPr>${tcPr}</w:tcPr>` : ''}<w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:tc>`;
@@ -146,6 +148,9 @@ describe('revision extraction across stories (#1643)', () => {
     for (const change of changes) expect(change).toMatchObject({ part: 'word/document.xml', story: 'body' });
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.6
   test('reports block-level insertion, deletion and move wrappers once, with their text', () => {
     const doc = parseXml(`<w:document xmlns:w="${W}"><w:body>` +
       `<w:ins ${REV(81)}><w:r><w:t>Added</w:t></w:r></w:ins>` +
@@ -163,6 +168,9 @@ describe('revision extraction across stories (#1643)', () => {
     ]);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.6
   test('finds a surviving row through its own stamp when reject merges its first paragraph away', () => {
     const row = '<w:tbl><w:tr><w:trPr>' + `<w:trPrChange ${REV(61)}><w:trPr/></w:trPrChange>` + '</w:trPr><w:tc>' +
       `<w:p><w:pPr><w:rPr><w:ins ${REV(62)}/></w:rPr></w:pPr><w:r><w:t xml:space="preserve">Left </w:t></w:r></w:p>` +
@@ -172,6 +180,9 @@ describe('revision extraction across stories (#1643)', () => {
     expect(record).toMatchObject({ para_id: null, story: 'header', before_text: 'Left Right', after_text: 'Left \nRight' });
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.6
   test('reports each revision inside a text box once, under the text box paragraph, table or cell that owns it', () => {
     const textBox = (inner: string) =>
       `<w:p><w:r><w:t>Outer</w:t></w:r><w:r><w:pict><w:txbxContent>${inner}</w:txbxContent></w:pict></w:r></w:p>`;
@@ -208,6 +219,9 @@ describe('revision extraction across stories (#1643)', () => {
     }
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.6
   test('a block wrapper leaves the formatting changes of a paragraph it contains to that paragraph', () => {
     const bold = `<w:r><w:rPr><w:b/><w:rPrChange ${REV(93)}><w:rPr/></w:rPrChange></w:rPr><w:t>Bold</w:t></w:r>`;
     const shapes = [
@@ -228,6 +242,9 @@ describe('revision extraction across stories (#1643)', () => {
     }
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.6
   test('reports run property changes and rows that no paragraph owns, at block level and in a text box', () => {
     const M = 'http://schemas.openxmlformats.org/officeDocument/2006/math';
     const change = (id: number) => `<w:rPr><w:b/><w:rPrChange ${REV(id)}><w:rPr/></w:rPrChange></w:rPr>`;
@@ -259,6 +276,9 @@ describe('revision extraction across stories (#1643)', () => {
     expect(row).toMatchObject({ para_id: null, scope: 'row', before_text: '', after_text: '' });
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.6
   test('classifies story parts by root element', () => {
     const root = (name: string) => parseXml(`<w:${name} xmlns:w="${W}"/>`);
     expect(classifyRevisionStory(root('document'))).toBe('body');
@@ -272,6 +292,9 @@ describe('revision extraction across stories (#1643)', () => {
     expect(classifyRevisionStory(parseXml('<other/>'))).toBeNull();
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.6
   test('lists style property changes with their host and style id', () => {
     const changes = listStylePropertyChanges(parseXml(STYLES_XML));
     expect(changes.map((c) => [c.containerName, c.hostKind, c.styleId ?? null, c.tableStyleCondition ?? null])).toEqual([
@@ -283,6 +306,9 @@ describe('revision extraction across stories (#1643)', () => {
     expect(listStylePropertyChanges(parseXml(`<w:numbering xmlns:w="${W}"/>`))).toEqual([]);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.6
   test('reports style and numbering definition records as scope "definition"', () => {
     const records = extractDefinitionRevisions({
       styles: { part: 'word/styles.xml', doc: parseXml(STYLES_XML) },
@@ -305,6 +331,9 @@ describe('revision extraction across stories (#1643)', () => {
     expect(extractDefinitionRevisions({})).toEqual([]);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.6
   test('DocxDocument hands inspection the stories and definition parts accept/reject resolve', async () => {
     const doc = await DocxDocument.load(await buildPackage());
     const stories = await doc.getRevisionStoryClones();

@@ -1,14 +1,10 @@
-import { afterEach, describe, expect, vi } from 'vitest';
+import { afterEach, describe, expect, vi, test } from 'vitest';
 import fs from 'node:fs/promises';
 import type { Stats } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
-import { testAllure } from '../testing/allure-test.js';
 import { createTrackedTempDir, registerCleanup } from '../testing/session-test-utils.js';
 import { publishSaveOutputs, SavePublicationError } from './save_publication.js';
-
-const TEST_FEATURE = 'stage-save-publication';
-const test = testAllure.epic('Document Editing').withLabels({ feature: TEST_FEATURE });
 
 async function fixture(existing: readonly boolean[] = [true, true]) {
   const root = await fs.realpath(await createTrackedTempDir('save-publication-'));
@@ -53,7 +49,7 @@ describe('bounded filesystem save publication', () => {
   afterEach(() => vi.restoreAllMocks());
 
   for (const existing of [[true, true], [false, false], [true, false], [false, true]]) {
-    test.openspec('Successful paired publication')(`publishes exact bytes in separate directories; originals ${existing}`, async () => {
+    test(`publishes exact bytes in separate directories; originals ${existing}`, async () => {
       const { outputs, originals } = await fixture(existing);
       expect(await publishSaveOutputs(outputs)).toEqual([]);
       for (const [i, output] of outputs.entries()) {
@@ -68,7 +64,7 @@ describe('bounded filesystem save publication', () => {
     for (const failedIndex of [0, 1]) {
       const variants = phase === 'backup-verify' || phase === 'backup' ? [[true, true]] : [[true, true], [false, false], [true, false], [false, true]];
       for (const existing of variants) {
-        test.openspec('Staging and publication recovery')(`${phase} ${failedIndex + 1} failure restores exact originals ${existing}`, async () => {
+        test(`${phase} ${failedIndex + 1} failure restores exact originals ${existing}`, async () => {
           const { outputs, originals } = await fixture(existing);
           if (phase === 'publish') {
             interceptWrites(outputs.map(output => output.destination), async (index, attempt, perform) => {
@@ -96,7 +92,7 @@ describe('bounded filesystem save publication', () => {
     }
   }
 
-  test.openspec('Destination preflight')('rejects lexical aliases and inode aliases before staging', async () => {
+  test('rejects lexical aliases and inode aliases before staging', async () => {
     for (const kind of ['same', 'hardlink']) {
       const { outputs } = await fixture();
       if (kind === 'same') outputs[1]!.destination = path.join(path.dirname(outputs[0]!.destination), '.', 'output.docx');
@@ -112,7 +108,7 @@ describe('bounded filesystem save publication', () => {
     }
   });
 
-  test.openspec('Destination preflight')('rejects an unrelated hardlink, directory, or unwritable second target before staging', async () => {
+  test('rejects an unrelated hardlink, directory, or unwritable second target before staging', async () => {
     for (const kind of ['hardlink', 'directory', 'permission']) {
       const { outputs, root } = await fixture();
       if (kind === 'hardlink') await fs.link(outputs[1]!.destination, path.join(root, 'third-link'));
@@ -133,7 +129,7 @@ describe('bounded filesystem save publication', () => {
   });
 
   for (const parentKind of ['none', 'missing', 'existing']) {
-    test.openspec('Destination preflight')(`uses actual filesystem name rules for absent case-alias outputs with ${parentKind} parents`, async () => {
+    test(`uses actual filesystem name rules for absent case-alias outputs with ${parentKind} parents`, async () => {
       const { root } = await fixture([false, false]);
       // Independently observe this volume. On case-sensitive CI both outputs must
       // succeed; on this case-insensitive Mac they must be rejected, not merged.
@@ -160,7 +156,7 @@ describe('bounded filesystem save publication', () => {
     });
   }
 
-  test.openspec('Destination preflight')('allows distinct names in a shared missing parent and removes all private probes', async () => {
+  test('allows distinct names in a shared missing parent and removes all private probes', async () => {
     const { root } = await fixture([false, false]);
     const outputs = ['clean.docx', 'tracked.docx'].map(name => ({ destination: path.join(root, 'new', name), buffer: Buffer.from(name) }));
     expect(await publishSaveOutputs(outputs)).toEqual([]);
@@ -170,7 +166,7 @@ describe('bounded filesystem save publication', () => {
   });
 
   for (const operation of ['open', 'unlink', 'rmdir'] as const) {
-    test.openspec('Recovery needs attention')(`alias probe ${operation} failure preserves destinations and reports surviving probe paths`, async () => {
+    test(`alias probe ${operation} failure preserves destinations and reports surviving probe paths`, async () => {
       const { root } = await fixture([false, false]);
       const outputs = ['clean.docx', 'tracked.docx'].map(name => ({ destination: path.join(root, name), buffer: Buffer.from(name) }));
       const rename = vi.spyOn(fs, 'rename');
@@ -203,7 +199,7 @@ describe('bounded filesystem save publication', () => {
     });
   }
 
-  test.openspec('Destination preflight')('refuses special-file stat shapes before backup and leaves original bytes untouched', async () => {
+  test('refuses special-file stat shapes before backup and leaves original bytes untouched', async () => {
     const { outputs } = await fixture();
     const lstat = fs.lstat.bind(fs);
     vi.spyOn(fs, 'lstat').mockImplementation((async (target: Parameters<typeof fs.lstat>[0]) => {
@@ -216,7 +212,7 @@ describe('bounded filesystem save publication', () => {
     await assertRestored(outputs, [true, true]);
   });
 
-  test.openspec('Destination preflight')('preserves modes and does not overwrite a read-only file through writable parent permissions', async () => {
+  test('preserves modes and does not overwrite a read-only file through writable parent permissions', async () => {
     const { outputs } = await fixture();
     await fs.chmod(outputs[0]!.destination, 0o640);
     await fs.chmod(outputs[1]!.destination, 0o600);
@@ -230,7 +226,7 @@ describe('bounded filesystem save publication', () => {
     }
   });
 
-  test.openspec('Successful paired publication')('keeps existing inode, ownership, modes and native Mac ACL/xattrs while replacing shorter and longer bytes', async () => {
+  test('keeps existing inode, ownership, modes and native Mac ACL/xattrs while replacing shorter and longer bytes', async () => {
     const { outputs } = await fixture();
     outputs[0]!.buffer = Buffer.from('x');
     outputs[1]!.buffer = Buffer.alloc(100, 'y');
@@ -272,7 +268,7 @@ describe('bounded filesystem save publication', () => {
     }
   });
 
-  test.openspec('Staging and publication recovery')('exclusive new-output creation never overwrites or removes a file created after preflight', async () => {
+  test('exclusive new-output creation never overwrites or removes a file created after preflight', async () => {
     const { outputs, originals } = await fixture([true, false]);
     const open = fs.open.bind(fs);
     vi.spyOn(fs, 'open').mockImplementation(async (...args) => {
@@ -287,7 +283,7 @@ describe('bounded filesystem save publication', () => {
   });
 
   for (const failedIndex of [0, 1]) {
-    test.openspec('Staging and publication recovery')(`truncate ${failedIndex + 1} failure after bytes changed restores both existing inodes and contents`, async () => {
+    test(`truncate ${failedIndex + 1} failure after bytes changed restores both existing inodes and contents`, async () => {
       const { outputs, originals } = await fixture();
       const open = fs.open.bind(fs);
       vi.spyOn(fs, 'open').mockImplementation(async (...args) => {
@@ -304,7 +300,7 @@ describe('bounded filesystem save publication', () => {
   }
 
   for (const failedIndex of [0, 1]) {
-    test.openspec('Recovery needs attention')(`partial existing publication ${failedIndex + 1} followed by failed restore retains verified original bytes`, async () => {
+    test(`partial existing publication ${failedIndex + 1} followed by failed restore retains verified original bytes`, async () => {
       const { outputs, originals } = await fixture();
       interceptWrites(outputs.map(output => output.destination), async (index, attempt, perform) => {
         if (index === failedIndex) {
@@ -327,7 +323,7 @@ describe('bounded filesystem save publication', () => {
   }
 
   for (const noProgress of [false, true]) {
-    test.openspec('Staging and publication recovery')(`${noProgress ? 'zero' : 'short'} writes ${noProgress ? 'restore' : 'publish'} exact bytes without replacing inodes`, async () => {
+    test(`${noProgress ? 'zero' : 'short'} writes ${noProgress ? 'restore' : 'publish'} exact bytes without replacing inodes`, async () => {
       const { outputs, originals } = await fixture();
       interceptWrites(outputs.map(output => output.destination), async (_index, attempt, perform) => {
         if (noProgress && attempt === 0) return { bytesWritten: 0 };
@@ -349,7 +345,7 @@ describe('bounded filesystem save publication', () => {
   for (const existing of [[true, true], [false, false], [true, false], [false, true]]) {
     for (const failedIndex of [0, 1]) {
       for (const closedBeforeError of [false, true]) {
-        test.openspec('Staging and publication recovery')(`output close ${failedIndex + 1} error ${closedBeforeError ? 'after' : 'before'} closing restores original state ${existing}`, async () => {
+        test(`output close ${failedIndex + 1} error ${closedBeforeError ? 'after' : 'before'} closing restores original state ${existing}`, async () => {
           const { outputs, originals } = await fixture(existing);
           const open = fs.open.bind(fs);
           let injected = false;
@@ -376,7 +372,7 @@ describe('bounded filesystem save publication', () => {
   }
 
   for (const existing of [[true, true], [false, false]]) {
-    test.openspec('Recovery needs attention')(`retains exact recovery paths when restoration/removal fails; originals ${existing}`, async () => {
+    test(`retains exact recovery paths when restoration/removal fails; originals ${existing}`, async () => {
       const { outputs } = await fixture(existing);
       const unlink = fs.unlink.bind(fs);
       const writeFile = fs.writeFile.bind(fs);
@@ -411,7 +407,7 @@ describe('bounded filesystem save publication', () => {
   }
 
   for (const operation of ['unlink', 'rmdir'] as const) {
-    test.openspec('Recovery needs attention')(`reports exact surviving staging path when ${operation} cleanup fails`, async () => {
+    test(`reports exact surviving staging path when ${operation} cleanup fails`, async () => {
       const { outputs } = await fixture();
       interceptWrites(outputs.map(output => output.destination), async (index, attempt, perform) => {
         if (index === 0 && attempt === 0) throw new Error('publish failed');
@@ -433,7 +429,7 @@ describe('bounded filesystem save publication', () => {
     });
   }
 
-  test.openspec('Successful paired publication')('reports retained backup after committed cleanup failure without rolling back either output', async () => {
+  test('reports retained backup after committed cleanup failure without rolling back either output', async () => {
     const { outputs } = await fixture();
     const unlink = fs.unlink.bind(fs);
     vi.spyOn(fs, 'unlink').mockImplementation(async target => {

@@ -1,17 +1,10 @@
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { generateDocx, OOXML, parseXml, type InlineSpec } from '@usejunior/docx-core';
-import { testAllure } from '../../docx-core/src/testing/allure-test.js';
 import { buildDocxFromBodyXml } from '../../docx-core/src/testing/ooxml-fixtures.js';
 import { compileMarkdoc, placeInsertionHunks, type RunSpan } from './compile.js';
 import { importDocxToMarkdoc } from './import.js';
 
-const TEST_FEATURE = 'add-markdoc-equivalent-insertion-placement';
-const test = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Issue 1167 boundary insertions with an equivalent in-run offset',
-  severity: 'normal',
-});
 const W = OOXML.W_NS;
 
 /** One paragraph: plain text, a highlighted fill-in, plain text. */
@@ -62,7 +55,7 @@ function highlightedText(characters: Array<[string, string | null]>): string {
 }
 
 describe('Traceability: equivalent placement for boundary insertions', () => {
-  test.openspec('[SDX-MDOC-155] a boundary insertion moves to an equivalent in-run offset')(
+  test(
     'Scenario: a boundary insertion moves to an equivalent in-run offset',
     async () => {
       const { anchored, markdoc } = await fillInSource([
@@ -91,7 +84,7 @@ describe('Traceability: equivalent placement for boundary insertions', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-155] a boundary insertion with no equivalent in-run offset still fails closed')(
+  test(
     'Scenario: a boundary insertion with no equivalent in-run offset still fails closed',
     async () => {
       const { anchored, markdoc } = await fillInSource([
@@ -111,7 +104,7 @@ describe('Traceability: equivalent placement for boundary insertions', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-155] declared formatting keeps the exact diff offset')(
+  test(
     'Scenario: declared formatting keeps the exact diff offset',
     async () => {
       const { anchored, markdoc } = await fillInSource([
@@ -128,7 +121,7 @@ describe('Traceability: equivalent placement for boundary insertions', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-155] a slide never crosses a bookmark boundary')(
+  test(
     'Scenario: a slide never crosses a bookmark boundary',
     async () => {
       // A bookmark wraps plain "Alpha "; a highlighted "[Term]" follows. The only equivalent in-run offset for
@@ -150,7 +143,7 @@ describe('Traceability: equivalent placement for boundary insertions', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-155] candidates that inherit different formats leave the edit failing closed')(
+  test(
     'Scenario: candidates that inherit different formats leave the edit failing closed',
     async () => {
       // Bold "Alpha", plain " beta.": "Alpha gamma beta." can be placed inside either run, with different results.
@@ -169,7 +162,7 @@ describe('Traceability: equivalent placement for boundary insertions', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-155] equivalent offsets that disagree on formatting are not chosen')(
+  test(
     'Scenario: equivalent offsets that disagree on formatting are not chosen',
     () => {
       // Source "Alpha  beta": bold "Alpha " [0,6), plain " beta" [6,11). Inserting " gamma " at the boundary (6)
@@ -191,7 +184,7 @@ describe('Traceability: equivalent placement for boundary insertions', () => {
       expect(placeInsertionHunks([leftOnly], fillIn, 'Alpha [Term]', [6])).toEqual([leftOnly]);
     },
   );
-  test.openspec('[SDX-MDOC-155] custom XML move ranges block an equivalent placement')(
+  test(
     'Scenario: a slide never crosses a custom XML move range boundary',
     async () => {
       for (const kind of ['customXmlMoveFrom', 'customXmlMoveTo']) {

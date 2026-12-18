@@ -2,9 +2,8 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
-import { afterEach, describe, expect } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
 import { parseXml } from '@usejunior/docx-core';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { creationGrammarHelp } from '../cli-help.js';
 import { importDocxToMarkdoc } from '../import.js';
 import { lintCreationSource, runCreateCommand } from './cli-create.js';
@@ -14,16 +13,6 @@ import { readCreatedDocx } from './readback.js';
 import { bareReferenceRenderCopy } from './render-copy.js';
 import { defaultPdfRenderTools, type PdfRenderTools } from '../pdf/tools.js';
 import { pullCreationEdits } from './pull.js';
-
-const TEST_FEATURE = 'add-created-bare-cross-reference-numbers';
-const test = testAllure
-  .epic('DOCX Markdoc')
-  .withLabels({
-    feature: TEST_FEATURE,
-    story: 'Issue 1759 bare legal numbers for grouped section references',
-    severity: 'critical',
-  })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.5.51' });
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const PROFILE = { crossReference: {} };
@@ -112,7 +101,8 @@ afterEach(async () => {
 });
 
 describe('Traceability: bare cross-reference numbers in created documents', () => {
-  test.openspec('[SDX-MDOC-XREFBARE-01] grouped Section references read Sections 1.01 and 1.02 with live styled REF fields')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'Scenario: grouped Section references read Sections 1.01 and 1.02 with live styled REF fields',
     async () => {
       const created = await createDocumentFromMarkdoc(REPRO, { profile: PROFILE });
@@ -141,7 +131,8 @@ describe('Traceability: bare cross-reference numbers in created documents', () =
     },
   );
 
-  test.openspec('[SDX-MDOC-XREFBARE-02] bare references to Sections and Articles follow the numbering')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'Scenario: bare references to Sections and Articles follow the numbering',
     async () => {
       const created = await createDocumentFromMarkdoc(AGREEMENT);
@@ -164,7 +155,8 @@ describe('Traceability: bare cross-reference numbers in created documents', () =
     },
   );
 
-  test.openspec('[SDX-MDOC-XREFBARE-03] a bare reference to a list item, run-in paragraph or Article clause, or with a format, fails before any output')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'Scenario: a bare reference to a list item, run-in paragraph or Article clause, or with a format, fails before any output',
     async () => {
       const directory = await mkdtemp(path.join(tmpdir(), 'xref-bare-'));
@@ -191,7 +183,8 @@ describe('Traceability: bare cross-reference numbers in created documents', () =
     },
   );
 
-  test.openspec('[SDX-MDOC-XREFBARE-04] verification fails when a bare reference loses its switch or shows its label word')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'Scenario: verification fails when a bare reference loses its switch or shows its label word',
     async () => {
       const created = await createDocumentFromMarkdoc(REPRO);
@@ -206,7 +199,8 @@ describe('Traceability: bare cross-reference numbers in created documents', () =
     },
   );
 
-  test.openspec('[SDX-MDOC-XREFBARE-05] pull keeps number="bare" when the words around it change')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'Scenario: pull keeps number="bare" when the words around it change',
     async () => {
       const base = await createDocumentFromMarkdoc(REPRO);
@@ -226,7 +220,8 @@ describe('Traceability: bare cross-reference numbers in created documents', () =
     },
   );
 
-  test.openspec('[SDX-MDOC-XREFBARE-06] bare references to clauses under a Section read the number without the word')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'Scenario: bare references to clauses under a Section read the number without the word',
     async () => {
       const source = AGREEMENT.replace('including {% xref to="c-lenders" /%}', 'including clauses {% xref to="c-action" number="bare" /%} and {% xref to="c-lenders" number="bare" /%}');
@@ -244,7 +239,8 @@ describe('Traceability: bare cross-reference numbers in created documents', () =
     },
   );
 
-  test.openspec('[SDX-MDOC-XREFBARE-07] the PDF is rendered from a copy whose bare reference fields hold their cached text')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'Scenario: the PDF is rendered from a copy whose bare reference fields hold their cached text',
     async () => {
       const created = await createDocumentFromMarkdoc(AGREEMENT);

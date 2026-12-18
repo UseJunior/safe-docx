@@ -26,25 +26,9 @@ import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { classifyConformanceSupport } from '../cli/conformance-adapter.js';
 import { buildDocxFromBodyXml, paragraphWithText } from '../testing/ooxml-fixtures.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
-
-// Named const (not an inline literal) so `scripts/validate_allure_test_labels.mjs`
-// can map the `.openspec([XIMPL-*])` tags deterministically to a feature.
-const TEST_FEATURE = 'Cross-Implementation Conformance Suite';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: TEST_FEATURE });
-const liveSuiteTest = test.conformance(
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '11.3.3' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.15.3.4' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.5.2.31' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.5.2.36' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.5.2.29' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.5.2.34' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.5.2.38' },
-);
 
 const INTEGRATION_DIR = dirname(import.meta.url.replace('file://', ''));
 const PROJECT_ROOT = join(INTEGRATION_DIR, '../../../..');
@@ -240,14 +224,17 @@ function warnOnPinMismatch(): void {
 
 describeMaybe('Cross-implementation conformance suite self-check', () => {
   // coverage-rationale: one real runner invocation jointly proves checkout, revision behavior, compatibility mode, and honest outcome policy.
-  liveSuiteTest
-    .openspec('[XIMPL-01] Suite checkout present and safe-docx agrees')
-    .openspec('[XIMPL-04] acceptAllTrackedChanges round-trip through the adapter')
-    .openspec('[XIMPL-07] Compatibility mode generation validates and declines honestly')
-    .openspec('[XIMPL-08] Supported and unsupported suite outcomes remain honest')
-    .openspec('[XIMPL-09] Both neutral content-control scenarios pass at the reviewed pin')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.15.3.4
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.31
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.36
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.34
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.38
+  test(
     'safe-docx adapter passes every docx-platform-tests scenario',
-    async ({ given, when, then, attachPrettyJson }: AllureBddContext) => {
+    async () => {
       const workDir = mkdtempSync(join(tmpdir(), 'ximpl-'));
       try {
         const registryPath = join(workDir, 'adapters.json');
@@ -256,22 +243,20 @@ describeMaybe('Cross-implementation conformance suite self-check', () => {
         let scenarioDefinitions = new Map<string, ScenarioDefinition>();
         let supportDecisions = new Map<string, ExpectedSupportDecision>();
 
-        await given('a temp registry pointing the suite runner at the safe-docx adapter', async () => {
-          warnOnPinMismatch();
-          scenarioDefinitions = loadScenarioDefinitions(SUITE_DIR);
-          supportDecisions = await expectedScenarioDecisions(scenarioDefinitions);
-          writeFileSync(
-            registryPath,
-            JSON.stringify({
-              protocolVersion: 1,
-              adapters: [
-                { adapterName: 'safe-docx', adapterCommand: [TSX_BIN, ADAPTER_ENTRY] },
-              ],
-            }),
-          );
-        });
+        warnOnPinMismatch();
+        scenarioDefinitions = loadScenarioDefinitions(SUITE_DIR);
+        supportDecisions = await expectedScenarioDecisions(scenarioDefinitions);
+        writeFileSync(
+          registryPath,
+          JSON.stringify({
+            protocolVersion: 1,
+            adapters: [
+              { adapterName: 'safe-docx', adapterCommand: [TSX_BIN, ADAPTER_ENTRY] },
+            ],
+          }),
+        );
 
-        await when('the real suite runner executes every scenario through the adapter', async () => {
+        {
           const run = spawnSync(
             RUNNER_TSX,
             ['src/run.ts', '--registry', registryPath, '--results', resultsPath],
@@ -279,10 +264,9 @@ describeMaybe('Cross-implementation conformance suite self-check', () => {
           );
           expect(run.status, `runner failed:\n${run.stdout}\n${run.stderr}`).toBe(0);
           results = JSON.parse(readFileSync(resultsPath, 'utf8')) as SuiteResults;
-          await attachPrettyJson('suite-results', results);
-        });
+                  }
 
-        await then('supported scenarios pass and unsupported operations remain explicit', async () => {
+        {
           expect(results.results.length).toBeGreaterThan(0);
           expect(results.results).toHaveLength(scenarioDefinitions.size);
           const mismatches = outcomeMismatches(results, scenarioDefinitions, supportDecisions);
@@ -299,16 +283,16 @@ describeMaybe('Cross-implementation conformance suite self-check', () => {
             )
             .join('\n');
           expect(mismatches.length, detail).toBe(0);
-        });
+        }
 
-        await then('the compatibility mode 15 scenario explicitly passes', async () => {
+        {
           const outcomes = new Map(
             results.results.map((scenario) => [scenario.scenarioId, scenario.outcomes['safe-docx']]),
           );
           expect(outcomes.get(COMPATIBILITY_MODE_SCENARIO_ID)?.status).toBe('pass');
-        });
+        }
 
-        await then('both ordinary content-control scenarios explicitly pass without implying rebuild coverage', async () => {
+        {
           const scenarios = new Map(
             results.results.map((scenario) => [scenario.scenarioId, scenario]),
           );
@@ -318,9 +302,9 @@ describeMaybe('Cross-implementation conformance suite self-check', () => {
           expect(['pass', 'pass-divergent']).toContain(normative?.outcomes['safe-docx']?.status);
           expect(metamorphic?.oracleKind).toBe('metamorphic-invariant');
           expect(metamorphic?.outcomes['safe-docx']?.status).toBe('invariant-pass');
-        });
+        }
 
-        await then('both block content-control scenarios report only their oracle-specific pass statuses', async () => {
+        {
           const scenarios = new Map(
             results.results.map((scenario) => [scenario.scenarioId, scenario]),
           );
@@ -330,7 +314,7 @@ describeMaybe('Cross-implementation conformance suite self-check', () => {
           expect(['pass', 'pass-divergent']).toContain(normative?.outcomes['safe-docx']?.status);
           expect(metamorphic?.oracleKind).toBe('metamorphic-invariant');
           expect(metamorphic?.outcomes['safe-docx']?.status).toBe('invariant-pass');
-        });
+        }
       } finally {
         rmSync(workDir, { recursive: true, force: true });
       }
@@ -340,14 +324,14 @@ describeMaybe('Cross-implementation conformance suite self-check', () => {
 });
 
 describe('Conformance adapter support classification', () => {
-  test.openspec('[XIMPL-08] Supported and unsupported suite outcomes remain honest')(
+  test(
     'renamed-equivalent table-row shapes and ordinary revisions are supported',
-    async ({ given, then }: AllureBddContext) => {
+    async () => {
       let deletedRow!: Buffer;
       let insertedRow!: Buffer;
       let ordinary!: Buffer;
 
-      await given('input packages classified only by their OOXML shape', async () => {
+      {
         const row = (marker: 'del' | 'ins') =>
           `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="1440"/></w:tblGrid>` +
           `<w:tr><w:trPr><w:${marker} w:id="7" w:author="Reviewer"/></w:trPr>` +
@@ -355,48 +339,44 @@ describe('Conformance adapter support classification', () => {
         deletedRow = await buildDocxFromBodyXml(row('del'));
         insertedRow = await buildDocxFromBodyXml(row('ins'));
         ordinary = await buildDocxFromBodyXml(paragraphWithText('Ordinary revision input'));
-      });
+      }
 
-      await then('supported operations remain supported regardless of row-marker direction', async () => {
-        await expect(
-          classifyConformanceSupport({ operationName: 'acceptAllTrackedChanges' }, deletedRow),
-        ).resolves.toEqual({ supported: true });
-        await expect(
-          classifyConformanceSupport({ operationName: 'rejectAllTrackedChanges' }, insertedRow),
-        ).resolves.toEqual({ supported: true });
-        await expect(
-          classifyConformanceSupport({ operationName: 'acceptAllTrackedChanges' }, ordinary),
-        ).resolves.toEqual({ supported: true });
-        await expect(
-          classifyConformanceSupport({ operationName: 'rejectAllTrackedChanges' }, ordinary),
-        ).resolves.toEqual({ supported: true });
-        await expect(
-          classifyConformanceSupport({ operationName: 'rejectAllTrackedChanges' }, deletedRow),
-        ).resolves.toEqual({ supported: true });
-        await expect(
-          classifyConformanceSupport({ operationName: 'acceptAllTrackedChanges' }, insertedRow),
-        ).resolves.toEqual({ supported: true });
-      });
+      await expect(
+        classifyConformanceSupport({ operationName: 'acceptAllTrackedChanges' }, deletedRow),
+      ).resolves.toEqual({ supported: true });
+      await expect(
+        classifyConformanceSupport({ operationName: 'rejectAllTrackedChanges' }, insertedRow),
+      ).resolves.toEqual({ supported: true });
+      await expect(
+        classifyConformanceSupport({ operationName: 'acceptAllTrackedChanges' }, ordinary),
+      ).resolves.toEqual({ supported: true });
+      await expect(
+        classifyConformanceSupport({ operationName: 'rejectAllTrackedChanges' }, ordinary),
+      ).resolves.toEqual({ supported: true });
+      await expect(
+        classifyConformanceSupport({ operationName: 'rejectAllTrackedChanges' }, deletedRow),
+      ).resolves.toEqual({ supported: true });
+      await expect(
+        classifyConformanceSupport({ operationName: 'acceptAllTrackedChanges' }, insertedRow),
+      ).resolves.toEqual({ supported: true });
     },
   );
 
-  test.openspec('[XIMPL-08] Supported and unsupported suite outcomes remain honest')(
+  test(
     'the independent oracle catches a simulated production support regression',
-    async ({ given, then }: AllureBddContext) => {
+    async () => {
       let definitions!: Map<string, ScenarioDefinition>;
       let decisions!: Map<string, ExpectedSupportDecision>;
 
-      await given('an ordinary replace scenario that the test contract independently supports', async () => {
-        definitions = new Map([
-          ['renamedEquivalentReplace', {
-            operation: { operationName: 'replaceFirstTextOccurrence' },
-            inputPath: 'unused-for-replace-operation.docx',
-          }],
-        ]);
-        decisions = await expectedScenarioDecisions(definitions);
-      });
+      definitions = new Map([
+        ['renamedEquivalentReplace', {
+          operation: { operationName: 'replaceFirstTextOccurrence' },
+          inputPath: 'unused-for-replace-operation.docx',
+        }],
+      ]);
+      decisions = await expectedScenarioDecisions(definitions);
 
-      await then('a simulated production unsupported outcome is reported as a mismatch', async () => {
+      {
         const results: SuiteResults = {
           results: [{
             scenarioId: 'renamedEquivalentReplace',
@@ -406,13 +386,13 @@ describe('Conformance adapter support classification', () => {
         };
         expect(decisions.get('renamedEquivalentReplace')).toEqual({ supported: true });
         expect(outcomeMismatches(results, definitions, decisions)).toHaveLength(1);
-      });
+      }
     },
   );
 
-  test.openspec('[XIMPL-08] Supported and unsupported suite outcomes remain honest')(
+  test(
     'oracle classes reject cross-class pass statuses and errors cannot masquerade as unsupported',
-    async ({ then }: AllureBddContext) => {
+    async () => {
       const definitions = new Map<string, ScenarioDefinition>([
         ['normative', { operation: { operationName: 'replaceFirstTextOccurrence' }, inputPath: 'unused' }],
         ['metamorphic', { operation: { operationName: 'replaceFirstTextOccurrence' }, inputPath: 'unused' }],
@@ -421,7 +401,7 @@ describe('Conformance adapter support classification', () => {
       ]);
       const decisions = await expectedScenarioDecisions(definitions);
 
-      await then('each wrong-class or error outcome is reported as a mismatch', () => {
+      {
         const results: SuiteResults = {
           results: [
             {
@@ -447,99 +427,83 @@ describe('Conformance adapter support classification', () => {
           ],
         };
         expect(outcomeMismatches(results, definitions, decisions)).toHaveLength(4);
-      });
+      }
     },
   );
 });
 
 describe('Suite gating behavior', () => {
-  test.openspec('[XIMPL-02] Suite checkout absent')(
+  test(
     'an unset or missing DOCX_PLATFORM_TESTS_DIR resolves to skip with a logged warning',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let removedCheckout = '';
       let unsetResolution: SuiteAvailability;
       let missingResolution: SuiteAvailability;
 
-      await given('a deleted directory that is guaranteed not to exist', async () => {
-        removedCheckout = mkdtempSync(join(tmpdir(), 'ximpl-absent-'));
-        rmSync(removedCheckout, { recursive: true, force: true });
-        expect(existsSync(removedCheckout)).toBe(false);
-      });
+      removedCheckout = mkdtempSync(join(tmpdir(), 'ximpl-absent-'));
+      rmSync(removedCheckout, { recursive: true, force: true });
+      expect(existsSync(removedCheckout)).toBe(false);
 
-      await when('availability is resolved for an unset and for a missing checkout', async () => {
-        unsetResolution = resolveSuiteAvailability('');
-        missingResolution = resolveSuiteAvailability(removedCheckout);
-      });
+      unsetResolution = resolveSuiteAvailability('');
+      missingResolution = resolveSuiteAvailability(removedCheckout);
 
-      await then('both resolve unavailable with a warning naming the env variable', async () => {
+      {
         for (const resolution of [unsetResolution!, missingResolution!]) {
           expect(resolution.available).toBe(false);
           expect(resolution.skipWarning).toContain('SKIP');
           expect(resolution.skipWarning).toContain('DOCX_PLATFORM_TESTS_DIR');
         }
-      });
+      }
     },
   );
 
-  test.openspec('[XIMPL-03] Checkout ahead of the pin')(
+  test(
     'a checkout SHA differing from the pin warns naming both SHAs and does not abort',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let pinnedSha = '';
       let warning: string | null = null;
 
-      await given('the committed pin file', async () => {
-        pinnedSha = (JSON.parse(readFileSync(PIN_FILE, 'utf8')) as { pinnedCommitSha: string })
-          .pinnedCommitSha;
-        expect(pinnedSha).toMatch(/^[0-9a-f]{40}$/);
-      });
+      pinnedSha = (JSON.parse(readFileSync(PIN_FILE, 'utf8')) as { pinnedCommitSha: string })
+        .pinnedCommitSha;
+      expect(pinnedSha).toMatch(/^[0-9a-f]{40}$/);
 
-      await when('the pin check sees a checkout at a different SHA', async () => {
-        warning = pinMismatchWarning(pinnedSha, 'f'.repeat(40));
-      });
+      warning = pinMismatchWarning(pinnedSha, 'f'.repeat(40));
 
-      await then('it returns a warning naming both SHAs and stays silent on a match', async () => {
-        expect(warning).toContain(pinnedSha);
-        expect(warning).toContain('f'.repeat(40));
-        expect(warning).toContain('running anyway');
-        expect(pinMismatchWarning(pinnedSha, pinnedSha)).toBeNull();
-      });
+      expect(warning).toContain(pinnedSha);
+      expect(warning).toContain('f'.repeat(40));
+      expect(warning).toContain('running anyway');
+      expect(pinMismatchWarning(pinnedSha, pinnedSha)).toBeNull();
     },
   );
 });
 
 describe('Conformance adapter protocol behavior', () => {
-  test.openspec('[XIMPL-05] Unknown operation declined honestly')(
+  test(
     'unknown operations exit 2 with a one-line reason and no output',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       const workDir = mkdtempSync(join(tmpdir(), 'ximpl-proto-'));
       try {
         const operationPath = join(workDir, 'operation.json');
         const outputPath = join(workDir, 'output.docx');
         let result: SpawnSyncReturns<string>;
 
-        await given('an operation descriptor outside the implemented set', async () => {
-          writeFileSync(operationPath, JSON.stringify({ operationName: 'rewriteEntireDocumentInLatin' }));
-        });
+        writeFileSync(operationPath, JSON.stringify({ operationName: 'rewriteEntireDocumentInLatin' }));
 
-        await when('the adapter is invoked with protocol v1', async () => {
-          result = spawnSync(
-            TSX_BIN,
-            [
-              ADAPTER_ENTRY,
-              '--protocol-version', '1',
-              '--operation', operationPath,
-              '--input', join(workDir, 'does-not-exist.docx'),
-              '--output', outputPath,
-            ],
-            { encoding: 'utf8', timeout: 60_000 },
-          );
-        });
+        result = spawnSync(
+          TSX_BIN,
+          [
+            ADAPTER_ENTRY,
+            '--protocol-version', '1',
+            '--operation', operationPath,
+            '--input', join(workDir, 'does-not-exist.docx'),
+            '--output', outputPath,
+          ],
+          { encoding: 'utf8', timeout: 60_000 },
+        );
 
-        await then('it exits 2, explains itself on stdout, and writes nothing', async () => {
-          expect(result!.status, result!.stderr).toBe(2);
-          expect(result!.stdout.trim()).toContain('does not implement');
-          expect(existsSync(outputPath)).toBe(false);
-        });
+        expect(result!.status, result!.stderr).toBe(2);
+        expect(result!.stdout.trim()).toContain('does not implement');
+        expect(existsSync(outputPath)).toBe(false);
       } finally {
         rmSync(workDir, { recursive: true, force: true });
       }
@@ -547,9 +511,9 @@ describe('Conformance adapter protocol behavior', () => {
     60_000,
   );
 
-  test.openspec('[XIMPL-07] Compatibility mode generation validates and declines honestly')(
+  test(
     'compatibility mode generation rejects malformed descriptors and declines unsupported modes',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       const workDir = mkdtempSync(join(tmpdir(), 'ximpl-compat-proto-'));
       try {
         const operationPath = join(workDir, 'operation.json');
@@ -558,79 +522,74 @@ describe('Conformance adapter protocol behavior', () => {
         let invalidBody!: SpawnSyncReturns<string>;
         let unsupported!: SpawnSyncReturns<string>;
 
-        await given('malformed and unsupported compatibility mode descriptors', async () => {});
 
-        await when('the adapter receives a nonnumeric mode and then mode 14', async () => {
-          writeFileSync(
-            operationPath,
-            JSON.stringify({
-              operationName: 'composeDocumentWithCompatibilityMode',
-              compatibilityMode: '15',
-              bodyText: 'Invalid mode type',
-            }),
-          );
-          malformed = spawnSync(
-            TSX_BIN,
-            [
-              ADAPTER_ENTRY,
-              '--protocol-version', '1',
-              '--operation', operationPath,
-              '--input', join(workDir, 'unused.docx'),
-              '--output', outputPath,
-            ],
-            { encoding: 'utf8', timeout: 60_000 },
-          );
+        writeFileSync(
+          operationPath,
+          JSON.stringify({
+            operationName: 'composeDocumentWithCompatibilityMode',
+            compatibilityMode: '15',
+            bodyText: 'Invalid mode type',
+          }),
+        );
+        malformed = spawnSync(
+          TSX_BIN,
+          [
+            ADAPTER_ENTRY,
+            '--protocol-version', '1',
+            '--operation', operationPath,
+            '--input', join(workDir, 'unused.docx'),
+            '--output', outputPath,
+          ],
+          { encoding: 'utf8', timeout: 60_000 },
+        );
 
-          writeFileSync(
-            operationPath,
-            JSON.stringify({
-              operationName: 'composeDocumentWithCompatibilityMode',
-              compatibilityMode: 15,
-              bodyText: 15,
-            }),
-          );
-          invalidBody = spawnSync(
-            TSX_BIN,
-            [
-              ADAPTER_ENTRY,
-              '--protocol-version', '1',
-              '--operation', operationPath,
-              '--input', join(workDir, 'unused.docx'),
-              '--output', outputPath,
-            ],
-            { encoding: 'utf8', timeout: 60_000 },
-          );
+        writeFileSync(
+          operationPath,
+          JSON.stringify({
+            operationName: 'composeDocumentWithCompatibilityMode',
+            compatibilityMode: 15,
+            bodyText: 15,
+          }),
+        );
+        invalidBody = spawnSync(
+          TSX_BIN,
+          [
+            ADAPTER_ENTRY,
+            '--protocol-version', '1',
+            '--operation', operationPath,
+            '--input', join(workDir, 'unused.docx'),
+            '--output', outputPath,
+          ],
+          { encoding: 'utf8', timeout: 60_000 },
+        );
 
-          writeFileSync(
-            operationPath,
-            JSON.stringify({
-              operationName: 'composeDocumentWithCompatibilityMode',
-              compatibilityMode: 14,
-              bodyText: 'Unsupported mode',
-            }),
-          );
-          unsupported = spawnSync(
-            TSX_BIN,
-            [
-              ADAPTER_ENTRY,
-              '--protocol-version', '1',
-              '--operation', operationPath,
-              '--input', join(workDir, 'unused.docx'),
-              '--output', outputPath,
-            ],
-            { encoding: 'utf8', timeout: 60_000 },
-          );
-        });
+        writeFileSync(
+          operationPath,
+          JSON.stringify({
+            operationName: 'composeDocumentWithCompatibilityMode',
+            compatibilityMode: 14,
+            bodyText: 'Unsupported mode',
+          }),
+        );
+        unsupported = spawnSync(
+          TSX_BIN,
+          [
+            ADAPTER_ENTRY,
+            '--protocol-version', '1',
+            '--operation', operationPath,
+            '--input', join(workDir, 'unused.docx'),
+            '--output', outputPath,
+          ],
+          { encoding: 'utf8', timeout: 60_000 },
+        );
 
-        await then('malformed inputs exit 1 and unsupported mode exits 2 without output', async () => {
-          expect(malformed.status, malformed.stderr).toBe(1);
-          expect(malformed.stderr).toContain('integer compatibilityMode');
-          expect(invalidBody.status, invalidBody.stderr).toBe(1);
-          expect(invalidBody.stderr).toContain('string bodyText');
-          expect(unsupported.status, unsupported.stderr).toBe(2);
-          expect(unsupported.stdout).toContain('only implements compatibilityMode 15');
-          expect(existsSync(outputPath)).toBe(false);
-        });
+        expect(malformed.status, malformed.stderr).toBe(1);
+        expect(malformed.stderr).toContain('integer compatibilityMode');
+        expect(invalidBody.status, invalidBody.stderr).toBe(1);
+        expect(invalidBody.stderr).toContain('string bodyText');
+        expect(unsupported.status, unsupported.stderr).toBe(2);
+        expect(unsupported.stdout).toContain('only implements compatibilityMode 15');
+        expect(existsSync(outputPath)).toBe(false);
       } finally {
         rmSync(workDir, { recursive: true, force: true });
       }
@@ -638,36 +597,30 @@ describe('Conformance adapter protocol behavior', () => {
     120_000,
   );
 
-  test.openspec('[XIMPL-06] Protocol version mismatch exits with code 3')(
+  test(
     'an unknown protocol version exits 3',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       const workDir = mkdtempSync(join(tmpdir(), 'ximpl-ver-'));
       try {
         const operationPath = join(workDir, 'operation.json');
         let result: SpawnSyncReturns<string>;
 
-        await given('a valid operation descriptor', async () => {
-          writeFileSync(operationPath, JSON.stringify({ operationName: 'acceptAllTrackedChanges' }));
-        });
+        writeFileSync(operationPath, JSON.stringify({ operationName: 'acceptAllTrackedChanges' }));
 
-        await when('the adapter is invoked with protocol v999', async () => {
-          result = spawnSync(
-            TSX_BIN,
-            [
-              ADAPTER_ENTRY,
-              '--protocol-version', '999',
-              '--operation', operationPath,
-              '--input', join(workDir, 'unused.docx'),
-              '--output', join(workDir, 'unused-out.docx'),
-            ],
-            { encoding: 'utf8', timeout: 60_000 },
-          );
-        });
+        result = spawnSync(
+          TSX_BIN,
+          [
+            ADAPTER_ENTRY,
+            '--protocol-version', '999',
+            '--operation', operationPath,
+            '--input', join(workDir, 'unused.docx'),
+            '--output', join(workDir, 'unused-out.docx'),
+          ],
+          { encoding: 'utf8', timeout: 60_000 },
+        );
 
-        await then('it exits 3 and names the protocol it speaks', async () => {
-          expect(result!.status, result!.stderr).toBe(3);
-          expect(result!.stdout).toContain('protocol v1');
-        });
+        expect(result!.status, result!.stderr).toBe(3);
+        expect(result!.stdout).toContain('protocol v1');
       } finally {
         rmSync(workDir, { recursive: true, force: true });
       }

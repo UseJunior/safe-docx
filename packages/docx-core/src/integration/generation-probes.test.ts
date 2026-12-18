@@ -21,19 +21,13 @@
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterAll, beforeAll, describe, expect } from 'vitest';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { createZipBuffer } from '../primitives/zip.js';
 import {
   ConvertProbeError,
   probeDocxIdentity,
   probeDocxToPdf,
 } from './generation-probes.js';
-
-const TEST_FEATURE = 'add-docx-generation';
-const test = testAllure
-  .epic('Document Generation')
-  .withLabels({ feature: TEST_FEATURE });
 
 let workDir: string;
 
@@ -116,181 +110,134 @@ afterAll(() => {
 });
 
 describe('Traceability: generation probes reject failed conversions', () => {
-  test('rejects a converter that failed after writing an output file', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('rejects a converter that failed after writing an output file', async () => {
     // The #796 reproduction: a non-zero exit alongside a partial output file.
     // The old pass condition ("a file exists") accepted this.
-    const soffice = await given('a converter that writes a truncated docx then exits 1', () =>
-      makeStubConverter({
+    const soffice = await makeStubConverter({
         name: 'fails-after-writing',
         ext: 'docx',
         writes: TRUNCATED_PACKAGE,
         stderr: 'Error: source file could not be loaded\n',
         exitCode: 1,
-      }),
-    );
+      });
 
     let failure: unknown;
     let returned: unknown;
-    await when('the identity probe runs', async () => {
+    {
       try {
         returned = await probeDocxIdentity(GENERATED, soffice);
       } catch (error) {
         failure = error;
       }
-    });
+    }
 
-    await then('the exit status and the captured stderr both reach the caller', () => {
-      // Stated as a behaviour first: before #796 this resolved, handing back
-      // the 11-byte stand-in as `savedPackage`.
-      expect(returned).toBeUndefined();
-      expect(failure).toBeInstanceOf(ConvertProbeError);
-      expect((failure as ConvertProbeError).diagnostics.exitCode).toBe(1);
-      expect((failure as ConvertProbeError).diagnostics.signal).toBeNull();
-      expect((failure as ConvertProbeError).diagnostics.output).toContain(
-        'source file could not be loaded',
-      );
-      expect((failure as Error).message).toContain('exit 1');
-      expect((failure as Error).message).toContain('source file could not be loaded');
-    });
+    expect(returned).toBeUndefined();
+    expect(failure).toBeInstanceOf(ConvertProbeError);
+    expect((failure as ConvertProbeError).diagnostics.exitCode).toBe(1);
+    expect((failure as ConvertProbeError).diagnostics.signal).toBeNull();
+    expect((failure as ConvertProbeError).diagnostics.output).toContain(
+      'source file could not be loaded',
+    );
+    expect((failure as Error).message).toContain('exit 1');
+    expect((failure as Error).message).toContain('source file could not be loaded');
   });
 
-  test('rejects a failed run even when its output would have passed inspection', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('rejects a failed run even when its output would have passed inspection', async () => {
     // Isolates the exit-status check. Every other check in the probe passes
     // on these bytes — the file exists, is non-empty, and is a readable
     // package — so the ONLY thing that can reject this run is the converter's
     // own verdict. Without this case the status check is covered incidentally
     // by artifacts that happen to fail inspection too, and deleting it leaves
     // the suite green.
-    const soffice = await given('a converter that writes a readable package then exits 77', async () =>
-      makeStubConverter({
+    const soffice = await makeStubConverter({
         name: 'fails-with-good-output',
         ext: 'docx',
         writes: await readablePackage(),
         stderr: 'Warning: the document was recovered\n',
         exitCode: 77,
-      }),
-    );
+      });
 
     let failure: unknown;
     let returned: unknown;
-    await when('the identity probe runs', async () => {
+    {
       try {
         returned = await probeDocxIdentity(GENERATED, soffice);
       } catch (error) {
         failure = error;
       }
-    });
+    }
 
-    await then('a non-zero exit is disqualifying on its own', () => {
-      expect(returned).toBeUndefined();
-      expect(failure).toBeInstanceOf(ConvertProbeError);
-      expect((failure as ConvertProbeError).diagnostics.exitCode).toBe(77);
-      expect((failure as Error).message).toContain('exit 77');
-    });
+    expect(returned).toBeUndefined();
+    expect(failure).toBeInstanceOf(ConvertProbeError);
+    expect((failure as ConvertProbeError).diagnostics.exitCode).toBe(77);
+    expect((failure as Error).message).toContain('exit 77');
   });
 
-  test('rejects an empty output file left by a converter that exited 0', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
-    const soffice = await given('a converter that writes zero bytes and succeeds', () =>
-      makeStubConverter({
+  test('rejects an empty output file left by a converter that exited 0', async () => {
+    const soffice = await makeStubConverter({
         name: 'writes-empty',
         ext: 'docx',
         writes: Buffer.alloc(0),
-      }),
-    );
+      });
 
     let failure: unknown;
-    await when('the identity probe runs', async () => {
+    {
       try {
         await probeDocxIdentity(GENERATED, soffice);
       } catch (error) {
         failure = error;
       }
-    });
+    }
 
-    await then('an empty file is not mistaken for a package', () => {
-      expect(failure).toBeInstanceOf(ConvertProbeError);
-      expect((failure as Error).message).toContain('empty');
-    });
+    expect(failure).toBeInstanceOf(ConvertProbeError);
+    expect((failure as Error).message).toContain('empty');
   });
 
-  test('rejects a docx that is not a readable package despite a clean exit', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('rejects a docx that is not a readable package despite a clean exit', async () => {
     // Exit 0, file present, non-zero length — everything the old check looked
     // at. Only reading the package catches this.
-    const soffice = await given('a converter that writes a truncated zip and succeeds', () =>
-      makeStubConverter({
+    const soffice = await makeStubConverter({
         name: 'writes-truncated-zip',
         ext: 'docx',
         writes: TRUNCATED_PACKAGE,
-      }),
-    );
+      });
 
     let failure: unknown;
-    await when('the identity probe runs', async () => {
+    {
       try {
         await probeDocxIdentity(GENERATED, soffice);
       } catch (error) {
         failure = error;
       }
-    });
+    }
 
-    await then('the probe reports an unreadable package rather than a pass', () => {
-      expect(failure).toBeInstanceOf(ConvertProbeError);
-      expect((failure as ConvertProbeError).diagnostics.exitCode).toBe(0);
-      expect((failure as Error).message).toMatch(/not a readable ZIP|no _rels\/\.rels/);
-    });
+    expect(failure).toBeInstanceOf(ConvertProbeError);
+    expect((failure as ConvertProbeError).diagnostics.exitCode).toBe(0);
+    expect((failure as Error).message).toMatch(/not a readable ZIP|no _rels\/\.rels/);
   });
 
-  test('rejects a docx with no package relationships part', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
-    const soffice = await given('a converter that writes a zip with no _rels/.rels', async () =>
-      makeStubConverter({
+  test('rejects a docx with no package relationships part', async () => {
+    const soffice = await makeStubConverter({
         name: 'writes-no-package-rels',
         ext: 'docx',
         writes: await createZipBuffer({ 'word/document.xml': '<w:document/>' }),
-      }),
-    );
+      });
 
     let failure: unknown;
-    await when('the identity probe runs', async () => {
+    {
       try {
         await probeDocxIdentity(GENERATED, soffice);
       } catch (error) {
         failure = error;
       }
-    });
+    }
 
-    await then('a readable zip is still not a package', () => {
-      expect(failure).toBeInstanceOf(ConvertProbeError);
-      expect((failure as Error).message).toContain('_rels/.rels');
-    });
+    expect(failure).toBeInstanceOf(ConvertProbeError);
+    expect((failure as Error).message).toContain('_rels/.rels');
   });
 
-  test('rejects a docx whose relationships declare no main document', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
-    const soffice = await given('a converter that writes rels without an officeDocument type', async () =>
-      makeStubConverter({
+  test('rejects a docx whose relationships declare no main document', async () => {
+    const soffice = await makeStubConverter({
         name: 'writes-no-office-document-rel',
         ext: 'docx',
         writes: await createZipBuffer({
@@ -302,31 +249,23 @@ describe('Traceability: generation probes reject failed conversions', () => {
             `Target="docProps/core.xml"/></Relationships>`,
           'word/document.xml': '<w:document/>',
         }),
-      }),
-    );
+      });
 
     let failure: unknown;
-    await when('the identity probe runs', async () => {
+    {
       try {
         await probeDocxIdentity(GENERATED, soffice);
       } catch (error) {
         failure = error;
       }
-    });
+    }
 
-    await then('the missing officeDocument relationship is named', () => {
-      expect(failure).toBeInstanceOf(ConvertProbeError);
-      expect((failure as Error).message).toContain('officeDocument relationship');
-    });
+    expect(failure).toBeInstanceOf(ConvertProbeError);
+    expect((failure as Error).message).toContain('officeDocument relationship');
   });
 
-  test('rejects a docx whose main-document relationship dangles', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
-    const soffice = await given('a converter that writes rels pointing at an absent part', async () =>
-      makeStubConverter({
+  test('rejects a docx whose main-document relationship dangles', async () => {
+    const soffice = await makeStubConverter({
         name: 'writes-dangling-main-part',
         ext: 'docx',
         writes: await createZipBuffer({
@@ -338,163 +277,116 @@ describe('Traceability: generation probes reject failed conversions', () => {
             `Target="word/absent.xml"/></Relationships>`,
           'word/document.xml': '<w:document/>',
         }),
-      }),
-    );
+      });
 
     let failure: unknown;
-    await when('the identity probe runs', async () => {
+    {
       try {
         await probeDocxIdentity(GENERATED, soffice);
       } catch (error) {
         failure = error;
       }
-    });
+    }
 
-    await then('the probe follows the relationship rather than guessing the path', () => {
-      // word/document.xml IS present; only the declared target is absent. A
-      // probe that assumed the conventional path would pass this package.
-      expect(failure).toBeInstanceOf(ConvertProbeError);
-      expect((failure as Error).message).toContain('word/absent.xml');
-    });
+    expect(failure).toBeInstanceOf(ConvertProbeError);
+    expect((failure as Error).message).toContain('word/absent.xml');
   });
 
-  test('rejects a pdf with no %PDF- header', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
-    const soffice = await given('a converter that writes non-pdf bytes and succeeds', () =>
-      makeStubConverter({
+  test('rejects a pdf with no %PDF- header', async () => {
+    const soffice = await makeStubConverter({
         name: 'writes-headerless-pdf',
         ext: 'pdf',
         writes: Buffer.from('this is not a pdf at all, but it does end with %%EOF', 'latin1'),
-      }),
-    );
+      });
 
     let failure: unknown;
-    await when('the pdf probe runs', async () => {
+    {
       try {
         await probeDocxToPdf(GENERATED, soffice);
       } catch (error) {
         failure = error;
       }
-    });
+    }
 
-    await then('the missing header is reported even though a trailer is present', () => {
-      expect(failure).toBeInstanceOf(ConvertProbeError);
-      expect((failure as Error).message).toContain('%PDF- header');
-    });
+    expect(failure).toBeInstanceOf(ConvertProbeError);
+    expect((failure as Error).message).toContain('%PDF- header');
   });
 
-  test('rejects a truncated PDF that still carries the %PDF- header', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('rejects a truncated PDF that still carries the %PDF- header', async () => {
     // The magic-byte assertion the PDF probe's caller makes passes on these
     // bytes; only the trailer check does not.
-    const soffice = await given('a converter that writes a headed but unterminated pdf', () =>
-      makeStubConverter({
+    const soffice = await makeStubConverter({
         name: 'writes-truncated-pdf',
         ext: 'pdf',
         writes: TRUNCATED_PDF,
-      }),
-    );
+      });
 
     let failure: unknown;
-    await when('the pdf probe runs', async () => {
+    {
       try {
         await probeDocxToPdf(GENERATED, soffice);
       } catch (error) {
         failure = error;
       }
-    });
+    }
 
-    await then('the missing %%EOF trailer is reported', () => {
-      expect(TRUNCATED_PDF.subarray(0, 5).toString('latin1')).toBe('%PDF-');
-      expect(TRUNCATED_PDF.length).toBeGreaterThan(0);
-      expect(failure).toBeInstanceOf(ConvertProbeError);
-      expect((failure as Error).message).toContain('%%EOF');
-    });
+    expect(TRUNCATED_PDF.subarray(0, 5).toString('latin1')).toBe('%PDF-');
+    expect(TRUNCATED_PDF.length).toBeGreaterThan(0);
+    expect(failure).toBeInstanceOf(ConvertProbeError);
+    expect((failure as Error).message).toContain('%%EOF');
   });
 
-  test('control: a clean run producing a readable package passes', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('control: a clean run producing a readable package passes', async () => {
     // Green control for the three docx rejections above. Same stub harness,
     // same code path; only the produced artifact differs.
-    const soffice = await given('a converter that writes a readable package and exits 0', async () =>
-      makeStubConverter({
+    const soffice = await makeStubConverter({
         name: 'writes-readable-package',
         ext: 'docx',
         writes: await readablePackage(),
-      }),
-    );
+      });
 
-    const probe = await when('the identity probe runs', () =>
-      probeDocxIdentity(GENERATED, soffice),
-    );
+    const probe = await probeDocxIdentity(GENERATED, soffice);
 
-    await then('the probe returns the saved package and a clean status', () => {
-      expect(probe.savedPackage.length).toBeGreaterThan(0);
-      expect(probe.diagnostics.exitCode).toBe(0);
-      expect(probe.diagnostics.signal).toBeNull();
-    });
+    expect(probe.savedPackage.length).toBeGreaterThan(0);
+    expect(probe.diagnostics.exitCode).toBe(0);
+    expect(probe.diagnostics.signal).toBeNull();
   });
 
-  test('control: a clean run producing a complete PDF passes', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
-    const soffice = await given('a converter that writes a terminated pdf and exits 0', () =>
-      makeStubConverter({
+  test('control: a clean run producing a complete PDF passes', async () => {
+    const soffice = await makeStubConverter({
         name: 'writes-complete-pdf',
         ext: 'pdf',
         writes: COMPLETE_PDF,
-      }),
-    );
+      });
 
-    const probe = await when('the pdf probe runs', () => probeDocxToPdf(GENERATED, soffice));
+    const probe = await probeDocxToPdf(GENERATED, soffice);
 
-    await then('the probe returns the pdf and a clean status', () => {
-      expect(probe.pdf.subarray(0, 5).toString('latin1')).toBe('%PDF-');
-      expect(probe.diagnostics.exitCode).toBe(0);
-    });
+    expect(probe.pdf.subarray(0, 5).toString('latin1')).toBe('%PDF-');
+    expect(probe.diagnostics.exitCode).toBe(0);
   });
 
-  test('rejects a converter that produced no output at all', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('rejects a converter that produced no output at all', async () => {
     // The pre-existing load-failure path, kept because real LibreOffice
     // signals a load failure this way: exit 0, stderr text, and no file.
     // The status check added for #796 does not cover it.
-    const soffice = await given('a converter that writes nothing and exits 0', () =>
-      makeStubConverter({
+    const soffice = await makeStubConverter({
         name: 'writes-nothing',
         ext: 'docx',
         stderr: 'Error: source file could not be loaded\n',
-      }),
-    );
+      });
 
     let failure: unknown;
-    await when('the identity probe runs', async () => {
+    {
       try {
         await probeDocxIdentity(GENERATED, soffice);
       } catch (error) {
         failure = error;
       }
-    });
+    }
 
-    await then('the load-failure diagnosis still fires, with the stderr attached', () => {
-      expect(failure).toBeInstanceOf(ConvertProbeError);
-      expect((failure as ConvertProbeError).diagnostics.exitCode).toBe(0);
-      expect((failure as Error).message).toContain('likely a load failure');
-      expect((failure as Error).message).toContain('source file could not be loaded');
-    });
+    expect(failure).toBeInstanceOf(ConvertProbeError);
+    expect((failure as ConvertProbeError).diagnostics.exitCode).toBe(0);
+    expect((failure as Error).message).toContain('likely a load failure');
+    expect((failure as Error).message).toContain('source file could not be loaded');
   });
 });

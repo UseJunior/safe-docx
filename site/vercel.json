@@ -11,7 +11,9 @@
     { "source": "/about", "destination": "https://usejunior.com/developer-tools/safe-docx", "statusCode": 301 },
     { "source": "/trust", "destination": "https://usejunior.com/developer-tools/safe-docx#trust", "statusCode": 301 },
     { "source": "/trust/traceability/docx-core", "destination": "https://github.com/UseJunior/safe-docx/blob/main/spec-compliance/CONFORMANCE.md", "statusCode": 301 },
+    { "source": "/trust/traceability/docx-core/index.html", "destination": "https://github.com/UseJunior/safe-docx/blob/main/spec-compliance/CONFORMANCE.md", "statusCode": 301 },
     { "source": "/trust/traceability/safe-docx", "destination": "https://github.com/UseJunior/safe-docx/blob/main/packages/docx-mcp/docs/tool-reference.generated.md", "statusCode": 301 },
+    { "source": "/trust/traceability/safe-docx/index.html", "destination": "https://github.com/UseJunior/safe-docx/blob/main/packages/docx-mcp/docs/tool-reference.generated.md", "statusCode": 301 },
     { "source": "/trust/:path*", "destination": "https://usejunior.com/developer-tools/safe-docx#trust", "statusCode": 301 },
     { "source": "/((?!labs/docx-compare(?:/|$)).*)", "destination": "https://usejunior.com/developer-tools/safe-docx", "statusCode": 301 }
   ],

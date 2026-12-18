@@ -1,15 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
-import { testAllure } from '../../docx-core/src/testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { readPullDocx } from './create/pull-docx.js';
 import { importDocxToMarkdoc } from './import.js';
 
-const test = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: 'ZIP Entry Name Safety',
-  story: 'Issue 1738 refuse unsafe or shadowing ZIP entry names on pull and import',
-  severity: 'critical',
-});
 
 const REAL_DOCX = new URL('../../../tests/test_documents/open-agreements/letter-of-intent.docx', import.meta.url);
 

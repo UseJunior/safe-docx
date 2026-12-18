@@ -6,8 +6,7 @@
  * open → edit → download (clean + tracked) — preserves document structure
  * including tables, XML declarations, and produces correct tracked changes.
  */
-import { describe, expect, afterEach } from 'vitest';
-import { testAllure as test, type AllureBddContext } from '../testing/allure-test.js';
+import { describe, expect, afterEach, test } from 'vitest';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -160,7 +159,7 @@ async function applyFirstUniqueReplacement(
 describe('Open Agreements E2E: Mutual NDA', () => {
   registerTempCleanup();
 
-  test('no-edit round-trip produces zero false tracked changes', async ({ given, when, then, and }: AllureBddContext) => {
+  test('no-edit round-trip produces zero false tracked changes', async () => {
     let mgr: ReturnType<typeof createMgr>;
     let filePath: string;
     let docPath: string;
@@ -168,7 +167,7 @@ describe('Open Agreements E2E: Mutual NDA', () => {
     let trackedPath: string;
     let dlRes: Awaited<ReturnType<typeof save>>;
 
-    await given('the Mutual NDA fixture is open with no edits applied', async () => {
+    {
       mgr = createMgr();
       docPath = fixtureDocx('mutual-nda.docx');
       const tmpDir = await makeTempDir();
@@ -177,28 +176,26 @@ describe('Open Agreements E2E: Mutual NDA', () => {
       filePath = openRes.file_path as string;
       cleanPath = path.join(tmpDir, 'nda-nochange-clean.docx');
       trackedPath = path.join(tmpDir, 'nda-nochange-tracked.docx');
-    });
+    }
 
-    await when('both clean and tracked outputs are saved without any edits', async () => {
-      dlRes = await save(mgr, {
-        file_path: filePath,
-        save_to_local_path: cleanPath,
-        save_format: 'both',
-        tracked_save_to_local_path: trackedPath,
-        tracked_changes_author: E2E_AUTHOR,
-      });
-      expect(dlRes.success).toBe(true);
+    dlRes = await save(mgr, {
+      file_path: filePath,
+      save_to_local_path: cleanPath,
+      save_format: 'both',
+      tracked_save_to_local_path: trackedPath,
+      tracked_changes_author: E2E_AUTHOR,
     });
+    expect(dlRes.success).toBe(true);
 
-    await then('the save produces zero false tracked changes from write-time markup', () => {
+    {
       const stats = (dlRes as Record<string, unknown>).tracked_changes_stats as
         { insertions: number; deletions: number; modifications: number } | undefined;
       expect(stats).toBeDefined();
       const totalChanges = (stats!.insertions + stats!.deletions + stats!.modifications);
       expect(totalChanges).toBe(0);
       expect((dlRes as Record<string, unknown>).tracked_changes_source).toBe('write-time');
-    });
-    await and('tables and XML declarations are preserved in both output variants', async () => {
+    }
+    {
       const origZip = await DocxZip.load(await fs.readFile(docPath) as Buffer);
       const origDocXml = await origZip.readText('word/document.xml');
       const origTables = countTables(origDocXml);
@@ -213,10 +210,10 @@ describe('Open Agreements E2E: Mutual NDA', () => {
       expect(countTables(trackedDocXml)).toBeGreaterThanOrEqual(origTables);
       expect(hasXmlDeclaration(cleanDocXml)).toBe(true);
       expect(hasXmlDeclaration(trackedDocXml)).toBe(true);
-    });
+    }
   });
 
-  test('single word edit produces correct tracked changes and preserves tables', async ({ given, when, then, and }: AllureBddContext) => {
+  test('single word edit produces correct tracked changes and preserves tables', async () => {
     let mgr: ReturnType<typeof createMgr>;
     let filePath: string;
     let docPath: string;
@@ -226,7 +223,7 @@ describe('Open Agreements E2E: Mutual NDA', () => {
     let cleanDocXml: string;
     let trackedDocXml: string;
 
-    await given('the Mutual NDA fixture is open with "partnership" replaced by "collaboration"', async () => {
+    {
       mgr = createMgr();
       docPath = fixtureDocx('mutual-nda.docx');
       const tmpDir = await makeTempDir();
@@ -244,7 +241,7 @@ describe('Open Agreements E2E: Mutual NDA', () => {
       });
       expect(grepRes.success).toBe(true);
       const matches = (grepRes as Record<string, unknown>).matches as Array<{ para_id: string }>;
-      if (matches.length === 0) return;
+      expect(matches.length).toBeGreaterThan(0);
 
       const paraId = matches[0]!.para_id;
       const editRes = await replaceText(mgr, {
@@ -258,9 +255,9 @@ describe('Open Agreements E2E: Mutual NDA', () => {
 
       cleanPath = path.join(tmpDir, 'nda-edited-clean.docx');
       trackedPath = path.join(tmpDir, 'nda-edited-tracked.docx');
-    });
+    }
 
-    await when('both clean and tracked outputs are saved', async () => {
+    {
       dlRes = await save(mgr, {
         file_path: filePath,
         save_to_local_path: cleanPath,
@@ -274,9 +271,9 @@ describe('Open Agreements E2E: Mutual NDA', () => {
       cleanDocXml = await cleanZip.readText('word/document.xml');
       const trackedZip = await DocxZip.load(await fs.readFile(trackedPath) as Buffer);
       trackedDocXml = await trackedZip.readText('word/document.xml');
-    });
+    }
 
-    await then('both outputs contain the replacement word and tracked changes are minimal', () => {
+    {
       expect(concatRunText(cleanDocXml)).toContain('collaboration');
       expect(concatRunText(trackedDocXml)).toContain('collaboration');
 
@@ -287,8 +284,8 @@ describe('Open Agreements E2E: Mutual NDA', () => {
       expect(totalChanges).toBeGreaterThan(0);
       expect(totalChanges).toBeLessThan(10);
       expect((dlRes as Record<string, unknown>).tracked_changes_source).toBe('write-time');
-    });
-    await and('tables, XML declarations, and most zip entries are unchanged', async () => {
+    }
+    {
       const origZip = await DocxZip.load(await fs.readFile(docPath) as Buffer);
       const origDocXml = await origZip.readText('word/document.xml');
       const origTables = countTables(origDocXml);
@@ -299,7 +296,7 @@ describe('Open Agreements E2E: Mutual NDA', () => {
 
       const { unchanged, total } = await countUnchangedEntries(docPath, cleanPath);
       expect(unchanged).toBeGreaterThanOrEqual(total - 2);
-    });
+    }
   });
 });
 
@@ -310,14 +307,14 @@ describe('Open Agreements E2E: Mutual NDA', () => {
 describe('Open Agreements E2E: Letter of Intent', () => {
   registerTempCleanup();
 
-  test('no-edit round-trip produces zero false tracked changes', async ({ given, when, then, and }: AllureBddContext) => {
+  test('no-edit round-trip produces zero false tracked changes', async () => {
     let mgr: ReturnType<typeof createMgr>;
     let filePath: string;
     let cleanPath: string;
     let trackedPath: string;
     let dlRes: Awaited<ReturnType<typeof save>>;
 
-    await given('the Letter of Intent fixture is open with no edits applied', async () => {
+    {
       mgr = createMgr();
       const docPath = fixtureDocx('letter-of-intent.docx');
       const tmpDir = await makeTempDir();
@@ -326,28 +323,26 @@ describe('Open Agreements E2E: Letter of Intent', () => {
       filePath = openRes.file_path as string;
       cleanPath = path.join(tmpDir, 'loi-nochange-clean.docx');
       trackedPath = path.join(tmpDir, 'loi-nochange-tracked.docx');
-    });
+    }
 
-    await when('both clean and tracked outputs are saved without any edits', async () => {
-      dlRes = await save(mgr, {
-        file_path: filePath,
-        save_to_local_path: cleanPath,
-        save_format: 'both',
-        tracked_save_to_local_path: trackedPath,
-        tracked_changes_author: E2E_AUTHOR,
-      });
-      expect(dlRes.success).toBe(true);
+    dlRes = await save(mgr, {
+      file_path: filePath,
+      save_to_local_path: cleanPath,
+      save_format: 'both',
+      tracked_save_to_local_path: trackedPath,
+      tracked_changes_author: E2E_AUTHOR,
     });
+    expect(dlRes.success).toBe(true);
 
-    await then('zero false tracked changes are produced from write-time markup', () => {
+    {
       const stats = (dlRes as Record<string, unknown>).tracked_changes_stats as
         { insertions: number; deletions: number; modifications: number } | undefined;
       expect(stats).toBeDefined();
       const totalChanges = (stats!.insertions + stats!.deletions + stats!.modifications);
       expect(totalChanges).toBe(0);
       expect((dlRes as Record<string, unknown>).tracked_changes_source).toBe('write-time');
-    });
-    await and('XML declarations are preserved in both outputs', async () => {
+    }
+    {
       const cleanZip = await DocxZip.load(await fs.readFile(cleanPath) as Buffer);
       const cleanDocXml = await cleanZip.readText('word/document.xml');
       expect(hasXmlDeclaration(cleanDocXml)).toBe(true);
@@ -355,10 +350,10 @@ describe('Open Agreements E2E: Letter of Intent', () => {
       const trackedZip = await DocxZip.load(await fs.readFile(trackedPath) as Buffer);
       const trackedDocXml = await trackedZip.readText('word/document.xml');
       expect(hasXmlDeclaration(trackedDocXml)).toBe(true);
-    });
+    }
   });
 
-  test('single word edit produces correct tracked changes', async ({ given, when, then, and }: AllureBddContext) => {
+  test('single word edit produces correct tracked changes', async () => {
     let mgr: ReturnType<typeof createMgr>;
     let filePath: string;
     let docPath: string;
@@ -368,7 +363,7 @@ describe('Open Agreements E2E: Letter of Intent', () => {
     let cleanDocXml: string;
     let trackedDocXml: string;
 
-    await given('the Letter of Intent fixture is open with "agreement" replaced by "arrangement"', async () => {
+    {
       mgr = createMgr();
       docPath = fixtureDocx('letter-of-intent.docx');
       const tmpDir = await makeTempDir();
@@ -388,7 +383,7 @@ describe('Open Agreements E2E: Letter of Intent', () => {
       expect(grepRes.success).toBe(true);
       const matches = (grepRes as Record<string, unknown>).matches as Array<{ para_id: string }>;
 
-      if (matches.length === 0) return;
+      expect(matches.length).toBeGreaterThan(0);
 
       const paraId = matches[0]!.para_id;
       const editRes = await replaceText(mgr, {
@@ -402,9 +397,9 @@ describe('Open Agreements E2E: Letter of Intent', () => {
 
       cleanPath = path.join(tmpDir, 'loi-edited-clean.docx');
       trackedPath = path.join(tmpDir, 'loi-edited-tracked.docx');
-    });
+    }
 
-    await when('both clean and tracked outputs are saved', async () => {
+    {
       dlRes = await save(mgr, {
         file_path: filePath,
         save_to_local_path: cleanPath,
@@ -418,9 +413,9 @@ describe('Open Agreements E2E: Letter of Intent', () => {
       cleanDocXml = await cleanZip.readText('word/document.xml');
       const trackedZip = await DocxZip.load(await fs.readFile(trackedPath) as Buffer);
       trackedDocXml = await trackedZip.readText('word/document.xml');
-    });
+    }
 
-    await then('both outputs contain the replacement word and tracked changes are minimal', () => {
+    {
       // Write-time redlines are char-level minimal diffs, so the new word can
       // span multiple runs (e.g. "a" + "rrang" + "ement"). Assert on the
       // concatenated run text, which is robust to run boundaries and the
@@ -435,11 +430,9 @@ describe('Open Agreements E2E: Letter of Intent', () => {
       expect(totalChanges).toBeGreaterThan(0);
       expect(totalChanges).toBeLessThan(10);
       expect((dlRes as Record<string, unknown>).tracked_changes_source).toBe('write-time');
-    });
-    await and('XML declarations are preserved in both outputs', () => {
-      expect(hasXmlDeclaration(cleanDocXml)).toBe(true);
-      expect(hasXmlDeclaration(trackedDocXml)).toBe(true);
-    });
+    }
+    expect(hasXmlDeclaration(cleanDocXml)).toBe(true);
+    expect(hasXmlDeclaration(trackedDocXml)).toBe(true);
   });
 });
 
@@ -452,7 +445,7 @@ describe('Open Agreements E2E: Run-fragmented templates preserve table structure
   ] as const;
 
   for (const fixture of fixtures) {
-    test(`${fixture} preserves table structure through a write-time tracked save`, async ({ given, when, then, and }: AllureBddContext) => {
+    test(`${fixture} preserves table structure through a write-time tracked save`, async () => {
       let mgr: ReturnType<typeof createMgr>;
       let filePath: string;
       let docPath: string;
@@ -464,7 +457,7 @@ describe('Open Agreements E2E: Run-fragmented templates preserve table structure
       let cleanDocXml: string;
       let trackedDocXml: string;
 
-      await given(`the ${fixture} fixture is open with a unique replacement applied`, async () => {
+      {
         mgr = createMgr();
         docPath = fixtureDocx(fixture);
         const tmpDir = await makeTempDir();
@@ -479,9 +472,9 @@ describe('Open Agreements E2E: Run-fragmented templates preserve table structure
 
         cleanPath = path.join(tmpDir, `${fixture}.edited.clean.docx`);
         trackedPath = path.join(tmpDir, `${fixture}.edited.tracked.docx`);
-      });
+      }
 
-      await when('both clean and tracked outputs are saved', async () => {
+      {
         dlRes = await save(mgr, {
           file_path: filePath,
           save_to_local_path: cleanPath,
@@ -497,17 +490,17 @@ describe('Open Agreements E2E: Run-fragmented templates preserve table structure
         origDocXml = await origZip.readText('word/document.xml');
         cleanDocXml = await cleanZip.readText('word/document.xml');
         trackedDocXml = await trackedZip.readText('word/document.xml');
-      });
+      }
 
-      await then('the redline is write-time markup and table counts are preserved', () => {
+      {
         expect((dlRes as Record<string, unknown>).tracked_changes_source).toBe('write-time');
 
         const origTables = countTables(origDocXml);
         expect(origTables).toBeGreaterThan(0);
         expect(countTables(cleanDocXml)).toBe(origTables);
         expect(countTables(trackedDocXml)).toBeGreaterThanOrEqual(origTables);
-      });
-      await and('the replacement text appears in both outputs and tracked changes are minimal', () => {
+      }
+      {
         expect(concatRunText(cleanDocXml)).toContain(newText);
         expect(concatRunText(trackedDocXml)).toContain(newText);
 
@@ -516,7 +509,7 @@ describe('Open Agreements E2E: Run-fragmented templates preserve table structure
         const totalChanges = stats.insertions + stats.deletions + stats.modifications;
         expect(totalChanges).toBeGreaterThan(0);
         expect(totalChanges).toBeLessThan(20);
-      });
+      }
     });
   }
 });

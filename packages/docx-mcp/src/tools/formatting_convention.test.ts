@@ -1,9 +1,8 @@
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, vi } from 'vitest';
+import { describe, expect, vi, test } from 'vitest';
 import { DocxDocument, getParagraphRuns } from '@usejunior/docx-core';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { makeDocxWithDocumentXml } from '../testing/docx_test_utils.js';
 import { openSession, registerCleanup, assertSuccess } from '../testing/session-test-utils.js';
 import { SessionManager } from '../session/manager.js';
@@ -72,9 +71,6 @@ async function withSimulatedUnresolved<T>(
   }
 }
 
-const test = testAllure
-  .epic('Document Editing')
-  .withLabels({ feature: 'Formatting Convention Check' });
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CORPUS = path.resolve(__dirname, '../../../../tests/test_documents');
@@ -414,42 +410,31 @@ describe('formatting-convention check', () => {
     ).toHaveLength(1);
   });
 
-  test('NEGATIVE CONTROL: a seeded off-convention insertion makes the check go red', async ({
-    given,
-    when,
-    then,
-    and,
-  }: AllureBddContext) => {
+  test('NEGATIVE CONTROL: a seeded off-convention insertion makes the check go red', async () => {
     let total = 0;
     let warnings: string[] = [];
 
-    await given('a document whose defined terms are bold italic by convention', async () => {
-      total = definedTermPopulation(await loadDoc(CONVENTION_BODY));
-      expect(total).toBeGreaterThanOrEqual(DEFAULT_MIN_INSTANCES);
-    });
+    total = definedTermPopulation(await loadDoc(CONVENTION_BODY));
+    expect(total).toBeGreaterThanOrEqual(DEFAULT_MIN_INSTANCES);
 
-    await when('a deliberately plain defined term is inserted', async () => {
-      warnings = await check(
-        CONVENTION_BODY + TARGET_PLAIN,
-        CONVENTION_BODY + insertedDefinedTermParagraph({}),
-        INSERTED_DEFINED_TERM_TEXT,
-      );
-    });
+    warnings = await check(
+      CONVENTION_BODY + TARGET_PLAIN,
+      CONVENTION_BODY + insertedDefinedTermParagraph({}),
+      INSERTED_DEFINED_TERM_TEXT,
+    );
 
-    await then('exactly one divergence warning is produced', () => {
-      expect(warnings).toHaveLength(1);
-      expect(warnings[0]).toContain(FORMATTING_CONVENTION_WARNING_CODE);
-      expect(warnings[0]).toContain('inline defined term');
-    });
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain(FORMATTING_CONVENTION_WARNING_CODE);
+    expect(warnings[0]).toContain('inline defined term');
 
-    await and('it names the construct and the observed-versus-dominant properties', () => {
+    {
       const modeCount = total - 1; // one seeded off-convention pre-existing term
       const share = Math.round((modeCount / total) * 100);
       expect(warnings[0]).toContain('"Fee Item"');
       expect(warnings[0]).toContain('is bold=false, italic=false, underline=false');
       expect(warnings[0]).toContain(`${modeCount} of ${total} (${share}%)`);
       expect(warnings[0]).toContain('are bold=true, italic=true, underline=false');
-    });
+    }
   });
 
   /**
@@ -467,12 +452,7 @@ describe('formatting-convention check', () => {
       `<w:name w:val="Grid"/><w:rPr>${rPr}</w:rPr></w:style></w:styles>`,
   });
 
-  test('never warns from an unresolved member, but still reports a resolved divergence (#752)', async ({
-    given,
-    when,
-    then,
-    and,
-  }: AllureBddContext) => {
+  test('never warns from an unresolved member, but still reports a resolved divergence (#752)', async () => {
     // A table style turns italic on, simulated as unresolved (null) for a run
     // in the table that does not set italic directly. The convention's own
     // italic is direct, hence resolved.
@@ -480,12 +460,9 @@ describe('formatting-convention check', () => {
     let differsOnlyWhereUnresolved: string[] = [];
     let differsWhereResolved: string[] = [];
 
-    await given('a bold-italic defined-term convention in a table whose table style turns italic on', async () => {
-      expect(definedTermPopulation(await loadDoc(inTable(CONVENTION_BODY)))).toBeGreaterThanOrEqual(DEFAULT_MIN_INSTANCES);
-    });
+    expect(definedTermPopulation(await loadDoc(inTable(CONVENTION_BODY)))).toBeGreaterThanOrEqual(DEFAULT_MIN_INSTANCES);
 
-    await when('a bold term with unresolved italic, and a plain term, are inserted', () =>
-      withSimulatedUnresolved(['italic'], async () => {
+    await withSimulatedUnresolved(['italic'], async () => {
         differsOnlyWhereUnresolved = await check(
           inTable(CONVENTION_BODY + TARGET_PLAIN),
           inTable(CONVENTION_BODY + insertedDefinedTermParagraph({ bold: true })),
@@ -498,68 +475,46 @@ describe('formatting-convention check', () => {
           INSERTED_DEFINED_TERM_TEXT,
           files,
         );
-      }),
-    );
+      });
 
-    await then('a tuple that differs only on the unresolved italic is silent', () => {
-      expect(differsOnlyWhereUnresolved).toEqual([]);
-    });
+    expect(differsOnlyWhereUnresolved).toEqual([]);
 
-    await and('the resolved bold divergence is reported, naming italic as unresolved', () => {
-      expect(differsWhereResolved).toHaveLength(1);
-      expect(differsWhereResolved[0]).toContain('is bold=false, italic=unresolved, underline=false');
-      // The one plain pre-existing term leaves italic unresolved, so italic is
-      // not part of the convention either.
-      expect(differsWhereResolved[0]).toContain('are bold=true, italic=unresolved, underline=false');
-    });
+    expect(differsWhereResolved).toHaveLength(1);
+    expect(differsWhereResolved[0]).toContain('is bold=false, italic=unresolved, underline=false');
+    // The one plain pre-existing term leaves italic unresolved, so italic is
+    // not part of the convention either.
+    expect(differsWhereResolved[0]).toContain('are bold=true, italic=unresolved, underline=false');
   });
 
-  test('table-style toggles resolve and take part in the convention vote (#1159)', async ({
-    given,
-    when,
-    then,
-    and,
-  }: AllureBddContext) => {
+  test('table-style toggles resolve and take part in the convention vote (#1159)', async () => {
     // The same table style as above turns italic on; the real resolver now
     // reads it, so every term in the table is italic.
     const files = tableStyleFiles('<w:i/>');
     let boldInsertion: string[] = [];
     let plainInsertion: string[] = [];
 
-    await given('a bold-italic defined-term convention in a table whose table style turns italic on', async () => {});
 
-    await when('a directly bold term, and a plain term, are inserted', async () => {
-      boldInsertion = await check(
-        inTable(CONVENTION_BODY + TARGET_PLAIN),
-        inTable(CONVENTION_BODY + insertedDefinedTermParagraph({ bold: true })),
-        INSERTED_DEFINED_TERM_TEXT,
-        files,
-      );
-      plainInsertion = await check(
-        inTable(CONVENTION_BODY + TARGET_PLAIN),
-        inTable(CONVENTION_BODY + insertedDefinedTermParagraph({})),
-        INSERTED_DEFINED_TERM_TEXT,
-        files,
-      );
-    });
+    boldInsertion = await check(
+      inTable(CONVENTION_BODY + TARGET_PLAIN),
+      inTable(CONVENTION_BODY + insertedDefinedTermParagraph({ bold: true })),
+      INSERTED_DEFINED_TERM_TEXT,
+      files,
+    );
+    plainInsertion = await check(
+      inTable(CONVENTION_BODY + TARGET_PLAIN),
+      inTable(CONVENTION_BODY + insertedDefinedTermParagraph({})),
+      INSERTED_DEFINED_TERM_TEXT,
+      files,
+    );
 
-    await then('the bold term inherits italic from the table style and matches the convention', () => {
-      expect(boldInsertion).toEqual([]);
-    });
+    expect(boldInsertion).toEqual([]);
 
-    await and('the plain term diverges on bold only, with italic resolved', () => {
-      expect(plainInsertion).toHaveLength(1);
-      expect(plainInsertion[0]).toContain('is bold=false, italic=true, underline=false');
-      expect(plainInsertion[0]).toContain('are bold=true, italic=true, underline=false');
-    });
+    expect(plainInsertion).toHaveLength(1);
+    expect(plainInsertion[0]).toContain('is bold=false, italic=true, underline=false');
+    expect(plainInsertion[0]).toContain('are bold=true, italic=true, underline=false');
   });
 
-  test('uncertainty in one member does not erase a unanimous convention on another (#752 review)', async ({
-    given,
-    when,
-    then,
-    and,
-  }: AllureBddContext) => {
+  test('uncertainty in one member does not erase a unanimous convention on another (#752 review)', async () => {
     // Ten directly bold terms: five turn italic off directly, five leave it to
     // the table style (italic on, simulated as unresolved), so italic is
     // unresolved for half the population.
@@ -570,46 +525,38 @@ describe('formatting-convention check', () => {
     let resolvedBoldDivergence: string[] = [];
     let unresolvedBoldInsertion: string[] = [];
 
-    await given('a unanimous direct-bold defined-term convention whose italic is half unresolved', async () => {
-      expect(definedTermPopulation(await loadDoc(inTable(mixed)))).toBe(10);
-    });
+    expect(definedTermPopulation(await loadDoc(inTable(mixed)))).toBe(10);
 
-    await when('a term with direct bold off is inserted, and (control) a term whose bold is itself unresolved', async () => {
-      resolvedBoldDivergence = await withSimulatedUnresolved(['italic'], () =>
-        check(
-          inTable(mixed + TARGET_PLAIN),
-          inTable(mixed + insertedDefinedTermParagraph({ boldOff: true })),
-          INSERTED_DEFINED_TERM_TEXT,
-          tableStyleFiles('<w:i/>'),
-        ),
-      );
-      // The table style also turns bold on here, so the plain insertion's bold
-      // is unresolved: the member that differs is unknown, and nothing is said.
-      unresolvedBoldInsertion = await withSimulatedUnresolved(['bold', 'italic'], () =>
-        check(
-          inTable(mixed + TARGET_PLAIN),
-          inTable(mixed + insertedDefinedTermParagraph({})),
-          INSERTED_DEFINED_TERM_TEXT,
-          tableStyleFiles('<w:b/><w:i/>'),
-        ),
-      );
-    });
+    resolvedBoldDivergence = await withSimulatedUnresolved(['italic'], () =>
+      check(
+        inTable(mixed + TARGET_PLAIN),
+        inTable(mixed + insertedDefinedTermParagraph({ boldOff: true })),
+        INSERTED_DEFINED_TERM_TEXT,
+        tableStyleFiles('<w:i/>'),
+      ),
+    );
+    // The table style also turns bold on here, so the plain insertion's bold
+    // is unresolved: the member that differs is unknown, and nothing is said.
+    unresolvedBoldInsertion = await withSimulatedUnresolved(['bold', 'italic'], () =>
+      check(
+        inTable(mixed + TARGET_PLAIN),
+        inTable(mixed + insertedDefinedTermParagraph({})),
+        INSERTED_DEFINED_TERM_TEXT,
+        tableStyleFiles('<w:b/><w:i/>'),
+      ),
+    );
 
-    await then('the provable bold divergence is reported against the 10-of-10 bold convention', () => {
-      expect(resolvedBoldDivergence).toHaveLength(1);
-      expect(resolvedBoldDivergence[0]).toContain('10 of 10 (100%)');
-      expect(resolvedBoldDivergence[0]).toContain('are bold=true, italic=unresolved, underline=false');
-    });
+    expect(resolvedBoldDivergence).toHaveLength(1);
+    expect(resolvedBoldDivergence[0]).toContain('10 of 10 (100%)');
+    expect(resolvedBoldDivergence[0]).toContain('are bold=true, italic=unresolved, underline=false');
 
-    await and('an insertion whose differing member is unresolved stays silent', () => {
-      expect(unresolvedBoldInsertion).toEqual([]);
-    });
+    expect(unresolvedBoldInsertion).toEqual([]);
   });
 
-  test
-    .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.7.5.1' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.5.1
+  test(
       'docDefaults toggles resolve, so they take part in the convention vote (#753)',
-      async ({ given, when, then, and }: AllureBddContext) => {
+      async () => {
         // docDefaults turn italic on. Before #753 that left italic unresolved
         // for every term that did not set it directly; now it resolves to true.
         const files = {
@@ -621,34 +568,26 @@ describe('formatting-convention check', () => {
         let onConvention: string[] = [];
         let offConvention: string[] = [];
 
-        await given('a bold-italic defined-term convention in a document whose docDefaults turn italic on', async () => {
-          expect(definedTermPopulation(await loadDoc(CONVENTION_BODY))).toBeGreaterThanOrEqual(DEFAULT_MIN_INSTANCES);
-        });
+        expect(definedTermPopulation(await loadDoc(CONVENTION_BODY))).toBeGreaterThanOrEqual(DEFAULT_MIN_INSTANCES);
 
-        await when('a bold term (italic from docDefaults) and a plain term are inserted', async () => {
-          onConvention = await check(
-            CONVENTION_BODY + TARGET_PLAIN,
-            CONVENTION_BODY + insertedDefinedTermParagraph({ bold: true }),
-            INSERTED_DEFINED_TERM_TEXT,
-            files,
-          );
-          offConvention = await check(
-            CONVENTION_BODY + TARGET_PLAIN,
-            CONVENTION_BODY + insertedDefinedTermParagraph({}),
-            INSERTED_DEFINED_TERM_TEXT,
-            files,
-          );
-        });
+        onConvention = await check(
+          CONVENTION_BODY + TARGET_PLAIN,
+          CONVENTION_BODY + insertedDefinedTermParagraph({ bold: true }),
+          INSERTED_DEFINED_TERM_TEXT,
+          files,
+        );
+        offConvention = await check(
+          CONVENTION_BODY + TARGET_PLAIN,
+          CONVENTION_BODY + insertedDefinedTermParagraph({}),
+          INSERTED_DEFINED_TERM_TEXT,
+          files,
+        );
 
-        await then('the bold term inherits italic and matches the convention', () => {
-          expect(onConvention).toEqual([]);
-        });
+        expect(onConvention).toEqual([]);
 
-        await and('the plain term is reported with italic resolved on both sides', () => {
-          expect(offConvention).toHaveLength(1);
-          expect(offConvention[0]).toContain('is bold=false, italic=true, underline=false');
-          expect(offConvention[0]).toContain('are bold=true, italic=true, underline=false');
-        });
+        expect(offConvention).toHaveLength(1);
+        expect(offConvention[0]).toContain('is bold=false, italic=true, underline=false');
+        expect(offConvention[0]).toContain('are bold=true, italic=true, underline=false');
       },
     );
 
@@ -870,38 +809,27 @@ describe('formatting-convention check', () => {
 describe('formatting-convention warnings on the edit path', () => {
   registerCleanup();
 
-  test('replace_text surfaces the warning and still applies the edit', async ({
-    given,
-    when,
-    then,
-    and,
-  }: AllureBddContext) => {
+  test('replace_text surfaces the warning and still applies the edit', async () => {
     let opened: Awaited<ReturnType<typeof openSession>>;
     let result: Awaited<ReturnType<typeof replaceText>>;
 
-    await given('a session on a document with a bold-italic defined-term convention', async () => {
-      opened = await openConventionSession();
+    opened = await openConventionSession();
+
+    result = await replaceText(opened.mgr, {
+      file_path: opened.filePath,
+      target_paragraph_id: opened.paraIds[opened.paraIds.length - 1]!,
+      old_string: 'The fee is payable',
+      new_string: 'The fee is payable' + INSERTED_DEFINED_TERM_TEXT,
+      instruction: 'introduce a defined term for the fee',
     });
 
-    await when('an edit inserts a plain parenthetical defined term', async () => {
-      result = await replaceText(opened.mgr, {
-        file_path: opened.filePath,
-        target_paragraph_id: opened.paraIds[opened.paraIds.length - 1]!,
-        old_string: 'The fee is payable',
-        new_string: 'The fee is payable' + INSERTED_DEFINED_TERM_TEXT,
-        instruction: 'introduce a defined term for the fee',
-      });
-    });
+    assertSuccess(result, 'replace_text');
+    expect(result.replacements_made).toBe(1);
 
-    await then('the edit succeeds — the check never blocks', () => {
-      assertSuccess(result, 'replace_text');
-      expect(result.replacements_made).toBe(1);
-    });
-
-    await and('the divergence is reported on the warnings channel', () => {
+    {
       const warnings = (result.warnings ?? []) as string[];
       expect(warnings.some((w) => w.startsWith(FORMATTING_CONVENTION_WARNING_CODE))).toBe(true);
-    });
+    }
   });
 
   test('replace_text stays silent for an edit that introduces no construct', async () => {

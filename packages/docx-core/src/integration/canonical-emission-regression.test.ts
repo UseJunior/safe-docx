@@ -1,5 +1,4 @@
-import { describe, expect } from 'vitest';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import {
   DocxDocument,
   OOXML,
@@ -13,24 +12,6 @@ import {
 import { compareDocuments } from '@usejunior/docx-compare';
 import { buildSyntheticDocx, getResultParts } from './synthetic-docx-fixture.js';
 
-const test = testAllure.epic('Document Comparison').withLabels({
-  feature: 'Canonical Emission Regression',
-});
-const numberingTest = test.conformance(
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.1.19' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.9.18' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.9.3' },
-);
-const sectionTest = test.conformance(
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.6.12' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.6.13' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.6.11' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.32' },
-);
-const paragraphDeletionTest = test.conformance(
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.14' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.15' },
-);
 
 const AI_AUTHOR = 'SafeDocX';
 const FIXED_DATE = '2026-05-07T12:00:00Z';
@@ -160,49 +141,41 @@ function revisionTuples(xml: string, requiredAuthor?: string): RevisionTuple[] {
 }
 
 describe('Canonical emission catalog', () => {
-  test('Table A: text.ts replaceParagraphTextRange emits tracked insertion, deletion, and run-property change wrappers', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('Table A: text.ts replaceParagraphTextRange emits tracked insertion, deletion, and run-property change wrappers', async () => {
     let documentXml: string;
 
-    await given('a fresh document with one editable paragraph', async () => {
+    {
       const { doc, paragraphIds } = await loadIndexedDoc(
         await makeMinimalDocx('<w:p><w:r><w:t>Hello world</w:t></w:r></w:p>'),
       );
       const paragraph = doc.getParagraphElementById(paragraphIds[0]!);
       expect(paragraph).toBeTruthy();
 
-      await when('replaceParagraphTextRange runs with a revision context', async () => {
-        replaceParagraphTextRange(
-          paragraph!,
-          0,
-          5,
-          [{ text: 'NEW', addRunProps: { bold: true } }],
-          createCtx(),
-        );
+      replaceParagraphTextRange(
+        paragraph!,
+        0,
+        5,
+        [{ text: 'NEW', addRunProps: { bold: true } }],
+        createCtx(),
+      );
 
-        ({ parts: { 'word/document.xml': documentXml } } = await toPartMap(doc, ['word/document.xml']));
-      });
-    });
+      ({ parts: { 'word/document.xml': documentXml } } = await toPartMap(doc, ['word/document.xml']));
+    }
 
-    await then('document.xml contains tracked insertion, deletion, and run-property metadata', () => {
+    {
       expectTrackedElementsWithFixedMetadata(documentXml, ['ins', 'del', 'rPrChange']);
       expect(elementsByName(documentXml, 'b').length).toBeGreaterThan(0);
       const rPrChange = elementsByName(documentXml, 'rPrChange')[0]!;
       expect(rPrChange.getElementsByTagNameNS(W_NS, 'rPr')).toHaveLength(1);
-    });
+    }
   });
 
-  paragraphDeletionTest('Table A: text.ts emits paragraph-mark deletion into an existing formatted rPr', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  test('Table A: text.ts emits paragraph-mark deletion into an existing formatted rPr', async () => {
     let documentXml: string;
 
-    await given('a real-world title shape with existing paragraph-mark font and size properties', async () => {
+    {
       const title = 'Mutual Non-Disclosure Agreement';
       const { doc, paragraphIds } = await loadIndexedDoc(
         await makeMinimalDocx(
@@ -215,13 +188,11 @@ describe('Canonical emission catalog', () => {
       const paragraph = doc.getParagraphElementById(paragraphIds[0]!);
       expect(paragraph).toBeTruthy();
 
-      await when('the full title is deleted under tracked changes', async () => {
-        replaceParagraphTextRange(paragraph!, 0, title.length, '', createCtx());
-        ({ parts: { 'word/document.xml': documentXml } } = await toPartMap(doc, ['word/document.xml']));
-      });
-    });
+      replaceParagraphTextRange(paragraph!, 0, title.length, '', createCtx());
+      ({ parts: { 'word/document.xml': documentXml } } = await toPartMap(doc, ['word/document.xml']));
+    }
 
-    await then('document.xml preserves formatting and carries separate run and paragraph-mark deletions', () => {
+    {
       const deletions = elementsByName(documentXml, 'del');
       const paragraphMarkDeletion = deletions.find(
         (element) => (element.parentNode as Element | null)?.localName === 'rPr',
@@ -242,42 +213,33 @@ describe('Canonical emission catalog', () => {
         'rFonts',
         'sz',
       ]);
-    });
+    }
   });
 
-  test('Table A: layout.ts setParagraphSpacing emits w:pPrChange', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('Table A: layout.ts setParagraphSpacing emits w:pPrChange', async () => {
     let documentXml: string;
 
-    await given('a paragraph with existing spacing properties', async () => {
+    {
       const { doc, paragraphIds } = await loadIndexedDoc(
         await makeMinimalDocx(
           '<w:p><w:pPr><w:spacing w:after="120"/></w:pPr><w:r><w:t>Alpha</w:t></w:r></w:p>',
         ),
       );
 
-      await when('tracked paragraph spacing is updated', async () => {
-        doc.setParagraphSpacing({ paragraphIds: [paragraphIds[0]!], beforeTwips: 240 }, createCtx());
-        ({ parts: { 'word/document.xml': documentXml } } = await toPartMap(doc, ['word/document.xml']));
-      });
-    });
+      doc.setParagraphSpacing({ paragraphIds: [paragraphIds[0]!], beforeTwips: 240 }, createCtx());
+      ({ parts: { 'word/document.xml': documentXml } } = await toPartMap(doc, ['word/document.xml']));
+    }
 
-    await then('the paragraph properties change wrapper carries revision metadata', () => {
-      expectTrackedElementsWithFixedMetadata(documentXml, ['pPrChange']);
-    });
+    expectTrackedElementsWithFixedMetadata(documentXml, ['pPrChange']);
   });
 
-  numberingTest('Table A: paragraph_numbering.ts setDirectParagraphNumbering emits w:pPrChange', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.19
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.3
+  test('Table A: paragraph_numbering.ts setDirectParagraphNumbering emits w:pPrChange', async () => {
     let documentXml: string;
 
-    await given('a directly numbered paragraph and its numbering definitions', async () => {
+    {
       const numberingXml =
         `<w:numbering xmlns:w="${W_NS}">`
         + '<w:abstractNum w:abstractNumId="1">'
@@ -293,49 +255,45 @@ describe('Canonical emission catalog', () => {
         ),
       );
 
-      await when('tracked direct numbering is changed to another valid level', async () => {
-        doc.setDirectParagraphNumbering(
-          { paragraphId: paragraphIds[0]!, numbering: { numId: '10', ilvl: 1 } },
-          createCtx(),
-        );
-        ({ parts: { 'word/document.xml': documentXml } } = await toPartMap(doc, ['word/document.xml']));
-      });
-    });
+      doc.setDirectParagraphNumbering(
+        { paragraphId: paragraphIds[0]!, numbering: { numId: '10', ilvl: 1 } },
+        createCtx(),
+      );
+      ({ parts: { 'word/document.xml': documentXml } } = await toPartMap(doc, ['word/document.xml']));
+    }
 
-    await then('the paragraph property change preserves the prior numbering with revision metadata', () => {
+    {
       expectTrackedElementsWithFixedMetadata(documentXml, ['pPrChange']);
       const change = elementsByName(documentXml, 'pPrChange')[0]!;
       const priorIlvl = change.getElementsByTagNameNS(W_NS, 'ilvl')[0] as Element;
       expect(wordAttr(priorIlvl, 'val')).toBe('0');
-    });
+    }
   });
 
-  sectionTest('Table A: sections.ts setSectionPageNumberStart emits w:sectPrChange', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.13
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.11
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test('Table A: sections.ts setSectionPageNumberStart emits w:sectPrChange', async () => {
     let documentXml: string;
 
-    await given('a final section with an existing page-number restart', async () => {
+    {
       const { doc } = await loadIndexedDoc(
         await makeMinimalDocx('<w:p><w:r><w:t>Section body</w:t></w:r></w:p>'),
       );
       doc.setSectionPageNumberStart({ sectionIndex: 0, pageNumberStart: 3 });
 
-      await when('the restart is changed with a revision context', async () => {
-        doc.setSectionPageNumberStart(
-          { sectionIndex: 0, pageNumberStart: 1 },
-          createCtx(),
-        );
-        ({ parts: { 'word/document.xml': documentXml } } = await toPartMap(
-          doc,
-          ['word/document.xml'],
-        ));
-      });
-    });
+      doc.setSectionPageNumberStart(
+        { sectionIndex: 0, pageNumberStart: 1 },
+        createCtx(),
+      );
+      ({ parts: { 'word/document.xml': documentXml } } = await toPartMap(
+        doc,
+        ['word/document.xml'],
+      ));
+    }
 
-    await then('the prior restart is captured with canonical revision metadata', () => {
+    {
       expectTrackedElementsWithFixedMetadata(documentXml, ['sectPrChange']);
       const change = elementsByName(documentXml, 'sectPrChange')[0]!;
       const priorPgNumType = change.getElementsByTagNameNS(
@@ -344,17 +302,17 @@ describe('Canonical emission catalog', () => {
       )[0] as Element;
       expect(wordAttr(priorPgNumType, 'start')).toBe('3');
       expect(change.getElementsByTagNameNS(W_NS, 'sectPrChange')).toHaveLength(0);
-    });
+    }
   });
 
-  sectionTest('Table A: sections.ts updateSectionProperties emits atomic page setup', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.13
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.11
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test('Table A: sections.ts updateSectionProperties emits atomic page setup', async () => {
     let documentXml: string;
 
-    await given('a final section with explicit portrait page setup', async () => {
+    {
       const { doc } = await loadIndexedDoc(
         await makeMinimalDocx('<w:p><w:r><w:t>Section body</w:t></w:r></w:p>'),
       );
@@ -372,27 +330,25 @@ describe('Canonical emission catalog', () => {
         },
       });
 
-      await when('paper geometry and margins change with one revision context', async () => {
-        doc.updateSectionProperties(
-          {
-            sectionIndex: 0,
-            pageSize: {
-              widthTwips: 15840,
-              heightTwips: 12240,
-              orientation: 'landscape',
-            },
-            margins: { topTwips: 720, leftTwips: 720 },
+      doc.updateSectionProperties(
+        {
+          sectionIndex: 0,
+          pageSize: {
+            widthTwips: 15840,
+            heightTwips: 12240,
+            orientation: 'landscape',
           },
-          createCtx(),
-        );
-        ({ parts: { 'word/document.xml': documentXml } } = await toPartMap(
-          doc,
-          ['word/document.xml'],
-        ));
-      });
-    });
+          margins: { topTwips: 720, leftTwips: 720 },
+        },
+        createCtx(),
+      );
+      ({ parts: { 'word/document.xml': documentXml } } = await toPartMap(
+        doc,
+        ['word/document.xml'],
+      ));
+    }
 
-    await then('current page setup and one canonical prior snapshot are emitted', () => {
+    {
       expectTrackedElementsWithFixedMetadata(documentXml, ['sectPrChange']);
       const doc = parseXml(documentXml);
       const currentPgSz = doc.getElementsByTagNameNS(W_NS, 'pgSz')[0] as Element;
@@ -405,109 +361,81 @@ describe('Canonical emission catalog', () => {
       const change = elementsByName(documentXml, 'sectPrChange')[0]!;
       expect(change.getElementsByTagNameNS(W_NS, 'pgSz')).toHaveLength(1);
       expect(change.getElementsByTagNameNS(W_NS, 'pgMar')).toHaveLength(1);
-    });
+    }
   });
 
-  test('Table A: layout.ts setTableRowHeight emits w:trPrChange', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('Table A: layout.ts setTableRowHeight emits w:trPrChange', async () => {
     let documentXml: string;
 
-    await given('a table row with a prior height definition', async () => {
+    {
       const { doc } = await loadIndexedDoc(
         await makeMinimalDocx(
           '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol/></w:tblGrid><w:tr><w:trPr><w:trHeight w:val="360" w:hRule="atLeast"/></w:trPr><w:tc><w:p><w:r><w:t>Cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl>',
         ),
       );
 
-      await when('tracked row height is updated', async () => {
-        doc.setTableRowHeight({ tableIndexes: [0], valueTwips: 480, rule: 'exact' }, createCtx());
-        ({ parts: { 'word/document.xml': documentXml } } = await toPartMap(doc, ['word/document.xml']));
-      });
-    });
+      doc.setTableRowHeight({ tableIndexes: [0], valueTwips: 480, rule: 'exact' }, createCtx());
+      ({ parts: { 'word/document.xml': documentXml } } = await toPartMap(doc, ['word/document.xml']));
+    }
 
-    await then('the row properties change wrapper carries revision metadata', () => {
-      expectTrackedElementsWithFixedMetadata(documentXml, ['trPrChange']);
-    });
+    expectTrackedElementsWithFixedMetadata(documentXml, ['trPrChange']);
   });
 
-  test('Table A: layout.ts setTableCellPadding emits w:tcPrChange', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('Table A: layout.ts setTableCellPadding emits w:tcPrChange', async () => {
     let documentXml: string;
 
-    await given('a table cell with prior padding properties', async () => {
+    {
       const { doc } = await loadIndexedDoc(
         await makeMinimalDocx(
           '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcMar><w:top w:w="100" w:type="dxa"/></w:tcMar></w:tcPr><w:p><w:r><w:t>Cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl>',
         ),
       );
 
-      await when('tracked cell padding is updated', async () => {
-        doc.setTableCellPadding({ tableIndexes: [0], leftDxa: 240 }, createCtx());
-        ({ parts: { 'word/document.xml': documentXml } } = await toPartMap(doc, ['word/document.xml']));
-      });
-    });
+      doc.setTableCellPadding({ tableIndexes: [0], leftDxa: 240 }, createCtx());
+      ({ parts: { 'word/document.xml': documentXml } } = await toPartMap(doc, ['word/document.xml']));
+    }
 
-    await then('the cell properties change wrapper carries revision metadata', () => {
-      expectTrackedElementsWithFixedMetadata(documentXml, ['tcPrChange']);
-    });
+    expectTrackedElementsWithFixedMetadata(documentXml, ['tcPrChange']);
   });
 
-  test('Table A: comments.ts addComment emits a tracked insertion in document.xml', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('Table A: comments.ts addComment emits a tracked insertion in document.xml', async () => {
     let documentXml: string;
     let commentsXml: string;
 
-    await given('a paragraph ready for a root comment', async () => {
+    {
       const { doc, paragraphIds } = await loadIndexedDoc(
         await makeMinimalDocx('<w:p><w:r><w:t>Hello world</w:t></w:r></w:p>'),
       );
 
-      await when('addComment runs with a revision context', async () => {
-        await doc.addComment(
-          {
-            paragraphId: paragraphIds[0]!,
-            start: 0,
-            end: 5,
-            author: 'Reviewer',
-            text: 'Comment body',
-          },
-          createCtx(),
-        );
+      await doc.addComment(
+        {
+          paragraphId: paragraphIds[0]!,
+          start: 0,
+          end: 5,
+          author: 'Reviewer',
+          text: 'Comment body',
+        },
+        createCtx(),
+      );
 
-        ({ parts: { 'word/document.xml': documentXml, 'word/comments.xml': commentsXml } } = await toPartMap(doc, [
-          'word/document.xml',
-          'word/comments.xml',
-        ]));
-      });
-    });
+      ({ parts: { 'word/document.xml': documentXml, 'word/comments.xml': commentsXml } } = await toPartMap(doc, [
+        'word/document.xml',
+        'word/comments.xml',
+      ]));
+    }
 
-    await then('the body reference run is tracked and the comment side part is created', () => {
-      expectTrackedElementsWithFixedMetadata(documentXml, ['ins']);
-      expect(commentsXml).toContain('Comment body');
-    });
+    expectTrackedElementsWithFixedMetadata(documentXml, ['ins']);
+    expect(commentsXml).toContain('Comment body');
   });
 
-  test('Table B: comments.ts addCommentReply performs package mutation only with no body revision', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('Table B: comments.ts addCommentReply performs package mutation only with no body revision', async () => {
     let beforeDocumentXml: string;
     let afterDocumentXml: string;
     let commentsXml: string;
     let commentsExtendedXml: string | undefined;
     let peopleXml: string | undefined;
 
-    await given('a document with an existing root comment', async () => {
+    {
       const { doc } = await loadIndexedDoc(
         await buildSyntheticDocx({
           paragraphs: ['Hello world'],
@@ -520,60 +448,46 @@ describe('Canonical emission catalog', () => {
 
       ({ parts: { 'word/document.xml': beforeDocumentXml } } = await toPartMap(doc, ['word/document.xml']));
 
-      await when('addCommentReply receives a revision context', async () => {
-        await doc.addCommentReply(
-          {
-            parentCommentId: 1,
-            author: 'Bob',
-            text: 'Reply body',
-          },
-          createCtx(),
-        );
+      await doc.addCommentReply(
+        {
+          parentCommentId: 1,
+          author: 'Bob',
+          text: 'Reply body',
+        },
+        createCtx(),
+      );
 
-        ({
-          parts: {
-            'word/document.xml': afterDocumentXml,
-            'word/comments.xml': commentsXml,
-            'word/commentsExtended.xml': commentsExtendedXml,
-            'word/people.xml': peopleXml,
-          },
-        } = await toPartMap(doc, [
-          'word/document.xml',
-          'word/comments.xml',
-          'word/commentsExtended.xml',
-          'word/people.xml',
-        ]));
-      });
-    });
+      ({
+        parts: {
+          'word/document.xml': afterDocumentXml,
+          'word/comments.xml': commentsXml,
+          'word/commentsExtended.xml': commentsExtendedXml,
+          'word/people.xml': peopleXml,
+        },
+      } = await toPartMap(doc, [
+        'word/document.xml',
+        'word/comments.xml',
+        'word/commentsExtended.xml',
+        'word/people.xml',
+      ]));
+    }
 
-    await then('the document body remains unchanged and the reply lands as side-part metadata only', () => {
-      // Table B contract for addCommentReply (#174): replies are side-part
-      // metadata writes only — no body anchor per reply, so no body revision
-      // marker is emitted. ctx is accepted as plumbing for API consistency
-      // but does NOT produce w:ins/w:del. The reply still updates the three
-      // side parts that Word needs (comments.xml, commentsExtended.xml,
-      // people.xml).
-      expect(afterDocumentXml).toBe(beforeDocumentXml);
-      expect(afterDocumentXml).not.toContain('<w:ins');
-      expect(afterDocumentXml).not.toContain('<w:del');
-      expect(commentsXml).toContain('Reply body');
-      // Package-mutation half of the Table B contract — commentsExtended.xml
-      // gets the threaded-reply linkage and people.xml gets the new author.
-      expect(commentsExtendedXml).toBeDefined();
-      expect(commentsExtendedXml).toContain('w15:commentEx');
-      expect(peopleXml).toBeDefined();
-      expect(peopleXml).toContain('Bob');
-    });
+    expect(afterDocumentXml).toBe(beforeDocumentXml);
+    expect(afterDocumentXml).not.toContain('<w:ins');
+    expect(afterDocumentXml).not.toContain('<w:del');
+    expect(commentsXml).toContain('Reply body');
+    // Package-mutation half of the Table B contract — commentsExtended.xml
+    // gets the threaded-reply linkage and people.xml gets the new author.
+    expect(commentsExtendedXml).toBeDefined();
+    expect(commentsExtendedXml).toContain('w15:commentEx');
+    expect(peopleXml).toBeDefined();
+    expect(peopleXml).toContain('Bob');
   });
 
-  test('Table A: comments.ts deleteComment emits a tracked deletion in document.xml', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('Table A: comments.ts deleteComment emits a tracked deletion in document.xml', async () => {
     let documentXml: string;
 
-    await given('a document with an existing root comment', async () => {
+    {
       const { doc } = await loadIndexedDoc(
         await buildSyntheticDocx({
           paragraphs: ['Hello world'],
@@ -584,54 +498,38 @@ describe('Canonical emission catalog', () => {
         }),
       );
 
-      await when('deleteComment runs with a revision context', async () => {
-        await doc.deleteComment({ commentId: 1 }, createCtx());
-        ({ parts: { 'word/document.xml': documentXml } } = await toPartMap(doc, ['word/document.xml']));
-      });
-    });
+      await doc.deleteComment({ commentId: 1 }, createCtx());
+      ({ parts: { 'word/document.xml': documentXml } } = await toPartMap(doc, ['word/document.xml']));
+    }
 
-    await then('the removed comment reference is preserved under w:del with revision metadata', () => {
-      expectTrackedElementsWithFixedMetadata(documentXml, ['del']);
-    });
+    expectTrackedElementsWithFixedMetadata(documentXml, ['del']);
   });
 
-  test('Table A: footnotes.ts addFootnote emits tracked insertions in document.xml and footnotes.xml', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('Table A: footnotes.ts addFootnote emits tracked insertions in document.xml and footnotes.xml', async () => {
     let documentXml: string;
     let footnotesXml: string;
 
-    await given('a paragraph ready for a footnote insertion', async () => {
+    {
       const { doc, paragraphIds } = await loadIndexedDoc(
         await makeMinimalDocx('<w:p><w:r><w:t>Hello world</w:t></w:r></w:p>'),
       );
 
-      await when('addFootnote runs with a revision context', async () => {
-        await doc.addFootnote({ paragraphId: paragraphIds[0]!, text: 'Note body' }, createCtx());
+      await doc.addFootnote({ paragraphId: paragraphIds[0]!, text: 'Note body' }, createCtx());
 
-        ({ parts: { 'word/document.xml': documentXml, 'word/footnotes.xml': footnotesXml } } = await toPartMap(doc, [
-          'word/document.xml',
-          'word/footnotes.xml',
-        ]));
-      });
-    });
+      ({ parts: { 'word/document.xml': documentXml, 'word/footnotes.xml': footnotesXml } } = await toPartMap(doc, [
+        'word/document.xml',
+        'word/footnotes.xml',
+      ]));
+    }
 
-    await then('both the body reference and the footnote text carry tracked insertion metadata', () => {
-      expectTrackedElementsWithFixedMetadata(documentXml, ['ins']);
-      expectTrackedElementsWithFixedMetadata(footnotesXml, ['ins']);
-    });
+    expectTrackedElementsWithFixedMetadata(documentXml, ['ins']);
+    expectTrackedElementsWithFixedMetadata(footnotesXml, ['ins']);
   });
 
-  test('Table A: footnotes.ts updateFootnoteText emits tracked deletion and insertion wrappers', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('Table A: footnotes.ts updateFootnoteText emits tracked deletion and insertion wrappers', async () => {
     let footnotesXml: string;
 
-    await given('a document with an existing footnote body', async () => {
+    {
       const { doc } = await loadIndexedDoc(
         await buildSyntheticDocx({
           paragraphs: ['Hello world'],
@@ -640,26 +538,18 @@ describe('Canonical emission catalog', () => {
         }),
       );
 
-      await when('updateFootnoteText runs with a revision context', async () => {
-        await doc.updateFootnoteText({ noteId: 1, newText: 'Updated footnote' }, createCtx());
-        ({ parts: { 'word/footnotes.xml': footnotesXml } } = await toPartMap(doc, ['word/footnotes.xml']));
-      });
-    });
+      await doc.updateFootnoteText({ noteId: 1, newText: 'Updated footnote' }, createCtx());
+      ({ parts: { 'word/footnotes.xml': footnotesXml } } = await toPartMap(doc, ['word/footnotes.xml']));
+    }
 
-    await then('footnotes.xml contains tracked deletion and insertion wrappers with fixed metadata', () => {
-      expectTrackedElementsWithFixedMetadata(footnotesXml, ['ins', 'del']);
-    });
+    expectTrackedElementsWithFixedMetadata(footnotesXml, ['ins', 'del']);
   });
 
-  test('Table A: footnotes.ts deleteFootnote emits tracked deletions in document.xml and footnotes.xml', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('Table A: footnotes.ts deleteFootnote emits tracked deletions in document.xml and footnotes.xml', async () => {
     let documentXml: string;
     let footnotesXml: string;
 
-    await given('a document with an existing footnote', async () => {
+    {
       const { doc } = await loadIndexedDoc(
         await buildSyntheticDocx({
           paragraphs: ['Hello world'],
@@ -668,32 +558,24 @@ describe('Canonical emission catalog', () => {
         }),
       );
 
-      await when('deleteFootnote runs with a revision context', async () => {
-        await doc.deleteFootnote({ noteId: 1 }, createCtx());
-        ({ parts: { 'word/document.xml': documentXml, 'word/footnotes.xml': footnotesXml } } = await toPartMap(doc, [
-          'word/document.xml',
-          'word/footnotes.xml',
-        ]));
-      });
-    });
+      await doc.deleteFootnote({ noteId: 1 }, createCtx());
+      ({ parts: { 'word/document.xml': documentXml, 'word/footnotes.xml': footnotesXml } } = await toPartMap(doc, [
+        'word/document.xml',
+        'word/footnotes.xml',
+      ]));
+    }
 
-    await then('the body reference and the footnote body are both wrapped in tracked deletions', () => {
-      expectTrackedElementsWithFixedMetadata(documentXml, ['del']);
-      expectTrackedElementsWithFixedMetadata(footnotesXml, ['del']);
-    });
+    expectTrackedElementsWithFixedMetadata(documentXml, ['del']);
+    expectTrackedElementsWithFixedMetadata(footnotesXml, ['del']);
   });
 });
 
 describe('Round-trip with comparison', () => {
-  test('replace_text round-trip preserves AI revision date and content semantically through comparison', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('replace_text round-trip preserves AI revision date and content semantically through comparison', async () => {
     let preCompareDocumentXml: string;
     let comparedDocumentXml: string;
 
-    await given('a baseline document and a tracked text replacement', async () => {
+    {
       const baseline = await makeMinimalDocx('<w:p><w:r><w:t>Hello world</w:t></w:r></w:p>');
       const { doc, paragraphIds } = await loadIndexedDoc(baseline);
       const paragraph = doc.getParagraphElementById(paragraphIds[0]!);
@@ -703,15 +585,15 @@ describe('Round-trip with comparison', () => {
       const modifiedParts = await toPartMap(doc, ['word/document.xml']);
       preCompareDocumentXml = modifiedParts.parts['word/document.xml']!;
 
-      await when('compareDocuments runs against the tracked document', async () => {
+      {
         const compared = await compareDocuments(baseline, modifiedParts.buffer, {
           author: AI_AUTHOR,
         });
         comparedDocumentXml = (await readZipText(compared.document, 'word/document.xml'))!;
-      });
-    });
+      }
+    }
 
-    await then('the AI revision survives semantically: SafeDocX author and replacement content (note: date is currently regenerated by comparison; gap tracked by #126)', () => {
+    {
       expectNoComparisonAuthor(comparedDocumentXml);
 
       const preTuples = revisionTuples(preCompareDocumentXml, AI_AUTHOR);
@@ -755,17 +637,13 @@ describe('Round-trip with comparison', () => {
         allDatesAreFixed,
         'Comparison currently regenerates dates. If this test now passes (all dates preserved), comparison gained date-preservation — update this test to assert preservation instead. See #126.',
       ).toBe(false);
-    });
+    }
   });
 
-  test('insert_paragraph round-trip preserves SafeDocX paragraph-mark insertion provenance under the inplace default', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('insert_paragraph round-trip preserves SafeDocX paragraph-mark insertion provenance under the inplace default', async () => {
     let comparedDocumentXml: string;
 
-    await given('a baseline document and a tracked paragraph insertion', async () => {
+    {
       const baseline = await makeMinimalDocx('<w:p><w:r><w:t>Anchor</w:t></w:r></w:p>');
       const { doc, paragraphIds } = await loadIndexedDoc(baseline);
       doc.insertParagraph(
@@ -778,15 +656,15 @@ describe('Round-trip with comparison', () => {
       );
       const { buffer: modified } = await toPartMap(doc, ['word/document.xml']);
 
-      await when('compareDocuments runs against the tracked insertion', async () => {
+      {
         const compared = await compareDocuments(baseline, modified, {
           author: AI_AUTHOR,
         });
         comparedDocumentXml = (await readZipText(compared.document, 'word/document.xml'))!;
-      });
-    });
+      }
+    }
 
-    await then('comparison output keeps SafeDocX metadata, avoids Comparison, and preserves the original insertion date', () => {
+    {
       expectNoComparisonAuthor(comparedDocumentXml);
       // Under the shared inplace default (issue #808), comparison preserves the
       // pre-existing tracked insertion in place — including its original
@@ -797,19 +675,15 @@ describe('Round-trip with comparison', () => {
       expect(comparedDocumentXml).toContain(`w:date="${FIXED_DATE}"`);
       expect(revisionTuples(comparedDocumentXml, AI_AUTHOR).length).toBeGreaterThan(0);
       expect(comparedDocumentXml).toContain('Inserted paragraph');
-    });
+    }
   });
 
-  test('add_comment round-trip preserves comments.xml while keeping SafeDocX in document.xml', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('add_comment round-trip preserves comments.xml while keeping SafeDocX in document.xml', async () => {
     let modifiedCommentsXml: string;
     let comparedDocumentXml: string;
     let comparedCommentsXml: string | null;
 
-    await given('a baseline document and a tracked root comment insertion', async () => {
+    {
       const baseline = await makeMinimalDocx('<w:p><w:r><w:t>Hello world</w:t></w:r></w:p>');
       const { doc, paragraphIds } = await loadIndexedDoc(baseline);
       await doc.addComment(
@@ -825,53 +699,45 @@ describe('Round-trip with comparison', () => {
       const modifiedParts = await toPartMap(doc, ['word/document.xml', 'word/comments.xml']);
       modifiedCommentsXml = modifiedParts.parts['word/comments.xml'];
 
-      await when('compareDocuments runs against the tracked comment document', async () => {
+      {
         const compared = await compareDocuments(baseline, modifiedParts.buffer, {
           author: AI_AUTHOR,
         });
         const parts = await getResultParts(compared.document);
         comparedDocumentXml = parts.documentXml;
         comparedCommentsXml = parts.commentsXml;
-      });
-    });
+      }
+    }
 
-    await then('comments.xml is preserved verbatim and document.xml never uses Comparison as the author', () => {
-      expectNoComparisonAuthor(comparedDocumentXml, comparedCommentsXml);
-      expect(comparedCommentsXml).toBe(modifiedCommentsXml);
-      expect(comparedDocumentXml).toContain('w:commentReference');
-    });
+    expectNoComparisonAuthor(comparedDocumentXml, comparedCommentsXml);
+    expect(comparedCommentsXml).toBe(modifiedCommentsXml);
+    expect(comparedDocumentXml).toContain('w:commentReference');
   });
 
-  test('add_footnote round-trip preserves footnotes.xml while keeping SafeDocX authors', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('add_footnote round-trip preserves footnotes.xml while keeping SafeDocX authors', async () => {
     let modifiedFootnotesXml: string;
     let comparedDocumentXml: string;
     let comparedFootnotesXml: string | null;
 
-    await given('a baseline document and a tracked footnote insertion', async () => {
+    {
       const baseline = await makeMinimalDocx('<w:p><w:r><w:t>Hello world</w:t></w:r></w:p>');
       const { doc, paragraphIds } = await loadIndexedDoc(baseline);
       await doc.addFootnote({ paragraphId: paragraphIds[0]!, text: 'Note body' }, createCtx());
       const modifiedParts = await toPartMap(doc, ['word/document.xml', 'word/footnotes.xml']);
       modifiedFootnotesXml = modifiedParts.parts['word/footnotes.xml'];
 
-      await when('compareDocuments runs against the tracked footnote document', async () => {
+      {
         const compared = await compareDocuments(baseline, modifiedParts.buffer, {
           author: AI_AUTHOR,
         });
         const parts = await getResultParts(compared.document);
         comparedDocumentXml = parts.documentXml;
         comparedFootnotesXml = parts.footnotesXml;
-      });
-    });
+      }
+    }
 
-    await then('footnotes.xml is preserved verbatim and no Comparison author is introduced', () => {
-      expectNoComparisonAuthor(comparedDocumentXml, comparedFootnotesXml);
-      expect(comparedFootnotesXml).toBe(modifiedFootnotesXml);
-      expect(comparedDocumentXml).toContain('w:footnoteReference');
-    });
+    expectNoComparisonAuthor(comparedDocumentXml, comparedFootnotesXml);
+    expect(comparedFootnotesXml).toBe(modifiedFootnotesXml);
+    expect(comparedDocumentXml).toContain('w:footnoteReference');
   });
 });

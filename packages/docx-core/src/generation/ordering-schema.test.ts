@@ -1,12 +1,8 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect } from 'vitest';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { PPR_ORDER, RPR_ORDER, SECTPR_ORDER, TBLPR_ORDER, TCPR_ORDER, TRPR_ORDER } from './ordering.js';
-
-const TEST_FEATURE = 'add-docx-generation';
-const test = testAllure.epic('Document Generation').withLabels({ feature: TEST_FEATURE });
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WML_XSD_PATH = path.resolve(__dirname, '../../../../spec-compliance/ecma-376/schemas/transitional/wml.xsd');
@@ -45,45 +41,35 @@ function expectSubsequence(table: readonly string[], schemaOrder: string[], labe
 }
 
 describe('Traceability: property-order tables vs vendored schema', () => {
-  test
-    .openspec('[SDX-GEN-043] property constraints match the vendored schema')
-    .conformance(
-      { spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.1.26' },
-      { spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.2.28' },
-    )(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.26
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.28
+  test(
     'Scenario: property constraints match the vendored schema',
-    async ({ given, when, then, attachPrettyJson }: AllureBddContext) => {
+    async () => {
       let xsd!: string;
-      await given('the vendored transitional WML schema', async () => {
-        xsd = readFileSync(WML_XSD_PATH, 'utf-8');
-        expect(xsd.length).toBeGreaterThan(100_000);
-      });
+      xsd = readFileSync(WML_XSD_PATH, 'utf-8');
+      expect(xsd.length).toBeGreaterThan(100_000);
 
       let orders!: Record<string, string[]>;
-      await when('the declared child order is extracted for each property container', async () => {
-        orders = {
-          // CT_PPr extends CT_PPrBase with rPr + sectPr (+ pPrChange) at the end.
-          pPr: [...schemaChildOrder(xsd, 'complexType', 'CT_PPrBase'), ...schemaChildOrder(xsd, 'complexType', 'CT_PPr')],
-          rPr: schemaChildOrder(xsd, 'group', 'EG_RPrBase'),
-          // CT_SectPr pulls EG_HdrFtrReferences first, then the shared
-          // EG_SectPrContents group that holds the property sequence.
-          sectPr: ['headerReference', 'footerReference', ...schemaChildOrder(xsd, 'group', 'EG_SectPrContents')],
-          tblPr: schemaChildOrder(xsd, 'complexType', 'CT_TblPrBase'),
-          trPr: schemaChildOrder(xsd, 'complexType', 'CT_TrPrBase'),
-          tcPr: schemaChildOrder(xsd, 'complexType', 'CT_TcPrBase'),
-        };
-        await attachPrettyJson('schema-declared-orders', orders);
-      });
+      orders = {
+        // CT_PPr extends CT_PPrBase with rPr + sectPr (+ pPrChange) at the end.
+        pPr: [...schemaChildOrder(xsd, 'complexType', 'CT_PPrBase'), ...schemaChildOrder(xsd, 'complexType', 'CT_PPr')],
+        rPr: schemaChildOrder(xsd, 'group', 'EG_RPrBase'),
+        // CT_SectPr pulls EG_HdrFtrReferences first, then the shared
+        // EG_SectPrContents group that holds the property sequence.
+        sectPr: ['headerReference', 'footerReference', ...schemaChildOrder(xsd, 'group', 'EG_SectPrContents')],
+        tblPr: schemaChildOrder(xsd, 'complexType', 'CT_TblPrBase'),
+        trPr: schemaChildOrder(xsd, 'complexType', 'CT_TrPrBase'),
+        tcPr: schemaChildOrder(xsd, 'complexType', 'CT_TcPrBase'),
+      };
 
-      await then('sequence tables follow schema order and rPr properties are unique choice members', async () => {
-        expectSubsequence(PPR_ORDER, orders.pPr!, 'PPR_ORDER');
-        expect(new Set(RPR_ORDER).size, 'RPR_ORDER must not permit duplicate direct properties').toBe(RPR_ORDER.length);
-        expect(RPR_ORDER.filter((name) => !orders.rPr!.includes(name))).toEqual([]);
-        expectSubsequence(SECTPR_ORDER, orders.sectPr!, 'SECTPR_ORDER');
-        expectSubsequence(TBLPR_ORDER, orders.tblPr!, 'TBLPR_ORDER');
-        expectSubsequence(TRPR_ORDER, orders.trPr!, 'TRPR_ORDER');
-        expectSubsequence(TCPR_ORDER, orders.tcPr!, 'TCPR_ORDER');
-      });
+      expectSubsequence(PPR_ORDER, orders.pPr!, 'PPR_ORDER');
+      expect(new Set(RPR_ORDER).size, 'RPR_ORDER must not permit duplicate direct properties').toBe(RPR_ORDER.length);
+      expect(RPR_ORDER.filter((name) => !orders.rPr!.includes(name))).toEqual([]);
+      expectSubsequence(SECTPR_ORDER, orders.sectPr!, 'SECTPR_ORDER');
+      expectSubsequence(TBLPR_ORDER, orders.tblPr!, 'TBLPR_ORDER');
+      expectSubsequence(TRPR_ORDER, orders.trPr!, 'TRPR_ORDER');
+      expectSubsequence(TCPR_ORDER, orders.tcPr!, 'TCPR_ORDER');
     },
   );
 });

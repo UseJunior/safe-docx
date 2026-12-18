@@ -2,9 +2,8 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
-import { afterEach, describe, expect } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
 import { parseXml, serializeXml } from '@usejunior/docx-core';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { creationGrammarHelp } from '../cli-help.js';
 import { lintCreationSource } from './cli-create.js';
 import { createDocumentFromMarkdoc } from './create.js';
@@ -12,16 +11,6 @@ import { resolveLiteralHeadingNumbers } from './heading-literals.js';
 import { autoCrossReferenceEdits, autoCrossReferencedSource, lowerCreationMarkdoc } from './lower.js';
 import { projectSourceText } from './oracle.js';
 import { pullCreationEdits } from './pull.js';
-
-const TEST_FEATURE = 'add-created-auto-cross-references';
-const test = testAllure
-  .epic('DOCX Markdoc')
-  .withLabels({
-    feature: TEST_FEATURE,
-    story: 'Issue 1799 auto-xref links plain-text Section, Article and Schedule references',
-    severity: 'normal',
-  })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.5.51' });
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -131,7 +120,8 @@ afterEach(async () => {
 });
 
 describe('Traceability: auto-xref links plain-text references at build time', () => {
-  test.openspec('[SDX-MDOC-AUTOXREF-01] the issue sample builds with live references whose cached results are the typed text')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'Scenario: the issue sample builds with live references whose cached results are the typed text',
     async () => {
       const created = await createDocumentFromMarkdoc(SAMPLE);
@@ -158,7 +148,8 @@ describe('Traceability: auto-xref links plain-text references at build time', ()
     },
   );
 
-  test.openspec('[SDX-MDOC-AUTOXREF-02] each typed form becomes the field that shows its text')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'Scenario: each typed form becomes the field that shows its text',
     async () => {
       expect(linked('See Section 2.01 and ARTICLE II.')).toBe('See {% xref to="orders" /%} and {% xref to="supply" /%}.');
@@ -246,7 +237,8 @@ describe('Traceability: auto-xref links plain-text references at build time', ()
     },
   );
 
-  test.openspec('[SDX-MDOC-AUTOXREF-03] a reference that cannot be linked stays text and warns, and never fails the build')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'Scenario: a reference that cannot be linked stays text and warns, and never fails the build',
     async () => {
       const source = legal([
@@ -345,7 +337,8 @@ describe('Traceability: auto-xref links plain-text references at build time', ()
     },
   );
 
-  test.openspec('[SDX-MDOC-AUTOXREF-04] references in footnotes and in note-to-draft anchors are linked')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'Scenario: references in footnotes and in note-to-draft anchors are linked',
     async () => {
       const source = legal([
@@ -366,7 +359,8 @@ describe('Traceability: auto-xref links plain-text references at build time', ()
     },
   );
 
-  test.openspec('[SDX-MDOC-AUTOXREF-05] without auto-xref nothing changes')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'Scenario: without auto-xref nothing changes',
     async () => {
       const without = SAMPLE.replace('auto-xref: true\n', '');
@@ -383,7 +377,8 @@ describe('Traceability: auto-xref links plain-text references at build time', ()
     },
   );
 
-  test.openspec('[SDX-MDOC-AUTOXREF-13] an opt-in warning identifies a conservatively skipped list member')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'Scenario: an opt-in warning identifies a conservatively skipped list member',
     async () => {
       const source = [
@@ -498,7 +493,8 @@ describe('Traceability: auto-xref links plain-text references at build time', ()
     },
   );
 
-  test.openspec('[SDX-MDOC-AUTOXREF-06] a reference auto-xref linked is not reported by the bare-reference scan')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'Scenario: a reference auto-xref linked is not reported by the bare-reference scan',
     async () => {
       const source = legal(['See Section 2.01 and Section 9.01.']);
@@ -519,7 +515,8 @@ describe('Traceability: auto-xref links plain-text references at build time', ()
     },
   );
 
-  test.openspec('[SDX-MDOC-AUTOXREF-07] pull keeps the typed references and the key')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'Scenario: pull keeps the typed references and the key',
     async () => {
       const base = await createDocumentFromMarkdoc(SAMPLE);

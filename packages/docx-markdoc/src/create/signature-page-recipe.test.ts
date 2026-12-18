@@ -4,21 +4,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { parseXml, serializeXml } from '@usejunior/docx-core';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { defaultPdfRenderTools } from '../pdf/tools.js';
 import { runCreateCommand } from './cli-create.js';
 import { createDocumentFromMarkdoc } from './create.js';
 import { pullCreationEdits } from './pull.js';
 
-const test = testAllure
-  .epic('DOCX Markdoc')
-  .withLabels({
-    feature: 'Signature Page Recipe',
-    story: 'Issue 1709 signature pages from primitives',
-    severity: 'normal',
-  });
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const TAB = '\t';

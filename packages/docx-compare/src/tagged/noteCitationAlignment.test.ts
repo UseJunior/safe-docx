@@ -7,13 +7,10 @@
  * check; the published 0.26.1 had the same defect).
  */
 
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxArchive, buildSyntheticDocx } from '@usejunior/docx-core';
-import { testAllure } from '../testing/allure-test.js';
 import { compareDocuments } from '../index.js';
 
-const TEST_FEATURE = 'Footnote Citation Alignment';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: TEST_FEATURE });
 const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
 
 async function citing(before: string, rsid: string): Promise<Buffer> {

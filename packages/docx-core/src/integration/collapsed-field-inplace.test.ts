@@ -12,8 +12,7 @@
  * @see https://github.com/UseJunior/safe-docx/issues/34
  */
 
-import { describe, expect } from 'vitest';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import { compareDocuments } from '@usejunior/docx-compare';
 import { DocxArchive } from '../shared/docx/DocxArchive.js';
@@ -138,23 +137,13 @@ function hasLeakedInstrText(xml: string): boolean {
 // Tests
 // =============================================================================
 
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({
-    feature: 'Collapsed Field Inplace',
-    story: 'Collapsed Field Multi-Run Replay',
-    severity: 'critical',
-  })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.13' });
 
 describe('Collapsed field inplace reconstruction', () => {
   describe('Dedicated-run field (PAGEREF)', () => {
     let resultXml: string;
 
-    test('result-only PAGEREF change preserves the field and redlines only cached text', async ({ given, when, then, and, attachPrettyJson, parameter }: AllureBddContext) => {
-      await given('original and revised docs with a PAGEREF field change (23 -> 42)', async () => {
-        await parameter('fixture', 'dedicated-run-field');
-      });
+    // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
+    test('result-only PAGEREF change preserves the field and redlines only cached text', async () => {
 
       const [original, revised] = await Promise.all([
         buildDocxFromBodyXml(DEDICATED_RUN_FIELD_ORIGINAL),
@@ -162,21 +151,17 @@ describe('Collapsed field inplace reconstruction', () => {
       ]);
 
       let result: Awaited<ReturnType<typeof compareDocuments>>;
-      await when('compared in inplace mode', async () => {
+      {
         result = await compareDocuments(original, revised, {
         errorDetail: 'full',
         });
         const archive = await DocxArchive.load(result.document);
         resultXml = await archive.getDocumentXml();
-        await attachPrettyJson('comparison-metadata.json', {
-          engine: result.engine,
-        });
-      });
+              }
 
-      await then('fldChars are balanced, no instrText leaks, and only the cached result is wrapped', async () => {
+      {
         const fieldPairs = countFieldCharPairs(resultXml);
-        await attachPrettyJson('field-char-counts.json', { fieldPairs });
-        expect(fieldPairs.balanced, 'fldChar begin/end counts must be balanced').toBe(true);
+                expect(fieldPairs.balanced, 'fldChar begin/end counts must be balanced').toBe(true);
         expect(hasLeakedInstrText(resultXml), 'instrText must not leak outside field boundaries').toBe(false);
         // Measured 2026-08-14: Word 16.112 and Aspose.Words 25.10 both preserve
         // a PAGEREF field whose instruction is unchanged and redline only 23→42.
@@ -184,26 +169,27 @@ describe('Collapsed field inplace reconstruction', () => {
         expect(deletedWrapper).not.toContain('<w:fldChar');
         const delRunCounts = countRunsInTrackedChangeWrappers(resultXml, 'w:del');
         expect(delRunCounts).toEqual([1]);
-      });
+      }
 
-      await and('accept-all recovers revised text', () => {
+      {
         const acceptedText = extractTextWithParagraphs(acceptAllChanges(resultXml));
         expect(acceptedText).toContain('42');
         expect(acceptedText).toContain('See page');
         expect(acceptedText).toContain('for details.');
-      });
+      }
 
-      await and('reject-all recovers original text', () => {
+      {
         const rejectedText = extractTextWithParagraphs(rejectAllChanges(resultXml));
         expect(rejectedText).toContain('23');
         expect(rejectedText).toContain('See page');
         expect(rejectedText).toContain('for details.');
-      });
+      }
     });
 
-    test('field structure is valid: every fldChar[begin] has matching end', async ({ given, when, then, attachPrettyJson }: AllureBddContext) => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
+    test('field structure is valid: every fldChar[begin] has matching end', async () => {
       let xml: string;
-      await given('original and revised dedicated-run PAGEREF fixture documents', async () => {
+      {
         const [original, revised] = await Promise.all([
           buildDocxFromBodyXml(DEDICATED_RUN_FIELD_ORIGINAL),
           buildDocxFromBodyXml(DEDICATED_RUN_FIELD_REVISED),
@@ -213,21 +199,18 @@ describe('Collapsed field inplace reconstruction', () => {
         });
         const archive = await DocxArchive.load(result.document);
         xml = await archive.getDocumentXml();
-      });
-      await when('scanning for fldChar elements', async () => {
-        const pairs = countFieldCharPairs(xml);
-        await attachPrettyJson('field-structure.json', pairs);
-      });
-      await then('fldChar begin/end pairs are balanced and at least one exists', () => {
+      }
+      {
         const pairs = countFieldCharPairs(xml);
         expect(pairs.balanced).toBe(true);
         expect(pairs.begins).toBeGreaterThan(0);
-      });
+      }
     });
 
-    test('no instrText leakage outside field boundaries', async ({ given, then }: AllureBddContext) => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
+    test('no instrText leakage outside field boundaries', async () => {
       let xml: string;
-      await given('inplace comparison result of dedicated-run PAGEREF fixtures', async () => {
+      {
         const [original, revised] = await Promise.all([
           buildDocxFromBodyXml(DEDICATED_RUN_FIELD_ORIGINAL),
           buildDocxFromBodyXml(DEDICATED_RUN_FIELD_REVISED),
@@ -237,15 +220,14 @@ describe('Collapsed field inplace reconstruction', () => {
         });
         const archive = await DocxArchive.load(result.document);
         xml = await archive.getDocumentXml();
-      });
-      await then('no instrText appears outside field boundaries', () => {
-        expect(hasLeakedInstrText(xml)).toBe(false);
-      });
+      }
+      expect(hasLeakedInstrText(xml)).toBe(false);
     });
 
-    test('accept-all recovers revised text', async ({ given, when, then }: AllureBddContext) => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
+    test('accept-all recovers revised text', async () => {
       let xml: string;
-      await given('inplace comparison result of dedicated-run PAGEREF fixtures', async () => {
+      {
         const [original, revised] = await Promise.all([
           buildDocxFromBodyXml(DEDICATED_RUN_FIELD_ORIGINAL),
           buildDocxFromBodyXml(DEDICATED_RUN_FIELD_REVISED),
@@ -255,17 +237,17 @@ describe('Collapsed field inplace reconstruction', () => {
         });
         const archive = await DocxArchive.load(result.document);
         xml = await archive.getDocumentXml();
-      });
-      await when('all changes are accepted', () => {});
-      await then('accepted text contains revised page number 42', () => {
+      }
+      {
         const acceptedText = extractTextWithParagraphs(acceptAllChanges(xml));
         expect(acceptedText).toContain('42');
-      });
+      }
     });
 
-    test('reject-all recovers original text', async ({ given, when, then }: AllureBddContext) => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
+    test('reject-all recovers original text', async () => {
       let xml: string;
-      await given('inplace comparison result of dedicated-run PAGEREF fixtures', async () => {
+      {
         const [original, revised] = await Promise.all([
           buildDocxFromBodyXml(DEDICATED_RUN_FIELD_ORIGINAL),
           buildDocxFromBodyXml(DEDICATED_RUN_FIELD_REVISED),
@@ -275,17 +257,17 @@ describe('Collapsed field inplace reconstruction', () => {
         });
         const archive = await DocxArchive.load(result.document);
         xml = await archive.getDocumentXml();
-      });
-      await when('all changes are rejected', () => {});
-      await then('rejected text contains original page number 23', () => {
+      }
+      {
         const rejectedText = extractTextWithParagraphs(rejectAllChanges(xml));
         expect(rejectedText).toContain('23');
-      });
+      }
     });
 
-    test('tagged publication succeeds without fallback metadata', async ({ given, then, attachPrettyJson }: AllureBddContext) => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
+    test('tagged publication succeeds without fallback metadata', async () => {
       let result: Awaited<ReturnType<typeof compareDocuments>>;
-      await given('original and revised dedicated-run PAGEREF fixture documents', async () => {
+      {
         const [original, revised] = await Promise.all([
           buildDocxFromBodyXml(DEDICATED_RUN_FIELD_ORIGINAL),
           buildDocxFromBodyXml(DEDICATED_RUN_FIELD_REVISED),
@@ -293,23 +275,16 @@ describe('Collapsed field inplace reconstruction', () => {
         result = await compareDocuments(original, revised, {
         errorDetail: 'full',
         });
-      });
-      await then('the result names the sole tagged engine', async () => {
-        await attachPrettyJson('reconstruction-metadata.json', {
-          engine: result.engine,
-        });
-        expect(result.engine).toBe('tagged-tree');
-      });
+      }
+      expect(result.engine).toBe('tagged-tree');
     });
   });
 
   describe('Mixed-run field (REF with surrounding text)', () => {
-    test('deleted field does not duplicate surrounding text', async ({ given, when, then, attachPrettyJson, parameter }: AllureBddContext) => {
-      await given('original and revised mixed-run REF field fixture documents', async () => {
-        await parameter('fixture', 'mixed-run-field');
-      });
+    // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
+    test('deleted field does not duplicate surrounding text', async () => {
       let xml: string;
-      await when('documents are compared in inplace mode', async () => {
+      {
         const [original, revised] = await Promise.all([
           buildDocxFromBodyXml(MIXED_RUN_FIELD_ORIGINAL),
           buildDocxFromBodyXml(MIXED_RUN_FIELD_REVISED),
@@ -319,24 +294,20 @@ describe('Collapsed field inplace reconstruction', () => {
         });
         const archive = await DocxArchive.load(result.document);
         xml = await archive.getDocumentXml();
-      });
-      await then('the non-field text appears exactly once in reject-all', async () => {
+      }
+      {
         const rejectedText = extractTextWithParagraphs(rejectAllChanges(xml));
         const sectionCount = (rejectedText.match(/A notice given in accordance with Section/g) || []).length;
         const effectiveCount = (rejectedText.match(/shall be deemed effective/g) || []).length;
-        await attachPrettyJson('text-duplication-check.json', {
-          rejectedText,
-          sectionCount,
-          effectiveCount,
-        });
-        expect(sectionCount, 'surrounding text "Section" should appear exactly once').toBe(1);
+                expect(sectionCount, 'surrounding text "Section" should appear exactly once').toBe(1);
         expect(effectiveCount, 'surrounding text "effective" should appear exactly once').toBe(1);
-      });
+      }
     });
 
-    test('accept-all recovers revised text', async ({ given, when, then }: AllureBddContext) => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
+    test('accept-all recovers revised text', async () => {
       let xml: string;
-      await given('inplace comparison result of mixed-run REF fixtures', async () => {
+      {
         const [original, revised] = await Promise.all([
           buildDocxFromBodyXml(MIXED_RUN_FIELD_ORIGINAL),
           buildDocxFromBodyXml(MIXED_RUN_FIELD_REVISED),
@@ -346,17 +317,17 @@ describe('Collapsed field inplace reconstruction', () => {
         });
         const archive = await DocxArchive.load(result.document);
         xml = await archive.getDocumentXml();
-      });
-      await when('all changes are accepted', () => {});
-      await then('accepted text contains revised section reference 20.8.1', () => {
+      }
+      {
         const acceptedText = extractTextWithParagraphs(acceptAllChanges(xml));
         expect(acceptedText).toContain('20.8.1');
-      });
+      }
     });
 
-    test('reject-all recovers original text', async ({ given, when, then }: AllureBddContext) => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
+    test('reject-all recovers original text', async () => {
       let xml: string;
-      await given('inplace comparison result of mixed-run REF fixtures', async () => {
+      {
         const [original, revised] = await Promise.all([
           buildDocxFromBodyXml(MIXED_RUN_FIELD_ORIGINAL),
           buildDocxFromBodyXml(MIXED_RUN_FIELD_REVISED),
@@ -366,17 +337,17 @@ describe('Collapsed field inplace reconstruction', () => {
         });
         const archive = await DocxArchive.load(result.document);
         xml = await archive.getDocumentXml();
-      });
-      await when('all changes are rejected', () => {});
-      await then('rejected text contains original section reference 20.7.2', () => {
+      }
+      {
         const rejectedText = extractTextWithParagraphs(rejectAllChanges(xml));
         expect(rejectedText).toContain('20.7.2');
-      });
+      }
     });
 
-    test('non-field text appears exactly once', async ({ given, when, then }: AllureBddContext) => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
+    test('non-field text appears exactly once', async () => {
       let xml: string;
-      await given('inplace comparison result of mixed-run REF fixtures', async () => {
+      {
         const [original, revised] = await Promise.all([
           buildDocxFromBodyXml(MIXED_RUN_FIELD_ORIGINAL),
           buildDocxFromBodyXml(MIXED_RUN_FIELD_REVISED),
@@ -386,23 +357,23 @@ describe('Collapsed field inplace reconstruction', () => {
         });
         const archive = await DocxArchive.load(result.document);
         xml = await archive.getDocumentXml();
-      });
-      await when('accept-all and reject-all projections are computed', () => {});
-      await then('surrounding text appears exactly once in both projections', () => {
+      }
+      {
         const rejectedText = extractTextWithParagraphs(rejectAllChanges(xml));
         const acceptedText = extractTextWithParagraphs(acceptAllChanges(xml));
 
         // In both accept and reject projections, surrounding text should appear once
         expect((rejectedText.match(/shall be deemed effective/g) || []).length).toBe(1);
         expect((acceptedText.match(/shall be deemed effective/g) || []).length).toBe(1);
-      });
+      }
     });
   });
 
   describe('instrText conversion', () => {
-    test('deleted field uses w:delInstrText instead of w:instrText', async ({ given, when, then, and }: AllureBddContext) => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
+    test('deleted field uses w:delInstrText instead of w:instrText', async () => {
       let xml: string;
-      await given('inplace comparison result of dedicated-run PAGEREF fixtures', async () => {
+      {
         const [original, revised] = await Promise.all([
           buildDocxFromBodyXml(DEDICATED_RUN_FIELD_ORIGINAL),
           buildDocxFromBodyXml(DEDICATED_RUN_FIELD_REVISED),
@@ -412,9 +383,8 @@ describe('Collapsed field inplace reconstruction', () => {
         });
         const archive = await DocxArchive.load(result.document);
         xml = await archive.getDocumentXml();
-      });
-      await when('examining w:del wrappers for instrText usage', () => {});
-      await then('instrText inside w:del uses w:delInstrText tag', () => {
+      }
+      {
         // Check that w:del wrappers use w:delInstrText (not w:instrText)
         const delRegex = /<w:del[^>]*>(.*?)<\/w:del>/gs;
         let match;
@@ -425,19 +395,20 @@ describe('Collapsed field inplace reconstruction', () => {
             expect(delContent).not.toMatch(/<w:instrText/);
           }
         }
-      });
-      await and('reject-all converts w:delInstrText back to w:instrText', () => {
+      }
+      {
         const rejectedXml = rejectAllChanges(xml);
         // After rejection, w:del content is unwrapped and w:delInstrText becomes w:instrText
         expect(rejectedXml).not.toContain('w:delInstrText');
-      });
+      }
     });
   });
 
   describe('Edge cases', () => {
-    test('inserted field preserves multi-run structure in w:ins wrapper', async ({ given, when, then }: AllureBddContext) => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
+    test('inserted field preserves multi-run structure in w:ins wrapper', async () => {
       let xml: string;
-      await given('original has plain text and revised adds a PAGEREF field', async () => {
+      {
         // Original has no field, revised adds one
         const noFieldOriginal = `
 <w:p>
@@ -455,13 +426,12 @@ describe('Collapsed field inplace reconstruction', () => {
 
         const archive = await DocxArchive.load(result.document);
         xml = await archive.getDocumentXml();
-      });
-      await when('the comparison result XML is inspected', () => {});
-      await then('fldChar pairs are balanced and no instrText leaks outside field boundaries', () => {
+      }
+      {
         const fieldPairs = countFieldCharPairs(xml);
         expect(fieldPairs.balanced).toBe(true);
         expect(hasLeakedInstrText(xml)).toBe(false);
-      });
+      }
     });
   });
 });

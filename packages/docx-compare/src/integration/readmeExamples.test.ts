@@ -23,13 +23,9 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { afterAll, describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { afterAll, describe, expect, test } from 'vitest';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import { runCompareCli } from '../cli/compare-two.js';
-
-const TEST_FEATURE = 'README Examples';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: TEST_FEATURE });
 
 const PACKAGE_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const README = readFileSync(join(PACKAGE_DIR, 'README.md'), 'utf8');

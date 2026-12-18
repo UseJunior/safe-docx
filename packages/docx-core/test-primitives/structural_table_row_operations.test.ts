@@ -1,4 +1,4 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxDocument } from '../src/primitives/document.js';
 import { DocxZip } from '../src/primitives/zip.js';
 import { getParagraphBookmarkId } from '../src/primitives/bookmarks.js';
@@ -6,11 +6,7 @@ import { getParagraphText } from '../src/primitives/text.js';
 import { createRevisionContext } from '../src/primitives/track-changes-emitter.js';
 import { SafeDocxError } from '../src/primitives/errors.js';
 import { buildDocxFromBodyXml } from '../src/testing/ooxml-fixtures.js';
-import { testAllure } from './helpers/allure-test.js';
 
-const TEST_FEATURE = 'add-structural-table-row-operations';
-const test = testAllure.epic('DOCX Primitives').withLabels({ feature: TEST_FEATURE })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.4.48' });
 const baseRows = (extra = '') => `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol/><w:gridCol/></w:tblGrid>
   <w:tr><w:trPr><w:tblHeader/><w:trHeight w:val="240"/></w:trPr>
     <w:tc><w:tcPr><w:tcW w:w="100"/><w:hideMark/></w:tcPr><w:p><w:pPr><w:numPr/><w:rPr><w:b/></w:rPr></w:pPr><w:r><w:t>A1</w:t></w:r></w:p></w:tc>
@@ -38,7 +34,8 @@ async function xmlFromBuffer(buffer: Buffer): Promise<string> {
 const visibleParagraphs = (doc: DocxDocument): string[] => doc.getParagraphs().map((p) => getParagraphText(p));
 
 describe('structural table row operations', () => {
-  test.openspec('[SDX-TABLEROW-01] clean insertion uses an anchored formatting shell')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.48
+  test(
     'inserts at the requested row and returns targetable cell anchors', async () => {
       const { doc, anchors } = await indexedDoc();
       const result = doc.insertTableRow({ positionalAnchorNodeId: anchors[0]!, relativePosition: 'AFTER', cellTexts: ['N1', 'N2'] });
@@ -51,7 +48,8 @@ describe('structural table row operations', () => {
     },
   );
 
-  test.openspec('[SDX-TABLEROW-02] inserted rows do not duplicate authored content or semantic properties')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.48
+  test(
     'copies only the safe formatting shell', async () => {
       const { doc, anchors } = await indexedDoc();
       doc.insertTableRow({ positionalAnchorNodeId: anchors[0]!, relativePosition: 'BEFORE', cellTexts: ['plain', 'text'] });
@@ -64,7 +62,8 @@ describe('structural table row operations', () => {
     },
   );
 
-  test.openspec('[SDX-TABLEROW-03] clean deletion preserves table and range validity')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.48
+  test(
     'removes exactly one row, its anchors, and a surviving cross-row endpoint', async () => {
       const body = baseRows().replace('<w:r><w:t>A1', '<w:bookmarkStart w:id="88" w:name="cross"/><w:r><w:t>A1')
         + '<w:p><w:bookmarkEnd w:id="88"/><w:r><w:t>AFTER TABLE</w:t></w:r></w:p>';
@@ -79,7 +78,8 @@ describe('structural table row operations', () => {
     },
   );
 
-  test.openspec('[SDX-TABLEROW-04] tracked insertion has inverse projections')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.48
+  test(
     'emits row, paragraph-mark, and content insertion records with inverse projections', async () => {
       const { doc, anchors } = await indexedDoc();
       const source = await doc.toBuffer({ cleanBookmarks: false });
@@ -113,7 +113,8 @@ describe('structural table row operations', () => {
     },
   );
 
-  test.openspec('[SDX-TABLEROW-05] tracked deletion has inverse projections and valid ranges')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.48
+  test(
     'emits complete deletion metadata and resolves both projections', async () => {
       const { doc, anchors } = await indexedDoc();
       const source = await doc.toBuffer({ cleanBookmarks: false });
@@ -149,7 +150,8 @@ describe('structural table row operations', () => {
     },
   );
 
-  test.openspec('[SDX-TABLEROW-07] merge, wrapper, and nested-table guards are table-wide')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.48
+  test(
     'rejects unsupported topology anywhere in the table before mutation', async () => {
       const nested = '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol/></w:tblGrid><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>';
       const cases: Array<[string, string]> = [
@@ -174,7 +176,8 @@ describe('structural table row operations', () => {
     },
   );
 
-  test.openspec('[SDX-TABLEROW-08] malformed and topology-revised tables are transactional')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.48
+  test(
     'does not allocate revision ids for malformed, revised, duplicate-marker, or final-row input', async () => {
       const { doc, anchors } = await indexedDoc();
       const ctx = createRevisionContext({ author: 'AI', date: '2026-01-01T00:00:00Z' });
@@ -211,9 +214,6 @@ describe('structural table row operations', () => {
   );
 });
 
-const rowResolutionTest = testAllure.epic('DOCX Primitives')
-  .withLabels({ feature: 'add-structural-table-row-operations' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.12' });
 
 describe('row revision resolution with wrapped survivors', () => {
   const survivorRow = '<w:tr><w:tc><w:p><w:r><w:t>SURVIVOR</w:t></w:r></w:p></w:tc></w:tr>';
@@ -225,7 +225,8 @@ describe('row revision resolution with wrapped survivors', () => {
     ['sdt', `<w:sdt><w:sdtPr/><w:sdtContent>${survivorRow}</w:sdtContent></w:sdt>`],
     ['customXml', `<w:customXml w:element="row" w:uri="urn:example">${survivorRow}</w:customXml>`],
   ] as const) {
-    rowResolutionTest.openspec('[SDX-TABLEROW-09] wrapped row resolution preserves surviving content')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+    test(
       `accepting the last direct deleted row preserves a ${kind}-wrapped row`, async () => {
         const doc = await DocxDocument.load(await buildDocxFromBodyXml(
           `<w:p><w:r><w:t>BEFORE</w:t></w:r></w:p>${table(wrapper + deletedRow)}<w:p><w:r><w:t>AFTER</w:t></w:r></w:p>`,
@@ -240,7 +241,8 @@ describe('row revision resolution with wrapped survivors', () => {
     );
   }
 
-  rowResolutionTest.openspec('[SDX-TABLEROW-09] wrapped row resolution preserves surviving content')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  test(
     'keeps an unrelated empty table and a nested table with a surviving wrapped row', async () => {
       const nested = table(`<w:sdt><w:sdtPr/><w:sdtContent>${survivorRow}</w:sdtContent></w:sdt>` + deletedRow);
       const outer = table(`<w:tr><w:tc><w:p><w:r><w:t>OUTER</w:t></w:r></w:p>${nested}<w:p/></w:tc></w:tr>`);
@@ -258,7 +260,8 @@ describe('row revision resolution with wrapped survivors', () => {
     ['sdt', (row: string) => `<w:sdt><w:sdtPr/><w:sdtContent>${row}</w:sdtContent></w:sdt>`],
     ['customXml', (row: string) => `<w:customXml w:element="row" w:uri="urn:example">${row}</w:customXml>`],
   ] as const) {
-    rowResolutionTest.openspec('[SDX-TABLEROW-09] wrapped row resolution preserves surviving content')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+    test(
       `accepts deletion of a ${kind}-wrapped row while keeping a direct row`, async () => {
         const doc = await DocxDocument.load(await buildDocxFromBodyXml(table(
           wrap(deletedRow) + survivorRow,
@@ -273,7 +276,8 @@ describe('row revision resolution with wrapped survivors', () => {
       },
     );
 
-    rowResolutionTest.openspec('[SDX-TABLEROW-09] wrapped row resolution preserves surviving content')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+    test(
       `removes a table whose only row was ${kind}-wrapped and deleted`, async () => {
         const doc = await DocxDocument.load(await buildDocxFromBodyXml(
           `<w:p><w:r><w:t>BEFORE</w:t></w:r></w:p>${table(wrap(deletedRow))}<w:p><w:r><w:t>AFTER</w:t></w:r></w:p>`,
@@ -287,7 +291,8 @@ describe('row revision resolution with wrapped survivors', () => {
       },
     );
 
-    rowResolutionTest.openspec('[SDX-TABLEROW-09] wrapped row resolution preserves surviving content')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+    test(
       `rejects insertion of a ${kind}-wrapped row while keeping a direct row`, async () => {
         const inserted = deletedRow.replace('<w:del w:id="21"', '<w:ins w:id="21"')
           .replace('DELETED', 'INSERTED');

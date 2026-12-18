@@ -5,12 +5,10 @@ name: docx-compare oracles
 # reader suite that cannot find LibreOffice fails rather than skips, because
 # every *_READER_REQUIRED switch is set.
 #
-# Run on demand, not on a schedule: the comparison engine changes in bursts,
-# and a daily run on unchanged code spends runner time for nothing. Run it
-# after a change to the comparison engine, and before a release:
-#   gh workflow run docx-compare-oracles.yml --ref <branch>
-
+# Run weekly and on demand before a release or after a comparison engine change.
 on:
+  schedule:
+    - cron: "43 7 * * 0"
   workflow_dispatch:
     inputs:
       fuzz_runs:
@@ -96,6 +94,8 @@ jobs:
           DOCX_PLATFORM_TESTS_TOKEN: ${{ secrets.DOCX_PLATFORM_TESTS_TOKEN }}
 
       - name: Reader suites (LibreOffice required)
+        env:
+          SAFE_DOCX_REAL_CORPUS_DIR: ${{ runner.temp }}/open-agreements-cache
         run: npm run test:run -w @usejunior/docx-compare
 
       - name: Cross-implementation suite

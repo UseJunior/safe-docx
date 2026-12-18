@@ -19,9 +19,8 @@ against a vendored normative artifact without ambiguity.
    deliberately does not conform to a cited spec MUST use
    `@conformance-gap <SPEC> <citation> — <reason>` instead of
    `@conformance`. The coverage report classifies these as known gaps.
-4. **Tests carry structured labels, not prose.** Use
-   `testAllure.conformance({ spec, edition, part, section })` (see
-   `packages/allure-test-factory`); do not rely on `describe` strings.
+4. **Cite the spec beside the executable test.** Use a line comment with
+   the same `@conformance` grammar as the source tag.
 
 ## The `@conformance` tag
 
@@ -64,9 +63,8 @@ report can interpret the gap.
 The citation-hygiene lint runs against TypeScript source under
 `packages/*/src/` only. It excludes:
 
-- `**/*.test.ts` and `**/__tests__/**` (tests use `.conformance(…)` labels
-  instead).
-- `docs/`, `verification/`, and `packages/docx-core/SUPPORT.md` (these
+- `**/*.test.ts` and `**/__tests__/**` use the test-comment checks.
+- `docs/` and `packages/docx-core/SUPPORT.md` (these
   enumerate element vocabulary or design notes, not normative claims).
 - Lessons-learned files and namespace-reference comments where ECMA-376
   is named for context, not claimed.
@@ -89,7 +87,7 @@ If the surrounding code is in a context the lint does not scope (a test
 description, an inline comment in the middle of a function, a markdown
 file), do not invent a synthetic JSDoc block to satisfy the lint. Instead:
 
-- For tests, attach the canonical citation via `testAllure.conformance(…)`.
+- For tests, place the citation in a line comment above the test.
 - For prose docs, link to the registry entry by its `[ECMA-PART…]` ID.
 - For inline comments, move the claim to the nearest enclosing JSDoc.
 

@@ -1,9 +1,8 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
-import { testAllure } from '../testing/allure-test.js';
 import { DocxDocument } from '../primitives/document.js';
 import { OOXML } from '../primitives/namespaces.js';
 import { readZipText } from '../primitives/zip.js';
@@ -14,7 +13,6 @@ import { checkGeneratedPackage } from './structural-checks.js';
 import type { DocumentSpec } from './types.js';
 import { validateSpec } from './validate-spec.js';
 
-const test = testAllure.epic('Document Generation').withLabels({ feature: 'ECMA-376 Structural Vocabularies' });
 
 function validateEmittedWml(parts: Record<string, string>): void {
   const dir = mkdtempSync(resolve(tmpdir(), 'safe-docx-structural-schema-'));
@@ -223,12 +221,10 @@ describe('ECMA-376 tables, numbering, and styles evidence', () => {
     }
   });
 
-  test
-    .conformance(
-      { spec: 'ECMA-376', edition: 5, part: 1, section: '17.4.37' },
-      { spec: 'ECMA-376', edition: 5, part: 1, section: '17.9.16' },
-      { spec: 'ECMA-376', edition: 5, part: 1, section: '17.7.4.18' },
-    )('authors connected structural vocabularies and preserves them across package round trip', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.37
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.16
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.4.18
+  test('authors connected structural vocabularies and preserves them across package round trip', async () => {
       const generated = await generateDocx(representativeSpec());
       expect((await checkGeneratedPackage(generated)).issues).toEqual([]);
 
@@ -248,12 +244,10 @@ describe('ECMA-376 tables, numbering, and styles evidence', () => {
       validateEmittedWml({ 'document.xml': documentBefore, 'numbering.xml': numberingBefore, 'styles.xml': stylesBefore });
     });
 
-  test
-    .conformance(
-      { spec: 'ECMA-376', edition: 5, part: 1, section: '17.4.52' },
-      { spec: 'ECMA-376', edition: 5, part: 1, section: '17.9.17' },
-      { spec: 'ECMA-376', edition: 5, part: 1, section: '17.7.4.17' },
-    )('separates schema-invalid enums from schema-valid values outside the API subset', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.52
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+  test('separates schema-invalid enums from schema-valid values outside the API subset', async () => {
       const cases: Array<[string, 'invalid_value' | 'unsupported_feature', (spec: DocumentSpec) => void]> = [
         ['/sections/0/blocks/0/layout', 'invalid_value', (spec) => { (spec.sections[0]!.blocks[0] as any).layout = 'fluid'; }],
         ['/sections/0/blocks/0/borders/top/style', 'unsupported_feature', (spec) => { (spec.sections[0]!.blocks[0] as any).borders.top.style = 'thick'; }],
@@ -285,12 +279,10 @@ describe('ECMA-376 tables, numbering, and styles evidence', () => {
       });
     });
 
-  test
-    .conformance(
-      { spec: 'ECMA-376', edition: 5, part: 1, section: '17.9.2' },
-      { spec: 'ECMA-376', edition: 5, part: 1, section: '17.9.18' },
-      { spec: 'ECMA-376', edition: 5, part: 1, section: '17.7.4.17' },
-    )('rejects duplicate definitions and dangling style, numbering, and level references', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+  test('rejects duplicate definitions and dangling style, numbering, and level references', async () => {
       const duplicateStyle = representativeSpec();
       duplicateStyle.styles!.push({ ...duplicateStyle.styles![0]! });
       await expect(generateDocx(duplicateStyle)).rejects.toMatchObject({ code: 'invalid_value', path: '/styles/1/styleId' });
@@ -322,12 +314,10 @@ describe('ECMA-376 tables, numbering, and styles evidence', () => {
       });
     });
 
-  test
-    .conformance(
-      { spec: 'ECMA-376', edition: 5, part: 1, section: '17.4.16' },
-      { spec: 'ECMA-376', edition: 5, part: 1, section: '17.4.81' },
-      { spec: 'ECMA-376', edition: 5, part: 1, section: '17.9.25' },
-    )('enforces the API-representable safe-integer subset of vendored XSD numeric domains', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.16
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.81
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.25
+  test('enforces the API-representable safe-integer subset of vendored XSD numeric domains', async () => {
       const fields: Array<[string, (spec: DocumentSpec, value: number) => void, boolean]> = [
         ['/sections/0/blocks/0/columnWidthsTwips/0', (spec, value) => { (spec.sections[0]!.blocks[0] as any).columnWidthsTwips[0] = value; }, false],
         ['/sections/0/blocks/0/rows/0/heightTwips', (spec, value) => { (spec.sections[0]!.blocks[0] as any).rows[0].heightTwips = value; }, false],
