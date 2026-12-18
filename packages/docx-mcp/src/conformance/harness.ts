@@ -2,7 +2,6 @@ import fs from 'node:fs/promises';
 import { errorCode, errorMessage } from "../error_utils.js";
 import path from 'node:path';
 import os from 'node:os';
-import crypto from 'node:crypto';
 import { DocxZip, parseXml, resolveDocxPartPaths } from '@usejunior/docx-core';
 import { SessionManager } from '../session/manager.js';
 import { openDocument } from '../tools/open_document.js';
@@ -145,11 +144,6 @@ function canonicalizeToon(toon: string): string {
 
 function containsPlaceholderLeak(text: string): boolean {
   return /\{[A-Za-z0-9_]+\}/.test(text);
-}
-
-async function sha256OfFile(filePath: string): Promise<string> {
-  const buf = await fs.readFile(filePath);
-  return crypto.createHash('sha256').update(buf).digest('hex');
 }
 
 async function withTempDir<T>(prefix: string, run: (dir: string) => Promise<T>): Promise<T> {
@@ -773,31 +767,4 @@ export async function runConformanceHarness(options: HarnessOptions): Promise<Co
   }
 
   return summarizeReport(fixtureResults, options);
-}
-
-export async function computeManifestFixtureHashes(
-  repoRoot: string,
-  manifest: FixtureManifest,
-  openAgreementsRoot?: string
-): Promise<Array<{ fixture_id: string; sha256?: string; not_covered_reason?: string }>> {
-  const out: Array<{ fixture_id: string; sha256?: string; not_covered_reason?: string }> = [];
-  for (const fixture of manifest.fixtures) {
-    const resolved = await resolveFixturePath(fixture, repoRoot, openAgreementsRoot);
-    if (!resolved.ok) {
-      out.push({ fixture_id: fixture.fixture_id, not_covered_reason: resolved.reason });
-      continue;
-    }
-    try {
-      out.push({
-        fixture_id: fixture.fixture_id,
-        sha256: await sha256OfFile(resolved.absolutePath),
-      });
-    } catch {
-      out.push({
-        fixture_id: fixture.fixture_id,
-        not_covered_reason: 'file_missing_or_unreadable',
-      });
-    }
-  }
-  return out;
 }

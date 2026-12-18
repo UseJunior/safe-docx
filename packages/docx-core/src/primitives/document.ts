@@ -32,7 +32,7 @@ import {
   insertSingleParagraphBookmark,
   type BookmarkReservation,
 } from './bookmarks.js';
-import { formatParagraphTextRange, getParagraphRuns, getParagraphText, replaceParagraphTextRange, type ReplacementPart, type TextRangeRunFormat } from './text.js';
+import { formatParagraphTextRange, getParagraphRuns, getParagraphText, replaceParagraphTextRange, type ReplacementControls, type ReplacementPart, type TextRangeRunFormat } from './text.js';
 import {
   allocateRevisionId,
   createRevisionContainer,
@@ -602,6 +602,24 @@ export class DocxDocument {
 
   getParagraphElementById(bookmarkId: string): Element | null {
     return findParagraphByBookmarkId(this.documentXml, bookmarkId);
+  }
+
+  /**
+   * Snapshot canonical bookmark targets for one read-only pass. Discard it
+   * before editing or switching documents. Foreign names need range validation
+   * through getParagraphElementById.
+   */
+  buildParagraphBookmarkIndex(): ReadonlyMap<string, Element> {
+    const index = new Map<string, Element>();
+    // Match the resolver's document-wide search and first match for duplicate names.
+    const paragraphs = this.documentXml.getElementsByTagNameNS(OOXML.W_NS, W.p);
+    for (let i = 0; i < paragraphs.length; i++) {
+      const paragraph = paragraphs.item(i);
+      if (!paragraph) continue;
+      const id = getParagraphBookmarkId(paragraph);
+      if (id && !index.has(id)) index.set(id, paragraph);
+    }
+    return index;
   }
 
   getParagraphTextById(bookmarkId: string): string | null {
@@ -1304,7 +1322,7 @@ export class DocxDocument {
     return { nodes, styles };
   }
 
-  replaceText(params: { targetParagraphId: string; findText: string; replaceText: string | ReplacementPart[] }): void {
+  replaceText(params: ReplacementControls & { targetParagraphId: string; findText: string; replaceText: string | ReplacementPart[] }): void {
     const { targetParagraphId, findText, replaceText } = params;
     const p = findParagraphByBookmarkId(this.documentXml, targetParagraphId);
     if (!p) throw new Error(`Paragraph not found: ${targetParagraphId}`);
@@ -1319,6 +1337,8 @@ export class DocxDocument {
       );
     }
     replaceParagraphTextRange(p, match.start, match.end, replaceText, undefined, {
+      formattingMode: params.formattingMode,
+      preserveReferences: params.preserveReferences,
       paragraphIsNumbered: this.isParagraphNumbered(p),
     });
     this.markMutated();
@@ -1338,11 +1358,13 @@ export class DocxDocument {
    * Replace text at a known character range without re-searching.
    * Used by the range-trimming approach where the caller has already located the match.
    */
-  replaceTextAtRange(params: { targetParagraphId: string; start: number; end: number; replaceText: string | ReplacementPart[] }): void {
+  replaceTextAtRange(params: ReplacementControls & { targetParagraphId: string; start: number; end: number; replaceText: string | ReplacementPart[] }): void {
     const { targetParagraphId, start, end, replaceText } = params;
     const p = findParagraphByBookmarkId(this.documentXml, targetParagraphId);
     if (!p) throw new Error(`Paragraph not found: ${targetParagraphId}`);
     replaceParagraphTextRange(p, start, end, replaceText, undefined, {
+      formattingMode: params.formattingMode,
+      preserveReferences: params.preserveReferences,
       paragraphIsNumbered: this.isParagraphNumbered(p),
     });
     this.markMutated();

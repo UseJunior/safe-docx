@@ -12,7 +12,7 @@ The "OOXML revision element" column uses ECMA-376 element names from the tracked
 
 | Primitive / tool | Source path | OOXML revision element | Notes |
 | --- | --- | --- | --- |
-| `text.ts` — `replaceParagraphTextRange` | `packages/docx-core/src/primitives/text.ts` | `w:ins`, `w:del`, paragraph-mark `w:pPr/w:rPr/w:del`, `w:rPrChange` | Run-level text replacement emits insertion/deletion wrappers, full-paragraph tracked deletion marks the paragraph break so acceptance removes the emptied paragraph, and formatting-aware replacements record the prior run properties with `w:rPrChange`. **Verified by [120.8] (#143), #173, and #741 canonical-emission regressions.** |
+| `text.ts` — `replaceParagraphTextRange` | `packages/docx-core/src/primitives/text.ts` | `w:ins`, `w:del`, paragraph-mark `w:pPr/w:rPr/w:del`, `w:rPrChange` | Run-level text replacement emits insertion/deletion wrappers, full-paragraph tracked deletion marks the paragraph break so acceptance removes the emptied paragraph, and formatting-aware replacements record the prior run properties with `w:rPrChange`. Explicit emphasis sets omitted toggles off. The optional reference guard refuses a live note anchor inside the edit before emitting revisions. **Verified by [120.8] (#143), #173, and #741 canonical-emission regressions.** |
 | `text.ts` — `formatTrackedInsertionTextRange` | `packages/docx-core/src/primitives/text.ts` | `w:rPrChange` | Formatting-only edit of text that is already a tracked insertion (for example a row inserted under `w:trPr/w:ins`). Splits runs at the range edges and records the prior run properties with `w:rPrChange` inside the existing `w:ins`, with no delete and re-insert, so selective accept/reject stays resolvable. A same-author `w:rPrChange` is reused (and dropped when the edit reverts it); edits touch only live `w:rPr` children, never the snapshot. Declines (no mutation) when any run is outside `w:ins`, in a field result, holds non-text content, or carries another author's `w:rPrChange`. **Verified by #1225 regressions.** |
 | `layout.ts` — `setParagraphSpacing` | `packages/docx-core/src/primitives/layout.ts` | `w:pPrChange` | Paragraph spacing mutations change paragraph properties, not spacer-paragraph structure. **Verified by [120.8] (#143) regression test.** |
 | `layout.ts` — `setTableRowHeight` | `packages/docx-core/src/primitives/layout.ts` | `w:trPrChange` | Row geometry changes belong under row-property revisions. **Verified by [120.8] (#143) regression test.** |
@@ -25,7 +25,7 @@ The "OOXML revision element" column uses ECMA-376 element names from the tracked
 | `footnotes.ts` — `addFootnote` | `packages/docx-core/src/primitives/footnotes.ts` | `w:ins` | The inserted `w:footnoteReference` in the body story and the new footnote text both belong to the revisionable surface. Companion package bootstrap is listed in Table B. **Verified by [120.8] (#143) regression test.** |
 | `footnotes.ts` — `updateFootnoteText` | `packages/docx-core/src/primitives/footnotes.ts` | `w:ins`, `w:del` | Updating note text is a content revision inside the footnote body. **Verified by [120.8] (#143) regression test.** |
 | `footnotes.ts` — `deleteFootnote` | `packages/docx-core/src/primitives/footnotes.ts` | `w:del` | Deleting a note removes both the body reference and the note text. **Verified by [120.8] (#143) regression test.** |
-| `replace_text` | `packages/docx-mcp/src/tools/replace_text.ts` | `w:ins`, `w:del`, `w:rPrChange` | MCP wrapper over `text.ts`; the supported contract is native tracked insertion/deletion plus any explicit inline formatting deltas. A formatting-only markup replacement (same visible text) over tracked-inserted runs routes through `formatTrackedInsertionTextRange` and emits only `w:rPrChange` (#1225). **Verified by [120.8] (#143) regression test.** |
+| `replace_text` | `packages/docx-mcp/src/tools/replace_text.ts` | `w:ins`, `w:del`, `w:rPrChange` | MCP wrapper over `text.ts`; the supported contract is native tracked insertion/deletion plus any explicit inline formatting deltas. DOCX body replacements support explicit emphasis and the note reference guard, including in batch steps. A formatting-only markup replacement (same visible text) over tracked-inserted runs routes through `formatTrackedInsertionTextRange` and emits only `w:rPrChange` (#1225). **Verified by [120.8] (#143) regression test.** |
 | `insert_paragraph` | `packages/docx-mcp/src/tools/insert_paragraph.ts` | `w:ins`, `w:pPrChange`, `w:rPrChange` | Paragraph insertion is body-content creation. Paragraph/run formatting inherited from `style_source_id` stays inside the revisionable surface. **Verified by [120.8] (#143) regression test.** |
 | `batch_edit` | `packages/docx-mcp/src/tools/batch_edit.ts` | `w:ins`, `w:del`, `w:pPrChange`, `w:rPrChange` | Batch execution is only an orchestrator, but every applied step delegates to revisionable body-edit primitives. **Verified by [120.8] (#143) regression test.** |
 | `clear_formatting` | `packages/docx-mcp/src/tools/clear_formatting.ts` | `w:rPrChange` | Run-property clearing is a run formatting revision, not a package mutation. **Verified by [120.8] (#143) regression test.** |
@@ -180,7 +180,6 @@ These files are intentionally outside the revisionable-surface contract. Some pe
 - `get_comments.ts` — read-only comment tree retrieval.
 - `get_file_status.ts` — session/document metadata only.
 - `get_footnotes.ts` — read-only footnote retrieval.
-- `get_session_status.ts` — session metadata and open-document state only.
 - `grep.ts` — read/search tool with no mutation behavior.
 - `has_tracked_changes.ts` — tracked-change presence detector over existing OOXML.
 - `open_document.ts` — session/bootstrap entrypoint that opens a document and reports available tools.
@@ -275,7 +274,6 @@ This appendix is deliberately mechanical. It makes it easy to audit that every n
 - `get_comments.ts` — Internal / non-contract utilities
 - `get_file_status.ts` — Internal / non-contract utilities
 - `get_footnotes.ts` — Internal / non-contract utilities
-- `get_session_status.ts` — Internal / non-contract utilities
 - `grep.ts` — Internal / non-contract utilities
 - `has_tracked_changes.ts` — Internal / non-contract utilities
 - `insert_paragraph.ts` — Table A

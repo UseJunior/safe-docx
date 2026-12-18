@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, vi, test } from 'vitest';
 import { parseXml } from '../src/primitives/xml.js';
 import { OOXML } from '../src/primitives/namespaces.js';
 import {
@@ -34,6 +34,15 @@ function paragraphText(p: Element): string {
 }
 
 describe('Traceability: document-paragraph-id-stability-and-fingerprint — Foreign Bookmark Anchors', () => {
+  test('foreign hits and misses skip the canonical name scan', () => {
+    const doc = makeDoc('<w:p/>' + hostBookmarked('_Ref42', 'Target', 1));
+    const paragraphs = doc.getElementsByTagNameNS(OOXML.W_NS, 'p');
+    const descendants = vi.spyOn(paragraphs.item(0)!, 'getElementsByTagNameNS');
+    expect(findParagraphByBookmarkId(doc, '_Ref42')).toBe(paragraphs.item(1));
+    expect(findParagraphByBookmarkId(doc, '_RefMissing')).toBeNull();
+    expect(descendants).not.toHaveBeenCalledWith(OOXML.W_NS, 'bookmarkStart');
+  });
+
   test(
     'Scenario: a host-owned bookmark resolves as an edit anchor',
     async () => {

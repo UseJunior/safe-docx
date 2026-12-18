@@ -1,0 +1,24 @@
+import { expect, it } from 'vitest';
+import { indexSourceEdits } from './source-edits.js';
+import type { EditOperation } from './types.js';
+
+it('selects the same source edit as the original search, including precedence and ties', () => {
+  const paragraph = { fingerprint: 'f', style: 'Normal', originalText: 'a', revisedText: 'b' };
+  const operations: EditOperation[] = [
+    { ...paragraph, kind: 'inline-edit', operationId: 'first', id: 'a' },
+    { ...paragraph, kind: 'inline-edit', operationId: 'second', id: 'a' },
+    { ...paragraph, kind: 'inline-edit', operationId: 'inline', id: 'b' },
+    { ...paragraph, kind: 'replace-source', operationId: 'replace', id: 'b', format: 'inherit-source-paragraph' },
+    { ...paragraph, kind: 'delete-source', operationId: 'delete', id: 'c', format: 'inherit-source-paragraph' },
+    { ...paragraph, kind: 'inline-edit', operationId: 'late', id: 'c' },
+    { kind: 'insert-after', operationId: 'insert', anchorId: 'd', revisedText: 'added' },
+    { kind: 'delete-table-row', operationId: 'row', anchorId: 'e' },
+  ];
+  const edits = indexSourceEdits(operations);
+  expect(Array.from(edits, ([id, operation]) => [id, operation.operationId])).toEqual([
+    ['a', 'first'],
+    ['b', 'replace'],
+    ['c', 'delete'],
+  ]);
+  for (const id of ['d', 'e', 'unchanged']) expect(edits.has(id)).toBe(false);
+});

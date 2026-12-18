@@ -22,11 +22,11 @@ describe('Paragraph-Level Track Changes Markers (Aspose-Style)', () => {
     {
       const originalPath = join(
         projectRoot,
-        'packages/docx-core/src/testing/fixtures/paragraph-insert/original.docx'
+        'packages/docx-compare/src/testing/fixtures/paragraph-insert/original.docx'
       );
       const revisedPath = join(
         projectRoot,
-        'packages/docx-core/src/testing/fixtures/paragraph-insert/revised.docx'
+        'packages/docx-compare/src/testing/fixtures/paragraph-insert/revised.docx'
       );
 
       [originalBuf, revisedBuf] = await Promise.all([

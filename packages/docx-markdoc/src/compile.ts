@@ -11,6 +11,7 @@ import {
   findParagraphByBookmarkId,
   getParagraphBookmarkId,
   getParagraphRuns,
+  getParagraphText,
   parseXml,
   relationshipPartPath,
   runContentVisibleText,
@@ -67,6 +68,7 @@ import type {
   ValidationIssue,
   VerificationCertificate,
 } from './types.js';
+import { indexSourceEdits } from './source-edits.js';
 
 const FORMATTING_DIAGNOSTIC_LIMIT = 8;
 
@@ -679,7 +681,7 @@ function directRunPropertySignature(run: Element): string {
  * @conformance ECMA-376 edition 5, Part 1 § 17.5.2.31
  * @see https://github.com/UseJunior/safe-docx/issues/1748
  */
-function assertAdmittedStructure(document: DocxDocument, id: string, use: 'edit' | 'format-source' = 'edit'): Element {
+function assertAdmittedStructure(document: ParagraphLookup, id: string, use: 'edit' | 'format-source' = 'edit'): Element {
   const paragraph = document.getParagraphElementById(id);
   if (!paragraph) throw new DocxMarkdocError('MISSING_ANCHOR', `Paragraph ${id} was not found.`);
   // A simple field closes the paragraph to edits but, as before #1828, may still lend its formatting to an insertion.
@@ -935,11 +937,10 @@ function uniqueSourceTemplate(spans: RunSpan[], sourceText: string, needle: stri
   return touched[0]!.run;
 }
 
-function insertionFormatSource(document: DocxDocument, operation: InsertOperation): string | undefined {
+function insertionFormatSource(document: ParagraphLookup, operation: InsertOperation): string | undefined {
   const sourceId = operation.styleSourceId ?? operation.anchorId;
   const paragraph = assertAdmittedStructure(document, sourceId, 'format-source');
-  const sourceText = document.getParagraphTextById(sourceId);
-  if (sourceText === null) throw new DocxMarkdocError('MISSING_ANCHOR', `Insertion formatting source ${sourceId} was not found.`);
+  const sourceText = getParagraphText(paragraph);
   const spans = runSpans(paragraph);
   const withControls = hasContentControl(paragraph);
   // A content control's runs never lend their formatting to new text (#1748).
@@ -1332,17 +1333,15 @@ function declaresFormatting(operation: {
 function replacePreservingMixedFormatting(
   document: DocxDocument,
   id: string,
+  paragraph: Element,
   before: string,
-  after: string,
+  hunks: TextHunk[],
   formatSource?: string,
   runFormat?: RunFormat,
   runFormatSpans: RunFormatSpan[] = [],
-  keepDiffOffsets = true,
   operationId = id,
 ): void {
-  const paragraph = assertAdmittedStructure(document, id);
   const spans = runSpans(paragraph);
-  const hunks = bodyTextHunks(before, after, paragraph, keepDiffOffsets);
   const formatted = runFormat ? requireSingleGeneratedHunk(id, hunks) : undefined;
   validateInlineRunFormatSpans(id, hunks, runFormatSpans);
   const { controls } = paragraphContentControls(paragraph);
@@ -1687,7 +1686,7 @@ function sameSpans(left: readonly CrossReferenceSpan[], right: readonly CrossRef
  * @see https://github.com/UseJunior/safe-docx/issues/1260
  */
 function validateParagraphCrossReferences(
-  source: DocxDocument,
+  source: ParagraphLookup,
   id: string,
   projected: SourceParagraph,
   operation: EditOperation | undefined,
@@ -1812,6 +1811,7 @@ function markerRunSharesContent(marker: Element, side: 'after' | 'before'): bool
 function replaceAroundCrossReferences(
   document: DocxDocument,
   id: string,
+  paragraph: Element,
   hunks: readonly ReferenceHunk[],
   references: readonly CrossReferenceSpan[],
   revisedReferences: readonly CrossReferenceSpan[],
@@ -1819,8 +1819,6 @@ function replaceAroundCrossReferences(
   revised: string,
   formatSource: string | undefined,
 ): void {
-  const paragraph = document.getParagraphElementById(id);
-  if (!paragraph) throw new DocxMarkdocError('MISSING_ANCHOR', `Paragraph ${id} was not found.`);
   const unsupportedDescendants = new Set(['hyperlink', 'sdt', 'fldSimple']);
   const encountered = Array.from(paragraph.getElementsByTagName('*')).map((element) => element.localName).filter((name) => unsupportedDescendants.has(name));
   const fieldCount = buildParagraphIndex(paragraph).fields.length;
@@ -1976,7 +1974,9 @@ async function verifyCrossReferenceOutput(
   }
 }
 
-function validateAgainstSource(ir: MarkdocEditIR, source: DocxDocument): { unsupported: string[]; structuralDiagnostics: StructuralDiagnostic[] } {
+type ParagraphLookup = Pick<DocxDocument, 'getParagraphElementById'>;
+
+function validateAgainstSource(ir: MarkdocEditIR, document: DocxDocument): { unsupported: string[]; structuralDiagnostics: StructuralDiagnostic[] } {
   const bodyOperations = ir.operations.filter((operation) => !('story' in operation && operation.story));
   // Formatting donors are source-state dependencies; reject conflicts rather
   // than letting authored operation order choose the formatting snapshot.
@@ -1990,17 +1990,23 @@ function validateAgainstSource(ir: MarkdocEditIR, source: DocxDocument): { unsup
       && (candidate.id === operation.anchorId || candidate.id === donor));
     if (conflict) throw new DocxMarkdocError('CONFLICTING_INSERT_DEPENDENCY', `Insertion ${operation.operationId} depends on paragraph modified by ${conflict.operationId}.`);
   }
-  const { nodes } = source.buildDocumentView({ includeSemanticTags: false, showFormatting: true });
+  const { nodes } = document.buildDocumentView({ includeSemanticTags: false, showFormatting: true });
   if (nodes.length !== ir.source.paragraphs || ir.scaffold.length !== nodes.length) {
     throw new DocxMarkdocError('SCAFFOLD_DRIFT', `Expected ${nodes.length} source paragraphs, found ${ir.scaffold.length}.`);
   }
-  const replacements = new Map(bodyOperations
-    .filter((operation) => operation.kind === 'replace-source' || operation.kind === 'delete-source')
-    .map((operation) => [sourceOperationId(operation), operation]));
+  // All checks below read the same source tree. Keep table and cell identity
+  // local to this validation pass, separate from the mutable trial document.
+  const paragraphs = document.buildParagraphBookmarkIndex();
+  const source: ParagraphLookup = {
+    getParagraphElementById(id) {
+      return id.startsWith('_bk_') ? paragraphs.get(id) ?? null : document.getParagraphElementById(id);
+    },
+  };
+  const editById = indexSourceEdits(bodyOperations);
   const unsupported = new Set<string>();
   const nodeById = new Map(nodes.map((node) => [node.id, node]));
   const cellForId = (id: string): Element | undefined => nearestTableCell(source.getParagraphElementById(id));
-  const bookmarks = documentBookmarkTargets(source.getDocumentXmlClone());
+  const bookmarks = documentBookmarkTargets(document.getDocumentXmlClone());
   nodes.forEach((node, index) => {
     const projected = ir.scaffold[index];
     if (!projected || projected.id !== node.id) {
@@ -2010,7 +2016,8 @@ function validateAgainstSource(ir: MarkdocEditIR, source: DocxDocument): { unsup
     if (!contentFingerprintMatches(sourceText, projected.fingerprint)) {
       throw new DocxMarkdocError('FINGERPRINT_DRIFT', `Paragraph ${node.id} fingerprint does not match source.`);
     }
-    const replacement = replacements.get(node.id);
+    const edit = editById.get(node.id);
+    const replacement = edit?.kind === 'replace-source' || edit?.kind === 'delete-source' ? edit : undefined;
     // Only legacy source-only syntax omits the before state. A change block's
     // authored before text is evidence to verify, never a placeholder to replace.
     if (projected.originalTextFromSource && replacement?.originalTextFromSource) {
@@ -2022,7 +2029,7 @@ function validateAgainstSource(ir: MarkdocEditIR, source: DocxDocument): { unsup
     if (projected.originalText !== sourceText || (replacement && replacement.originalText !== sourceText)) {
       throw new DocxMarkdocError('SOURCE_TEXT_DRIFT', `Paragraph ${node.id} original projection does not match source.`);
     }
-    validateParagraphCrossReferences(source, node.id, projected, replacement ?? bodyOperations.find((operation) => sourceOperationId(operation) === node.id), bookmarks);
+    validateParagraphCrossReferences(source, node.id, projected, edit, bookmarks);
     if (node.table_context) unsupported.add('table-grid-operations');
     if (node.footnote_refs?.length) unsupported.add('footnotes');
     if (node.comments?.length) unsupported.add('comments');
@@ -2159,7 +2166,7 @@ function validateAgainstSource(ir: MarkdocEditIR, source: DocxDocument): { unsup
     position: operation.kind === 'insert-before' ? 'BEFORE' : 'AFTER',
     anchorId: operation.anchorId,
     styleSourceId: operation.styleSourceId,
-  })), { runInHeadingIds: collectRunInHeadingIds(source.getParagraphs()) });
+  })), { runInHeadingIds: collectRunInHeadingIds(document.getParagraphs()) });
   return { unsupported: [...unsupported].sort(), structuralDiagnostics };
 }
 
@@ -2171,7 +2178,7 @@ function validateAgainstSource(ir: MarkdocEditIR, source: DocxDocument): { unsup
  * @conformance ECMA-376 edition 5, Part 1 § 17.5.2.31
  * @see https://github.com/UseJunior/safe-docx/issues/1748
  */
-function assertContentControlEdits(operations: readonly EditOperation[], source: DocxDocument): void {
+function assertContentControlEdits(operations: readonly EditOperation[], source: ParagraphLookup): void {
   for (const operation of operations) {
     if (isTableOperation(operation)) continue;
     if (isInsertOperation(operation)) {
@@ -2193,7 +2200,7 @@ function assertContentControlEdits(operations: readonly EditOperation[], source:
     const { controls } = paragraphContentControls(paragraph);
     if (controls.length === 0) continue;
     if (operation.kind === 'delete-source') throw contentControlError('delete-paragraph', operation.operationId, operation.id, controls[0]!);
-    const original = source.getParagraphTextById(operation.id) ?? '';
+    const original = getParagraphText(paragraph);
     const hunks = bodyTextHunks(original, operation.revisedText, paragraph, declaresFormatting(bodyFormatDeclaration(operation)));
     assertContentControlHunks(operation.operationId, operation.id, hunks, controls);
     for (const span of operation.retainedFormatSpans ?? []) {
@@ -2663,11 +2670,13 @@ async function applyOperations(
       continue;
     }
     const references = operation.kind === 'delete-source' ? [] : operation.originalCrossReferences ?? [];
-    if (references.length === 0) assertAdmittedStructure(document, operation.id);
-    const original = document.getParagraphTextById(operation.id);
-    if (original === null) throw new DocxMarkdocError('MISSING_ANCHOR', `Paragraph ${operation.id} was not found.`);
+    const paragraph = references.length === 0
+      ? assertAdmittedStructure(document, operation.id)
+      : document.getParagraphElementById(operation.id);
+    if (!paragraph) throw new DocxMarkdocError('MISSING_ANCHOR', `Paragraph ${operation.id} was not found.`);
+    const original = getParagraphText(paragraph);
     if (operation.kind === 'delete-source') {
-      const control = paragraphContentControls(document.getParagraphElementById(operation.id)!).controls[0];
+      const control = paragraphContentControls(paragraph).controls[0];
       if (control) throw contentControlError('delete-paragraph', operation.operationId, operation.id, control);
       ranges.push({
         operationId: operation.operationId,
@@ -2677,18 +2686,14 @@ async function applyOperations(
         endParagraphId: operation.id,
         end: original.length,
       });
-      const paragraph = document.getParagraphElementById(operation.id);
-      paragraph?.parentNode?.removeChild(paragraph);
+      paragraph.parentNode?.removeChild(paragraph);
       continue;
     }
     // References keep their protected field ranges; ordinary body edits use
     // the same equivalent placement in preflight, application and rationale.
-    const operationParagraph = document.getParagraphElementById(operation.id);
     const operationHunks = references.length > 0
       ? hunksAroundCrossReferences(original, operation.revisedText, references, operation.revisedCrossReferences ?? [])
-      : operationParagraph
-        ? bodyTextHunks(original, operation.revisedText, operationParagraph, declaresFormatting(bodyFormatDeclaration(operation)))
-      : textHunks(original, operation.revisedText);
+      : bodyTextHunks(original, operation.revisedText, paragraph, declaresFormatting(bodyFormatDeclaration(operation)));
     const generated = operationHunks.filter((hunk) => hunk.replacement.length > 0);
     if (generated.length > 0) {
       ranges.push({
@@ -2713,6 +2718,7 @@ async function applyOperations(
       replaceAroundCrossReferences(
         document,
         operation.id,
+        paragraph,
         operationHunks,
         references,
         operation.revisedCrossReferences ?? [],
@@ -2724,12 +2730,12 @@ async function applyOperations(
       replacePreservingMixedFormatting(
         document,
         operation.id,
+        paragraph,
         original,
-        operation.revisedText,
+        operationHunks,
         operation.kind === 'replace-source' ? operation.formatSource : undefined,
         operation.runFormat,
         operation.runFormatSpans,
-        declaresFormatting(bodyFormatDeclaration(operation)),
         operation.operationId,
       );
     }

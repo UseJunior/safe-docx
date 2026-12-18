@@ -39,11 +39,11 @@ const projectRoot = join(integrationDir, '../../../..');
 
 const SYNTHETIC_INPLACE_ORIGINAL_DOC = join(
   integrationDir,
-  '../testing/fixtures/split-run-boundary-change/original.docx'
+  '../../../docx-compare/src/testing/fixtures/split-run-boundary-change/original.docx'
 );
 const SYNTHETIC_INPLACE_REVISED_DOC = join(
   integrationDir,
-  '../testing/fixtures/split-run-boundary-change/revised.docx'
+  '../../../docx-compare/src/testing/fixtures/split-run-boundary-change/revised.docx'
 );
 const ILPA_ORIGINAL_DOC = join(
   projectRoot,

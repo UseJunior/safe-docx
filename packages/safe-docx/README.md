@@ -20,6 +20,8 @@ Safe Docx finds the clause, applies the targeted edit, and writes both files for
 
 Follow the complete [editing walkthrough](https://github.com/UseJunior/safe-docx/blob/main/docs/tutorial.md).
 
+For a name spanning different styles, see the [mixed-run replacement example](https://github.com/UseJunior/safe-docx/tree/main/examples/preserve-formatting). Use `--formatting-mode explicit` to choose emphasis for each segment and `--preserve-references true` to refuse edits that would consume a footnote or endnote. Both options apply to DOCX body paragraphs.
+
 ## Install
 
 ```bash

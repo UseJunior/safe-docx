@@ -36,6 +36,8 @@ const REPLACE_TEXT_FIELDS = new Set([
   'new_string',
   'instruction',
   'normalize_first',
+  'formatting_mode',
+  'preserve_references',
 ]);
 
 const INSERT_PARAGRAPH_FIELDS = new Set([
@@ -167,6 +169,13 @@ function validateSteps(
     };
 
     if (step.operation === 'replace_text') {
+      const { formatting_mode, preserve_references } = step.fields;
+      if (formatting_mode !== undefined && formatting_mode !== 'inherit' && formatting_mode !== 'explicit') {
+        validation.errors.push('formatting_mode must be inherit or explicit.');
+      }
+      if (preserve_references !== undefined && typeof preserve_references !== 'boolean') {
+        validation.errors.push('preserve_references must be boolean.');
+      }
       const targetId = step.fields.target_paragraph_id;
       if (typeof targetId !== 'string' || !targetId.trim()) {
         validation.errors.push('Missing target_paragraph_id.');
@@ -544,6 +553,8 @@ async function executeSteps(
         new_string: step.fields.new_string as string,
         instruction: step.fields.instruction as string,
         normalize_first: step.fields.normalize_first as boolean | undefined,
+        formatting_mode: step.fields.formatting_mode as 'inherit' | 'explicit' | undefined,
+        preserve_references: step.fields.preserve_references as boolean | undefined,
         // The batch applies the policy to its end state (see the tracker).
         on_empty_numbered_paragraph: 'ignore',
         skip_ai_revision_preflight: true,
@@ -593,6 +604,8 @@ function executeStepOnDoc(doc: DocxDocument, step: NormalizedStep, ctx?: Revisio
       new_string: step.fields.new_string as string,
       instruction: step.fields.instruction as string,
       normalize_first: step.fields.normalize_first as boolean | undefined,
+      formatting_mode: step.fields.formatting_mode as 'inherit' | 'explicit' | undefined,
+      preserve_references: step.fields.preserve_references as boolean | undefined,
     }, ctx);
     return;
   }
@@ -694,9 +707,7 @@ async function removeEmptyNumberedParagraphsAtBatchEnd(
  */
 function collectInsertedText(steps: NormalizedStep[]): string {
   return steps
-    .map((step) => step.fields.new_string)
-    .filter((value): value is string => typeof value === 'string')
-    .map((value) => gateInsertedText(value))
+    .map(gateInsertedText)
     .join('\n');
 }
 
@@ -704,7 +715,10 @@ function collectInsertedText(steps: NormalizedStep[]): string {
  * A step's inserted text as the standalone tools hand it to the convention
  * gate: hyperlink tags stripped, then every inline formatting tag (#687, #1478).
  */
-function gateInsertedText(newString: string): string {
+function gateInsertedText(step: NormalizedStep): string {
+  const text = step.fields.new_string;
+  if (typeof text !== 'string') return '';
+  const newString = step.fields.formatting_mode === 'explicit' ? text.replace(/<\/?strike>/g, '') : text;
   return stripAllInlineTags(hasHyperlinkTags(newString) ? stripHyperlinkTags(newString) : newString);
 }
 
@@ -725,7 +739,7 @@ function attributeConventionWarnings(
   const byStep = steps.map((step) => ({
     stepId: step.step_id,
     keys: insertedConstructKeys(
-      typeof step.fields.new_string === 'string' ? gateInsertedText(step.fields.new_string) : '',
+      gateInsertedText(step),
     ),
   }));
   const normalize = (value: string): string => value.trim().replace(/\s+/g, ' ').toLowerCase();
@@ -786,6 +800,11 @@ async function applyBatch(
     doc: session.doc.fork(),
     revisionIdState: session.revisionIdState ? structuredClone(session.revisionIdState) : null,
   });
+  // Unattributed sessions skip AI preflight. Check protected steps on a fork
+  // there too, before earlier steps can commit.
+  if (!session.aiAuthor && steps.some(step => step.fields.preserve_references)) {
+    executeStepsOnDoc(session.doc.fork(), steps, cloneRevisionContext(ctx));
+  }
   const revisionPreflight = await preflightAiRevisionMutation(
     session,
     ctx,
@@ -939,7 +958,8 @@ export async function batchEdit(
     // preview and every step see one document, so a refused batch leaves
     // the session untouched even when other edits arrive meanwhile (#1549).
     const apply = () => applyBatch(manager, session, steps, emptyNumberedPolicy);
-    return emptyNumberedPolicy === 'error' ? await manager.holdSession(session, apply) : await apply();
+    const hold = emptyNumberedPolicy === 'error' || steps.some(step => step.fields.preserve_references);
+    return hold ? await manager.holdSession(session, apply) : await apply();
   } catch (e: unknown) {
     if (e instanceof SafeDocxError) {
       return err(e.code, e.message, e.hint);

@@ -192,7 +192,7 @@ export const SAFE_DOCX_TOOL_CATALOG = [
       steps: z
         .array(z.object({}).catchall(z.unknown()))
         .optional()
-        .describe('JSON array of edit steps. Each step needs step_id, operation, and operation-specific fields.'),
+        .describe('JSON array of edit steps. Each step needs step_id, operation, and operation-specific fields. DOCX replace_text steps accept formatting_mode and preserve_references.'),
       plan_file_path: z
         .string()
         .optional()
@@ -220,6 +220,10 @@ export const SAFE_DOCX_TOOL_CATALOG = [
       old_string: z.string(),
       new_string: z.string(),
       instruction: z.string(),
+      formatting_mode: z.enum(['inherit', 'explicit']).optional()
+        .describe('DOCX body only. Inherit template emphasis by default. In explicit mode use `<b>`, `<i>`, `<u>` and `<strike>` per segment. Omitted emphasis is disabled.'),
+      preserve_references: z.boolean().optional()
+        .describe('DOCX body only. Refuse to remove a footnote or endnote reference inside the changed text. Default false.'),
       normalize_first: z
         .boolean()
         .optional()
