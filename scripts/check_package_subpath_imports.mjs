@@ -18,8 +18,8 @@
  *
  * Resolution follows Node's PACKAGE_EXPORTS_RESOLVE closely enough for this
  * repository:
- *   - an exact key (without `*`) wins; otherwise the key with exactly one
- *     `*`, not ending in `/`, whose prefix and suffix surround a NON-EMPTY
+ *   - an exact key (without `*`, never for a subpath ending in `/`) wins;
+ *     otherwise the key with exactly one `*` whose prefix and suffix surround a NON-EMPTY
  *     capture, preferring the longest prefix, then the longest key;
  *   - the target is resolved in manifest key order under the conditions of
  *     the form the import is written in: `node`, `import`, `default` for
@@ -27,7 +27,9 @@
  *     `node`, `require`, `default` for `require`, `require.resolve` and
  *     `import x = require()`; `null` blocks; an array falls through to its
  *     first valid entry; after `*` substitution a target must start with
- *     `./` and contain no `.`, `..` or `node_modules` segment.
+ *     `./` and contain no `.`, `..` or `node_modules` segment, and the `*`
+ *     match itself may not hold one; an array entry with no matching
+ *     condition falls through, and only an explicit `null` blocks.
  * Results:
  *   - exact key: passes;
  *   - wildcard-only (matched only through a `*` key such as `./dist/*`):
@@ -59,8 +61,9 @@ const CONDITIONS = {
   import: ['node', 'import', 'default'],
   require: ['node', 'require', 'default'],
 };
-// Node's invalidSegmentRegEx: '', '.', '..' and 'node_modules' segments, percent-encoded too.
-const INVALID_SEGMENT = /(^|\\|\/)((\.|%2e)(\.|%2e)?|(n|%6e|%4e)(o|%6f|%4f)(d|%64|%44)(e|%65|%45)(_|%5f)(m|%6d|%4d)(o|%6f|%4f)(d|%64|%44)(u|%75|%55)(l|%6c|%4c)(e|%65|%45)(s|%73|%53))?(\\|\/|$)/i;
+// Node's deprecatedInvalidSegmentRegEx: '.', '..' and 'node_modules' segments, percent-encoded
+// too. Empty segments (a trailing or doubled /) only draw a deprecation warning in Node.
+const INVALID_SEGMENT = /(^|\\|\/)((\.|%2e)(\.|%2e)?|(n|%6e|%4e)(o|%6f|%4f)(d|%64|%44)(e|%65|%45)(_|%5f)(m|%6d|%4d)(o|%6f|%4f)(d|%64|%44)(u|%75|%55)(l|%6c|%4c)(e|%65|%45)(s|%73|%53))(\\|\/|$)/i;
 const SOURCE_EXT = /\.(?:[cm]?[jt]s|[jt]sx)$/;
 const FENCE_LANGS = new Map([
   ['ts', 'x.ts'], ['typescript', 'x.ts'], ['tsx', 'x.tsx'], ['mts', 'x.mts'], ['cts', 'x.cts'],
@@ -109,6 +112,8 @@ export function normaliseExports(exp, name = 'package') {
  */
 export function resolveTarget(target, capture, conditions) {
   if (typeof target === 'string') {
+    // Node validates the capture itself, even when the target has no `*`.
+    if (capture !== undefined && INVALID_SEGMENT.test(capture)) return { invalid: `match "${capture}" has an invalid segment` };
     const resolved = capture === undefined ? target : target.replaceAll('*', capture);
     if (!resolved.startsWith('./')) return { invalid: `target "${resolved}" does not start with "./"` };
     if (INVALID_SEGMENT.test(resolved.slice(2))) return { invalid: `target "${resolved}" has an invalid segment` };
@@ -121,7 +126,9 @@ export function resolveTarget(target, capture, conditions) {
       if (typeof result === 'string') return result;
       if (result === null || (result && result.invalid)) last = result;
     }
-    return last === undefined ? null : last;
+    // All entries unmatched (undefined): no match, so an enclosing
+    // conditions object goes on to its next condition. Only null blocks.
+    return last;
   }
   if (target && typeof target === 'object') {
     for (const [key, value] of Object.entries(target)) {
@@ -142,13 +149,14 @@ export function resolveTarget(target, capture, conditions) {
 export function resolveSubpath(exportsMap, subpath, form = 'import') {
   let key = null;
   let capture;
-  if (Object.hasOwn(exportsMap, subpath) && !subpath.includes('*')) {
+  // Node: an exact key never matches a subpath ending in `/`.
+  if (Object.hasOwn(exportsMap, subpath) && !subpath.includes('*') && !subpath.endsWith('/')) {
     key = subpath;
   } else {
     let bestPrefix = '';
     for (const candidate of Object.keys(exportsMap)) {
       const star = candidate.indexOf('*');
-      if (star === -1 || candidate.indexOf('*', star + 1) !== -1 || candidate.endsWith('/')) continue;
+      if (star === -1 || candidate.indexOf('*', star + 1) !== -1) continue;
       const prefix = candidate.slice(0, star);
       const suffix = candidate.slice(star + 1);
       // Node requires subpath.length >= key.length: the capture is non-empty.

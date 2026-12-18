@@ -114,6 +114,9 @@ test('a wildcard capture must be non-empty, and keys ending in / are not pattern
   assert.deepEqual(resolveSubpath(map, './x/.js'), { status: 'missing' });
   assert.deepEqual(resolveSubpath(map, './x/a.js'), { status: 'wildcard', key: './x/*.js' });
   assert.deepEqual(resolveSubpath(map, './old/a.js'), { status: 'missing' });
+  assert.deepEqual(resolveSubpath(map, './old/'), { status: 'missing' });
+  // A pattern key ending in / is still a pattern.
+  assert.deepEqual(resolveSubpath(normaliseExports({ './x/*/': './x/*/' }), './x/a/'), { status: 'wildcard', key: './x/*/' });
   const r = check(fixture({ 'packages/loose/src/a.ts': "import '@usejunior/core/dist/';\n" }));
   assert.equal(r.code, 1);
   assert.match(r.err, /a\.ts:1: @usejunior\/core\/dist\/: no "exports" key matches/);
@@ -128,8 +131,9 @@ test('targets resolve per Node: condition order, import versus require, arrays, 
   assert.equal(resolveTarget({ import: './m.js' }, undefined, cjs), undefined);
   assert.equal(resolveTarget({ browser: './b.js' }, undefined, esm), undefined);
   assert.equal(resolveTarget(['../bad.js', './good.js'], undefined, esm), './good.js');
-  assert.deepEqual(resolveTarget('./a/*', '../../x', esm), { invalid: 'target "./a/../../x" has an invalid segment' });
-  assert.deepEqual(resolveTarget('./a/*', 'node_modules/x', esm), { invalid: 'target "./a/node_modules/x" has an invalid segment' });
+  assert.deepEqual(resolveTarget('./a/*', '../../x', esm), { invalid: 'match "../../x" has an invalid segment' });
+  assert.deepEqual(resolveTarget('./a/*', 'node_modules/x', esm), { invalid: 'match "node_modules/x" has an invalid segment' });
+  assert.deepEqual(resolveTarget('./a/../b.js', undefined, esm), { invalid: 'target "./a/../b.js" has an invalid segment' });
   assert.deepEqual(resolveTarget('dist/a.js', undefined, esm), { invalid: 'target "dist/a.js" does not start with "./"' });
   const root = fixture({
     'packages/loose/src/a.ts': "import '@usejunior/core/esm-only';\nconst c = require('@usejunior/core/esm-only');\n",
@@ -162,4 +166,21 @@ test('a Markdown fence marked subpath-check-ignore is skipped', () => {
   const r = check(fixture({ 'docs/old.md': md }));
   assert.equal(r.code, 0);
   assert.match(r.out, /1 exact/);
+});
+
+test('the wildcard match itself is validated, even when the target has no *', () => {
+  const map = normaliseExports({ './p/*': './fixed.js' });
+  assert.deepEqual(resolveSubpath(map, './p/a'), { status: 'wildcard', key: './p/*' });
+  assert.equal(resolveSubpath(map, './p/../x').status, 'invalid');
+  assert.equal(resolveSubpath(map, './p/node_modules/x').status, 'invalid');
+  assert.equal(resolveSubpath(map, './p/a/./b').status, 'invalid');
+});
+
+test('an array entry with no matching condition falls through; only null blocks', () => {
+  const root = fixture({ 'packages/loose/src/a.ts': "import '@usejunior/core/x';\n" },
+    { coreExports: { '.': './i.js', './x': { node: [{ browser: './b.js' }], default: './index.js' } } });
+  assert.equal(check(root).code, 0);
+  const blocked = fixture({ 'packages/loose/src/a.ts': "import '@usejunior/core/x';\n" },
+    { coreExports: { '.': './i.js', './x': { node: [{ browser: './b.js' }, null], default: './index.js' } } });
+  assert.equal(check(blocked).code, 1);
 });
