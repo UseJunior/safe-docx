@@ -1855,12 +1855,7 @@ function ordinaryStoryScaffoldsMatch(originalXml: string, revisedXml: string): b
  * Paragraph-mark revision markers: a paragraph whose mark is already inserted,
  * deleted or moved keeps its formatting in the scaffold.
  */
-const PARAGRAPH_MARK_REVISION_CHILDREN = new Set([
-  'ins',
-  'del',
-  'moveFrom',
-  'moveTo',
-]);
+const PARAGRAPH_MARK_REVISION_CHILDREN = REVISION_WRAPPER_ELEMENT_NAME_SET;
 
 /**
  * Remove the formatting that `w:rPrChange` (run properties, and the paragraph

@@ -46,7 +46,8 @@ export const REVISION_ID_ELEMENT_NAME_SET = new Set<string>(REVISION_ID_ELEMENT_
 /**
  * The four tracked-change elements that wrap content: insertion, deletion and
  * the two halves of a move. They are also the markers a paragraph mark
- * (`CT_ParaRPr`) or table row (`CT_TrPr`) may carry. A proper subset of
+ * (`CT_ParaRPr`) may carry; a table row (`CT_TrPr`) takes only `ins` and
+ * `del`. A proper subset of
  * `TRACKED_CHANGE_ELEMENT_NAMES`: the property-change (`*PrChange`,
  * `tblGridChange`, `numberingChange`) and table-cell (`cellIns`, `cellDel`,
  * `cellMerge`) elements are left out. The order is the `CT_ParaRPr` sequence.
