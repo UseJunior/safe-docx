@@ -88,6 +88,8 @@ Production code may not break the direction at all. Test code that broke it befo
 
 When you remove a violation, run `node scripts/check_dependency_direction.mjs --write-baseline`. It only prunes stale entries and never adds one.
 
+`npm run check:package-subpath-imports` reads the same files, plus source files and `ts`/`js` Markdown code fences under `site/`, `skills/`, `examples/`, `docs/`, `packages/` and the repository root, and checks that every `@usejunior/<package>/<subpath>` import matches a key in that package's `exports` map (an exact key, a single-`*` pattern, and a `null` target as blocked). An import that matches only a wildcard key such as `./dist/*` is counted as wildcard-only and fails for a package named with `--forbid-wildcard`; an import into a package with no `exports` field is reported as informational. It needs no build and runs in CI and `preflight:ci`.
+
 ## Before You Start
 
 Read the instructions closest to the code you will change:

@@ -80,14 +80,14 @@ import { fileURLToPath } from 'node:url';
 const SCOPE_PREFIX = '@usejunior/';
 const BASELINE_REL = 'scripts/dependency-direction-baseline.json';
 const EXTENSIONS = new Set(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']);
-const SKIP_DIRS = new Set(['node_modules', 'dist', 'build', 'coverage', '.worktrees', '.tmp', '.git']);
+export const SKIP_DIRS = new Set(['node_modules', 'dist', 'build', 'coverage', '.worktrees', '.tmp', '.git']);
 const TEST_SEGMENTS = new Set(['testing', 'test-primitives', '__tests__', 'test', 'tests', 'fixtures', '__fixtures__']);
 const ROOT_CONFIG = /^(vitest|vite|eslint|tsup|esbuild|rollup|webpack|jest|prettier)(\.[\w-]+)?\.config\.[cm]?[jt]sx?$/;
 const MOCK_METHODS = new Set(['mock', 'doMock', 'unmock', 'doUnmock', 'importActual', 'importMock', 'requireActual', 'requireMock']);
 
 class ConfigError extends Error {}
 
-function loadTypeScript(root) {
+export function loadTypeScript(root) {
   const req = createRequire(path.join(root, 'package.json'));
   try {
     return req('typescript');
@@ -104,7 +104,7 @@ function readJson(file) {
   }
 }
 
-function toPosix(p) {
+export function toPosix(p) {
   return p.split(path.sep).join('/');
 }
 
@@ -146,7 +146,8 @@ export function loadWorkspace(root) {
   return { dirs, byName, allowed, entryFiles };
 }
 
-function walk(dir, out) {
+/** Collect files under `dir` that `accept` admits, skipping SKIP_DIRS. */
+export function walk(dir, out, accept = isSource) {
   let entries;
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -155,8 +156,8 @@ function walk(dir, out) {
   }
   for (const e of entries) {
     if (e.isDirectory()) {
-      if (!SKIP_DIRS.has(e.name)) walk(path.join(dir, e.name), out);
-    } else if (e.isFile() && isSource(e.name)) {
+      if (!SKIP_DIRS.has(e.name)) walk(path.join(dir, e.name), out, accept);
+    } else if (e.isFile() && accept(e.name)) {
       out.push(path.join(dir, e.name));
     }
   }
