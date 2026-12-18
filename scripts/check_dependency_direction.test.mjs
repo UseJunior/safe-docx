@@ -237,3 +237,34 @@ test('scope classification', () => {
   assert.equal(classifyScope('packages/a/test-primitives/x.ts'), 'test');
   assert.equal(classifyScope('scripts/x.mjs'), 'test');
 });
+
+// C1
+test('parenthesised and wrapped callees are read like the plain forms', () => {
+  const body = [
+    "const a = (require)('@usejunior/upper');",
+    "const b = (require.resolve)('@usejunior/upper');",
+    "(vi.mock)('@usejunior/upper');",
+    "const c = ((require as any))('@usejunior/upper');",
+    "const d = (await import('@usejunior/upper'));",
+  ].join('\n');
+  const r = check(fixture({ 'packages/core/src/wrapped.cts': body }));
+  assert.equal(r.code, 1);
+  for (const line of [1, 2, 3, 4, 5]) assert.match(r.err, new RegExp(`wrapped\\.cts:${line}: production direction`));
+});
+
+// C2
+test('bin/ and manifest entry files are production whatever their name', () => {
+  const files = {
+    'packages/upper/bin/test-utils.js': "import '@usejunior/core';\n",
+    'packages/core/package.json': JSON.stringify({ name: '@usejunior/core', main: './vitest.config.js' }),
+    'packages/core/vitest.config.js': "import '@usejunior/upper';\n",
+  };
+  const plain = check(fixture({ ...files, 'scripts/dependency-direction.json': JSON.stringify({ packages: { core: [], upper: [] } }) }));
+  assert.equal(plain.code, 1);
+  assert.match(plain.err, /packages\/upper\/bin\/test-utils\.js:1: production direction/);
+  assert.match(plain.err, /packages\/core\/vitest\.config\.js:1: production direction/);
+  const entry = { file: 'packages/upper/bin/test-utils.js', target: 'core', kind: 'direction', scope: 'test' };
+  const baselined = check(fixture({ ...files, 'scripts/dependency-direction.json': JSON.stringify({ packages: { core: [], upper: [] } }) }, [entry]));
+  assert.equal(baselined.code, 1);
+  assert.match(baselined.err, /bin\/test-utils\.js:1: production direction/);
+});

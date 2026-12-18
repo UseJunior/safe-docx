@@ -1,5 +1,5 @@
 {
-  "$comment": "Test-code imports that go against scripts/dependency-direction.json. One entry covers every import of that target from that file. This list may only shrink: after removing violations, prune it with node scripts/check_dependency_direction.mjs --write-baseline (it never adds entries).",
+  "$comment": "Test-code imports that go against scripts/dependency-direction.json. One entry is per file, target, kind and scope: a package-name import and a relative reach-in from the same file to the same target are two entries. This list may only shrink: after removing violations, prune it with node scripts/check_dependency_direction.mjs --write-baseline (it never adds entries).",
   "entries": [
     {
       "file": "packages/docx-compare/src/integration/authored-pairs-reader.corpus.test.ts",

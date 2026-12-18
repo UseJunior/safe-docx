@@ -46,20 +46,25 @@
  *     any file under the top-level scripts/; and tool config files at a
  *     package root (vitest/vite/eslint/tsup/esbuild/rollup/webpack/jest/prettier
  *     *.config.*).
- *   - production: everything else, including packages/<pkg>/bin and other
- *     package-root source files (published entry points).
+ *   - production: everything else. Any file under packages/<pkg>/bin and any
+ *     file the manifest names in main, module, types, typings, bin or exports
+ *     is production whatever its name (this wins over the test rules), and
+ *     other package-root source files are production too.
+ * Callees are read through parentheses and `as`/`satisfies`/`!`/`<T>`
+ * wrappers, so `(require)('x')` and `(vi.mock)('x')` count like the plain forms.
  *
  * Baseline (scripts/dependency-direction-baseline.json): test violations listed
- * there pass. One entry is per (file, target package, kind, scope), so it
- * covers every import of that target from that file. The baseline may only
+ * there pass. One entry is per (file, target package, kind, scope): it covers
+ * every import of that kind from that file to that target, and a package-name
+ * import plus a relative reach-in from one file to one target are two entries. The baseline may only
  * shrink:
  *   - a baseline entry that no longer matches an import fails as stale;
  *   - production entries and duplicate entries are configuration errors;
  *   - --write-baseline only prunes: it keeps the existing entries that still
  *     match an import and never adds one;
  *   - --against-ref REF fails on any entry absent from the baseline at REF
- *     (CI passes the pull request's base branch). A baseline missing at REF is
- *     allowed (first introduction).
+ *     (CI passes the pull request's base branch). If the baseline file does
+ *     not exist at REF, that is allowed (first introduction) and printed.
  *   - --init-baseline writes the first baseline and refuses if one exists.
  *
  * Usage: node scripts/check_dependency_direction.mjs [--root DIR]
@@ -105,15 +110,27 @@ function toPosix(p) {
 
 const isSource = (name) => EXTENSIONS.has(path.extname(name));
 
+/** Files a manifest names in main, module, types, typings, bin or exports. */
+function collectEntryFiles(pkg, prefix, out) {
+  const add = (v) => {
+    if (typeof v === 'string') out.add(path.posix.join(prefix, v));
+    else if (v && typeof v === 'object') for (const x of Object.values(v)) add(x);
+  };
+  for (const k of ['main', 'module', 'types', 'typings', 'bin', 'exports']) add(pkg[k]);
+}
+
 export function loadWorkspace(root) {
   const pkgsDir = path.join(root, 'packages');
   const byName = new Map();
   const dirs = [];
+  const entryFiles = new Set();
   for (const dir of fs.readdirSync(pkgsDir).sort()) {
     const manifest = path.join(pkgsDir, dir, 'package.json');
     if (!fs.existsSync(manifest)) continue;
-    const { name } = readJson(manifest);
+    const pkg = readJson(manifest);
+    const { name } = pkg;
     dirs.push(dir);
+    collectEntryFiles(pkg, `packages/${dir}`, entryFiles);
     if (name) byName.set(name, dir);
   }
   const config = readJson(path.join(root, 'scripts', 'dependency-direction.json'));
@@ -126,7 +143,7 @@ export function loadWorkspace(root) {
     if (!dirs.includes(dir)) throw new ConfigError(`dependency-direction.json: "${dir}" is not a directory under packages/`);
     for (const t of list) if (!dirs.includes(t)) throw new ConfigError(`dependency-direction.json: "${dir}" allows unknown package "${t}"`);
   }
-  return { dirs, byName, allowed };
+  return { dirs, byName, allowed, entryFiles };
 }
 
 function walk(dir, out) {
@@ -159,11 +176,12 @@ export function listFiles(root, dirs) {
   return files.sort();
 }
 
-export function classifyScope(rel) {
+export function classifyScope(rel, entryFiles = new Set()) {
   const parts = rel.split('/');
   const base = parts[parts.length - 1];
   if (parts[0] === 'scripts') return 'test';
   if (parts[0] === 'packages') {
+    if (parts[2] === 'bin' || entryFiles.has(rel)) return 'production';
     if (parts.length === 3) return ROOT_CONFIG.test(base) ? 'test' : 'production';
     if (parts[2] === 'scripts' || parts[2].startsWith('test')) return 'test';
   }
@@ -195,6 +213,15 @@ export function constString(ts, node) {
   return null;
 }
 
+/** Strip parentheses, `as`, `satisfies`, `!` and `<T>` wrappers. */
+function unwrap(ts, node) {
+  while (
+    ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isNonNullExpression(node) ||
+    ts.isTypeAssertionExpression(node) || (ts.isSatisfiesExpression && ts.isSatisfiesExpression(node))
+  ) node = node.expression;
+  return node;
+}
+
 export function extractImports(ts, file, text) {
   const kind = /\.[jt]sx$/.test(file) ? ts.ScriptKind.TSX : /\.[cm]?js$/.test(file) ? ts.ScriptKind.JS : ts.ScriptKind.TS;
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kind);
@@ -221,12 +248,12 @@ export function extractImports(ts, file, text) {
     } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
       add(constString(ts, node.argument.literal), node);
     } else if (ts.isCallExpression(node)) {
-      const callee = node.expression;
+      const callee = unwrap(ts, node.expression);
       const first = node.arguments[0];
       if (callee.kind === ts.SyntaxKind.ImportKeyword) addCall(first, node);
       else if (ts.isIdentifier(callee) && callee.text === 'require') addCall(first, node);
-      else if (ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression)) {
-        const obj = callee.expression.text;
+      else if (ts.isPropertyAccessExpression(callee) && ts.isIdentifier(unwrap(ts, callee.expression))) {
+        const obj = unwrap(ts, callee.expression).text;
         const m = callee.name.text;
         if (obj === 'require' && m === 'resolve') addCall(first, node);
         else if ((obj === 'vi' || obj === 'jest') && MOCK_METHODS.has(m)) addCall(first, node);
@@ -252,7 +279,7 @@ export function analyze(root) {
   for (const abs of files) {
     const rel = toPosix(path.relative(root, abs));
     const owner = ownerOf(rel);
-    const scope = classifyScope(rel);
+    const scope = classifyScope(rel, ws.entryFiles);
     const { found, unresolved } = extractImports(ts, abs, fs.readFileSync(abs, 'utf8'));
     if (scope === 'production') for (const u of unresolved) dynamic.push({ file: rel, ...u });
     for (const imp of found) {
@@ -309,7 +336,7 @@ export function parseBaseline(data, label) {
 
 function writeBaseline(file, entries) {
   const body = {
-    $comment: 'Test-code imports that go against scripts/dependency-direction.json. One entry covers every import of that target from that file. This list may only shrink: after removing violations, prune it with node scripts/check_dependency_direction.mjs --write-baseline (it never adds entries).',
+    $comment: 'Test-code imports that go against scripts/dependency-direction.json. One entry is per file, target, kind and scope: a package-name import and a relative reach-in from the same file to the same target are two entries. This list may only shrink: after removing violations, prune it with node scripts/check_dependency_direction.mjs --write-baseline (it never adds entries).',
     entries: sortEntries(entries),
   };
   fs.writeFileSync(file, `${JSON.stringify(body, null, 2)}\n`);

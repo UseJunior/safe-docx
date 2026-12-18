@@ -78,13 +78,13 @@ The table is written once, as data, in `scripts/dependency-direction.json`. A re
 
 In the call forms, `x` may be a string, a template literal whose substitutions are strings, or a `+` of those. Any other specifier is not checked; in production code the check counts these and lists them with `--verbose`. Other forms, such as `vi['mock'](…)` or a loader from `createRequire()`, are not recognised. The check guards against drift, not against deliberate evasion: it reads specifiers as written (a percent-encoded path is not decoded) and does not follow symlinks.
 
-Test code is any `*.test.*` or `*.spec.*` file, any file under a `testing/`, `test-primitives/`, `__tests__/`, `test/`, `tests/`, `fixtures/` or `__fixtures__/` directory, any file whose name contains `test-helper`, `test-utils` or `test-support`, anything in `packages/*/scripts`, `packages/*/test*` or top-level `scripts/`, and tool config files at a package root (`vitest.config.*`, `esbuild.config.*` and similar). Everything else is production code, including `src/integration/` modules that a package builds and ships, `bin/` and package-root entry points.
+Test code is any `*.test.*` or `*.spec.*` file, any file under a `testing/`, `test-primitives/`, `__tests__/`, `test/`, `tests/`, `fixtures/` or `__fixtures__/` directory, any file whose name contains `test-helper`, `test-utils` or `test-support`, anything in `packages/*/scripts`, `packages/*/test*` or top-level `scripts/`, and tool config files at a package root (`vitest.config.*`, `esbuild.config.*` and similar). Everything else is production code, including `src/integration/` modules that a package builds and ships. Any file under `packages/*/bin/`, and any file a package's `main`, `types`, `bin` or `exports` names, is production whatever its name. The check reads calls through parentheses and type wrappers, so `(require)('x')` counts like `require('x')`.
 
-Production code may not break the direction at all. Test code that broke it before the check existed is listed in `scripts/dependency-direction-baseline.json`. One entry is per file and target package, so it covers every import of that target from that file. The list may only shrink:
+Production code may not break the direction at all. Test code that broke it before the check existed is listed in `scripts/dependency-direction-baseline.json`. One entry is per file, target package, violation kind and scope: it covers every import of that kind from that file to that target, and a package-name import and a relative reach-in from the same file to the same target are two entries. The list may only shrink:
 
 - a new violation fails, and so does an entry that no longer matches an import (stale);
 - duplicate entries and production entries are configuration errors;
-- on a pull request, CI fails on any entry that the base branch's baseline lacks.
+- on a pull request, CI fails on any entry that the base branch's baseline lacks; if the baseline file does not exist on the base branch (its first introduction), that comparison is skipped and the check says so.
 
 When you remove a violation, run `node scripts/check_dependency_direction.mjs --write-baseline`. It only prunes stale entries and never adds one.
 
