@@ -4,25 +4,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { parseXml } from '@usejunior/docx-core';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { creationGrammarHelp } from '../cli-help.js';
 import { defaultPdfRenderTools } from '../pdf/tools.js';
 import { runCreateCommand } from './cli-create.js';
 import { createDocumentFromMarkdoc } from './create.js';
 import { resolveCreationProfile } from './profile.js';
 import { pullCreationEdits } from './pull.js';
-
-const TEST_FEATURE = 'add-created-wide-paragraph-indents';
-const test = testAllure
-  .epic('DOCX Markdoc')
-  .withLabels({
-    feature: TEST_FEATURE,
-    story: 'Issue 1785 indents up to the text width for signature columns',
-    severity: 'critical',
-  })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.1.12' });
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const TAB = '\t';
@@ -118,7 +107,8 @@ async function pdfWords(pdf: string): Promise<Array<{ page: number; xMin: number
 }
 
 describe('Traceability: indents up to the text width on created paragraph layout', () => {
-  test.openspec('[SDX-MDOC-WIDEINDENT-01] a 3.5-inch left and hanging indent sets a signature column and is verified')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.12
+  test(
     'Scenario: a 3.5-inch left and hanging indent sets a signature column and is verified',
     async () => {
       const created = await createDocumentFromMarkdoc(SIGNATURE_PAGE, { profile: PROFILE });
@@ -154,7 +144,8 @@ describe('Traceability: indents up to the text width on created paragraph layout
     },
   );
 
-  test.openspec('[SDX-MDOC-WIDEINDENT-02] an indent that leaves no text width fails closed, on the tag and in the profile')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.12
+  test(
     'Scenario: an indent that leaves no text width fails closed, on the tag and in the profile',
     async () => {
       // On the tag: the text of a Letter page with 1-inch margins is 6.5 inches wide, so every line must start before 6.5.
@@ -195,7 +186,8 @@ describe('Traceability: indents up to the text width on created paragraph layout
     },
   );
 
-  test.openspec('[SDX-MDOC-WIDEINDENT-03] pull writes a wide indent back')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.12
+  test(
     'Scenario: pull writes a wide indent back',
     async () => {
       const source = '{% paragraph-layout indent-left="3.5" indent-hanging="3.5" %}Alpha.{% /paragraph-layout %}\n';
@@ -205,6 +197,7 @@ describe('Traceability: indents up to the text width on created paragraph layout
     },
   );
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.12
   test('rendered: the party name wraps inside the 3.5-inch column, the label stays at the margin, and the PDF words match', async () => {
     if (!pdfToolsAvailable) return;
     const dir = await mkdtemp(path.join(os.tmpdir(), 'sdx-wide-indents-'));

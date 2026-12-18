@@ -14,14 +14,11 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxArchive, DocxDocument, parseXml } from '@usejunior/docx-core';
-import { testAllure } from '../testing/allure-test.js';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import { compareDocuments, acceptAllChanges, rejectAllChanges } from '../index.js';
 
-const TEST_FEATURE = 'Prior inserted paragraph mark in a comparison input';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: TEST_FEATURE });
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const SCHEMA_SCRIPT = fileURLToPath(new URL('../../../../scripts/check_emitted_document_schema.mjs', import.meta.url));
 const REVISION = new Set(['ins', 'del', 'moveFrom', 'moveTo']);
@@ -112,39 +109,44 @@ function markMarkers(xml: string): string[][] {
 }
 
 describe('a prior inserted paragraph mark in a comparison input', () => {
-  const conformant = test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.20' });
 
-  conformant('completes a clean original against a revised file with a prior mark insertion and keeps that insertion', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  test('completes a clean original against a revised file with a prior mark insertion and keeps that insertion', async () => {
     const { xml } = await compareAndCheck(BASE, PRIOR_MARK);
     const marks = markMarkers(xml);
     expect(marks.filter(markers => markers.includes('ins(Reviewer)'))).toEqual([['ins(Reviewer)']]);
     expect(marks.every(markers => markers.length <= 1)).toBe(true);
   });
 
-  conformant('completes the reverse direction, deleting the paragraph that holds the prior mark insertion', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  test('completes the reverse direction, deleting the paragraph that holds the prior mark insertion', async () => {
     const { xml } = await compareAndCheck(PRIOR_MARK, BASE);
     expect(markMarkers(xml)).toContainEqual(['ins(Reviewer)', 'del(cmp)']);
   });
 
-  conformant('compares two redlines that both carry the prior mark insertion and edits its text', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  test('compares two redlines that both carry the prior mark insertion and edits its text', async () => {
     const edited = markInserted(9, 'Reviewer', ins(10, 'Reviewer', t('New paragraph'))) + p(t('Next para'));
     const { xml } = await compareAndCheck(PRIOR_MARK, edited);
     expect(markMarkers(xml)[0]).toEqual(['ins(Reviewer)']);
   });
 
-  conformant('compares a clean paragraph against a prior split of the same text', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  test('compares a clean paragraph against a prior split of the same text', async () => {
     const split = markInserted(9, 'Reviewer', t('Alpha ')) + p(t('Beta gamma'));
     await compareAndCheck(p(t('Alpha Beta gamma')), split);
     await compareAndCheck(split, p(t('Alpha Beta gamma')));
   });
 
-  conformant('compares a clean original against an unchanged paragraph whose mark a reviewer inserted', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  test('compares a clean original against an unchanged paragraph whose mark a reviewer inserted', async () => {
     const original = p(t('Alpha')) + p(t('Beta'));
     const revised = markInserted(9, 'Reviewer', t('Alpha')) + p(t('Beta'));
     const { xml } = await compareAndCheck(original, revised);
     expect(markMarkers(xml).flat()).toContain('ins(Reviewer)');
   });
-  conformant('never pairs an edited paragraph by similarity across a mark-insertion difference, in body, table cell or content control', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  test('never pairs an edited paragraph by similarity across a mark-insertion difference, in body, table cell or content control', async () => {
     const containers: Array<(xml: string) => string> = [
       xml => xml,
       xml => `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc><w:tcPr/>${xml}</w:tc></w:tr></w:tbl>`,

@@ -123,7 +123,7 @@ const INSERTION_WRAPPERS = new Set(['ins', 'moveTo']);
  * lifecycle, without paragraph-mark revisions to fall back on:
  *
  * - drawing/VML carrier runs are wrapped like any other run, and runs of a
- *   nested text box resolve with their carrier run;
+ *   nested text box receive their own local revision;
  * - a run an earlier reviewer already inserted or deleted keeps that
  *   revision and gains the new one around or inside it, in the
  *   inserted-then-deleted nesting Word writes (`w:ins` > `w:del` > `w:r`):
@@ -144,14 +144,15 @@ function markLifecycleNoteRuns(
   dateString: string,
   state: ReturnType<typeof createRevisionIdState>,
 ): void {
-  // Document order visits a carrier run before the runs of its text box, so
-  // those runs already sit inside the carrier's new wrapper when visited.
+  // Document order visits the carrier first. Its wrapper cannot own the
+  // deleted text or instruction runs in a nested text box story.
   for (const run of Array.from(entry.getElementsByTagNameNS(OOXML.W_NS, 'r'))) {
     let resolvedWithNote = false;
     let outermostEarlierDeletion: Element | null = null;
     for (let node = run.parentNode; node && node !== entry; node = node.parentNode) {
       if (node.nodeType !== 1 || (node as Element).namespaceURI !== OOXML.W_NS) continue;
       const name = (node as Element).localName;
+      if (name === 'txbxContent') break;
       if (markerTag === 'w:ins' && INSERTION_WRAPPERS.has(name)) resolvedWithNote = true;
       else if (markerTag === 'w:ins' && (name === 'del' || name === 'moveFrom')) outermostEarlierDeletion = node as Element;
       else if (markerTag === 'w:del' && (name === 'del' || name === 'moveFrom')) resolvedWithNote = true;

@@ -1,5 +1,4 @@
-import { describe, expect } from 'vitest';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { DocxDocument } from '../primitives/document.js';
 import {
   computeListLabelForParagraph,
@@ -11,9 +10,6 @@ import { parseXml } from '../primitives/xml.js';
 import { generateDocx } from './compile.js';
 import { checkGeneratedPackage } from './structural-checks.js';
 import type { DocumentSpec, NumberingSpec } from './types.js';
-
-const TEST_FEATURE = 'add-docx-generation';
-const test = testAllure.epic('Document Generation').withLabels({ feature: TEST_FEATURE });
 
 function listItem(text: string, numId: string, ilvl: number): DocumentSpec['sections'][number]['blocks'][number] {
   return { kind: 'paragraph', list: { numId, ilvl }, runs: [{ kind: 'text', text }] };
@@ -51,32 +47,24 @@ function nestedListSpec(): DocumentSpec {
 }
 
 describe('Traceability: numbering and legal-document recipes', () => {
-  test
-    .openspec('[SDX-GEN-060] numbering definitions are emitted')
-    .conformance(
-      { spec: 'ECMA-376', edition: 5, part: 1, section: '17.9.16' },
-      { spec: 'ECMA-376', edition: 5, part: 1, section: '17.9.1' },
-      { spec: 'ECMA-376', edition: 5, part: 1, section: '17.9.15' },
-      { spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.1.19' },
-    )(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.16
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.19
+  test(
     'Scenario: numbering definitions are emitted',
-    async ({ given, when, then, attachPrettyXml }: AllureBddContext) => {
+    async () => {
       let buffer!: Buffer;
-      await given('a spec declaring a three-level numbering definition used by list paragraphs', async () => {
-        buffer = await generateDocx(nestedListSpec());
-        expect((await checkGeneratedPackage(buffer)).ok).toBe(true);
-      });
+      buffer = await generateDocx(nestedListSpec());
+      expect((await checkGeneratedPackage(buffer)).ok).toBe(true);
 
       let numberingXml!: string;
       let documentXml!: string;
-      await when('word/numbering.xml and word/document.xml are parsed back', async () => {
-        numberingXml = (await readZipText(buffer, 'word/numbering.xml'))!;
-        documentXml = (await readZipText(buffer, 'word/document.xml'))!;
-        expect(numberingXml).toBeTruthy();
-        await attachPrettyXml('word/numbering.xml', numberingXml);
-      });
+      numberingXml = (await readZipText(buffer, 'word/numbering.xml'))!;
+      documentXml = (await readZipText(buffer, 'word/document.xml'))!;
+      expect(numberingXml).toBeTruthy();
 
-      await then('the part holds a matching abstract definition and instance', async () => {
+      {
         const numberingDoc = parseXml(numberingXml);
         const abstract = numberingDoc.getElementsByTagName('w:abstractNum').item(0)!;
         expect(abstract.getAttribute('w:abstractNumId')).toBe('0');
@@ -84,9 +72,9 @@ describe('Traceability: numbering and legal-document recipes', () => {
         const num = numberingDoc.getElementsByTagName('w:num').item(0)!;
         expect(num.getAttribute('w:numId')).toBe('1');
         expect(num.getElementsByTagName('w:abstractNumId').item(0)!.getAttribute('w:val')).toBe('0');
-      });
+      }
 
-      await then('list paragraphs reference it via w:numPr with the declared level', async () => {
+      {
         const documentDoc = parseXml(documentXml);
         const numPrs = Array.from(documentDoc.getElementsByTagName('w:numPr'));
         expect(numPrs).toHaveLength(6);
@@ -94,21 +82,19 @@ describe('Traceability: numbering and legal-document recipes', () => {
         expect(first.getElementsByTagName('w:ilvl').item(0)!.getAttribute('w:val')).toBe('0');
         expect(first.getElementsByTagName('w:numId').item(0)!.getAttribute('w:val')).toBe('1');
         expect(numPrs[3]!.getElementsByTagName('w:ilvl').item(0)!.getAttribute('w:val')).toBe('2');
-      });
+      }
     },
   );
 
-  test.openspec('[SDX-GEN-061] generated labels match the read-side computation')(
+  test(
     'Scenario: generated labels match the read-side computation',
-    async ({ given, when, then, attachPrettyJson }: AllureBddContext) => {
+    async () => {
       let buffer!: Buffer;
-      await given('a generated document with nested numbered lists', async () => {
-        buffer = await generateDocx(nestedListSpec());
-        expect(buffer.length).toBeGreaterThan(0);
-      });
+      buffer = await generateDocx(nestedListSpec());
+      expect(buffer.length).toBeGreaterThan(0);
 
       let labels!: string[];
-      await when('the read-side list-label computation runs over the loaded document', async () => {
+      {
         const doc = await DocxDocument.load(buffer);
         const numberingXml = (await readZipText(buffer, 'word/numbering.xml'))!;
         const model = parseNumberingXml(parseXml(numberingXml));
@@ -120,68 +106,59 @@ describe('Traceability: numbering and legal-document recipes', () => {
           const numId = numPr.getElementsByTagName('w:numId').item(0)!.getAttribute('w:val')!;
           labels.push(computeListLabelForParagraph(model, counters, { numId, ilvl }));
         }
-        await attachPrettyJson('computed-labels', labels);
-      });
+              }
 
-      await then('the computed labels match the labels implied by the numbering definition', async () => {
-        expect(labels).toEqual(['1.', '1.1', '1.2', '(i)', '2.', '2.1']);
-        expect(new Set(labels).size).toBe(labels.length);
-      });
+      expect(labels).toEqual(['1.', '1.1', '1.2', '(i)', '2.', '2.1']);
+      expect(new Set(labels).size).toBe(labels.length);
     },
   );
 
-  test
-    .openspec('[SDX-GEN-062] bullet and ordinal formats are both supported')
-    .conformance(
-      { spec: 'ECMA-376', edition: 5, part: 1, section: '17.9.17' },
-      { spec: 'ECMA-376', edition: 5, part: 1, section: '17.9.11' },
-      { spec: 'ECMA-376', edition: 5, part: 1, section: '17.9.25' },
-    )(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.11
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.25
+  test(
     'Scenario: bullet and ordinal formats are both supported',
-    async ({ given, when, then, attachPrettyXml }: AllureBddContext) => {
+    async () => {
       let spec!: DocumentSpec;
-      await given('numbering definitions using bullet, decimal, and roman formats across levels', async () => {
-        spec = {
-          numbering: [
-            {
-              numId: 'mixed',
-              levels: [
-                { ilvl: 0, numFmt: 'bullet', lvlText: '•', suff: 'tab', runProps: { font: 'Symbol' } },
-                { ilvl: 1, numFmt: 'decimal', start: 3, lvlText: '%2)' },
-                { ilvl: 2, numFmt: 'upperRoman', lvlText: '%3.' },
-              ],
-            },
-          ],
-          sections: [
-            {
-              blocks: [
-                listItem('bullet item', 'mixed', 0),
-                listItem('decimal item', 'mixed', 1),
-                listItem('roman item', 'mixed', 2),
-              ],
-            },
-          ],
-        };
-        expect(spec.numbering![0]!.levels).toHaveLength(3);
-      });
+      spec = {
+        numbering: [
+          {
+            numId: 'mixed',
+            levels: [
+              { ilvl: 0, numFmt: 'bullet', lvlText: '•', suff: 'tab', runProps: { font: 'Symbol' } },
+              { ilvl: 1, numFmt: 'decimal', start: 3, lvlText: '%2)' },
+              { ilvl: 2, numFmt: 'upperRoman', lvlText: '%3.' },
+            ],
+          },
+        ],
+        sections: [
+          {
+            blocks: [
+              listItem('bullet item', 'mixed', 0),
+              listItem('decimal item', 'mixed', 1),
+              listItem('roman item', 'mixed', 2),
+            ],
+          },
+        ],
+      };
+      expect(spec.numbering![0]!.levels).toHaveLength(3);
 
       let levels!: Element[];
-      await when('the document is generated and the levels parsed back', async () => {
+      {
         const buffer = await generateDocx(spec);
         const numberingXml = (await readZipText(buffer, 'word/numbering.xml'))!;
-        await attachPrettyXml('word/numbering.xml', numberingXml);
-        levels = Array.from(parseXml(numberingXml).getElementsByTagName('w:lvl'));
+                levels = Array.from(parseXml(numberingXml).getElementsByTagName('w:lvl'));
         expect(levels).toHaveLength(3);
-      });
+      }
 
-      await then('each level carries the declared numFmt, level text, and start value', async () => {
+      {
         const fmt = (lvl: Element) => lvl.getElementsByTagName('w:numFmt').item(0)!.getAttribute('w:val');
         const text = (lvl: Element) => lvl.getElementsByTagName('w:lvlText').item(0)!.getAttribute('w:val');
         expect(levels.map(fmt)).toEqual(['bullet', 'decimal', 'upperRoman']);
         expect(levels.map(text)).toEqual(['•', '%2)', '%3.']);
         expect(levels[1]!.getElementsByTagName('w:start').item(0)!.getAttribute('w:val')).toBe('3');
         expect(levels[0]!.getElementsByTagName('w:rFonts').item(0)!.getAttribute('w:ascii')).toBe('Symbol');
-      });
+      }
     },
   );
 

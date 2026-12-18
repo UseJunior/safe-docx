@@ -1,11 +1,9 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { appendAll, maxOf } from './bounded_spread.js';
 
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Bounded array spread' });
 
 // Past V8's argument limit (between 100,000 and 200,000), where push(...items) throws.
 const LARGE = 300_000;

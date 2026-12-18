@@ -1,6 +1,5 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { parseXml } from '@usejunior/docx-core';
-import { testAllure } from '../testing/allure-test.js';
 import {
   completeField,
   FIELD_INSTRUCTIONS,
@@ -13,12 +12,6 @@ import {
 import { COMPARISON_REVISION_ATTRIBUTE } from './taggedTreeSerializer.js';
 import { acceptAllChanges, extractTextWithParagraphs, rejectAllChanges } from './trackChangesAcceptorAst.js';
 
-const TEST_FEATURE = 'refactor-tagged-tree-redline-construction';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: TEST_FEATURE });
-const transformationTest = test.openspec('Serialized wrapper transformations determine range totals');
-const PURE_MOVE = 'A pure move is distinguishable from an unchanged document';
-const MOVE_AND_EDIT = 'A move and an edit are reported separately';
-const NO_MOVES = 'Move fields are zero without detected moves';
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const AUTHOR = 'Range Statistics';
 const DATE = new Date('2026-08-23T12:00:00Z');
@@ -104,7 +97,7 @@ describe('tagged publication range statistics', () => {
   // This matrix covers serialized insertion, deletion, and move wrappers. The
   // distinct contract for serializer-restorative property markup is tracked by
   // #937 instead of being treated as settled range-stat evidence here.
-  transformationTest('counts wrappers after word-level refinement splits replacement tokens', () => {
+  test('counts wrappers after word-level refinement splits replacement tokens', () => {
     const publication = publish(
       paragraph('Shared prefix old middle shared suffix.'),
       paragraph('Shared prefix new middle shared suffix.'),
@@ -123,7 +116,7 @@ describe('tagged publication range statistics', () => {
     expect(publicPublication.xml).not.toContain(COMPARISON_REVISION_ATTRIBUTE);
   });
 
-  transformationTest('coalesces a contiguous multi-token deletion into one wrapper', () => {
+  test('coalesces a contiguous multi-token deletion into one wrapper', () => {
     const publication = publish(
       paragraph('alpha beta gamma delta'),
       paragraph('alpha delta'),
@@ -136,7 +129,7 @@ describe('tagged publication range statistics', () => {
     expect(generatedElements(publication, 'del')[0]!.textContent).toBe('beta gamma ');
   });
 
-  transformationTest('does not count boundary-only wrappers as ranges (#1023)', () => {
+  test('does not count boundary-only wrappers as ranges (#1023)', () => {
     for (const boundary of [
       {
         name: 'bookmark',
@@ -188,7 +181,7 @@ describe('tagged publication range statistics', () => {
     }
   });
 
-  transformationTest('reports a property-node range from the emitted property revision', () => {
+  test('reports a property-node range from the emitted property revision', () => {
     const formatted = (property: string) => '<w:p><w:r>'
       + `<w:rPr>${property}</w:rPr><w:t>same words</w:t>`
       + '</w:r></w:p>';
@@ -219,7 +212,7 @@ describe('tagged publication range statistics', () => {
     expect(publication.stats.formatChangeAtoms).toBe(2);
   });
 
-  transformationTest('counts an opaque inline subtree after whole-node wrapping', () => {
+  test('counts an opaque inline subtree after whole-node wrapping', () => {
     const insertedRuns = '<w:r><w:t>opaque one</w:t></w:r>'
       + '<w:r><w:t> opaque two</w:t></w:r>'
       + '<w:r><w:t> opaque three</w:t></w:r>';
@@ -269,7 +262,7 @@ describe('tagged publication range statistics', () => {
     )).toBe(true);
   });
 
-  transformationTest('counts independent row-property and run-content deletion ranges for a whole row', () => {
+  test('counts independent row-property and run-content deletion ranges for a whole row', () => {
     const publication = publish(table(['deleted row', 'stable row']), table(['stable row']));
     const deletions = generatedElements(publication, 'del');
 
@@ -281,7 +274,7 @@ describe('tagged publication range statistics', () => {
     expect(contentMarker?.getElementsByTagNameNS(W_NS, 'delText')[0]?.textContent).toBe('deleted row');
   });
 
-  transformationTest('excludes preserved same-author prior revisions from comparison counts', () => {
+  test('excludes preserved same-author prior revisions from comparison counts', () => {
     const priorRevision = (value: string) => '<w:p>'
       + `<w:ins w:id="4" w:author="${AUTHOR}" w:date="2026-08-01T00:00:00Z">`
       + `<w:r><w:t>${value}</w:t></w:r></w:ins>`
@@ -300,7 +293,7 @@ describe('tagged publication range statistics', () => {
       .toBe(2);
   });
 
-  transformationTest('counts wrappers after complex-field controls force atomic replacement', () => {
+  test('counts wrappers after complex-field controls force atomic replacement', () => {
     const publication = publish(
       paragraphWithField('Pages: ', completeField(FIELD_INSTRUCTIONS.PAGE, '1'), '.'),
       paragraphWithField('Pages: ', completeField(FIELD_INSTRUCTIONS.NUMPAGES, '3'), '.'),
@@ -318,7 +311,7 @@ describe('tagged publication range statistics', () => {
     )).toHaveLength(2);
   });
 
-  transformationTest.openspec(PURE_MOVE)('reports balanced move ranges from the serialized move wrappers', () => {
+  test('reports balanced move ranges from the serialized move wrappers', () => {
     const publication = publish(
       paragraph('this complete paragraph moves away') + paragraph('stable paragraph'),
       paragraph('stable paragraph') + paragraph('this complete paragraph moves away'),
@@ -346,7 +339,7 @@ describe('tagged publication range statistics', () => {
     });
   });
 
-  transformationTest.openspec(MOVE_AND_EDIT)('reports a move and an unrelated edit separately', () => {
+  test('reports a move and an unrelated edit separately', () => {
     const moved = 'this complete paragraph moves away to a new place';
     const publication = publish(
       paragraph(moved) + paragraph('stable paragraph one') + paragraph('stable paragraph two'),
@@ -366,7 +359,7 @@ describe('tagged publication range statistics', () => {
     expect(generatedElements(publication, 'ins')[0]!.textContent).toBe(' changed');
   });
 
-  transformationTest.openspec(MOVE_AND_EDIT)('reports a move alongside a paragraph split', () => {
+  test('reports a move alongside a paragraph split', () => {
     const moved = 'this complete paragraph moves away to a new place';
     const publication = publish(
       paragraph(moved) + paragraph('stable first sentence. stable second sentence') + paragraph('stable tail'),
@@ -384,7 +377,7 @@ describe('tagged publication range statistics', () => {
     expect(emitted.getElementsByTagNameNS(W_NS, 'moveTo')).toHaveLength(1);
   });
 
-  transformationTest.openspec(NO_MOVES)('does not count a move relation that emits no move markup', () => {
+  test('does not count a move relation that emits no move markup', () => {
     // A relocated layout-only w:lastRenderedPageBreak pairs as a move relation
     // but serializes to nothing, so it is not a visible move.
     const publication = publish(
@@ -399,7 +392,7 @@ describe('tagged publication range statistics', () => {
     expect(publication.stats).toMatchObject({ moves: 0, movedParagraphs: 0, moveFromRanges: 0, moveToRanges: 0 });
   });
 
-  transformationTest.openspec(NO_MOVES)('does not credit a preserved input move that reuses a generated move name', () => {
+  test('does not credit a preserved input move that reuses a generated move name', () => {
     // The input already carries a tracked move named like a generated one.
     const priorMove = '<w:p><w:moveFromRangeStart w:id="1" w:name="taggedMove1" w:author="Prior" w:date="2026-01-01T00:00:00Z"/>'
       + '<w:moveFrom w:id="2" w:author="Prior" w:date="2026-01-01T00:00:00Z"><w:r><w:t>prior moved text</w:t></w:r></w:moveFrom>'
@@ -418,7 +411,7 @@ describe('tagged publication range statistics', () => {
     expect(publication.stats).toMatchObject({ moves: 0, movedParagraphs: 0, moveFromRanges: 0, moveToRanges: 0 });
   });
 
-  transformationTest.openspec(PURE_MOVE)('allocates move range IDs around sparse input IDs', () => {
+  test('allocates move range IDs around sparse input IDs', () => {
     // Input IDs 3/4 (and 8/9) leave 1 as the first free ID; generated range
     // IDs must still skip 3 and 4 rather than counting up into them.
     const priorMove = '<w:p><w:moveFromRangeStart w:id="3" w:name="taggedMove2" w:author="Prior" w:date="2026-01-01T00:00:00Z"/>'
@@ -453,7 +446,7 @@ describe('tagged publication range statistics', () => {
    * counting up from it would hand out 3 again and duplicate a range end.
    * @see https://github.com/UseJunior/safe-docx/issues/1057
    */
-  transformationTest.openspec(PURE_MOVE)('allocates move range IDs around the low-gap ids 1 and 3 with exact projections', () => {
+  test('allocates move range IDs around the low-gap ids 1 and 3 with exact projections', () => {
     const priorMove = '<w:p><w:moveFromRangeStart w:id="1" w:name="priorMove" w:author="Prior" w:date="2026-01-01T00:00:00Z"/>'
       + '<w:moveFrom w:id="4" w:author="Prior" w:date="2026-01-01T00:00:00Z"><w:r><w:t>prior moved text</w:t></w:r></w:moveFrom>'
       + '<w:moveFromRangeEnd w:id="1"/></w:p>'
@@ -482,7 +475,7 @@ describe('tagged publication range statistics', () => {
       .toBe(extractTextWithParagraphs(rejectAllChanges(documentWithBody(originalBody))));
   });
 
-  transformationTest.openspec(NO_MOVES)('reports zero moves when move detection is disabled', () => {
+  test('reports zero moves when move detection is disabled', () => {
     const moved = 'this complete paragraph moves away to a new place';
     const publication = publish(
       paragraph(moved) + paragraph('stable paragraph'),

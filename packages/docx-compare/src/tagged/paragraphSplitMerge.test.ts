@@ -1,4 +1,4 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import {
   acceptChanges,
   buildDocxFromParts,
@@ -8,11 +8,8 @@ import {
   serializeXml,
 } from '@usejunior/docx-core';
 import { compareDocuments } from '../index.js';
-import { testAllure } from '../testing/allure-test.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Paragraph split and merge' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.15' });
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
 const run = (text: string): string => `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`;
@@ -81,6 +78,7 @@ const FIRST = 'First clause stands alone.';
 const SECOND = 'Second clause follows directly.';
 
 describe('paragraph split and merge record only the paragraph mark (#873)', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('a split inserts the first paragraph mark and deletes only the joining space', async () => {
     const original = para(JOINED);
     const revised = para(FIRST) + para(SECOND);
@@ -96,6 +94,7 @@ describe('paragraph split and merge record only the paragraph mark (#873)', () =
     expectRoundTrips(xml, original, revised);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('a merge deletes the first paragraph mark and inserts only the joining space', async () => {
     const original = para(FIRST) + para(SECOND);
     const revised = para(JOINED);
@@ -110,6 +109,7 @@ describe('paragraph split and merge record only the paragraph mark (#873)', () =
     expectRoundTrips(xml, original, revised);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('an edit at the seam stays a local word revision', async () => {
     const original = para(JOINED);
     const revised = para('First clause stands alone!') + para(SECOND);
@@ -120,6 +120,7 @@ describe('paragraph split and merge record only the paragraph mark (#873)', () =
     expectRoundTrips(xml, original, revised);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('a three-way split and merge mark every interior paragraph mark', async () => {
     const parts = ['Alpha clause one.', 'Beta clause two.', 'Gamma clause three.'];
     const joined = para(parts.join(' '));
@@ -135,6 +136,7 @@ describe('paragraph split and merge record only the paragraph mark (#873)', () =
     expectRoundTrips(backward.xml, split, joined);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('changed paragraph properties are tracked on every part, so either surviving mark is correct', async () => {
     const original = para(JOINED, 'right');
     const revised = para(FIRST, 'center') + para(SECOND, 'both');
@@ -150,6 +152,7 @@ describe('paragraph split and merge record only the paragraph mark (#873)', () =
     expectRoundTrips(merged.xml, para(FIRST, 'right') + para(SECOND, 'center'), para(JOINED, 'both'));
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('a split inside a table cell and among unchanged paragraphs', async () => {
     const table = (content: string) => '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="6000"/></w:tblGrid>' +
       `<w:tr><w:tc>${content}</w:tc></w:tr></w:tbl>`;
@@ -162,6 +165,7 @@ describe('paragraph split and merge record only the paragraph mark (#873)', () =
     expectRoundTrips(xml, original, revised);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('a run split across the seam keeps its run properties on both sides', async () => {
     const bold = `<w:p><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">${JOINED}</w:t></w:r></w:p>`;
     const boldPart = (text: string) => `<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>${text}</w:t></w:r></w:p>`;
@@ -171,6 +175,7 @@ describe('paragraph split and merge record only the paragraph mark (#873)', () =
     expect(parseXml(xml).getElementsByTagNameNS(W, 'b')).toHaveLength(3);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('a bookmark that opens and closes at the seam stays with the following paragraph', async () => {
     const bookmark = '<w:bookmarkStart w:id="5" w:name="_Toc1"/><w:bookmarkEnd w:id="5"/>';
     const original = `<w:p>${run('First clause stands alone. ')}${bookmark}${run(SECOND)}</w:p>`;
@@ -187,6 +192,7 @@ describe('paragraph split and merge record only the paragraph mark (#873)', () =
     expectRoundTrips(xml, original, revised);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('a bookmark range ending inside a join part keeps its end in all four projections', async () => {
     const preceding = `<w:p><w:bookmarkStart w:id="5" w:name="RangeA"/>${run('Third portion differs entirely.')}</w:p>`;
     const end = '<w:bookmarkEnd w:id="5"/>';
@@ -217,6 +223,7 @@ describe('paragraph split and merge record only the paragraph mark (#873)', () =
     }
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('an unrelated new paragraph is still a whole-paragraph insertion', async () => {
     const original = para('Alpha beta gamma delta epsilon.');
     const revised = para('Alpha beta gamma delta epsilon zeta.') + para('Completely different words appear here.');
@@ -225,6 +232,7 @@ describe('paragraph split and merge record only the paragraph mark (#873)', () =
     expect(revisionTexts(xml, 'ins')).toContain('Completely different words appear here.');
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('a short neighbour that only repeats a word does not turn an edit into a split', async () => {
     // Every word of the short paragraph is in the original, but the edited
     // paragraph already aligns all of it: the neighbour contributes nothing.
@@ -236,6 +244,7 @@ describe('paragraph split and merge record only the paragraph mark (#873)', () =
     expect(paragraphs(xml).at(-1)!.text).toBe('epsilon');
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('paragraphs outside the plain scope keep the delete-and-insert behavior', async () => {
     const original = `<w:p><w:r><w:t xml:space="preserve">${FIRST}</w:t><w:br/><w:t xml:space="preserve"> ${SECOND}</w:t></w:r></w:p>`;
     const revised = para(FIRST) + para(SECOND);

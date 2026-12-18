@@ -1,10 +1,7 @@
-import { describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { parseXml, serializeXml, rejectChanges } from '@usejunior/docx-core';
 import { rejectAllChanges } from './trackChangesAcceptorAst.js';
 
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Track Changes Acceptor' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.29' });
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
 describe('native and AST paragraph property Reject parity', () => {
@@ -13,6 +10,7 @@ describe('native and AST paragraph property Reject parity', () => {
   // actual-reader controls remain necessary for its downstream behavior.
   for (const snapshot of ['', '<w:jc w:val="both"/>']) {
     for (const separateHistory of [false, true]) {
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
       test(`retains live mark/section with ${snapshot ? 'populated' : 'empty'} snapshot and ${separateHistory ? 'separate' : 'no'} histories`, () => {
         const markHistory = separateHistory ? '<w:rPrChange w:id="2" w:author="AI"><w:rPr><w:color w:val="00FF00"/></w:rPr></w:rPrChange>' : '';
         const sectionHistory = separateHistory ? '<w:sectPrChange w:id="3" w:author="AI"><w:sectPr><w:pgSz w:w="9000" w:h="13000"/></w:sectPr></w:sectPrChange>' : '';

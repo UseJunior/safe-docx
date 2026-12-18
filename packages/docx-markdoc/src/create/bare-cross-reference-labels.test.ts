@@ -2,9 +2,8 @@ import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
-import { afterEach, describe, expect } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
 import { parseXml, serializeXml } from '@usejunior/docx-core';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { creationGrammarHelp } from '../cli-help.js';
 import { lintCreationSource, runCreateCommand } from './cli-create.js';
 import { createDocumentFromMarkdoc, crossReferenceCheck, crossReferenceStyleCheck } from './create.js';
@@ -14,16 +13,6 @@ import { compareParagraphs, projectSourceText } from './oracle.js';
 import { pullCreationEdits } from './pull.js';
 import { readCreatedDocx } from './readback.js';
 import { bareReferenceRenderCopy } from './render-copy.js';
-
-const TEST_FEATURE = 'add-created-bare-cross-reference-numbers';
-const test = testAllure
-  .epic('DOCX Markdoc')
-  .withLabels({
-    feature: TEST_FEATURE,
-    story: 'Issue 1780 a label on a bare cross-reference number in the cross-reference style',
-    severity: 'normal',
-  })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.2.29' });
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const PROFILE = { crossReference: {} };
@@ -94,7 +83,8 @@ afterEach(async () => {
 });
 
 describe('Traceability: labels on bare cross-reference numbers', () => {
-  test.openspec('[SDX-MDOC-XREFBARE-08] a labelled bare reference reads Sections 1.01 with the label in the cross-reference style')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.29
+  test(
     'Scenario: a labelled bare reference reads Sections 1.01 with the label in the cross-reference style',
     async () => {
       const created = await createDocumentFromMarkdoc(REPRO, { profile: PROFILE });
@@ -128,7 +118,8 @@ describe('Traceability: labels on bare cross-reference numbers', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-XREFBARE-09] a label on another form, or one that is not one line of text, fails before any output')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.29
+  test(
     'Scenario: a label on another form, or one that is not one line of text, fails before any output',
     async () => {
       const directory = await mkdtemp(path.join(tmpdir(), 'xref-label-'));
@@ -171,7 +162,8 @@ describe('Traceability: labels on bare cross-reference numbers', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-XREFBARE-10] a labelled bare reference inside a note-to-draft anchor is placed in every notes mode')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.29
+  test(
     'Scenario: a labelled bare reference inside a note-to-draft anchor is placed in every notes mode',
     async () => {
       const source = [
@@ -217,7 +209,8 @@ describe('Traceability: labels on bare cross-reference numbers', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-XREFBARE-11] verification fails when a label loses its style or its text')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.29
+  test(
     'Scenario: verification fails when a label loses its style or its text',
     async () => {
       const created = await createDocumentFromMarkdoc(REPRO, { profile: PROFILE });
@@ -283,7 +276,8 @@ describe('Traceability: labels on bare cross-reference numbers', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-XREFBARE-12] pull, the bare-reference scan and the PDF render copy keep the label')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.29
+  test(
     'Scenario: pull keeps the label, refuses an edit inside it, the scan ignores it and the render copy keeps it',
     async () => {
       const base = await createDocumentFromMarkdoc(REPRO, { profile: PROFILE });

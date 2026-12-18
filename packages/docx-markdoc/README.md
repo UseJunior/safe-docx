@@ -688,8 +688,28 @@ docx-markdoc create consent.mdoc outbound/draft --replace
 # created consent.docx: 26 paragraphs, 2 section(s); readback ok (negative control ok);
 # footers ok (negative control ok); deterministic; properties ok (created 2026-01-02T00:00:00Z;
 # application "safe-docx"; negative control ok); brownfield ok (26 anchored);
-# round trip ok (26 paragraphs; negative controls ok); pdf passed (2 pages); pdf words ok (201 source words)
+# round trip ok (26 paragraphs; negative controls ok); pdf skipped
 ```
+
+By default, `create` verifies the Word file without looking for LibreOffice or
+`pdftotext`. Choose a PDF mode if you want a preview, a check of its printed
+text, or prefilled page numbers in a table of contents.
+
+| Option | When PDF tools are available | When either tool is missing |
+|---|---|---|
+| No option or `--no-pdf` | Skip PDF generation | Skip PDF generation |
+| `--pdf` | Render and verify a PDF | Publish the Word build and record `not_run` |
+| `--require-pdf` | Render and verify a PDF | Fail the build |
+
+A render or verification failure blocks publication in either PDF mode.
+Explicit `--pdf-words fail` or `--pdf-words warn` also requests a PDF.
+The latter allows word mismatches with a warning. Combine either with
+`--require-pdf` to require the tools.
+
+Word paginates the DOCX and displays footer page numbers itself. Without a
+render, a page-numbered table of contents has empty page fields until you
+update the table in Word. The certificate records a skipped render as
+`pdf.status: skipped`.
 
 Lint a creation source without building it with `validate --create`:
 
@@ -724,10 +744,12 @@ leaves nothing reliable for a later check to read, that check does not run and
 a `NOTE CREATION_CHECKS_NOT_RUN: <message>` line after the errors says which: a
 Markdoc parse error (an unclosed tag) stops the grammar checks; a
 `heading-numbers`, `fill-ins` or `notes` line that fails stops the checks that
-depend on its value; notes to draft that fail stop at their first error, and
-the rest of the source is checked with them set aside; a literal heading
-number that is not its heading's (`ARTICLE V` where the numbering gives
-`ARTICLE III`) is reported only once nothing else failed; and the
+depend on its value; notes to draft report every error they find, and the
+rest of the source is checked with them set aside; a literal heading number
+that is not its heading's (`ARTICLE V` where the numbering gives `ARTICLE
+III`) is reported only once nothing else failed, though a heading id
+collision (`DUPLICATE_ID` for an id a literal number gives its heading) does not
+hold it back; and the
 `--warn-on-bare-xref` or `--fail-on-bare-xref` scan reads the rendered numbers,
 so it runs only on a source without errors. Fix what is reported and validate
 again to see any errors those checks find. Plain `validate` reads only brownfield
@@ -844,11 +866,108 @@ word checks hold the fields to the source as for a hand-written xref.
 |---|---|
 | `Section 2.01`, `ARTICLE II` (as create numbers them) | one field showing the whole reference |
 | `Article II`, `section 2.01`, `Section`+no-break space+`2.01` | the word as text, then a `number="bare"` field |
-| `Section 2.01(a)` | a field to the list item numbered `Section 2.01(a)` when it has an id; else a field to Section 2.01, `(a)` as text |
+| `Section 2.01(a)` | a field to the list item numbered `Section 2.01(a)` when it has an id; else a field to Section 2.01 with `suffix="(a)"`, which writes `(a)` just after the field in its cross-reference style (when the reference is the whole paragraph, `(a)` stays text after the field, since a tag alone on its line is read as a block tag) |
 | `Sections 1.01, 1.02 and 2.01`, `Articles I and II` | a `number="bare" label="Sections"` field (the word in the field's style), then one `number="bare"` field per number; the separators `, `, ` and `, ` or `, `, and `, `, or `, ` through ` stay text |
+| `Section 2.01 or 2.02`, `Section 2.01(a)(i), 2.01(a)(ii) or 2.02(a)(i)`, `Article II or III` | as a plural: the first number as one field (`Section 2.01` typed as create numbers it) or a labelled bare field (`Article II`), then one `number="bare"` field per number of the first number's form |
 | `Schedule 2.01` | the word as text, then a `number="bare"` field to Section 2.01 |
 | `Section 2.01` for a run-in section, `Section 2` for a list item | the word as text, then a full-number field |
 
+- **Where the #1824 links apply.** The three link rules #1824 adds (a
+  list after a singular word, references inside a parenthetical, and a
+  comma clause whose "of" names the parties) apply only in a paragraph,
+  footnote or note anchor that names no document other than after `this`.
+  A document is named by a noun such as `agreement`, `contract`,
+  `facility`, `indenture`, `lease`, `purchase order`, `statement of work`,
+  `side letter`, `addendum`, `annex` or `appendix` in any case, by
+  the provisions, terms or sections of a definite or possessive noun
+  phrase (`the following provisions of the master confirmation`, `of
+  Seller's standard terms`, `of the parties' standard terms`, `of both
+  parties' standard terms`; not `of this
+  Agreement`, `of Section 2.01` or `of the Parties`), by `Act`, `Code`, `Plan`,
+  `Terms`, `Document`, `Certificate`, `Exhibit`, `Annex`, `Letter`,
+  `Notice`, `Schedule`, `Debenture`, `Guarantee`, `Constitution` or
+  `Articles of` and a capitalised word capitalised (`articles of
+  organization`, `certificate of designation`, `plan of merger`,
+  `declaration of trust`: a certificate, plan, statement, letter, bill,
+  power, memorandum, declaration or articles "of" a word other than
+  `the`, `this` and the like, in any case; `promissory note`,
+  `debenture`, `bond`, `mortgage`, `guaranty`, `guarantee`, `licence` and
+  `license` in any case; a
+  cross-reference's `label`;
+  and the text a `show="text"` cross-reference shows, or may show when
+  its target's text is not in the source),
+  or by a
+  word in capitals such as `MSA` (Roman numerals, reference words and short
+  words like `AND` aside); in the text itself, two capitalised words in a
+  row (`the Master Confirmation`) count too, and so does a source phrase
+  before a definite or possessive noun phrase (`under the third amendment`,
+  `pursuant to the court order`, `as set out in such instrument`, `under
+  Seller's standard terms`; `subject to` before a possessive only,
+  `subject to Seller's standard terms`; not `under this
+  Agreement` or `under Section 2.01`); words in a `{% literal %}` tag count.
+  A Schedule citation (`schedule 2.01 or 2.02`) is always read as before,
+  since a schedule may be an attachment with numbers of its own. A section, the blocks between
+  one heading and the next, is read as a whole: when such a noun appears
+  in any of its blocks (before the citation, after it, or beside it in a
+  table row), in its heading, or in a heading or lead-in of a section
+  above it (an Article's opening paragraph carries into its Sections), the
+  title (the first `#` heading) and its preamble aside unless the title
+  gives a source (`Survival under the Credit Agreement`, or a document
+  noun after `to`, `of`, `under` or `for`: `Amendment to Credit
+  Agreement`, or an amendment's designation beside another document's
+  name in a separate title part: `Credit Agreement — Amendment No. 1`), every block of the
+  section, the heading's own text included, is read as before. A source
+  phrase ending a lead-in with a colon also applies to the next block,
+  including a whole list. A footnote
+  is also read with the paragraph that refers to it, and the paragraph
+  with its footnotes, a footnote that names a document naming it for the
+  paragraph's whole section. Keep citations of other
+  documents in a section of their own to have the rest linked. In a paragraph that
+  does name one (`Under the Credit Agreement, Section 2.01 or 2.02 shall
+  apply`), that document may be the citation's, wherever it stands, so the
+  paragraph is read as before: Section 2.01 is linked and 2.02 stays text.
+- **A list after a singular word** (#1824). After `Section` or `Article`,
+  the numbers that follow in a list are linked when they have the first
+  number's form: dotted numbers of as many dots, clause parts set aside
+  (`Section 2.01(a)(i), 2.01(a)(ii) or 2.02(a)(i)`), or Roman numerals
+  (`Article II or III`). A member of another form ends what is linked:
+  `Section 2.01 and 2 other parties` and `Section 2.01 or 409A` link Section
+  2.01 only, and after an undotted number (`Section 2 or 3`) only the first
+  is linked. A member is linked only before punctuation, the end of the
+  text or a word known to follow a citation (`and`, `or`, `of`, `except`,
+  `subject`, `hereof`, …; `applies` only before punctuation, `only`,
+  `equally` or `mutatis`), and a comma only before a number,
+  such a word or a known `as` phrase (`, as applicable`, `, as amended`);
+  anything else may make it a quantity or a value (`Section 2.01 or 2.02,
+  if no multiplier is specified`, `…, as a fixed fallback`, and with it
+  the members before it, whatever its form: `Section 2.01 or 2.02 or 2.03
+  percent`, `… or 3 percent` and `… or 2.02, 3, or 4 percent` link
+  Section 2.01 only; so does a member whose figure also stands in the
+  document outside every citation's numbers, a parenthetical's prose and
+  a `{% literal %}` tag's text included, `… use 2.02 if none is
+  specified`, compared by value for one dot, `2.020`; `and`, `or` or `nor`
+  before a word of comparison, an alternative value or punctuation does
+  not follow a citation: `Section 2.01 or 2.02 or higher`, `… and above`,
+  `… or later`, `… or such other numerical value`, `…, or, if lower, the
+  cap`, `… or {% literal %}…{% /literal %}` link Section 2.01 only;
+  `above` and `below` follow a member only before punctuation, the end of
+  the text or a connective, so `… 2.02 above the baseline factor` links
+  Section 2.01 only; closing punctuation counts only when no unit follows
+  it, so `(the rate specified in Section 2.01 or 2.02)% per annum` links
+  Section 2.01 only),
+  or after
+  an auxiliary such as `shall` the subject of a clause of its own, so
+  `Section 2.01 and 2.02 percent`, `… 2.02%`, `… 2.02:1`, `… 2.02 : 1` and
+  `… 2.02 kg of resin` link Section 2.01 only. A list joined only by
+  commas (`Under Section 2.01, 2.02 is the rate`) is not a list: only the
+  numbers up to the last one after `and`, `or` or `through` are linked.
+  `, or` and `, and` join only after a plain comma has (a serial list):
+  in `Section 2.01, or 2.02 shall apply` the comma ends the citation.
+  Plain `and` before a bare decimal may join two clauses or two operands
+  (`Section 2.01 and 2.02 is the maximum`, `the greater of the factor under
+  Section 2.01 and 2.02`), so it ends the list too; clause parts and Roman
+  numerals join with `and` (`Section 2.01(a) and 2.02(b)`, `Article II and
+  III`). The range and another-document rules below read the whole list.
 - **Another document.** A reference followed by "of" (after any run of
   spaces or a line break) and anything but "this" stays text, with no
   warning; a number list reads on to its "of" even past a member that is
@@ -862,17 +981,73 @@ word checks hold the fields to the source as for a hand-written xref.
   `Sections 2.01 to 3`); after a singular word, "to" and a bare count is not
   a range (`Section 2.01 to 2 parties` links Section 2.01) unless "of" and
   another document follow the count (`Section 2.01 to 2 of the
-  subsidiaries` stays text). A reference inside a parenthetical that a
-  citation is read past stays text (`Section 2.01 (subject to Section
-  1.01)` links Section 2.01 only). Examples of other documents: `Section 3.02 of the Master Agreement`,
+  subsidiaries` stays text). Examples of other documents: `Section 3.02 of the Master Agreement`,
   `Article 9 of the UCC`, `Sections 1.01 and 1.02 of the Credit Agreement`,
-  and `Section 2.01 and 2.02 of the Credit Agreement` (after a singular word,
-  only the first number of such a list is ever linked). "of this" is this
+  and `Section 2.01 and 2.02 of the Credit Agreement`. "of this" is this
   document, whatever follows (`of this Agreement`, `of this Amendment`), and
-  `hereof` needs no rule; `thereof` after a citation names another document. "of the Agreement" is read as another document; type
+  `hereof` needs no rule; `thereof`, `therein`, `thereunder`, `thereto` or
+  `thereby` after a citation names another document. "of the Agreement" is read as another document; type
   "of this Agreement" or write the `{% xref %}`. A reference before which the
   other document is named ("the Master Agreement's Section 3.02") is linked:
   wrap it in `{% literal %}`.
+- **A parenthetical after a reference** (#1824). A parenthetical is part of
+  a citation of another document only when "of" and that document follow
+  it: `Section 2.01 (see Section 1.01) of the Credit Agreement` stays text,
+  the reference inside it too. Otherwise the outer reference is linked and
+  the references inside the parenthetical are found and linked by their
+  own rules: `Article VIII (other than Section 8.04, to the extent Sections
+  9.06 and 9.10 apply)` links all four numbers, while `Article II (other
+  than Section 1.01 of the Credit Agreement)` links Article II only. An
+  inner reference is linked only when every word around it in the
+  parenthetical, up to the parenthetical's edges or the references beside
+  it, is a qualifier (`other than`, `subject to`, `see`, `including`,
+  `except`, `as limited in`, `to the extent`, `and`, `or`, `apply`,
+  `shall`, `hereof`, …) or a word after `this` (`as defined in this
+  Agreement, see Section 1.01`). Any other word may give it another
+  document, so it stays text: `Article II (under the Credit Agreement, see
+  Section 1.01)`, `Article II (see Section 1.01 under the credit
+  facility)`, `Article II (see Section 1.01 therein)`. So does an inner
+  reference with a parenthetical of its own, and a reference left as text
+  keeps the next one in the parenthetical text (`(under the Credit
+  Agreement, see Section 1.01 as limited in Section 2.01)`); any inner
+  reference left as text keeps every other one in the parenthetical text,
+  since its document may govern them (`(see Section 1.01 and also Section
+  2.01 of the Credit Agreement)`). In a paragraph that names a document
+  (see above) the parenthetical is not read into: in `Article II
+  (including Section 1.01), as set forth in the Credit Agreement` Section
+  1.01 stays text, as before. Adjacent parentheticals count
+  as one: `Article II (see Section 1.01) (of the Credit Agreement)` keeps
+  Section 1.01 text. A citation that is
+  itself inside parentheses is not read into, since the parenthetical
+  around it may name another document: in `(under the Credit Agreement, see
+  Article II (subject to Section 1.01))` Section 1.01 stays text.
+- **A comma clause after a citation** (#1824). A comma that ends a list
+  ends the citation; the words after it name another document only through
+  the read-past forms above. One of them is a word sharing the qualifier
+  (`both`, `each`, `all`, `any`, `either`, `neither`, `respectively`) and
+  "of": what follows "of" decides. A pronoun that names the references or
+  persons (`which`, `whom`, `us`, `you`, standing alone before punctuation
+  or a verb such as `survives` or `shall`, not `which agreements`) or the parties (`the Parties`,
+  `such Party`, `the other parties`, with at most two words from a short
+  list (`other`, `respective`, `indemnified`, `disclosing`, …) between
+  `the` or `such` and the noun, so `the Charter Party` is a document; ending the phrase before punctuation or a word
+  such as `hereto`, `hereby`, `shall` or `agree`) is not a document, so
+  `any waiver of Sections 2.06,
+  2.08, 8.04(e) and 10.13, each of the Parties hereby agrees` and `Sections
+  2.01 and 2.02, each of which survives` link every number. Anything else
+  is read as a document and the citation stays text, as before:
+  `Sections 1.01 and 1.02, both of the Credit Agreement`, `…, respectively,
+  of the Code`, and also `…, each of the Parties' Credit Agreements` (a
+  possessive), `…, each of the Party Agreements` (a capitalised word after
+  the noun), `…, both of the third party supply agreements`, `…, any of
+  them` and `…, each of these` (pronouns that may stand for documents named
+  before), and `…, all of Buyer and Seller` (a party named by name: stays
+  text, a missed link rather than a wrong one). After `respectively` the
+  "of" is always the citation's own: `…, respectively, of these` stays
+  text.
+- **A self-reference.** A reference in body text to the Section or Article
+  it sits in (`this Section 3.16`, `this Article III`) is linked like any
+  other; only the heading's own literal number is not.
 - **Places.** Body text, list items, quotes, table cells, footnotes and the
   text of note-to-draft anchors are linked, in a heading too where the grammar
   allows an xref. `{% rationale %}` notes hold only text, so references in
@@ -897,20 +1072,30 @@ word checks hold the fields to the source as for a hand-written xref.
 - **Not linked, no warning.** Everything `--warn-on-bare-xref` does not match:
   `Section 409A`, `Section 1.704-1(b)(2)`, ranges (`Sections 1.01–1.03`).
 - **With `--warn-on-bare-xref`.** A reference auto-xref linked is no longer
-  plain text, so it is not reported; one it left as text still is.
-- **Formatting.** A clause suffix left as text (`(a)` in `Section 2.01(a)`)
-  keeps the surrounding text's formatting, not the cross-reference style.
+  plain text, so it is not reported. If the first number of a singular list
+  links but possible external-document context keeps a later number as text,
+  the scan reports a later number that matches a local heading, with its
+  source line. To confirm the local target, replace that number with the
+  suggested bare tag, for example `{% xref to="s-1-02" number="bare" /%}`.
+  An explicitly external list such as "Section 1.01 or 1.02 of the Credit
+  Agreement" stays text without a partial-list warning. `--fail-on-bare-xref` treats the
+  same diagnostic as an error.
+- **Formatting.** A clause suffix with no target of its own (`(a)` in
+  `Section 2.01(a)`) is the xref's `suffix`, written just after the field in
+  the cross-reference style, so the reference reads as one (#1824). Where
+  the suffix cannot go in the tag (formatting splits it from the number),
+  it stays text after the field in the surrounding text's formatting.
 - **`pull`.** A source pulled after an edit keeps its references typed and the
   key, and builds the same fields. Editing the text a field shows in Word (or
   updating it after a renumbering) is written back as text, and pull reports
   the paragraph if the rebuild no longer links it the same way.
 
-`create` writes four files:
+`create` writes three files by default and a fourth for a successful PDF render.
 
 - `consent.docx`;
 - `consent.txt`, read back from the DOCX and never from the source;
-- `consent.pdf`, when LibreOffice and `pdftotext` are installed;
-- `consent.verification.json`.
+- `consent.verification.json`;
+- `consent.pdf` when requested and rendered.
 
 Outputs are staged privately and published together only after every check
 passes; any failure while publishing restores what was there before. If an
@@ -926,8 +1111,8 @@ replacing the file in that instant. Without
 `--replace`, the build refuses if any of the four files already exists,
 including a PDF from an earlier build, and it never overwrites a file that
 appears while it runs. With `--replace`, the outputs are swapped in together,
-and a stale artifact this build did not produce (a PDF under `--no-pdf`) is
-removed.
+and a build without a PDF removes a previous PDF with the same stem.
+Use `--replace --require-pdf` to regenerate both files together.
 
 `--replace` rebuilds over `<stem>.docx` only when it is the DOCX the last
 build certified: its SHA-256 must equal `docxSha256` in a passing
@@ -946,15 +1131,14 @@ complete pull, `--replace` accepts the edited DOCX when it builds exactly the
 pulled source.
 
 An output that would overwrite an input, including through a
-symlinked directory or a hard link, is refused. Use `--no-pdf` to skip the PDF, or
-`--require-pdf` to treat missing tools as a failure. `--style-profile
+symlinked directory or a hard link, is refused. `--style-profile
 house.json` overrides any of `font`, `sizePt`, `spacingAfterPt`,
 `lineSpacing`, `marginsIn`, `titleSizePt`, `signatureTabIn` and `justify`,
 and may define [named paragraph styles](#named-paragraph-styles) under
 `paragraphStyles`, a [cross-reference style](#cross-reference-style) under
 `crossReference`, [heading formats](#heading-formats) under
-`headingFormats` and the [footnote format](#footnote-format) under
-`footnoteFormat`. The default is Times New Roman 11pt on all four font
+`headingFormats`, the [footnote format](#footnote-format) under
+`footnoteFormat` and [curly quotes](#curly-quotes) under `typography`. The default is Times New Roman 11pt on all four font
 channels, 8pt after, 1.15 lines and 1" margins.
 
 The frontmatter also sets the document properties a reader sees in Word's
@@ -965,6 +1149,10 @@ builds the same bytes:
 | --- | --- | --- |
 | `title` | `dc:title` | the first `#` heading |
 | `author` | `dc:creator` | none |
+| `subject` | `dc:subject` | none |
+| `description` | `dc:description` | none |
+| `keywords` | `cp:keywords` | none |
+| `category` | `cp:category` | none |
 | `date` | `dcterms:created`, and `dcterms:modified` unless `modified` is set | 2006-01-01T00:00:00Z |
 | `modified` | `dcterms:modified`; not earlier than `date` | `date` |
 | `last-modified-by` | `cp:lastModifiedBy` | none |
@@ -979,6 +1167,10 @@ last-modified-by: Outside Counsel
 application: none
 ---
 ```
+
+Use a single nonempty line for each property. Word calls `description`
+Comments. Pull keeps the source values and reports changes made in Word
+as `PULL_DOCUMENT_PROPERTIES`. Edit the frontmatter to adopt those changes.
 
 The summary line names the dates it wrote. Without `date`, it says that both
 are the fixed 2006 default, for example `properties ok (created and modified
@@ -1044,6 +1236,10 @@ The Buyer may place orders. Each order is binding once accepted.
 - It may stand at block level or inline, anywhere text may: paragraphs,
   headings (beside a `{% #id %}` or a literal number), list items, table
   cells, footnotes, note-to-draft anchors and rationales.
+- Inside `{% table %}`, a line containing only ignorable markers can
+  stand between cells, on either side of a row separator, or beside the
+  opening or closing table tag on its own line. A matching pair on separate
+  lines may span rows. The cells keep their text and order.
 - The self-closing form `{% x-… /%}` renders nothing. Its attributes are not
   checked, beyond parsing as Markdoc.
 - The paired form `{% x-… %}…{% /x-… %}` renders what it holds as if the two
@@ -1173,6 +1369,15 @@ package, determinism, read-back and brownfield-import checks:
   every separator, and a tab or space added beside the separator does not. All of it is compared with the profile over the
   house footnote text; the negative control expects the text half a point
   larger. Absent for a document without footnotes.
+- **Smart quotes.** When the style profile sets `typography.smartQuotes`,
+  the `smartQuotes` check projects the source a second time with each
+  quote the [curly-quote rule](#curly-quotes) reads marked, and holds every
+  body and footnote paragraph of the curled projection (the one the round
+  trip and the PDF word check compare with the DOCX) to the rule read on the
+  paragraph as it is shown: the same length, each marked quote curled the
+  way the character before it says, every other character unchanged (within
+  a `show="text"` cross-reference only the family is checked). Its negative
+  control writes the first curled quote straight.
 - **PDF words.** When a PDF is rendered, its text layer (`pdftotext -raw`)
   must match the source word for word. Generated text is worked out from the
   source, not guessed from its shape: list labels (`1.`, `(a)`, `(i)`,
@@ -1359,7 +1564,7 @@ across a page break. Otherwise the contents check refuses with
 `CREATION_PDF_TOC_PAGES_MISMATCH` and says the placement is uncertain, rather
 than cache a page taken from a stray copy of the heading. The certificate's `passed` stays `true`, as every DOCX check passed,
 so `--replace` rebuilds over a warned build. A word check that passes under
-`--pdf-words warn` leaves no warning and no mark. `--pdf-words fail` is the
+`--pdf-words warn` leaves no warning and no mark. PDF builds use `fail` by
 default; `--pdf-words` cannot be combined with `--no-pdf`.
 
 ```markdoc
@@ -1421,6 +1626,10 @@ such as an unclosed tag, and headings below `###`.
   (`{% u %}less{% /u %} the Closing Debt Amount`). It nests with bold,
   italic, fill-ins and `{% literal %}`, and takes no attributes. An empty
   `{% u %}` fails with `INVALID_UNDERLINE`; `<u>…</u>` fails as HTML.
+- `{% b %}…{% /b %}` and `{% i %}…{% /i %}` set their content bold and
+  italic whatever the style profile's `emphasisFormats` make of `**` and `*`
+  (see [Emphasis formats](#emphasis-formats)). They nest and fail like
+  `{% u %}` (`INVALID_BOLD`, `INVALID_ITALIC`).
 - `{% smallcaps %}Certain Definitions{% /smallcaps %}` sets its content in
   small capitals (`w:smallCaps`) and nothing outside it, so an article title
   `ARTICLE I` then a tab, then
@@ -1444,8 +1653,12 @@ such as an unclosed tag, and headings below `###`.
   quote or table cell, but not inside `{% fill %}` or `{% literal %}`. Errors
   are `INVALID_FOOTNOTE`, `NESTED_FOOTNOTE`, `DUPLICATE_FOOTNOTE_ID`,
   `DUPLICATE_FOOTNOTE_REFERENCE`, `FOOTNOTE_REFERENCE_WITHOUT_BODY` and
-  `FOOTNOTE_BODY_WITHOUT_REFERENCE`, each with its line. Markdown `[^1]`
-  footnotes are not part of the grammar. A note's size, the space after it
+  `FOOTNOTE_BODY_WITHOUT_REFERENCE`, each with its line. You can also write `Delivery.[^1]`
+  and a separate definition line `[^1]: See Schedule A.` Labels accept ASCII
+  letters, digits, hyphens and underscores. Indent continuation lines by
+  four spaces and separate paragraphs with a blank line. Both forms can be
+  mixed. Escape the opening bracket as `\[^1]` for literal text. When pull
+  writes a source it uses the tag form and reports `MARKDOWN_FOOTNOTES_CONVERTED`. A note's size, the space after it
   and what follows its number are the style profile's
   [footnote format](#footnote-format), not the source's:
   `{% paragraph-layout %}` is not allowed in a footnote.
@@ -1620,6 +1833,18 @@ such as an unclosed tag, and headings below `###`.
   when it rewrites the words around it; an edit to the label's own text is
   refused as `PULL_EDIT_IN_GENERATED_TEXT`, like the `Section ` of
   `format="section"`.
+- `{% xref to="s-2-01" suffix="(a)" /%}` writes clause parts just after the
+  field, in the same cross-reference character style, so it reads
+  "Section 2.01(a)" styled as one reference when clause (a) has no
+  `{% #id %}` of its own (#1824; `auto-xref` writes it for such a
+  reference). The suffix is text: it never renumbers. It is one or more
+  letters or numbers in parentheses (`(a)`, `(a)(ii)`); any other value, a
+  suffix on `show="text"` and one with `style="none"` fail with
+  `INVALID_CROSS_REFERENCE`. The checks read it as text of the paragraph,
+  the `crossReferenceStyles` check expects each of its characters in the
+  style (running without `crossReference` too, expecting it unstyled), and
+  `pull` keeps it with the tag and refuses an edit inside it as
+  `PULL_EDIT_IN_GENERATED_TEXT`.
 - `{% xref to="purchase-price-adjustment" show="text" /%}` shows the target's
   text instead of its number. This is a REF field with no number switch
   (` REF purchase_price_adjustment \h `), the field Word's Insert >
@@ -1922,7 +2147,49 @@ such as an unclosed tag, and headings below `###`.
   Title: Chief Executive Officer{% /paragraph-layout %}
   ```
 
-  A signature page. `{% page-break /%}` starts the page, and each party's
+  **Signature blocks.** Use one `signature-block` per party. Put each
+  tag on its own line and type the lines and blank lines as they should
+  appear. Markdown emphasis and HTML entities in the wording stay literal.
+  The block sets the indentation of By, Name, Title, Its and Date labels
+  even if their source lines are indented. Use `party=""` to continue
+  without repeating the label.
+
+  ```markdoc
+  {% signature-block party="SELLER:" %}
+  SAMPLE HOLDINGS LLC
+
+  By: ____
+  Name: Jane Roe
+  Title: Manager
+  {% /signature-block %}
+
+  {% signature-block party="BUYER:" %}
+  SAMPLE ACQUISITION CORP.
+
+  By: Sample Parent LP, its Manager
+
+  By: ____
+  Name: John Doe
+  Title: President
+  {% /signature-block %}
+  ```
+
+  The label starts at the margin. The other text starts and wraps at
+  `signatureTabIn` (3.5 inches by default for these blocks). A line with
+  `By:` and one or more underscores draws a rule to `signatureRuleEndIn`
+  (6.25 inches from the margin). The rule and the labels `Name:`, `Title:`,
+  `Its:` and `Date:` start `signatureNameIndentIn` (0.5 inches) beyond
+  the column. Allow at least two ems for `By:` and more than one em per
+  party-label character before the column. Edit the party label in the
+  source. Set these values in the style profile in quarter-inch steps,
+  with the rule end beyond the labels and inside the text width.
+  To place an e-signature marker, write
+  `By: {% esign-anchor %}{{sig:Alice}}{% /esign-anchor %}____`.
+  Each block is a single paragraph kept together when it fits on a page.
+  Pull preserves the tag and the typed underscores when you edit a name.
+
+  A signature page. For custom layouts, use `paragraph-layout` as below.
+  `{% page-break /%}` starts the page, and each party's
   block is one paragraph: `\` line breaks separate the party name, the By
   line, the name and the title, so the block reads back in that order.
   `keep-lines=true` keeps a block on one page, which works for a block that
@@ -2107,8 +2374,8 @@ such as an unclosed tag, and headings below `###`.
   `TOC \f \l "1-3"`, each entry ends in a tab, which the `toc 1`–`toc 3`
   styles lead with dots to a right tab at the right margin, and a
   `PAGEREF _Toc… \h` field to a hidden bookmark on the paragraph holding the
-  entry's TC field. The page numbers come from the LibreOffice render the PDF
-  check makes: the first build caches none, each later build caches the page
+  entry's TC field. With PDF generation enabled, LibreOffice supplies the page
+  numbers. The first build caches none. Each later build caches the page
   each heading was printed on in the render before (in its section's
   numerals, restarts included), and the build stops when a render prints
   every heading on the page its DOCX caches. The published PDF is that last
@@ -2124,16 +2391,21 @@ such as an unclosed tag, and headings below `###`.
   the PDF text, so the word check may fail such a document rather than
   guess. The pagination is
   LibreOffice's, and Word may lay the document out differently; updating
-  fields in Word recomputes the numbers. With `--no-pdf`, or without
+  fields in Word recomputes the numbers. By default, with `--no-pdf`, or without
   LibreOffice or pdftotext (and no `--require-pdf`), the DOCX is still built,
-  every page number is empty, and the build warns
+  each contents page number is empty, and the build warns
   `TOC_PAGE_NUMBERS_NOT_CACHED` (also when a later render does not run, as
   none of the measured numbers is then confirmed): the reader fills them by updating fields
   (in Word, Update Field, then Update page numbers only). No field is marked
   dirty, so Word opens the file without a prompt. The certificate records the
   cached numbers (`tableOfContentsPages`), and `pull` rebuilds with them;
   page numbers Word updated in the edited DOCX are not edits.
-- `{% page-break /%}` starts the next block on a new page.
+- `{% page-break /%}` starts the next block on a new page, including a table.
+  Consecutive breaks collapse to one (`DUPLICATE_PAGE_BREAK`). A section
+  already starts a new page, so a break immediately before it is dropped
+  (`PAGE_BREAK_BEFORE_SECTION`). A final break with no following block is
+  dropped (`DANGLING_PAGE_BREAK`). Both `create` and `validate --create` report
+  these adjustments as warnings at the break line.
 - `{% section %}` starts a next-page section. With no `footer` or
   `page-numbers` attribute, the section keeps the previous section's footer.
   `page-numbers=false` alone gives the section its own empty footer. The
@@ -2200,6 +2472,59 @@ properties, type, name, next or linked style, or making it the default
 style) is reported as `PULL_STYLE_CHANGED`,
 since the next build takes the style from the profile again.
 
+##### Style a run of definitions or clauses
+
+Put one pair of `paragraph-layout` tags around each run. Separate the
+paragraphs with blank lines. Save this profile as `styles.json`:
+
+```json
+{
+  "paragraphStyles": {
+    "Definition": { "indentFirstIn": 0.5 },
+    "Clause": { "indentLeftIn": 1, "indentHangingIn": 0.5 }
+  }
+}
+```
+
+Save the following as `clauses.mdoc`. Replace each `<TAB>` with a tab
+character or `&#9;` before running
+`docx-markdoc create clauses.mdoc out --style-profile styles.json`.
+
+```markdoc
+{% paragraph-layout style="Definition" %}
+"**Business Day**" means any day other than a Saturday or Sunday.
+
+"**Widget**" means the device described in Schedule 1.
+{% /paragraph-layout %}
+
+The Seller shall:
+
+{% paragraph-layout style="Clause" %}
+(a)<TAB>deliver the Widget; and
+
+(b)<TAB>sign the bill of sale.
+{% /paragraph-layout %}
+
+The Buyer shall acknowledge receipt.
+```
+
+Each definition starts half an inch in and wraps to the margin. Each
+clause marker starts half an inch in and continuation lines start one inch
+in. The lead-in and the paragraph after the closing tag keep the body
+style. The tag selects the style. `create` never infers it from opening words
+or markers, and Word treats `(a)` and `(b)` as typed text. If you reorder the
+clauses, edit the markers yourself.
+
+Keep inline cross-references (`xref`), footnote references (`fnref`) and
+note-to-draft anchors (`ntd`) in the styled paragraph. Put the matching
+`footnote` and `rationale` blocks at the top level, outside the run.
+The anchor text keeps the paragraph style and `--notes` controls how the
+note appears.
+
+Use plain paragraphs in a footnote and the list's own layout inside a
+Markdown list. To give typed markers this hanging indent, put the clauses
+in a body-level run as above.
+
 #### Cross-reference style
 
 Many house styles underline every cross-reference. Define the style once in
@@ -2212,12 +2537,27 @@ takes it, in the body and in footnotes:
 }
 ```
 
-Both keys are optional: `{"crossReference": {}}` writes a character style
+All keys are optional: `{"crossReference": {}}` writes a character style
 named "Cross Reference" (style ID `CrossReference`) with a single
 underline. `"underline": "none"` writes the style with no run properties:
 the references still carry it, so a reader can restyle them all at once in
 Word. `styleName` follows the name rules of named paragraph styles and may
 not be the name or ID of one of them, apart from case and spaces.
+
+With frontmatter `auto-xref: true`, set
+`"crossReference": { "styleAutoLabel": true }` to style the whole linked
+citation, for example “Schedule 1.01(a)”, including the typed space or
+nonbreaking space after the word. A shared plural label is styled with the
+first number if that number links. Commas, conjunctions and final punctuation retain their
+original formatting. Field instructions and visible text stay the same.
+The option defaults to `false`. If markup splits the label or suffix from
+the number, the automatic rewrite preserves that markup.
+
+The automatic rewrite can represent the literal label and its separator as
+`lead="Schedule "` on a full or bare number xref. This attribute takes a
+Section, Article or Schedule word (singular or plural) and one trailing
+space or nonbreaking space. It cannot be combined with `label`, `format`
+or `style`.
 
 The style goes on every run of each number reference's REF field (begin,
 instruction, separator, result and end) as `w:rStyle`, and on the
@@ -2504,6 +2844,173 @@ separator or footnote size changed in Word (a tab typed as text in place
 of the tab character included) is reported as a footnote change it does not
 carry.
 
+#### Curly quotes
+
+A source is typed with straight quotes; a typeset agreement shows curly ones.
+`"typography": {"smartQuotes": true}` in the style profile curls each straight
+`"` and `'` in the source's text when it is created, apostrophes included:
+
+```markdoc
+"**Widget**" means the device. The Seller's widgets are sold "as is".
+```
+
+builds as “**Widget**” means the device. The Seller’s widgets are sold “as
+is”. The rule is Word's AutoFormat rule. A quote opens (`“`, `‘`) at the start
+of a paragraph's text or after white space, `(`, `[`, `{`, a dash or an
+opening quote; every other quote closes (`”`, `’`). The character before a
+quote is the one the paragraph shows before it, across bold, italic,
+`{% u %}`, `{% smallcaps %}` and note-to-draft anchors, so `**"Widget"**` and
+`"**Widget**"` curl alike. A `{% fill %}` shows its brackets, a
+cross-reference reads as a word (`{% xref to="s1" /%}'s` takes an
+apostrophe, even when the text it shows ends in a bracket), and a footnote
+mark reads as nothing. A `{% tc %}` entry's text is read where it stands in
+its paragraph, and the table of contents lists it as curled there:
+`See{% tc level=1 %}"Index"{% /tc %}` shows `See”Index”` and lists
+`”Index”`. A double quote in a `{% tc %}` entry, which a TC field cannot
+carry straight, is therefore accepted under `smartQuotes`; a backslash is
+still refused.
+
+Like Word, the rule reads only the character before the quote. A leading
+apostrophe after a space therefore opens: `'90s` and `rock 'n' roll` build
+as `‘90s` and `rock ‘n’ roll`, and `5'10"` builds as `5’10”`. Type the curly
+character where you mean another (`’90s`): a curly quote the author typed is
+kept as typed. `{% literal %}"x"{% /literal %}` keeps a straight quote.
+
+The text of the body, headings, list items, quotes, table cells,
+footnotes, notes to draft (footnotes and comments) and table-of-contents
+entries is curled. Attribute and frontmatter values are written as typed:
+running headers and footers, signer names and dates, a run-in paragraph's
+heading, an xref `label`, and the document properties. So is an
+`{% esign-anchor %}` marker. With `auto-xref: true` the references are linked
+first, and the quotes then read each linked reference as the word it was
+(`Section 2.01's`, `"Section 2.01"`). Nothing but a straight quote changes.
+
+The read-back, the text mirror, the round trip, the notes check and the PDF
+word check compare against the curled text. The `smartQuotes` check projects
+the source a second time with each quote the rule reads marked and holds every
+body and footnote paragraph to the rule, read on the paragraph as it is
+shown; a table-of-contents entry and the text of a `show="text"`
+cross-reference, which copy text curled where it stands, need only the right
+family of quote. It also projects the source without smart quotes, so it
+reserves no character. Its negative control writes the first curled quote
+straight. Under `smartQuotes` the notes check searches for a dropped note's
+text with curly and straight quotes alike; a note's text with quotes that the
+document shows, with the same quotes or others (a `{% literal %}` phrase the
+note repeats), is not reported, and any other spelling of it is searched
+for.
+
+`pull` reads the curled text as the source's straight quotes, so an unchanged
+build pulls with no change and the source keeps its straight quotes. New
+text typed in Word is written with each curly quote that the rule would make
+at that place as a straight quote, so the source stays straight; a curly
+quote the rule would not make there (a `’90s` typed with care) is kept as
+typed, and rebuilds as typed. A straight quote typed in Word, which the
+build would curl, is kept straight: it is written in a `{% literal %}` of its
+own (`{% literal %}"{% /literal %}`) and counted in the
+`straightQuotesKept` notice (`NOTE STRAIGHT_QUOTES_KEPT`), which, like the
+ignorable-tags notice, leaves the pull complete.
+Text going into a
+`{% literal %}` or an attribute value is written as typed. An edit that
+changes the character before a quote it keeps, so that the rule would curl
+the source's straight quote the other way (deleting the space in `said
+“Hi”`), writes that quote as the curly one the DOCX shows.
+
+A profile without `typography`, with `{}` or with `"smartQuotes": false`
+builds the same bytes, and the same certificate, as before (but for
+`profileSha256`, which records the bytes of the profile file given). Any other key or value fails with
+`INVALID_CREATION_PROFILE`.
+
+#### Emphasis formats
+
+`**text**` renders bold and `*text*` italic. A house style may set strong
+emphasis another way, such as underlined and not bold.
+`"emphasisFormats"` in the style profile sets how each formats its text:
+
+```json
+"emphasisFormats": {
+  "strong": { "bold": false, "underline": "single" },
+  "emphasis": { "italic": true }
+}
+```
+
+Each of `strong` (`**`) and `emphasis` (`*`) takes `bold` and `italic`
+(`true` or `false`) and `underline` (`"single"` or `"none"`), and names only
+the keys it changes: strong starts as `{"bold": true}` and emphasis as
+`{"italic": true}`, so `{"strong": {"underline": "single"}}` makes strong
+bold and underlined. A key it names replaces the formatting the text already
+has, and a key it leaves out keeps it: strong in a table's header row, which
+is bold, is not bold under `"bold": false`, and `"underline": "none"` takes an
+enclosing `{% u %}` off. A key set to `false` or `"none"` is written as an
+explicit off (`w:b w:val="0"`, `w:u w:val="none"`), so it also turns off what
+a heading's style sets. `***text***` is emphasis wrapping strong, so
+emphasis's keys apply and then strong's, and strong wins a key both name.
+
+`strongEmphasis` sets how `***text***` formats its text, as a kind of its
+own, where strong and emphasis cover exactly the same text (an emphasis whose
+only child is a strong, or the reverse). Unset, `***text***` takes the
+combined result above. Set, the keys it names replace those of that combined
+result, so a source can write every defined term as `***Purchase Price***`
+and switch them all to underlined, not bold or italic, with one profile
+change:
+
+```json
+"emphasisFormats": {
+  "strongEmphasis": { "bold": false, "italic": false, "underline": "single" }
+}
+```
+
+Partial nesting such as `*a **b** c*` keeps the combined result. It takes the
+same keys and values as `strong` and `emphasis`; a key equal to what strong
+and emphasis already combine to, in either nesting order, changes nothing.
+
+The formats apply wherever `**` and `*` appear: the body, headings, list
+items, quotes, table cells, footnotes and notes to draft rendered as
+footnotes. The note-to-draft lead-in keeps its own `noteLeadInStyle`. Notes
+rendered as comments are plain text, without bold or italic, under any
+profile. The formatting is direct run
+formatting (`w:b`, `w:i`, `w:u`), as `**`, `*` and `{% u %}` already write,
+not a character style: `pull` and the round trip read direct formatting, and
+a character style would read back as formatting `pull` does not write.
+
+- `{% b %}Note to Draft:{% /b %}` and `{% i %}pro rata{% /i %}` always set
+  bold and italic, whatever the profile says `**` and `*` mean, so a
+  document whose strong is underlined can keep a plain bold word. Like
+  `{% u %}`, they nest with `**`, `*`, `{% u %}`, `{% smallcaps %}`,
+  fill-ins and `{% literal %}`, may sit in footnotes, `{% tc %}` entries and
+  note-to-draft anchors, and take no attributes. An empty one fails with
+  `INVALID_BOLD` or `INVALID_ITALIC`.
+
+When the profile sets `emphasisFormats`, the `emphasisFormats` check maps the
+source onto the build as `pull` does, and each footnote's paragraphs onto the
+notes in the order the body refers to them. It holds each character in `**`,
+`*`, `{% b %}`, `{% i %}` or `{% u %}`, and each character markup shows in
+its place there (a fill-in's brackets, a cross-reference's number), to the
+bold, italic and underline that markup sets, the inner markup winning a key
+both name and `strongEmphasis` going over both in `***text***`, and a note's lead-in to its text and its `noteLeadInStyle`. A character is read as Word shows it: its direct
+formatting, else its character style's, else its paragraph style's, else the
+document defaults; an underline must be the single underline markup sets, not
+a double or dotted one. A key no markup sets (a heading's own formatting) is not
+compared. It reads through note-to-draft anchors and run-in headings. A
+paragraph whose markup does not map is counted in `unmappedParagraphs` and
+left out, and counted again in `unverifiedParagraphs` when it holds emphasis
+markup. `footnoteParagraphs` counts the footnote paragraphs compared. Its
+negative control turns the first compared key over.
+
+`pull` keeps the source's markup for text it already holds: an edit inside
+`**Widget**` stays in `**`, and a word in `{% b %}` stays in `{% b %}`. New
+text typed in Word is written by its formatting: bold as `**` and italic as
+`*` where the profile leaves that markup at its default, and as `{% b %}` and
+`{% i %}` where it changes it, and underline as `{% u %}`. An edit inside
+`***Widget***` stays in `***`. Where the profile sets `strongEmphasis`, new
+bold italic text is written `{% b %}*text*{% /b %}`, since `***text***` would
+take `strongEmphasis`; new text shown as `strongEmphasis` formats it (such as
+underlined only) is written by that formatting (`{% u %}`), as for strong.
+
+A profile without `emphasisFormats`, with `{}` or with formats equal to the
+defaults builds the same bytes and certificate as before (but for
+`profileSha256`). Any other key or value fails with
+`INVALID_CREATION_PROFILE`.
+
 ### Running headers, footers and first pages
 
 The frontmatter sets the first section's header and footer, and the same
@@ -2763,13 +3270,10 @@ The command writes these files into `outbound/draft/`:
 - `<slug>.docx`;
 - `<slug>.txt`, read back from the `.docx` and written beside it (not in a
   `text/` subfolder);
-- `<slug>.verification.json`;
-- `<slug>.pdf`, but only when LibreOffice (`soffice`) and `pdftotext` are
-  installed.
+- `<slug>.verification.json`.
 
-Without those tools, no PDF is written, the certificate records the PDF check
-as `not_run`, and the build still succeeds. Add `--require-pdf` to make
-missing tools a failure, or `--no-pdf` to skip the check. Nothing is
+Add `--pdf` to generate `<slug>.pdf` when LibreOffice and `pdftotext` are
+available. Use `--require-pdf` if a missing tool should fail the build. Nothing is
 published unless every check that ran passes; a mismatch leaves
 `<slug>.failed-verification.json` instead.
 

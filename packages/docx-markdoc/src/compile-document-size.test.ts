@@ -6,14 +6,12 @@
  *
  * @see https://github.com/UseJunior/safe-docx/issues/1725
  */
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { buildSyntheticDocx } from '@usejunior/docx-core';
-import { testAllure } from '../../docx-core/src/testing/allure-test.js';
 import { compileMarkdoc } from './compile.js';
 import { importDocxToMarkdoc } from './import.js';
 import { requireMarkdoc } from './markdoc.js';
 
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Compile Document Size Limit' });
 
 function replaceOperation(markdoc: string, before: string, after: string): string {
   const paragraph = requireMarkdoc(markdoc).scaffold.find((item) => item.originalText === before);

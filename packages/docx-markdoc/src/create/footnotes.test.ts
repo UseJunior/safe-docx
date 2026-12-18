@@ -3,25 +3,14 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxDocument, parseXml, type ParagraphSpec } from '@usejunior/docx-core';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { compileMarkdoc } from '../compile.js';
 import { importDocxToMarkdoc } from '../import.js';
 import { defaultPdfRenderTools, type PdfRenderTools } from '../pdf/tools.js';
 import { runCreateCommand } from './cli-create.js';
 import { createDocumentFromMarkdoc, type CreationCertificate } from './create.js';
 import { PAGE_NUMBER_FIELD, comparePdfWords, projectSourceText, type PdfWordComparison, type SourceProjection } from './oracle.js';
-
-const TEST_FEATURE = 'add-generated-document-footnotes';
-const test = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Issue 1237 footnotes in created documents',
-  severity: 'critical',
-});
-const conforming = test
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.11.14' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.11.10' });
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -82,7 +71,9 @@ async function failure(source: string): Promise<{ code?: string; message: string
 }
 
 describe('Traceability: footnotes in created documents', () => {
-  conforming.openspec('[SDX-MDOC-FOOTNOTE-01] a reference tag and a footnote block create a numbered footnote')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.10
+  test(
     'Scenario: a reference tag and a footnote block create a numbered footnote',
     async () => {
       const created = await createDocumentFromMarkdoc(ANNOTATED_SOURCE);
@@ -136,7 +127,7 @@ describe('Traceability: footnotes in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-FOOTNOTE-02] notes are numbered by reference order, wherever their bodies sit')(
+  test(
     'Scenario: notes are numbered by reference order, wherever their bodies sit',
     async () => {
       const created = await createDocumentFromMarkdoc([
@@ -172,7 +163,7 @@ describe('Traceability: footnotes in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-FOOTNOTE-03] malformed footnotes fail closed with a code and a line')(
+  test(
     'Scenario: malformed footnotes fail closed with a code and a line',
     async () => {
       const cases: Array<[string, string, number | undefined]> = [
@@ -200,7 +191,7 @@ describe('Traceability: footnotes in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-FOOTNOTE-04] the PDF word check reads each note at the foot of its reference page')(
+  test(
     'Scenario: the PDF word check reads each note at the foot of its reference page',
     async () => {
       const source = projectSourceText([
@@ -241,7 +232,7 @@ describe('Traceability: footnotes in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-FOOTNOTE-04] footnote numbers in split table rows, repeated headers and pages holding only a continued note')(
+  test(
     'Scenario: footnote numbers in split table rows, repeated headers and pages holding only a continued note',
     async () => {
       const note = [{ id: 'a', paragraphs: ['Note text.'] }];
@@ -297,7 +288,7 @@ describe('Traceability: footnotes in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-FOOTNOTE-09] the PDF word check accepts a note set whole on the page after its reference')(
+  test(
     'Scenario: the PDF word check accepts a note set whole on the page after its reference',
     async () => {
       const source = projectSourceText([
@@ -392,7 +383,7 @@ describe('Traceability: footnotes in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-FOOTNOTE-09] create names each deferred note and reports a misplaced note under its own reason')(
+  test(
     'Scenario: create names each deferred note and reports a misplaced note under its own reason',
     async () => {
       const dir = await mkdtemp(path.join(os.tmpdir(), 'sdx-create-deferred-note-'));
@@ -443,7 +434,7 @@ describe('Traceability: footnotes in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-FOOTNOTE-07] the PDF word check accepts punctuation that pdftotext splits from a footnote number')(
+  test(
     'Scenario: the PDF word check accepts punctuation that pdftotext splits from a footnote number',
     async () => {
       const source = projectSourceText([
@@ -537,7 +528,7 @@ describe('Traceability: footnotes in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-FOOTNOTE-10] the PDF word check rejoins a note word LibreOffice wraps inside the foot area')(
+  test(
     'Scenario: the PDF word check rejoins a note word LibreOffice wraps inside the foot area',
     async () => {
       // Issue 1779: "Fully-Diluted" wrapped right after its hyphen inside a note, and "8.01(a)(i)" right before its
@@ -660,7 +651,7 @@ describe('Traceability: footnotes in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-FOOTNOTE-06] the round trip checks where each reference sits against the source')(
+  test(
     'Scenario: the round trip checks where each reference sits against the source',
     async () => {
       const source = 'Alpha beta{% fnref id="a" /%} gamma.\n\n{% footnote id="a" %}Note words.{% /footnote %}';
@@ -739,7 +730,7 @@ describe('Traceability: footnotes in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-FOOTNOTE-08] every footnote reference in the source is placed in the DOCX')(
+  test(
     'Scenario: every footnote reference in the source is placed in the DOCX',
     async () => {
       const source = 'Alpha{% fnref id="a" /%} beta{% fnref id="b" /%}.\n\n{% footnote id="a" %}First.{% /footnote %}\n\n{% footnote id="b" %}Second.{% /footnote %}';
@@ -767,7 +758,9 @@ describe('Traceability: footnotes in created documents', () => {
     },
   );
 
-  conforming.openspec('[SDX-MDOC-FOOTNOTE-05] created footnotes survive import and compile')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.10
+  test(
     'Scenario: created footnotes survive import and compile',
     async () => {
       const created = await createDocumentFromMarkdoc(ANNOTATED_SOURCE);
@@ -795,7 +788,7 @@ describe('Traceability: footnotes in created documents', () => {
       }
     },
   );
-  test.openspec('[SDX-MDOC-FOOTNOTE-11] the PDF word check reads the foot areas on after a note paragraph LibreOffice dropped')(
+  test(
     'Scenario: the PDF word check reads the foot areas on after a note paragraph LibreOffice dropped',
     async () => {
       // Issue 1837: LibreOffice can leave one paragraph of a long note out of the PDF. The check must report that
@@ -925,7 +918,7 @@ const realTools = defaultPdfRenderTools();
 const describeWithLibreOffice = realTools.resolve('soffice') && realTools.resolve('pdftotext') ? describe : describe.skip;
 
 describeWithLibreOffice('Traceability: footnotes in a real LibreOffice PDF', () => {
-  test.openspec('[SDX-MDOC-FOOTNOTE-04] a real LibreOffice PDF with a note spanning pages passes the word check')(
+  test(
     'Scenario: a real LibreOffice PDF with a note spanning pages passes the word check',
     async () => {
       const dir = await mkdtemp(path.join(os.tmpdir(), 'sdx-create-footnotes-'));
@@ -987,7 +980,7 @@ describeWithLibreOffice('Traceability: footnotes in a real LibreOffice PDF', () 
     120_000,
   );
 
-  test.openspec('[SDX-MDOC-FOOTNOTE-09] a real LibreOffice PDF that sets notes on the page after their references passes the word check')(
+  test(
     'Scenario: a real LibreOffice PDF that sets notes on the page after their references passes the word check',
     async () => {
       const dir = await mkdtemp(path.join(os.tmpdir(), 'sdx-create-deferred-notes-'));
@@ -1020,7 +1013,7 @@ describeWithLibreOffice('Traceability: footnotes in a real LibreOffice PDF', () 
     180_000,
   );
 
-  test.openspec('[SDX-MDOC-FOOTNOTE-10] a real LibreOffice PDF of a note wrapped at its hyphen passes the word check')(
+  test(
     'Scenario: a real LibreOffice PDF of a note wrapped at its hyphen passes the word check',
     async () => {
       const dir = await mkdtemp(path.join(os.tmpdir(), 'sdx-create-note-hyphen-'));
@@ -1067,7 +1060,7 @@ describeWithLibreOffice('Traceability: footnotes in a real LibreOffice PDF', () 
     180_000,
   );
 
-  test.openspec('[SDX-MDOC-FOOTNOTE-07] a real LibreOffice PDF of references followed by punctuation passes the word check')(
+  test(
     'Scenario: a real LibreOffice PDF of references followed by punctuation passes the word check',
     async () => {
       const dir = await mkdtemp(path.join(os.tmpdir(), 'sdx-create-fnref-punctuation-'));
@@ -1099,7 +1092,7 @@ describeWithLibreOffice('Traceability: footnotes in a real LibreOffice PDF', () 
     },
     120_000,
   );
-  test.openspec('[SDX-MDOC-FOOTNOTE-11] a real LibreOffice PDF that lost a note paragraph is reported precisely and publishes under --pdf-words warn')(
+  test(
     'Scenario: a real LibreOffice PDF that lost a note paragraph is reported precisely and publishes under --pdf-words warn',
     async () => {
       const dir = await mkdtemp(path.join(os.tmpdir(), 'sdx-create-dropped-note-paragraph-'));

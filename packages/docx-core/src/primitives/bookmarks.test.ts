@@ -1,7 +1,7 @@
-import { expect, vi } from 'vitest';
-import { testAllure, allureJsonAttachment, type AllureBddContext } from '../testing/allure-test.js';
+import { expect, vi, test } from 'vitest';
 import { documentXmlFromBodyXml } from '../testing/ooxml-fixtures.js';
 import {
+  findParagraphByBookmarkId,
   getParagraphBookmarkId,
   insertParagraphBookmarks,
   insertSingleParagraphBookmark,
@@ -18,8 +18,6 @@ vi.mock('./text.js', async (importOriginal) => {
   return { ...actual, getParagraphText: vi.fn(actual.getParagraphText) };
 });
 
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Paragraph Bookmarks' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.6.2' });
 
 const W = OOXML.W_NS;
 const textReads = vi.mocked(getParagraphText);
@@ -134,16 +132,24 @@ const SINGLE_EXPECTED_STARTS: Array<{ id: string; name: string }> = [
   { id: '13', name: '_bk_15098875c2' },
 ];
 
-test('paragraph bookmark names and ids are unchanged on a mixed intrinsic/fallback document', async ({ given, when, then }: AllureBddContext) => {
+test('canonical lookup returns the first matching element across table boundaries', () => {
+  const doc = parseBody([
+    '<w:tbl><w:tr><w:tc>',
+    `<w:bookmarkStart w:id="1" w:name="_bk_shared"/>${para('Cell')}<w:bookmarkEnd w:id="1"/>`,
+    '</w:tc></w:tr></w:tbl>',
+    `<w:bookmarkStart w:id="2" w:name="_bk_shared"/>${para('Body')}<w:bookmarkEnd w:id="2"/>`,
+  ].join(''));
+  const match = findParagraphByBookmarkId(doc, '_bk_shared');
+  expect(match).toBe(paragraphsOf(doc)[0]);
+});
+
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+test('paragraph bookmark names and ids are unchanged on a mixed intrinsic/fallback document', async () => {
   let doc!: Document;
-  await given('paragraphs with and without w14:paraId, duplicate ids, repeated empty paragraphs and a table cell', () => {
-    doc = parseBody(MIXED_BODY);
-  });
-  await when('paragraph bookmarks are inserted', () => {
-    textReads.mockClear();
-    expect(insertParagraphBookmarks(doc, 'mixed')).toEqual({ indexedParagraphs: 12 });
-  });
-  await then('every bookmark matches the pinned name and id, and only fallback seeds read paragraph text', async () => {
+  doc = parseBody(MIXED_BODY);
+  textReads.mockClear();
+  expect(insertParagraphBookmarks(doc, 'mixed')).toEqual({ indexedParagraphs: 12 });
+  {
     const starts = bookmarkStarts(doc);
     expect(starts).toEqual(MIXED_EXPECTED);
     expect(new Set(starts.map((s) => s.name)).size).toBe(starts.length);
@@ -152,61 +158,51 @@ test('paragraph bookmark names and ids are unchanged on a mixed intrinsic/fallba
     // One read of each fallback paragraph and of each of its neighbours: six
     // interior fallback paragraphs x 3, plus the last paragraph (no next) x 2.
     expect(textReads).toHaveBeenCalledTimes(20);
-    await allureJsonAttachment('Bookmarks', starts);
-  });
+      }
 });
 
-test('paragraphs carrying w14:paraId never read neighbour text', async ({ given, when, then }: AllureBddContext) => {
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+test('paragraphs carrying w14:paraId never read neighbour text', async () => {
   let doc!: Document;
-  await given('a document where every paragraph has a w14:paraId', () => {
-    doc = parseBody([
-      para('First', '11111111'),
-      para('Second', '22222222'),
-      para('', '33333333'),
-      para('Fourth', '44444444'),
-    ].join(''));
-  });
-  await when('paragraph bookmarks are inserted', () => {
-    textReads.mockClear();
-    insertParagraphBookmarks(doc, 'intrinsic-only');
-  });
-  await then('no paragraph text is extracted and names are the pinned intrinsic-id names', () => {
-    expect(textReads).not.toHaveBeenCalled();
-    expect(bookmarkStarts(doc)).toEqual(INTRINSIC_ONLY_EXPECTED);
-  });
+  doc = parseBody([
+    para('First', '11111111'),
+    para('Second', '22222222'),
+    para('', '33333333'),
+    para('Fourth', '44444444'),
+  ].join(''));
+  textReads.mockClear();
+  insertParagraphBookmarks(doc, 'intrinsic-only');
+  expect(textReads).not.toHaveBeenCalled();
+  expect(bookmarkStarts(doc)).toEqual(INTRINSIC_ONLY_EXPECTED);
 });
 
-test('reservation-backed insertion keeps the pinned names and advances the shared numeric id', async ({ given, when, then }: AllureBddContext) => {
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+test('reservation-backed insertion keeps the pinned names and advances the shared numeric id', async () => {
   let doc!: Document;
   let reservation!: BookmarkReservation;
-  await given('a reservation that already holds names and a high next id', () => {
-    doc = parseBody(MIXED_BODY);
-    reservation = { usedNames: new Set(['_bk_existing0001']), nextNumericId: 40 };
-  });
-  await when('paragraph bookmarks are inserted against the reservation', () => {
-    insertParagraphBookmarks(doc, 'reserved', reservation);
-  });
-  await then('names match the unreserved run, ids continue from the reservation', () => {
+  doc = parseBody(MIXED_BODY);
+  reservation = { usedNames: new Set(['_bk_existing0001']), nextNumericId: 40 };
+  insertParagraphBookmarks(doc, 'reserved', reservation);
+  {
     const starts = bookmarkStarts(doc);
     expect(starts.map((s) => s.name)).toEqual(MIXED_EXPECTED.map((s) => s.name));
     expect(starts.filter((s) => s.name !== '_bk_existing0001').map((s) => s.id)).toEqual(
       Array.from({ length: 11 }, (_, k) => String(40 + k)),
     );
     expect(reservation.nextNumericId).toBe(51);
-  });
+  }
 });
 
-test('single-paragraph insertion keeps pinned names for intrinsic, fallback, colliding and detached paragraphs', async ({ given, when, then }: AllureBddContext) => {
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+test('single-paragraph insertion keeps pinned names for intrinsic, fallback, colliding and detached paragraphs', async () => {
   let doc!: Document;
   let paragraphs!: Element[];
   const names: Record<string, string> = {};
   const reads: Record<string, number[]> = {};
   const readCounts: Record<string, number> = {};
-  await given('the mixed document before any bookmark insertion', () => {
-    doc = parseBody(MIXED_BODY);
-    paragraphs = paragraphsOf(doc);
-  });
-  await when('single bookmarks are inserted one paragraph at a time', () => {
+  doc = parseBody(MIXED_BODY);
+  paragraphs = paragraphsOf(doc);
+  {
     const insert = (label: string, p: Element) => {
       textReads.mockClear();
       names[label] = insertSingleParagraphBookmark(doc, p);
@@ -230,25 +226,22 @@ test('single-paragraph insertion keeps pinned names for intrinsic, fallback, col
     detached.appendChild(run);
     detachedBody.appendChild(detached);
     insert('detached', detached);
+  }
+  expect(names).toEqual(SINGLE_EXPECTED);
+  expect(reads).toEqual({
+    intrinsic: [],
+    fallback: [0, 1, 2],
+    emptyFirst: [2, 3, 4],
+    emptyCollision: [3, 4, 5],
+    tableCell: [8, 9, 10],
+    last: [10, 11],
+    detached: [-1],
   });
-  await then('names are pinned, intrinsic ids read no text, and fallback reads only the paragraph and its neighbours', async () => {
-    expect(names).toEqual(SINGLE_EXPECTED);
-    expect(reads).toEqual({
-      intrinsic: [],
-      fallback: [0, 1, 2],
-      emptyFirst: [2, 3, 4],
-      emptyCollision: [3, 4, 5],
-      tableCell: [8, 9, 10],
-      last: [10, 11],
-      detached: [-1],
-    });
-    expect(readCounts).toEqual({
-      intrinsic: 0, fallback: 3, emptyFirst: 3, emptyCollision: 3, tableCell: 3, last: 2, detached: 1,
-    });
-    expect(getParagraphBookmarkId(paragraphs[4]!)).toBe(SINGLE_EXPECTED.emptyCollision);
-    // The detached paragraph's bookmark lands in its detached parent, so only
-    // the attached ones are visible from the document.
-    expect(bookmarkStarts(doc)).toEqual(SINGLE_EXPECTED_STARTS);
-    await allureJsonAttachment('Single-paragraph names', names);
+  expect(readCounts).toEqual({
+    intrinsic: 0, fallback: 3, emptyFirst: 3, emptyCollision: 3, tableCell: 3, last: 2, detached: 1,
   });
+  expect(getParagraphBookmarkId(paragraphs[4]!)).toBe(SINGLE_EXPECTED.emptyCollision);
+  // The detached paragraph's bookmark lands in its detached parent, so only
+  // the attached ones are visible from the document.
+  expect(bookmarkStarts(doc)).toEqual(SINGLE_EXPECTED_STARTS);
 });

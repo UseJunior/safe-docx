@@ -1,3 +1,5 @@
+import { makeCreationError } from './creation-errors.js';
+import { signatureBlockNodes } from './signature-boundaries.js';
 import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
 
 /**
@@ -301,6 +303,10 @@ function joinMarkerLines(text: string, markedLines: ReadonlySet<number>): string
 let lastRemoval: { input: string; result: IgnorableTagRemoval } | undefined;
 
 export type IgnorableTagRemoval = {
+  /** One-based original row lines for diagnostics inside compacted tables. */
+  diagnosticSource?: string;
+  markerErrors?: ReturnType<typeof makeCreationError>[];
+  originalLines?: ReadonlyMap<number, number>;
   /** The source as create reads it: each ignorable tag removed, or the source as given when nothing was removed. */
   source: string;
   /** How many ignorable tags were removed: a self-closing tag or an opening and closing pair counts once. */
@@ -319,7 +325,8 @@ export type IgnorableTagRemoval = {
  * left holding nothing is joined to the text around it by
  * {@link joinMarkerLines}. The line count never changes.
  *
- * The markers are removed only when the scan finds exactly the ignorable
+ * Table marker lines are cleared before parsing. For the remaining source,
+ * the markers are removed only when the scan finds exactly the ignorable
  * tags Markdoc's tokenizer reads, in order and on their lines, removing them
  * changes no Markdoc parse error (an unclosed `{% x-a %}`, or
  * `{% x-a %}…{% /x-b %}`, is a parse error to report, not a tag to drop), and
@@ -330,20 +337,166 @@ export type IgnorableTagRemoval = {
 export function removeIgnorableTags(source: string): IgnorableTagRemoval {
   if (!source.includes('{%')) return { source, removed: 0 };
   if (lastRemoval?.input === source) return { ...lastRemoval.result };
-  const unchanged = { source, removed: 0 };
   const remember = (result: IgnorableTagRemoval) => {
     lastRemoval = { input: source, result };
     return { ...result };
   };
+  // Fences and code spans are literal wording inside signature blocks. Shield
+  // them only there so the metadata parser can still see tags on later lines.
+  if (source.includes('signature-block') && /[`~]/u.test(source) && /\{%\s*\/?[xX]-/u.test(source)) {
+    const lines = source.split('\n');
+    let sentinel = '\uE000';
+    while (source.includes(sentinel)) sentinel += '\uE001';
+    for (const block of signatureBlockNodes(lines)) {
+      const [start, , end] = block.lines;
+      if (start === undefined || end === undefined) continue;
+      for (let i = start + 1; i < end; i++) {
+        lines[i] = lines[i]!.replace(/[`~]/gu, ch => sentinel + (ch === '~' ? 't' : 'b'));
+      }
+    }
+    const masked = lines.join('\n');
+    if (masked !== source) {
+      const result = removeMarkersIfVerified(masked);
+      return remember({ ...result, source: result.source.replaceAll(sentinel + 't', '~').replaceAll(sentinel + 'b', '`') });
+    }
+  }
+  return remember(removeMarkersIfVerified(source));
+}
+
+/**
+ * Markdoc builds the table during parsing. Remove marker-only lines from
+ * its input first, retaining their newlines for source diagnostics. Only
+ * remove complete pairs within one table. Leave inline markers and markers
+ * around the entire table to the usual reading and parse-error checks.
+ */
+function stripTableMarkerLines(source: string, tokens: readonly Token[], markers: readonly Marker[]): IgnorableTagRemoval {
+  const lines = source.split('\n');
+  const byLine = new Map<number, Marker[]>();
+  for (const marker of markers) {
+    const group = byLine.get(marker.line);
+    if (group) group.push(marker);
+    else byLine.set(marker.line, [marker]);
+  }
+  const starts = new Map<number, number>();
+  for (const token of tokens) {
+    if (token.meta?.tag !== 'table' || !token.map) continue;
+    if (token.type === 'tag_open') starts.set(token.map[0]!, 1);
+    if (token.type === 'tag_close') starts.set(token.map[0]!, -1);
+  }
+  let depth = 0;
+  let offset = 0;
+  let removed = 0;
+  const open: Marker[] = [];
+  const erase = new Set<number>();
+  for (const [index, line] of lines.entries()) {
+    const start = offset;
+    offset += line.length + 1;
+    const boundary = starts.get(index);
+    if (boundary) {
+      if (open.length) return { source, removed: 0 };
+      depth += boundary;
+      continue;
+    }
+    const group = byLine.get(index);
+    if (depth !== 1 || !group) continue;
+    let at = start;
+    const onlyMarkers = group.every((marker) => {
+      const blank = marker.end < offset && isBlankLine(source.slice(at, marker.start));
+      at = marker.end;
+      return blank;
+    }) && isBlankLine(source.slice(at, offset - 1));
+    if (!onlyMarkers) continue;
+    for (const marker of group) {
+      if (marker.kind === 'close') {
+        if (open.pop()?.name !== marker.name) return { source, removed: 0 };
+      } else {
+        if (marker.kind === 'open') open.push(marker);
+        removed += 1;
+      }
+    }
+    erase.add(index);
+  }
+  if (depth || open.length || !removed) return { source, removed: 0 };
+  // Parsing just the balanced markers catches duplicate attributes before
+  // the table transform can discard their diagnostics.
+  const markerLines = [...erase];
+  const metadata = Markdoc.parse(markerLines.map((index) => lines[index]!.trim()).join('\n'));
+  const markerErrors = [];
+  for (const node of [metadata, ...metadata.walk()]) {
+    for (const error of node.errors) {
+      const index = markerLines[node.lines[0] ?? 0] ?? markerLines[0]!;
+      markerErrors.push(makeCreationError('INVALID_CREATION_MARKDOC', error.message, index + 1));
+    }
+  }
+  // Both pipe grids and continued cell paragraphs can end at a blank
+  // line. Relocate marker newlines to the end of their table, retaining
+  // the original row numbers for diagnostics within it.
+  const originalLines = new Map<number, number>();
+  let at = 0;
+  const blanks: string[] = [];
+  for (const [index, line] of lines.entries()) {
+    if (erase.has(index)) {
+      blanks.push(line.endsWith('\r') ? '\r' : '');
+      continue;
+    }
+    if (starts.get(index) === -1) {
+      for (const blank of blanks) lines[at++] = blank;
+      blanks.length = 0;
+    }
+    if (at !== index) originalLines.set(at + 1, index + 1);
+    lines[at++] = line;
+  }
+  const joined = lines.join('\n');
+  // The table transform silently discards a non-list first child. Do not
+  // expose a misplaced tag to that position by removing a preceding marker.
+  const stripped = new Markdoc.Tokenizer().tokenize(joined);
+  for (const [index, token] of stripped.entries()) {
+    if (token.type !== 'tag_open' || token.meta?.tag !== 'table') continue;
+    const first = stripped[index + 1];
+    if (!first || !['bullet_list_open', 'ordered_list_open', 'table_open', 'hr'].includes(first.type)) {
+      if (!markerErrors.length) return { source, removed: 0 };
+      const line = (first?.map?.[0] ?? token.map?.[0] ?? 0) + 1;
+      const found = first?.meta?.tag ? 'tag ' + first.meta.tag : 'non-list content';
+      markerErrors.push(makeCreationError('INVALID_CREATION_MARKDOC', 'Found ' + found + ' where a list was expected', originalLines.get(line) ?? line));
+    }
+  }
+  // Keep malformed source intact for callers such as pull. Only the error
+  // collector needs a compact grid to check for independent syntax errors.
+  if (markerErrors.length) return { source, removed: 0, markerErrors, diagnosticSource: joined, originalLines };
+  return { source: joined, removed, originalLines };
+}
+
+function removeMarkersIfVerified(source: string, checkTables = true): IgnorableTagRemoval {
+  const unchanged = { source, removed: 0 };
   const markers = scanMarkers(source);
-  if (markers.length === 0) return remember(unchanged);
+  if (markers.length === 0) return unchanged;
   const tokens = new Markdoc.Tokenizer().tokenize(source);
   const read = tokenizedMarkers(tokens);
   const placed = read.length === markers.length && read.every((entry, index) => {
     const marker = markers[index]!;
     return entry.key === `${marker.kind}:${marker.name}` && (entry.lines === null || (entry.lines[0] <= marker.line && marker.line < entry.lines[1]));
   });
-  if (!placed) return remember(unchanged);
+  if (!placed) {
+    // A malformed block marker produces an error token instead of a tag.
+    // Recover its diagnostic before the table transform drops the first
+    // child. Never accept a removal when token verification failed.
+    if (checkTables && source.includes('table')) {
+      const errorLines = new Set(tokens.filter(token => token.type === 'error').map(token => token.map?.[0]));
+      if (markers.some(marker => errorLines.has(marker.line))) {
+        const table = stripTableMarkerLines(source, tokens, markers);
+        if (table.markerErrors) return table;
+      }
+    }
+    return unchanged;
+  }
+  if (checkTables && source.includes('table')) {
+    const table = stripTableMarkerLines(source, tokens, markers);
+    if (table.markerErrors) return table;
+    if (table.removed) {
+      const rest = removeMarkersIfVerified(table.source, false);
+      return { ...table, source: rest.source, removed: table.removed + rest.removed };
+    }
+  }
   const removal = removeMarkers(source, markers);
   const before = Markdoc.parse(tokens);
   const expected = { errors: parseErrors(before), reading: reading(before) };
@@ -356,6 +509,6 @@ export function removeIgnorableTags(source: string): IgnorableTagRemoval {
   // (two quotes either side of the line become one), they are left as empty lines instead.
   const joined = joinMarkerLines(removal.text, removal.markedLines);
   const stripped = readsTheSame(joined) ? joined : joined !== removal.text && readsTheSame(removal.text) ? removal.text : undefined;
-  if (stripped === undefined) return remember(unchanged);
-  return remember({ source: stripped, removed: markers.filter((marker) => marker.kind !== 'close').length });
+  if (stripped === undefined) return unchanged;
+  return { source: stripped, removed: markers.filter((marker) => marker.kind !== 'close').length };
 }

@@ -10,23 +10,22 @@
 
 - 
 
-## OpenSpec
+## Contract changes
 
-- [ ] Not required: this is not a new capability, breaking change, architecture shift, or substantial performance/security work.
-- [ ] Required and included: `openspec/changes/<change-id>/`.
+Describe any public contract or conformance claim that changed and link the package documentation and tests.
 
 ## ECMA-376 / OOXML Conformance
 
 - [ ] Not applicable: this does not change OOXML behavior.
 - [ ] Applicable: conformance claims use `@conformance ECMA-376 edition <N>, Part <N> § <SECTION>`.
-- [ ] Applicable: tests use `testAllure.conformance({ spec, edition, part, section })`.
+- [ ] Applicable: tests cite ECMA-376 in `@conformance` comments.
 
 ## Testing
 
 - [ ] `npm run build`
 - [ ] `npm run lint:workspaces`
 - [ ] `npm run test:run`
-- [ ] `npm run check:spec-coverage`
+- [ ] `npm run check:conformance-evidence`
 - [ ] `npm run check:conformance-citations`
 - [ ] `npm run check:conformance-doc`
 

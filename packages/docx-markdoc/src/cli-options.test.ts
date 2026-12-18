@@ -2,9 +2,8 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { auditSectPr, buildSyntheticDocx } from '@usejunior/docx-core';
-import { itAllure } from '../../docx-core/src/testing/allure-test.js';
 import { formatCliError, INTERNAL_SUFFIX, parseGreenfieldCliArgs, parseRenderingFlags, warnedInternalPath } from './cli-options.js';
 import { DocxMarkdocError } from './errors.js';
 import { importDocxToMarkdoc } from './import.js';
@@ -57,21 +56,21 @@ function runValidate(markdoc: string, env: Record<string, string> = {}): { statu
 }
 
 describe('Markdoc CLI rendering safety', () => {
-  itAllure('[SDX-MDOC-141] rejects the removed revision-grouping flag', () => {
+  it('[SDX-MDOC-141] rejects the removed revision-grouping flag', () => {
     for (const policy of ['token-minimal', 'readable-whitespace']) {
       expect(() => parseRenderingFlags(['source.docx', 'edit.mdoc', 'out', '--revision-grouping', policy]))
         .toThrow(/Unknown option --revision-grouping/u);
     }
   });
 
-  itAllure('[SDX-MDOC-55] requires the dangerous flag and internal output path together', () => {
+  it('[SDX-MDOC-55] requires the dangerous flag and internal output path together', () => {
     expect(() => parseRenderingFlags(['source.docx', 'edit.mdoc', 'out', '--dangerously-include-internal-comments']))
       .toThrow(/must be supplied together/u);
     expect(() => parseRenderingFlags(['source.docx', 'edit.mdoc', 'out', '--internal-output', 'internal.docx']))
       .toThrow(/must be supplied together/u);
   });
 
-  itAllure('[SDX-MDOC-52] treats external rendering flags as complete mutually exclusive overrides', () => {
+  it('[SDX-MDOC-52] treats external rendering flags as complete mutually exclusive overrides', () => {
     expect(parseRenderingFlags(['source.docx', 'edit.mdoc', 'out', '--no-external-comments']).externalComments).toBe(false);
     expect(parseRenderingFlags(['source.docx', 'edit.mdoc', 'out', '--max-paragraphs', '12000']).maxParagraphs).toBe(12_000);
     const tooLarge = Object.assign(new Error('The original document has 9 paragraphs, over the 5-paragraph limit (original 9, revised 7).'), {
@@ -88,7 +87,7 @@ describe('Markdoc CLI rendering safety', () => {
     expect(() => parseRenderingFlags(['--external-comments', '--no-external-comments'])).toThrow(/mutually exclusive/u);
   });
 
-  itAllure('[SDX-MDOC-54] preserves the complete internal warning suffix within 255 UTF-8 bytes', () => {
+  it('[SDX-MDOC-54] preserves the complete internal warning suffix within 255 UTF-8 bytes', () => {
     const requested = path.join('/tmp', `${'😀'.repeat(100)}.docx`);
     const warned = warnedInternalPath(requested);
     expect(path.basename(warned)).toMatch(/INTERNAL COMMENTS INCLUDED\.docx$/u);
@@ -96,7 +95,7 @@ describe('Markdoc CLI rendering safety', () => {
     expect(path.basename(warned).endsWith(INTERNAL_SUFFIX.trimStart())).toBe(true);
   });
 
-  itAllure('[SDX-MDOC-89] parses audience note profiles and rejects conflicting profile sources', () => {
+  it('[SDX-MDOC-89] parses audience note profiles and rejects conflicting profile sources', () => {
     expect(parseRenderingFlags(['source.docx', 'edit.mdoc', 'out', '--external-notes', 'footnote', '--internal-notes', 'comment', '--unspecified-notes', 'omit']).notePresentation)
       .toEqual({ 'external-facing': 'footnote', internal: 'comment', unspecified: 'omit' });
     expect(() => parseRenderingFlags(['--note-profile', 'profile.json', '--internal-notes', 'comment']))
@@ -105,7 +104,7 @@ describe('Markdoc CLI rendering safety', () => {
       .toThrow(/requires preserve, comment, footnote, or omit/u);
   });
 
-  itAllure('[SDX-MDOC-GREEN-CLI-01] keeps all three greenfield positionals with or without a style profile', () => {
+  it('[SDX-MDOC-GREEN-CLI-01] keeps all three greenfield positionals with or without a style profile', () => {
     expect(parseGreenfieldCliArgs(['template.docx', 'form.mdoc', 'output']))
       .toEqual({ templatePath: 'template.docx', markdocPath: 'form.mdoc', outputDir: 'output' });
     expect(parseGreenfieldCliArgs(['template.docx', '--style-profile', 'style.json', 'form.mdoc', 'output']))
@@ -116,7 +115,7 @@ describe('Markdoc CLI rendering safety', () => {
 });
 
 describe('Markdoc CLI error output', () => {
-  itAllure('[SDX-MDOC-151] a missing edit name prints its code and line instead of a stack', async () => {
+  it('[SDX-MDOC-151] a missing edit name prints its code and line instead of a stack', async () => {
     const { markdoc } = await markdocWithChange('edit=""');
     const error = caughtValidationError(markdoc);
     expect(error.code).toBe('INVALID_MARKDOC');
@@ -135,7 +134,7 @@ describe('Markdoc CLI error output', () => {
     expect(run.stderr).not.toContain('    at ');
   });
 
-  itAllure('[SDX-MDOC-152] several issues print one ERROR line each, and an issue-less error prints its own code', async () => {
+  it('[SDX-MDOC-152] several issues print one ERROR line each, and an issue-less error prints its own code', async () => {
     const { markdoc } = await markdocWithChange('edit="add-cure-period"');
     const authored = `${markdoc}\n{% rationale for="no-such-edit" visibility="internal" %}\nOrphan.\n{% /rationale %}\n`
       + `{% change-set id="cure-period" operations="add-cure-period" atomic=true /%}\n`;
@@ -178,7 +177,7 @@ describe('Markdoc CLI error output', () => {
     expect(formattedTopology).not.toContain('undefined');
   });
 
-  itAllure('[SDX-MDOC-153] DEBUG appends the stack, and non-Markdoc errors keep printing theirs', async () => {
+  it('[SDX-MDOC-153] DEBUG appends the stack, and non-Markdoc errors keep printing theirs', async () => {
     const { markdoc } = await markdocWithChange('edit=""');
     const error = caughtValidationError(markdoc);
     const debugLines = formatCliError(error, true).split('\n');

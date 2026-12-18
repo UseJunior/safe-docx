@@ -6,6 +6,7 @@ import { resolveLiteralHeadingNumbers } from './heading-literals.js';
 import { autoCrossReferencedSource } from './lower.js';
 import { applyCreationNotes, type CreationNotesOptions } from './notes.js';
 import { HEADING_FORMAT_LEVELS, resolveCreationProfile, titleHeadingFormatting } from './profile.js';
+import { curlSourceQuotes, markSourceQuotes, smartQuotesOn } from './smart-quotes.js';
 import { CROSS_REFERENCE_STAND_IN, RUN_IN_HEADING_END, runInHeadingJoins } from './run-in-headings.js';
 
 /**
@@ -399,10 +400,11 @@ function fnrefInventory(node: MarkdocNode): string[] {
  * target's full number (`fullNumber`), which it shows only where it shares
  * no level with its target. `sectionPrefix` marks `format="section"`: the
  * word "Section " written just before `offset`; `label` is a bare number's
- * `label` (#1780), written with one space just before `offset`; `unstyled`
+ * `label` (#1780), written with one space just before `offset`; `suffix` is
+ * its clause parts (#1824), written just after the field; `unstyled`
  * marks `style="none"`, which keeps the profile's cross-reference style off it.
  */
-export type SourceCrossReference = { to: string; show: 'number' | 'text'; number: NumberForm; offset: number; length: number; shown: string; fullNumber?: string; sectionPrefix?: true; label?: string; unstyled?: true } & (
+export type SourceCrossReference = { to: string; show: 'number' | 'text'; number: NumberForm; offset: number; length: number; shown: string; fullNumber?: string; sectionPrefix?: true; label?: string; lead?: string; suffix?: string; unstyled?: true } & (
   | { story: 'body'; entry: number }
   | { story: 'footnote'; note: number; paragraph: number }
 );
@@ -415,7 +417,7 @@ const XREF_CLOSE = '\u0006';
 type ScannedText = {
   text: string;
   footnotes: Array<{ offset: number; id: string }>;
-  xrefs: Array<{ to: string; show: 'number' | 'text'; number: NumberForm; offset: number; length: number; shown: string; fullNumber?: string; sectionPrefix?: true; label?: string; unstyled?: true }>;
+  xrefs: Array<{ to: string; show: 'number' | 'text'; number: NumberForm; offset: number; length: number; shown: string; fullNumber?: string; sectionPrefix?: true; label?: string; lead?: string; suffix?: string; unstyled?: true }>;
   anchors: Array<{ id: string; start: number; end: number }>;
 };
 
@@ -444,8 +446,8 @@ function scanMarks(raw: string): ScannedText {
       at = close + 1;
     } else if (xrefClose !== -1) {
       const close = xrefClose;
-      // The label comes last and may hold '|'; ids, forms, numbers and flags never do.
-      const [to = '', form = 'full', fullNumber = '', flags = '', ...labelParts] = raw.slice(at + 1, middle).split('|');
+      // The label or lead comes last and may hold '|'; ids, forms, numbers, flags and suffixes never do.
+      const [to = '', form = 'full', fullNumber = '', flags = '', suffix = '', ...labelParts] = raw.slice(at + 1, middle).split('|');
       const label = labelParts.join('|');
       const shown = raw.slice(middle + 1, close);
       out.xrefs.push({
@@ -458,7 +460,8 @@ function scanMarks(raw: string): ScannedText {
         ...(form === 'relative' ? { fullNumber } : {}),
         ...(flags.includes('s') ? { sectionPrefix: true as const } : {}),
         ...(flags.includes('n') ? { unstyled: true as const } : {}),
-        ...(label === '' ? {} : { label }),
+        ...(label === '' ? {} : flags.includes('l') ? { lead: label } : { label }),
+        ...(suffix === '' ? {} : { suffix }),
       });
       out.text += shown;
       at = close + 1;
@@ -760,10 +763,14 @@ function inlineText(node: MarkdocNode, references: CrossReferenceTexts = new Map
         // A bare number's label (#1780) is written with one space before the field, read here from the source
         // itself rather than from the lowering's helper, so the projection stays independent of it.
         const label = form === 'bare' && typeof node.attributes.label === 'string' ? node.attributes.label : '';
-        const lead = section ? 'Section ' : label === '' ? '' : `${label} `;
-        // Flags: s for the "Section " written before the number, n for style="none"; then the label, if any.
-        const flags = `${section ? 's' : ''}${node.attributes.style === 'none' ? 'n' : ''}`;
-        return `${lead}${XREF_OPEN}${String(node.attributes.to)}|${form}|${fullNumber}|${flags}|${label}${XREF_NUMBER}${shown ?? ''}${XREF_CLOSE}`;
+        const typedLead = typeof node.attributes.lead === 'string' ? node.attributes.lead : '';
+        const lead = section ? 'Section ' : typedLead || (label === '' ? '' : `${label} `);
+        // A number reference's suffix (#1824) is written just after the field, read from the source the same way.
+        const suffix = form !== 'text' && typeof node.attributes.suffix === 'string' ? node.attributes.suffix : '';
+        // Flags: s for format="section", n for style="none", l for a label with its typed space.
+        // The last component is the label or lead, whichever the source supplies.
+        const flags = `${section ? 's' : ''}${node.attributes.style === 'none' ? 'n' : ''}${typedLead === '' ? '' : 'l'}`;
+        return `${lead}${XREF_OPEN}${String(node.attributes.to)}|${form}|${fullNumber}|${flags}|${suffix}|${typedLead || label}${XREF_NUMBER}${shown ?? ''}${XREF_CLOSE}${suffix}`;
       }
       return children();
     default: return children();
@@ -836,11 +843,16 @@ function tableOfContentsEntries(ast: MarkdocNode, headings: ReadonlyMap<MarkdocN
  * footnote mode each external-facing note is a footnote after it. The notes
  * check of create verifies the notes themselves against the source.
  */
-export function projectSourceText(source: string, options: { reader?: ProjectionReader; notes?: CreationNotesOptions; profile?: unknown; tableOfContentsPages?: readonly string[] } = {}): SourceProjection {
+export function projectSourceText(source: string, options: { reader?: ProjectionReader; notes?: CreationNotesOptions; profile?: unknown; tableOfContentsPages?: readonly string[]; quotes?: 'marked' | 'straight' } = {}): SourceProjection {
   // A heading's literal number (#1798) is the live number's, which the projection gives as generated text. With
   // auto-xref (#1799) the references the build links are xrefs here too, so the checks expect their REF fields.
   const ast = Markdoc.parse(resolveLiteralHeadingNumbers(autoCrossReferencedSource(source, options.profile, options.notes ?? {}).source));
   const profile = resolveCreationProfile(options.profile);
+  // Smart quotes (#1801) curl the text as the lowering does, before notes to draft move any of it. `quotes: 'marked'`
+  // instead marks each quote the rule reads, and `quotes: 'straight'` leaves them as typed, for the smart-quotes check
+  // (see smartQuoteMismatch).
+  if (options.quotes === 'marked') markSourceQuotes(ast);
+  else if (options.quotes !== 'straight' && smartQuotesOn(profile)) curlSourceQuotes(ast);
   applyCreationNotes(ast, options.notes ?? {}, profile);
   const reader = options.reader ?? 'word';
   // The characters of the tab leaders the source's paragraphs use, their own or their profile style's.
@@ -1842,7 +1854,7 @@ export function comparePdfWords(
   // reads every later page's foot area, so the body words after the gap align and the report lists only the gap. It
   // never passes once it has resumed, since a resumed gap is always reported.
   type Found = { ambiguous?: Array<{ page: number; starts: number }>; stuck?: boolean; resumeOptions?: number[] };
-  const restored = restoreMovedGlyphs(pageTexts, options.wordBoxes);
+  const restored = restoreMovedGlyphs(pageTexts, options.wordBoxes, source);
   const inner = { ...options, movedGlyphs: restored.moved, unplacedGlyphs: restored.unplaced };
   const read = (choice: ReadonlyMap<number, number>, joins: boolean, found: Found, resume = false, resumeChoice: ReadonlyMap<number, number> = new Map()) =>
     comparePdfWordsOnce(source, restored.pageTexts, layoutTexts, inner, choice, joins, found, resume, resumeChoice);
@@ -1936,7 +1948,7 @@ const extraPagesOf = new WeakMap<PdfWordComparison, number[]>();
  * line is read as is, so a glyph whose box stands elsewhere than the source puts it fails, and rows stay in their
  * raw order. Without boxes for every page, every line is read as is.
  */
-function restoreMovedGlyphs(pageTexts: readonly string[], wordBoxes: ReadonlyArray<readonly PdfWordBox[]> | undefined): {
+function restoreMovedGlyphs(pageTexts: readonly string[], wordBoxes: ReadonlyArray<readonly PdfWordBox[]> | undefined, source: SourceProjection): {
   pageTexts: readonly string[];
   moved: PdfWordComparison['knownGenerated']['movedGlyphs'];
   unplaced: PdfWordComparison['unplacedGlyphs'];
@@ -1945,6 +1957,16 @@ function restoreMovedGlyphs(pageTexts: readonly string[], wordBoxes: ReadonlyArr
   const words = (text: string) => text.normalize('NFKC').split(/[\s ]+/u).filter(Boolean);
   // A box's edges may touch its neighbour's: a tolerance in points.
   const SLACK = 0.5;
+  // A leader can start immediately after its tab's preceding token. The alignment
+  // still checks the actual leader at the specific source offset.
+  const ruleAfter = new Set<string>();
+  for (const entry of source.body) {
+    if (!entry.leaderTabs?.leaders.includes('_')) continue;
+    for (const offset of entry.leaderTabs.offsets) {
+      const previous = words(entry.text.slice(0, offset)).at(-1);
+      if (previous) ruleAfter.add(previous);
+    }
+  }
   const moved: PdfWordComparison['knownGenerated']['movedGlyphs'] = [];
   const unplaced: PdfWordComparison['unplacedGlyphs'] = [];
   const restored = pageTexts.map((text, page) => {
@@ -2048,7 +2070,11 @@ function restoreMovedGlyphs(pageTexts: readonly string[], wordBoxes: ReadonlyArr
         const onRow = boxesOfToken.filter((box) => (box.yMin + box.yMax) / 2 >= lastRow[0] && (box.yMin + box.yMax) / 2 <= lastRow[1]);
         if (onRow.some((box) => centre(box) < reached)) shownEarlier = true;
         const leftmost = onRow.reduce<PdfWordBox | undefined>((left, box) => (left && left.xMin <= box.xMin ? left : box), undefined);
-        if (leftmost && leftmost.xMin - before.xMax < Math.max(beforeHeight, leftmost.yMax - leftmost.yMin) / 8) shownEarlier = true;
+        const rule = tokens.length === tail + 1 && /^_{2,}$/u.test(tokens[tail]!) && ruleAfter.has(tokens[tail - 1]!);
+        if (leftmost) {
+          const gap = rule ? 0 : Math.max(beforeHeight, leftmost.yMax - leftmost.yMin) / 8;
+          if (leftmost.xMin - before.xMax < gap) shownEarlier = true;
+        }
         reached = Math.max(reached, ...onRow.map(centre));
         const rightmost = onRow.reduce<PdfWordBox | undefined>((right, box) => (right && right.xMax >= box.xMax ? right : box), undefined);
         if (rightmost) {

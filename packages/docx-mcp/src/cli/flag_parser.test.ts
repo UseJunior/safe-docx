@@ -1,8 +1,6 @@
-import { describe, expect } from 'vitest';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { parseToolFlags, generateToolHelp } from './flag_parser.js';
 
-const test = testAllure.epic('Document Editing').withLabels({ feature: 'CLI Flag Parser' });
 
 describe('parseToolFlags', () => {
   describe('basic types', () => {

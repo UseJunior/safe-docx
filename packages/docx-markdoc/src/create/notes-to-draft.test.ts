@@ -2,9 +2,8 @@ import { mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/pro
 import os from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { parseXml, serializeXml } from '@usejunior/docx-core';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { runCli } from '../cli-run.js';
 import { notesSummary, runCreateCommand } from './cli-create.js';
 import { createDocumentFromMarkdoc, notesCheck, type CreationCertificate } from './create.js';
@@ -13,17 +12,6 @@ import { projectSourceText } from './oracle.js';
 import { pullCreationEdits } from './pull.js';
 import { readCreatedDocx } from './readback.js';
 import { bareReferenceRenderCopy } from './render-copy.js';
-
-const TEST_FEATURE = 'add-markdoc-create-notes-to-draft';
-const test = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Issue 1708 notes to draft in created documents',
-  severity: 'critical',
-});
-const conforming = test
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.4.4' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.4.3' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.4.5' });
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -143,7 +131,10 @@ async function scratch(): Promise<string> {
 }
 
 describe('Traceability: notes to draft in created documents', () => {
-  conforming.openspec('[SDX-MDOC-NTD-01] comments mode puts one comment over exactly the anchor and no internal text in the package')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.4
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
+  test(
     'Scenario: comments mode puts one comment over exactly the anchor and no internal text in the package',
     async () => {
       const created = await createDocumentFromMarkdoc(repro());
@@ -170,7 +161,7 @@ describe('Traceability: notes to draft in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-NTD-02] footnotes mode puts one lead-in footnote after the anchor and drops internal notes')(
+  test(
     'Scenario: footnotes mode puts one lead-in footnote after the anchor and drops internal notes',
     async () => {
       const created = await createDocumentFromMarkdoc(repro(), { notes: { mode: 'footnotes' } });
@@ -219,7 +210,7 @@ describe('Traceability: notes to draft in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-NTD-03] none mode strips every note and keeps the anchor text')(
+  test(
     'Scenario: none mode strips every note and keeps the anchor text',
     async () => {
       const created = await createDocumentFromMarkdoc(repro(), { notes: { mode: 'none' } });
@@ -237,7 +228,7 @@ describe('Traceability: notes to draft in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-NTD-04] the option overrides the frontmatter and comments is the default')(
+  test(
     'Scenario: the option overrides the frontmatter and comments is the default',
     async () => {
       const fromFrontmatter = await createDocumentFromMarkdoc(repro(['notes: footnotes']));
@@ -278,7 +269,10 @@ describe('Traceability: notes to draft in created documents', () => {
     },
   );
 
-  conforming.openspec('[SDX-MDOC-NTD-05] internal notes need the opt-in, only in comments mode, and are announced in the output names')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.4
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
+  test(
     'Scenario: internal notes need the opt-in, only in comments mode, and are announced in the output names',
     async () => {
       const created = await createDocumentFromMarkdoc(repro(), { notes: { dangerouslyIncludeInternalComments: true } });
@@ -314,7 +308,7 @@ describe('Traceability: notes to draft in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-NTD-06] malformed notes fail closed')(
+  test(
     'Scenario: malformed notes fail closed',
     async () => {
       const note = (anchor = 'a', visibility = 'external-facing', extra = '') => `{% rationale for="${anchor}" visibility="${visibility}"${extra} %}Note.{% /rationale %}`;
@@ -419,7 +413,7 @@ describe('Traceability: notes to draft in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-NTD-07] metadata attributes are kept but never rendered')(
+  test(
     'Scenario: metadata attributes are kept but never rendered',
     async () => {
       const source = [
@@ -445,7 +439,7 @@ describe('Traceability: notes to draft in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-NTD-08] a leak of internal text fails the build')(
+  test(
     'Scenario: a leak of internal text fails the build',
     async () => {
       // A lowering bug that writes the internal note into the body.
@@ -572,7 +566,7 @@ describe('Traceability: notes to draft in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-NTD-09] pull refuses a source with notes and leaves it untouched')(
+  test(
     'Scenario: pull refuses a source with notes and leaves it untouched',
     async () => {
       const dir = await scratch();
@@ -608,7 +602,10 @@ describe('Traceability: notes to draft in created documents', () => {
     },
   );
 
-  conforming.openspec('[SDX-MDOC-NTD-10] docx-core comment ranges cover a span of a body paragraph')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.4
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
+  test(
     'Scenario: docx-core comment ranges cover a span of a body paragraph',
     async () => {
       // Two notes on one anchor, inside a cross-referenced (bookmarked) list item: two comments over the same span, ids distinct from the bookmark's.
@@ -635,7 +632,7 @@ describe('Traceability: notes to draft in created documents', () => {
       expect([comment.getAttribute('w:author'), comment.getAttribute('w:date')]).toEqual(['Jane Doe', '2026-12-06T00:00:00Z']);
     },
   );
-  test.openspec('[SDX-MDOC-NTD-11] a dropped note may quote text the source renders and the rest of it is still searched')(
+  test(
     'Scenario: a dropped note may quote text the source renders and the rest of it is still searched',
     async () => {
       const CLAUSE = 'The Provider will perform the Services within 30 days of the Effective Date.';
@@ -764,7 +761,10 @@ const PRICE_SOURCES = {
 
 describe('Traceability: edge whitespace of note-to-draft anchors', () => {
   for (const [edge, source] of Object.entries(PRICE_SOURCES)) {
-    conforming.openspec('[SDX-MDOC-NTD-12] edge whitespace of an anchor stays in the body outside the note range')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.4
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.3
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
+    test(
       `Scenario: ${edge} edge whitespace of an anchor stays in the body outside the note range`,
       async () => {
         const created = await createDocumentFromMarkdoc(source);
@@ -797,7 +797,10 @@ describe('Traceability: edge whitespace of note-to-draft anchors', () => {
     );
   }
 
-  conforming.openspec('[SDX-MDOC-NTD-12] edge whitespace of an anchor stays in the body outside the note range')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.4
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
+  test(
     'Scenario: formatted edge whitespace and soft breaks leave the range with their formatting',
     async () => {
       // Edge whitespace inside underline and bold, and a soft break, leave the range with their formatting.
@@ -839,7 +842,10 @@ describe('Traceability: edge whitespace of note-to-draft anchors', () => {
   // An anchor whose trailing space ends an annotated heading or list item: that space is the annotation's padding,
   // which the heading or item drops without notes, so every mode reads as the plain source does.
   for (const marker of ['#', '-']) {
-    conforming.openspec('[SDX-MDOC-NTD-12] edge whitespace of an anchor stays in the body outside the note range')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.4
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.3
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
+    test(
       `Scenario: an anchor ending an annotated ${marker === '#' ? 'heading' : 'list item'} reads as the plain source`,
       async () => {
         const plain = await createDocumentFromMarkdoc(`${marker} Purchase Agreement {% #top %}\n`);
@@ -857,7 +863,10 @@ describe('Traceability: edge whitespace of note-to-draft anchors', () => {
     );
   }
 
-  conforming.openspec('[SDX-MDOC-NTD-12] edge whitespace of an anchor stays in the body outside the note range')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.4
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
+  test(
     'Scenario: a comment range widened over the edge space fails the placement check',
     async () => {
       // A comment range widened back over the space still fails the placement check.
@@ -889,7 +898,10 @@ describe('Traceability: edge whitespace of note-to-draft anchors', () => {
     '',
   ].join('\n');
 
-  conforming.openspec('[SDX-MDOC-NTD-13] an anchor nested inside another anchor gets its own note range')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.4
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
+  test(
     'Scenario: nested anchors give overlapping comments in comments mode',
     async () => {
       const created = await createDocumentFromMarkdoc(NESTED_SOURCE);
@@ -919,7 +931,10 @@ describe('Traceability: edge whitespace of note-to-draft anchors', () => {
     },
   );
 
-  conforming.openspec('[SDX-MDOC-NTD-13] an anchor nested inside another anchor gets its own note range')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.4
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
+  test(
     'Scenario: nested anchors put each footnote at the end of its own anchor, and none mode drops both',
     async () => {
       const footnoted = await createDocumentFromMarkdoc(NESTED_SOURCE, { notes: { mode: 'footnotes' } });
@@ -940,7 +955,10 @@ describe('Traceability: edge whitespace of note-to-draft anchors', () => {
     },
   );
 
-  conforming.openspec('[SDX-MDOC-NTD-13] an anchor nested inside another anchor gets its own note range')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.4
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
+  test(
     'Scenario: same-boundary, three-deep and edge-whitespace and mixed-visibility nested anchors put each range on its own trimmed text',
     async () => {
       const note = (id: string, visibility = 'external-facing') => `{% rationale for="${id}" visibility="${visibility}" %}Note ${id}.{% /rationale %}`;
@@ -1001,7 +1019,10 @@ describe('Traceability: edge whitespace of note-to-draft anchors', () => {
     },
   );
 
-  conforming.openspec('[SDX-MDOC-NTD-13] an anchor nested inside another anchor gets its own note range')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.4
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
+  test(
     'Scenario: an outer comment shrunk to the inner text fails the placement check, and pull refuses nested notes',
     async () => {
       const shrink = (lowering: CreationLowering): CreationLowering => {
@@ -1041,7 +1062,10 @@ describe('Traceability: cross-references inside note-to-draft anchors', () => {
   ];
   const field = (instruction: string, shown: string) => ['fld:begin', `instr:${instruction}`, 'fld:separate', `t:${shown}`, 'fld:end'];
 
-  conforming.openspec('[SDX-MDOC-NTD-14] a cross-reference inside an anchor stays a live field under the note')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.4
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
+  test(
     'Scenario: each number style inside an anchor keeps its REF field, spanned by the comment or followed by the footnote',
     async () => {
       for (const [number, shown, instruction] of XREF_STYLES) {
@@ -1074,12 +1098,16 @@ describe('Traceability: cross-references inside note-to-draft anchors', () => {
     },
   );
 
-  conforming.openspec('[SDX-MDOC-NTD-14] a cross-reference inside an anchor stays a live field under the note')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.4
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
+  test(
     'Scenario: an anchor holding only a reference, edge spaces, bold, a text reference, a relative clause number and a nested anchor',
     async () => {
       const head = [...XREF_HEAD, '1. Alpha {% #item-a %}', '2. Beta under {% ntd id="r" %}clause {% xref to="item-a" number="relative" /%}{% /ntd %} only', '', '### Terms {% #s-1-02 %}', ''];
       const cases: Array<{ name: string; line: string; sentence: string; ranges: string[]; refs: number[] }> = [
         { name: 'only a reference', line: 'Pay {% ntd id="n1" %}{% xref to="s-1-01" /%}{% /ntd %} now.', sentence: 'Pay Section 1.01 now.', ranges: ['Section 1.01'], refs: ['Pay Section 1.01'.length] },
+        { name: 'explicit lead', line: 'Pay {% ntd id="n1" %}{% xref to="s-1-01" number="bare" lead="Schedule\u00A0" /%}{% /ntd %} now.', sentence: 'Pay Schedule\u00A01.01 now.', ranges: ['Schedule\u00A01.01'], refs: ['Pay Schedule\u00A01.01'.length] },
         { name: 'edge spaces', line: 'Pay{% ntd id="n1" %} under {% xref to="s-1-01" /%} {% /ntd %}now.', sentence: 'Pay under Section 1.01 now.', ranges: ['under Section 1.01'], refs: ['Pay under Section 1.01'.length] },
         { name: 'bold reference', line: 'Pay {% ntd id="n1" %}under **{% xref to="s-1-01" /%}**{% /ntd %} now.', sentence: 'Pay under Section 1.01 now.', ranges: ['under Section 1.01'], refs: ['Pay under Section 1.01'.length] },
         { name: 'text reference', line: 'Pay {% ntd id="n1" %}under {% xref to="s-1-02" show="text" /%}{% /ntd %} now.', sentence: 'Pay under Terms now.', ranges: ['under Terms'], refs: ['Pay under Terms'.length] },
@@ -1119,7 +1147,10 @@ describe('Traceability: cross-references inside note-to-draft anchors', () => {
     },
   );
 
-  conforming.openspec('[SDX-MDOC-NTD-14] a cross-reference inside an anchor stays a live field under the note')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.4
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
+  test(
     'Scenario: a comment range closed before or opened inside the field, or a reference the projection does not place, fails the placement check, and the PDF render copy keeps the range',
     async () => {
       const source = xrefSource(undefined);

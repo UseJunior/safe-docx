@@ -44,7 +44,7 @@ export const RUNNING_TEXT_KEYS = [
 ] as const;
 
 /** Every frontmatter key the creation grammar admits, in the order diagnostics list them. */
-export const CREATION_FRONTMATTER_KEYS: ReadonlySet<string> = new Set(['title', 'author', 'date', 'modified', 'last-modified-by', 'application', ...RUNNING_TEXT_KEYS, 'fill-ins', 'heading-numbers', 'notes', 'auto-xref']);
+export const CREATION_FRONTMATTER_KEYS: ReadonlySet<string> = new Set(['title', 'author', 'subject', 'description', 'keywords', 'category', 'date', 'modified', 'last-modified-by', 'application', ...RUNNING_TEXT_KEYS, 'fill-ins', 'heading-numbers', 'notes', 'auto-xref']);
 
 /**
  * A frontmatter line in the reserved metadata namespace: a key that starts
@@ -273,6 +273,7 @@ export function paragraphLayoutValue(value: unknown): string | undefined {
 export const CREATION_BLOCK_TAGS: Record<string, ReadonlySet<string>> = {
   center: new Set(),
   legend: new Set(),
+  'signature-block': new Set(['party']),
   'paragraph-layout': new Set(PARAGRAPH_LAYOUT_ATTRIBUTE_SPECS.map((spec) => spec.name)),
   signer: new Set(['name', 'date']),
   'page-break': new Set(),
@@ -300,8 +301,9 @@ export const TOC_ENTRY_UNSUPPORTED_TEXT = /["\\\u0000-\u001f]/u;
 /**
  * Inline tags and the attributes each admits. `literal` makes its content
  * literal text and `fill` marks a fill-in (both checked below); `u` underlines
- * its content and `smallcaps` sets it in small capitals, and both, like `**`
- * and `*`, keep the context they sit in; `fnref`
+ * its content and `smallcaps` sets it in small capitals, `b` and `i` (#1801)
+ * set it bold and italic whatever the profile's `emphasisFormats` make of
+ * `**` and `*`, and all four, like `**` and `*`, keep the context they sit in; `fnref`
  * places the reference mark of the `{% footnote %}` block with the same id;
  * `xref` places a cross-reference to the heading or list item whose `{% #id %}`
  * it names (`to`). It shows the target's number (`show="number"`, the
@@ -314,7 +316,9 @@ export const TOC_ENTRY_UNSUPPORTED_TEXT = /["\\\u0000-\u001f]/u;
  * profile's cross-reference character style off a number reference. `label`
  * (only with `number="bare"`) writes its literal text and one space just before
  * the field, in the field's character style, so `label="Sections"` reads
- * "Sections 1.01" styled as one reference; see {@link crossReferenceLead}. A new inline tag needs an entry here, a branch in `visit()` below, a renderer
+ * "Sections 1.01" styled as one reference; see {@link crossReferenceLead}. `suffix` writes clause parts
+ * just after the field the same way, so `suffix="(a)"` after Section 2.01 reads "Section 2.01(a)" styled as one
+ * reference (#1824); see {@link crossReferenceTrail}. A new inline tag needs an entry here, a branch in `visit()` below, a renderer
  * (an engine branch or a creation theme plugin) and, when it changes the text,
  * a case in the round-trip oracle.
  */
@@ -323,9 +327,11 @@ export const CREATION_INLINE_TAGS: Record<string, ReadonlySet<string>> = {
   fill: new Set(),
   u: new Set(),
   smallcaps: new Set(),
+  b: new Set(),
+  i: new Set(),
   'esign-anchor': new Set(),
   fnref: new Set(['id']),
-  xref: new Set(['to', 'show', 'number', 'format', 'style', 'label']),
+  xref: new Set(['to', 'show', 'number', 'format', 'style', 'label', 'suffix', 'lead']),
   tc: new Set(['level']),
   ntd: new Set(['id']),
 };
@@ -363,16 +369,30 @@ const XREF_LABEL_UNSHOWABLE = /[\u0000-\u001F\u007F-\u009F\u2028\u2029\uFFFE\uFF
 /**
  * The text a number `{% xref /%}` writes just before its field, in the
  * field's character style, so updating the field never removes it: "Section "
- * for `format="section"`, or its `label` and one space ("Sections 1.01",
- * #1780). Empty for a text reference and for one with neither. Every walker
+ * for `format="section"`, its `label` and one space ("Sections 1.01",
+ * #1780), or its `lead` with the typed space. Empty for a text reference and
+ * for one without a prefix. Every walker
  * that rebuilds what a reference shows (the lowering's theme, the round-trip
  * oracle, the notes check, pull's source map) reads it from here.
  */
 export function crossReferenceLead(attributes: Readonly<Record<string, unknown>>): string {
   if (attributes.show === 'text') return '';
   if (attributes.format === 'section') return 'Section ';
+  if (typeof attributes.lead === 'string') return attributes.lead;
   return typeof attributes.label === 'string' && attributes.label !== '' ? `${attributes.label} ` : '';
 }
+/**
+ * The text a number `{% xref /%}` writes just after its field, in the field's character style: its `suffix`, clause
+ * parts such as "(a)(i)" that have no target of their own (#1824), so "Section 2.01(a)" reads as one reference. Empty
+ * for a text reference and for one without a suffix. Read, as {@link crossReferenceLead} is, by every walker that
+ * rebuilds what a reference shows.
+ */
+export function crossReferenceTrail(attributes: Readonly<Record<string, unknown>>): string {
+  if (attributes.show === 'text') return '';
+  return typeof attributes.suffix === 'string' ? attributes.suffix : '';
+}
+/** An `{% xref suffix="…" /%}`: one or more clause parts, each a letter or number run in parentheses. Linear. */
+const XREF_SUFFIX_RE = /^(?:\([A-Za-z0-9]+\))+$/u;
 /** A target id: lowercase kebab-case starting with a letter, such as `purchase-price-adjustment`. */
 const TARGET_ID_RE = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 /** Tags that structure the document and may appear only at the top level. */
@@ -392,6 +412,10 @@ export type CreationFrontmatter = {
   title?: string;
   /** Written as the document's `dc:creator`. */
   author?: string;
+  subject?: string;
+  description?: string;
+  keywords?: string;
+  category?: string;
   /** Written as `dcterms:created`, and as `dcterms:modified` unless `modified` is set. Absent, both are 2006-01-01T00:00:00Z (`CREATION_EPOCH_ISO`). */
   date?: string;
   /** Written as `dcterms:modified` in place of `date`; never earlier than `date`. */
@@ -457,6 +481,20 @@ export function parseCreationFrontmatter(raw: string | undefined): CreationFront
   return frontmatter;
 }
 
+/**
+ * The source line of the first line of Markdoc's frontmatter string: Markdoc drops blank lines after the opening
+ * `---`, so they are counted back from the source (#1830).
+ */
+export function frontmatterFirstLine(source: string, raw: string | undefined): number {
+  const lines = source.split(/\r\n|\r|\n/u);
+  let blank = 0;
+  while (1 + blank < lines.length && lines[1 + blank]!.trim() === '') blank += 1;
+  let kept = 0;
+  const rawLines = (raw ?? '').split(/\r\n|\r|\n/u);
+  while (kept < rawLines.length && rawLines[kept]!.trim() === '') kept += 1;
+  return 2 + Math.max(0, blank - kept);
+}
+
 /** What {@link readCreationFrontmatter} read: the keys that parsed, and the keys whose line failed. */
 export type CreationFrontmatterReading = {
   frontmatter: CreationFrontmatter;
@@ -476,9 +514,11 @@ export type CreationFrontmatterReading = {
  * when every line they read parsed, since a key that failed would otherwise
  * show up again as a missing key.
  */
-export function readCreationFrontmatter(raw: string | undefined, errors: CreationErrorCollector): CreationFrontmatterReading {
+export function readCreationFrontmatter(raw: string | undefined, errors: CreationErrorCollector, firstLine = 2): CreationFrontmatterReading {
   const result: CreationFrontmatter = {};
   const failedKeys = new Set<string>();
+  /** The line each admitted key sits on. */
+  const keyLines = new Map<string, number>();
   if (!raw) return { frontmatter: result, failedKeys };
   const lines = raw.split('\n');
   for (const [index, line] of lines.entries()) {
@@ -489,20 +529,21 @@ export function readCreationFrontmatter(raw: string | undefined, errors: Creatio
     // value may not hold a line terminator after its leading whitespace, as
     // before, because `.` never matched one.
     const match = /^([a-z-]+):([^]*)$/.exec(line.trim());
-    const passed = errors.check(() => readFrontmatterLine(line, match, index + 2, result), index + 2);
+    if (match && CREATION_FRONTMATTER_KEYS.has(match[1]!)) keyLines.set(match[1]!, index + firstLine);
+    const passed = errors.check(() => readFrontmatterLine(line, match, index + firstLine, result), index + firstLine);
     if (!passed) {
       const key = match && CREATION_FRONTMATTER_KEYS.has(match[1]!) ? match[1]! : nearestFrontmatterKey(/^([A-Za-z0-9_-]+)\s*:/u.exec(line.trim())?.[1] ?? '');
       if (key !== undefined) failedKeys.add(key);
     }
   }
   // After the frontmatter's last line: the closing `---`.
-  const end = lines.length + 2;
+  const end = lines.length + firstLine;
   if (!failedKeys.has('date') && !failedKeys.has('modified')) {
     errors.check(() => {
       if (result.date !== undefined && result.modified !== undefined && compareCreationTimestamps(result.modified, result.date) < 0) {
-        throw new DocxMarkdocError('UNSUPPORTED_CREATION_FRONTMATTER', `modified (${result.modified}) must not be earlier than date (${result.date}).`);
+        throw makeCreationError('UNSUPPORTED_CREATION_FRONTMATTER', `modified (${result.modified}) must not be earlier than date (${result.date}).`, keyLines.get('modified'));
       }
-    }, end);
+    }, keyLines.get('modified') ?? end);
   }
   // Each running-text rule whose keys all parsed: a key that failed would show up again as missing.
   {
@@ -536,57 +577,59 @@ function readFrontmatterLine(line: string, match: RegExpExecArray | null, lineNu
     throw new DocxMarkdocError('UNSUPPORTED_CREATION_FRONTMATTER', unsupportedFrontmatterMessage(line.trim(), lineNumber));
   }
   const key = match[1]!;
+  // A value error names its key's line (#1830), as body errors do.
+  const valueError = (message: string) => makeCreationError('UNSUPPORTED_CREATION_FRONTMATTER', message, lineNumber);
   let value = rawValue.trim();
   if (/^(["']).*\1$/.test(value)) value = value.slice(1, -1);
   if (key === 'fill-ins') {
     if (!(FILL_IN_MODES as readonly string[]).includes(value)) {
-      throw new DocxMarkdocError('UNSUPPORTED_CREATION_FRONTMATTER', `fill-ins must be ${orList(FILL_IN_MODES)}, got '${value}'.`);
+      throw valueError(`fill-ins must be ${orList(FILL_IN_MODES)}, got '${value}'.`);
     }
     result.fillIns = value as FillInMode;
   } else if (key === 'notes') {
     if (!(NOTES_MODES as readonly string[]).includes(value)) {
-      throw new DocxMarkdocError('UNSUPPORTED_CREATION_FRONTMATTER', `notes must be ${orList(NOTES_MODES)}, got '${value}'.`);
+      throw valueError(`notes must be ${orList(NOTES_MODES)}, got '${value}'.`);
     }
     result.notes = value as NotesMode;
   } else if (key === 'heading-numbers') {
     if (!(HEADING_NUMBER_SCHEMES as readonly string[]).includes(value)) {
-      throw new DocxMarkdocError('UNSUPPORTED_CREATION_FRONTMATTER', `heading-numbers must be ${HEADING_NUMBER_SCHEMES.join(' or ')}, got '${value}'.`);
+      throw valueError(`heading-numbers must be ${HEADING_NUMBER_SCHEMES.join(' or ')}, got '${value}'.`);
     }
     result.headingNumbers = value as HeadingNumberScheme;
   } else if (key === 'auto-xref') {
     if (value !== 'true' && value !== 'false') {
-      throw new DocxMarkdocError('UNSUPPORTED_CREATION_FRONTMATTER', `auto-xref must be true or false, got '${value}'.`);
+      throw valueError(`auto-xref must be true or false, got '${value}'.`);
     }
     result.autoXref = value === 'true';
   } else if (key === 'page-numbers' || key === 'footer-italic') {
     if (value !== 'true' && value !== 'false') {
-      throw new DocxMarkdocError('UNSUPPORTED_CREATION_FRONTMATTER', `${key} must be true or false, got '${value}'.`);
+      throw valueError(`${key} must be true or false, got '${value}'.`);
     }
     result[key === 'page-numbers' ? 'pageNumbers' : 'footerItalic'] = value === 'true';
   } else if (key in RUNNING_TEXT_VALUES) {
     const allowed = RUNNING_TEXT_VALUES[key]!;
     if (!allowed.includes(value)) {
-      throw new DocxMarkdocError('UNSUPPORTED_CREATION_FRONTMATTER', `${key} must be ${orList(allowed)}, got '${value}'.`);
+      throw valueError(`${key} must be ${orList(allowed)}, got '${value}'.`);
     }
     (result as Record<string, string>)[camelKey(key)] = value;
   } else if (key === 'header' && (value === 'true' || value === 'false')) {
-    throw new DocxMarkdocError('UNSUPPORTED_CREATION_FRONTMATTER', `header is the header text, not ${value}; leave the key out for no header.`);
+    throw valueError(`header is the header text, not ${value}; leave the key out for no header.`);
   } else if (key === 'header-first' || key === 'footer-first') {
-    if (!value) throw new DocxMarkdocError('UNSUPPORTED_CREATION_FRONTMATTER', `${key} must be the first page's text, or none.`);
+    if (!value) throw valueError(`${key} must be the first page's text, or none.`);
     result[key === 'header-first' ? 'headerFirst' : 'footerFirst'] = value;
   } else if (key === 'date' || key === 'modified') {
     if (!/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}(\.\d+)?Z)?$/.test(value) || Number.isNaN(Date.parse(value))) {
-      throw new DocxMarkdocError('UNSUPPORTED_CREATION_FRONTMATTER', `${key} must be YYYY-MM-DD or a UTC ISO timestamp, got '${value}'.`);
+      throw valueError(`${key} must be YYYY-MM-DD or a UTC ISO timestamp, got '${value}'.`);
     }
     result[key] = value;
   } else if (key === 'last-modified-by') {
-    if (!value) throw new DocxMarkdocError('UNSUPPORTED_CREATION_FRONTMATTER', `${key} must not be empty.`);
+    if (!value) throw valueError(`${key} must not be empty.`);
     result.lastModifiedBy = value;
   } else if (key === 'application') {
-    if (!value) throw new DocxMarkdocError('UNSUPPORTED_CREATION_FRONTMATTER', 'application must be the application name, or none to leave it out.');
+    if (!value) throw valueError('application must be the application name, or none to leave it out.');
     result.application = value === 'none' ? null : value;
   } else {
-    if (!value) throw new DocxMarkdocError('UNSUPPORTED_CREATION_FRONTMATTER', `${key} must not be empty.`);
+    if (!value) throw valueError(`${key} must not be empty.`);
     (result as Record<string, string>)[key] = value;
   }
 }
@@ -1027,7 +1070,7 @@ function checkInline(children: MarkdocNode[], line: number | undefined, highligh
           visitEach(node.children, literal);
           return;
         }
-        if (node.tag === 'u' || node.tag === 'smallcaps') {
+        if (FORMATTING_TAGS.has(node.tag ?? '')) {
           checkFormattingTag(node, line);
           formatted += 1;
           visitEach(node.children, literal);
@@ -1047,15 +1090,20 @@ function checkInline(children: MarkdocNode[], line: number | undefined, highligh
   if (depth > 0) creationError('UNBALANCED_FILL_IN', `Unclosed '[' in fill-in text (fill-ins: brackets); wrap literal brackets in {% literal %}.`, undefined, line);
 }
 
+/** The inline formatting tags: each formats its text and keeps the context it sits in, as `**` and `*` do. */
+export const FORMATTING_TAGS: ReadonlySet<string> = new Set(['u', 'smallcaps', 'b', 'i']);
+
 /**
- * One `{% u %}` or `{% smallcaps %}` formatting tag: it needs text. Both may
- * sit in a footnote: creation verifies a footnote by importing it back as an
- * annotation, and annotation runs keep underline and small caps (#1622).
- * Attributes are checked by the caller.
+ * One `{% u %}`, `{% smallcaps %}`, `{% b %}` or `{% i %}` formatting tag: it
+ * needs text. Each may sit in a footnote: creation verifies a footnote by
+ * importing it back as an annotation, and annotation runs keep bold, italic,
+ * underline and small caps (#1622). Attributes are checked by the caller.
  */
 function checkFormattingTag(node: MarkdocNode, line: number | undefined): void {
   if (!node.children.map((child) => inlineText(child)).join('')) {
     if (node.tag === 'u') creationError('INVALID_UNDERLINE', '{% u %} needs text, such as {% u %}Purchase Price{% /u %}.', node, line);
+    if (node.tag === 'b') creationError('INVALID_BOLD', '{% b %} needs text, such as {% b %}Note to Draft:{% /b %}.', node, line);
+    if (node.tag === 'i') creationError('INVALID_ITALIC', '{% i %} needs text, such as {% i %}pro rata{% /i %}.', node, line);
     creationError('INVALID_SMALL_CAPS', '{% smallcaps %} needs text, such as {% smallcaps %}Certain Definitions{% /smallcaps %}.', node, line);
   }
 }
@@ -1082,7 +1130,7 @@ function checkCrossReferenceTag(node: MarkdocNode, line: number | undefined, ins
 function checkCrossReferenceTagOptions(node: MarkdocNode, line: number | undefined, inside: 'literal' | 'fill' | null, formatted: boolean): void {
   if (node.children.length > 0) creationError('INVALID_CROSS_REFERENCE', '{% xref /%} is self-closing; its text is the target\'s number.', node, line);
   if (inside) creationError('INVALID_CROSS_REFERENCE', `{% xref /%} cannot appear inside {% ${inside} %}.`, node, line);
-  const { to, show, number, format, style, label } = node.attributes;
+  const { to, show, number, format, style, label, suffix, lead } = node.attributes;
   if (typeof to !== 'string' || !TARGET_ID_RE.test(to)) {
     creationError('INVALID_CROSS_REFERENCE', `{% xref /%} needs to="…" naming a kebab-case id, such as to="purchase-price-adjustment"; got ${JSON.stringify(to ?? null)}.`, node, line);
   }
@@ -1118,6 +1166,30 @@ function checkCrossReferenceTagOptions(node: MarkdocNode, line: number | undefin
     creationError('INVALID_CROSS_REFERENCE', '{% xref show="text" /%} shows the target\'s text with the target\'s formatting and never takes the cross-reference style, so it takes no style; drop it.', node, line);
   }
   if (label !== undefined) checkCrossReferenceLabel(node, line, label);
+  if (suffix !== undefined) checkCrossReferenceSuffix(node, line, suffix);
+  if (lead !== undefined && (typeof lead !== 'string' || !/^(?:sections?|articles?|schedules?)[ \u00A0]$/iu.test(lead)
+    || show === 'text' || number === 'relative' || number === 'paragraph' || label !== undefined || format !== undefined || style !== undefined)) {
+    creationError('INVALID_CROSS_REFERENCE', '{% xref lead="…" /%} needs a reference word and its trailing space, without label, format or style, on a full or bare number reference.', node, line);
+  }
+}
+
+/**
+ * An `{% xref suffix="…" /%}` (#1824): clause parts written just after a number reference's field, in the field's
+ * character style, so "Section 2.01(a)" reads as one styled reference when "(a)" has no target of its own. The suffix
+ * is text: it never renumbers. A text reference never takes the style, and with style="none" the suffix would be plain
+ * text the author can type, so neither takes one; the suffix is one or more parenthesized letters or numbers.
+ */
+function checkCrossReferenceSuffix(node: MarkdocNode, line: number | undefined, suffix: unknown): void {
+  const { show, style } = node.attributes;
+  if (typeof suffix !== 'string' || !XREF_SUFFIX_RE.test(suffix)) {
+    creationError('INVALID_CROSS_REFERENCE', `{% xref suffix="…" /%} is the clause parts written after the number, one or more letters or numbers in parentheses such as suffix="(a)(i)"; got ${JSON.stringify(suffix)}.`, node, line);
+  }
+  if (show === 'text') {
+    creationError('INVALID_CROSS_REFERENCE', '{% xref show="text" /%} shows the target\'s text and never takes the cross-reference style, so it takes no suffix; write the clause parts as text.', node, line);
+  }
+  if (style !== undefined) {
+    creationError('INVALID_CROSS_REFERENCE', '{% xref style="none" /%} keeps the cross-reference style off the reference, so a suffix would be plain text; drop suffix and write the clause parts as text, or drop style.', node, line);
+  }
 }
 
 /**
@@ -1178,7 +1250,7 @@ function checkTableOfContentsEntryTag(node: MarkdocNode, line: number | undefine
   if (!(TOC_ENTRY_LEVELS as readonly unknown[]).includes(level)) {
     creationError('INVALID_TOC_ENTRY', `{% tc %} needs level=1, 2 or 3, the table-of-contents level it lists at; got ${JSON.stringify(level ?? null)}.`, node, line);
   }
-  const plain = (child: MarkdocNode): boolean => child.type === 'text' || ((child.type === 'strong' || child.type === 'em' || (child.type === 'tag' && (child.tag === 'u' || child.tag === 'smallcaps'))) && child.children.every(plain));
+  const plain = (child: MarkdocNode): boolean => child.type === 'text' || ((child.type === 'strong' || child.type === 'em' || (child.type === 'tag' && FORMATTING_TAGS.has(child.tag ?? ''))) && child.children.every(plain));
   if (!node.children.every(plain)) creationError('INVALID_TOC_ENTRY', '{% tc %} content must be plain text, bold, italic, underlined or small caps: no fill, cross-reference, footnote or line break.', node, line);
   // Formatting tags inside the entry are not visited by checkInline, so they get the same checks here.
   const formattingTags = (child: MarkdocNode): void => {
@@ -1254,6 +1326,20 @@ function checkTable(node: MarkdocNode): void {
   }
 }
 
+/**
+ * The one change the grammar checks make to the tree: each described tag's attribute aliases become their
+ * canonical names. A lowering that reuses a passed verdict (#1831) runs this alone, so it reads the tree the
+ * checks would have left; on a source that passed, no rename can fail.
+ */
+export function canonicalizeCreationAttributes(children: MarkdocNode[]): void {
+  const visit = (node: MarkdocNode): void => {
+    const described = node.type === 'tag' ? CREATION_ATTRIBUTE_SPECS[node.tag ?? ''] : undefined;
+    if (described) canonicalizeAttributes(node, described, lineOf(node));
+    node.children.forEach(visit);
+  };
+  children.forEach(visit);
+}
+
 function checkBlockTag(node: MarkdocNode, topLevel: boolean, line: number | undefined): void {
   const allowed = CREATION_BLOCK_TAGS[node.tag ?? ''];
   if (!allowed && isIgnorableTagName(node.tag)) creationError('IGNORABLE_TAG_UNREAD', ignorableTagUnread(node.tag!), node, line);
@@ -1264,6 +1350,8 @@ function checkBlockTag(node: MarkdocNode, topLevel: boolean, line: number | unde
   checkAttributes(node, allowed);
   if (TOP_LEVEL_ONLY.has(node.tag!) && !topLevel) creationError('UNSUPPORTED_CREATION_SYNTAX', `{% ${node.tag} /%} must stand at the top level.`, node, line);
   switch (node.tag) {
+    case 'signature-block':
+      return creationError('INVALID_SIGNATURE_BLOCK', 'Use signature-block as a top-level block with its tags on separate lines.', node, line);
     case 'paragraph-layout':
       checkParagraphLayoutAttributes(node, line);
       if (node.children.length === 0) creationError('INVALID_PARAGRAPH_LAYOUT', '{% paragraph-layout %} needs text, such as {% paragraph-layout align="left" %}Notice address{% /paragraph-layout %}.', node, line);
@@ -1549,7 +1637,7 @@ function profileParagraphStyle(raw: unknown, spec: CreationAttributeSpec, node: 
 
 /**
  * A footnote body: one line of text, or paragraphs of text. Each paragraph
- * may hold inline formatting, `{% u %}`, `{% smallcaps %}`, `{% fill %}` and
+ * may hold inline formatting, `{% u %}`, `{% smallcaps %}`, `{% b %}`, `{% i %}`, `{% fill %}` and
  * `{% literal %}`, but not a list, table, heading, line break, or another
  * footnote.
  */
@@ -1633,8 +1721,11 @@ function checkFootnotePairs(children: MarkdocNode[]): void {
       }
     });
   }
+  // A source of footnote bodies alone has no body to reference them from: that is reported once, as a source
+  // with no blocks (#1832), not again for each body.
+  const onlyFootnotes = children.every((node) => (node.type === 'tag' ? node : soleInlineTag(node))?.tag === 'footnote');
   for (const body of bodies.values()) {
-    if (!referenced.has(body.id) && !refused.has(body.id)) {
+    if (!onlyFootnotes && !referenced.has(body.id) && !refused.has(body.id)) {
       independently(() => creationError('FOOTNOTE_BODY_WITHOUT_REFERENCE', `{% footnote id="${body.id}" %} is never referenced; add {% fnref id="${body.id}" /%} where its mark belongs.`, undefined, body.line));
     }
   }

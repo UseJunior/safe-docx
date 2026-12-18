@@ -7,7 +7,7 @@
  */
 import path from 'node:path';
 import fs from 'node:fs/promises';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import {
   DocxArchive,
   acceptChanges,
@@ -17,7 +17,6 @@ import {
   rejectChanges,
   serializeXml,
 } from '@usejunior/docx-core';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import {
   assertFailure,
   assertSuccess,
@@ -29,15 +28,6 @@ import type { DocxSession, SessionManager } from '../session/manager.js';
 import { batchEdit } from './batch_edit.js';
 import { replaceText } from './replace_text.js';
 import { save } from './save.js';
-
-const TEST_FEATURE = 'add-empty-numbered-paragraph-policy';
-const test = testAllure
-  .epic('Document Editing')
-  .withLabels({ feature: TEST_FEATURE })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.1.19' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.15' },
-  );
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -127,17 +117,15 @@ describe('on_empty_numbered_paragraph (#1047)', () => {
 
   describe('the check after replace_text', () => {
     for (const mode of ['untracked', 'tracked'] as const) {
-      test.openspec('An edit that leaves only whitespace in a list item is reported')(
+      // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.19
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+      test(
         `${mode}: removing a list item's text but not its trailing space is reported`,
-        async ({ given, when, then }: AllureBddContext) => {
-          const s = await given('a numbered list whose middle item ends with a space', () =>
-            openList(item(run('second obligation ')), mode),
-          );
+        async () => {
+          const s = await openList(item(run('second obligation ')), mode);
           const id = paragraphId(s.session, 'second obligation');
-          const result = await when('replace_text removes the text without the trailing space', () =>
-            replaceText(s.mgr, { file_path: s.inputPath, target_paragraph_id: id, old_string: 'second obligation', new_string: '', instruction: 'delete item (b)' }),
-          );
-          await then('the edit succeeds with one warning naming the paragraph, its label and its text before', () => {
+          const result = await replaceText(s.mgr, { file_path: s.inputPath, target_paragraph_id: id, old_string: 'second obligation', new_string: '', instruction: 'delete item (b)' });
+          {
             assertSuccess(result, 'replace_text');
             const warnings = emptyNumberedWarnings(result);
             expect(warnings).toHaveLength(1);
@@ -145,65 +133,63 @@ describe('on_empty_numbered_paragraph (#1047)', () => {
             expect(warnings[0]).toContain('"(b)"');
             expect(warnings[0]).toContain('"second obligation"');
             expect(warnings[0]).toContain('remove_paragraph');
-          });
+          }
         },
       );
     }
 
-    test.openspec('A pre-existing empty numbered paragraph is not reported')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.19
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+    test(
       'an empty numbered paragraph the input already had is not reported',
-      async ({ given, when, then }: AllureBddContext) => {
-        const s = await given('a numbered list whose middle item is already empty', () =>
-          openList(item(''), 'untracked'),
-        );
+      async () => {
+        const s = await openList(item(''), 'untracked');
         const emptyId = paragraphId(s.session, 2);
         expect(getParagraphText(s.session.doc.getParagraphs()[2]!)).toBe('');
         const firstId = paragraphId(s.session, 'first obligation');
-        const results = await when('replace_text edits the neighbouring item and adds a space to the empty one', async () => [
+        const results = await ([
           await replaceText(s.mgr, { file_path: s.inputPath, target_paragraph_id: firstId, old_string: 'first', new_string: 'initial', instruction: 'reword' }),
           await batchEdit(s.mgr, {
             file_path: s.inputPath,
             steps: [{ step_id: 'reword-third', operation: 'replace_text', target_paragraph_id: paragraphId(s.session, 'third obligation'), old_string: 'third', new_string: 'final', instruction: 'reword' }],
           }),
         ]);
-        await then('no empty numbered paragraph warning is reported and the empty item is untouched', () => {
+        {
           for (const result of results) {
             assertSuccess(result, 'edit');
             expect(emptyNumberedWarnings(result)).toEqual([]);
           }
           expect(s.session.doc.getParagraphElementById(emptyId)).not.toBeNull();
-        });
+        }
       },
     );
 
-    test.openspec('A whole-paragraph tracked deletion is not reported')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.19
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+    test(
       'tracked: blanking a list item completely is a tracked deletion, not an empty numbered paragraph',
-      async ({ given, when, then }: AllureBddContext) => {
-        const s = await given('a numbered list in the default tracked mode', () =>
-          openList(item(run('second obligation')), 'tracked'),
-        );
+      async () => {
+        const s = await openList(item(run('second obligation')), 'tracked');
         const id = paragraphId(s.session, 'second obligation');
-        const result = await when('replace_text blanks the middle item completely', () =>
-          replaceText(s.mgr, { file_path: s.inputPath, target_paragraph_id: id, old_string: 'second obligation', new_string: '', instruction: 'delete item (b)' }),
-        );
-        await then('there is no warning and the tracked save keeps the text in w:delText with a deleted mark', async () => {
+        const result = await replaceText(s.mgr, { file_path: s.inputPath, target_paragraph_id: id, old_string: 'second obligation', new_string: '', instruction: 'delete item (b)' });
+        {
           assertSuccess(result, 'replace_text');
           expect(emptyNumberedWarnings(result)).toEqual([]);
           const tracked = await savedDocumentXml(s.mgr, s.inputPath, path.join(s.tmpDir, 'tracked.docx'), 'tracked');
           expect(numberedTexts(tracked)).toEqual(['first obligation', 'second obligation', 'third obligation']);
           expect(tracked.getElementsByTagNameNS(W_NS, 'delText')).toHaveLength(1);
-        });
+        }
       },
     );
 
-    test.openspec('A whole-paragraph tracked deletion is not reported')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.19
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+    test(
       'tracked, policy "error": blanking a list item completely removes the item and raises no error (#1601)',
-      async ({ given, when, then }: AllureBddContext) => {
-        const s = await given('a numbered list in the default tracked mode', () =>
-          openList(item(run('second obligation')), 'tracked'),
-        );
+      async () => {
+        const s = await openList(item(run('second obligation')), 'tracked');
         const id = paragraphId(s.session, 'second obligation');
-        const results = await when('replace_text and batch_edit blank the middle item completely with on_empty_numbered_paragraph "error"', async () => {
+        const results = await (async () => {
           const single = await replaceText(s.mgr, { file_path: s.inputPath, target_paragraph_id: id, old_string: 'second obligation', new_string: '', instruction: 'delete item (b)', on_empty_numbered_paragraph: 'error' });
           const other = await openList(item(run('second obligation')), 'tracked');
           const batch = await batchEdit(other.mgr, {
@@ -212,8 +198,8 @@ describe('on_empty_numbered_paragraph (#1047)', () => {
             steps: [{ step_id: 'drop-second', operation: 'replace_text', target_paragraph_id: paragraphId(other.session, 'second obligation'), old_string: 'second obligation', new_string: '', instruction: 'delete item (b)' }],
           });
           return [{ result: single, session: s }, { result: batch, session: other }];
-        });
-        await then('both edits succeed without a warning, and accepting the tracked save removes the list item', async () => {
+        })();
+        {
           for (const [i, { result, session }] of results.entries()) {
             assertSuccess(result, 'edit');
             expect(emptyNumberedWarnings(result)).toEqual([]);
@@ -221,144 +207,130 @@ describe('on_empty_numbered_paragraph (#1047)', () => {
             acceptChanges(tracked);
             expect(numberedTexts(tracked)).toEqual(['first obligation', 'third obligation']);
           }
-        });
+        }
       },
     );
 
-    test.openspec('An image-only list item is not reported')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.19
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+    test(
       'blanking the text of a list item that also holds a drawing is not reported',
-      async ({ given, when, then }: AllureBddContext) => {
-        const s = await given('a numbered list item holding text and a drawing', () =>
-          openList(item(run('see figure') + '<w:r><w:drawing/></w:r>'), 'untracked'),
-        );
+      async () => {
+        const s = await openList(item(run('see figure') + '<w:r><w:drawing/></w:r>'), 'untracked');
         const id = paragraphId(s.session, 'see figure');
-        const result = await when('replace_text blanks the text', () =>
-          replaceText(s.mgr, { file_path: s.inputPath, target_paragraph_id: id, old_string: 'see figure', new_string: '', instruction: 'drop caption' }),
-        );
-        await then('there is no warning and the drawing stays', () => {
-          assertSuccess(result, 'replace_text');
-          expect(emptyNumberedWarnings(result)).toEqual([]);
-          expect(s.session.doc.getParagraphElementById(id)?.getElementsByTagNameNS(W_NS, 'drawing')).toHaveLength(1);
-        });
+        const result = await replaceText(s.mgr, { file_path: s.inputPath, target_paragraph_id: id, old_string: 'see figure', new_string: '', instruction: 'drop caption' });
+        assertSuccess(result, 'replace_text');
+        expect(emptyNumberedWarnings(result)).toEqual([]);
+        expect(s.session.doc.getParagraphElementById(id)?.getElementsByTagNameNS(W_NS, 'drawing')).toHaveLength(1);
       },
     );
 
-    test.openspec('A list item kept for an anchor is reported with the reason')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.19
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+    test(
       'blanking a list item wrapped in a comment range names the comment as what keeps it',
-      async ({ given, when, then }: AllureBddContext) => {
-        const s = await given('a numbered list item whose text is wrapped in a comment range', () =>
-          openList(
+      async () => {
+        const s = await openList(
             item(`<w:commentRangeStart w:id="7"/>${run('second obligation')}<w:commentRangeEnd w:id="7"/><w:r><w:commentReference w:id="7"/></w:r>`),
             'untracked',
             { 'word/comments.xml': COMMENTS_XML },
-          ),
-        );
+          );
         const id = paragraphId(s.session, 'second obligation');
-        const result = await when('replace_text blanks its complete text', () =>
-          replaceText(s.mgr, { file_path: s.inputPath, target_paragraph_id: id, old_string: 'second obligation', new_string: '', instruction: 'delete item (b)' }),
-        );
-        await then('the warning says the comment anchor keeps the paragraph', () => {
+        const result = await replaceText(s.mgr, { file_path: s.inputPath, target_paragraph_id: id, old_string: 'second obligation', new_string: '', instruction: 'delete item (b)' });
+        {
           assertSuccess(result, 'replace_text');
           const warnings = emptyNumberedWarnings(result);
           expect(warnings).toHaveLength(1);
           expect(warnings[0]).toContain('kept because it holds a comment anchor');
-        });
+        }
       },
     );
 
-    test.openspec('A style-numbered heading is checked')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.19
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+    test(
       'blanking a style-numbered heading that holds a bookmark names its heading label',
-      async ({ given, when, then }: AllureBddContext) => {
-        const s = await given('a heading numbered only through Heading2 that holds a cross-reference bookmark', () =>
-          openList(heading(`<w:bookmarkStart w:id="90" w:name="_Ref100000001"/>${run('Bravo. The second thing.')}<w:bookmarkEnd w:id="90"/>`), 'tracked'),
-        );
+      async () => {
+        const s = await openList(heading(`<w:bookmarkStart w:id="90" w:name="_Ref100000001"/>${run('Bravo. The second thing.')}<w:bookmarkEnd w:id="90"/>`), 'tracked');
         const id = paragraphId(s.session, 'Bravo.');
-        const result = await when('replace_text blanks its complete text', () =>
-          replaceText(s.mgr, { file_path: s.inputPath, target_paragraph_id: id, old_string: 'Bravo. The second thing.', new_string: '', instruction: 'delete section' }),
-        );
-        await then('the warning names the heading label and the bookmark', () => {
+        const result = await replaceText(s.mgr, { file_path: s.inputPath, target_paragraph_id: id, old_string: 'Bravo. The second thing.', new_string: '', instruction: 'delete section' });
+        {
           assertSuccess(result, 'replace_text');
           const warnings = emptyNumberedWarnings(result);
           expect(warnings).toHaveLength(1);
           expect(warnings[0]).toContain('"Section 1.01"');
           expect(warnings[0]).toContain('bookmark "_Ref100000001"');
-        });
+        }
       },
     );
   });
 
   describe('policy values', () => {
-    test.openspec('error refuses the edit and leaves the document unchanged')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.19
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+    test(
       'error: the edit is refused and the session document is unchanged',
-      async ({ given, when, then }: AllureBddContext) => {
-        const s = await given('a numbered list in tracked mode', () => openList(item(run('second obligation')), 'tracked'));
+      async () => {
+        const s = await openList(item(run('second obligation')), 'tracked');
         const id = paragraphId(s.session, 'second obligation');
         // Package bytes carry zip timestamps, so compare the main part.
         const documentPart = async (): Promise<string | null> =>
           (await DocxArchive.load((await s.session.doc.toBuffer({ cleanBookmarks: false })).buffer)).getFile('word/document.xml');
         const before = await documentPart();
         const editCount = s.session.editCount;
-        const result = await when('replace_text with error would leave the item holding a space', () =>
-          replaceText(s.mgr, { file_path: s.inputPath, target_paragraph_id: id, old_string: 'second obligation', new_string: ' ', instruction: 'empty item (b)', on_empty_numbered_paragraph: 'error' }),
-        );
-        await then('it fails with EMPTY_NUMBERED_PARAGRAPH and nothing changed', async () => {
+        const result = await replaceText(s.mgr, { file_path: s.inputPath, target_paragraph_id: id, old_string: 'second obligation', new_string: ' ', instruction: 'empty item (b)', on_empty_numbered_paragraph: 'error' });
+        {
           assertFailure(result, 'EMPTY_NUMBERED_PARAGRAPH');
           expect((result as { error: { message: string } }).error.message).toContain(id);
           const current = s.session;
           expect(current.editCount).toBe(editCount);
           expect(await documentPart()).toBe(before);
           expect(current.doc.getParagraphTextById(id)).toBe('second obligation');
-        });
+        }
       },
     );
 
-    test.openspec('ignore reports nothing')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.19
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+    test(
       'ignore: no warning and the empty numbered paragraph remains',
-      async ({ given, when, then }: AllureBddContext) => {
-        const s = await given('a numbered list in untracked mode', () => openList(item(run('second obligation')), 'untracked'));
+      async () => {
+        const s = await openList(item(run('second obligation')), 'untracked');
         const id = paragraphId(s.session, 'second obligation');
-        const result = await when('replace_text with ignore leaves the item holding a space', () =>
-          replaceText(s.mgr, { file_path: s.inputPath, target_paragraph_id: id, old_string: 'second obligation', new_string: ' ', instruction: 'empty item (b)', on_empty_numbered_paragraph: 'ignore' }),
-        );
-        await then('the edit succeeds without a warning and the paragraph remains', () => {
-          assertSuccess(result, 'replace_text');
-          expect(result.warnings).toBeUndefined();
-          expect(s.session.doc.getParagraphTextById(id)).toBe(' ');
-        });
+        const result = await replaceText(s.mgr, { file_path: s.inputPath, target_paragraph_id: id, old_string: 'second obligation', new_string: ' ', instruction: 'empty item (b)', on_empty_numbered_paragraph: 'ignore' });
+        assertSuccess(result, 'replace_text');
+        expect(result.warnings).toBeUndefined();
+        expect(s.session.doc.getParagraphTextById(id)).toBe(' ');
       },
     );
 
-    test.openspec('remove_paragraph removes the list item untracked')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.19
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+    test(
       'remove_paragraph, untracked: the emptied item is removed and the list numbers on',
-      async ({ given, when, then }: AllureBddContext) => {
-        const s = await given('a three-item numbered list in untracked mode, the middle item ending with a space', () =>
-          openList(item(run('second obligation ')), 'untracked'),
-        );
+      async () => {
+        const s = await openList(item(run('second obligation ')), 'untracked');
         const id = paragraphId(s.session, 'second obligation');
-        const result = await when('replace_text with remove_paragraph removes the text but not the space', () =>
-          replaceText(s.mgr, { file_path: s.inputPath, target_paragraph_id: id, old_string: 'second obligation', new_string: '', instruction: 'delete item (b)', on_empty_numbered_paragraph: 'remove_paragraph' }),
-        );
-        await then('the paragraph is gone, the response says so, and the clean save has two items', async () => {
+        const result = await replaceText(s.mgr, { file_path: s.inputPath, target_paragraph_id: id, old_string: 'second obligation', new_string: '', instruction: 'delete item (b)', on_empty_numbered_paragraph: 'remove_paragraph' });
+        {
           assertSuccess(result, 'replace_text');
           expect(result.warnings).toEqual([expect.stringContaining(`Paragraph ${id} was left as an empty numbered paragraph and was removed`)]);
           expect(s.session.doc.getParagraphElementById(id)).toBeNull();
           const clean = await savedDocumentXml(s.mgr, s.inputPath, path.join(s.tmpDir, 'clean.docx'), 'clean');
           expect(numberedTexts(clean)).toEqual(['first obligation', 'third obligation']);
-        });
+        }
       },
     );
 
-    test.openspec('remove_paragraph deletes the list item as a tracked change')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.19
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+    test(
       'remove_paragraph, tracked: accept-all removes the item and reject-all restores it',
-      async ({ given, when, then }: AllureBddContext) => {
-        const s = await given('a three-item numbered list in tracked mode, the middle item ending with a space', () =>
-          openList(item(run('second obligation ')), 'tracked'),
-        );
+      async () => {
+        const s = await openList(item(run('second obligation ')), 'tracked');
         const id = paragraphId(s.session, 'second obligation');
-        const result = await when('replace_text with remove_paragraph removes the text but not the space', () =>
-          replaceText(s.mgr, { file_path: s.inputPath, target_paragraph_id: id, old_string: 'second obligation', new_string: '', instruction: 'delete item (b)', on_empty_numbered_paragraph: 'remove_paragraph' }),
-        );
-        await then('the tracked output deletes the text and the mark; accept leaves two items and reject restores the original', async () => {
+        const result = await replaceText(s.mgr, { file_path: s.inputPath, target_paragraph_id: id, old_string: 'second obligation', new_string: '', instruction: 'delete item (b)', on_empty_numbered_paragraph: 'remove_paragraph' });
+        {
           assertSuccess(result, 'replace_text');
           expect(result.warnings).toEqual([expect.stringContaining('deleted as a tracked change')]);
           const accepted = await savedDocumentXml(s.mgr, s.inputPath, path.join(s.tmpDir, 'tracked.docx'), 'tracked');
@@ -367,35 +339,35 @@ describe('on_empty_numbered_paragraph (#1047)', () => {
           expect(numberedTexts(accepted)).toEqual(['first obligation', 'third obligation']);
           rejectChanges(rejected);
           expect(numberedTexts(rejected)).toEqual(['first obligation', 'second obligation ', 'third obligation']);
-        });
+        }
       },
     );
 
-    test.openspec('remove_paragraph removes a local bookmarked numbered paragraph')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.19
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+    test(
       'remove_paragraph: a list item holding only a local bookmark is removed explicitly',
-      async ({ given, when, then }: AllureBddContext) => {
-        const s = await given('a numbered list item holding a cross-reference bookmark', () =>
-          openList(item(`<w:bookmarkStart w:id="91" w:name="_Ref200000002"/>${run('second obligation')}<w:bookmarkEnd w:id="91"/>`), 'untracked'),
-        );
+      async () => {
+        const s = await openList(item(`<w:bookmarkStart w:id="91" w:name="_Ref200000002"/>${run('second obligation')}<w:bookmarkEnd w:id="91"/>`), 'untracked');
         const id = paragraphId(s.session, 'second obligation');
-        const result = await when('replace_text with remove_paragraph blanks its complete text', () =>
-          replaceText(s.mgr, { file_path: s.inputPath, target_paragraph_id: id, old_string: 'second obligation', new_string: '', instruction: 'delete item (b)', on_empty_numbered_paragraph: 'remove_paragraph' }),
-        );
-        await then('the paragraph and local bookmark are removed by the explicit policy', () => {
+        const result = await replaceText(s.mgr, { file_path: s.inputPath, target_paragraph_id: id, old_string: 'second obligation', new_string: '', instruction: 'delete item (b)', on_empty_numbered_paragraph: 'remove_paragraph' });
+        {
           assertSuccess(result, 'replace_text');
           const warnings = emptyNumberedWarnings(result);
           expect(warnings).toHaveLength(0);
           expect(s.session.doc.getParagraphElementById(id)).toBeNull();
-        });
+        }
       },
     );
 
-    test.openspec('An unknown policy value is rejected')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.19
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+    test(
       'an unknown on_empty_numbered_paragraph value is rejected by replace_text and batch_edit',
-      async ({ given, when, then }: AllureBddContext) => {
-        const s = await given('a numbered list', () => openList(item(run('second obligation')), 'untracked'));
+      async () => {
+        const s = await openList(item(run('second obligation')), 'untracked');
         const id = paragraphId(s.session, 'second obligation');
-        const results = await when('both tools are called with on_empty_numbered_paragraph "delete"', async () => [
+        const results = await ([
           await replaceText(s.mgr, { file_path: s.inputPath, target_paragraph_id: id, old_string: 'second', new_string: '', instruction: 'x', on_empty_numbered_paragraph: 'delete' }),
           await batchEdit(s.mgr, {
             file_path: s.inputPath,
@@ -403,33 +375,33 @@ describe('on_empty_numbered_paragraph (#1047)', () => {
             steps: [{ step_id: 's1', operation: 'replace_text', target_paragraph_id: id, old_string: 'second', new_string: '', instruction: 'x' }],
           }),
         ]);
-        await then('both fail with INVALID_PARAMS and the paragraph is unchanged', () => {
+        {
           for (const result of results) assertFailure(result, 'INVALID_PARAMS');
           expect(s.session.doc.getParagraphTextById(id)).toBe('second obligation');
           expect(s.session.editCount).toBe(0);
-        });
+        }
       },
     );
   });
 
   describe('reasons, partial batches and batch removal', () => {
-    test.openspec('An edit that leaves only whitespace in a list item is reported')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.19
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+    test(
       'untracked: a blanked list item whose only marker is its paragraph-id bookmark gets the retry remedy',
-      async ({ given, when, then }: AllureBddContext) => {
-        const s = await given('a numbered list item that holds an internal _bk_ bookmark inside the paragraph', () =>
-          openList(item(`<w:bookmarkStart w:id="93" w:name="_bk_inner00001"/>${run('second obligation')}<w:bookmarkEnd w:id="93"/>`), 'untracked'),
-        );
+      async () => {
+        const s = await openList(item(`<w:bookmarkStart w:id="93" w:name="_bk_inner00001"/>${run('second obligation')}<w:bookmarkEnd w:id="93"/>`), 'untracked');
         const id = paragraphId(s.session, 'second obligation');
-        const results = await when('replace_text blanks its text under warn', async () => [
+        const results = await ([
           await replaceText(s.mgr, { file_path: s.inputPath, target_paragraph_id: id, old_string: 'second obligation', new_string: '', instruction: 'delete item (b)' }),
         ]);
-        await then('the warning names no holder and tells the caller to retry with remove_paragraph', () => {
+        {
           assertSuccess(results[0]!, 'replace_text');
           const warnings = emptyNumberedWarnings(results[0]!);
           expect(warnings).toHaveLength(1);
           expect(warnings[0]).not.toContain('is kept because');
           expect(warnings[0]).toContain('To delete the list item, repeat the edit with on_empty_numbered_paragraph: "remove_paragraph".');
-        });
+        }
       },
     );
 
@@ -439,35 +411,34 @@ describe('on_empty_numbered_paragraph (#1047)', () => {
       { name: 'a table cell', middle: `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="5000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="5000" w:type="dxa"/></w:tcPr>${item(run('second obligation'))}</w:tc></w:tr></w:tbl>`, reason: 'table cell\'s only paragraph' },
     ];
     for (const keep of keepCases) {
-      test.openspec('A list item kept for an anchor is reported with the reason')(
+      // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.19
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+      test(
         `untracked: a blanked list item kept for ${keep.name} names that reason`,
-        async ({ given, when, then }: AllureBddContext) => {
-          const s = await given(`a numbered list item kept for ${keep.name}`, () => openList(keep.middle, 'untracked'));
+        async () => {
+          const s = await openList(keep.middle, 'untracked');
           const id = paragraphId(s.session, 'second obligation');
-          const result = await when('replace_text blanks its complete text', () =>
-            replaceText(s.mgr, { file_path: s.inputPath, target_paragraph_id: id, old_string: 'second obligation', new_string: '', instruction: 'delete item' }),
-          );
-          await then('the warning names the reason', () => {
+          const result = await replaceText(s.mgr, { file_path: s.inputPath, target_paragraph_id: id, old_string: 'second obligation', new_string: '', instruction: 'delete item' });
+          {
             assertSuccess(result, 'replace_text');
             const warnings = emptyNumberedWarnings(result);
             expect(warnings).toHaveLength(1);
             expect(warnings[0]).toContain(keep.reason);
-          });
+          }
         },
       );
     }
 
     for (const policy of ['warn', 'remove_paragraph'] as const) {
-      test.openspec('A batch warning carries the step_id of the step that emptied the paragraph')(
+      // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.19
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+      test(
         `${policy}: a batch that stops on a failing step reports what its completed steps left, without removing it`,
-        async ({ given, when, then }: AllureBddContext) => {
-          const s = await given('a numbered list whose middle item ends with a space', () =>
-            openList(item(run('second obligation ')), 'untracked'),
-          );
+        async () => {
+          const s = await openList(item(run('second obligation ')), 'untracked');
           const firstId = paragraphId(s.session, 'first obligation');
           const secondId = paragraphId(s.session, 'second obligation');
-          const result = await when('step one empties the item and step three fails after step two makes its match ambiguous', () =>
-            batchEdit(s.mgr, {
+          const result = await batchEdit(s.mgr, {
               file_path: s.inputPath,
               on_empty_numbered_paragraph: policy,
               steps: [
@@ -475,136 +446,123 @@ describe('on_empty_numbered_paragraph (#1047)', () => {
                 { step_id: 'echo', operation: 'replace_text', target_paragraph_id: firstId, old_string: 'first', new_string: 'obligation', instruction: 'reword' },
                 { step_id: 'ambiguous', operation: 'replace_text', target_paragraph_id: firstId, old_string: 'obligation', new_string: 'duty', instruction: 'reword' },
               ],
-            }),
-          );
-          await then('the batch fails at the third step, warns with drop-second, and leaves the item in place', () => {
+            });
+          {
             expect(result.success).toBe(false);
             expect((result as { failed_step_id?: string }).failed_step_id).toBe('ambiguous');
             const entries = ((result as { warnings?: Array<{ step_id: string; warning: string }> }).warnings ?? []).filter((w) => /empty numbered paragraph/u.test(w.warning));
             expect(entries.map((e) => e.step_id)).toEqual(['drop-second']);
             expect(s.session.doc.getParagraphTextById(secondId)).toBe(' ');
-          });
+          }
         },
       );
     }
 
-    test.openspec('remove_paragraph in a batch runs after the last step')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.19
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+    test(
       'remove_paragraph, tracked batch: the emptied item is deleted as a tracked change and a kept item is reported',
-      async ({ given, when, then }: AllureBddContext) => {
-        const s = await given('a tracked list with an item ending in a space and an item holding a bookmark', () =>
-          openList(item(run('second obligation ')) + item(`<w:bookmarkStart w:id="92" w:name="_Ref300000003"/>${run('bookmarked obligation')}<w:bookmarkEnd w:id="92"/>`), 'tracked'),
-        );
+      async () => {
+        const s = await openList(item(run('second obligation ')) + item(`<w:bookmarkStart w:id="92" w:name="_Ref300000003"/>${run('bookmarked obligation')}<w:bookmarkEnd w:id="92"/>`), 'tracked');
         const secondId = paragraphId(s.session, 'second obligation');
         const keptId = paragraphId(s.session, 'bookmarked obligation');
-        const result = await when('a batch empties both with remove_paragraph', () =>
-          batchEdit(s.mgr, {
+        const result = await batchEdit(s.mgr, {
             file_path: s.inputPath,
             on_empty_numbered_paragraph: 'remove_paragraph',
             steps: [
               { step_id: 'drop-second', operation: 'replace_text', target_paragraph_id: secondId, old_string: 'second obligation', new_string: '', instruction: 'delete' },
               { step_id: 'drop-kept', operation: 'replace_text', target_paragraph_id: keptId, old_string: 'bookmarked obligation', new_string: '', instruction: 'delete' },
             ],
-          }),
-        );
-        await then('both deletions get tracked-removal notices, the local bookmark is named, and accept-all removes both items', async () => {
+          });
+        {
           assertSuccess(result, 'batch_edit');
           const warnings = result.warnings as Array<{ step_id: string; warning: string }>;
           expect(warnings.find((w) => w.step_id === 'drop-second')?.warning).toContain('deleted as a tracked change');
           expect(warnings.find((w) => w.step_id === 'drop-kept')?.warning).toContain('bookmark "_Ref300000003"');
           const clean = await savedDocumentXml(s.mgr, s.inputPath, path.join(s.tmpDir, 'clean.docx'), 'clean');
           expect(numberedTexts(clean)).toEqual(['first obligation', 'third obligation']);
-        });
+        }
       },
     );
 
-    test.openspec('ignore reports nothing')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.19
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+    test(
       'ignore: a batch that empties a list item reports nothing',
-      async ({ given, when, then }: AllureBddContext) => {
-        const s = await given('a numbered list whose middle item ends with a space', () => openList(item(run('second obligation ')), 'untracked'));
-        const result = await when('a batch empties it with ignore', () =>
-          batchEdit(s.mgr, {
+      async () => {
+        const s = await openList(item(run('second obligation ')), 'untracked');
+        const result = await batchEdit(s.mgr, {
             file_path: s.inputPath,
             on_empty_numbered_paragraph: 'ignore',
             steps: [{ step_id: 'drop-second', operation: 'replace_text', target_paragraph_id: paragraphId(s.session, 'second obligation'), old_string: 'second obligation', new_string: '', instruction: 'delete' }],
-          }),
-        );
-        await then('no warnings', () => {
-          assertSuccess(result, 'batch_edit');
-          expect(result.warnings).toBeUndefined();
-        });
+          });
+        assertSuccess(result, 'batch_edit');
+        expect(result.warnings).toBeUndefined();
       },
     );
   });
 
   describe('batch_edit', () => {
-    test.openspec('A batch warning carries the step_id of the step that emptied the paragraph')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.19
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+    test(
       'the warning carries the step_id of the step that emptied the list item',
-      async ({ given, when, then }: AllureBddContext) => {
-        const s = await given('a numbered list whose middle item ends with a space', () =>
-          openList(item(run('second obligation ')), 'tracked'),
-        );
-        const result = await when('a three-step batch empties the middle item in its second step', () =>
-          batchEdit(s.mgr, {
+      async () => {
+        const s = await openList(item(run('second obligation ')), 'tracked');
+        const result = await batchEdit(s.mgr, {
             file_path: s.inputPath,
             steps: [
               { step_id: 'reword-first', operation: 'replace_text', target_paragraph_id: paragraphId(s.session, 'first obligation'), old_string: 'first', new_string: 'initial', instruction: 'reword' },
               { step_id: 'drop-second', operation: 'replace_text', target_paragraph_id: paragraphId(s.session, 'second obligation'), old_string: 'second obligation', new_string: '', instruction: 'delete item (b)' },
               { step_id: 'reword-third', operation: 'replace_text', target_paragraph_id: paragraphId(s.session, 'third obligation'), old_string: 'third', new_string: 'final', instruction: 'reword' },
             ],
-          }),
-        );
-        await then('exactly one empty numbered paragraph warning, stamped with drop-second', () => {
+          });
+        {
           assertSuccess(result, 'batch_edit');
           const entries = (result.warnings as Array<{ step_id: string; warning: string }>).filter((w) => /empty numbered paragraph/u.test(w.warning));
           expect(entries).toHaveLength(1);
           expect(entries[0]!.step_id).toBe('drop-second');
           expect(entries[0]!.warning).toContain('"(b)"');
-        });
+        }
       },
     );
 
-    test.openspec('A paragraph a later step fills again is not reported')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.19
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+    test(
       'a list item emptied by one step and filled by a later step is not reported',
-      async ({ given, when, then }: AllureBddContext) => {
-        const s = await given('a numbered list whose middle item starts with a tab', () =>
-          openList(item('<w:r><w:tab/></w:r>' + run('second obligation')), 'untracked'),
-        );
+      async () => {
+        const s = await openList(item('<w:r><w:tab/></w:r>' + run('second obligation')), 'untracked');
         const id = paragraphId(s.session, 'second obligation');
-        const result = await when('step one leaves only the tab and step two replaces the tab with new text', () =>
-          batchEdit(s.mgr, {
+        const result = await batchEdit(s.mgr, {
             file_path: s.inputPath,
             steps: [
               { step_id: 'clear', operation: 'replace_text', target_paragraph_id: id, old_string: 'second obligation', new_string: '', instruction: 'clear' },
               { step_id: 'refill', operation: 'replace_text', target_paragraph_id: id, old_string: '\t', new_string: '\trevised obligation', instruction: 'refill' },
             ],
-          }),
-        );
-        await then('there is no empty numbered paragraph warning', () => {
-          assertSuccess(result, 'batch_edit');
-          expect(emptyNumberedWarnings(result)).toEqual([]);
-          expect(s.session.doc.getParagraphTextById(id)).toBe('\trevised obligation');
-        });
+          });
+        assertSuccess(result, 'batch_edit');
+        expect(emptyNumberedWarnings(result)).toEqual([]);
+        expect(s.session.doc.getParagraphTextById(id)).toBe('\trevised obligation');
       },
     );
 
-    test.openspec('remove_paragraph in a batch runs after the last step')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.19
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+    test(
       'remove_paragraph: a later step can still insert after the emptied item, which is removed at the end',
-      async ({ given, when, then }: AllureBddContext) => {
-        const s = await given('a numbered list in untracked mode whose middle item ends with a space', () =>
-          openList(item(run('second obligation ')), 'untracked'),
-        );
+      async () => {
+        const s = await openList(item(run('second obligation ')), 'untracked');
         const id = paragraphId(s.session, 'second obligation');
-        const result = await when('step one empties the item and step two inserts a paragraph after it, with remove_paragraph', () =>
-          batchEdit(s.mgr, {
+        const result = await batchEdit(s.mgr, {
             file_path: s.inputPath,
             on_empty_numbered_paragraph: 'remove_paragraph',
             steps: [
               { step_id: 'drop-second', operation: 'replace_text', target_paragraph_id: id, old_string: 'second obligation', new_string: '', instruction: 'delete item (b)' },
               { step_id: 'add-note', operation: 'insert_paragraph', positional_anchor_node_id: id, position: 'AFTER', new_string: 'Inserted note.', instruction: 'add note' },
             ],
-          }),
-        );
-        await then('both steps succeed, the emptied item is removed, and the notice carries drop-second', async () => {
+          });
+        {
           assertSuccess(result, 'batch_edit');
           expect(result.completed_step_ids).toEqual(['drop-second', 'add-note']);
           const notices = (result.warnings as Array<{ step_id: string; warning: string }>).filter((w) => /was removed/u.test(w.warning));
@@ -614,112 +572,100 @@ describe('on_empty_numbered_paragraph (#1047)', () => {
           const texts = Array.from(clean.getElementsByTagNameNS(W_NS, 'p')).map((p) => getParagraphText(p));
           expect(texts).toContain('Inserted note.');
           expect(texts.filter((t) => t.trim() === '')).toEqual([]);
-        });
+        }
       },
     );
 
-    test.openspec('error refuses the whole batch before any step is applied')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.19
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+    test(
       'error: the batch is refused before its first step touches the document',
-      async ({ given, when, then }: AllureBddContext) => {
-        const s = await given('a numbered list in tracked mode whose middle item ends with a space', () =>
-          openList(item(run('second obligation ')), 'tracked'),
-        );
+      async () => {
+        const s = await openList(item(run('second obligation ')), 'tracked');
         const firstId = paragraphId(s.session, 'first obligation');
-        const result = await when('a batch whose second step empties the middle item runs with error', () =>
-          batchEdit(s.mgr, {
+        const result = await batchEdit(s.mgr, {
             file_path: s.inputPath,
             on_empty_numbered_paragraph: 'error',
             steps: [
               { step_id: 'reword-first', operation: 'replace_text', target_paragraph_id: firstId, old_string: 'first', new_string: 'initial', instruction: 'reword' },
               { step_id: 'drop-second', operation: 'replace_text', target_paragraph_id: paragraphId(s.session, 'second obligation'), old_string: 'second obligation', new_string: '', instruction: 'delete item (b)' },
             ],
-          }),
-        );
-        await then('it fails with EMPTY_NUMBERED_PARAGRAPH naming drop-second, and the first step was not applied', () => {
-          assertFailure(result, 'EMPTY_NUMBERED_PARAGRAPH');
-          expect((result as { error: { message: string } }).error.message).toContain("'drop-second'");
-          expect((result as { empty_numbered_paragraphs?: Array<{ step_id: string }> }).empty_numbered_paragraphs?.map((f) => f.step_id)).toEqual(['drop-second']);
-          expect(s.session.doc.getParagraphTextById(firstId)).toBe('first obligation');
-          expect(s.session.editCount).toBe(0);
-        });
+          });
+        assertFailure(result, 'EMPTY_NUMBERED_PARAGRAPH');
+        expect((result as { error: { message: string } }).error.message).toContain("'drop-second'");
+        expect((result as { empty_numbered_paragraphs?: Array<{ step_id: string }> }).empty_numbered_paragraphs?.map((f) => f.step_id)).toEqual(['drop-second']);
+        expect(s.session.doc.getParagraphTextById(firstId)).toBe('first obligation');
+        expect(s.session.editCount).toBe(0);
       },
     );
 
-    test.openspec('error refuses the whole batch before any step is applied')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.19
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+    test(
       'error: a batch that inserts a paragraph and then empties a list item is refused with no paragraph inserted',
-      async ({ given, when, then }: AllureBddContext) => {
-        const s = await given('a numbered list whose middle item ends with a space', () => openList(item(run('second obligation ')), 'untracked'));
+      async () => {
+        const s = await openList(item(run('second obligation ')), 'untracked');
         const firstId = paragraphId(s.session, 'first obligation');
         const before = s.session.doc.getParagraphs().length;
-        const result = await when('a batch inserts a paragraph after item (a) and then blanks item (b), with error', () =>
-          batchEdit(s.mgr, {
+        const result = await batchEdit(s.mgr, {
             file_path: s.inputPath,
             on_empty_numbered_paragraph: 'error',
             steps: [
               { step_id: 'add-note', operation: 'insert_paragraph', positional_anchor_node_id: firstId, position: 'AFTER', new_string: 'inserted note', instruction: 'add a note' },
               { step_id: 'drop-second', operation: 'replace_text', target_paragraph_id: paragraphId(s.session, 'second obligation'), old_string: 'second obligation', new_string: '', instruction: 'delete item (b)' },
             ],
-          }),
-        );
-        await then('it fails naming drop-second and the document still has its original paragraphs', () => {
-          assertFailure(result, 'EMPTY_NUMBERED_PARAGRAPH');
-          expect((result as { empty_numbered_paragraphs?: Array<{ step_id: string }> }).empty_numbered_paragraphs?.map((f) => f.step_id)).toEqual(['drop-second']);
-          expect(s.session.doc.getParagraphs().length).toBe(before);
-          expect(s.session.editCount).toBe(0);
-        });
+          });
+        assertFailure(result, 'EMPTY_NUMBERED_PARAGRAPH');
+        expect((result as { empty_numbered_paragraphs?: Array<{ step_id: string }> }).empty_numbered_paragraphs?.map((f) => f.step_id)).toEqual(['drop-second']);
+        expect(s.session.doc.getParagraphs().length).toBe(before);
+        expect(s.session.editCount).toBe(0);
       },
     );
 
-    test.openspec('error refuses the whole batch before any step is applied')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.19
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+    test(
       'error: a batch that inserts a paragraph and leaves every list item filled is applied',
-      async ({ given, when, then }: AllureBddContext) => {
-        const s = await given('a numbered list', () => openList(item(run('second obligation')), 'untracked'));
+      async () => {
+        const s = await openList(item(run('second obligation')), 'untracked');
         const firstId = paragraphId(s.session, 'first obligation');
-        const result = await when('a batch inserts a paragraph and rewords item (b), with error', () =>
-          batchEdit(s.mgr, {
+        const result = await batchEdit(s.mgr, {
             file_path: s.inputPath,
             on_empty_numbered_paragraph: 'error',
             steps: [
               { step_id: 'add-note', operation: 'insert_paragraph', positional_anchor_node_id: firstId, position: 'AFTER', new_string: 'inserted note', instruction: 'add a note' },
               { step_id: 'reword-second', operation: 'replace_text', target_paragraph_id: paragraphId(s.session, 'second obligation'), old_string: 'second', new_string: 'next', instruction: 'reword item (b)' },
             ],
-          }),
-        );
-        await then('both steps are applied and no empty-numbered warning is returned', () => {
-          assertSuccess(result, 'batch_edit');
-          expect(emptyNumberedWarnings(result)).toEqual([]);
-          expect(s.session.doc.getParagraphs().map((p) => p.textContent)).toContain('inserted note');
-        });
+          });
+        assertSuccess(result, 'batch_edit');
+        expect(emptyNumberedWarnings(result)).toEqual([]);
+        expect(s.session.doc.getParagraphs().map((p) => p.textContent)).toContain('inserted note');
       },
     );
 
     for (const mode of ['untracked', 'tracked'] as const) {
       for (const newString of ['<b></b>', '<b> </b>']) {
-        test.openspec('error refuses the whole batch before any step is applied')(
+        // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.19
+        // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+        test(
           `error, ${mode}: a formatting-tag replacement ${newString} that empties the item is refused before any step`,
-          async ({ given, when, then }: AllureBddContext) => {
-            const s = await given('a numbered list whose middle item ends with a space', () =>
-              openList(item(run('second obligation ')), mode),
-            );
+          async () => {
+            const s = await openList(item(run('second obligation ')), mode);
             const firstId = paragraphId(s.session, 'first obligation');
             const secondId = paragraphId(s.session, 'second obligation');
-            const result = await when(`a batch whose second step replaces the item text with ${newString} runs with error`, () =>
-              batchEdit(s.mgr, {
+            const result = await batchEdit(s.mgr, {
                 file_path: s.inputPath,
                 on_empty_numbered_paragraph: 'error',
                 steps: [
                   { step_id: 'reword-first', operation: 'replace_text', target_paragraph_id: firstId, old_string: 'first', new_string: 'initial', instruction: 'reword' },
                   { step_id: 'empty-second', operation: 'replace_text', target_paragraph_id: secondId, old_string: 'second obligation', new_string: newString, instruction: 'empty item (b)' },
                 ],
-              }),
-            );
-            await then('it fails naming empty-second and no step was applied', () => {
-              assertFailure(result, 'EMPTY_NUMBERED_PARAGRAPH');
-              expect((result as { error: { message: string } }).error.message).toContain('No step was applied');
-              expect(s.session.doc.getParagraphTextById(firstId)).toBe('first obligation');
-              expect(s.session.doc.getParagraphTextById(secondId)).toBe('second obligation ');
-              expect(s.session.editCount).toBe(0);
-            });
+              });
+            assertFailure(result, 'EMPTY_NUMBERED_PARAGRAPH');
+            expect((result as { error: { message: string } }).error.message).toContain('No step was applied');
+            expect(s.session.doc.getParagraphTextById(firstId)).toBe('first obligation');
+            expect(s.session.doc.getParagraphTextById(secondId)).toBe('second obligation ');
+            expect(s.session.editCount).toBe(0);
           },
         );
       }

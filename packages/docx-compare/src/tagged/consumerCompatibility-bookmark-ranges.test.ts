@@ -28,29 +28,14 @@
  * @see https://github.com/UseJunior/safe-docx/issues/643
  */
 
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxArchive, childElements, parseXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { compareDocuments } from '../index.js';
 import { enforceConsumerCompatibility } from './consumerCompatibility.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import { emptyRevisionWrapperIds } from '../testing/revisionWrapperShape.js';
 import { XMLSerializer } from '@xmldom/xmldom';
-
-const TEST_FEATURE = 'Consumer Compatibility Bookmark Ranges';
-
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({
-    feature: TEST_FEATURE,
-    story: 'Bookmark Range Stays Around Revised Content',
-    severity: 'critical',
-  })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.6.1' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.6.2' },
-  );
 
 const AUTHOR = 'Bookmark Range Test';
 const DATE = new Date('2026-07-25T00:00:00Z');
@@ -192,35 +177,30 @@ const REVISED_WITHOUT_BOOKMARKED_PARAGRAPH =
   textParagraph('Leading survivor') + textParagraph('Trailing survivor');
 
 describe('Bookmark ranges survive paragraph-level revisions', () => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
     test('a deleted bookmarked paragraph keeps its range inside the paragraph', async (
-      { given, when, then, and }: AllureBddContext
+
     ) => {
       let documentXml: string;
 
-      await given('an original paragraph whose whole text is one bookmark range', () => {});
 
-      await when('the paragraph is dropped and the documents are compared', async () => {
-        documentXml = await compare(
-          ORIGINAL_WITH_BOOKMARKED_PARAGRAPH,
-          REVISED_WITHOUT_BOOKMARKED_PARAGRAPH,
-        );
-      });
+      documentXml = await compare(
+        ORIGINAL_WITH_BOOKMARKED_PARAGRAPH,
+        REVISED_WITHOUT_BOOKMARKED_PARAGRAPH,
+      );
 
-      await then('no bookmark marker is left stranded at body level', () => {
-        expect(bodyChildTags(documentXml)).not.toContain('w:bookmarkStart');
-        expect(bodyChildTags(documentXml)).not.toContain('w:bookmarkEnd');
-      });
+      expect(bodyChildTags(documentXml)).not.toContain('w:bookmarkStart');
+      expect(bodyChildTags(documentXml)).not.toContain('w:bookmarkEnd');
 
-      await and('the range wraps the deletion inside the recreated paragraph', () => {
-        expect(paragraphChildTags(documentXml, 'Bookmarked deleted text')).toEqual([
-          'w:pPr',
-          'w:bookmarkStart',
-          'w:del',
-          'w:bookmarkEnd',
-        ]);
-      });
+      expect(paragraphChildTags(documentXml, 'Bookmarked deleted text')).toEqual([
+        'w:pPr',
+        'w:bookmarkStart',
+        'w:del',
+        'w:bookmarkEnd',
+      ]);
 
-      await and('Reject All restores the range around the restored text', () => {
+      {
         const rejected = rejectAllChanges(documentXml);
         expect(paragraphChildTags(rejected, 'Bookmarked deleted text')).toEqual([
           'w:pPr',
@@ -228,9 +208,9 @@ describe('Bookmark ranges survive paragraph-level revisions', () => {
           'w:r',
           'w:bookmarkEnd',
         ]);
-      });
+      }
 
-      await and('Accept All matches the revised source by removing the deleted range', () => {
+      {
         // Correction (2026-08-16): this formerly asserted a safe-docx-specific
         // policy that retained an empty bookmark after its paragraph was
         // deleted. That contradicted both the revised source projection and the
@@ -239,40 +219,37 @@ describe('Bookmark ranges survive paragraph-level revisions', () => {
         expect(accepted).not.toContain('w:name="DeletedBoundary"');
         expect(bodyChildTags(accepted)).not.toContain('w:bookmarkStart');
         expect(bodyChildTags(accepted)).not.toContain('w:bookmarkEnd');
-      });
+      }
     });
 
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
     test('a deleted bookmarked paragraph in a table cell keeps its range in the cell', async (
-      { given, when, then, and }: AllureBddContext
+
     ) => {
       let documentXml: string;
       const cell = (content: string) =>
         `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="5000"/></w:tblGrid>` +
         `<w:tr><w:tc><w:tcPr/>${content}</w:tc></w:tr></w:tbl>`;
 
-      await given('a bookmarked paragraph inside a single-cell table', () => {});
 
-      await when('the cell paragraph is dropped and compared', async () => {
-        documentXml = await compare(
-          textParagraph('Leading survivor') +
-            cell(
-              bookmarkedParagraph('44', 'CellBoundary', 'Bookmarked cell text') +
-                textParagraph('Cell survivor')
-            ),
-          textParagraph('Leading survivor') + cell(textParagraph('Cell survivor')),
-        );
-      });
+      documentXml = await compare(
+        textParagraph('Leading survivor') +
+          cell(
+            bookmarkedParagraph('44', 'CellBoundary', 'Bookmarked cell text') +
+              textParagraph('Cell survivor')
+          ),
+        textParagraph('Leading survivor') + cell(textParagraph('Cell survivor')),
+      );
 
-      await then('the range wraps the deletion inside the cell paragraph', () => {
-        expect(paragraphChildTags(documentXml, 'Bookmarked cell text')).toEqual([
-          'w:pPr',
-          'w:bookmarkStart',
-          'w:del',
-          'w:bookmarkEnd',
-        ]);
-      });
+      expect(paragraphChildTags(documentXml, 'Bookmarked cell text')).toEqual([
+        'w:pPr',
+        'w:bookmarkStart',
+        'w:del',
+        'w:bookmarkEnd',
+      ]);
 
-      await and('no marker escapes to body level or to the row/cell level', () => {
+      {
         expect(bodyChildTags(documentXml)).not.toContain('w:bookmarkStart');
         const body = bodyOf(documentXml);
         const cellEl = body.getElementsByTagName('w:tc')[0] as Element;
@@ -281,40 +258,37 @@ describe('Bookmark ranges survive paragraph-level revisions', () => {
           'w:p',
           'w:p',
         ]);
-      });
+      }
     });
 
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
     test('an inserted bookmarked paragraph keeps its range inside the paragraph', async (
-      { given, when, then, and }: AllureBddContext
+
     ) => {
       let documentXml: string;
 
-      await given('a revision that adds a paragraph whose whole text is one bookmark range', () => {});
 
-      await when('the documents are compared', async () => {
-        documentXml = await compare(
-          textParagraph('Leading survivor') + textParagraph('Trailing survivor'),
-          textParagraph('Leading survivor') +
-            bookmarkedParagraph('42', 'InsertedBoundary', 'Bookmarked inserted text') +
-            textParagraph('Trailing survivor'),
-        );
-      });
+      documentXml = await compare(
+        textParagraph('Leading survivor') + textParagraph('Trailing survivor'),
+        textParagraph('Leading survivor') +
+          bookmarkedParagraph('42', 'InsertedBoundary', 'Bookmarked inserted text') +
+          textParagraph('Trailing survivor'),
+      );
 
-      await then('no bookmark marker is left stranded at body level', () => {
-        expect(bodyChildTags(documentXml)).not.toContain('w:bookmarkStart');
-        expect(bodyChildTags(documentXml)).not.toContain('w:bookmarkEnd');
-      });
+      expect(bodyChildTags(documentXml)).not.toContain('w:bookmarkStart');
+      expect(bodyChildTags(documentXml)).not.toContain('w:bookmarkEnd');
 
-      await and('the range wraps the insertion inside the paragraph', () => {
+      {
         const tags = paragraphChildTags(documentXml, 'Bookmarked inserted text');
         expect(tags.filter((tag) => tag !== 'w:pPr' && tag !== 'w:pPrChange')).toEqual([
           'w:bookmarkStart',
           'w:ins',
           'w:bookmarkEnd',
         ]);
-      });
+      }
 
-      await and('Accept All keeps the range around the accepted text', () => {
+      {
         const accepted = acceptAllChanges(documentXml);
         const tags = paragraphChildTags(accepted, 'Bookmarked inserted text');
         expect(tags.filter((tag) => tag !== 'w:pPr')).toEqual([
@@ -322,53 +296,52 @@ describe('Bookmark ranges survive paragraph-level revisions', () => {
           'w:r',
           'w:bookmarkEnd',
         ]);
-      });
+      }
 
-      await and('Reject All takes the inserted text away with its paragraph', () => {
+      {
         const rejected = rejectAllChanges(documentXml);
         expect(rejected).not.toContain('Bookmarked inserted text');
         // The name outlives the rejected text, per the same policy the deletion
         // case documents; what matters is that it stays in the paragraph flow.
         expect(bodyChildTags(rejected)).not.toContain('w:bookmarkStart');
         expect(bodyChildTags(rejected)).not.toContain('w:bookmarkEnd');
-      });
+      }
     });
 
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
     test('a range spanning out of a deleted paragraph keeps its outside anchor', async (
-      { given, when, then, and }: AllureBddContext
+
     ) => {
       let documentXml: string;
 
-      await given('a bookmark that opens in the deleted paragraph and closes in a survivor', () => {});
 
-      await when('the paragraph is dropped and the documents are compared', async () => {
-        documentXml = await compare(
-          textParagraph('Leading survivor') +
-            '<w:p><w:bookmarkStart w:id="43" w:name="SpanningBoundary"/>' +
-            '<w:r><w:t>Bookmarked deleted text</w:t></w:r></w:p>' +
-            '<w:p><w:r><w:t>Trailing survivor</w:t></w:r><w:bookmarkEnd w:id="43"/></w:p>',
-          textParagraph('Leading survivor') +
-            '<w:p><w:r><w:t>Trailing survivor</w:t></w:r><w:bookmarkEnd w:id="43"/></w:p>',
-        );
-      });
+      documentXml = await compare(
+        textParagraph('Leading survivor') +
+          '<w:p><w:bookmarkStart w:id="43" w:name="SpanningBoundary"/>' +
+          '<w:r><w:t>Bookmarked deleted text</w:t></w:r></w:p>' +
+          '<w:p><w:r><w:t>Trailing survivor</w:t></w:r><w:bookmarkEnd w:id="43"/></w:p>',
+        textParagraph('Leading survivor') +
+          '<w:p><w:r><w:t>Trailing survivor</w:t></w:r><w:bookmarkEnd w:id="43"/></w:p>',
+      );
 
-      await then('the start is anchored ahead of the deleted paragraph, outside it', () => {
-        expect(bodyChildTags(documentXml)).toContain('w:bookmarkStart');
-        expect(paragraphChildTags(documentXml, 'Bookmarked deleted text')).not.toContain(
-          'w:bookmarkStart'
-        );
-      });
+      expect(bodyChildTags(documentXml)).toContain('w:bookmarkStart');
+      expect(paragraphChildTags(documentXml, 'Bookmarked deleted text')).not.toContain(
+        'w:bookmarkStart'
+      );
 
-      await and('the range still covers the surviving text after Accept All', () => {
+      {
         const accepted = acceptAllChanges(documentXml);
         expect(accepted).toContain('w:name="SpanningBoundary"');
         expect(paragraphChildTags(accepted, 'Trailing survivor')).toContain('w:bookmarkEnd');
-      });
+      }
     });
 
-  test.openspec('Original-side bookmark collisions preserve reference targets')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+  test(
     'publishes a straddling bookmark under projection-safe names and retargets fragmented REF fields', async (
-    { given, when, then, and }: AllureBddContext
+
   ) => {
     let documentXml: string;
     const originalReference =
@@ -383,30 +356,27 @@ describe('Bookmark ranges survive paragraph-level revisions', () => {
       '<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>clause</w:t></w:r>' +
       '<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>';
 
-    await given('both source versions carry the same named bookmark across a deletion boundary', () => {});
 
-    await when('the paragraph containing the original start boundary is deleted', async () => {
-      documentXml = await compare(
-        '<w:p><w:r><w:t xml:space="preserve">doomed paragraph </w:t></w:r>' +
-          '<w:bookmarkStart w:id="1" w:name="StraddlingRange"/>' +
-          '<w:r><w:t>more doomed</w:t></w:r></w:p>' +
-          '<w:p><w:r><w:t xml:space="preserve">surviving </w:t></w:r>' +
-          '<w:r><w:t xml:space="preserve">text </w:t></w:r>' +
-          '<w:bookmarkEnd w:id="1"/><w:r><w:t>tail</w:t></w:r></w:p>' +
-          originalReference,
-        // The revised start sits after "surviving ", a position Accept All
-        // cannot reach from the original start, so one range cannot serve both
-        // projections and the split stands.
+    documentXml = await compare(
+      '<w:p><w:r><w:t xml:space="preserve">doomed paragraph </w:t></w:r>' +
+        '<w:bookmarkStart w:id="1" w:name="StraddlingRange"/>' +
+        '<w:r><w:t>more doomed</w:t></w:r></w:p>' +
         '<w:p><w:r><w:t xml:space="preserve">surviving </w:t></w:r>' +
-          '<w:bookmarkStart w:id="1" w:name="StraddlingRange"/>' +
-          '<w:r><w:t xml:space="preserve">text </w:t></w:r>' +
-          '<w:bookmarkEnd w:id="1"/><w:r><w:t>tail</w:t></w:r></w:p>' +
-          revisedReference,
-        true,
-      );
-    });
+        '<w:r><w:t xml:space="preserve">text </w:t></w:r>' +
+        '<w:bookmarkEnd w:id="1"/><w:r><w:t>tail</w:t></w:r></w:p>' +
+        originalReference,
+      // The revised start sits after "surviving ", a position Accept All
+      // cannot reach from the original start, so one range cannot serve both
+      // projections and the split stands.
+      '<w:p><w:r><w:t xml:space="preserve">surviving </w:t></w:r>' +
+        '<w:bookmarkStart w:id="1" w:name="StraddlingRange"/>' +
+        '<w:r><w:t xml:space="preserve">text </w:t></w:r>' +
+        '<w:bookmarkEnd w:id="1"/><w:r><w:t>tail</w:t></w:r></w:p>' +
+        revisedReference,
+      true,
+    );
 
-    await then('the published document has no duplicate bookmark name and retains both projections', () => {
+    {
       expectUniqueBookmarkNames(documentXml);
       const document = parseXml(documentXml);
       const starts = Array.from(document.getElementsByTagName('w:bookmarkStart'));
@@ -418,21 +388,23 @@ describe('Bookmark ranges survive paragraph-level revisions', () => {
       expect(rangeText(rejectAllChanges(documentXml), generatedId)).toBe(
         'doomed paragraph more doomedsurviving text ',
       );
-    });
+    }
 
-    await and('the accepted and rejected field instructions target their own bookmark names', () => {
+    {
       const accepted = fieldInstructions(acceptAllChanges(documentXml));
       const rejected = fieldInstructions(rejectAllChanges(documentXml));
       expect(accepted).toContain('REF StraddlingRange \\h');
       expect(accepted).not.toContain('_safe_docx_original_');
       expect(rejected).toMatch(/REF _safe_docx_original_\d+ \\h/u);
       expect(rejected).not.toContain('REF StraddlingRange \\h');
-    });
+    }
   });
 
-  test.openspec("A split bookmark that one range satisfies in both projections keeps its source name")(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+  test(
     'keeps one source-named range when the original start collapses onto the revised start under Accept All', async (
-    { given, when, then, and }: AllureBddContext
+
   ) => {
     let documentXml: string;
     const reference =
@@ -441,32 +413,29 @@ describe('Bookmark ranges survive paragraph-level revisions', () => {
       '<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>clause</w:t></w:r>' +
       '<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>';
 
-    await given('an original bookmark starting inside a paragraph the revision deletes', () => {});
 
-    await when('the revision re-anchors the start at the opening of the next paragraph', async () => {
-      documentXml = await compare(
-        '<w:p><w:r><w:t xml:space="preserve">doomed paragraph </w:t></w:r>' +
-          '<w:bookmarkStart w:id="1" w:name="StraddlingRange"/>' +
-          '<w:r><w:t>more doomed</w:t></w:r></w:p>' +
-          '<w:p><w:r><w:t xml:space="preserve">surviving text </w:t></w:r>' +
-          '<w:bookmarkEnd w:id="1"/><w:r><w:t>tail</w:t></w:r></w:p>' +
-          reference,
-        '<w:p><w:bookmarkStart w:id="1" w:name="StraddlingRange"/>' +
-          '<w:r><w:t xml:space="preserve">surviving text </w:t></w:r>' +
-          '<w:bookmarkEnd w:id="1"/><w:r><w:t>tail</w:t></w:r></w:p>' +
-          reference,
-      );
-    });
+    documentXml = await compare(
+      '<w:p><w:r><w:t xml:space="preserve">doomed paragraph </w:t></w:r>' +
+        '<w:bookmarkStart w:id="1" w:name="StraddlingRange"/>' +
+        '<w:r><w:t>more doomed</w:t></w:r></w:p>' +
+        '<w:p><w:r><w:t xml:space="preserve">surviving text </w:t></w:r>' +
+        '<w:bookmarkEnd w:id="1"/><w:r><w:t>tail</w:t></w:r></w:p>' +
+        reference,
+      '<w:p><w:bookmarkStart w:id="1" w:name="StraddlingRange"/>' +
+        '<w:r><w:t xml:space="preserve">surviving text </w:t></w:r>' +
+        '<w:bookmarkEnd w:id="1"/><w:r><w:t>tail</w:t></w:r></w:p>' +
+        reference,
+    );
 
-    await then('the redline carries one range under the source name and no generated name', () => {
+    {
       expectUniqueBookmarkNames(documentXml);
       expect(documentXml).not.toContain('_safe_docx_original_');
       const starts = Array.from(parseXml(documentXml).getElementsByTagName('w:bookmarkStart'))
         .filter((start) => start.getAttribute('w:name') === 'StraddlingRange');
       expect(starts).toHaveLength(1);
-    });
+    }
 
-    await and('Accept All and Reject All each reproduce their source range and reference', () => {
+    {
       const id = Array.from(parseXml(documentXml).getElementsByTagName('w:bookmarkStart'))
         .find((start) => start.getAttribute('w:name') === 'StraddlingRange')!.getAttribute('w:id')!;
       expect(rangeText(acceptAllChanges(documentXml), id)).toBe('surviving text ');
@@ -475,13 +444,15 @@ describe('Bookmark ranges survive paragraph-level revisions', () => {
       );
       expect(fieldInstructions(acceptAllChanges(documentXml))).toContain('REF StraddlingRange \\h');
       expect(fieldInstructions(rejectAllChanges(documentXml))).toContain('REF StraddlingRange \\h');
-    });
+    }
   });
 
   for (const [label, separator, separatorTag] of [
     ['a carriage return', '<w:r><w:cr/></w:r>', 'w:cr'],
     ['an empty simple field', '<w:fldSimple w:instr=" DATE "/>', 'w:fldSimple'],
   ] as const) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
     test(`keeps the split when ${label} separates the collapsed start from the revised start`, async () => {
       const documentXml = await compare(
         '<w:p><w:r><w:t xml:space="preserve">doomed </w:t></w:r>' +
@@ -500,6 +471,8 @@ describe('Bookmark ranges survive paragraph-level revisions', () => {
     });
   }
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
   test('keeps the split when the revised bookmark changes its table columns', async () => {
     const start = (column: number): string =>
       `<w:bookmarkStart w:id="1" w:name="Column" w:colFirst="${column}" w:colLast="${column}"/>`;
@@ -521,51 +494,48 @@ describe('Bookmark ranges survive paragraph-level revisions', () => {
     expect(columns(rejectAllChanges(documentXml))).toEqual(['0']);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
   test('a deleted bookmark retains its exact source span in the reject projection', async (
-    { given, when, then, and }: AllureBddContext
+
   ) => {
     let documentXml: string;
 
-    await given('an original whose bookmark ends partway through text the revision deletes', () => {});
 
-    await when('the documents are compared', async () => {
-      documentXml = await compare(
-        '<w:p><w:bookmarkStart w:id="50" w:name="Partial"/>' +
-          '<w:r><w:t>kept inside-range</w:t></w:r>' +
-          '<w:bookmarkEnd w:id="50"/>' +
-          '<w:r><w:t>outside-range</w:t></w:r></w:p>',
-        '<w:p><w:r><w:t>kept</w:t></w:r></w:p>',
-      );
-    });
+    documentXml = await compare(
+      '<w:p><w:bookmarkStart w:id="50" w:name="Partial"/>' +
+        '<w:r><w:t>kept inside-range</w:t></w:r>' +
+        '<w:bookmarkEnd w:id="50"/>' +
+        '<w:r><w:t>outside-range</w:t></w:r></w:p>',
+      '<w:p><w:r><w:t>kept</w:t></w:r></w:p>',
+    );
 
-    await then('both boundaries use one collision-safe emitted identity', () => {
+    {
       const document = parseXml(documentXml);
       const start = document.getElementsByTagName('w:bookmarkStart')[0];
       const end = document.getElementsByTagName('w:bookmarkEnd')[0];
       expect(start?.getAttribute('w:id')).toBeTruthy();
       expect(end?.getAttribute('w:id')).toBe(start?.getAttribute('w:id'));
-    });
+    }
 
-    await and('Reject All restores the range over exactly its original span', () => {
+    {
       const emittedId = parseXml(documentXml)
         .getElementsByTagName('w:bookmarkStart')[0]!.getAttribute('w:id')!;
       const restored = rangeText(rejectAllChanges(documentXml), emittedId);
       expect(restored).toContain('kept');
       expect(restored).toContain('inside-range');
       expect(restored).not.toContain('outside-range');
-    });
+    }
 
-    await and('Accept All matches the revised source by removing the deleted range', () => {
-      expect(acceptAllChanges(documentXml)).not.toContain('w:name="Partial"');
-    });
+    expect(acceptAllChanges(documentXml)).not.toContain('w:name="Partial"');
 
-    await and('every emitted revision wrapper keeps a unique w:id', () => {
-      expectUniqueWrapperIds(documentXml);
-    });
+    expectUniqueWrapperIds(documentXml);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
   test('a boundary partway inside a pre-existing deletion splits it in the final document [inplace]', async (
-    { given, when, then, and }: AllureBddContext
+
   ) => {
     let documentXml: string;
     const trackedBody =
@@ -576,45 +546,33 @@ describe('Bookmark ranges survive paragraph-level revisions', () => {
       '<w:bookmarkEnd w:id="50"/>' +
       '<w:r><w:delText>outside-range</w:delText></w:r></w:del></w:p>';
 
-    await given('both documents carry a tracked deletion with a bookmark end partway inside', () => {});
 
-    await when('the identical documents are compared in inplace mode', async () => {
-      // The inplace pipeline runs its wrapper-merging postprocess passes over
-      // this tree, so this asserts end-to-end that none of them re-merge the
-      // split halves across the boundary.
-      documentXml = await compare(trackedBody, trackedBody);
-    });
+    documentXml = await compare(trackedBody, trackedBody);
 
-    await then('the pre-existing wrapper is split with the boundary between the halves', () => {
-      expect(paragraphChildTags(documentXml, 'inside-range')).toEqual([
-        'w:bookmarkStart',
-        'w:r',
-        'w:del',
-        'w:bookmarkEnd',
-        'w:del',
-      ]);
-    });
+    expect(paragraphChildTags(documentXml, 'inside-range')).toEqual([
+      'w:bookmarkStart',
+      'w:r',
+      'w:del',
+      'w:bookmarkEnd',
+      'w:del',
+    ]);
 
-    await and('the second half keeps the original author under a fresh w:id', () => {
+    {
       const paragraph = bodyOf(documentXml).getElementsByTagName('w:p')[0] as Element;
       const halves = childElements(paragraph).filter((child) => child.tagName === 'w:del');
       expect(halves[0]!.getAttribute('w:id')).toBe('1');
       expect(halves[1]!.getAttribute('w:id')).not.toBe('1');
       expect(halves[1]!.getAttribute('w:author')).toBe('Earlier');
-    });
+    }
 
-    await and('Reject All restores the range over exactly its original span', () => {
+    {
       const restored = rangeText(rejectAllChanges(documentXml), '50');
       expect(restored).toBe('keptinside-range');
-    });
+    }
 
-    await and('Accept All keeps the range over the surviving text only', () => {
-      expect(rangeText(acceptAllChanges(documentXml), '50')).toBe('kept');
-    });
+    expect(rangeText(acceptAllChanges(documentXml), '50')).toBe('kept');
 
-    await and('the split half w:id does not collide with the pre-existing wrapper ids', () => {
-      expectUniqueWrapperIds(documentXml);
-    });
+    expectUniqueWrapperIds(documentXml);
   });
 });
 
@@ -646,6 +604,8 @@ function markerLayout(
 }
 
 describe('Bookmark boundaries relative to an inline revision wrapper', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
   test('tagged projection preserves only ranges with matching revision semantics', () => {
     const enclosed = markerLayout(
       '<w:p><w:del w:id="1">' +
@@ -701,80 +661,68 @@ describe('Bookmark boundaries relative to an inline revision wrapper', () => {
     expect(missingId.paragraph).toEqual(['w:bookmarkStart#null', 'w:del']);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
   test('a range the wrapper encloses is placed around the wrapper', async (
-    { given, when, then, and }: AllureBddContext
+
   ) => {
     let deletion: ReturnType<typeof markerLayout>;
     let move: ReturnType<typeof markerLayout>;
 
-    await given('a w:del and a w:moveFrom that each contain a whole bookmark range', () => {});
 
-    await when('the consumer-compatibility pass runs', () => {
-      deletion = markerLayout(
-        '<w:p><w:del w:id="1">' +
-          '<w:bookmarkStart w:id="52" w:name="Whole"/>' +
-          '<w:r><w:delText>all-deleted</w:delText></w:r>' +
-          '<w:bookmarkEnd w:id="52"/></w:del></w:p>'
-      );
-      move = markerLayout(
-        '<w:p><w:moveFrom w:id="1" w:name="move1">' +
-          '<w:bookmarkStart w:id="53" w:name="Moved"/>' +
-          '<w:r><w:t>moved-away</w:t></w:r>' +
-          '<w:bookmarkEnd w:id="53"/></w:moveFrom></w:p>'
-      );
-    });
+    deletion = markerLayout(
+      '<w:p><w:del w:id="1">' +
+        '<w:bookmarkStart w:id="52" w:name="Whole"/>' +
+        '<w:r><w:delText>all-deleted</w:delText></w:r>' +
+        '<w:bookmarkEnd w:id="52"/></w:del></w:p>'
+    );
+    move = markerLayout(
+      '<w:p><w:moveFrom w:id="1" w:name="move1">' +
+        '<w:bookmarkStart w:id="53" w:name="Moved"/>' +
+        '<w:r><w:t>moved-away</w:t></w:r>' +
+        '<w:bookmarkEnd w:id="53"/></w:moveFrom></w:p>'
+    );
 
-    await then('the deletion keeps the range spanning the wrapper, not collapsed ahead of it', () => {
-      expect(deletion.paragraph).toEqual(['w:bookmarkStart#52', 'w:del', 'w:bookmarkEnd#52']);
-      expect(deletion.body).toEqual(['w:p']);
-    });
+    expect(deletion.paragraph).toEqual(['w:bookmarkStart#52', 'w:del', 'w:bookmarkEnd#52']);
+    expect(deletion.body).toEqual(['w:p']);
 
-    await and('a move source behaves the same way', () => {
-      expect(move.paragraph).toEqual(['w:bookmarkStart#53', 'w:moveFrom', 'w:bookmarkEnd#53']);
-    });
+    expect(move.paragraph).toEqual(['w:bookmarkStart#53', 'w:moveFrom', 'w:bookmarkEnd#53']);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
   test('a boundary partway inside a wrapper splits the wrapper at the boundary', async (
-    { given, when, then, and }: AllureBddContext
+
   ) => {
     let endInside: ReturnType<typeof markerLayout>;
     let startInside: ReturnType<typeof markerLayout>;
 
-    await given('ranges with exactly one boundary inside a w:del', () => {});
 
-    await when('the consumer-compatibility pass runs', () => {
-      endInside = markerLayout(
-        '<w:p><w:bookmarkStart w:id="50" w:name="Partial"/>' +
-          '<w:r><w:t>kept</w:t></w:r>' +
-          '<w:del w:id="1" w:author="A" w:date="2026-01-01T00:00:00Z">' +
-          '<w:r><w:delText>inside-range</w:delText></w:r>' +
-          '<w:bookmarkEnd w:id="50"/>' +
-          '<w:r><w:delText>outside-range</w:delText></w:r></w:del></w:p>'
-      );
-      startInside = markerLayout(
-        '<w:p><w:del w:id="1"><w:r><w:delText>before-range</w:delText></w:r>' +
-          '<w:bookmarkStart w:id="51" w:name="PartialStart"/>' +
-          '<w:r><w:delText>inside-range</w:delText></w:r></w:del>' +
-          '<w:r><w:t>kept</w:t></w:r>' +
-          '<w:bookmarkEnd w:id="51"/></w:p>'
-      );
-    });
+    endInside = markerLayout(
+      '<w:p><w:bookmarkStart w:id="50" w:name="Partial"/>' +
+        '<w:r><w:t>kept</w:t></w:r>' +
+        '<w:del w:id="1" w:author="A" w:date="2026-01-01T00:00:00Z">' +
+        '<w:r><w:delText>inside-range</w:delText></w:r>' +
+        '<w:bookmarkEnd w:id="50"/>' +
+        '<w:r><w:delText>outside-range</w:delText></w:r></w:del></w:p>'
+    );
+    startInside = markerLayout(
+      '<w:p><w:del w:id="1"><w:r><w:delText>before-range</w:delText></w:r>' +
+        '<w:bookmarkStart w:id="51" w:name="PartialStart"/>' +
+        '<w:r><w:delText>inside-range</w:delText></w:r></w:del>' +
+        '<w:r><w:t>kept</w:t></w:r>' +
+        '<w:bookmarkEnd w:id="51"/></w:p>'
+    );
 
-    await then('the wrapper is split in two with the end between the halves', () => {
-      // Anchoring the end before or after the whole wrapper would shrink or
-      // grow the range, because the boundary sat partway through content one
-      // projection removes. Splitting keeps the original span exactly
-      // (issue #643, superseding the lossy placement pinned before it).
-      expect(endInside.paragraph).toEqual([
-        'w:bookmarkStart#50',
-        'w:r',
-        'w:del',
-        'w:bookmarkEnd#50',
-        'w:del',
-      ]);
-    });
+    expect(endInside.paragraph).toEqual([
+      'w:bookmarkStart#50',
+      'w:r',
+      'w:del',
+      'w:bookmarkEnd#50',
+      'w:del',
+    ]);
 
-    await and('the second half copies the wrapper attributes under a fresh w:id', () => {
+    {
       const halves = childElements(endInside.paragraphEl).filter(
         (child) => child.tagName === 'w:del'
       );
@@ -784,9 +732,9 @@ describe('Bookmark boundaries relative to an inline revision wrapper', () => {
       expect(halves[1]!.getAttribute('w:id')).toBe('900');
       expect(halves[1]!.getAttribute('w:author')).toBe('A');
       expect(halves[1]!.getAttribute('w:date')).toBe('2026-01-01T00:00:00Z');
-    });
+    }
 
-    await and('the mirrored case splits around the inside start the same way', () => {
+    {
       expect(startInside.paragraph).toEqual([
         'w:del',
         'w:bookmarkStart#51',
@@ -799,28 +747,27 @@ describe('Bookmark boundaries relative to an inline revision wrapper', () => {
       );
       expect(halves[0]!.textContent).toBe('before-range');
       expect(halves[1]!.textContent).toBe('inside-range');
-    });
+    }
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
   test('a boundary partway inside a move wrapper splits it too', async (
-    { given, when, then }: AllureBddContext
+
   ) => {
     let layout: ReturnType<typeof markerLayout>;
 
-    await given('a range whose end sits partway inside a w:moveFrom', () => {});
 
-    await when('the consumer-compatibility pass runs', () => {
-      layout = markerLayout(
-        '<w:p><w:bookmarkStart w:id="54" w:name="MovePartial"/>' +
-          '<w:r><w:t>kept</w:t></w:r>' +
-          '<w:moveFrom w:id="7" w:author="A" w:date="2026-01-01T00:00:00Z">' +
-          '<w:r><w:t>inside-range</w:t></w:r>' +
-          '<w:bookmarkEnd w:id="54"/>' +
-          '<w:r><w:t>outside-range</w:t></w:r></w:moveFrom></w:p>'
-      );
-    });
+    layout = markerLayout(
+      '<w:p><w:bookmarkStart w:id="54" w:name="MovePartial"/>' +
+        '<w:r><w:t>kept</w:t></w:r>' +
+        '<w:moveFrom w:id="7" w:author="A" w:date="2026-01-01T00:00:00Z">' +
+        '<w:r><w:t>inside-range</w:t></w:r>' +
+        '<w:bookmarkEnd w:id="54"/>' +
+        '<w:r><w:t>outside-range</w:t></w:r></w:moveFrom></w:p>'
+    );
 
-    await then('the move wrapper is split with the end between the halves', () => {
+    {
       expect(layout.paragraph).toEqual([
         'w:bookmarkStart#54',
         'w:r',
@@ -833,88 +780,80 @@ describe('Bookmark boundaries relative to an inline revision wrapper', () => {
       );
       expect(halves[1]!.getAttribute('w:author')).toBe('A');
       expect(halves[1]!.getAttribute('w:id')).not.toBe('7');
-    });
+    }
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
   test('an enclosed range and a partial boundary in one wrapper come out in content order', async (
-    { given, when, then, and }: AllureBddContext
+
   ) => {
     let layout: ReturnType<typeof markerLayout>;
 
-    await given('a wrapper holding a partial end followed by a whole enclosed range', () => {});
 
-    await when('the consumer-compatibility pass runs', () => {
-      layout = markerLayout(
-        '<w:p><w:bookmarkStart w:id="60" w:name="Outer"/>' +
-          '<w:r><w:t>lead</w:t></w:r>' +
-          '<w:del w:id="1" w:author="A" w:date="2026-01-01T00:00:00Z">' +
-          '<w:r><w:delText>up-to-boundary</w:delText></w:r>' +
-          '<w:bookmarkEnd w:id="60"/>' +
-          '<w:bookmarkStart w:id="61" w:name="Inner"/>' +
-          '<w:r><w:delText>enclosed</w:delText></w:r>' +
-          '<w:bookmarkEnd w:id="61"/>' +
-          '</w:del></w:p>'
-      );
-    });
+    layout = markerLayout(
+      '<w:p><w:bookmarkStart w:id="60" w:name="Outer"/>' +
+        '<w:r><w:t>lead</w:t></w:r>' +
+        '<w:del w:id="1" w:author="A" w:date="2026-01-01T00:00:00Z">' +
+        '<w:r><w:delText>up-to-boundary</w:delText></w:r>' +
+        '<w:bookmarkEnd w:id="60"/>' +
+        '<w:bookmarkStart w:id="61" w:name="Inner"/>' +
+        '<w:r><w:delText>enclosed</w:delText></w:r>' +
+        '<w:bookmarkEnd w:id="61"/>' +
+        '</w:del></w:p>'
+    );
 
-    await then('the two ranges stay disjoint instead of crossing', () => {
-      // Before the split fix, the partial end and the enclosed start were both
-      // dropped in front of the wrapper in a crossing order — legal, since
-      // bookmark markers pair by id rather than nesting, but a gratuitous
-      // reshuffle of ranges that were disjoint in the input (issue #643).
-      expect(layout.paragraph).toEqual([
-        'w:bookmarkStart#60',
-        'w:r',
-        'w:del',
-        'w:bookmarkEnd#60',
-        'w:bookmarkStart#61',
-        'w:del',
-        'w:bookmarkEnd#61',
-      ]);
-    });
+    expect(layout.paragraph).toEqual([
+      'w:bookmarkStart#60',
+      'w:r',
+      'w:del',
+      'w:bookmarkEnd#60',
+      'w:bookmarkStart#61',
+      'w:del',
+      'w:bookmarkEnd#61',
+    ]);
 
-    await and('each range still covers exactly its original content', () => {
+    {
       const halves = childElements(layout.paragraphEl).filter(
         (child) => child.tagName === 'w:del'
       );
       expect(halves[0]!.textContent).toBe('up-to-boundary');
       expect(halves[1]!.textContent).toBe('enclosed');
-    });
+    }
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
   test('adjacent boundaries inside a wrapper do not leave an empty wrapper half behind', async (
-    { given, when, then }: AllureBddContext
+
   ) => {
     let layout: ReturnType<typeof markerLayout>;
 
-    await given('two ranges whose ends sit back to back inside a w:del', () => {});
 
-    await when('the consumer-compatibility pass runs', () => {
-      layout = markerLayout(
-        '<w:p><w:bookmarkStart w:id="64" w:name="First"/>' +
-          '<w:bookmarkStart w:id="65" w:name="Second"/>' +
-          '<w:r><w:t>kept</w:t></w:r>' +
-          '<w:del w:id="1" w:author="A" w:date="2026-01-01T00:00:00Z">' +
-          '<w:r><w:delText>inside</w:delText></w:r>' +
-          '<w:bookmarkEnd w:id="64"/>' +
-          '<w:bookmarkEnd w:id="65"/>' +
-          '<w:r><w:delText>outside</w:delText></w:r></w:del></w:p>'
-      );
-    });
+    layout = markerLayout(
+      '<w:p><w:bookmarkStart w:id="64" w:name="First"/>' +
+        '<w:bookmarkStart w:id="65" w:name="Second"/>' +
+        '<w:r><w:t>kept</w:t></w:r>' +
+        '<w:del w:id="1" w:author="A" w:date="2026-01-01T00:00:00Z">' +
+        '<w:r><w:delText>inside</w:delText></w:r>' +
+        '<w:bookmarkEnd w:id="64"/>' +
+        '<w:bookmarkEnd w:id="65"/>' +
+        '<w:r><w:delText>outside</w:delText></w:r></w:del></w:p>'
+    );
 
-    await then('one split serves both boundaries, in their original order', () => {
-      expect(layout.paragraph).toEqual([
-        'w:bookmarkStart#64',
-        'w:bookmarkStart#65',
-        'w:r',
-        'w:del',
-        'w:bookmarkEnd#64',
-        'w:bookmarkEnd#65',
-        'w:del',
-      ]);
-    });
+    expect(layout.paragraph).toEqual([
+      'w:bookmarkStart#64',
+      'w:bookmarkStart#65',
+      'w:r',
+      'w:del',
+      'w:bookmarkEnd#64',
+      'w:bookmarkEnd#65',
+      'w:del',
+    ]);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
   test('a wrapper holding only lifted boundaries is removed, self-closing or paired (#1281)', () => {
     for (const repairBookmarkInventory of [true, false]) {
       const layout = markerLayout(
@@ -931,30 +870,25 @@ describe('Bookmark boundaries relative to an inline revision wrapper', () => {
     }
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
   test('a bookmark inside nested revision wrappers lands outside the outermost one', async (
-    { given, when, then, and }: AllureBddContext
+
   ) => {
     let layout: ReturnType<typeof markerLayout>;
 
-    await given('a comparison deletion nested in an earlier author\'s insertion', () => {});
 
-    await when('the consumer-compatibility pass runs', () => {
-      layout = markerLayout(
-        '<w:p><w:ins w:id="2" w:author="Earlier" w:date="2026-01-01T00:00:00Z">' +
-          '<w:del w:id="1">' +
-          '<w:bookmarkStart w:id="56" w:name="Nested"/>' +
-          '<w:r><w:delText>pre-inserted then deleted</w:delText></w:r>' +
-          '<w:bookmarkEnd w:id="56"/>' +
-          '</w:del></w:ins></w:p>'
-      );
-    });
+    layout = markerLayout(
+      '<w:p><w:ins w:id="2" w:author="Earlier" w:date="2026-01-01T00:00:00Z">' +
+        '<w:del w:id="1">' +
+        '<w:bookmarkStart w:id="56" w:name="Nested"/>' +
+        '<w:r><w:delText>pre-inserted then deleted</w:delText></w:r>' +
+        '<w:bookmarkEnd w:id="56"/>' +
+        '</w:del></w:ins></w:p>'
+    );
 
-    await then('the range spans the outer wrapper, since either projection removes the content', () => {
-      expect(layout.paragraph).toEqual(['w:bookmarkStart#56', 'w:ins', 'w:bookmarkEnd#56']);
-    });
+    expect(layout.paragraph).toEqual(['w:bookmarkStart#56', 'w:ins', 'w:bookmarkEnd#56']);
 
-    await and('nothing escapes to body level', () => {
-      expect(layout.body).toEqual(['w:p']);
-    });
+    expect(layout.body).toEqual(['w:p']);
   });
 });

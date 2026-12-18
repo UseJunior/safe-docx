@@ -2,9 +2,8 @@ import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
-import { afterEach, beforeAll, describe, expect } from 'vitest';
+import { afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { parseXml, serializeXml, type BlockSpec, type InlineSpec } from '@usejunior/docx-core';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { probeSofficeUsable, resolveSoffice, runLibreOfficeOracle } from '../../../docx-core/src/integration/libreoffice-oracle.js';
 import { commandHelp, creationGrammarHelp } from '../cli-help.js';
 import { importDocxToMarkdoc } from '../import.js';
@@ -15,17 +14,6 @@ import { projectSourceText } from './oracle.js';
 import { resolveCreationProfile } from './profile.js';
 import { readCreatedDocx } from './readback.js';
 import { pullCreationEdits } from './pull.js';
-
-const TEST_FEATURE = 'add-created-cross-reference-style';
-const test = testAllure
-  .epic('DOCX Markdoc')
-  .withLabels({
-    feature: TEST_FEATURE,
-    story: 'Issue 1713 cross-reference character style from the style profile',
-    severity: 'critical',
-  })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.2.29' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.5.51' });
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -150,7 +138,9 @@ afterEach(async () => {
 });
 
 describe('Traceability: cross-reference character style in created documents', () => {
-  test.openspec('[SDX-MDOC-XREFSTYLE-01] number cross-references in the body and footnotes carry the Cross Reference style')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'Scenario: number cross-references in the body and footnotes carry the Cross Reference style',
     async () => {
       const created = await createDocumentFromMarkdoc(AGREEMENT, { profile: PROFILE });
@@ -191,7 +181,9 @@ describe('Traceability: cross-reference character style in created documents', (
     },
   );
 
-  test.openspec('[SDX-MDOC-XREFSTYLE-02] underline none, a per-tag override and a profile without the style')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'Scenario: underline none, a per-tag override and a profile without the style',
     async () => {
       const plain = await createDocumentFromMarkdoc(AGREEMENT, { profile: { crossReference: { styleName: 'Section Reference', underline: 'none' } } });
@@ -219,7 +211,9 @@ describe('Traceability: cross-reference character style in created documents', (
     },
   );
 
-  test.openspec('[SDX-MDOC-XREFSTYLE-03] a malformed crossReference profile or style attribute fails before any output')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'Scenario: a malformed crossReference profile or style attribute fails before any output',
     async () => {
       const profiles: unknown[] = [
@@ -234,6 +228,8 @@ describe('Traceability: cross-reference character style in created documents', (
         { crossReference: { styleName: 7 } },
         { crossReference: { styleName: null } },
         { crossReference: { underline: null } },
+        { crossReference: { styleAutoLabel: 'true' } },
+        { crossReference: { styleAutoLabel: null } },
         { paragraphStyles: { 'Cross Reference': {} }, crossReference: {} },
         { paragraphStyles: { CrossReference: {} }, crossReference: { styleName: 'cross reference' } },
       ];
@@ -248,6 +244,8 @@ describe('Traceability: cross-reference character style in created documents', (
       await writeFile(profilePath, JSON.stringify(PROFILE));
       for (const [source, message] of [
         [AGREEMENT.replace('{% xref to="sec-delivery" /%}', '{% xref to="sec-delivery" style="underline" /%}'), /style must be "none"/u],
+        [AGREEMENT.replace('{% xref to="sec-delivery" /%}', '{% xref to="sec-delivery" lead="Schedule" /%}'), /reference word and its trailing space/u],
+        [AGREEMENT.replace('{% xref to="sec-delivery" /%}', '{% xref to="sec-delivery" lead="Schedule " style="none" /%}'), /without label, format or style/u],
         [AGREEMENT.replace('{% xref to="sec-delivery" show="text" /%}', '{% xref to="sec-delivery" show="text" style="none" /%}'), /takes no style/u],
       ] as const) {
         const sourcePath = path.join(directory, 'agreement.mdoc');
@@ -263,7 +261,9 @@ describe('Traceability: cross-reference character style in created documents', (
     },
   );
 
-  test.openspec('[SDX-MDOC-XREFSTYLE-04] verification fails when the cross-reference style is lost, leaks or changes')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'Scenario: verification fails when the cross-reference style is lost, leaks or changes',
     async () => {
       const styledReferences = (lowering: CreationLowering) => inlineRuns(lowering).filter(({ run }) => run.kind === 'crossReference' && run.characterStyleId);
@@ -354,7 +354,9 @@ describe('Traceability: cross-reference character style in created documents', (
     },
   );
 
-  test.openspec('[SDX-MDOC-XREFSTYLE-05] import and pull keep the cross-references and their style')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'Scenario: import and pull keep the cross-references and their style',
     async () => {
       const base = await createDocumentFromMarkdoc(OVERRIDE, { profile: PROFILE });
@@ -399,7 +401,9 @@ describe('Traceability: cross-reference character style in created documents', (
       usable = soffice !== null && await probeSofficeUsable(soffice);
     }, 60_000);
 
-    test.openspec('[SDX-MDOC-XREFSTYLE-06] the style survives a field update')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.29
+    // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+    test(
       'Scenario: the style survives a field update',
       async () => {
         if (!usable) {

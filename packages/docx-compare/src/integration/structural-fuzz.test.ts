@@ -23,11 +23,11 @@
 import { DOMParser, type Element as XmlElement } from '@xmldom/xmldom';
 import fc from 'fast-check';
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { stripXmlLeadingNoise } from '@usejunior/docx-core';
 import { compareDocuments } from '../index.js';
+import { compareSourceProjectedFormattingFidelity } from '../tagged/formattingFidelity.js';
 import { TaggedPublicationSafetyError } from '../tagged/pipeline.js';
-import { testAllure } from '../testing/allure-test.js';
 import { compareForProof, finalPackageProofFailures, finalPackageSchemaFailure } from '../testing/finalPackageProof.js';
 import {
   applyEdits,
@@ -38,16 +38,6 @@ import {
   fuzzEdits,
   renderFuzzDocx,
 } from '../testing/structuralFuzz.js';
-
-const TEST_FEATURE = 'docx-comparison';
-
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({
-    feature: TEST_FEATURE,
-    story: 'Structural Fuzzer',
-    severity: 'critical',
-  });
 
 const RUNS = Number(process.env.SAFE_DOCX_FUZZ_RUNS ?? 12);
 const SEED = Number(process.env.SAFE_DOCX_FUZZ_SEED ?? 20261205);
@@ -91,26 +81,6 @@ async function revisionInventory(bytes: Uint8Array): Promise<string[]> {
   return inventory.sort();
 }
 
-/**
- * Open defects the property tolerates, each only for its exact shape and exact
- * failure. Each has a pinned case below; a fix flips the pin, and its entry
- * here is removed in the same change.
- */
-function knownDefect(revised: FuzzDocument, error: unknown): string | undefined {
-  const failed = error instanceof TaggedPublicationSafetyError ? error.failedChecks.join(',') : '';
-  const last = revised.blocks.at(-1);
-  const beforeLast = revised.blocks.at(-2);
-  if (
-    failed === 'rejectParagraphProperties,formattingFidelity'
-    && last?.kind === 'table'
-    && beforeLast?.kind === 'p'
-    && beforeLast.listLevel !== undefined
-  ) {
-    return '#1633';
-  }
-  return undefined;
-}
-
 describe('structural fuzzer', () => {
   test('generated inputs are themselves schema-valid packages', async () => {
     await fc.assert(
@@ -128,13 +98,7 @@ describe('structural fuzzer', () => {
         const original = await renderFuzzDocx(model);
         const revisedModel = applyEdits(model, edits);
         const revised = await renderFuzzDocx(revisedModel);
-        let first: Awaited<ReturnType<typeof compareForProof>>;
-        try {
-          first = await compareForProof(original, revised, { author: FUZZ_AUTHOR, date: FUZZ_DATE });
-        } catch (error) {
-          if (knownDefect(revisedModel, error)) return;
-          throw error;
-        }
+        const first = await compareForProof(original, revised, { author: FUZZ_AUTHOR, date: FUZZ_DATE });
         const failures = await finalPackageProofFailures(original, revised, first.result.document, {
           bookmarkRenames: first.bookmarkRenames,
           unrepresentedChanges: first.result.unrepresentedChanges,
@@ -206,7 +170,7 @@ describe('structural fuzzer', () => {
    * Pinned from a shrunk fuzzer counterexample (seed 7).
    * @see https://github.com/UseJunior/safe-docx/issues/1633
    */
-  test('pinned #1633: a list paragraph inserted before a table that gains a row aborts when the body ends with an empty paragraph', async () => {
+  test('pinned #1633: reports the original paragraph formatting when a list precedes a growing final table', async () => {
     const table = (rows: string[]) => ({
       kind: 'table' as const,
       columns: 1,
@@ -218,10 +182,15 @@ describe('structural fuzzer', () => {
       blocks: [{ kind: 'p', runs: [{ text: 'intro', bold: false, italic: false }], listLevel: 0 }, table(['cell', 'row 1 0'])],
     };
     const revised = await renderFuzzDocx(revisedModel);
-    const outcome = await compareDocuments(original, revised, { author: FUZZ_AUTHOR, date: FUZZ_DATE }).then(
-      () => 'published',
-      (error: unknown) => knownDefect(revisedModel, error) ?? `unexpected:${String(error)}`,
-    );
-    expect(outcome).toBe('#1633');
+    const result = await compareDocuments(original, revised, { author: FUZZ_AUTHOR, date: FUZZ_DATE });
+    expect(result.unrepresentedChanges?.filter((change) => change.scope === 'formatting')).toEqual([{
+      scope: 'formatting', kind: 'changed', sectionIndex: 0,
+      formatting: { projection: 'reject', partPath: 'word/document.xml', paragraphIndex: 1, properties: ['numbering'] },
+    }]);
+    const xml = async (bytes: Buffer) => (await JSZip.loadAsync(bytes)).file('word/document.xml')!.async('string');
+    const proof = compareSourceProjectedFormattingFidelity(await xml(original), await xml(revised), await xml(result.document));
+    expect(proof.accept.score).toBe(1);
+    expect(proof.reject.divergences).toMatchObject([{ scope: 'paragraph', paragraphIndex: 1, property: 'numbering' }]);
+    expect(await finalPackageProofFailures(original, revised, result.document)).toEqual([]);
   }, TIMEOUT_MS);
 });

@@ -1,7 +1,7 @@
 /**
  * An Office Math run (`m:r`) has the local name `r`, like a WordprocessingML
  * run, and carries its own `m:rPr` before the `w:rPr` it may also hold
- * (ECMA-376 shared-math.xsd, CT_R: `m:rPr`, then the WordprocessingML run
+ * (the shared-math.xsd schema, CT_R: `m:rPr`, then the WordprocessingML run
  * properties `w:EG_RPr`, then content). The comparison used to look the container up by
  * local name alone, so it treated `m:r` as a `w:r` and emitted its `w:rPr`
  * first. Every redline of a document with an equation then failed schema
@@ -9,17 +9,11 @@
  * Contract schedules v2.2 to v2.2A).
  */
 
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DOMParser, type Element as XmlElement } from '@xmldom/xmldom';
 import { DocxArchive, buildSyntheticDocx } from '@usejunior/docx-core';
-import { testAllure } from '../testing/allure-test.js';
 import { compareDocuments } from '../index.js';
 
-const TEST_FEATURE = 'Office Math Run Properties';
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '22.1.2.87' });
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const M = 'http://schemas.openxmlformats.org/officeDocument/2006/math';
 const NS = `xmlns:w="${W}" xmlns:m="${M}"`;
@@ -53,6 +47,7 @@ async function mathRunChildren(document: Uint8Array): Promise<string[][]> {
 }
 
 describe('Office Math runs in a redline', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 22.1.2.87
   test('an unchanged equation beside an edit keeps m:rPr before w:rPr', async () => {
     const { document } = await compareDocuments(
       await withEquation('The target price is increased as follows.', '='),
@@ -66,6 +61,7 @@ describe('Office Math runs in a redline', () => {
     }
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 22.1.2.87
   test('an equation whose operator changed keeps m:rPr first in every math run', async () => {
     const { document } = await compareDocuments(
       await withEquation('The target price is increased as follows.', '='),

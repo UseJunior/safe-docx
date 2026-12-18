@@ -1,5 +1,4 @@
-import { describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { parseXml } from './xml.js';
 import { DocxDocument } from './document.js';
 import { DocxZip } from './zip.js';
@@ -16,13 +15,6 @@ import {
 // survived Reject All, and Accept All left the change records behind.
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Numbering definition revisions across accept and reject' })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.9.6' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.9.22' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.29' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.31' },
-  );
 
 const REV = (id: number, author = 'Word User') => `w:id="${id}" w:author="${author}" w:date="2026-01-01T00:00:00Z"`;
 
@@ -101,6 +93,10 @@ async function numberingAfter(buffer: Buffer): Promise<Document> {
 }
 
 describe('numbering-level revisions (#1644)', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.6
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
   test('accept_changes keeps the revised level properties and drops every change record', async () => {
     const doc = await DocxDocument.load(await buildPackage());
     const result = await doc.acceptChanges();
@@ -117,6 +113,10 @@ describe('numbering-level revisions (#1644)', () => {
     expect(wChild(abstractLevel(root, '0'), 'lvlText')!.getAttributeNS(W, 'val')).toBe('(%1)');
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.6
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
   test('reject restores the original level properties and drops every change record', async () => {
     const doc = await DocxDocument.load(await buildPackage());
     const result = await doc.rejectChanges();
@@ -135,6 +135,10 @@ describe('numbering-level revisions (#1644)', () => {
       .toEqual(['start', 'numFmt', 'lvlText', 'lvlJc', 'pPr', 'rPr']);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.6
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
   test('a numbering part without change records is left byte-identical', async () => {
     const plain = NUMBERING_XML.replace(/<w:(pPr|rPr)Change [^>]*>(?:<w:(?:pPr|rPr)\/>|<w:(?:pPr|rPr)>.*?<\/w:(?:pPr|rPr)>)<\/w:(?:pPr|rPr)Change>/gu, '');
     expect(plain).not.toContain('PrChange');
@@ -145,6 +149,10 @@ describe('numbering-level revisions (#1644)', () => {
     expect(await zip.readText('word/numbering.xml')).toBe(plain);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.6
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
   test('selective accept and reject resolve only the targeted numbering records', async () => {
     const accepted = await DocxDocument.load(await buildPackage());
     const acceptResult = await accepted.acceptAIEdits({ revisionIds: ['9002'] });
@@ -164,6 +172,10 @@ describe('numbering-level revisions (#1644)', () => {
     expect(wChild(wChild(overrideLevel(root), 'pPr'), 'pPrChange')).toBeDefined();
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.6
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
   test('an author selector keeps numbering and body records apart when an imported package reuses an id', async () => {
     const numberingXml =
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering xmlns:w="${W}">` +
@@ -195,17 +207,29 @@ describe('numbering-level revisions (#1644)', () => {
     expect(wChild(wChild(abstractLevel(root, '0'), 'pPr'), 'pPrChange')).toBeDefined();
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.6
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
   test('new revision ids are seeded above the numbering records', async () => {
     const doc = await DocxDocument.load(await buildPackage());
     expect(inferStartingRevisionIdState(...await doc.getRevisionSeedDocuments()).nextId).toBe(9005);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.6
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
   test('lists each record with the definition and level it revises', () => {
     const listed = listNumberingPropertyChanges(parseXml(NUMBERING_XML)).map((change) =>
       `${change.record.localName}:${change.abstractNumId ?? '-'}:${change.numId ?? '-'}:${change.ilvl}`);
     expect(listed.sort()).toEqual(['pPrChange:-:2:0', 'pPrChange:0:-:0', 'rPrChange:0:-:0', 'rPrChange:0:-:1']);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.6
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
   test('records outside a level property container and parts that are not a numbering part are left alone', () => {
     const stray = parseXml(
       `<w:numbering xmlns:w="${W}"><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0">` +

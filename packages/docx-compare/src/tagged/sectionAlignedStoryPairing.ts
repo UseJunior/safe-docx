@@ -22,11 +22,10 @@
  * projections: every page of the original that shows a paired story must be
  * reproduced by Reject All, and every page Accept All shows from a paired part
  * must be what the revised document shows there. Where a page cannot come out
- * right (the settings part, which carries `w:evenAndOddHeaders`, has no
- * revision markup and keeps the revised value, so for example turning
- * different even pages off leaves Reject All showing the default story on the
- * original's even pages), the stories involved are not paired and stay in
- * `unrepresentedChanges`.
+ * right, the stories involved are not paired and stay in
+ * `unrepresentedChanges`. `w:evenAndOddHeaders` is the same in both inputs by
+ * the time stories pair: where the documents differ, the comparison turns it
+ * on in both first and reports the switch (`alignEvenAndOddHeaders`, #1665).
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.10.5
  * @conformance ECMA-376 edition 5, Part 1 § 17.10.2

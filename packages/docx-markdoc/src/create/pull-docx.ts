@@ -85,6 +85,8 @@ export type PullDocx = {
   equations: string[];
   /** Each note's separator after its number, then its paragraphs (text, properties and run formatting, as signatures), in reference order. */
   footnotes: string[][];
+  /** Each note's paragraphs, read as the body's are, in reference order (empty for a reference to no note). */
+  noteParagraphs: PullParagraph[][];
   /** The bookmark names every cross-reference targets, in the body, the notes and the running text, sorted. */
   referenceTargets: string[];
   /** Every style definition, as a signature by style id. */
@@ -101,7 +103,7 @@ export type PullDocx = {
   evenAndOddHeaders: boolean;
   /** The layout settings of word/settings.xml that differ from their defaults, as a signature. */
   settings: string;
-  /** The document properties a person sets (title, author, subject, description, keywords), as a signature. */
+  /** The document properties a person sets (title, author, subject, description, keywords, category), as a signature. */
   properties: string;
 };
 
@@ -125,14 +127,17 @@ function settingsSignature(root: Element | undefined): string {
   return parts.join(';');
 }
 
-/** dc:title, dc:creator, dc:subject, dc:description and cp:keywords; Word's own save stamps (modified, revision) are left out. */
+/** dc:title, dc:creator, dc:subject, dc:description, cp:keywords and cp:category; Word's own save stamps (modified, revision) are left out. */
 function corePropertiesSignature(xml: string | null): string {
   if (xml === null) return '';
   const root = parseXml(xml).documentElement!;
-  return ['title', 'creator', 'subject', 'description', 'keywords']
+  return ['title', 'creator', 'subject', 'description', 'keywords', 'category']
     .map((name) => {
-      const element = Array.from(root.childNodes).find((node): node is Element => node.nodeType === 1 && (node as Element).localName === name);
-      return `${name}=${(element?.textContent ?? '').trim()}`;
+      const ns = name === 'keywords' || name === 'category'
+        ? 'http://schemas.openxmlformats.org/package/2006/metadata/core-properties'
+        : 'http://purl.org/dc/elements/1.1/';
+      const element = elementChildren(root).find(child => child.localName === name && child.namespaceURI === ns);
+      return `${name}=${JSON.stringify(element ? element.textContent ?? '' : null)}`;
     })
     .join(';');
 }
@@ -1063,12 +1068,14 @@ export async function readPullDocx(buffer: Buffer): Promise<PullDocx> {
     for (const note of Array.from(root.getElementsByTagNameNS(W, 'footnote'))) notes.set(attr(note, 'id') ?? '', note);
   }
   const noteParagraphs: PullParagraph[] = [];
+  const notesRead: PullParagraph[][] = [];
   const footnotes = Array.from(body.getElementsByTagNameNS(W, 'footnoteReference')).map((reference) => {
     const note = notes.get(attr(reference, 'id') ?? '');
     // A note's paragraphs with their run formatting and properties, so a formatting edit in a note is seen too.
     // Its fields too, each with where it reads: a cross-reference retargeted or moved keeps the note's text.
     const read = note ? readBlocks(note, []) : [];
     noteParagraphs.push(...read);
+    notesRead.push(read);
     // What follows its number too, by its markup: a tab typed as text reads the same as a w:tab but is not one.
     return [...(note ? [`separator=${footnoteNumberSeparator(note)}`] : []), ...read.map((paragraph) => `${paragraph.text}|${paragraph.properties}|${runLengths(paragraph.formats)}|${fieldPlacement(paragraph)}`)];
   });
@@ -1117,6 +1124,7 @@ export async function readPullDocx(buffer: Buffer): Promise<PullDocx> {
     unsupported,
     equations,
     footnotes,
+    noteParagraphs: notesRead,
     referenceTargets,
     ...readStyles(stylesXml),
     tables,

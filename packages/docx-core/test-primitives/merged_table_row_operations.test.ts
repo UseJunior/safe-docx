@@ -1,18 +1,9 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxDocument } from '../src/primitives/document.js';
 import { DocxZip } from '../src/primitives/zip.js';
 import { getParagraphBookmarkId } from '../src/primitives/bookmarks.js';
 import { createRevisionContext } from '../src/primitives/track-changes-emitter.js';
 import { buildDocxFromBodyXml } from '../src/testing/ooxml-fixtures.js';
-import { testAllure } from './helpers/allure-test.js';
-
-const TEST_FEATURE = 'add-merged-table-row-operations';
-const test = testAllure.epic('DOCX Primitives').withLabels({ feature: TEST_FEATURE })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.4.17' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.4.23' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.17' },
-  );
 
 const BODY = `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol/><w:gridCol/></w:tblGrid>
   <w:tr><w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr><w:p><w:r><w:t>Heading</w:t></w:r></w:p></w:tc></w:tr>
@@ -32,7 +23,10 @@ async function xml(doc: DocxDocument): Promise<string> {
 }
 
 describe('opt-in horizontal merged row operations', () => {
-  test.openspec('[SDX-MERGEDROW-01] horizontal insertion clones geometry only')('clean insertion copies the physical merged cell without cloning content', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.23
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  test('clean insertion copies the physical merged cell without cloning content', async () => {
     const { doc, anchor } = await loaded();
     const result = doc.insertTableRow({ positionalAnchorNodeId: anchor, relativePosition: 'AFTER', cellTexts: ['New'], mergeAware: true });
     expect(result.rowIndex).toBe(1);
@@ -43,7 +37,10 @@ describe('opt-in horizontal merged row operations', () => {
     expect(output.match(/<w:tr>/g)).toHaveLength(3);
   });
 
-  test.openspec('[SDX-MERGEDROW-02] tracked horizontal edits have inverse projections')('tracked insertion and deletion project to the expected row count', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.23
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  test('tracked insertion and deletion project to the expected row count', async () => {
     const first = await loaded();
     const source = await xml(first.doc);
     const context = createRevisionContext({ author: 'Tester', date: '2026-09-24T00:00:00Z' });
@@ -71,7 +68,10 @@ describe('opt-in horizontal merged row operations', () => {
     expect(await xml(rejectedDelete)).toBe(source);
   });
 
-  test.openspec('[SDX-MERGEDROW-06] empty row properties normalize explicitly')('normalizes an authored empty row-properties element after rejection', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.23
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  test('normalizes an authored empty row-properties element after rejection', async () => {
     const doc = await DocxDocument.load(await buildDocxFromBodyXml(BODY.replace('<w:tr><w:tc>', '<w:tr><w:trPr/><w:tc>')));
     doc.insertParagraphBookmarks('merged-empty-trpr-test');
     const anchor = getParagraphBookmarkId(doc.getParagraphs()[0]!)!;
@@ -83,7 +83,10 @@ describe('opt-in horizontal merged row operations', () => {
     expect(await xml(rejected)).toBe(source.replace('<w:tr><w:trPr/>', '<w:tr>'));
   });
 
-  test.openspec('[SDX-MERGEDROW-05] legacy horizontal merge is not misread')('refuses legacy hMerge in both modes without mutation or revision IDs', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.23
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  test('refuses legacy hMerge in both modes without mutation or revision IDs', async () => {
     const body = BODY.replace(
       '<w:tcPr><w:gridSpan w:val="2"/></w:tcPr>',
       '<w:tcPr><w:hMerge w:val="restart"/></w:tcPr>',
@@ -105,7 +108,10 @@ describe('opt-in horizontal merged row operations', () => {
     }
   });
 
-  test.openspec('[SDX-TABLEROW-07] merge, wrapper, and nested-table guards are table-wide')('keeps default span rejection and opt-in vertical rejection', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.23
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  test('keeps default span rejection and opt-in vertical rejection', async () => {
     const { doc, anchor } = await loaded();
     const before = await xml(doc);
     expect(() => doc.insertTableRow({ positionalAnchorNodeId: anchor, relativePosition: 'AFTER', cellTexts: ['New'] }))
@@ -122,7 +128,10 @@ describe('opt-in horizontal merged row operations', () => {
     expect(await xml(vertical)).toBe(verticalBefore);
   });
 
-  test.openspec('[SDX-TABLEROW-08] malformed and topology-revised tables are transactional')('rejects invalid opt-in value count without spending a revision ID', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.23
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  test('rejects invalid opt-in value count without spending a revision ID', async () => {
     const { doc, anchor } = await loaded();
     const before = await xml(doc);
     const ctx = createRevisionContext({ author: 'Tester', date: '2026-09-24T00:00:00Z' });

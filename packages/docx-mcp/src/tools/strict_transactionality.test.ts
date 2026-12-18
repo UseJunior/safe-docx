@@ -1,5 +1,4 @@
-import { describe, expect } from 'vitest';
-import { testAllure as test, type AllureBddContext } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import fs from 'node:fs/promises';
 import { DocxZip, parseXml, serializeXml } from '@usejunior/docx-core';
 
@@ -26,14 +25,14 @@ async function readDocumentXml(filePath: string): Promise<string> {
 describe('format_layout: strict failure transactionality', () => {
   registerCleanup();
 
-  test('strict selector failure does not mutate session state or document XML', async ({ given, when, then, and }: AllureBddContext) => {
+  test('strict selector failure does not mutate session state or document XML', async () => {
     let opened: Awaited<ReturnType<typeof openSession>>;
     let baselinePath: string;
     let afterPath: string;
     let statusBefore: Awaited<ReturnType<typeof getFileStatus>>;
     let statusAfter: Awaited<ReturnType<typeof getFileStatus>>;
 
-    await given('a document with one paragraph and one 2-row table, baseline saved at revision 0', async () => {
+    {
       const xml =
         `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
         `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">` +
@@ -63,9 +62,9 @@ describe('format_layout: strict failure transactionality', () => {
       assertSuccess(statusBefore, 'status before');
       expect(statusBefore.edit_count).toBe(0);
       expect(statusBefore.edit_revision).toBe(0);
-    });
+    }
 
-    await when('formatLayout is called in strict mode targeting a non-existent row index 99', async () => {
+    {
       const failed = await formatLayout(opened.mgr, {
         file_path: opened.filePath,
         strict: true,
@@ -77,15 +76,13 @@ describe('format_layout: strict failure transactionality', () => {
         },
       });
       assertFailure(failed, 'INVALID_SELECTOR', 'format_layout strict failure');
-    });
+    }
 
-    await then('session state remains at revision 0 with zero edits', async () => {
-      statusAfter = await getFileStatus(opened.mgr, { file_path: opened.filePath });
-      assertSuccess(statusAfter, 'status after');
-      expect(statusAfter.edit_count).toBe(0);
-      expect(statusAfter.edit_revision).toBe(0);
-    });
-    await and('document XML saved after the failure is canonically identical to the baseline', async () => {
+    statusAfter = await getFileStatus(opened.mgr, { file_path: opened.filePath });
+    assertSuccess(statusAfter, 'status after');
+    expect(statusAfter.edit_count).toBe(0);
+    expect(statusAfter.edit_revision).toBe(0);
+    {
       afterPath = `${opened.tmpDir}/after-failure-clean.docx`;
       const afterDownload = await save(opened.mgr, {
         file_path: opened.filePath,
@@ -98,6 +95,6 @@ describe('format_layout: strict failure transactionality', () => {
       const baselineXml = await readDocumentXml(baselinePath);
       const afterXml = await readDocumentXml(afterPath);
       expect(canonicalizeXml(afterXml)).toBe(canonicalizeXml(baselineXml));
-    });
+    }
   });
 });

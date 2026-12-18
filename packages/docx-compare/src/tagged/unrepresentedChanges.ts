@@ -1,4 +1,5 @@
 import { createHash } from '@usejunior/docx-core';
+import { selectedSettingsEntry } from './settingsPart.js';
 import {
   auditSectPr,
   DocxArchive,
@@ -623,12 +624,14 @@ async function packageProjectionView(
   const rawDocument = parseXml(rawXml);
   const projectedDocument = parseXml(projectedXml);
   const documentRelationships = await documentRelationshipList(source.archive);
-  const settingsPath = documentRelationships.find((relationship) => relationship.type === SETTINGS_RELATIONSHIP)?.path
-    ?? 'word/settings.xml';
+  // Only a part the document relationship selects is the document's settings
+  // (#1665); the formatting environment keeps the usual name as its fallback.
+  const selectedSettings = await selectedSettingsEntry(source.archive);
+  const settingsPath = selectedSettings ?? 'word/settings.xml';
   let bindings: EffectiveStoryBindings | undefined = resolveEffectiveStoryBindings({
     documentXml: projectedXml,
     relationshipsXml: await source.archive.getFile('word/_rels/document.xml.rels'),
-    settingsXml: await source.archive.getFile(settingsPath),
+    settingsXml: selectedSettings === null ? null : await source.archive.getFile(selectedSettings),
   });
   if (!bindings.ok) bindings = undefined;
   const formatting = await storyFormattingEnvironment(source.archive, project, rawDocument, documentRelationships, settingsPath);
@@ -810,7 +813,6 @@ async function readableStoriesIdentity(
 
 const PACKAGE_RELATIONSHIPS_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const OFFICE_RELATIONSHIPS_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
-const SETTINGS_RELATIONSHIP = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings';
 
 interface PartRelationship {
   id: string;

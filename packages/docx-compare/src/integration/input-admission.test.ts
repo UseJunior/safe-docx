@@ -6,19 +6,12 @@
  */
 
 import JSZip from 'jszip';
-import { afterEach, beforeEach, describe, expect, vi, type MockInstance } from 'vitest';
+import { afterEach, beforeEach, describe, expect, vi, type MockInstance, test } from 'vitest';
 import { buildSyntheticDocx, parseXml, startOperationCounting, stopOperationCounting } from '@usejunior/docx-core';
 import { compareDocuments, comparisonErrorInfo, DEFAULT_COMPARISON_LIMITS, DocumentTooLargeError, type ComparisonLimits } from '../index.js';
 import { admitComparisonInputs, countWordprocessingParagraphs, enforceParagraphLimit } from '../admission.js';
 import { compareDocumentsAtomizer } from '../tagged/pipeline.js';
-import { testAllure } from '../testing/allure-test.js';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-
-const TEST_FEATURE = 'add-docx-compare-v1-contract';
-
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE, story: 'Input Admission', severity: 'critical' });
 
 let consoleSpies: MockInstance[] = [];
 
@@ -66,7 +59,7 @@ function lowerDeclaredEntryCount(zip: Buffer): Buffer {
 }
 
 describe('input admission', () => {
-  test.openspec('a legacy binary document is refused before parsing')(
+  test(
     'a CFB/OLE2 file is INPUT_IS_CFB',
     async () => {
       const cfb = Buffer.concat([Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]), Buffer.alloc(504)]);
@@ -74,7 +67,7 @@ describe('input admission', () => {
     },
   );
 
-  test.openspec('malformed input produces no console output')(
+  test(
     'each malformed input yields its documented code and no console output',
     async () => {
       const valid = await validDocx();
@@ -115,7 +108,7 @@ describe('input admission', () => {
     60_000,
   );
 
-  test.openspec('an over-limit archive is refused')(
+  test(
     'entry, total, count and ratio limits each refuse with their own code',
     async () => {
       const media = await rezip(await validDocx(), (zip) => { zip.file('word/media/blob.bin', Buffer.alloc(4096, 7)); });
@@ -191,7 +184,7 @@ describe('input admission', () => {
     expect((await refusal(quoted)).info).toEqual({ code: 'MAIN_PART_RELOCATED', family: 'UnsupportedContent' });
   }, 60_000);
 
-  test.openspec('a part with a DOCTYPE or excessive nesting is refused')(
+  test(
     'a DOCTYPE in the main or a secondary part is XML_DOCTYPE_REFUSED on both entry points',
     async () => {
       // A footnotes part is a secondary story the comparison parses on its own.
@@ -216,7 +209,7 @@ describe('input admission', () => {
     60_000,
   );
 
-  test.openspec('a part with a DOCTYPE or excessive nesting is refused')(
+  test(
     'nesting past limits.maxXmlDepth is XML_DEPTH_EXCEEDED, and a higher limit admits it',
     async () => {
       // 150 nested content controls: about 300 levels, past the 256 default.
@@ -235,7 +228,7 @@ describe('input admission', () => {
     120_000,
   );
 
-  test.openspec('a document over the paragraph limit is refused with its counts')(
+  test(
     'more paragraphs than limits.maxParagraphs is DOCUMENT_TOO_LARGE with both counts, and a higher limit admits it',
     async () => {
       const body = (count: number, word: string) =>

@@ -19,26 +19,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { expect } from 'vitest';
+import { expect, test } from 'vitest';
 import { DocxArchive, DocxDocument, OOXML, parseXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { compareDocumentsAtomizer } from './pipeline.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({
-    feature: 'In-Place Reconstruction',
-    story: 'Text-Box Comment Anchors',
-    severity: 'critical',
-  })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.4.4' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.4.5' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.4.2' },
-    { spec: 'ECMA-376', edition: 5, part: 4, section: '14.9.1.1' },
-  );
 
 const W_NS = OOXML.W_NS;
 const VML_NS = 'urn:schemas-microsoft-com:vml';
@@ -190,12 +176,12 @@ async function textBoxRevisions(buffer: Buffer): Promise<{ ins: string; del: str
   return { ins: text('ins', 't'), del: text('del', 'delText') };
 }
 
-test('tracks an edit inside a commented text-box range and keeps the comment', async ({
-  given,
-  when,
-  then,
-}: AllureBddContext) => {
-  const { original, revised } = await given('a text box whose commented "30" becomes "45"', async () => ({
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.4.4
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.4.2
+// @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+test('tracks an edit inside a commented text-box range and keeps the comment', async () => {
+  const { original, revised } = await ({
     original: await buildPackage(
       `<w:p>${run('Body')}</w:p>` +
         textBoxParagraph('Lead', `${run('Pay within ')}${commented(0, '30')}${run(' days')}`),
@@ -206,24 +192,21 @@ test('tracks an edit inside a commented text-box range and keeps the comment', a
         textBoxParagraph('Lead', `${run('Pay within ')}${commented(0, '45')}${run(' days')}`),
       [[0, 'Check the term']],
     ),
-  }));
-
-  const compared = await when('the documents are compared', async () =>
-    (await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS)).document);
-
-  await then('the edit is tracked in the box and the comment still resolves', async () => {
-    expect(await textBoxRevisions(compared)).toEqual({ ins: '45', del: '30' });
-    await assertCommentsResolve(compared, { 0: 'Check the term' });
-    await assertFaithfulRedline(original, revised, compared);
   });
+
+  const compared = await (await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS)).document;
+
+  expect(await textBoxRevisions(compared)).toEqual({ ins: '45', del: '30' });
+  await assertCommentsResolve(compared, { 0: 'Check the term' });
+  await assertFaithfulRedline(original, revised, compared);
 });
 
-test('tracks an edit beside a comment anchored in a text box, with a body comment too', async ({
-  given,
-  when,
-  then,
-}: AllureBddContext) => {
-  const { original, revised } = await given('a body comment and a text-box comment, with edits in both stories', async () => ({
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.4.4
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.4.2
+// @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+test('tracks an edit beside a comment anchored in a text box, with a body comment too', async () => {
+  const { original, revised } = await ({
     original: await buildPackage(
       `<w:p>${commented(1, 'The parties agree.')}</w:p>` +
         textBoxParagraph('Lead', `${run('Pay within ')}${commented(0, '30')}${run(' days')}`),
@@ -234,24 +217,21 @@ test('tracks an edit beside a comment anchored in a text box, with a body commen
         textBoxParagraph('Lead', `${run('Pay within ')}${commented(0, '30')}${run(' business days')}`),
       [[0, 'Check the term'], [1, 'Body note']],
     ),
-  }));
-
-  const compared = await when('the documents are compared', async () =>
-    (await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS)).document);
-
-  await then('both comments resolve and both edits are tracked', async () => {
-    expect((await textBoxRevisions(compared)).ins).toContain('business');
-    await assertCommentsResolve(compared, { 0: 'Check the term', 1: 'Body note' });
-    await assertFaithfulRedline(original, revised, compared);
   });
+
+  const compared = await (await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS)).document;
+
+  expect((await textBoxRevisions(compared)).ins).toContain('business');
+  await assertCommentsResolve(compared, { 0: 'Check the term', 1: 'Body note' });
+  await assertFaithfulRedline(original, revised, compared);
 });
 
-test('tracks a comment added inside a text box', async ({
-  given,
-  when,
-  then,
-}: AllureBddContext) => {
-  const { original, revised } = await given('a text box that gains a comment on "30"', async () => ({
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.4.4
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.4.2
+// @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+test('tracks a comment added inside a text box', async () => {
+  const { original, revised } = await ({
     original: await buildPackage(
       `<w:p>${run('Body')}</w:p>` +
         textBoxParagraph('Lead', `${run('Pay within 30 days')}`),
@@ -262,23 +242,20 @@ test('tracks a comment added inside a text box', async ({
         textBoxParagraph('Lead', `${run('Pay within ')}${commented(0, '45')}${run(' days')}`),
       [[0, 'New term']],
     ),
-  }));
-
-  const compared = await when('the documents are compared', async () =>
-    (await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS)).document);
-
-  await then('the new comment resolves in the merged comments part', async () => {
-    await assertCommentsResolve(compared, { 0: 'New term' });
-    await assertFaithfulRedline(original, revised, compared);
   });
+
+  const compared = await (await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS)).document;
+
+  await assertCommentsResolve(compared, { 0: 'New term' });
+  await assertFaithfulRedline(original, revised, compared);
 });
 
-test('keeps the definition of a comment removed from a text box', async ({
-  given,
-  when,
-  then,
-}: AllureBddContext) => {
-  const { original, revised } = await given('a commented text box whose comment and term are both dropped', async () => ({
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.4.4
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.4.2
+// @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+test('keeps the definition of a comment removed from a text box', async () => {
+  const { original, revised } = await ({
     original: await buildPackage(
       `<w:p>${run('Body')}</w:p>` +
         textBoxParagraph('Lead', `${run('Pay within ')}${commented(0, '30')}${run(' days')}`),
@@ -289,23 +266,20 @@ test('keeps the definition of a comment removed from a text box', async ({
         textBoxParagraph('Lead', `${run('Pay within 45 days')}`),
       [],
     ),
-  }));
-
-  const compared = await when('the documents are compared', async () =>
-    (await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS)).document);
-
-  await then('the deleted anchor still resolves to its comment', async () => {
-    await assertCommentsResolve(compared, { 0: 'Old term' });
-    await assertFaithfulRedline(original, revised, compared);
   });
+
+  const compared = await (await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS)).document;
+
+  await assertCommentsResolve(compared, { 0: 'Old term' });
+  await assertFaithfulRedline(original, revised, compared);
 });
 
-test('gives distinct comments that share an id across the two sides distinct ids', async ({
-  given,
-  when,
-  then,
-}: AllureBddContext) => {
-  const { original, revised } = await given('id 0 names one comment in the original box and another in the revised box', async () => ({
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.4.4
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.4.2
+// @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+test('gives distinct comments that share an id across the two sides distinct ids', async () => {
+  const { original, revised } = await ({
     original: await buildPackage(
       `<w:p>${run('Body')}</w:p>` +
         textBoxParagraph('Lead', `${run('Pay within ')}${commented(0, '30')}${run(' days')}`),
@@ -316,71 +290,64 @@ test('gives distinct comments that share an id across the two sides distinct ids
         textBoxParagraph('Lead', `${run('Pay within 45 days, ')}${commented(0, 'net')}`),
       [[0, 'New term']],
     ),
-  }));
+  });
 
-  const compared = await when('the documents are compared', async () =>
-    (await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS)).document);
+  const compared = await (await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS)).document;
 
-  await then('both comments survive under unique ids', async () => {
+  {
     const bindings = await commentBindings(compared);
     expect(new Set(bindings.defined).size).toBe(bindings.defined.length);
     expect([...bindings.texts.values()].sort()).toEqual(['New term', 'Old term']);
     for (const id of [...bindings.referenced, ...bindings.ranged]) expect(bindings.defined).toContain(id);
     await assertFaithfulRedline(original, revised, compared);
-  });
+  }
 });
 
-test('tracks an inserted text box that carries a comment', async ({
-  given,
-  when,
-  then,
-}: AllureBddContext) => {
-  const { original, revised } = await given('a revised document that adds a commented text box', async () => ({
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.4.4
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.4.2
+// @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+test('tracks an inserted text box that carries a comment', async () => {
+  const { original, revised } = await ({
     original: await buildPackage(`<w:p>${run('Body')}</w:p>`, []),
     revised: await buildPackage(
       `<w:p>${run('Body')}</w:p>` +
         textBoxParagraph('Lead', `${run('Pay within ')}${commented(0, '45')}${run(' days')}`),
       [[0, 'New box']],
     ),
-  }));
-
-  const compared = await when('the documents are compared', async () =>
-    (await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS)).document);
-
-  await then('the box is tracked as inserted and its comment resolves', async () => {
-    await assertCommentsResolve(compared, { 0: 'New box' });
-    await assertFaithfulRedline(original, revised, compared);
   });
+
+  const compared = await (await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS)).document;
+
+  await assertCommentsResolve(compared, { 0: 'New box' });
+  await assertFaithfulRedline(original, revised, compared);
 });
 
-test('tracks a deleted text box that carries a comment', async ({
-  given,
-  when,
-  then,
-}: AllureBddContext) => {
-  const { original, revised } = await given('a revised document that drops a commented text box', async () => ({
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.4.4
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.4.2
+// @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+test('tracks a deleted text box that carries a comment', async () => {
+  const { original, revised } = await ({
     original: await buildPackage(
       `<w:p>${run('Body')}</w:p>` +
         textBoxParagraph('Lead', `${run('Pay within ')}${commented(0, '30')}${run(' days')}`),
       [[0, 'Old box']],
     ),
     revised: await buildPackage(`<w:p>${run('Body')}</w:p>`, []),
-  }));
-
-  const compared = await when('the documents are compared', async () =>
-    (await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS)).document);
-
-  await then('the box is tracked as deleted and its comment resolves', async () => {
-    await assertCommentsResolve(compared, { 0: 'Old box' });
-    await assertFaithfulRedline(original, revised, compared);
   });
+
+  const compared = await (await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS)).document;
+
+  await assertCommentsResolve(compared, { 0: 'Old box' });
+  await assertFaithfulRedline(original, revised, compared);
 });
 
-test('keeps comment threading rows bound when comment paragraph ids collide across the sides', async ({
-  given,
-  when,
-  then,
-}: AllureBddContext) => {
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.4.4
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.4.2
+// @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+test('keeps comment threading rows bound when comment paragraph ids collide across the sides', async () => {
   const W14 = 'http://schemas.microsoft.com/office/word/2010/wordml';
   const W15 = 'http://schemas.microsoft.com/office/word/2012/wordml';
   const fixture = async (term: string, note: string): Promise<Buffer> => {
@@ -398,15 +365,14 @@ test('keeps comment threading rows bound when comment paragraph ids collide acro
     );
     return archive.save();
   };
-  const { original, revised } = await given('two different comments that share id 0 and paragraph id 00000009', async () => ({
+  const { original, revised } = await ({
     original: await fixture('30', 'Old term'),
     revised: await fixture('45', 'New term'),
-  }));
+  });
 
-  const compared = await when('the documents are compared', async () =>
-    (await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS)).document);
+  const compared = await (await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS)).document;
 
-  await then('every threading row names a comment paragraph in the output', async () => {
+  {
     const archive = await DocxArchive.load(compared);
     const paragraphIds = new Set(
       Array.from(parseXml((await archive.getFile('word/comments.xml'))!).getElementsByTagNameNS(W_NS, 'p'))
@@ -421,5 +387,5 @@ test('keeps comment threading rows bound when comment paragraph ids collide acro
     const bindings = await commentBindings(compared);
     expect([...bindings.texts.values()].sort()).toEqual(['New term', 'Old term']);
     await assertFaithfulRedline(original, revised, compared);
-  });
+  }
 });

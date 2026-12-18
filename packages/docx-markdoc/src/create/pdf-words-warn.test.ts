@@ -1,21 +1,13 @@
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect } from 'vitest';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { defaultPdfRenderTools, type PdfRenderTools } from '../pdf/tools.js';
 import { parseCreateCliArgs, runCreateCommand } from './cli-create.js';
 import { comparePdfWords, projectSourceText } from './oracle.js';
 import { LISTED_PDF_WORD_MISMATCHES, PDF_WORDS_WARNING, pdfWordMismatches, pdfWordsWarning } from './pdf-words-warn.js';
 import { readCreatedDocx } from './readback.js';
 import { TOC_PAGE_ROUNDS } from './toc-page-numbers.js';
-
-const TEST_FEATURE = 'add-created-pdf-words-warn';
-const test = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Issue 1788 a PDF word mismatch reported as a warning',
-  severity: 'critical',
-});
 
 /** Two legal articles and a page-numbered table of contents: small enough to fake a render of. */
 const SHORT = [
@@ -82,7 +74,7 @@ type Failure = Error & { code?: string; reportPath?: string | null };
 const failureOf = (run: Promise<unknown>): Promise<Failure | undefined> => run.then(() => undefined, (caught: Failure) => caught);
 
 describe('Traceability: a PDF word mismatch reported as a warning', () => {
-  test.openspec('[SDX-MDOC-PDFWORDS-01] by default a PDF word mismatch refuses the build and --pdf-words warn publishes it as a listed warning')(
+  test(
     'Scenario: by default a PDF word mismatch refuses the build and --pdf-words warn publishes it as a listed warning',
     async () => {
       const dir = await scratch('sdx-pdf-words-warn-');
@@ -121,7 +113,7 @@ describe('Traceability: a PDF word mismatch reported as a warning', () => {
         expect(certificate.pdf.words.passed).toBe(false);
 
         // A clean render under --pdf-words warn is an ordinary verified build: no warning, no marks.
-        const clean = await runCreateCommand([file, path.join(dir, 'clean'), '--require-pdf', '--pdf-words=warn'], { renderTools: fakeRenderer() });
+        const clean = await runCreateCommand([file, path.join(dir, 'clean'), '--pdf-words=warn'], { renderTools: fakeRenderer() });
         expect(clean.warnings).toEqual([]);
         expect(clean.summary).toContain('pdf words ok');
         const cleanCertificate = JSON.parse(await readFile(clean.outputs.certificate, 'utf8'));
@@ -177,7 +169,7 @@ describe('Traceability: a PDF word mismatch reported as a warning', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-PDFWORDS-02] --pdf-words warn still refuses a contents page mismatch, missing required text and a failed render')(
+  test(
     'Scenario: --pdf-words warn still refuses a contents page mismatch, missing required text and a failed render',
     async () => {
       const dir = await scratch('sdx-pdf-words-warn-refuse-');
@@ -233,8 +225,8 @@ describe('Traceability: a PDF word mismatch reported as a warning', () => {
       }
       // The flag: fail (the default) or warn, once, and never with --no-pdf.
       expect(parseCreateCliArgs(['a.mdoc', 'out']).pdfWords).toBe('fail');
-      expect(parseCreateCliArgs(['a.mdoc', 'out', '--pdf-words', 'warn']).pdfWords).toBe('warn');
-      expect(parseCreateCliArgs(['a.mdoc', 'out', '--pdf-words=fail']).pdfWords).toBe('fail');
+      expect(parseCreateCliArgs(['a.mdoc', 'out', '--pdf-words', 'warn'])).toMatchObject({ pdf: true, pdfWords: 'warn' });
+      expect(parseCreateCliArgs(['a.mdoc', 'out', '--pdf-words=fail'])).toMatchObject({ pdf: true, pdfWords: 'fail' });
       expect(() => parseCreateCliArgs(['a.mdoc', 'out', '--pdf-words'])).toThrow(/--pdf-words requires fail or warn/u);
       expect(() => parseCreateCliArgs(['a.mdoc', 'out', '--pdf-words', 'ignore'])).toThrow(/--pdf-words requires fail or warn/u);
       expect(() => parseCreateCliArgs(['a.mdoc', 'out', '--pdf-words=', 'warn'])).toThrow(/--pdf-words requires fail or warn/u);
@@ -243,7 +235,7 @@ describe('Traceability: a PDF word mismatch reported as a warning', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-PDFWORDS-01] by default a PDF word mismatch refuses the build and --pdf-words warn publishes it as a listed warning')(
+  test(
     'Scenario: a run-in heading whose paragraph runs on across a page break is placed by its heading words when the word check fails',
     async () => {
       // Issue 1837: with run-in Section headings, a contents entry's paragraph is the heading and the body text after
@@ -282,7 +274,7 @@ const realTools = defaultPdfRenderTools();
 const describeWithLibreOffice = realTools.resolve('soffice') && realTools.resolve('pdftotext') ? describe : describe.skip;
 
 describeWithLibreOffice('Traceability: a PDF word mismatch reported as a warning in a real LibreOffice PDF', () => {
-  test.openspec('[SDX-MDOC-PDFWORDS-01] by default a PDF word mismatch refuses the build and --pdf-words warn publishes it as a listed warning')(
+  test(
     'Scenario: a real LibreOffice PDF whose text layer lost a word refuses by default and is published with cached page numbers under --pdf-words warn',
     async () => {
       const dir = await scratch('sdx-pdf-words-warn-real-');

@@ -40,8 +40,12 @@
  * tracked paragraph mark, or carries a `w:sectPrChange`, are left alone: their
  * references are not the ones a reader shows on both projections. So are
  * slots that show the same part on both sides (a reference allocation) and
- * slots whose display switch (`w:titlePg`, `w:evenAndOddHeaders`) differs,
- * whose pages the section-aligned pairing redlines (#1390).
+ * slots whose `w:titlePg` differs and that the revised document binds, whose
+ * pages the section-aligned pairing redlines (#1390). A slot with a differing
+ * `w:titlePg` that the revised document leaves blank is normalized: the
+ * pairing would have no revised part to splice the original's story into
+ * (#1665). `w:evenAndOddHeaders` never differs here: the comparison turns it
+ * on in both inputs first when either has it on (`alignEvenAndOddHeaders`).
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.10.5
  * @conformance ECMA-376 edition 5, Part 1 § 17.10.2
@@ -49,9 +53,11 @@
  * @see https://github.com/UseJunior/safe-docx/issues/1394
  * @see https://github.com/UseJunior/safe-docx/issues/944
  * @see https://github.com/UseJunior/safe-docx/issues/1475
+ * @see https://github.com/UseJunior/safe-docx/issues/1665
  */
 
 import { countOperation, posix } from '@usejunior/docx-core';
+import { readSettingsXml } from './settingsPart.js';
 import { XMLSerializer } from '@xmldom/xmldom';
 import {
   DocxArchive,
@@ -78,7 +84,6 @@ const CONTENT_TYPES_NS = 'http://schemas.openxmlformats.org/package/2006/content
 const W14_NS = 'http://schemas.microsoft.com/office/word/2010/wordml';
 const DOCUMENT_RELATIONSHIPS_PATH = 'word/_rels/document.xml.rels';
 const CONTENT_TYPES_PATH = '[Content_Types].xml';
-const SETTINGS_RELATIONSHIP = `${R_NS}/settings`;
 
 const STORY_RELATIONSHIP: Record<StoryKind, string> = {
   header: `${R_NS}/header`,
@@ -153,17 +158,9 @@ function hasTrackedSectionHistory(sectPr: Element): boolean {
   return false;
 }
 
-async function settingsXml(archive: DocxArchive, relationships: Document): Promise<string | null> {
-  const relationship = Array.from(
-    relationships.getElementsByTagNameNS(PACKAGE_RELATIONSHIPS_NS, 'Relationship'),
-  ).find((element) => element.getAttribute('Type') === SETTINGS_RELATIONSHIP);
-  const target = relationship?.getAttribute('Target');
-  const path = target ? posix.normalize(posix.join('word', target)).replace(/^\/+/u, '') : 'word/settings.xml';
-  return archive.getFile(path);
-}
 
-async function sideState(buffer: Buffer): Promise<SideState | undefined> {
-  const archive = await DocxArchive.load(buffer);
+async function sideState(buffer: Buffer, loaded?: DocxArchive): Promise<SideState | undefined> {
+  const archive = loaded ?? await DocxArchive.load(buffer);
   const documentXml = await archive.getDocumentXml();
   // A package with no document relationships binds no story; it gets an
   // empty table the added reference can go into.
@@ -173,7 +170,7 @@ async function sideState(buffer: Buffer): Promise<SideState | undefined> {
   const bindings = resolveEffectiveStoryBindings({
     documentXml,
     relationshipsXml,
-    settingsXml: await settingsXml(archive, relationships),
+    settingsXml: await readSettingsXml(archive),
   });
   if (!bindings.ok) return undefined;
   const document = parseXml(documentXml);
@@ -276,9 +273,10 @@ function addContentTypeOverride(contentTypesXml: string, partPath: string, kind:
 export async function normalizeExplicitStorySlots(
   original: Buffer,
   revised: Buffer,
+  loaded?: { original: DocxArchive; revised: DocxArchive },
 ): Promise<StorySlotNormalization> {
   try {
-    return await normalizeReadableStorySlots(original, revised);
+    return await normalizeReadableStorySlots(original, revised, loaded);
   } catch (error) {
     // An input whose XML this pass cannot parse is left as it is, so the
     // comparison reports it with its own typed error. Admission has already
@@ -380,9 +378,15 @@ function alignSections(original: SideState, revised: SideState): Array<[number, 
 async function normalizeReadableStorySlots(
   original: Buffer,
   revised: Buffer,
+  loaded?: { original: DocxArchive; revised: DocxArchive },
 ): Promise<StorySlotNormalization> {
   const unchanged: StorySlotNormalization = { original, revised, slots: [] };
-  const [originalState, revisedState] = await Promise.all([sideState(original), sideState(revised)]);
+  // Packages already loaded in the state of `original` and `revised` (by the
+  // even/odd alignment, #1665) are read as they are.
+  const [originalState, revisedState] = await Promise.all([
+    sideState(original, loaded?.original),
+    sideState(revised, loaded?.revised),
+  ]);
   if (!originalState || !revisedState) return unchanged;
   const alignedSections = alignSections(originalState, revisedState);
 
@@ -428,10 +432,20 @@ async function normalizeReadableStorySlots(
         // The same part on both sides is a reference allocation, not a
         // change in what the slot shows; it is left to the story pairing.
         if (left.targetPath === right.targetPath) continue;
-        // Where a display switch (w:titlePg, w:evenAndOddHeaders) differs,
-        // the slot's pages show another role's story on one side; the
-        // section-aligned pairing redlines what those pages showed (#1390).
-        if (left.displayed !== right.displayed) continue;
+        // Where w:titlePg differs, the slot's pages show another role's story
+        // on one side; the section-aligned pairing redlines what those pages
+        // showed (#1390). (w:evenAndOddHeaders is the same on both sides by
+        // now, #1665.)
+        // That pairing splices into the revised side's part, so a slot the
+        // revised document leaves blank (no reference, nothing inherited)
+        // has nothing to pair: it gets a blank story like any other slot,
+        // and the original's story there is tracked as deleted. The revised
+        // document shows the same pages, since the slot was blank or not
+        // shown there (#1665). Across a changed section count it is left
+        // alone (#1475).
+        if (left.displayed !== right.displayed && (sectionCountChanged || right.targetPath !== undefined)) {
+          continue;
+        }
         if (
           sharedAcrossAlignedSections(originalShowings, left.targetPath) ||
           sharedAcrossAlignedSections(revisedShowings, right.targetPath)

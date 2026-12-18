@@ -24,10 +24,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { auditSectPr, DocxArchive, DocxDocument, OOXML, parseXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { testAllure } from '../testing/allure-test.js';
 import { extractRoundTripComparisonText } from '../fieldComparisonSemantics.js';
 import { compareDocumentsAtomizer } from './pipeline.js';
 import { compareSourceProjectedFormattingFidelity } from './formattingFidelity.js';
@@ -38,17 +37,6 @@ import {
   pageStorySlots,
   resolveEffectiveStoryBindings,
 } from './effectiveStoryBindings.js';
-
-const TEST_FEATURE = 'docx-comparison';
-
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.32' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.5' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.2' },
-  );
 
 const W_NS = OOXML.W_NS;
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -194,6 +182,9 @@ const THREE_SECTION_PARTS: Part[] = [
 const sectionRefs = (letter: string): string => ref('header', `rIdHeader${letter}`) + ref('footer', `rIdFooter${letter}`);
 
 describe('index-shifted section and header/footer entries the redline represents (#1427)', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   test('a deleted last section break whose following section keeps its own stories, plus a body edit, reports nothing', async () => {
     // The #1416 smoke (c) shape, as in the NVCA Stock Purchase Agreement:
     // three sections, each with its own header and footer; the revision
@@ -213,6 +204,9 @@ describe('index-shifted section and header/footer entries the redline represents
     expect(result.unrepresentedChanges).toBeUndefined();
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   test('a deleted last section break whose footers show a PAGE field, plus a body edit, reports nothing', async () => {
     // A page-number field reads no other story, so its footers are still
     // compared slot by slot.
@@ -236,6 +230,9 @@ describe('index-shifted section and header/footer entries the redline represents
     expect(result.unrepresentedChanges).toBeUndefined();
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   test('a deleted middle section with its own stories reports none of the later sections', async () => {
     const body = (keepMiddle: boolean): string =>
       sectionEnd('Section A.', sectionRefs('A') + LAYOUT) +
@@ -277,6 +274,9 @@ describe('section breaks carried on tracked paragraph marks or w:sectPrChange (#
     },
   ];
   for (const scenario of cases) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
     test(`${scenario.label}: no section entry`, async () => {
       const original = await packageWith(scenario.original, LAYOUT, []);
       const revised = await packageWith(scenario.revised, LAYOUT, []);
@@ -300,6 +300,9 @@ describe('a footer text-box change carried by native revisions in the footer (#1
       '</w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>',
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   test('the issue repro reports no footer entry', async () => {
     const original = await packageWith(paragraph('Body one.'), ref('footer', 'rIdF') + LAYOUT, [textBoxFooter('Footer box old')]);
     const revised = await packageWith(paragraph('Body one, amended.'), ref('footer', 'rIdF') + LAYOUT, [textBoxFooter('Footer box new')]);
@@ -318,6 +321,9 @@ describe('a footer text-box change carried by native revisions in the footer (#1
 });
 
 describe('changes the redline still does not carry stay listed', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   test('a header dropped from a surviving section stays listed when a represented break deletion shifts the indexes', async () => {
     // Section B (which inherits its stories) loses its break, which is
     // represented, and the surviving first section drops its header, which
@@ -343,6 +349,9 @@ describe('changes the redline still does not carry stay listed', () => {
     ]);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   test('a changed footer field stays listed when a represented break deletion shifts the indexes', async () => {
     // Header/footer stories are redlined only when their field scaffold is
     // unchanged, so a PAGE -> NUMPAGES footer field keeps the revised footer
@@ -370,10 +379,13 @@ describe('changes the redline still does not carry stay listed', () => {
     expect((result.unrepresentedChanges ?? []).filter((change) => change.scope === 'section')).toEqual([]);
   });
 
-  test('turning different even pages off stays listed when a represented break deletion shifts the indexes', async () => {
-    // settings.xml carries no revision markup, so Reject All keeps the
-    // revised w:evenAndOddHeaders and the original's even pages lose their
-    // story (fail-closed in #1412).
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  test('turning different even pages off is reported, not listed per story, when a represented break deletion shifts the indexes', async () => {
+    // settings.xml carries no revision markup; the redline keeps
+    // w:evenAndOddHeaders on, as Word does, so Reject All shows every page of
+    // the original and the switch itself is reported (#1665).
     const parts: Part[] = [
       story('rIdFooter', 'footer', 'footer1.xml', 'Odd footer'),
       story('rIdEven', 'footer', 'footer2.xml', 'Even footer'),
@@ -393,16 +405,22 @@ describe('changes the redline still does not carry stay listed', () => {
 
     const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
-    expect(await shownPages(result.document, rejectAllChanges)).not.toEqual(await shownPages(original));
-    expect(result.unrepresentedChanges).toEqual(expect.arrayContaining([
-      expect.objectContaining({ scope: 'footer', role: 'even' }),
-    ]));
+    expect(await shownPages(result.document, rejectAllChanges)).toEqual(await shownPages(original));
+    expect(result.unrepresentedChanges).toEqual([{
+      scope: 'settings',
+      kind: 'removed',
+      sectionIndex: 0,
+      setting: { name: 'w:evenAndOddHeaders', partPath: 'word/settings.xml', projection: 'accept' },
+    }]);
   });
 
   for (const [label, before, after] of [
     ['fill', 'style="width:100pt;height:50pt" fillcolor="red"', 'style="width:100pt;height:50pt" fillcolor="blue"'],
     ['height', 'style="width:100pt;height:50pt" fillcolor="red"', 'style="width:100pt;height:200pt" fillcolor="red"'],
   ] as const) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
     test(`an empty header text box whose ${label} changes stays listed`, async () => {
       // The box shows no text, but its carrier still draws a shape the
       // redline does not track; it must not read as a blank story.
@@ -436,6 +454,9 @@ describe('changes the redline still does not carry stay listed', () => {
   ] as const;
   for (const [label, contentXml] of TALL_EMPTY_HEADERS) {
     for (const kind of ['added', 'removed'] as const) {
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+      // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+      // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
       test(`a header with no text but ${label} is tracked as content when ${kind} on a surviving section`, async () => {
         // The header shows no text, but its empty paragraphs take up room and
         // push the body down, so a blank story never stands in for it. The
@@ -475,6 +496,9 @@ describe('changes the redline still does not carry stay listed', () => {
 
   for (const [label, contentXml] of TALL_EMPTY_HEADERS) {
     for (const kind of ['removed', 'added'] as const) {
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+      // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+      // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
       test(`a first-page header with no text but ${label} is tracked when ${kind} with a section break and a default header edit`, async () => {
         // The section-aligned story pairing reads a part with no text as no
         // part; its index-based drop used to hide this entry before the
@@ -503,6 +527,9 @@ describe('changes the redline still does not carry stay listed', () => {
   }
 
   for (const [label, space] of [['no-break space', '\u00a0'], ['em space', '\u2003']] as const) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
     test(`a header ${label} the compared package does not track stays listed`, async () => {
       // Word drops only XML white space from an unpreserved w:t, so a leading
       // ${label} is shown text; an untracked compared package (the revised
@@ -527,6 +554,9 @@ describe('changes the redline still does not carry stay listed', () => {
     });
   }
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   test('the package check keeps preserved spaces removed from an Office Math run in a header', async () => {
     // Only indentation between WordprocessingML elements is dropped from the
     // story identity; preserved white space in m:t is shown text (Codex round 4).
@@ -587,6 +617,9 @@ describe('changes the redline still does not carry stay listed', () => {
     },
   ] as const;
   for (const formatting of FORMATTING_PARTS) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
     test(`a header whose ${formatting.label} changes stays listed when only its reference allocation differs`, async () => {
       // The header part is the same on both sides, but a definition it
       // depends on changes in a part the redline does not track. Story
@@ -624,6 +657,9 @@ describe('changes the redline still does not carry stay listed', () => {
     });
   }
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   test('a header whose default tab stop changes in settings stays listed when only its reference allocation differs', async () => {
     // w:defaultTabStop sets where an automatic tab lands; settings.xml has no
     // revision markup, so the compared package keeps the revised value
@@ -643,6 +679,9 @@ describe('changes the redline still does not carry stay listed', () => {
     ]));
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   test('a header whose theme changes only by which theme part the document relationship names stays listed', async () => {
     // Both packages hold the same two theme parts; only the relationship
     // target moves from black to red (Codex round 8).
@@ -678,9 +717,13 @@ describe('changes the redline still does not carry stay listed', () => {
     ]));
   });
 
-  test('w:evenAndOddHeaders turned on in a settings part with a non-default name stays listed', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  test('w:evenAndOddHeaders turned on in a settings part with a non-default name is reported against that part', async () => {
     // The page check reads the settings part the document relationship
-    // names, not a fixed word/settings.xml (Codex round 8).
+    // names, not a fixed word/settings.xml (Codex round 8); the switch change
+    // is reported against that part (#1665).
     const moveSettings = async (buffer: Buffer): Promise<Buffer> => {
       const archive = await DocxArchive.load(buffer);
       archive.setFile('word/brand-settings.xml', (await archive.getFile('word/settings.xml'))!);
@@ -704,12 +747,17 @@ describe('changes the redline still does not carry stay listed', () => {
 
     const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
-    expect(result.unrepresentedChanges ?? []).not.toEqual([]);
-    expect(result.unrepresentedChanges).toEqual(expect.arrayContaining([
-      expect.objectContaining({ scope: 'header', sectionIndex: 1 }),
-    ]));
+    expect(result.unrepresentedChanges).toEqual([{
+      scope: 'settings',
+      kind: 'added',
+      sectionIndex: 0,
+      setting: { name: 'w:evenAndOddHeaders', partPath: 'word/brand-settings.xml', projection: 'reject' },
+    }]);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   test('a header DOCPROPERTY field whose custom property changes stays listed when only its reference allocation differs', async () => {
     // docProps/custom.xml has no revision markup; the compared package keeps
     // the revised property value the field shows once updated (Codex round 9).
@@ -752,6 +800,9 @@ describe('changes the redline still does not carry stay listed', () => {
     ['', '<w:r><w:instrText xml:space="preserve"> LASTSAVEDBY </w:instrText></w:r>'],
     [' split over two runs', '<w:r><w:instrText xml:space="preserve"> LAST</w:instrText></w:r><w:r><w:instrText xml:space="preserve">SAVEDBY </w:instrText></w:r>'],
   ] as const) {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   test(`a header LASTSAVEDBY field${label} whose last-saved-by property changes stays listed when only its reference allocation differs`, async () => {
     // cp:lastModifiedBy is rewritten on every save and left out of the
     // environment digest, but not while a header field can show it
@@ -787,6 +838,9 @@ describe('changes the redline still does not carry stay listed', () => {
       `<w:sdtContent><w:p><w:r><w:t>${shown}</w:t></w:r></w:p></w:sdtContent></w:sdt>`,
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   test('a header content control bound to the last-saved-by property stays listed when that property changes and only its reference allocation differs', async () => {
     // A data-bound control shows a document property without any field, so
     // cp:lastModifiedBy stays in the environment digest (Codex round 12).
@@ -811,6 +865,9 @@ describe('changes the redline still does not carry stay listed', () => {
     ]));
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   test('a header content control bound to a custom XML attribute named rsid stays listed when that attribute changes and only its reference allocation differs', async () => {
     // Only WordprocessingML editing-session ids are left out of the
     // environment; a custom XML attribute that happens to be named rsid is
@@ -840,6 +897,9 @@ describe('changes the redline still does not carry stay listed', () => {
       (selected: 'Alice' | 'Bob'): string => `<b:brand xmlns:b="urn:review:brand" xmlns:a="urn:review:brand">${(['Alice', 'Bob'] as const)
         .map((name) => (name === selected ? `<a:value>${name}</a:value>` : `<b:value>${name}</b:value>`)).join('')}</b:brand>`],
   ] as const) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
     test(`a header content control whose XPath selects custom XML by ${label} stays listed when the selection moves and only its reference allocation differs`, async () => {
       // A binding's XPath can observe what a canonical form drops, so custom
       // XML is compared by its stored bytes (Codex round 18).
@@ -862,6 +922,9 @@ describe('changes the redline still does not carry stay listed', () => {
   }
 
   for (const extensionType of ['https://example.org/review/webSettings', 'https://example.org/review/styles']) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
     test(`a custom XML store also named by the extension relationship ${extensionType} keeps its stored bytes when a bound comment-selected value moves`, async () => {
       // Roles are matched by exact relationship type, and a part is
       // normalized only when every relationship naming it has a normalizing
@@ -889,6 +952,9 @@ describe('changes the redline still does not carry stay listed', () => {
     });
   }
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   test('a header content control bound to a w:ins element inside custom XML stays listed when its value changes and only its reference allocation differs', async () => {
     // Accept/Reject All resolves revisions only in the parts that hold them;
     // a w:ins element inside a custom XML store is data (Codex round 17).
@@ -910,6 +976,9 @@ describe('changes the redline still does not carry stay listed', () => {
     ]));
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   test('a header content control bound to a w:zoom element inside custom XML stays listed when its value changes and only its reference allocation differs', async () => {
     // View state is left out only of the settings part; the same element
     // inside a custom XML store is data a bound control shows (Codex round 13).
@@ -930,6 +999,9 @@ describe('changes the redline still does not carry stay listed', () => {
     ]));
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   test('a custom XML store at word/comments.xml bound to a header control stays listed when it changes and only its reference allocation differs', async () => {
     // A part is left out as comments only when a comments relationship names
     // it; here a customXml relationship does (Codex round 13).
@@ -957,6 +1029,9 @@ describe('changes the redline still does not carry stay listed', () => {
     ['REF', ' REF Brand '],
     ['bare bookmark', ' Brand '],
   ] as const) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
     test(`a header ${label} field whose bookmark moves without a tracked change stays listed when only its reference allocation differs`, async () => {
       // The field shows text from the body, where a bookmark move is not a
       // revision; a header field that reads another story keeps every
@@ -996,6 +1071,9 @@ describe('changes the redline still does not carry stay listed', () => {
     }
   };
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   test('a last-saved-by property no header/footer shows does not keep an allocation-only header entry listed', async () => {
     // cp:lastModifiedBy is rewritten on every save; with no field or binding
     // that shows it, the core properties part the package root names is
@@ -1020,6 +1098,9 @@ describe('changes the redline still does not carry stay listed', () => {
     expect((result.unrepresentedChanges ?? []).filter((change) => change.scope === 'header')).toEqual([]);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   test('a header DOCPROPERTY field whose custom property is linked to a moved bookmark stays listed when only its reference allocation differs', async () => {
     // A linked custom property (linkTarget) shows the bookmarked text of
     // another story (Codex round 15).
@@ -1053,6 +1134,9 @@ describe('changes the redline still does not carry stay listed', () => {
     ]));
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   test('a header mc:Choice whose required prefix is rebound stays listed when only its reference allocation differs', async () => {
     // Requires names a namespace by prefix; rebinding the prefix changes
     // which branch Word shows without changing any other character (Codex
@@ -1080,6 +1164,9 @@ describe('changes the redline still does not carry stay listed', () => {
     ]));
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   test('a section whose mc:Choice required prefix is rebound on the document element stays listed beside a tracked page-size change', async () => {
     // The w:sectPrChange snapshot restores the page size, but the prefix the
     // section's mc:Choice requires is declared on w:document, outside the
@@ -1104,6 +1191,9 @@ describe('changes the redline still does not carry stay listed', () => {
     expect(result.unrepresentedChanges).toEqual(expect.arrayContaining([{ scope: 'section', kind: 'changed', sectionIndex: 0 }]));
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   test('a section whose mc:ProcessContent on the document element is removed stays listed beside a tracked page-size change', async () => {
     // ProcessContent declared on w:document decides whether the section's
     // wrapped w:pgMar applies; the w:sectPrChange snapshot cannot restore an
@@ -1130,6 +1220,9 @@ describe('changes the redline still does not carry stay listed', () => {
   // INFO and DOCPROPERTY aliases of the same values are classified by their
   // argument (Codex round 22).
   for (const keyword of ['NUMPAGES', 'SECTIONPAGES', 'NUMWORDS', 'INFO FILESIZE', 'INFO NUMPAGES', 'DOCPROPERTY Bytes', 'DOCPROPERTY Pages']) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
     test(`a header ${keyword} field does not keep an allocation-only header entry listed when the stories it reads match`, async () => {
       // A page total, statistic or file property is what the reader computes
       // from the other stories, not header content. Reject All and Accept All
@@ -1156,6 +1249,9 @@ describe('changes the redline still does not carry stay listed', () => {
     ['simple', 'simple', 'B', 'ytes'],
     ['simple', 'simple', 'P', 'ages'],
   ] as const) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
     test(`a header DOCPROPERTY field whose property name ${stem}${suffix} comes from a nested ${label} field does not keep an allocation-only header entry listed when the stories it reads match`, async () => {
       // DOCPROPERTY "B{ DOCVARIABLE Suffix }" names Bytes once the nested
       // field is evaluated. A nested field is read as one that may show
@@ -1181,6 +1277,9 @@ describe('changes the redline still does not carry stay listed', () => {
     });
   }
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   test('a header altChunk whose target content type changes stays listed when only its reference allocation differs', async () => {
     // The content-type index is not compared as a part, but each part's
     // resolved content type is: it decides whether Word imports the chunk as
@@ -1209,6 +1308,9 @@ describe('changes the redline still does not carry stay listed', () => {
     ]));
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   test('a numbering picture bullet whose relationship target swaps stays listed when only its reference allocation differs', async () => {
     // numbering.xml names its picture by relationship id; swapping the two
     // targets in numbering.xml.rels changes the bullet without changing any
@@ -1251,6 +1353,9 @@ describe('changes the redline still does not carry stay listed', () => {
     ]));
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   test('a w:titlePg the snapshot cannot undo in Word stays listed', async () => {
     // w:sectPrChange snapshots are applied property by property by Word: a
     // snapshot without w:titlePg leaves the revised title page in place on
@@ -1270,6 +1375,9 @@ describe('changes the redline still does not carry stay listed', () => {
     expect(result.unrepresentedChanges).toEqual([{ scope: 'section', kind: 'changed', sectionIndex: 0 }]);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   test('an orientation change whose snapshot omits w:orient stays listed', async () => {
     const original = await packageWith(sectionEnd('First part.', LAYOUT) + paragraph('Second part.'), LAYOUT, []);
     const revised = await packageWith(sectionEnd('First part.', LANDSCAPE + MARGINS) + paragraph('Second part.'), LAYOUT, []);
@@ -1279,6 +1387,9 @@ describe('changes the redline still does not carry stay listed', () => {
     expect(result.unrepresentedChanges).toEqual([{ scope: 'section', kind: 'changed', sectionIndex: 0 }]);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   test('the publication gate refuses a section divergence once the index-shifted entries are gone', async () => {
     // A represented break deletion used to leave index-shifted section
     // entries, and any one of them admitted every section-scope divergence.
@@ -1332,6 +1443,9 @@ describe('header/footer fields that read other stories after a section-count cha
   const twoSections = sectionEnd('First part.', ref('footer', 'rIdF') + LAYOUT) + paragraph('Second part.');
 
   for (const direction of ['added', 'removed'] as const) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
     test(`a section break ${direction} beside a NUMPAGES footer whose text is edited reports nothing`, async () => {
       const original = await packageWith(direction === 'added' ? oneSection : twoSections, ref('footer', 'rIdF') + LAYOUT,
         [pageOfFooter('Acme')]);
@@ -1345,6 +1459,9 @@ describe('header/footer fields that read other stories after a section-count cha
     });
   }
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   test('a NUMPAGES footer whose REF reads a bookmark moved without a tracked change stays listed after a section break is added', async () => {
     // The footer reads the body, where a bookmark move is not a revision:
     // Reject All of the redline does not reproduce the original's body, so
@@ -1386,6 +1503,9 @@ describe('header/footer fields that read other stories after a section-count cha
     `<w:p><w:r><w:t>Second.</w:t></w:r>${secondNote ? noteReference(2) : ''}</w:p>`;
   const note = (id: number, text: string): string => `<w:footnote w:id="${id}">${paragraph(text)}</w:footnote>`;
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   test('a tracked footnote added beside a section break and a NUMPAGES footer reports nothing', async () => {
     // Reject All leaves the added note definition behind with no reference
     // reaching it; a reader does not lay it out.
@@ -1397,6 +1517,9 @@ describe('header/footer fields that read other stories after a section-count cha
     expect(result.unrepresentedChanges).toBeUndefined();
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   test('an untracked footnote separator spacing change keeps the NUMPAGES footer listed after a section break is added', async () => {
     // Separator spacing changes how much of each page the notes take, so
     // the page total the footer shows; the redline does not track it.
@@ -1412,6 +1535,9 @@ describe('header/footer fields that read other stories after a section-count cha
     ]));
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   test('a footnote bookmark whose id alone is renumbered does not keep the NUMPAGES footer listed', async () => {
     const bookmarked = (id: number): string =>
       `<w:footnote w:id="1"><w:p><w:bookmarkStart w:id="${id}" w:name="Cite"/><w:r><w:t>First note.</w:t></w:r><w:bookmarkEnd w:id="${id}"/></w:p></w:footnote>`;
@@ -1423,6 +1549,9 @@ describe('header/footer fields that read other stories after a section-count cha
     expect(result.unrepresentedChanges).toBeUndefined();
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   test('a footnote bookmark whose end moves without a tracked change keeps the NUMPAGES footer listed', async () => {
     // Swapping only the end ids changes what REF A and REF B read; ids are
     // allocation for the formatting comparison but pair starts with ends.

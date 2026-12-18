@@ -1,6 +1,200 @@
 # Changelog
 
-## Unreleased
+## 0.29.0
+
+- **Breaking change** — `docx-markdoc create` now skips PDF rendering by
+  default. Pass `--pdf` to restore the previous behavior or `--require-pdf`
+  to require a verified render. Explicit `--pdf-words` modes still request
+  rendering. Without a render, update contents page numbers in Word.
+  A default `--replace` removes a previous PDF with the same stem. (#1874)
+- Redlines now identify where Reject All changes original formatting and
+  which properties differ. Formatting drift alone at those locations no
+  longer blocks delivery. Accept All must preserve revised formatting.
+  Text, structure and field checks still apply. (#1868)
+- Deleting a drawing keeps text inside its text box in the correct revision
+  scope, including when the drawing appears in a deleted note. (#1867)
+- `docx-markdoc create` accepts Markdown footnotes and verifies the
+  descriptive document properties supplied in the source. (#1871, #1872)
+- Creation handles redundant page breaks with warnings, lets a table
+  start on a new page without an extra body paragraph, and accepts
+  ignorable metadata lines within tables. (#1866, #1870)
+
+## 0.28.0
+
+- With `auto-xref: true`, `--warn-on-bare-xref` now flags a skipped
+  local number in a partially linked list when the context could refer to
+  another document. It gives the line and a safe explicit bare reference.
+  `--fail-on-bare-xref` also catches these cases. (#1860)
+- Set `crossReference.styleAutoLabel` to `true` in a creation style profile
+  to extend the character style to the automatic label and its space,
+  including a nonbreaking space. The live field keeps its original target
+  and trailing punctuation stays plain. (#1861)
+- Opening and saving a document keeps distinct revision IDs for adjacent
+  edits by the same reviewer, so selecting a revision still picks the
+  intended change. Tracked saves preserve proofing markers and run boundaries
+  in untouched body blocks. Valid table row insertion and deletion markers
+  no longer trigger empty-change warnings. (#1853, #1854, #1855)
+
+
+- `docx-markdoc create` accepts `{% signature-block party="SELLER:" %}`
+  (#1842). Each block keeps its blank lines, wraps at the signature column
+  and draws a tab-leader rule for `By: ____`. Pull keeps the authored tag.
+
+- `docx-markdoc create` formats `**` and `*` as the style profile asks
+  (#1801). `**text**` always rendered bold and `*text*` italic, so a house
+  style that underlines strong emphasis meant retagging every occurrence with
+  `{% u %}`. `"emphasisFormats": {"strong": {...}, "emphasis": {...}}` now
+  sets the `bold`, `italic` and `underline` (`"single"` or `"none"`) each
+  writes, naming only the keys it changes from its default (strong bold,
+  emphasis italic); `***text***` is emphasis wrapping strong, and strong wins
+  a key both name. `"strongEmphasis"` formats `***text***` as a kind of its
+  own where strong and emphasis cover the same text, its keys replacing the
+  combined result, so every `***defined term***` can be switched to
+  underlined only with one profile change. The formats apply in the body, headings, lists, quotes,
+  table cells, footnotes and notes to draft rendered as footnotes, as direct
+  run formatting; a key set to `false` or `"none"` is written as an explicit
+  off, so it turns off a heading style's bold or underline too. New
+  `{% b %}` and `{% i %}` tags always set bold and italic, whatever the
+  profile says, so a document can keep a plain bold word; the note-to-draft
+  lead-in is written with them and keeps its own style. A new
+  `emphasisFormats` certificate check holds each character in emphasis
+  markup, in the body and the footnotes, to the formatting the markup sets,
+  as Word shows it through the styles, and counts the paragraphs it could
+  not verify. `pull` keeps the source's
+  markup for text it holds, and writes new bold and italic text as `**` and
+  `*`, or as `{% b %}` and `{% i %}` where the profile changes what `**` and
+  `*` set, and new underlined text as `{% u %}`; it also now maps a
+  heading, table cell, list item or quote whose text starts with `**`, `*`
+  or a formatting tag. A profile without the key
+  builds the same bytes and certificate as before.
+- `docx-markdoc create` with `auto-xref: true` links references it used to
+  leave as plain text (#1824). A real agreement kept 2 to 3% fewer live
+  references than the script `auto-xref` replaced, and each such reference
+  goes stale without a warning when a Section is inserted above it.
+  The new link rules below apply only in a paragraph, footnote or note
+  anchor that names no other document (a noun such as `agreement`,
+  `facility`, `purchase order`, `addendum`, `the provisions of the master
+  confirmation`, a capitalised `Code`, `Plan`, `Terms`, `Exhibit` or
+  `Letter`, `Notice`, `Schedule`, `Debenture`, `Guarantee` or
+  `Constitution`, `Articles of` a capitalised word, or a word in
+  capitals such as `MSA`, not after `this`, or in the text itself two
+  capitalised words in a row such as `the Master Confirmation`; a section,
+  from one heading to the next, is read as a whole, so a document named in
+  any of its blocks, its heading, or a heading or block of a section
+  above it, the title (the first `#` heading) and preamble aside unless
+  the title gives a source (`Survival under the Credit Agreement`,
+  `Amendment to Credit Agreement`, `Credit Agreement — Amendment No. 1`), puts
+  every block of it on the earlier reading; a footnote and the paragraph
+  that refers to it are read with each other). A paragraph that does name one is read as before, since the
+  document may be the citation's wherever it stands.
+  - A list after a singular word (`Section 2.01 or 2.02`, `Section
+    2.01(a)(i), 2.01(a)(ii) or 2.02(a)(i)`, `Article II or III`) links each
+    number of the first number's form, as a plural does; an undotted count
+    (`Section 2.01 and 2 other parties`) ends the list, and a member is
+    linked only before punctuation, the end of the text or a word known to
+    follow a citation, so a quantity (`2.02 percent`, `2.02 kg`, `2.02 : 1`,
+    `2.02 or higher`, `2.02, or, if lower, the cap`, `2.02 or such other value`) stays text, and so does a member whose figure stands
+    elsewhere in the document as a value, a `{% literal %}` tag's text
+    included; a list joined only by commas (`Section 2.01, 2.02 is the
+    rate`, `Section 2.01, or 2.02 shall apply`) links the first number
+    only, and so does `and` alone before a
+    bare decimal (`Section 2.01 and 2.02 is the maximum`); `or`, clause
+    parts and Roman numerals still join (`Section 2.01 or 2.02`,
+    `Section 2.01(a) and 2.02(b)`). `therein`, `thereunder`, `thereto` and `thereby` after a citation
+    now name another document, as `thereof` did.
+  - References inside a parenthetical after a reference (`Article VIII
+    (other than Section 8.04, to the extent Sections 9.06 and 9.10 apply)`)
+    are found and linked by their own rules. The parenthetical belongs to a
+    citation of another document only when "of" and that document follow it.
+    An inner reference is linked only when the words around it in the
+    parenthetical are all qualifiers (`other than`, `subject to`, `see`,
+    `to the extent`, `apply`, …), so `(see Section 1.01 under the credit
+    facility)` and `(under the Credit Agreement, see Section 1.01)` stay
+    text, as does any reference in a citation that is itself inside
+    parentheses or in a paragraph that names a document other than after
+    `this`. One inner reference left as text keeps every other one in the
+    parenthetical text.
+  - After a word sharing the qualifier (`each`, `both`, `any`, `all`, …),
+    "of" and a pronoun that names the references or persons (`which`,
+    `whom`) or the parties ending the phrase (`…, each of the Parties hereby
+    agrees`) no longer make a citation another document's. Any other
+    object, a document named by name, a possessive (`the Parties' Credit
+    Agreements`), `them`, `these`, `the third party supply agreements`,
+    anything after `respectively`, or a party named by name, still does,
+    so `Sections 1.01 and 1.02, respectively, of the Credit Agreement` stays
+    text.
+  - A body reference to the Section or Article it sits in (`this Section
+    3.16`) is linked; tests pin it.
+  - A clause suffix with no target of its own (`(a)` of `Section 2.01(a)`)
+    is written with the new `{% xref suffix="(a)" /%}`, just after the
+    field in the cross-reference character style, so the reference reads as
+    one. The rendered text is unchanged. A hand-written suffix takes one or
+    more letters or numbers in parentheses, on a number reference without
+    `style="none"`; anything else fails with `INVALID_CROSS_REFERENCE`.
+    The read-back records the style of the characters after each REF field
+    and the `crossReferenceStyles` check expects the suffix in the style.
+
+- `docx-markdoc validate --create` and `create` report every error in a
+  source's notes to draft, not only the first (#1829); end each frontmatter
+  value error with ` (line N)` for its key's line (#1830); report a source of
+  footnote bodies alone once, as having no blocks (#1832); and run the
+  creation checks once per source and options, where `create` ran them two or
+  three times, with unchanged output (#1831). The README and the
+  literal-number note say a heading id collision does not hold back a
+  literal-number mismatch (#1833).
+
+- `docx-markdoc create` curls quotes when the style profile asks for it
+  (#1801). A source is typed with straight quotes, and a typeset agreement
+  shows curly ones; curling them before `create` left a source that no
+  longer matched what an author types. `"typography": {"smartQuotes": true}`
+  now turns each straight `"` and `'` in the source's text into a curly
+  quote, apostrophes included (`Seller's` becomes `Seller’s`), by Word's
+  AutoFormat rule: a quote opens at the start of a paragraph's text or after
+  white space, `(`, `[`, `{`, a dash or an opening quote, and closes
+  otherwise. The character before a quote is read across bold, italic,
+  `{% u %}`, `{% smallcaps %}` and note anchors (`**"Widget"**`,
+  `"**Widget**"`); a fill-in reads as its brackets, a cross-reference as a
+  word (`{% xref … /%}'s` takes an apostrophe). Like Word, `'90s` and
+  `rock 'n' roll` open; type `’90s` where that is meant. Body, headings,
+  lists, quotes, table cells, footnotes, notes to draft and contents entries
+  are curled; `{% literal %}` text (the way to keep a straight quote), an
+  e-signature marker, a curly quote typed by the author and every attribute
+  and frontmatter value (running headers and footers, signer names, document
+  properties) are written as typed. The quotes are curled after `auto-xref`
+  links the references, so `Section 2.01's` and `"Section 2.01"` curl as
+  typed text would and keep their digits. The round trip, the notes check
+  and the PDF word check read the curled text, and a new `smartQuotes`
+  certificate check holds every body and footnote paragraph to the rule.
+  `pull` keeps the source's straight quotes: an unchanged build pulls with
+  no change, new text typed in Word lands with straight quotes where the rule
+  would curl them back, a curly quote the rule would not make is kept as
+  typed, and a straight quote typed in Word is kept straight in a
+  `{% literal %}` (counted in the new `straightQuotesKept` notice). A profile without the key, with `{}` or with
+  `"smartQuotes": false` builds the same bytes and certificate as before
+  (but for the profile file's hash).
+- `compareDocuments` publishes a redline that inserts a paragraph directly
+  before an empty paragraph the original already had. Before, the comparison
+  refused with `TaggedPublicationSafetyError` (`formattingFidelity`): its
+  formatting check read Reject All the way LibreOffice merges paragraphs,
+  giving the empty paragraph the inserted paragraph's alignment, spacing,
+  style and mark font. Word, Aspose.Words and the spec keep the empty
+  paragraph's own formatting. The check now reads every merge that way, as
+  the paragraph-property check already did, and no longer counts the empty
+  final paragraph a removed final paragraph mark leaves behind. In
+  LibreOffice, Reject All of such a redline can still show the inserted
+  paragraph's formatting on that empty paragraph. When a whole paragraph is
+  deleted after a paragraph whose mark is formatted differently (for example
+  a bold heading mark before an italic body paragraph), the redline now
+  deletes the paragraph's own mark rather than the heading's, so Accept All
+  in Word keeps the heading's mark formatting, as it does before a custom
+  XML element. Before a table or a block content control, the deletion
+  still moves to the heading's mark and the deleted paragraph's mark
+  records its own formatting in a formatting revision. At the end of
+  the document it also still moves there, without that revision: Word
+  cannot accept or reject any revision on a document's last paragraph mark,
+  so the heading's paragraph mark takes the last paragraph's mark formatting
+  on Accept All.
+  (#1664)
 
 - `docx-markdoc create`, `validate --create` and the lint accept ignorable
   body tags (#1800). A tool that produces or checks a creation source can leave
@@ -312,7 +506,6 @@
   (its own `w:numPr`, else its style chain's), so a change to a heading's
   label in Word is reported as `PULL_NUMBERING_CHANGED`. (#1758)
 
-
 - docx-compare sets aside long runs of unchanged paragraphs before comparing,
   so memory and time follow the size of the changes rather than of the
   documents. Unchanged top-level paragraphs and tables are paired by their XML
@@ -381,6 +574,21 @@
   keeps its ending, however far apart the edits are, and a rewritten line
   takes the ending of the line it replaces. Body edits and added paragraphs in a CRLF source no longer
   introduce LF lines either. (#1742)
+
+- `compareDocuments` publishes a redline when the revision turns different
+  even-page headers and footers (`w:evenAndOddHeaders`) on or off. That switch
+  lives in the settings part, which takes no revision, so no redline can
+  carry its change; the comparison refused such revisions with
+  `UnsupportedTextBoxRevisionError` whenever an even page moved onto another
+  story. It now does what Word's comparison does: the redline keeps the switch
+  on when either document has it on, and tracks the even headers and footers
+  as inserted (switch turned on) or deleted (switch turned off). The switch is
+  reported as an `unrepresentedChanges` entry with scope `settings`, with a
+  warning naming the projection whose even pages differ from its source
+  document: Reject All when the switch was turned on, Accept All when it was
+  turned off. A new even story is now tracked as inserted rather than
+  redlined against the default story the original showed on even pages.
+  Every other page and story is still checked. (#1665, #1678)
 
 - `docx-markdoc compile` edits the text beside an inline content control
   (#1748). A paragraph holding a `w:sdt`, such as a company name bound to a

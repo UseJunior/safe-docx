@@ -1,3 +1,4 @@
+import { markdownFootnotes } from './markdown-footnotes.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -44,6 +45,12 @@ export type PullReport = {
    * and it leaves any out. Reported as one notice line; it changes neither `complete` nor the exit code.
    */
   ignorableTagsDropped?: number;
+  markdownFootnotesConverted?: boolean;
+  /**
+   * Under smart quotes (#1801), how many straight quotes typed in Word the pulled source gains in `{% literal %}`
+   * tags, which keep them straight, when it gains any. Reported as one notice line; it changes neither `complete` nor the exit code.
+   */
+  straightQuotesKept?: number;
   /** The pulled `.mdoc`, when `--apply` wrote one. */
   output?: string;
   /** The pull record, when `--apply` wrote one. */
@@ -53,7 +60,7 @@ export type PullReport = {
 const sha256 = (value: string | Buffer): string => createHash('sha256').update(value).digest('hex');
 
 
-type Certificate = { kind?: unknown; passed?: unknown; docxSha256?: unknown; sourceSha256?: unknown; textSha256?: unknown; profileSha256?: unknown; profile?: unknown; tableOfContentsPages?: unknown };
+type Certificate = { signatureBlockDefaultColumn?: boolean; kind?: unknown; passed?: unknown; docxSha256?: unknown; sourceSha256?: unknown; textSha256?: unknown; profileSha256?: unknown; profile?: unknown; tableOfContentsPages?: unknown };
 
 async function readCertificate(certificatePath: string): Promise<Certificate & { docxSha256: string; sourceSha256: string }> {
   let raw: string;
@@ -110,8 +117,12 @@ export function formatPullReport(report: PullReport, apply: boolean): string {
   for (const diagnostic of report.diagnostics) {
     lines.push(`DIAGNOSTIC ${diagnostic.code}: ${diagnostic.message}${diagnostic.line === undefined ? '' : ` (line ${diagnostic.line})`}`);
   }
+  if (report.markdownFootnotesConverted) lines.push('NOTE MARKDOWN_FOOTNOTES_CONVERTED: the pulled source uses fnref and footnote tags.');
   if (report.ignorableTagsDropped) {
     lines.push(`NOTE IGNORABLE_TAGS_NOT_CARRIED: ${report.ignorableTagsDropped} ignorable {% x-… %} tag(s) in ${path.basename(report.source)} ${apply ? 'are' : 'would be'} left out of the pulled source; pull reads the source as create does, without them`);
+  }
+  if (report.straightQuotesKept) {
+    lines.push(`NOTE STRAIGHT_QUOTES_KEPT: ${report.straightQuotesKept} straight quote(s) typed in the edited DOCX ${apply ? 'are' : 'would be'} written in {% literal %} in the pulled source, since the style profile's smartQuotes would curl them`);
   }
   if (report.output) lines.push(`wrote ${report.output}`);
   if (report.record) {
@@ -150,12 +161,18 @@ export async function runPullCommand(args: readonly string[]): Promise<{ exitCod
   const source = await readFile(markdocPath, 'utf8');
   // A notes source is refused first, before the certificate or the edited DOCX is read (#1708), read as create reads
   // it, without its ignorable x- tags (#1800).
-  assertPullableSource(removeIgnorableTags(source).source);
+  assertPullableSource(removeIgnorableTags(markdownFootnotes(source).source).source);
   const certificate = await readCertificate(certificatePath);
   if (sha256(source) !== certificate.sourceSha256) {
     throw new DocxMarkdocError('PULL_SOURCE_CHANGED', `${markdocPath} is not the source ${path.basename(certificatePath)} certifies (its SHA-256 differs), so the edits cannot be placed against it. Pull against the .mdoc the last build was made from.`);
   }
   let profile: unknown = certificate.profile;
+  // Preserve the distinction between an explicit signatureTabIn and the older signer's date default.
+  if (certificate.signatureBlockDefaultColumn && profile && typeof profile === 'object') {
+    const copy = { ...profile } as Record<string, unknown>;
+    delete copy.signatureTabIn;
+    profile = copy;
+  }
   const profilePath = parsed.values.get('--style-profile');
   if (profilePath !== undefined) {
     const bytes = await readFile(profilePath);
@@ -186,6 +203,8 @@ export async function runPullCommand(args: readonly string[]): Promise<{ exitCod
     diagnostics: result.diagnostics,
     complete: result.complete,
     ...(result.pulledSource !== undefined && result.ignorableTagsDropped > 0 ? { ignorableTagsDropped: result.ignorableTagsDropped } : {}),
+    ...(result.markdownFootnotesConverted ? { markdownFootnotesConverted: true } : {}),
+    ...(result.straightQuotesKept > 0 ? { straightQuotesKept: result.straightQuotesKept } : {}),
   };
   if (apply && result.pulledSource !== undefined) {
     const output = parsed.values.get('--output') ?? path.join(path.dirname(markdocPath), `${path.basename(markdocPath, path.extname(markdocPath))}.pulled.mdoc`);

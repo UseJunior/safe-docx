@@ -64,7 +64,7 @@ export type RecordedPdfVerdict = Omit<PlainPdfVerdict, 'pageTexts' | 'layoutPage
 export type PdfRenderCopyRecord = { substitutedBareReferenceFields: number; note: string };
 
 /** A warning a creation build prints on stderr: it never changes the outputs. */
-export type CreationWarning = BareCrossReference | AutoCrossReferenceWarning | RunInHeadingWarning | TableOfContentsPagesWarning | PdfWordsWarning;
+export type CreationWarning = CreationLowering['pageBreakWarnings'][number] | BareCrossReference | AutoCrossReferenceWarning | RunInHeadingWarning | TableOfContentsPagesWarning | PdfWordsWarning;
 
 export type CreateCliResult = {
   outputs: { docx: string; text: string; certificate: string; pdf?: string };
@@ -106,7 +106,8 @@ export class CreationFailureReportedError extends DocxMarkdocError {
 export function parseCreateCliArgs(args: string[]): CreateCliArgs {
   const positional: string[] = [];
   let profilePath: string | undefined;
-  let pdf = true;
+  let requestPdf = false;
+  let noPdf = false;
   let requirePdf = false;
   let replace = false;
   let overwriteEditedDocx = false;
@@ -135,7 +136,8 @@ export function parseCreateCliArgs(args: string[]): CreateCliArgs {
       profilePath = args[index + 1];
       if (!profilePath) throw new CliUsageError('--style-profile requires a JSON path.', 'create');
       index += 1;
-    } else if (arg === '--no-pdf') pdf = false;
+    } else if (arg === '--no-pdf') noPdf = true;
+    else if (arg === '--pdf') requestPdf = true;
     else if (arg === '--require-pdf') requirePdf = true;
     else if (arg === '--warn-on-bare-xref') warnOnBareXref = true;
     else if (arg === '--fail-on-bare-xref') failOnBareXref = true;
@@ -146,11 +148,13 @@ export function parseCreateCliArgs(args: string[]): CreateCliArgs {
   }
   const [markdocPath, outputDir] = positional;
   if (!markdocPath || !outputDir || positional.length !== 2) throw new CliUsageError('create requires a Markdoc file and an output directory.', 'create');
-  if (!pdf && requirePdf) throw new CliUsageError('--no-pdf and --require-pdf are mutually exclusive.', 'create');
-  if (!pdf && pdfWords !== undefined) throw new CliUsageError('--pdf-words sets how the PDF word check reports, so it cannot be combined with --no-pdf.', 'create');
+  if (noPdf && requirePdf) throw new CliUsageError('--no-pdf and --require-pdf are mutually exclusive.', 'create');
+  if (noPdf && requestPdf) throw new CliUsageError('--no-pdf and --pdf are mutually exclusive.', 'create');
+  if (noPdf && pdfWords !== undefined) throw new CliUsageError('--pdf-words sets how the PDF word check reports, so it cannot be combined with --no-pdf.', 'create');
   if (includeInternalComments && notes !== undefined && notes !== 'comments') {
     throw new CliUsageError(`--dangerously-include-internal-comments renders internal notes as comments, so it cannot be combined with --notes ${notes}.`, 'create');
   }
+  const pdf = requestPdf || requirePdf || pdfWords !== undefined;
   return { markdocPath, outputDir, ...(profilePath ? { profilePath } : {}), pdf, requirePdf, replace, overwriteEditedDocx, ...(notes ? { notes } : {}), includeInternalComments, warnOnBareXref, failOnBareXref, pdfWords: pdfWords ?? 'fail' };
 }
 
@@ -326,6 +330,7 @@ export type PublishFileOps = {
   link: (from: string, to: string) => Promise<void>;
   rename: (from: string, to: string) => Promise<void>;
   unlink: (target: string) => Promise<void>;
+  exists?: (target: string) => Promise<boolean>;
 };
 const DEFAULT_FILE_OPS: PublishFileOps = { open, link, rename, unlink };
 
@@ -370,6 +375,11 @@ async function publish(
       const backup = path.join(backupDir, path.basename(target));
       await ops.rename(target, backup);
       backups.push({ target, backup });
+      // A writer can swap an output after preflight. Inspect the entry we
+      // actually moved before reading it or allowing staging cleanup to run.
+      if (await existingKind(backup) !== 'file') {
+        throw new DocxMarkdocError('CREATION_OUTPUT_NOT_FILE', `Refusing to replace non-file output ${target}.`);
+      }
       if (target === guard.target) {
         // Check the bytes actually moved aside, so an edit made after the
         // preflight check is caught too; a failure here restores everything.
@@ -397,19 +407,19 @@ async function publish(
       if (!current || current.dev !== dev || current.ino !== ino) continue;
       await ops.unlink(target).catch((unlinkError: Error) => problems.push(`could not remove ${target}: ${unlinkError.message}`));
     }
-    const unrestored: string[] = [];
     for (const { target, backup } of [...backups].reverse()) {
-      if (await exists(target)) {
-        unrestored.push(target);
-        problems.push(`${target} is occupied, so its original was not put back`);
-        continue;
+      try {
+        if (await (ops.exists ?? exists)(target)) {
+          problems.push(`${target} is occupied, so its original was not put back`);
+          continue;
+        }
+        await ops.rename(backup, target);
+      } catch (restoreError) {
+        // Even a failed destination lookup must preserve the original.
+        problems.push(`could not restore ${target}: ${restoreError instanceof Error ? restoreError.message : String(restoreError)}`);
       }
-      await ops.rename(backup, target).catch((restoreError: Error) => {
-        unrestored.push(target);
-        problems.push(`could not restore ${target}: ${restoreError.message}`);
-      });
     }
-    if (unrestored.length === 0 && problems.length === 0) throw error;
+    if (problems.length === 0) throw error;
     // Keep every original that was not restored: move the backups out of the staging directory.
     let keepStaging = false;
     let kept = recoveryDir;
@@ -604,7 +614,7 @@ export async function lintCreationSource(markdocPath: string, options: { profile
   const scanBareReferences = options.warnOnBareXref === true || options.failOnBareXref === true;
   const lowering = lowerCreationMarkdoc(await readFile(markdocPath, 'utf8'), profile, options.notes ?? {}, { scanBareReferences });
   if (options.failOnBareXref && lowering.bareReferences.length > 0) throw bareCrossReferenceError(lowering.bareReferences);
-  const warnings = [...lowering.bareReferences, ...lowering.autoCrossReferences, ...lowering.runInHeadings];
+  const warnings = [...lowering.bareReferences, ...lowering.autoCrossReferences, ...lowering.runInHeadings, ...lowering.pageBreakWarnings];
   return {
     grammar: 'creation',
     valid: true,
@@ -864,7 +874,14 @@ async function createLocked(
           substitutedBareReferenceFields: renderCopy.substitutedBareReferenceFields,
           note: `${plural(renderCopy.substitutedBareReferenceFields, 'bare reference field')} (REF \\t) ${renderCopy.substitutedBareReferenceFields === 1 ? 'was' : 'were'} replaced by cached text in the copy of the DOCX prepared for the PDF render, because LibreOffice ignores \\t; a PDF made from that copy does not independently render those fields, and the DOCX create writes keeps them as live fields.`,
         };
+        const cachedPages = build.lowering.tableOfContentsPages?.cached ?? undefined;
+        const projection = projectSourceText(source, { reader: 'libreoffice', notes: notesOptionsOf(options), ...(profile === undefined ? {} : { profile }), ...(cachedPages ? { tableOfContentsPages: cachedPages } : {}) });
+        const columnWords = new Set(projection.body.flatMap(entry =>
+          entry.leaderTabs?.leaders.includes('_') && entry.layout?.includes('ind.hanging=')
+            ? entry.text.split(/\s+/u).filter(word => word.length >= 2) : []));
         const verdict = await renderPlainPdf({
+          columnWords,
+          columnLineSpacing: build.lowering.profile.lineSpacing,
           docxPath: renderInput,
           outputPdfPath: staged(outputs.pdf),
           requiredText: requiredPdfText(build),
@@ -872,8 +889,6 @@ async function createLocked(
         });
         // Every source word must reach the PDF text layer, and the PDF may add only known generated text. The
         // contents page shows the page numbers this build caches (#1781).
-        const cachedPages = build.lowering.tableOfContentsPages?.cached ?? undefined;
-        const projection = projectSourceText(source, { reader: 'libreoffice', notes: notesOptionsOf(options), ...(profile === undefined ? {} : { profile }), ...(cachedPages ? { tableOfContentsPages: cachedPages } : {}) });
         const holders = projection.tableOfContentsPageNumbers?.holders;
         const words = verdict.status === 'passed' ? comparePdfWords(projection, verdict.pageTexts ?? [], verdict.layoutPageTexts, { ...(holders ? { locate: holders } : {}), ...(verdict.wordBoxes ? { wordBoxes: verdict.wordBoxes } : {}) }) : undefined;
         return { verdict, words, projection, substitutionRecord };
@@ -945,7 +960,7 @@ async function createLocked(
       }
       if (verdict.status === 'passed') produced.set(outputs.pdf, staged(outputs.pdf));
     } else {
-      const warning = tableOfContentsPagesWarning(created.lowering, 'the build ran with --no-pdf');
+      const warning = tableOfContentsPagesWarning(created.lowering, 'PDF rendering was skipped (use --require-pdf to cache page numbers)');
       if (warning) tocPageWarnings.push(warning);
     }
     // A PDF published under --pdf-words warn is marked unverified at the top of the certificate, beside its warning.
@@ -1013,7 +1028,7 @@ async function createLocked(
       created,
       pdf,
       summary,
-      warnings: [...created.lowering.bareReferences, ...created.lowering.autoCrossReferences, ...created.lowering.runInHeadings, ...tocPageWarnings, ...pdfWordsWarnings],
+      warnings: [...created.lowering.bareReferences, ...created.lowering.autoCrossReferences, ...created.lowering.runInHeadings, ...created.lowering.pageBreakWarnings, ...tocPageWarnings, ...pdfWordsWarnings],
     };
   } catch (error) {
     // Keep staging when it holds originals that could not be restored or moved out.

@@ -8,7 +8,7 @@
  * @see https://github.com/UseJunior/safe-docx/issues/648
  */
 
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import {
   DocxArchive,
   OOXML,
@@ -20,7 +20,6 @@ import {
   PAGE_NUMBER_FOOTER_XML,
   shownFooterSlots,
 } from '../testing/footer-story-fixture.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { extractRoundTripComparisonText } from '../fieldComparisonSemantics.js';
 import { compareDocumentsAtomizer } from './pipeline.js';
 import {
@@ -30,20 +29,6 @@ import {
 
 const FOOTER_RELATIONSHIP =
   'http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer';
-const TEST_FEATURE = 'docx-comparison';
-
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({
-    feature: TEST_FEATURE,
-    story: 'Inserted Section Footer Stories',
-    severity: 'critical',
-  })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.2' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.6.17' },
-  );
-
 function paragraph(text: string): string {
   return `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`;
 }
@@ -64,16 +49,12 @@ function footerXml(): string {
 }
 
 describe('relationship-selected footer story comparison (#648)', () => {
-  test.openspec('[SDX-CMP-UNREP-03] Footer selected by a tracked inserted section is represented')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.17
+  test(
     'tracks every paragraph in a footer owned by an inserted section',
-    async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
-    const original = await given('one body section without a footer', () =>
-      buildDocxFromBodyXml(paragraph('Stable body')),
-    );
+    async () => {
+    const original = await buildDocxFromBodyXml(paragraph('Stable body'));
     const insertedSection =
       `<w:p><w:pPr><w:sectPr>` +
       `<w:footerReference w:type="default" r:id="rIdFooter"/>` +
@@ -84,8 +65,7 @@ describe('relationship-selected footer story comparison (#648)', () => {
       'Fourth footer line',
       'Fifth footer line',
     ];
-    const revised = await given('an inserted section selecting a five-paragraph footer', () =>
-      buildDocxFromBodyXml(
+    const revised = await buildDocxFromBodyXml(
         paragraph('Stable body') + insertedSection,
         [],
         {
@@ -103,20 +83,17 @@ describe('relationship-selected footer story comparison (#648)', () => {
         );
         archive.setFile('word/footer1.xml', footerXml());
         return archive.save();
-      }),
-    );
+      });
 
-    const result = await when('the pair is compared in place', () =>
-      compareDocumentsAtomizer(original, revised, {
+    const result = await compareDocumentsAtomizer(original, revised, {
         author: 'Comparison',
         date: new Date('2026-07-29T00:00:00.000Z'),
-      }),
-    );
+      });
     const archive = await DocxArchive.load(result.document);
     const outputFooter = await archive.getFile('word/footer1.xml');
     const outputDocument = await archive.getDocumentXml();
 
-    await then('all five footer paragraphs are visible tracked insertions', () => {
+    {
       expect(outputFooter).not.toBeNull();
       const footer = parseXml(outputFooter!);
       const revisionParagraphs = Array.from(
@@ -158,9 +135,9 @@ describe('relationship-selected footer story comparison (#648)', () => {
           }),
         ]),
       );
-    });
+    }
 
-    await then('the footer story recovers its revised and absent-side text', () => {
+    {
       const acceptedText = extractRoundTripComparisonText(
         acceptAllChanges(outputFooter!),
       );
@@ -168,33 +145,31 @@ describe('relationship-selected footer story comparison (#648)', () => {
       expect(
         extractRoundTripComparisonText(rejectAllChanges(outputFooter!)).trim(),
       ).toBe('');
-    });
+    }
     },
   );
 
-  test.openspec('[SDX-CMP-UNREP-03] Footer selected by a tracked inserted section is represented')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.17
+  test(
     'tracks a simple-field page-number footer owned by inserted sections so Reject All leaves no live field',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       // A reader evaluates a simple field whether or not it caches a result,
       // so the field itself must be tracked, not only the runs inside it (#1663).
-      const original = await given('one section with no footer', () => buildThreeSectionsFooterOnFirst(null));
-      const revised = await given('two inserted section breaks, the first selecting a page-number footer the others inherit', () =>
-        buildThreeSectionsFooterOnFirst(PAGE_NUMBER_FOOTER_XML));
-      const result = await when('the pair is compared', () =>
-        compareDocumentsAtomizer(original, revised, {
+      const original = await buildThreeSectionsFooterOnFirst(null);
+      const revised = await buildThreeSectionsFooterOnFirst(PAGE_NUMBER_FOOTER_XML);
+      const result = await compareDocumentsAtomizer(original, revised, {
           author: 'Comparison',
           date: new Date('2026-12-05T00:00:00.000Z'),
-        }));
-      await then('Reject All shows the original blank footer, with no field left live', async () => {
-        expect(await shownFooterSlots(result.document, rejectAllChanges)).toEqual(
-          await shownFooterSlots(original, rejectAllChanges));
-        expect((await shownFooterSlots(result.document, rejectAllChanges)).join('')).not.toContain('PAGE');
-      });
-      await then('Accept All shows the revised footer, both fields included, on every section', async () => {
+        });
+      expect(await shownFooterSlots(result.document, rejectAllChanges)).toEqual(
+        await shownFooterSlots(original, rejectAllChanges));
+      expect((await shownFooterSlots(result.document, rejectAllChanges)).join('')).not.toContain('PAGE');
+      {
         const accepted = await shownFooterSlots(result.document, acceptAllChanges);
         expect(accepted).toEqual(await shownFooterSlots(revised, acceptAllChanges));
         expect(accepted.every((slot) => slot.includes('fields=[PAGE,NUMPAGES]'))).toBe(true);
-      });
+      }
     },
   );
 });

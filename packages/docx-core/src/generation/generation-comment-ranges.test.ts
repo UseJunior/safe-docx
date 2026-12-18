@@ -1,14 +1,10 @@
-import { describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { readZipText } from '../primitives/zip.js';
 import { parseXml } from '../primitives/xml.js';
 import { generateDocx } from './compile.js';
 import { GenerationSpecError } from './errors.js';
 import { checkGeneratedPackage } from './structural-checks.js';
 import type { DocumentSpec, InlineSpec, ParagraphSpec } from './types.js';
-
-const TEST_FEATURE = 'add-docx-generation';
-const test = testAllure.epic('Document Generation').withLabels({ feature: TEST_FEATURE });
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 

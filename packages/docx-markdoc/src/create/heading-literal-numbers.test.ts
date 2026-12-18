@@ -2,26 +2,14 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
-import { afterEach, describe, expect } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
 import { parseXml, serializeXml } from '@usejunior/docx-core';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { lintCreationSource } from './cli-create.js';
 import { createDocumentFromMarkdoc } from './create.js';
 import { resolveLiteralHeadingNumbers } from './heading-literals.js';
 import { lowerCreationMarkdoc } from './lower.js';
 import { comparePdfWords, projectSourceText } from './oracle.js';
 import { pullCreationEdits } from './pull.js';
-
-const TEST_FEATURE = 'add-created-literal-heading-numbers';
-const test = testAllure
-  .epic('DOCX Markdoc')
-  .withLabels({
-    feature: TEST_FEATURE,
-    story: 'Issue 1798 literal Article and Section numbers in created headings',
-    severity: 'critical',
-  })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.9.23' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.6.2' });
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const LEGAL = ['---', 'heading-numbers: legal', '---'];
@@ -92,7 +80,9 @@ afterEach(async () => {
 });
 
 describe('literal heading numbers in created documents (#1798)', () => {
-  test.openspec('[SDX-MDOC-LITNUM-01] a literal Article or Section number is checked, removed and gives the heading an id')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.23
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+  test(
     'Scenario: a literal Article or Section number is checked, removed and gives the heading an id',
     async () => {
       const created = await createDocumentFromMarkdoc(SAMPLE);
@@ -156,7 +146,9 @@ describe('literal heading numbers in created documents (#1798)', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-LITNUM-02] a literal that is not the computed number, or that cannot be read, fails closed')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.23
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+  test(
     'Scenario: a literal that is not the computed number, or that cannot be read, fails closed',
     async () => {
       const wrong = await failure(SAMPLE.replace('### Section 1.02 Interpretation.', '### Section 1.03 Interpretation.'));
@@ -219,7 +211,9 @@ describe('literal heading numbers in created documents (#1798)', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-LITNUM-03] every reader of the source sees the heading text without its literal number')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.23
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+  test(
     'Scenario: every reader of the source sees the heading text without its literal number',
     async () => {
       const source = [
@@ -259,7 +253,9 @@ describe('literal heading numbers in created documents (#1798)', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-LITNUM-04] pull reads a source with literal numbers and writes one that builds the same document')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.23
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+  test(
     'Scenario: pull reads a source with literal numbers and writes one that builds the same document',
     async () => {
       const base = await createDocumentFromMarkdoc(SAMPLE);

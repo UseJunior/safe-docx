@@ -6,7 +6,7 @@ Every export of the package root and of each subpath, with its full
 signature or members. A change to this file is a change to the public
 surface: review it as one.
 
-Exports: 95
+Exports: 96
 
 ## `AncillaryBindingLocator` (interface)
 
@@ -537,12 +537,14 @@ revisedParagraphId?: string | undefined
 ```ts
 contentControl?: UnrepresentedContentControlChange | undefined
 drawing?: UnrepresentedDrawingChange | undefined
+formatting?: { projection: "reject"; partPath: string; outputPartPath?: string; textBoxIndex?: number; paragraphIndex: number; properties: string[]; } | undefined
 kind: UnrepresentedChangeKind
 numbering?: UnrepresentedNumberingChange | undefined
 picture?: UnrepresentedPictureChange | undefined
 role?: "default" | "first" | "even" | undefined
 scope: UnrepresentedChangeScope
 sectionIndex: number
+setting?: UnrepresentedSettingChange | undefined
 style?: UnrepresentedStyleChange | undefined
 table?: UnrepresentedTableChange | undefined
 ```
@@ -556,7 +558,7 @@ table?: UnrepresentedTableChange | undefined
 ## `UnrepresentedChangeScope` (type)
 
 ```ts
-"header" | "footer" | "section" | "contentControl" | "picture" | "drawing" | "table" | "numbering" | "style"
+"header" | "footer" | "formatting" | "section" | "contentControl" | "picture" | "drawing" | "table" | "numbering" | "style" | "settings"
 ```
 
 ## `UnrepresentedContentControlChange` (interface)
@@ -602,10 +604,18 @@ element: "object" | "drawing" | "pict"
 index: number
 name?: string | undefined
 partPath: string
-projection: "accept" | "reject"
+projection: "reject" | "accept"
 relationshipId: string
 story: "header" | "footer" | "footnote" | "endnote" | "body"
 target?: string | undefined
+```
+
+## `UnrepresentedSettingChange` (interface)
+
+```ts
+name: string
+partPath: string
+projection?: "reject" | "accept" | undefined
 ```
 
 ## `UnrepresentedStyleChange` (interface)

@@ -1,22 +1,11 @@
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { parseXml } from '@usejunior/docx-core';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { creationGrammarHelp } from '../cli-help.js';
 import { createDocumentFromMarkdoc, type CreationCertificate } from './create.js';
 import type { CreationLowering } from './lower.js';
 import { projectSourceText } from './oracle.js';
 import { pullCreationEdits } from './pull.js';
-
-const TEST_FEATURE = 'add-created-paragraph-first-line-indent';
-const test = testAllure
-  .epic('DOCX Markdoc')
-  .withLabels({
-    feature: TEST_FEATURE,
-    story: 'Issue 1605 first-line indent on paragraph layout',
-    severity: 'critical',
-  })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.1.12' });
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -71,7 +60,8 @@ async function editDocument(docx: Buffer, change: (xml: string) => string): Prom
 }
 
 describe('Traceability: first-line indent on created paragraph layout', () => {
-  test.openspec('[SDX-MDOC-PARAFIRST-01] indent-first writes a first-line indent and is verified')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.12
+  test(
     'Scenario: indent-first writes a first-line indent and is verified',
     async () => {
       const created = await createDocumentFromMarkdoc(AGREEMENT);
@@ -108,7 +98,8 @@ describe('Traceability: first-line indent on created paragraph layout', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-PARAFIRST-02] verification fails when a first-line indent is lost')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.12
+  test(
     'Scenario: verification fails when a first-line indent is lost',
     async () => {
       const dropIndent = (lowering: CreationLowering): CreationLowering => {
@@ -143,7 +134,8 @@ describe('Traceability: first-line indent on created paragraph layout', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-PARAFIRST-03] indent-first with indent-hanging, or outside its list, fails closed')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.12
+  test(
     'Scenario: indent-first with indent-hanging, or outside its list, fails closed',
     async () => {
       const cases: Array<[string, RegExp]> = [
@@ -160,7 +152,8 @@ describe('Traceability: first-line indent on created paragraph layout', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-PARAFIRST-04] pull writes the first-line indent back')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.12
+  test(
     'Scenario: pull writes the first-line indent back',
     async () => {
       // Retyping all of a paragraph's words: pull writes the paragraph in a tag with the same attributes again.

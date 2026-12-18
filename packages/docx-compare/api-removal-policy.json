@@ -89,6 +89,7 @@
       "UnrepresentedDrawingChange",
       "UnrepresentedPictureChange",
       "UnrepresentedTableChange",
+      "UnrepresentedSettingChange",
       "UnrepresentedNumberingChange",
       "UnrepresentedStyleChange",
       "UnsupportedBlockContainerRevisionError",

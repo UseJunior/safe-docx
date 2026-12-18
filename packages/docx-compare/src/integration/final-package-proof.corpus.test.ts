@@ -7,20 +7,9 @@
  * Production-hardening plan item 0.4.
  */
 
-import { describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { directions, realWorldPairs } from '../testing/comparisonPairs.js';
 import { compareForProof, finalPackageProofFailures } from '../testing/finalPackageProof.js';
-
-const TEST_FEATURE = 'docx-comparison';
-
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({
-    feature: TEST_FEATURE,
-    story: 'Final Package Proof',
-    severity: 'critical',
-  });
 
 const DATE = new Date('2026-01-02T03:04:05Z');
 const TIMEOUT_MS = 300_000;

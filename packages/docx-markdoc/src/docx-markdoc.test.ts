@@ -1,7 +1,6 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { itAllure } from '../../docx-core/src/testing/allure-test.js';
 import { buildDocxFromBodyXml } from '../../docx-core/src/testing/ooxml-fixtures.js';
 import JSZip from 'jszip';
 import { buildDocxFromParts, buildSyntheticDocx, DocxDocument, parseXml } from '@usejunior/docx-core';
@@ -12,7 +11,6 @@ import { importDocxToMarkdoc } from './import.js';
 import { inspectMarkdocSource } from './inspect.js';
 import { parseMarkdoc, requireMarkdoc } from './markdoc.js';
 
-const tableEditTest = itAllure.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.4.38' });
 
 function withBeforeAfterEdit(markdoc: string): string {
   const opening = /\{% para ([^\n]+) %\}\nThe Old Name\./;
@@ -25,7 +23,7 @@ function withBeforeAfterEdit(markdoc: string): string {
 }
 
 describe('brownfield Markdoc authoring', () => {
-  itAllure('[SDX-MDOC-01][SDX-MDOC-02] imports a complete hash-pinned scaffold without mutating input', async () => {
+  it('[SDX-MDOC-01][SDX-MDOC-02] imports a complete hash-pinned scaffold without mutating input', async () => {
     const original = await buildSyntheticDocx({ paragraphs: ['The Old Name.', 'Second paragraph.'] });
     const imported = await importDocxToMarkdoc(original);
     expect(imported.anchoredSource.equals(original)).toBe(false);
@@ -35,7 +33,7 @@ describe('brownfield Markdoc authoring', () => {
     expect(ir.scaffold.every((paragraph) => paragraph.id.startsWith('_bk_'))).toBe(true);
   });
 
-  itAllure('[SDX-MDOC-03][SDX-MDOC-07][SDX-MDOC-13][SDX-MDOC-115] compiles canonical clean states to verified clean and tracked DOCX', async () => {
+  it('[SDX-MDOC-03][SDX-MDOC-07][SDX-MDOC-13][SDX-MDOC-115] compiles canonical clean states to verified clean and tracked DOCX', async () => {
     const original = await buildSyntheticDocx({ paragraphs: ['The Old Name.', 'Second paragraph.'] });
     const imported = await importDocxToMarkdoc(original);
     const markdoc = withBeforeAfterEdit(imported.markdoc);
@@ -53,7 +51,7 @@ describe('brownfield Markdoc authoring', () => {
     expect(result.ir.rationales).toEqual([{ operationId: 'rename', text: 'Use the current name.', visibility: 'internal' }]);
   });
 
-  itAllure('[SDX-MDOC-05][SDX-MDOC-15] replaces a canonical before/after paragraph and exports an edit pair', async () => {
+  it('[SDX-MDOC-05][SDX-MDOC-15] replaces a canonical before/after paragraph and exports an edit pair', async () => {
     const original = await buildSyntheticDocx({ paragraphs: ['Original provision.', 'Context paragraph.'] });
     const imported = await importDocxToMarkdoc(original);
     const paragraph = requireMarkdoc(imported.markdoc).scaffold[0]!;
@@ -72,7 +70,8 @@ describe('brownfield Markdoc authoring', () => {
     expect(pairs[0]?.rationales).toEqual([]);
   });
 
-  tableEditTest('[SDX-MDOC-108] edits table-cell text and paragraphs without changing table topology', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.38
+  it('[SDX-MDOC-108] edits table-cell text and paragraphs without changing table topology', async () => {
     const original = await buildDocxFromBodyXml(
       '<w:tbl><w:tblPr/>'
       + '<w:tblGrid><w:gridCol w:w="2400"/><w:gridCol w:w="3600"/></w:tblGrid>'
@@ -133,7 +132,8 @@ describe('brownfield Markdoc authoring', () => {
     expect(await topology(rejectedBuffer)).toEqual(sourceTopology);
   });
 
-  tableEditTest('[SDX-MDOC-110][SDX-MDOC-112] inserts and deletes complete table rows through canonical Markdoc', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.38
+  it('[SDX-MDOC-110][SDX-MDOC-112] inserts and deletes complete table rows through canonical Markdoc', async () => {
     const original = await buildDocxFromBodyXml(
       '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2400"/><w:gridCol w:w="2400"/></w:tblGrid>'
       + '<w:tr><w:tc><w:p><w:r><w:t>Keep A</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Keep B</w:t></w:r></w:p></w:tc></w:tr>'
@@ -207,7 +207,8 @@ describe('brownfield Markdoc authoring', () => {
     }
   });
 
-  tableEditTest('[SDX-MDOC-111] deletes one complete row with inverse tracked projections', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.38
+  it('[SDX-MDOC-111] deletes one complete row with inverse tracked projections', async () => {
     const original = await buildDocxFromBodyXml(
       '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2400"/></w:tblGrid>'
       + '<w:tr><w:tc><w:p><w:r><w:t>Delete first.</w:t></w:r></w:p><w:p><w:r><w:t>Delete second.</w:t></w:r></w:p></w:tc></w:tr>'
@@ -232,7 +233,8 @@ describe('brownfield Markdoc authoring', () => {
     expect(result.certificate.tableTopology).toMatchObject({ passed: true, unresolvedRowRevisions: { accept: 0, reject: 0 } });
   });
 
-  tableEditTest('[SDX-MDOC-113] rejects malformed row batches before artifact construction', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.38
+  it('[SDX-MDOC-113] rejects malformed row batches before artifact construction', async () => {
     const original = await buildDocxFromBodyXml(
       '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2400"/><w:gridCol w:w="2400"/></w:tblGrid>'
       + '<w:tr><w:tc><w:p><w:r><w:t>A</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>B</w:t></w:r></w:p></w:tc></w:tr></w:tbl>',
@@ -269,7 +271,7 @@ describe('brownfield Markdoc authoring', () => {
     })).rejects.toMatchObject({ code: 'RATIONALE_ANCHOR_UNAVAILABLE' });
   });
 
-  itAllure('[SDX-MDOC-109] rejects sole-paragraph deletion and cross-cell formatting sources', async () => {
+  it('[SDX-MDOC-109] rejects sole-paragraph deletion and cross-cell formatting sources', async () => {
     const original = await buildDocxFromBodyXml(
       '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2400"/><w:gridCol w:w="2400"/></w:tblGrid>'
       + '<w:tr><w:tc><w:p><w:r><w:t>Required cell paragraph.</w:t></w:r></w:p></w:tc>'
@@ -288,7 +290,7 @@ describe('brownfield Markdoc authoring', () => {
     });
   });
 
-  itAllure('[SDX-MDOC-109] rejects composed deletions that would empty one table cell', async () => {
+  it('[SDX-MDOC-109] rejects composed deletions that would empty one table cell', async () => {
     const original = await buildDocxFromBodyXml(
       '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2400"/></w:tblGrid><w:tr><w:tc>'
       + '<w:p><w:r><w:t>First direct paragraph.</w:t></w:r></w:p>'
@@ -304,7 +306,7 @@ describe('brownfield Markdoc authoring', () => {
     });
   });
 
-  itAllure('[SDX-MDOC-109] rejects deletion of the trailing paragraph beside a nested table', async () => {
+  it('[SDX-MDOC-109] rejects deletion of the trailing paragraph beside a nested table', async () => {
     const original = await buildDocxFromBodyXml(
       '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2400"/></w:tblGrid><w:tr><w:tc>'
       + '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="1200"/></w:tblGrid><w:tr><w:tc>'
@@ -320,7 +322,7 @@ describe('brownfield Markdoc authoring', () => {
     });
   });
 
-  itAllure('[SDX-MDOC-109] rejects deletion that would expose a nested table as the final cell block', async () => {
+  it('[SDX-MDOC-109] rejects deletion that would expose a nested table as the final cell block', async () => {
     const original = await buildDocxFromBodyXml(
       '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2400"/></w:tblGrid><w:tr><w:tc>'
       + '<w:p><w:r><w:t>Leading paragraph.</w:t></w:r></w:p>'
@@ -337,7 +339,7 @@ describe('brownfield Markdoc authoring', () => {
     });
   });
 
-  itAllure('[SDX-MDOC-109] rejects edits in vertical-merge continuation cells', async () => {
+  it('[SDX-MDOC-109] rejects edits in vertical-merge continuation cells', async () => {
     const original = await buildDocxFromBodyXml(
       '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2400"/></w:tblGrid>'
       + '<w:tr><w:tc><w:tcPr><w:vMerge w:val="restart"/></w:tcPr><w:p><w:r><w:t>Visible merged text.</w:t></w:r></w:p></w:tc></w:tr>'
@@ -351,7 +353,41 @@ describe('brownfield Markdoc authoring', () => {
     });
   });
 
-  itAllure('[SDX-MDOC-63] exports paired rationale records without collapsing visibility', async () => {
+  it('refuses an edit in a paragraph holding a simple-field cross-reference, as for a complex-field one', async () => {
+    const target = '<w:p><w:bookmarkStart w:id="1" w:name="_Ref123"/><w:r><w:t>Target clause.</w:t></w:r><w:bookmarkEnd w:id="1"/></w:p>';
+    const simple = await importDocxToMarkdoc(await buildDocxFromBodyXml(target
+      + '<w:p><w:r><w:t xml:space="preserve">See </w:t></w:r><w:fldSimple w:instr=" REF _Ref123 \\h "><w:r><w:t>Target clause</w:t></w:r></w:fldSimple>'
+      + '<w:r><w:t xml:space="preserve"> for terms.</w:t></w:r></w:p>'));
+    const complex = await importDocxToMarkdoc(await buildDocxFromBodyXml(target
+      + '<w:p><w:r><w:t xml:space="preserve">See </w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r>'
+      + '<w:r><w:instrText xml:space="preserve"> REF _Ref123 \\h </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>'
+      + '<w:r><w:t>Target clause</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>'
+      + '<w:r><w:t xml:space="preserve"> for terms.</w:t></w:r></w:p>'));
+    // A complex-field REF is restored as cross-reference markup whose text an edit cannot change.
+    expect(complex.crossReferences.restored).toBe(1);
+    const complexParagraph = requireMarkdoc(complex.markdoc).scaffold.find((entry) => entry.originalText.startsWith('See '))!;
+    await expect(compileMarkdoc(complex.anchoredSource, withCanonicalChange(complex.markdoc, complexParagraph.originalText, 'See Other clause for terms.', 'edit-field')))
+      .rejects.toMatchObject({ code: 'XREF_EDIT_UNSUPPORTED' });
+    // A simple-field REF is not restored, so its paragraph is read-only: neither the field text nor the text beside it may change.
+    const simpleParagraph = requireMarkdoc(simple.markdoc).scaffold.find((entry) => entry.originalText.startsWith('See '))!;
+    for (const after of ['See Other clause for terms.', 'See Target clause for all terms.']) {
+      await expect(compileMarkdoc(simple.anchoredSource, withCanonicalChange(simple.markdoc, simpleParagraph.originalText, after, 'edit-simple')))
+        .rejects.toMatchObject({ code: 'UNSUPPORTED_EDIT_STRUCTURE', message: expect.stringContaining('fldSimple') });
+    }
+    for (const imported of [simple, complex]) {
+      const plain = withCanonicalChange(imported.markdoc, 'Target clause.', 'Target clause, as amended.', 'edit-target');
+      expect((await compileMarkdoc(imported.anchoredSource, plain)).certificate.passed).toBe(true);
+    }
+    // The simple-field paragraph may still lend its formatting to an insertion after it, and the field is kept as it is.
+    const inserted = await compileMarkdoc(simple.anchoredSource, `${simple.markdoc}\n{% insert-after anchor="${simpleParagraph.id}" edit="insert-after-field" %}\n{% after %}\nInserted.\n{% /after %}\n{% /insert-after %}\n`);
+    expect(inserted.certificate.passed).toBe(true);
+    const cleanXml = await (await JSZip.loadAsync(inserted.clean)).file('word/document.xml')!.async('string');
+    const fields = parseXml(cleanXml).getElementsByTagNameNS('http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'fldSimple');
+    expect(fields.length).toBe(1);
+    expect(fields[0]!.getAttributeNS('http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'instr')).toBe(' REF _Ref123 \\h ');
+  });
+
+  it('[SDX-MDOC-63] exports paired rationale records without collapsing visibility', async () => {
     const original = await buildSyntheticDocx({ paragraphs: ['Original provision.'] });
     const imported = await importDocxToMarkdoc(original);
     const paragraph = requireMarkdoc(imported.markdoc).scaffold[0]!;
@@ -368,7 +404,7 @@ describe('brownfield Markdoc authoring', () => {
     expect(pair).not.toHaveProperty('visibility');
   });
 
-  itAllure('[SDX-MDOC-04][SDX-MDOC-08] rejects nested revisions and orphan rationale', async () => {
+  it('[SDX-MDOC-04][SDX-MDOC-08] rejects nested revisions and orphan rationale', async () => {
     const original = await buildSyntheticDocx({ paragraphs: ['Text.'] });
     const imported = await importDocxToMarkdoc(original);
     const paragraph = requireMarkdoc(imported.markdoc).scaffold[0]!;
@@ -382,14 +418,14 @@ describe('brownfield Markdoc authoring', () => {
     expect(() => requireMarkdoc(invalid)).toThrow(DocxMarkdocError);
   });
 
-  itAllure('[SDX-MDOC-06][SDX-MDOC-14] fails before output when the source hash drifts', async () => {
+  it('[SDX-MDOC-06][SDX-MDOC-14] fails before output when the source hash drifts', async () => {
     const original = await buildSyntheticDocx({ paragraphs: ['Text.'] });
     const imported = await importDocxToMarkdoc(original);
     const other = await buildSyntheticDocx({ paragraphs: ['Other.'] });
     await expect(compileMarkdoc(other, imported.markdoc)).rejects.toMatchObject({ code: 'SOURCE_HASH_DRIFT' });
   });
 
-  itAllure('rejects a parent-child slice before mutation and returns the last descendant', async () => {
+  it('rejects a parent-child slice before mutation and returns the last descendant', async () => {
     const imported = await importDocxToMarkdoc(await structuralFixture());
     const [parent] = requireMarkdoc(imported.markdoc).scaffold;
     if (!parent) throw new Error('fixture parent missing');
@@ -403,7 +439,7 @@ describe('brownfield Markdoc authoring', () => {
     });
   });
 
-  itAllure('requires the NVCA-style Heading2 and HeadingPara2 pair and preserves their boundary', async () => {
+  it('requires the NVCA-style Heading2 and HeadingPara2 pair and preserves their boundary', async () => {
     const imported = await importDocxToMarkdoc(await bondedRunInFixture());
     const [headingPeer, bodyPeer, , , parent] = requireMarkdoc(imported.markdoc).scaffold;
     if (!headingPeer || !bodyPeer || !parent) throw new Error('run-in fixture missing');
@@ -425,7 +461,7 @@ describe('brownfield Markdoc authoring', () => {
     ]);
   });
 
-  itAllure('does not bond an ordinary heading to its repeated follower without a style separator', async () => {
+  it('does not bond an ordinary heading to its repeated follower without a style separator', async () => {
     const imported = await importDocxToMarkdoc(await bondedRunInFixture(false));
     const [headingPeer, , , , parent] = requireMarkdoc(imported.markdoc).scaffold;
     if (!headingPeer || !parent) throw new Error('fixture missing');
@@ -434,7 +470,7 @@ describe('brownfield Markdoc authoring', () => {
     expect(result.structuralDiagnostics.filter((item) => item.code.startsWith('BONDED'))).toEqual([]);
   });
 
-  itAllure('[SDX-MDOC-01] preserves source-significant boundary spaces and literal entities', async () => {
+  it('[SDX-MDOC-01] preserves source-significant boundary spaces and literal entities', async () => {
     const text = '  # Price * &amp; value  ';
     const original = await buildSyntheticDocx({ paragraphs: [text] });
     const imported = await importDocxToMarkdoc(original);
@@ -444,7 +480,7 @@ describe('brownfield Markdoc authoring', () => {
     expect(result.certificate.passed).toBe(true);
   });
 
-  itAllure('[SDX-MDOC-01][SDX-MDOC-13] preserves trailing tabs in signature-label paragraphs during untouched replay', async () => {
+  it('[SDX-MDOC-01][SDX-MDOC-13] preserves trailing tabs in signature-label paragraphs during untouched replay', async () => {
     // Public form documents commonly use literal tabs as blank signature lines.
     // CommonMark discards them at line boundaries unless import encodes them.
     const original = await buildSyntheticDocx({ paragraphs: ['By:\t\t', 'Address:\t\t\n\t', 'Total Cash \nPurchase Price'] });
@@ -458,7 +494,7 @@ describe('brownfield Markdoc authoring', () => {
     expect(result.certificate).toMatchObject({ rejectAllEqualsSource: true, acceptAllEqualsClean: true, passed: true });
   });
 
-  itAllure('[SDX-MDOC-01][SDX-MDOC-72][SDX-MDOC-81] rejects unsupported public NVCA footnotes atomically', async () => {
+  it('[SDX-MDOC-01][SDX-MDOC-72][SDX-MDOC-81] rejects unsupported public NVCA footnotes atomically', async () => {
     const directory = fileURLToPath(new URL('../../../tests/test_documents/nvca-regression/', import.meta.url));
     for (const name of ['source.docx']) {
       await expect(importDocxToMarkdoc(await readFile(`${directory}${name}`))).rejects.toMatchObject({
@@ -468,7 +504,7 @@ describe('brownfield Markdoc authoring', () => {
     }
   }, 60_000);
 
-  itAllure('[SDX-MDOC-05][SDX-MDOC-13] applies and verifies paragraph insertion and deletion from stable anchors', async () => {
+  it('[SDX-MDOC-05][SDX-MDOC-13] applies and verifies paragraph insertion and deletion from stable anchors', async () => {
     const original = await buildSyntheticDocx({ paragraphs: ['Keep.', 'Delete me.', 'Stable tail context.'] });
     const imported = await importDocxToMarkdoc(original);
     const [keep, remove] = requireMarkdoc(imported.markdoc).scaffold;
@@ -484,7 +520,7 @@ describe('brownfield Markdoc authoring', () => {
     expect(result.certificate).toMatchObject({ rejectAllEqualsSource: true, acceptAllEqualsClean: true, passed: true });
   });
 
-  itAllure('[SDX-MDOC-05][SDX-MDOC-09][SDX-MDOC-13] edits numbered paragraphs without changing list topology', async () => {
+  it('[SDX-MDOC-05][SDX-MDOC-09][SDX-MDOC-13] edits numbered paragraphs without changing list topology', async () => {
     const original = await numberedFixture();
     const imported = await importDocxToMarkdoc(original);
     const [first, second, third] = requireMarkdoc(imported.markdoc).scaffold;
@@ -525,7 +561,7 @@ describe('brownfield Markdoc authoring', () => {
       .toEqual(sourceTopology.map(({ text, signature }) => ({ text, signature })));
   });
 
-  itAllure('[SDX-MDOC-06][SDX-MDOC-14] requires an explicit numbered insertion style source and rejects stale sources', async () => {
+  it('[SDX-MDOC-06][SDX-MDOC-14] requires an explicit numbered insertion style source and rejects stale sources', async () => {
     const imported = await importDocxToMarkdoc(await numberedFixture());
     const first = requireMarkdoc(imported.markdoc).scaffold[0]!;
     const insertion = (styleSource = '') => `${imported.markdoc}\n{% insert-after anchor="${first.id}" edit="insert"${styleSource} %}\n{% after %}\nInserted.\n{% /after %}\n{% /insert-after %}\n`;
@@ -535,7 +571,7 @@ describe('brownfield Markdoc authoring', () => {
       .rejects.toMatchObject({ code: 'MISSING_STYLE_SOURCE' });
   });
 
-  itAllure('[SDX-MDOC-06] treats a heading numbered through its paragraph style as a numbered insertion anchor', async () => {
+  it('[SDX-MDOC-06] treats a heading numbered through its paragraph style as a numbered insertion anchor', async () => {
     // The heading carries no direct numPr; its numbering comes from the
     // Heading2 style. Cloning its pPr would still create a numbered heading,
     // so the insertion must name its style source just as for direct numbering.
@@ -547,7 +583,7 @@ describe('brownfield Markdoc authoring', () => {
     await expect(compileMarkdoc(imported.anchoredSource, insertion(` style-source="${body!.id}"`))).resolves.toBeDefined();
   });
 
-  itAllure('[SDX-MDOC-16] compares adjacent revisions while retaining only supplied labels', async () => {
+  it('[SDX-MDOC-16] compares adjacent revisions while retaining only supplied labels', async () => {
     const original = await buildSyntheticDocx({ paragraphs: ['The Old Name.'] });
     const imported = await importDocxToMarkdoc(original);
     const before = requireMarkdoc(imported.markdoc);
@@ -560,7 +596,7 @@ describe('brownfield Markdoc authoring', () => {
     expect(exportAdjacentRevisionPairs(before, after)[0]).not.toHaveProperty('actor');
   });
 
-  itAllure('[SDX-MDOC-11] emits selective normalized detail and coalesces equivalent adjacent runs', async () => {
+  it('[SDX-MDOC-11] emits selective normalized detail and coalesces equivalent adjacent runs', async () => {
     const original = await buildSyntheticDocx({ paragraphs: ['Alpha beta.'] });
     const imported = await importDocxToMarkdoc(original);
     const source = await DocxDocument.load(imported.anchoredSource);
@@ -584,7 +620,7 @@ describe('brownfield Markdoc authoring', () => {
     await expect(inspectMarkdocSource(splitSource, { paragraphIds: ['_bk_missing'] })).rejects.toMatchObject({ code: 'UNKNOWN_INSPECTION_ANCHOR' });
   });
 
-  itAllure('[SDX-MDOC-06][SDX-MDOC-10][SDX-MDOC-14] fails closed on anchor, fingerprint, scaffold, and mixed-format drift', async () => {
+  it('[SDX-MDOC-06][SDX-MDOC-10][SDX-MDOC-14] fails closed on anchor, fingerprint, scaffold, and mixed-format drift', async () => {
     const original = await buildSyntheticDocx({ paragraphs: ['Alpha beta.', 'Context.'] });
     const imported = await importDocxToMarkdoc(original);
     const canonical = withCanonicalChange(imported.markdoc, 'Alpha beta.', 'Alpha revised.');
@@ -628,7 +664,7 @@ describe('brownfield Markdoc authoring', () => {
     ]);
   });
 
-  itAllure('[SDX-MDOC-157] preserves mixed emphasis across localized founding-member edits', async () => {
+  it('[SDX-MDOC-157] preserves mixed emphasis across localized founding-member edits', async () => {
     const original = await buildSyntheticDocx({ paragraphs: ['Founding Members: Alice and Bob.', 'Context.'] });
     const styled = await DocxDocument.load(original);
     setParagraphRuns(styled.getParagraphs()[0]!, [
@@ -651,7 +687,7 @@ describe('brownfield Markdoc authoring', () => {
     ]);
   });
 
-  itAllure('[SDX-MDOC-157] deletes a mixed-format witness line without flattening adjacent content', async () => {
+  it('[SDX-MDOC-157] deletes a mixed-format witness line without flattening adjacent content', async () => {
     const original = await buildSyntheticDocx({ paragraphs: ['Operative text.', 'Witness: ____________________', 'Following text.'] });
     const styled = await DocxDocument.load(original);
     setParagraphRuns(styled.getParagraphs()[1]!, [
@@ -669,7 +705,7 @@ describe('brownfield Markdoc authoring', () => {
     expect(runFormatProjection(clean.getParagraphs()[1]!)).toEqual([{ text: 'Following text.', bold: false }]);
   });
 
-  itAllure('[SDX-MDOC-17][SDX-MDOC-20] separates exact projection from blocked draft completeness and orphan remnants', async () => {
+  it('[SDX-MDOC-17][SDX-MDOC-20] separates exact projection from blocked draft completeness and orphan remnants', async () => {
     const original = await buildSyntheticDocx({ paragraphs: ['The Old Name.', 'Legacy certification remains.'] });
     const imported = await importDocxToMarkdoc(original);
     const markdoc = `${withBeforeAfterEdit(imported.markdoc)}
@@ -697,7 +733,7 @@ Remove the obsolete certification block as one drafting decision.
     expect(result.tracked).toBeInstanceOf(Buffer);
   });
 
-  itAllure('[SDX-MDOC-18] accepts only an explicit human-supplied waiver and records it in the delivery certificate', async () => {
+  it('[SDX-MDOC-18] accepts only an explicit human-supplied waiver and records it in the delivery certificate', async () => {
     const original = await buildSyntheticDocx({ paragraphs: ['The Old Name.'] });
     const imported = await importDocxToMarkdoc(original);
     const markdoc = `${withBeforeAfterEdit(imported.markdoc)}
@@ -721,7 +757,7 @@ The reviewer expressly deferred this decision to a later instrument.
       .toThrow(DocxMarkdocError);
   });
 
-  itAllure('[SDX-MDOC-19] rejects an incomplete atomic change set before any member can apply', async () => {
+  it('[SDX-MDOC-19] rejects an incomplete atomic change set before any member can apply', async () => {
     const original = await buildSyntheticDocx({ paragraphs: ['The Old Name.'] });
     const imported = await importDocxToMarkdoc(original);
     const markdoc = `${withBeforeAfterEdit(imported.markdoc)}
@@ -734,7 +770,7 @@ The reviewer expressly deferred this decision to a later instrument.
     });
   });
 
-  itAllure('[SDX-MDOC-19] certifies a complete atomic change set', async () => {
+  it('[SDX-MDOC-19] certifies a complete atomic change set', async () => {
     const original = await buildSyntheticDocx({ paragraphs: ['The Old Name.'] });
     const imported = await importDocxToMarkdoc(original);
     const markdoc = `${withBeforeAfterEdit(imported.markdoc)}
@@ -751,7 +787,7 @@ Use the current name.
     ]);
   });
 
-  itAllure('[SDX-MDOC-158] requires and applies an exact run source for insertion from a mixed numbered paragraph', async () => {
+  it('[SDX-MDOC-158] requires and applies an exact run source for insertion from a mixed numbered paragraph', async () => {
     const original = await buildSyntheticDocx({ paragraphs: ['Defined item — source details.', 'Following text.'] });
     const styled = await DocxDocument.load(original);
     const sourceParagraph = styled.getParagraphs()[0]!;

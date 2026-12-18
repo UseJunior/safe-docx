@@ -1,18 +1,10 @@
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { OOXML, computeParagraphListLabels, parseNumberingXml, parseStylesXml, parseXml, type NumberingSpec } from '@usejunior/docx-core';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { createDocumentFromMarkdoc, crossReferenceCheck, type CreationCertificate } from './create.js';
 import { lowerCreationMarkdoc } from './lower.js';
 import { comparePdfWords, projectSourceText } from './oracle.js';
 import { readCreatedDocx } from './readback.js';
-
-const TEST_FEATURE = 'add-created-run-in-numbering-and-toc';
-const test = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Issue 1417 run-in legal numbering in created documents',
-  severity: 'critical',
-});
 
 const W = OOXML.W_NS;
 
@@ -61,7 +53,7 @@ function runInDefinition(numbering: readonly NumberingSpec[] | undefined): Numbe
 }
 
 describe('Traceability: run-in legal numbering in created documents', () => {
-  test.openspec('[SDX-MDOC-RUNIN-01] run-in paragraphs are numbered by a real multilevel list with their heading inline')(
+  test(
     'Scenario: run-in paragraphs are numbered by a real multilevel list with their heading inline',
     async () => {
       const created = await createDocumentFromMarkdoc(SOURCE);
@@ -99,7 +91,7 @@ describe('Traceability: run-in legal numbering in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-RUNIN-02] cross-references to run-in paragraphs show the full number Word shows')(
+  test(
     'Scenario: cross-references to run-in paragraphs show the full number Word shows',
     async () => {
       const created = await createDocumentFromMarkdoc(SOURCE);
@@ -145,7 +137,7 @@ describe('Traceability: run-in legal numbering in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-RUNIN-03] run-in sources that readers would number differently fail closed')(
+  test(
     'Scenario: run-in sources that readers would number differently fail closed',
     async () => {
       const article = '{% run-in-paragraph level="article" heading="A" /%}\n\n';

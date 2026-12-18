@@ -1,7 +1,6 @@
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { OOXML, parseXml } from '@usejunior/docx-core';
-import { testAllure } from '../../docx-core/src/testing/allure-test.js';
 import { compileMarkdoc } from './compile.js';
 import { createDocumentFromMarkdoc, firstParagraphMismatch } from './create/create.js';
 import { lowerCreationMarkdoc } from './create/lower.js';
@@ -12,12 +11,6 @@ import path from 'node:path';
 import type { PdfRenderTools } from './pdf/tools.js';
 import { runCreateCommand } from './create/cli-create.js';
 
-const TEST_FEATURE = 'add-markdoc-document-creation';
-const test = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Issue 1162 template-free document creation',
-  severity: 'critical',
-});
 const W = OOXML.W_NS;
 
 async function part(buffer: Buffer, path: string): Promise<Document> {
@@ -60,7 +53,7 @@ async function expectCode(source: string, code: string, text?: RegExp): Promise<
 }
 
 describe('Traceability: Markdoc document creation without a template', () => {
-  test.openspec('[SDX-MDOC-CREATE-01] block grammar lowers to named styles over house defaults')(
+  test(
     'Scenario: block grammar lowers to named styles over house defaults',
     async () => {
       const source = [
@@ -92,7 +85,7 @@ describe('Traceability: Markdoc document creation without a template', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-CREATE-02] only explicit fill-in markup is highlighted; bare brackets are literal')(
+  test(
     'Scenario: only explicit fill-in markup is highlighted; bare brackets are literal',
     async () => {
       const source = [
@@ -120,7 +113,7 @@ describe('Traceability: Markdoc document creation without a template', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-CREATE-16] fill-ins: brackets restores automatic bracket highlighting')(
+  test(
     'Scenario: fill-ins: brackets restores automatic bracket highlighting',
     async () => {
       const source = [
@@ -148,7 +141,7 @@ describe('Traceability: Markdoc document creation without a template', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-CREATE-03] unsupported and legacy syntax fails closed')(
+  test(
     'Scenario: unsupported and legacy syntax fails closed',
     async () => {
       await expectCode('See [the site](https://example.com).', 'UNSUPPORTED_CREATION_SYNTAX', /link/);
@@ -163,11 +156,10 @@ describe('Traceability: Markdoc document creation without a template', () => {
       await expectCode('Body\n\n<center>Old</center>', 'LEGACY_MARKUP', /\{% center %\}.*line 3/);
       await expectCode('<signer>Jane Roe | Date: __</signer>', 'LEGACY_MARKUP', /\{% signer/);
       await expectCode('Body\n\n<!-- pagebreak -->', 'LEGACY_MARKUP', /\{% page-break \/%\}/);
-      await expectCode('Body\n\n{% page-break /%}', 'DANGLING_PAGE_BREAK');
     },
   );
 
-  test.openspec('[SDX-MDOC-CREATE-04] signer blocks align dates without spacer paragraphs')(
+  test(
     'Scenario: signer blocks align dates without spacer paragraphs',
     async () => {
       const source = [
@@ -192,7 +184,7 @@ describe('Traceability: Markdoc document creation without a template', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-CREATE-15] signer content is one line of text')(
+  test(
     'Scenario: signer content is one line of text',
     async () => {
       const note = '\n\n{% footnote id="a" %}Signs as Chief Executive Officer.{% /footnote %}';
@@ -227,7 +219,7 @@ describe('Traceability: Markdoc document creation without a template', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-CREATE-05] sections carry linked or unlinked footers and page numbers')(
+  test(
     'Scenario: sections carry linked or unlinked footers and page numbers',
     async () => {
       const source = [
@@ -254,7 +246,7 @@ describe('Traceability: Markdoc document creation without a template', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-CREATE-06] ordered lists use legal multilevel numbering')(
+  test(
     'Scenario: ordered lists use legal multilevel numbering',
     async () => {
       const source = [
@@ -284,7 +276,7 @@ describe('Traceability: Markdoc document creation without a template', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-CREATE-07] tables lower with a repeated bold header row')(
+  test(
     'Scenario: tables lower with a repeated bold header row',
     async () => {
       const source = ['{% table widths="30,70" %}', '* Holder', '* Shares', '---', '* {% fill %}Holder One{% /fill %}', '* 1,000', '---', '* Holder Two', '* 2,500', '{% /table %}', '', 'After the table.'].join('\n');
@@ -306,7 +298,7 @@ describe('Traceability: Markdoc document creation without a template', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-CREATE-08] read-back, footer and determinism checks have negative controls')(
+  test(
     'Scenario: read-back, footer and determinism checks have negative controls',
     async () => {
       const source = [
@@ -337,7 +329,7 @@ describe('Traceability: Markdoc document creation without a template', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-CREATE-09] a created document is a brownfield source')(
+  test(
     'Scenario: a created document is a brownfield source',
     async () => {
       const created = await createDocumentFromMarkdoc('# CONSENT\n\nThe Board approves the plan.\n\nThe officers may act.');
@@ -359,7 +351,7 @@ describe('Traceability: Markdoc document creation without a template', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-CREATE-10] the CLI writes docx, text mirror and certificate, and the PDF check is honest')(
+  test(
     'Scenario: the CLI writes docx, text mirror and certificate, and the PDF check is honest',
     async () => {
       const dir = await mkdtemp(path.join(os.tmpdir(), 'sdx-create-cli-'));
@@ -368,15 +360,22 @@ describe('Traceability: Markdoc document creation without a template', () => {
         const source = path.join(dir, 'consent.mdoc');
         await writeFile(source, '# CONSENT\n\nThe Board approves [the plan].');
         const out = path.join(dir, 'out');
-        const first = await runCreateCommand([source, out], { renderTools: missingTools });
-        expect(first.pdf).toMatchObject({ status: 'not_run' });
-        expect(first.summary).toContain('pdf not_run');
+        const unexpectedLookup = () => { throw new Error('A default build must not look up PDF tools'); };
+        const first = await runCreateCommand([source, out], {
+          renderTools: { resolve: unexpectedLookup, run: unexpectedLookup },
+        });
+        expect(first.pdf).toEqual({ status: 'skipped' });
+        expect(first.summary).toContain('pdf skipped');
         expect((await readdir(out)).sort()).toEqual(['consent.docx', 'consent.txt', 'consent.verification.json']);
         const mirror = await readFile(path.join(out, 'consent.txt'), 'utf8');
         expect(mirror).toBe(first.created.text);
         expect(mirror).toContain('CONSENT\n\nThe Board approves [the plan].');
         const certificate = JSON.parse(await readFile(path.join(out, 'consent.verification.json'), 'utf8'));
-        expect(certificate).toMatchObject({ passed: true, pdf: { status: 'not_run' } });
+        expect(certificate).toMatchObject({ passed: true, pdf: { status: 'skipped' } });
+        const optional = await runCreateCommand([source, path.join(dir, 'optional'), '--pdf'], { renderTools: missingTools });
+        expect(optional.pdf).toMatchObject({ status: 'not_run' });
+        expect(optional.summary).toContain('pdf not_run');
+        expect(optional.created.docx).toEqual(first.created.docx);
         const before = await readFile(path.join(out, 'consent.docx'));
 
         await expect(runCreateCommand([source, out], { renderTools: missingTools })).rejects.toMatchObject({ code: 'CREATION_OUTPUT_EXISTS' });
@@ -404,7 +403,7 @@ describe('Traceability: Markdoc document creation without a template', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-CREATE-10] publication is one transaction and never aliases an input')(
+  test(
     'Scenario: publication is one transaction and never aliases an input',
     async () => {
       const dir = await mkdtemp(path.join(os.tmpdir(), 'sdx-create-publish-'));
@@ -439,10 +438,10 @@ describe('Traceability: Markdoc document creation without a template', () => {
         expect(await readFile(path.join(raced, 'consent.docx'), 'utf8')).toBe('someone else');
         expect((await readdir(raced)).filter((name) => name !== 'consent.docx')).toEqual([]);
 
-        // A stale PDF is retired by --replace --no-pdf, and refuses a build without --replace.
+        // A default rebuild retires a stale PDF only with --replace.
         await writeFile(path.join(out, 'consent.pdf'), 'old pdf');
-        await expect(runCreateCommand([source, path.join(dir, 'out'), '--no-pdf'])).rejects.toMatchObject({ code: 'CREATION_OUTPUT_EXISTS' });
-        await runCreateCommand([source, out, '--replace', '--no-pdf']);
+        await expect(runCreateCommand([source, path.join(dir, 'out')])).rejects.toMatchObject({ code: 'CREATION_OUTPUT_EXISTS' });
+        await runCreateCommand([source, out, '--replace']);
         expect((await readdir(out)).sort()).toEqual(['consent.docx', 'consent.txt', 'consent.verification.json']);
         expect(await readFile(path.join(out, 'consent.txt'), 'utf8')).toContain('Second build.');
 
@@ -465,7 +464,7 @@ describe('Traceability: Markdoc document creation without a template', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-CREATE-05] an explicit page-numbers=false unlinks an empty footer instead of inheriting')(
+  test(
     'Scenario: an explicit page-numbers=false unlinks an empty footer instead of inheriting',
     async () => {
       const { readback, certificate } = await createDocumentFromMarkdoc('---\npage-numbers: true\n---\n\nFirst.\n\n{% section page-numbers=false /%}\n\nSecond.');
@@ -474,7 +473,7 @@ describe('Traceability: Markdoc document creation without a template', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-CREATE-02] a fill-in that wraps across source lines stays highlighted through the space')(
+  test(
     'Scenario: a fill-in that wraps across source lines stays highlighted through the space',
     async () => {
       const { docx } = await createDocumentFromMarkdoc('Pay {% fill %}Amount in\nwords{% /fill %} now.');
@@ -483,7 +482,7 @@ describe('Traceability: Markdoc document creation without a template', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-CREATE-03] malformed Markdoc and inline HTML fail closed')(
+  test(
     'Scenario: malformed Markdoc and inline HTML fail closed',
     async () => {
       await expectCode('{% center %}\nUnclosed\n\nNext', 'INVALID_CREATION_MARKDOC', /missing closing/);
@@ -494,7 +493,7 @@ describe('Traceability: Markdoc document creation without a template', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-CREATE-07] a blank table cell is an anchored, editable slot')(
+  test(
     'Scenario: a blank table cell is an anchored, editable slot',
     async () => {
       const { certificate, readback } = await createDocumentFromMarkdoc('{% table %}\n* Holder\n* Shares\n---\n* [Holder]\n* \n{% /table %}\n\nAfter.');
@@ -503,7 +502,7 @@ describe('Traceability: Markdoc document creation without a template', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-CREATE-10] overlapping runs, foreign files and failed recovery never lose an output')(
+  test(
     'Scenario: overlapping runs, foreign files and failed recovery never lose an output',
     async () => {
       const dir = await mkdtemp(path.join(os.tmpdir(), 'sdx-create-recovery-'));
@@ -623,7 +622,7 @@ describe('Traceability: Markdoc document creation without a template', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-CREATE-03] literal markup that looks like legacy pseudo-HTML is kept as text')(
+  test(
     'Scenario: literal markup that looks like legacy pseudo-HTML is kept as text',
     async () => {
       const centered = await createDocumentFromMarkdoc('{% literal %}<center>text</center>{% /literal %}\n\nType {% literal %}<!-- comment -->{% /literal %} here.');

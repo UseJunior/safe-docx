@@ -23,24 +23,15 @@
  * @see https://github.com/UseJunior/safe-docx/issues/362 (trust-boundary characterization)
  * @see https://github.com/UseJunior/safe-docx/issues/346 (upstream LibreOffice bug filing)
  */
-import { beforeAll, describe, expect } from 'vitest';
+import { beforeAll, describe, expect, test } from 'vitest';
 import { acceptAllChanges, rejectAllChanges } from '@usejunior/docx-compare';
 import { parseXml } from '../primitives/xml.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import {
   resolveSoffice,
   runLibreOfficeOracle,
   paragraphShape,
   type OracleJob,
 } from './libreoffice-oracle.js';
-
-// Named const (not an inline literal) so `scripts/validate_allure_test_labels.mjs` can
-// map the `.openspec([LO-ORACLE-TRUST-*])` tags deterministically to a feature.
-const TEST_FEATURE = 'LibreOffice Oracle Trust Boundary';
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5' });
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const rawDoc = (inner: string): string =>
@@ -158,10 +149,11 @@ describeOracle('LibreOffice oracle trust boundary — accept/reject is sound, th
     }
   }, 180_000);
 
-  test.openspec('[LO-ORACLE-TRUST-01] LibreOffice resolves a simple insertion and a simple deletion to the expected text on accept and reject, matching the TS engine')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  test(
     'the single-author baselines resolve identically in LibreOffice and the TS engine',
-    async ({ then }: AllureBddContext) => {
-      await then('accept/reject text and paragraph shape agree with the TS engine and the expected literals', async () => {
+    async () => {
+      await (async () => {
         if (oracleSkip) return;
         for (const c of VET_CASES.filter((v) => v.name === 'simple-ins' || v.name === 'simple-del')) {
           for (const op of ['accept', 'reject'] as const) {
@@ -171,14 +163,15 @@ describeOracle('LibreOffice oracle trust boundary — accept/reject is sound, th
             expect(loShape[`${c.name}:${op}`], `${c.name} ${op}: paragraph shape`).toEqual(paragraphShape(ts));
           }
         }
-      });
+      })();
     },
   );
 
-  test.openspec('[LO-ORACLE-TRUST-02] LibreOffice resolves a fully-deleted insertion to a collapse on BOTH accept and reject — the oracle dispatches before saving, so the save defect cannot reach it')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  test(
     'inserted-then-deleted text vanishes either way, in LibreOffice and the TS engine alike',
-    async ({ then }: AllureBddContext) => {
-      await then('accept and reject both drop the inserted-then-deleted text, leaving only the untracked text', async () => {
+    async () => {
+      await (async () => {
         if (oracleSkip) return;
         const c = VET_CASES.find((v) => v.name === 'nested-fully-deleted-ins')!;
         for (const op of ['accept', 'reject'] as const) {
@@ -189,14 +182,15 @@ describeOracle('LibreOffice oracle trust boundary — accept/reject is sound, th
           expect(loShape[`${c.name}:${op}`], `${op}: LibreOffice shape`).toEqual([true]);
           expect(paragraphShape(ts), `${op}: TS shape`).toEqual([true]);
         }
-      });
+      })();
     },
   );
 
-  test.openspec('[LO-ORACLE-TRUST-03] LibreOffice resolves stacked multi-author revisions correctly: a del+ins stack discriminates accept (NEW) from reject (ORIG), and a partial del-in-ins keeps the surviving inserted text')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  test(
     'multi-author stacks and partial nested deletions resolve to discriminating text in both engines',
-    async ({ then }: AllureBddContext) => {
-      await then('accept and reject produce the discriminating expected text in LibreOffice and the TS engine', async () => {
+    async () => {
+      await (async () => {
         if (oracleSkip) return;
         for (const name of ['del-ins-stack', 'partial-del-in-ins']) {
           const c = VET_CASES.find((v) => v.name === name)!;
@@ -210,21 +204,22 @@ describeOracle('LibreOffice oracle trust boundary — accept/reject is sound, th
         // paragraph itself survives because its paragraph mark is untracked.
         expect(loShape['partial-del-in-ins:reject'], 'partial reject: LibreOffice keeps the emptied paragraph').toEqual([false]);
         expect(paragraphShape(rejectAllChanges(PARTIAL_DEL_IN_INS)), 'partial reject: TS keeps the emptied paragraph').toEqual([false]);
-      });
+      })();
     },
   );
 
-  test.openspec('[LO-ORACLE-TRUST-04] LibreOffice save round-trip (no accept/reject) drops the w:ins wrapper of a fully-deleted insertion — characterized defect; stacked and partial shapes round-trip cleanly')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  test(
     'a plain load-then-save loses insertion provenance for the fully-deleted-insertion shape only',
-    async ({ then }: AllureBddContext) => {
-      await then('the fully-deleted insertion collapses to a bare w:del, while the control shapes keep their revisions', async () => {
+    async () => {
+      await (async () => {
         if (oracleSkip) return;
         // THE DEFECT (LibreOffice 25.8.7.3): "reviewerA inserted INSERTED, reviewerB deleted it"
         // comes back as "INSERTED was original text that reviewerB deleted" — the <w:ins> wrapper
         // is silently dropped on save. This is why the save round-trip must NOT be used to
         // validate fully-deleted-insertion shapes (preserve-campaign output can emit them).
         // If a LibreOffice upgrade fixes this upstream, these assertions trip: update the trust
-        // boundary note in openspec/changes/add-libreoffice-accept-reject-oracle and re-vet.
+        // boundary in docs/testing-and-evidence.md and recheck reader behavior.
         // @see https://github.com/UseJunior/safe-docx/issues/346
         const mangled = identityXml['nested-fully-deleted-ins']!;
         expect(mangled, 'defect: <w:ins> provenance dropped').not.toContain('<w:ins');
@@ -242,7 +237,7 @@ describeOracle('LibreOffice oracle trust boundary — accept/reject is sound, th
         expect(partial, 'partial control: <w:ins> survives the round-trip').toContain('<w:ins');
         expect(partial, 'partial control: <w:del> survives the round-trip').toContain('<w:del');
         expect(visibleText(partial), 'partial control: visible text unchanged').toBe('ABEF');
-      });
+      })();
     },
   );
 });

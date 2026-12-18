@@ -1,8 +1,7 @@
 import { chmod, mkdir, mkdtemp, open, readdir, realpath, rename, rm, rmdir, stat, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect } from 'vitest';
-import { itAllure as it } from '../../../docx-core/src/testing/allure-test.js';
+import { describe, expect, it } from 'vitest';
 import type { PdfRenderTools } from '../pdf/tools.js';
 import { runCreateCommand } from './cli-create.js';
 
@@ -156,7 +155,7 @@ describe('create removes the output directories a failed run created (#1627)', (
       const source = path.join(dir, 'consent.mdoc');
       await writeFile(source, VALID);
       const out = path.join(dir, 'v', 'a', 'b');
-      const error = await failure(runCreateCommand([source, out], { renderTools: droppedWord }));
+      const error = await failure(runCreateCommand([source, out, '--pdf'], { renderTools: droppedWord }));
       expect(error.code).toBe('CREATION_PDF_WORDS_MISMATCH');
       expect(error.reportPath).toBe(path.join(out, 'consent.failed-verification.json'));
       expect(await readdir(out)).toEqual(['consent.failed-verification.json']);

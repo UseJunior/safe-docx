@@ -1,6 +1,10 @@
+import { markdownFootnotes } from './markdown-footnotes.js';
+import { signatureBlockDocument } from './signature-boundaries.js';
+import { expandSignatureBlocks } from './signature-block.js';
 import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
 import { bookmarkNameForSlug, type BlockSpec, type DocumentSpec, type HeaderFooterSpec, type InlineSpec, type NumberingLevelSpec, type NumberingSpec, type ParagraphSpec, type SectionSpec } from '@usejunior/docx-core';
-import { createMarkdocxRenderer, type RenderApi } from '../markdocx/engine.js';
+import { createMarkdocxRenderer, type InlineTagPlugin, type RenderApi } from '../markdocx/engine.js';
+import { curlSourceQuotes, smartQuotesOn } from './smart-quotes.js';
 import {
   CREATION_STYLE,
   FIRST_SIGNER_BEFORE_PT,
@@ -11,6 +15,7 @@ import {
   TOC_STYLES,
   creationDefaults,
   creationStyles,
+  emphasisFormatsOf,
   FOOTNOTE_SEPARATOR_TEXT,
   footnoteTextStyle,
   paragraphStyleId,
@@ -25,7 +30,7 @@ import { keepsPreviousWithNext, type KeepNextBlockKind } from './keep-next-rules
 import { HEADING_CLAUSE_ILVL, RUN_IN_NUM_ID_PREFIX, legalHeadingNumber, roman } from './list-numbering.js';
 import { CreationTheme, creationPlugins } from './theme.js';
 import { readLiteralHeadingNumbers } from './heading-literals.js';
-import { removeIgnorableTags } from './ignorable-tags.js';
+import { type IgnorableTagRemoval, removeIgnorableTags } from './ignorable-tags.js';
 import { findBareReferenceText, resolveBareReferences, type BareCrossReference } from './bare-references.js';
 import {
   applyAutoCrossReferenceEdits,
@@ -37,20 +42,23 @@ import {
   type AutoCrossReferenceWarning,
   type AutoTarget,
 } from './auto-cross-references.js';
-import { DocxMarkdocError } from '../errors.js';
+import { CreationValidationError, DocxMarkdocError } from '../errors.js';
 import { applyCreationNotes, noteRendering, sourceHasNotes, stripCreationNotes, type AppliedNotes, type CreationNotesOptions, type CreationNotesSettings } from './notes.js';
-import { CreationErrorCollector } from './creation-errors.js';
+import { CreationErrorCollector, makeCreationError } from './creation-errors.js';
 import { headingFormatLevel, runInHeadingJoins, type RunInHeadingWarning } from './run-in-headings.js';
 import {
   FIRST_PAGE_NONE,
   PARSE_ERRORS_NOT_RUN,
   checkCreationSourceCharacters,
+  canonicalizeCreationAttributes,
+  frontmatterFirstLine,
   collectCreationAstErrors,
   collectParseErrors,
   parseCreationFrontmatter,
   type CreationAstValidationOptions,
   creationError,
   creationTimestamp,
+  crossReferenceTrail,
   lineOf,
   readCreationFrontmatter,
   soleInlineTag,
@@ -188,6 +196,11 @@ export type CreationLowering = {
    * alone instead, and why. They never change the document; see `run-in-headings.ts`.
    */
   runInHeadings: RunInHeadingWarning[];
+  pageBreakWarnings: Array<{
+    code: 'DUPLICATE_PAGE_BREAK' | 'PAGE_BREAK_BEFORE_SECTION' | 'DANGLING_PAGE_BREAK';
+    message: string;
+    line?: number;
+  }>;
   /**
    * Present with `{% toc page-numbers=true /%}` (#1781): how many entries the table of contents lists, and the page
    * number cached in each entry's PAGEREF field, in entry order, or null when none was supplied (each result is then
@@ -218,6 +231,8 @@ export type CreationLoweringOptions = {
 
 /** Internal options of one lowering pass. */
 type LoweringPassOptions = CreationLoweringOptions & {
+  markerErrors?: IgnorableTagRemoval['markerErrors'];
+  originalLines?: ReadonlyMap<number, number> | undefined;
   /** Find the plain-text references `auto-xref` links and plan the source edits (#1799). */
   planAutoCrossReferences?: boolean;
 };
@@ -765,7 +780,10 @@ function keepNextKind(kind: CreationBlockKind): KeepNextBlockKind {
   return kind === 'legend' || kind === 'signer' ? kind : 'other';
 }
 
-/** Signer, legend, table and page-break rules that relate a block to its neighbours. */
+/**
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.23
+ * Apply paragraph pagination and spacing across adjacent blocks.
+ */
 function applyNeighbourRules(section: SectionState, profile: CreationProfile): void {
   // Profile styles that set their own space before: the space above a paragraph after a table is theirs.
   const spacedStyles = new Set(Object.entries(profile.paragraphStyles ?? {}).filter(([, style]) => style.spacingBeforePt !== undefined).map(([name]) => paragraphStyleId(name)));
@@ -774,8 +792,8 @@ function applyNeighbourRules(section: SectionState, profile: CreationProfile): v
     const previousLast = previous ? paragraphsOf(previous.blocks).at(-1) : undefined;
     const first = entry.blocks[0];
     if (entry.pageBreakBefore) {
-      if (first?.kind !== 'paragraph') creationError('PAGE_BREAK_BEFORE_TABLE', '{% page-break /%} cannot precede a table; put a paragraph first.', undefined, entry.line);
-      first.pageBreakBefore = true;
+      const start = first?.kind === 'table' ? first.rows[0]?.cells[0]?.blocks[0] : first;
+      if (start?.kind === 'paragraph') start.pageBreakBefore = true;
     }
     if (entry.kind === 'signer' && previous?.kind !== 'signer' && first?.kind === 'paragraph') {
       first.spacing = { ...first.spacing, beforeTwips: twipsFromPt(FIRST_SIGNER_BEFORE_PT) };
@@ -794,10 +812,8 @@ function applyNeighbourRules(section: SectionState, profile: CreationProfile): v
 const FILL_INS_NOT_RUN = 'fill-ins could not be read, so bracket fill-ins (fill-ins: brackets) were not checked.';
 /** Said when the frontmatter's notes line failed and the source has notes to draft. */
 const NOTES_MODE_NOT_RUN = 'notes could not be read, so the notes to draft were not checked; the rest of the source was checked with them set aside.';
-/** Said when the notes to draft failed to resolve. */
-const NOTES_NOT_RUN = 'The notes to draft stopped at their first error, so the remaining notes were not checked; the rest of the source was checked with them set aside.';
 /** Said when a plain-text reference scan was asked for and the source has errors. */
-const LITERAL_NUMBERS_NOT_RUN = 'Whether each heading\'s literal number is the one heading-numbers gives it is reported only once the rest of the source has no error, so an error elsewhere is not reported as a number to retype; validate again after fixing the errors above.';
+const LITERAL_NUMBERS_NOT_RUN = 'Whether each heading\'s literal number is the one heading-numbers gives it is reported only once the rest of the source has no error (a heading id collision does not hold it back), so an error elsewhere is not reported as a number to retype; validate again after fixing the errors above.';
 const BARE_REFERENCES_NOT_RUN = 'The plain-text reference scan (--warn-on-bare-xref, --fail-on-bare-xref) did not run: it reads the numbers the document renders, and a source with errors is not rendered.';
 
 /**
@@ -855,48 +871,41 @@ function textReferencesTheGrammarAccepts(ast: MarkdocNode, source: string, optio
 }
 
 function collectBlockSequenceErrors(children: MarkdocNode[], errors: CreationErrorCollector, refused: ReadonlySet<MarkdocNode>): void {
-  let pendingPageBreak: MarkdocNode | null = null;
   let sectionBlocks = 0;
   let blocks = 0;
   let reported = false;
   const report = (run: () => void): void => {
     if (!errors.check(run)) reported = true;
   };
+  let footnoteBodies = 0;
   for (const node of children) {
     const tag = node.type === 'tag' ? node : soleInlineTag(node);
-    if (tag?.tag === 'footnote') continue;
+    if (tag?.tag === 'footnote') {
+      footnoteBodies += 1;
+      continue;
+    }
     // A block the grammar refused is reported there, once: it counts as a block, and a refused page break or
     // section is not read as one (#1746).
     if (refused.has(node)) {
-      pendingPageBreak = null;
       sectionBlocks += 1;
       blocks += 1;
       continue;
     }
-    if (tag?.tag === 'page-break') {
-      if (pendingPageBreak) report(() => creationError('DUPLICATE_PAGE_BREAK', 'Two consecutive {% page-break /%} tags.', node));
-      pendingPageBreak = node;
-      continue;
-    }
+    if (tag?.tag === 'page-break') continue;
     if (tag?.tag === 'section') {
-      // A redundant break and an empty section before it are two problems; fixing one leaves the other.
-      if (pendingPageBreak) report(() => creationError('PAGE_BREAK_BEFORE_SECTION', '{% page-break /%} directly before {% section /%} is redundant; a section starts a new page.', node));
       if (sectionBlocks === 0) report(() => creationError('EMPTY_CREATION_SECTION', '{% section /%} must follow at least one block.', node));
-      pendingPageBreak = null;
       sectionBlocks = 0;
       continue;
     }
-    // A table renders as a table, which cannot carry the page break; the rendered check in applyNeighbourRules backs this up.
-    if (pendingPageBreak && tag?.tag === 'table') report(() => creationError('PAGE_BREAK_BEFORE_TABLE', '{% page-break /%} cannot precede a table; put a paragraph first.', undefined, lineOf(node)));
-    pendingPageBreak = null;
     sectionBlocks += 1;
     blocks += 1;
   }
-  if (pendingPageBreak) report(() => creationError('DANGLING_PAGE_BREAK', '{% page-break /%} must be followed by a block.', pendingPageBreak!));
-  // A source with no blocks is reported as such only when no break or section above was: a lone page break or
-  // section is one problem, already reported.
   if (blocks === 0) {
-    if (!reported) report(() => creationError('EMPTY_CREATION_DOCUMENT', 'The source contains no blocks.'));
+    if (!reported) {
+      report(() => creationError('EMPTY_CREATION_DOCUMENT', footnoteBodies > 0
+        ? 'The source contains no blocks: a {% footnote %} body is not a block of the body; add the text that references it.'
+        : 'The source contains no blocks.'));
+    }
   } else if (sectionBlocks === 0) report(() => creationError('EMPTY_CREATION_SECTION', 'The last {% section /%} is followed by no blocks.'));
 }
 
@@ -909,15 +918,58 @@ function collectBlockSequenceErrors(children: MarkdocNode[], errors: CreationErr
  * @see https://github.com/UseJunior/safe-docx/issues/1162
  */
 export function lowerCreationMarkdoc(rawSource: string, profileInput?: unknown, notesOptions: CreationNotesOptions = {}, options: CreationLoweringOptions = {}): CreationLowering {
-  // With `auto-xref: true` (#1799) the source is lowered with its plain-text references linked; without it, as given.
-  // Either way its ignorable x- tags (#1800) are removed first.
-  const auto = autoCrossReferencedSource(rawSource, profileInput, notesOptions);
-  const lowering = lowerSource(auto.source, profileInput, notesOptions, options).lowering;
-  return { ...lowering, autoCrossReferences: auto.warnings };
+  const { source, lines } = markdownFootnotes(rawSource);
+  if (!lines.size) return lowerExpandedSource(source, profileInput, notesOptions, options);
+  const authored = <T extends { line?: number }>(item: T): T => {
+    const line = item.line === undefined ? undefined : lines.get(item.line);
+    return line === undefined ? item : { ...item, line };
+  };
+  try {
+    const result = lowerExpandedSource(source, profileInput, notesOptions, options);
+    return {
+      ...result,
+      bareReferences: result.bareReferences.map(authored),
+      autoCrossReferences: result.autoCrossReferences.map(authored),
+      pageBreakWarnings: result.pageBreakWarnings.map(authored),
+      runInHeadings: result.runInHeadings.map(authored),
+      ...(result.tableOfContentsPages ? { tableOfContentsPages: authored(result.tableOfContentsPages) } : {}),
+    };
+  } catch (error) {
+    if (!(error instanceof DocxMarkdocError)) throw error;
+    const line = (error.details as { line?: number } | undefined)?.line;
+    const message = (text: string) => text.replace(/\(first at line (\d+)\)/gu, (original, n: string) =>
+      lines.has(Number(n)) ? '(first at line ' + lines.get(Number(n)) + ')' : original);
+    const first = line === undefined ? error : makeCreationError(error.code, message(error.message).replace(/ \(line \d+\)$/u, ''), lines.get(line) ?? line);
+    if (!(error instanceof CreationValidationError)) throw first;
+    throw new CreationValidationError(first, error.issues.map(issue => ({ ...authored(issue), message: message(issue.message) })), error.notRun);
+  }
 }
 
-/** The last {@link autoCrossReferencedSource} result, keyed by its inputs: create, its oracle and the CLI read one source several times. */
-let lastAutoCrossReferences: { key: string; source: string; warnings: AutoCrossReferenceWarning[]; edits: AutoCrossReferenceEdit[] } | undefined;
+function lowerExpandedSource(rawSource: string, profileInput: unknown, notesOptions: CreationNotesOptions, options: CreationLoweringOptions): CreationLowering {
+  // With `auto-xref: true` (#1799) the source is lowered with its plain-text references linked; without it, as given.
+  // Either way its ignorable x- tags (#1800) are removed first.
+  const { originalLines, markerErrors, diagnosticSource } = removeIgnorableTags(rawSource);
+  // A failed parse must reach the collector before signature expansion or link planning.
+  if (markerErrors?.length) return lowerSource(diagnosticSource ?? rawSource, profileInput, notesOptions, { ...options, markerErrors, originalLines }).lowering;
+  const auto = resolveAutoCrossReferences(rawSource, profileInput, notesOptions, options.scanBareReferences);
+  const lowering = lowerSource(auto.source, profileInput, notesOptions, { ...options, originalLines }).lowering;
+  const bareReferences = auto.partialLists.length === 0 ? lowering.bareReferences
+    : [...lowering.bareReferences, ...auto.partialLists].sort((a, b) => (a.line ?? 0) - (b.line ?? 0));
+  const authored = <T extends { line?: number }>(warning: T): T => {
+    const line = warning.line === undefined ? undefined : originalLines?.get(warning.line);
+    return line === undefined ? warning : { ...warning, line };
+  };
+  return { ...lowering, bareReferences: bareReferences.map(authored), autoCrossReferences: auto.warnings.map(authored) };
+}
+
+type ResolvedAutoCrossReferences = {
+  source: string;
+  warnings: AutoCrossReferenceWarning[];
+  edits: AutoCrossReferenceEdit[];
+  partialLists: BareCrossReference[];
+};
+/** The last auto-xref result, keyed by its inputs: create, its oracle and the CLI read one source several times. */
+let lastAutoCrossReferences: (ResolvedAutoCrossReferences & { key: string }) | undefined;
 
 /**
  * The source as `auto-xref: true` (#1799) makes it: each plain-text reference
@@ -938,7 +990,7 @@ let lastAutoCrossReferences: { key: string; source: string; warnings: AutoCrossR
  * footnote would read differently, no reference is linked. Both are warned.
  */
 export function autoCrossReferencedSource(rawSource: string, profileInput?: unknown, notesOptions: CreationNotesOptions = {}): { source: string; warnings: AutoCrossReferenceWarning[] } {
-  const { source, warnings } = resolveAutoCrossReferences(rawSource, profileInput, notesOptions);
+  const { source, warnings } = resolveAutoCrossReferences(markdownFootnotes(rawSource).source, profileInput, notesOptions);
   return { source, warnings };
 }
 
@@ -951,11 +1003,11 @@ export function autoCrossReferenceEdits(rawSource: string, profileInput?: unknow
   return resolveAutoCrossReferences(rawSource, profileInput, notesOptions).edits;
 }
 
-function resolveAutoCrossReferences(givenSource: string, profileInput: unknown, notesOptions: CreationNotesOptions): { source: string; warnings: AutoCrossReferenceWarning[]; edits: AutoCrossReferenceEdit[] } {
+function resolveAutoCrossReferences(givenSource: string, profileInput: unknown, notesOptions: CreationNotesOptions, scanBareReferences = false): ResolvedAutoCrossReferences {
   // Ignorable x- tags (#1800) are removed before anything else reads the source, so a reference with a tag inside
   // it ("Section {% x-a /%}2.01") reads, and links, as the source without the tag does.
-  const rawSource = removeIgnorableTags(givenSource).source;
-  const unchanged = { source: rawSource, warnings: [], edits: [] };
+  const rawSource = expandSignatureBlocks(removeIgnorableTags(givenSource).source, profileInput).source;
+  const unchanged = { source: rawSource, warnings: [], edits: [], partialLists: [] };
   let enabled = false;
   try {
     enabled = parseCreationFrontmatter(Markdoc.parse(rawSource).attributes.frontmatter as string | undefined).autoXref === true;
@@ -963,14 +1015,14 @@ function resolveAutoCrossReferences(givenSource: string, profileInput: unknown, 
     return unchanged;
   }
   if (!enabled) return unchanged;
-  const key = JSON.stringify([rawSource, profileInput ?? null, notesOptions]);
+  const key = JSON.stringify([rawSource, profileInput ?? null, notesOptions, scanBareReferences]);
   // Each caller gets its own copy, so changing a returned warning or edit never changes what a later caller reads.
-  if (lastAutoCrossReferences?.key === key) return structuredClone({ source: lastAutoCrossReferences.source, warnings: lastAutoCrossReferences.warnings, edits: lastAutoCrossReferences.edits });
-  const remember = (result: { source: string; warnings: AutoCrossReferenceWarning[]; edits: AutoCrossReferenceEdit[] }) => {
+  if (lastAutoCrossReferences?.key === key) return structuredClone({ source: lastAutoCrossReferences.source, warnings: lastAutoCrossReferences.warnings, edits: lastAutoCrossReferences.edits, partialLists: lastAutoCrossReferences.partialLists });
+  const remember = (result: ResolvedAutoCrossReferences) => {
     const warnings = [...result.warnings].sort((a, b) => (a.line ?? 0) - (b.line ?? 0));
     const edits = [...result.edits].sort((a, b) => a.start - b.start);
-    lastAutoCrossReferences = structuredClone({ key, source: result.source, warnings, edits });
-    return structuredClone({ source: result.source, warnings, edits });
+    lastAutoCrossReferences = structuredClone({ key, ...result, warnings, edits });
+    return structuredClone({ ...result, warnings, edits });
   };
   let base: string;
   let planned: { lowering: CreationLowering; plan?: AutoCrossReferencePlan };
@@ -978,7 +1030,7 @@ function resolveAutoCrossReferences(givenSource: string, profileInput: unknown, 
     const literals = readLiteralHeadingNumbers(rawSource);
     if (literals.mismatch) return unchanged;
     base = literals.source;
-    planned = lowerSource(base, profileInput, notesOptions, { planAutoCrossReferences: true });
+    planned = lowerSource(base, profileInput, notesOptions, { planAutoCrossReferences: true, scanBareReferences });
   } catch {
     return unchanged;
   }
@@ -991,7 +1043,10 @@ function resolveAutoCrossReferences(givenSource: string, profileInput: unknown, 
     const edited = applyAutoCrossReferenceEdits(base, edits);
     let refusal: unknown;
     try {
-      if (textOf(lowerSource(edited, profileInput, notesOptions).lowering) === expected) return remember({ source: edited, warnings, edits });
+      if (textOf(lowerSource(edited, profileInput, notesOptions).lowering) === expected) {
+        const partialLists = edits.flatMap((edit) => planned.plan!.partialLists.get(edit) ?? []);
+        return remember({ source: edited, warnings, edits, partialLists });
+      }
     } catch (error) {
       refusal = error;
     }
@@ -1008,7 +1063,51 @@ function resolveAutoCrossReferences(givenSource: string, profileInput: unknown, 
     warnings.push(...dropped.map((edit) => droppedEditWarning(edit, `create refuses a field where it stands (${why}).`)));
     edits = edits.filter((edit) => !dropped.includes(edit));
   }
-  return remember({ source: rawSource, warnings, edits: [] });
+  return remember({ ...unchanged, warnings });
+}
+
+/**
+ * The xref plugin with each reference's `suffix` (#1824) written just after its field, in the character style of the
+ * field it follows, as the label before a bare number takes it (#1780): "Section 2.01(a)" reads as one reference
+ * though "(a)" is text that never renumbers. A text reference takes none.
+ */
+function withCrossReferenceTrail(plugin: InlineTagPlugin, theme: CreationTheme): InlineTagPlugin {
+  return {
+    ...plugin,
+    renderInline: (node, api, style) => {
+      const runs = plugin.renderInline(node, api, style);
+      const trail = crossReferenceTrail(node.attributes);
+      const field = runs.find((run) => run.kind === 'crossReference');
+      if (trail === '' || field === undefined) return runs;
+      const styled = field.characterStyleId === undefined ? {} : { characterStyleId: field.characterStyleId };
+      return [...runs, ...theme.renderText(trail, style).map((run) => (run.kind === 'text' ? { ...run, ...styled } : run))];
+    },
+  };
+}
+
+/**
+ * The inputs of the last few lowering passes whose creation checks all passed (#1831). `create` lowers one source
+ * several times (lint, then the build and its determinism check, the source oracle); its grammar checks, and for
+ * a source with notes and a text cross-reference the grammar's extra pass on the source with the notes set aside,
+ * run once and later passes reuse the verdict. Only a pass is remembered, so a failing source always reports
+ * from a fresh run; the checks read nothing but these inputs, so a source they passed passes again.
+ */
+const passedValidations: string[] = [];
+const PASSED_VALIDATIONS_KEPT = 16;
+
+/**
+ * The inputs the checks read: the source, the resolved profile (not the caller's object, which could serialize
+ * as something other than what resolves) and the two notes options.
+ */
+function validationKey(rawSource: string, profile: CreationProfile, notesOptions: CreationNotesOptions): string {
+  return JSON.stringify([rawSource, profile, notesOptions.mode ?? null, notesOptions.dangerouslyIncludeInternalComments === true]);
+}
+
+function rememberPassedValidation(key: string): void {
+  const at = passedValidations.indexOf(key);
+  if (at !== -1) passedValidations.splice(at, 1);
+  passedValidations.push(key);
+  if (passedValidations.length > PASSED_VALIDATIONS_KEPT) passedValidations.shift();
 }
 
 /** One lowering pass over a source; with `planAutoCrossReferences`, also the `auto-xref` edits it plans. */
@@ -1018,24 +1117,32 @@ function lowerSource(rawSource: string, profileInput: unknown, notesOptions: Cre
   // renders until all have passed. A check that needs what an earlier error broke does not run, and the
   // error says so.
   const errors = new CreationErrorCollector();
-  errors.check(() => checkCreationSourceCharacters(rawSource));
+  // On a marker parse failure this pass receives unexpanded input. Signature
+  // wording is literal. Mask literal lines if expansion fails.
+  const expanded = options.markerErrors?.length ? errors.attempt(() => expandSignatureBlocks(rawSource, profileInput)) : undefined;
+  const unreadBody = Boolean(options.markerErrors?.length && !expanded);
+  if (expanded) rawSource = expanded.source;
+  const key = validationKey(rawSource, profile, notesOptions);
+  const validated = passedValidations.includes(key);
+  if (!validated) errors.check(() => checkCreationSourceCharacters(rawSource));
   // Literal heading numbers (#1798) are removed first, so everything below reads the heading text alone; a number
   // that is not its heading's is reported only when the rest of the source has no error, as before (#1746).
   // When they cannot be read at all, that is reported and the rest is checked on the source as written.
-  const literals = errors.attempt(() => readLiteralHeadingNumbers(rawSource));
+  const literals = unreadBody ? undefined : errors.attempt(() => readLiteralHeadingNumbers(rawSource));
   for (const collision of literals?.collisions ?? []) errors.add(collision.error);
   const source = literals?.source ?? rawSource;
-  let ast = Markdoc.parse(source);
-  const { frontmatter, failedKeys } = readCreationFrontmatter(ast.attributes.frontmatter as string | undefined, errors);
+  let ast = unreadBody ? signatureBlockDocument(source.split('\n')) : Markdoc.parse(source);
+  const { frontmatter, failedKeys } = readCreationFrontmatter(ast.attributes.frontmatter as string | undefined, errors, frontmatterFirstLine(source, ast.attributes.frontmatter as string | undefined));
   if (failedKeys.has('fill-ins')) errors.notRun(FILL_INS_NOT_RUN);
   const failed = (): never => {
     // The plain-text reference scan reads the numbers the document renders, which a failing source never reaches.
     if (options.scanBareReferences) errors.notRun(BARE_REFERENCES_NOT_RUN);
-    errors.throwIfFailed();
+    errors.throwIfFailed(options.originalLines, options.markerErrors);
     throw new Error('unreachable: a failed creation check recorded no error');
   };
   // A Markdoc parse error leaves a tree nothing else can be checked on (an unclosed tag swallows what follows).
-  if (collectParseErrors(ast.children, errors)) {
+  for (const error of options.markerErrors ?? []) errors.add(error);
+  if (collectParseErrors(ast.children, errors) || options.markerErrors?.length) {
     errors.notRun(PARSE_ERRORS_NOT_RUN);
     return failed();
   }
@@ -1043,9 +1150,13 @@ function lowerSource(rawSource: string, profileInput: unknown, notesOptions: Cre
   // Only on request (--warn-on-bare-xref, --fail-on-bare-xref; #1741): by default typed references are the author's choice and are not scanned.
   // Under fill-ins: brackets a […] fill-in cannot hold an xref.
   const scanOptions = { bracketFillIns: frontmatter.fillIns === 'brackets' };
-  const bareText = options.scanBareReferences ? findBareReferenceText(ast, source, scanOptions) : [];
+  const bareText = options.scanBareReferences && !options.planAutoCrossReferences ? findBareReferenceText(ast, source, scanOptions) : [];
   // auto-xref (#1799): the references to link, read from the same tree as the bare-reference scan.
-  const autoText = options.planAutoCrossReferences ? findAutoReferenceText(ast, source, scanOptions) : undefined;
+  const autoText = options.planAutoCrossReferences ? findAutoReferenceText(ast, source, { ...scanOptions, scanBareReferences: options.scanBareReferences === true }) : undefined;
+  // Smart quotes (#1801): after both scans, which find each text node in the source as typed, and before notes to
+  // draft move any text, so a note's quotes curl where the note was written. The source reaching here already has
+  // auto-xref's links, so a quote reads a linked reference as the word it was ("Section 2.01's").
+  if (smartQuotesOn(profile)) curlSourceQuotes(ast);
   // Notes to draft resolve first, so the rest of the grammar sees footnotes, anchors or plain text (#1708).
   const originalIndex = new Map<MarkdocNode, number>();
   const notesModeUnread = failedKeys.has('notes') && notesOptions.mode === undefined && sourceHasNotes(ast);
@@ -1059,21 +1170,24 @@ function lowerSource(rawSource: string, profileInput: unknown, notesOptions: Cre
     labelBreakLevels: HEADING_FORMAT_LEVELS.filter((level) => profile.headingFormats?.[level]?.labelBreak === 'line'),
     ...(literals?.collisions ? { collidedIds: new Set(literals.collisions.map((collision) => collision.id)) } : {}),
   };
-  const acceptsTextReference = notesModeUnread ? undefined : textReferencesTheGrammarAccepts(ast, source, astOptions);
+  // A source that passed has no refused text reference, so every one counts, as when this is not given.
+  const acceptsTextReference = notesModeUnread || validated ? undefined : textReferencesTheGrammarAccepts(ast, source, astOptions);
   const notes: AppliedNotes | undefined = notesModeUnread ? undefined : errors.attempt(() => applyCreationNotes(ast, notesOptions, profile, originalIndex, frontmatter, acceptsTextReference));
   if (notesModeUnread) {
     // The notes mode decides what the notes become, and its line failed: check the rest without them.
     errors.notRun(NOTES_MODE_NOT_RUN);
     stripCreationNotes(ast);
   } else if (notes === undefined) {
-    // The resolution stopped at its first error, part way through rewriting the tree: check the rest of a
-    // fresh parse with the notes set aside.
-    errors.notRun(NOTES_NOT_RUN);
+    // The notes reported every error they found before rewriting the tree (#1829): check the rest of a fresh
+    // parse with the notes set aside.
     ast = Markdoc.parse(source);
     stripCreationNotes(ast);
   }
-  const refusedBlocks = collectCreationAstErrors(ast.children, astOptions, errors);
-  collectBlockSequenceErrors(ast.children, errors, refusedBlocks);
+  if (validated) canonicalizeCreationAttributes(ast.children);
+  else {
+    const refusedBlocks = collectCreationAstErrors(ast.children, astOptions, errors);
+    collectBlockSequenceErrors(ast.children, errors, refusedBlocks);
+  }
   // A literal number that is not its heading's is reported once nothing else failed (id collisions from the same
   // reading aside, which leave every number unchanged), as before #1746; otherwise a note says it waits.
   if (literals?.mismatch) {
@@ -1081,6 +1195,7 @@ function lowerSource(rawSource: string, profileInput: unknown, notesOptions: Cre
     else errors.notRun(LITERAL_NUMBERS_NOT_RUN);
   }
   if (errors.failed || notes === undefined) return failed();
+  rememberPassedValidation(key);
   normalizeSoftBreaks(ast);
   trimAnnotationSpace(ast);
   // Run-in headings (#1782): each joins the paragraph after it, which renders into the heading's paragraph.
@@ -1109,7 +1224,10 @@ function lowerSource(rawSource: string, profileInput: unknown, notesOptions: Cre
   api = createMarkdocxRenderer({
     theme,
     ...plugins,
+    inlineTags: plugins.inlineTags.map((plugin) => (plugin.tag === 'xref' ? withCrossReferenceTrail(plugin, theme) : plugin)),
     hardBreaks: 'line',
+    // `emphasisFormats` (#1801): how `**…**` and `*…*` format their text.
+    emphasisFormats: emphasisFormatsOf(profile),
     transformBlock: (node, state) => {
       if (node.type === 'list') theme.beginList(node);
       if (node.type === 'blockquote') {
@@ -1126,6 +1244,11 @@ function lowerSource(rawSource: string, profileInput: unknown, notesOptions: Cre
     ? { ...(frontmatter.header ? { text: frontmatter.header } : {}), ...(frontmatter.headerAlign ? { align: frontmatter.headerAlign } : {}), ...(frontmatter.headerFirst ? { first: frontmatter.headerFirst } : {}) }
     : undefined;
   const sections: SectionState[] = [{ entries: [], ...(firstFooter ? { footer: firstFooter } : {}), ...(firstHeader ? { header: firstHeader } : {}) }];
+  const pageBreakWarnings: CreationLowering['pageBreakWarnings'] = [];
+  const warnBreak = (node: MarkdocNode, code: CreationLowering['pageBreakWarnings'][number]['code'], message: string): void => {
+    const line = lineOf(node);
+    pageBreakWarnings.push({ code, message, ...(line === undefined ? {} : { line }) });
+  };
   let pendingPageBreak: MarkdocNode | null = null;
   let titleBlocks: BlockSpec[] | undefined;
   // Each target's id by its bookmark name.
@@ -1137,12 +1260,19 @@ function lowerSource(rawSource: string, profileInput: unknown, notesOptions: Cre
     // A footnote body is not a block of the body: a pending page break
     // carries over it to the next block.
     if (tag?.tag === 'footnote') continue;
-    // collectBlockSequenceErrors checked where page breaks and sections stand.
     if (tag?.tag === 'page-break') {
+      if (pendingPageBreak) {
+        warnBreak(node, 'DUPLICATE_PAGE_BREAK', 'Collapsed consecutive page breaks to one.');
+        continue;
+      }
       pendingPageBreak = node;
       continue;
     }
     if (tag?.tag === 'section') {
+      if (pendingPageBreak) {
+        warnBreak(pendingPageBreak, 'PAGE_BREAK_BEFORE_SECTION', 'Dropped the redundant page break because the section starts a new page.');
+        pendingPageBreak = null;
+      }
       const footer = sectionFooter(tag.attributes);
       const header = sectionHeader(tag.attributes);
       const start = tag.attributes['page-number-start'] as number | undefined;
@@ -1164,6 +1294,7 @@ function lowerSource(rawSource: string, profileInput: unknown, notesOptions: Cre
     if (runIn.joins.has(node)) headingEntries.set(node, current.entries.at(-1)!);
     pendingPageBreak = null;
   }
+  if (pendingPageBreak) warnBreak(pendingPageBreak, 'DANGLING_PAGE_BREAK', 'Dropped the final page break because no body block follows it.');
   for (const section of sections) applyNeighbourRules(section, profile);
 
   const margin = twipsFromIn(profile.marginsIn);
@@ -1217,7 +1348,7 @@ function lowerSource(rawSource: string, profileInput: unknown, notesOptions: Cre
     ...(text.bare === undefined ? {} : { bare: text.bare }),
     kind: text.bare !== undefined ? 'heading' as const : text.numId?.startsWith(RUN_IN_NUM_ID_PREFIX) ? 'run-in' as const : 'list' as const,
   }]));
-  const plan = autoText === undefined ? undefined : planAutoCrossReferences(autoText, autoTargets);
+  const plan = autoText === undefined ? undefined : planAutoCrossReferences(autoText, autoTargets, profile.crossReference?.styleAutoLabel);
   const toc = fillTableOfContents(specSections, theme, references, tocPageNumbers, options.tableOfContentsPages);
   if (toc) {
     // The entry that rendered the placeholder holds its paragraphs too, for `paragraphEntries`.
@@ -1263,6 +1394,10 @@ function lowerSource(rawSource: string, profileInput: unknown, notesOptions: Cre
     meta: {
       ...(title ? { title } : {}),
       ...(frontmatter.author ? { author: frontmatter.author } : {}),
+      ...(frontmatter.subject ? { subject: frontmatter.subject } : {}),
+      ...(frontmatter.description ? { description: frontmatter.description } : {}),
+      ...(frontmatter.keywords ? { keywords: frontmatter.keywords } : {}),
+      ...(frontmatter.category ? { category: frontmatter.category } : {}),
       createdIso: frontmatter.date ? creationTimestamp(frontmatter.date) : CREATION_EPOCH_ISO,
       ...(frontmatter.modified ? { modifiedIso: creationTimestamp(frontmatter.modified) } : {}),
       ...(frontmatter.lastModifiedBy ? { lastModifiedBy: frontmatter.lastModifiedBy } : {}),
@@ -1306,6 +1441,7 @@ function lowerSource(rawSource: string, profileInput: unknown, notesOptions: Cre
     bareReferences,
     autoCrossReferences: [],
     runInHeadings: runIn.warnings,
+    pageBreakWarnings,
     ...(toc && tocPageNumbers ? { tableOfContentsPages: { entries: toc.paragraphs.length, cached: options.tableOfContentsPages ? [...options.tableOfContentsPages] : null, ...(lineOf(tocTag!) === undefined ? {} : { line: lineOf(tocTag!)! }) } } : {}),
   };
   return { lowering, ...(plan ? { plan } : {}) };

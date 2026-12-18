@@ -103,6 +103,7 @@ function emitDocumentRels(ctx: CompileContext): string {
   return XML_DECL + serializeXml(doc);
 }
 
+/** @conformance ECMA-376 edition 5, Part 2 § 8.2 */
 function emitCoreProps(spec: DocumentSpec): string {
   const doc = parseXml(
     `<cp:coreProperties xmlns:cp="${CORE_PROPS_NS.cp}" xmlns:dc="${CORE_PROPS_NS.dc}"` +
@@ -120,6 +121,10 @@ function emitCoreProps(spec: DocumentSpec): string {
 
   if (meta?.title) addText(CORE_PROPS_NS.dc, 'dc:title', meta.title);
   if (meta?.author) addText(CORE_PROPS_NS.dc, 'dc:creator', meta.author);
+  if (meta?.subject) addText(CORE_PROPS_NS.dc, 'dc:subject', meta.subject);
+  if (meta?.description) addText(CORE_PROPS_NS.dc, 'dc:description', meta.description);
+  if (meta?.keywords) addText(CORE_PROPS_NS.cp, 'cp:keywords', meta.keywords);
+  if (meta?.category) addText(CORE_PROPS_NS.cp, 'cp:category', meta.category);
   if (meta?.lastModifiedBy) addText(CORE_PROPS_NS.cp, 'cp:lastModifiedBy', meta.lastModifiedBy);
   if (meta?.createdIso) {
     addText(CORE_PROPS_NS.dcterms, 'dcterms:created', meta.createdIso, { 'xsi:type': 'dcterms:W3CDTF' });

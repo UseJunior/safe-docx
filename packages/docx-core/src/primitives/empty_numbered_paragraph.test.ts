@@ -1,5 +1,4 @@
-import { describe, expect } from 'vitest';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { acceptChanges } from './accept_changes.js';
 import {
   isEmptyNumberedParagraph,
@@ -16,7 +15,6 @@ import { parseXml } from './xml.js';
 
 const W_NS = OOXML.W_NS;
 const M_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/math';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Empty Numbered Paragraph Detection' });
 
 const NUMBERING = parseNumberingXml(parseXml(
   `<w:numbering xmlns:w="${W_NS}">`
@@ -48,8 +46,8 @@ function onlyParagraph(inner: string, pPr = `<w:pPr>${NUM_PR}</w:pPr>`): Element
 }
 
 describe('empty numbered paragraph detection (#1047)', () => {
-  test('visible content: whitespace, tabs, breaks and anchors are not content; text, symbols, embedded objects and note marks are', async ({ then }: AllureBddContext) => {
-    await then('each paragraph body is classified as the accepted view renders it', () => {
+  test('visible content: whitespace, tabs, breaks and anchors are not content; text, symbols, embedded objects and note marks are', async () => {
+    {
       const cases: Array<[string, boolean]> = [
         ['', false],
         ['<w:r><w:t xml:space="preserve">    </w:t></w:r>', false],
@@ -70,21 +68,19 @@ describe('empty numbered paragraph detection (#1047)', () => {
       for (const [inner, expected] of cases) {
         expect([inner, paragraphHasVisibleContent(onlyParagraph(inner))]).toEqual([inner, expected]);
       }
-    });
+    }
   });
 
-  test('numbering: direct and style-inherited labels count; an undefined w:num or a missing numbering part does not', async ({ then }: AllureBddContext) => {
-    await then('resolveDisplayedListNumbering follows the style chain and the numbering part', () => {
-      expect(resolveDisplayedListNumbering(onlyParagraph(''), STYLES, NUMBERING)?.numId).toBe('1');
-      expect(resolveDisplayedListNumbering(onlyParagraph('', '<w:pPr><w:pStyle w:val="Heading2"/></w:pPr>'), STYLES, NUMBERING)?.ilvl).toBe(1);
-      expect(resolveDisplayedListNumbering(onlyParagraph('', '<w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="9"/></w:numPr></w:pPr>'), STYLES, NUMBERING)).toBeNull();
-      expect(resolveDisplayedListNumbering(onlyParagraph(''), STYLES, null)).toBeNull();
-      expect(resolveDisplayedListNumbering(onlyParagraph('', ''), STYLES, NUMBERING)).toBeNull();
-    });
+  test('numbering: direct and style-inherited labels count; an undefined w:num or a missing numbering part does not', async () => {
+    expect(resolveDisplayedListNumbering(onlyParagraph(''), STYLES, NUMBERING)?.numId).toBe('1');
+    expect(resolveDisplayedListNumbering(onlyParagraph('', '<w:pPr><w:pStyle w:val="Heading2"/></w:pPr>'), STYLES, NUMBERING)?.ilvl).toBe(1);
+    expect(resolveDisplayedListNumbering(onlyParagraph('', '<w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="9"/></w:numPr></w:pPr>'), STYLES, NUMBERING)).toBeNull();
+    expect(resolveDisplayedListNumbering(onlyParagraph(''), STYLES, null)).toBeNull();
+    expect(resolveDisplayedListNumbering(onlyParagraph('', ''), STYLES, NUMBERING)).toBeNull();
   });
 
-  test('a deleted paragraph mark hides the paragraph only when accept-all can merge or remove it', async ({ then }: AllureBddContext) => {
-    await then('a list item with a deleted mark before another paragraph is not empty-numbered, a table cell\'s only paragraph is', () => {
+  test('a deleted paragraph mark hides the paragraph only when accept-all can merge or remove it', async () => {
+    {
       const deletedMark = `<w:pPr>${NUM_PR}<w:rPr><w:del w:id="5" w:author="A"/></w:rPr></w:pPr>`;
       const listItem = onlyParagraph('<w:del w:id="6" w:author="A"><w:r><w:delText>gone</w:delText></w:r></w:del>', deletedMark);
       expect(isParagraphMarkTrackedDeleted(listItem)).toBe(true);
@@ -94,11 +90,11 @@ describe('empty numbered paragraph detection (#1047)', () => {
         `<w:tbl><w:tr><w:tc><w:tcPr/><w:p>${deletedMark}<w:del w:id="6" w:author="A"><w:r><w:delText>gone</w:delText></w:r></w:del></w:p></w:tc></w:tr></w:tbl><w:p/>`,
       ))[0]!;
       expect(isEmptyNumberedParagraph(cell, STYLES, NUMBERING)).toBe(true);
-    });
+    }
   });
 
-  test('before a table, the predicate agrees with accept-all on whether a mark-deleted list item survives', async ({ then }: AllureBddContext) => {
-    await then('a mark-deleted item still holding whitespace survives accept-all and is reported; one holding only deleted text is removed and is not', () => {
+  test('before a table, the predicate agrees with accept-all on whether a mark-deleted list item survives', async () => {
+    {
       const deletedMark = `<w:pPr>${NUM_PR}<w:rPr><w:del w:id="5" w:author="A"/></w:rPr></w:pPr>`;
       const deletedText = '<w:del w:id="6" w:author="A"><w:r><w:delText>gone</w:delText></w:r></w:del>';
       const table = '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="5000"/></w:tblGrid><w:tr><w:tc><w:tcPr/><w:p><w:r><w:t>cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p><w:r><w:t>last</w:t></w:r></w:p>';
@@ -109,16 +105,16 @@ describe('empty numbered paragraph detection (#1047)', () => {
         acceptChanges(doc);
         expect(!!item.parentNode).toBe(survives);
       }
-    });
+    }
   });
 
-  test('whitespace left in a numbered paragraph is empty-numbered; a detached paragraph is not', async ({ then }: AllureBddContext) => {
-    await then('the predicate fires for whitespace and stops once the paragraph is removed', () => {
+  test('whitespace left in a numbered paragraph is empty-numbered; a detached paragraph is not', async () => {
+    {
       const p = onlyParagraph('<w:r><w:t xml:space="preserve"> </w:t></w:r>');
       expect(isEmptyNumberedParagraph(p, STYLES, NUMBERING)).toBe(true);
       p.parentNode!.removeChild(p);
       expect(isEmptyNumberedParagraph(p, STYLES, NUMBERING)).toBe(false);
-    });
+    }
   });
 
   describe('a table cell keeps its only paragraph when that paragraph is blanked', () => {
@@ -130,37 +126,33 @@ describe('empty numbered paragraph detection (#1047)', () => {
       Array.from(doc.getElementsByTagNameNS(W_NS, 'tc').item(0)!.childNodes)
         .filter((c): c is Element => c.nodeType === 1 && (c as Element).localName === 'p');
 
-    test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.4.65' })(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.4.65
+    test(
       'untracked: a cell with w:tcPr keeps its only paragraph',
-      async ({ given, when, then }: AllureBddContext) => {
+      async () => {
         let doc!: Document;
-        await given('a one-cell table with cell properties and one numbered paragraph', () => {
+        {
           doc = body(tableBody(`<w:p><w:pPr>${NUM_PR}</w:pPr><w:r><w:t>cell text</w:t></w:r></w:p>`));
-        });
-        await when('the cell paragraph is blanked untracked', () => {
-          replaceParagraphTextRange(cellParagraphs(doc)[0]!, 0, 'cell text'.length, '');
-        });
-        await then('the cell still ends with a paragraph', () => {
-          expect(cellParagraphs(doc)).toHaveLength(1);
-        });
+        }
+        replaceParagraphTextRange(cellParagraphs(doc)[0]!, 0, 'cell text'.length, '');
+        expect(cellParagraphs(doc)).toHaveLength(1);
       },
     );
 
-    test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.4.65' })(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.4.65
+    test(
       'tracked then accepted: a cell with w:tcPr keeps its only paragraph',
-      async ({ given, when, then }: AllureBddContext) => {
+      async () => {
         let doc!: Document;
-        await given('a one-cell table with cell properties and one numbered paragraph', () => {
+        {
           doc = body(tableBody(`<w:p><w:pPr>${NUM_PR}</w:pPr><w:r><w:t>cell text</w:t></w:r></w:p>`));
-        });
-        await when('the cell paragraph is blanked as a tracked change and all changes are accepted', () => {
+        }
+        {
           const ctx = createRevisionContext({ author: 'A', date: '2026-01-01T00:00:00Z', idState: createRevisionIdState(1) });
           replaceParagraphTextRange(cellParagraphs(doc)[0]!, 0, 'cell text'.length, '', ctx);
           acceptChanges(doc);
-        });
-        await then('the cell still ends with a paragraph', () => {
-          expect(cellParagraphs(doc)).toHaveLength(1);
-        });
+        }
+        expect(cellParagraphs(doc)).toHaveLength(1);
       },
     );
   });
