@@ -213,11 +213,11 @@ describe('normalization regression tests', () => {
     const FIXTURES = [
       {
         label: 'simple-word-change/original.docx',
-        path: path.resolve(testDir, '../../../docx-core/src/testing/fixtures/simple-word-change/original.docx'),
+        path: path.resolve(testDir, '../../../docx-compare/src/testing/fixtures/simple-word-change/original.docx'),
       },
       {
         label: 'split-run-boundary-change/revised.docx',
-        path: path.resolve(testDir, '../../../docx-core/src/testing/fixtures/split-run-boundary-change/revised.docx'),
+        path: path.resolve(testDir, '../../../docx-compare/src/testing/fixtures/split-run-boundary-change/revised.docx'),
       },
     ];
 

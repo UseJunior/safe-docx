@@ -31,7 +31,7 @@ interface OpenSaveDefaults {
 }
 
 const SIMPLE_WORD_CHANGE_FIXTURE = fileURLToPath(
-  new URL('../../../docx-core/src/testing/fixtures/simple-word-change/original.docx', import.meta.url),
+  new URL('../../../docx-compare/src/testing/fixtures/simple-word-change/original.docx', import.meta.url),
 );
 
 describe('Traceability: Save Defaults and Stable Node IDs', () => {

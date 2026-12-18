@@ -59,7 +59,7 @@ describe('shared field classification in comparison', () => {
   test(
     'suppresses a page-cache change when the instruction was rewritten under tracked changes',
     () => {
-      // Shape taken from the committed atomizer_redline.docx fixture: the old
+      // Reduced from a historical atomizer redline. The old
       // instruction survives inside w:del as plain w:instrText, fragmented
       // across two runs, alongside the reinserted current instruction.
       const body = (page: string): string =>

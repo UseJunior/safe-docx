@@ -26,7 +26,7 @@ import { save } from './tools/save.js';
 import { getFileStatus } from './tools/get_file_status.js';
 
 const SIMPLE_WORD_CHANGE_FIXTURE = fileURLToPath(
-  new URL('../../docx-core/src/testing/fixtures/simple-word-change/original.docx', import.meta.url),
+  new URL('../../docx-compare/src/testing/fixtures/simple-word-change/original.docx', import.meta.url),
 );
 
 describe('Parity regression', () => {

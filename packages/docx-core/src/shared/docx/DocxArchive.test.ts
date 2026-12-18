@@ -439,7 +439,7 @@ describe('DocxArchive', () => {
 
 // Integration test with real DOCX if available
 describe('DocxArchive with real files', () => {
-  const fixturesDir = path.join(__dirname, '../../testing/fixtures');
+  const fixturesDir = path.join(__dirname, '../../../../docx-compare/src/testing/fixtures');
 
   test('loads and round-trips a real DOCX', async () => {
     // Reuse the existing committed real-DOCX fixture rather than a duplicate.
