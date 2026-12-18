@@ -16,9 +16,13 @@ import { authoredPairOutcome, authoredPairPaths, authoredPairs, missingAuthoredP
 
 const CORPUS_ROOT = process.env[REAL_CORPUS_ENV] ?? '';
 /** The largest pairs (UK MSC, ~800 REF fields) compare and prove within this. */
-// The GOV.UK MSC schedules pair (~12,600 paragraphs) takes 300 s alone and
-// about 490 s on a loaded host; match the reader and redaction suites.
-const TIMEOUT_MS = 1_200_000;
+// The GOV.UK MSC schedules pair (~12,600 paragraphs) takes about 300 s alone
+// on a developer machine. On the hosted CI runner it took between 847 s and
+// 1,327 s across 13 sampled runs on main (2026-12-10 to 2026-12-18), so the
+// earlier 1,200 s limit failed about one run in four with no change to the
+// code under test. This limit leaves room above the slowest run seen; the
+// duration itself is tracked in #1925.
+const TIMEOUT_MS = 2_400_000;
 
 describe('authored corpus pairs', () => {
   test('every pinned pair is present in the corpus cache', () => {
