@@ -1,9 +1,7 @@
-import { expect } from 'vitest';
+import { expect, test } from 'vitest';
 import { createRevisionContext, DocxDocument, getParagraphRuns, replaceParagraphTextRange } from '@usejunior/docx-core';
-import { testAllure } from '../testing/allure-test.js';
 import { mixedRunFixture, scenarios } from '../testing/mixed-run-fixture.js';
 
-const test = testAllure.epic('Document Editing').withLabels({ feature: 'Replacement controls' });
 
 for (const scenario of scenarios) {
   test(`guarded mixed-run replacement in ${scenario}`, async () => {

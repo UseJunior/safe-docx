@@ -141,7 +141,7 @@ function revisionTuples(xml: string, requiredAuthor?: string): RevisionTuple[] {
 }
 
 describe('Canonical emission catalog', () => {
-  test('Table A: text.ts replaceParagraphTextRange emits tracked insertion, deletion, and run-property change wrappers', async () => {
+  test.each(['inherit', 'explicit'] as const)('Table A: text.ts replaceParagraphTextRange emits tracked insertion, deletion, and run-property change wrappers (%s)', async (formattingMode) => {
     let documentXml: string;
 
     {
@@ -157,6 +157,7 @@ describe('Canonical emission catalog', () => {
         5,
         [{ text: 'NEW', addRunProps: { bold: true } }],
         createCtx(),
+        { formattingMode, preserveReferences: true },
       );
 
       ({ parts: { 'word/document.xml': documentXml } } = await toPartMap(doc, ['word/document.xml']));
@@ -165,6 +166,9 @@ describe('Canonical emission catalog', () => {
     {
       expectTrackedElementsWithFixedMetadata(documentXml, ['ins', 'del', 'rPrChange']);
       expect(elementsByName(documentXml, 'b').length).toBeGreaterThan(0);
+      if (formattingMode === 'explicit') {
+        expect(elementsByName(documentXml, 'i').map(el => el.getAttributeNS(W_NS, 'val'))).toContain('0');
+      }
       const rPrChange = elementsByName(documentXml, 'rPrChange')[0]!;
       expect(rPrChange.getElementsByTagNameNS(W_NS, 'rPr')).toHaveLength(1);
     }

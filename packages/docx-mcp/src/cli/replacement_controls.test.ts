@@ -1,16 +1,13 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { expect } from 'vitest';
+import { expect, test } from 'vitest';
 import { DocxDocument } from '@usejunior/docx-core';
 import { createProgram } from './index.js';
-import { testAllure } from '../testing/allure-test.js';
 import { createTrackedTempDir, registerCleanup } from '../testing/session-test-utils.js';
 import { mixedRunFixture, scenarios, splitNameSteps } from '../testing/mixed-run-fixture.js';
 import { verifyName } from '../testing/verify-mixed-run.js';
 
 registerCleanup();
-const TEST_FEATURE = 'add-replacement-formatting-controls';
-const test = testAllure.epic('Document Editing').withLabels({ feature: TEST_FEATURE });
 
 async function cli(...args: string[]) {
   const out: string[] = [];
@@ -68,7 +65,7 @@ for (const scenario of scenarios) {
   });
 }
 
-test.openspec('Explicit emphasis in a batch')('explicit batch steps clear untagged emphasis and independently set underline and strike', async () => {
+test('explicit batch steps clear untagged emphasis and independently set underline and strike', async () => {
   const dir = await createTrackedTempDir();
   const input = join(dir, 'input.docx');
   await writeFile(input, await mixedRunFixture('base'));
@@ -88,7 +85,7 @@ test.openspec('Explicit emphasis in a batch')('explicit batch steps clear untagg
   expect(values('uby')).toEqual(['0', 'single', '1']);
 });
 
-test.openspec('Protected replacement')('a guarded batch refuses an interior anchor before saving any steps', async () => {
+test('a guarded batch refuses an interior anchor before saving any steps', async () => {
   const dir = await createTrackedTempDir();
   const input = join(dir, 'input.docx');
   await writeFile(input, await mixedRunFixture('CFR'));
