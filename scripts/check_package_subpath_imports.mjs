@@ -1,0 +1,315 @@
+#!/usr/bin/env node
+/**
+ * Check that every import of `@usejunior/<package>/<subpath>` in the
+ * repository resolves against that package's `exports` map.
+ *
+ * Node refuses a subpath that a package's `exports` does not list, but only
+ * when the import runs, and only against the built package. This check reads
+ * source and package.json files, so it needs no build. It reuses the import
+ * extraction of check_dependency_direction.mjs, so it sees the same import
+ * forms (static, `import type`, `export … from`, dynamic `import()`,
+ * `require`, `vi.mock` and friends). It scans every source file inside each
+ * package directory (wider than the direction check: benchmarks/, examples/
+ * and the like too), top-level scripts/, the source files under site/,
+ * skills/, examples/ and docs/, and ts/js code fences in Markdown under
+ * those folders, packages/ and the repository root. A fence whose info
+ * string contains `subpath-check-ignore` (` ```ts subpath-check-ignore `)
+ * is skipped, for examples that show an old or made-up import on purpose.
+ *
+ * Resolution follows Node's PACKAGE_EXPORTS_RESOLVE closely enough for this
+ * repository:
+ *   - an exact key (without `*`, never for a subpath ending in `/`) wins;
+ *     otherwise the key with exactly one `*` whose prefix and suffix surround a NON-EMPTY
+ *     capture, preferring the longest prefix, then the longest key;
+ *   - the target is resolved in manifest key order under the conditions of
+ *     the form the import is written in: `node`, `import`, `default` for
+ *     ESM (static, `export from`, dynamic `import()`, `vi.mock`), and
+ *     `node`, `require`, `default` for `require`, `require.resolve` and
+ *     `import x = require()`; `null` blocks; an array falls through to its
+ *     first valid entry; after `*` substitution a target must start with
+ *     `./` and contain no `.`, `..` or `node_modules` segment, and the `*`
+ *     match itself may not hold one; an array entry with no matching
+ *     condition falls through, and only an explicit `null` blocks.
+ * Results:
+ *   - exact key: passes;
+ *   - wildcard-only (matched only through a `*` key such as `./dist/*`):
+ *     counted, and fails for a package named with `--forbid-wildcard`
+ *     (manifest name, or directory name under packages/);
+ *   - package without `exports`: there is no exports-map restriction (the
+ *     file must still exist, which this check does not test), so these are
+ *     counted as informational, not failures;
+ *   - no matching key, a blocked target or an invalid target: fails.
+ *
+ * Not handled, on purpose: a locally declared function named `require` is
+ * read as the CommonJS loader; `import.meta.resolve(...)` and computed
+ * specifiers are not read; the `types` condition TypeScript uses for type
+ * imports is not modelled.
+ *
+ * Exit codes: 0 clean, 1 failures, 2 usage or configuration error.
+ *
+ *   node scripts/check_package_subpath_imports.mjs [--root DIR] [--forbid-wildcard PKG]... [--verbose]
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { extractImports, loadTypeScript, toPosix, walk } from './check_dependency_direction.mjs';
+
+const SCOPE = '@usejunior/';
+const EXTRA_DIRS = ['site', 'skills', 'examples', 'docs'];
+const IGNORE_FENCE = 'subpath-check-ignore';
+const CONDITIONS = {
+  import: ['node', 'import', 'default'],
+  require: ['node', 'require', 'default'],
+};
+// Node's deprecatedInvalidSegmentRegEx: '.', '..' and 'node_modules' segments, percent-encoded
+// too. Empty segments (a trailing or doubled /) only draw a deprecation warning in Node.
+const INVALID_SEGMENT = /(^|\\|\/)((\.|%2e)(\.|%2e)?|(n|%6e|%4e)(o|%6f|%4f)(d|%64|%44)(e|%65|%45)(_|%5f)(m|%6d|%4d)(o|%6f|%4f)(d|%64|%44)(u|%75|%55)(l|%6c|%4c)(e|%65|%45)(s|%73|%53))(\\|\/|$)/i;
+const SOURCE_EXT = /\.(?:[cm]?[jt]s|[jt]sx)$/;
+const FENCE_LANGS = new Map([
+  ['ts', 'x.ts'], ['typescript', 'x.ts'], ['tsx', 'x.tsx'], ['mts', 'x.mts'], ['cts', 'x.cts'],
+  ['js', 'x.js'], ['javascript', 'x.js'], ['jsx', 'x.jsx'], ['mjs', 'x.mjs'], ['cjs', 'x.cjs'],
+]);
+const USAGE = 'usage: check_package_subpath_imports.mjs [--root DIR] [--forbid-wildcard PACKAGE]... [--verbose]';
+
+class ConfigError extends Error {}
+
+/** Workspace packages by name: directory and parsed `exports` (undefined when absent). */
+export function loadPackages(root) {
+  const pkgsDir = path.join(root, 'packages');
+  const byName = new Map();
+  for (const dir of fs.readdirSync(pkgsDir).sort()) {
+    const manifest = path.join(pkgsDir, dir, 'package.json');
+    if (!fs.existsSync(manifest)) continue;
+    let pkg;
+    try {
+      pkg = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+    } catch (err) {
+      throw new ConfigError(`cannot read ${manifest}: ${err.message}`);
+    }
+    if (pkg.name) byName.set(pkg.name, { dir, exports: normaliseExports(pkg.exports, pkg.name) });
+  }
+  return byName;
+}
+
+/** Turn the `exports` sugar forms into a subpath-keyed object. */
+export function normaliseExports(exp, name = 'package') {
+  if (exp === undefined) return undefined;
+  if (exp === null || typeof exp === 'string' || Array.isArray(exp)) return { '.': exp };
+  if (typeof exp !== 'object') throw new ConfigError(`${name}: "exports" must be a string, array, object or null`);
+  const keys = Object.keys(exp);
+  const dotted = keys.filter((k) => k.startsWith('.'));
+  if (dotted.length === 0) return { '.': exp }; // a conditions object for the root
+  if (dotted.length !== keys.length) {
+    throw new ConfigError(`${name}: "exports" mixes subpath keys and condition keys`);
+  }
+  return exp;
+}
+
+/**
+ * Node's PACKAGE_TARGET_RESOLVE, reduced to what this check needs.
+ * Returns a string (resolved), null (blocked), undefined (no condition
+ * matched) or { invalid: reason }.
+ */
+export function resolveTarget(target, capture, conditions) {
+  if (typeof target === 'string') {
+    // Node validates the capture itself, even when the target has no `*`.
+    if (capture !== undefined && INVALID_SEGMENT.test(capture)) return { invalid: `match "${capture}" has an invalid segment` };
+    const resolved = capture === undefined ? target : target.replaceAll('*', capture);
+    if (!resolved.startsWith('./')) return { invalid: `target "${resolved}" does not start with "./"` };
+    if (INVALID_SEGMENT.test(resolved.slice(2))) return { invalid: `target "${resolved}" has an invalid segment` };
+    return resolved;
+  }
+  if (Array.isArray(target)) {
+    let last = undefined;
+    for (const item of target) {
+      const result = resolveTarget(item, capture, conditions);
+      if (typeof result === 'string') return result;
+      if (result === null || (result && result.invalid)) last = result;
+    }
+    // All entries unmatched (undefined): no match, so an enclosing
+    // conditions object goes on to its next condition. Only null blocks.
+    return last;
+  }
+  if (target && typeof target === 'object') {
+    for (const [key, value] of Object.entries(target)) {
+      if (key !== 'default' && !conditions.includes(key)) continue;
+      const result = resolveTarget(value, capture, conditions);
+      if (result !== undefined) return result;
+    }
+    return undefined;
+  }
+  return null;
+}
+
+/**
+ * Resolve `./<subpath>` against a normalised exports object for one import
+ * form (`import` or `require`).
+ * Returns { status: 'exact' | 'wildcard' | 'blocked' | 'invalid' | 'missing', key?, reason? }.
+ */
+export function resolveSubpath(exportsMap, subpath, form = 'import') {
+  let key = null;
+  let capture;
+  // Node: an exact key never matches a subpath ending in `/`.
+  if (Object.hasOwn(exportsMap, subpath) && !subpath.includes('*') && !subpath.endsWith('/')) {
+    key = subpath;
+  } else {
+    let bestPrefix = '';
+    for (const candidate of Object.keys(exportsMap)) {
+      const star = candidate.indexOf('*');
+      if (star === -1 || candidate.indexOf('*', star + 1) !== -1) continue;
+      const prefix = candidate.slice(0, star);
+      const suffix = candidate.slice(star + 1);
+      // Node requires subpath.length >= key.length: the capture is non-empty.
+      if (subpath.length < candidate.length || !subpath.startsWith(prefix) || !subpath.endsWith(suffix)) continue;
+      // Node's PATTERN_KEY_COMPARE: the longer prefix wins, then the longer key.
+      if (!key || prefix.length > bestPrefix.length || (prefix.length === bestPrefix.length && candidate.length > key.length)) {
+        key = candidate;
+        bestPrefix = prefix;
+        capture = subpath.slice(prefix.length, subpath.length - suffix.length);
+      }
+    }
+  }
+  if (!key) return { status: 'missing' };
+  const result = resolveTarget(exportsMap[key], capture, CONDITIONS[form] ?? CONDITIONS.import);
+  if (typeof result === 'string') return { status: capture === undefined ? 'exact' : 'wildcard', key };
+  if (result && result.invalid) return { status: 'invalid', key, reason: result.invalid };
+  return { status: 'blocked', key };
+}
+
+/** Split `@usejunior/name/sub/path` into the package name and `./sub/path`; null for a bare name. */
+export function splitSpecifier(spec) {
+  if (!spec.startsWith(SCOPE)) return null;
+  const parts = spec.split('/');
+  if (parts.length < 3 || !parts[1]) return null;
+  return { name: `${parts[0]}/${parts[1]}`, subpath: `./${parts.slice(2).join('/')}` };
+}
+
+/** Code fences in a Markdown file as { file, text, lineOffset } for extractImports. */
+export function markdownFences(text) {
+  const out = [];
+  const lines = text.split('\n');
+  let open = null;
+  for (let i = 0; i < lines.length; i++) {
+    const m = /^\s*(`{3,}|~{3,})\s*(.*)$/.exec(lines[i]);
+    if (!open) {
+      if (m) {
+        const info = m[2].trim().split(/\s+/);
+        open = { fence: m[1], lang: info[0].toLowerCase(), ignore: info.includes(IGNORE_FENCE), start: i + 1, body: [] };
+      }
+    } else if (m && m[1][0] === open.fence[0] && m[1].length >= open.fence.length && !m[2].trim()) {
+      const file = open.ignore ? undefined : FENCE_LANGS.get(open.lang);
+      if (file) out.push({ file, text: open.body.join('\n'), lineOffset: open.start });
+      open = null;
+    } else {
+      open.body.push(lines[i]);
+    }
+  }
+  return out;
+}
+
+function listMarkdown(root) {
+  const md = [];
+  const accept = (name) => name.endsWith('.md');
+  for (const dir of [...EXTRA_DIRS, 'packages']) walk(path.join(root, dir), md, accept);
+  for (const e of fs.readdirSync(root, { withFileTypes: true })) if (e.isFile() && accept(e.name)) md.push(path.join(root, e.name));
+  return md.filter((f) => !f.split(path.sep).includes('_site')).sort();
+}
+
+export function analyze(root) {
+  const ts = loadTypeScript(root);
+  const packages = loadPackages(root);
+  const sources = [];
+  const isSource = (name) => SOURCE_EXT.test(name);
+  for (const dir of fs.readdirSync(path.join(root, 'packages')).sort()) walk(path.join(root, 'packages', dir), sources, isSource);
+  for (const dir of ['scripts', ...EXTRA_DIRS]) walk(path.join(root, dir), sources, isSource);
+  const units = [...new Set(sources)]
+    .filter((f) => !f.split(path.sep).includes('_site'))
+    .sort()
+    .map((abs) => ({ abs, file: abs, text: fs.readFileSync(abs, 'utf8'), lineOffset: 0 }));
+  for (const abs of listMarkdown(root)) {
+    for (const fence of markdownFences(fs.readFileSync(abs, 'utf8'))) units.push({ abs, ...fence });
+  }
+  const results = [];
+  for (const unit of units) {
+    const rel = toPosix(path.relative(root, unit.abs));
+    for (const imp of extractImports(ts, unit.file, unit.text).found) {
+      const parsed = splitSpecifier(imp.spec);
+      if (!parsed) continue;
+      const pkg = packages.get(parsed.name);
+      if (!pkg) continue;
+      const base = { file: rel, line: imp.line + unit.lineOffset, spec: imp.spec, name: parsed.name };
+      if (pkg.exports === undefined) {
+        results.push({ ...base, status: 'no-exports' });
+        continue;
+      }
+      results.push({ ...base, form: imp.form, ...resolveSubpath(pkg.exports, parsed.subpath, imp.form), keys: Object.keys(pkg.exports) });
+    }
+  }
+  return { packages, fileCount: new Set(units.map((u) => u.abs)).size, results };
+}
+
+export function run(argv, { log = console.log, error = console.error } = {}) {
+  let root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const forbid = [];
+  let verbose = false;
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--root' && argv[i + 1]) root = path.resolve(argv[++i]);
+    else if (a === '--forbid-wildcard' && argv[i + 1]) forbid.push(argv[++i]);
+    else if (a === '--verbose') verbose = true;
+    else {
+      error(USAGE);
+      return 2;
+    }
+  }
+  let analysis;
+  try {
+    analysis = analyze(root);
+  } catch (err) {
+    if (err instanceof ConfigError || err.code === 'ENOENT') {
+      error(`package-subpath-imports: ${err.message}`);
+      return 2;
+    }
+    throw err;
+  }
+  const { packages, fileCount, results } = analysis;
+  const forbidden = new Set();
+  for (const f of forbid) {
+    const byDir = [...packages].find(([, p]) => p.dir === f)?.[0];
+    const name = packages.has(f) ? f : byDir ?? (packages.has(SCOPE + f) ? SCOPE + f : null);
+    if (!name) {
+      error(`package-subpath-imports: --forbid-wildcard ${f}: not a workspace package`);
+      return 2;
+    }
+    forbidden.add(name);
+  }
+  const where = (r) => `${r.file}:${r.line}: ${r.spec}`;
+  const keysOf = (r) => `available keys of ${r.name}: ${r.keys.join(', ')}`;
+  const failures = [];
+  for (const r of results) {
+    if (r.status === 'missing') failures.push(`${where(r)}: no "exports" key matches; ${keysOf(r)}`);
+    else if (r.status === 'blocked') failures.push(`${where(r)}: key "${r.key}" has no target for ${r.form} (null or no matching condition); ${keysOf(r)}`);
+    else if (r.status === 'invalid') failures.push(`${where(r)}: key "${r.key}": ${r.reason}; ${keysOf(r)}`);
+    else if (r.status === 'wildcard' && forbidden.has(r.name)) {
+      failures.push(`${where(r)}: matches only the wildcard key "${r.key}", forbidden by --forbid-wildcard; ${keysOf(r)}`);
+    }
+  }
+  const count = (s) => results.filter((r) => r.status === s).length;
+  if (verbose) {
+    for (const r of results) {
+      if (r.status === 'wildcard') log(`wildcard-only: ${where(r)} (key "${r.key}")`);
+      else if (r.status === 'no-exports') log(`no exports field (informational): ${where(r)}`);
+    }
+  }
+  for (const f of failures) error(f);
+  log(
+    `package-subpath-imports: ${fileCount} files, ${results.length} subpath imports of workspace packages: ` +
+      `${count('exact')} exact, ${count('wildcard')} wildcard-only, ` +
+      `${count('no-exports')} into packages without "exports" (informational), ${failures.length} failing`,
+  );
+  return failures.length ? 1 : 0;
+}
+
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  process.exitCode = run(process.argv.slice(2));
+}

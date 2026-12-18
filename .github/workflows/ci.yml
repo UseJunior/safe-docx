@@ -172,6 +172,9 @@ jobs:
           else
             node scripts/check_dependency_direction.mjs
           fi
+      - name: Check package subpath imports against exports maps
+        if: env.CI_RUN_HEAVY == 'true'
+        run: npm run check:package-subpath-imports
       - name: Check for raw control bytes in source
         if: env.CI_RUN_HEAVY == 'true'
         run: npm run check:control-bytes
