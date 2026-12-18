@@ -13,6 +13,12 @@
  * memory or exceeds the per-document watchdog is killed, the document is
  * recorded (`error` / `timeout`) and a fresh child takes the rest.
  *
+ * A watchdog hit depends on host load, so it is not a result: the run still
+ * completes and records `timeout`, but exits non-zero and lists those
+ * documents as incomplete. A results file from such a run must not become a
+ * baseline. Harness failures (bad worker replies, IPC send errors, startup
+ * failures, harness read errors) also exit non-zero.
+ *
  * The results file is deterministic: documents sorted by SHA-256, stable
  * outcome fields only, no timings or paths. Timings go to stderr and, with
  * --timings, to a separate file; human detail goes to --details.
@@ -106,11 +112,49 @@ function allChecks(outcome: CheckOutcome, sha256: string): DocumentCheckRecord {
 interface Timed { record: DocumentCheckRecord; ms: number }
 
 /** Error names that mean the harness itself failed, not the product. */
-export const HARNESS_FAILURE_ERROR_NAMES = ['ChildStartFailed', 'HarnessReplyMismatch'];
+export const HARNESS_FAILURE_ERROR_NAMES = ['ChildStartFailed', 'HarnessReplyMismatch', 'HarnessSendFailed'];
 
 export function isHarnessFailure(outcome: CheckOutcome): boolean {
   return outcome.status === 'error'
     && (outcome.errorName.startsWith('HarnessRead:') || HARNESS_FAILURE_ERROR_NAMES.includes(outcome.errorName));
+}
+
+function isOutcome(value: unknown): value is CheckOutcome {
+  if (!value || typeof value !== 'object') return false;
+  const status = (value as { status?: unknown }).status;
+  return typeof status === 'string' && (CHECK_STATUSES as readonly string[]).includes(status);
+}
+
+/**
+ * A worker reply is recorded only when it is a record for the document sent:
+ * `sha256` equal to the expected string and an outcome with a known status
+ * for every check. Returns null otherwise.
+ */
+export function validateReply(reply: unknown, sha256: string): DocumentCheckRecord | null {
+  if (!reply || typeof reply !== 'object') return null;
+  const record = reply as { sha256?: unknown; checks?: unknown };
+  if (typeof record.sha256 !== 'string' || record.sha256 !== sha256) return null;
+  if (!record.checks || typeof record.checks !== 'object') return null;
+  const checks = record.checks as Record<string, unknown>;
+  if (!CHECK_NAMES.every((name) => isOutcome(checks[name]))) return null;
+  return reply as DocumentCheckRecord;
+}
+
+/** True when any check of the record hit the watchdog. */
+export function isIncomplete(record: DocumentCheckRecord): boolean {
+  return CHECK_NAMES.some((name) => record.checks[name].status === 'timeout');
+}
+
+/**
+ * Split records into those that make the run fail: harness failures and
+ * incomplete (timed-out) documents. The run exits 0 only when both are empty
+ * and every document has a record.
+ */
+export function classifyRecords<T extends { record: DocumentCheckRecord }>(results: T[]): { harnessFailures: T[]; incomplete: T[] } {
+  return {
+    harnessFailures: results.filter((r) => CHECK_NAMES.some((n) => isHarnessFailure(r.record.checks[n]))),
+    incomplete: results.filter((r) => isIncomplete(r.record)),
+  };
 }
 
 interface Pending {
@@ -159,8 +203,8 @@ class Worker {
       if (!this.pending) return;
       const { sha256, settle } = this.pending;
       this.pending = null;
-      const record = m as DocumentCheckRecord;
-      if (!record || record.sha256 !== sha256) {
+      const record = validateReply(m, sha256);
+      if (!record) {
         this.discard();
         settle(allChecks({ status: 'error', errorName: 'HarnessReplyMismatch' }, sha256));
         return;
@@ -168,7 +212,11 @@ class Worker {
       settle(record);
     });
     child.on('exit', (code, signal) => died(signal ? `ChildKilled:${signal}` : `ChildExited:${code}`));
-    child.on('error', () => { died('ChildProcessError'); this.discard(); });
+    child.on('error', () => {
+      // died() clears this.child, so kill the captured process directly.
+      died('ChildProcessError');
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+    });
     return new Promise<void>((resolveStart, rejectStart) => {
       const timer = setTimeout(() => { this.onStartFailed?.(new Error('startup timeout')); }, this.startupTimeoutMs);
       this.onReady = () => { clearTimeout(timer); this.onReady = null; this.onStartFailed = null; resolveStart(); };
@@ -203,13 +251,19 @@ class Worker {
         sha256: doc.sha256,
         settle: (record) => { clearTimeout(timer); resolveRun({ record, ms: Date.now() - started }); },
       };
-      try {
-        child.send({ sha256: doc.sha256, path: doc.absolutePath, format: doc.format });
-      } catch {
+      const sendFailed = (error: unknown): void => {
+        if (!this.pending || this.pending.sha256 !== doc.sha256) return;
         this.pending = null;
         clearTimeout(timer);
         this.discard();
-        resolveRun({ record: allChecks({ status: 'error', errorName: 'ChildStartFailed' }, doc.sha256), ms: 0 });
+        const message = error instanceof Error ? error.message : String(error);
+        resolveRun({ record: allChecks({ status: 'error', errorName: 'HarnessSendFailed', message }, doc.sha256), ms: Date.now() - started });
+      };
+      try {
+        // An asynchronous IPC error arrives in the callback, not as a throw.
+        child.send({ sha256: doc.sha256, path: doc.absolutePath, format: doc.format }, (error) => { if (error) sendFailed(error); });
+      } catch (error) {
+        sendFailed(error);
       }
     });
   }
@@ -287,11 +341,13 @@ async function parentMain(argv: string[]): Promise<number> {
   }
   process.stdout.write(`${formatSummary(records)}\n`);
 
-  // Exit status: 0 when the run completed, whatever the outcomes (stage 3
-  // compares them with a baseline). Non-zero only when the harness failed.
+  // Exit status: 0 when the run completed, whatever the product outcomes
+  // (stage 3 compares them with a baseline). Non-zero when the harness
+  // failed or a document hit the watchdog (an incomplete measurement).
   const recorded = new Set(records.map((r) => r.sha256));
   const missing = docs.filter((d) => !recorded.has(d.sha256));
-  const harnessFailures = results.filter((r) => CHECK_NAMES.some((n) => isHarnessFailure(r.record.checks[n])));
+  const { harnessFailures, incomplete } = classifyRecords(results);
+  let code = 0;
   if (missing.length > 0 || harnessFailures.length > 0) {
     process.stderr.write(`run_document_checks: harness failure on ${harnessFailures.length} document(s), ${missing.length} without a record\n`);
     for (const r of harnessFailures) {
@@ -299,9 +355,14 @@ async function parentMain(argv: string[]): Promise<number> {
       process.stderr.write(`  ${r.doc.sha256} ${r.doc.label} ${[...new Set(names)].join(',')}\n`);
     }
     for (const d of missing) process.stderr.write(`  ${d.sha256} ${d.label} no record\n`);
-    return 1;
+    code = 1;
   }
-  return 0;
+  if (incomplete.length > 0) {
+    process.stderr.write(`run_document_checks: incomplete (watchdog timeout after ${opts.timeoutMs}ms) on ${incomplete.length} document(s); do not use this results file as a baseline\n`);
+    for (const r of incomplete) process.stderr.write(`  ${r.doc.sha256} ${r.doc.label} timeout\n`);
+    code = 1;
+  }
+  return code;
 }
 
 if (process.argv.includes('--child')) {

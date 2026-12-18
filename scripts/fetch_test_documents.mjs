@@ -105,8 +105,11 @@ function walk(dir, rel, out) {
     const relPath = rel ? `${rel}/${name}` : name;
     const st = lstatSync(full);
     if (st.isSymbolicLink()) throw new VerificationError(`symbolic link in document set: ${relPath}`);
+    // Refuse FIFOs, sockets and devices here, before the per-source
+    // metadata exception can exempt one of them from the unlisted check.
     if (st.isDirectory()) walk(full, relPath, out);
-    else out.push(relPath);
+    else if (st.isFile()) out.push(relPath);
+    else throw new VerificationError(`not a regular file or directory: ${relPath}`);
   }
 }
 

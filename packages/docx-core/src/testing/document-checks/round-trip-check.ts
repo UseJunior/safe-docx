@@ -5,6 +5,7 @@ import { DocxDocument } from '../../primitives/document.js';
 import { type CheckOutcome, outcomeFromThrow } from './types.js';
 import {
   type PackageContents,
+  UnsupportedEncoding,
   decodeUtf,
   firstXmlDifference,
   parseXmlStrict,
@@ -60,7 +61,7 @@ export function comparePackages(before: PackageContents, after: PackageContents)
     if (bytesEqual(a, b)) continue;
     if (xmlNames.has(name)) {
       let aDoc: Document | null = null;
-      try { aDoc = parseXmlStrict(decodeUtf(a)); } catch { aDoc = null; }
+      try { aDoc = parseXmlStrict(decodeUtf(a)); } catch (error) { if (error instanceof UnsupportedEncoding) throw error; aDoc = null; }
       if (aDoc) {
         let bDoc: Document;
         try {
@@ -84,26 +85,57 @@ function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
   return true;
 }
 
-export async function runRoundTripCheck(input: Uint8Array): Promise<CheckOutcome> {
+/** Save with plain `toBuffer()` (no options): the full serializer path. */
+export async function saveFull(input: Uint8Array): Promise<Uint8Array> {
+  const doc = await DocxDocument.load(input);
+  const { buffer } = await doc.toBuffer();
+  return new Uint8Array(buffer);
+}
+
+type SaveResult = { saved: Uint8Array } | { outcome: CheckOutcome };
+
+/** Save, then reload the saved bytes; a reload failure is `reload-failed`. */
+async function saveAndReload(input: Uint8Array, save: (input: Uint8Array) => Promise<Uint8Array>, prefix: string): Promise<SaveResult> {
   let saved: Uint8Array;
   try {
-    saved = await saveUnedited(input);
+    saved = await save(input);
   } catch (error) {
-    return outcomeFromThrow(error);
+    return { outcome: outcomeFromThrow(error) };
   }
   try {
     await DocxDocument.load(saved);
   } catch (error) {
     const thrown = outcomeFromThrow(error);
     const name = thrown.status === 'refused' ? thrown.code : thrown.status === 'error' ? thrown.errorName : 'unknown';
-    return { status: 'fail', reason: 'reload-failed', detail: name };
+    return { outcome: { status: 'fail', reason: 'reload-failed', detail: `${prefix}${name}` } };
   }
-  try {
-    const before = await readPackage(input);
-    const after = await readPackage(saved);
-    return comparePackages(before, after) ?? { status: 'pass' };
-  } catch (error) {
-    // The independent reader could not read a package the product loaded.
-    return { status: 'error', errorName: `HarnessRead:${error instanceof Error ? error.constructor.name : 'unknown'}` };
+  return { saved };
+}
+
+function withPrefix(outcome: CheckOutcome, prefix: string): CheckOutcome {
+  if (outcome.status !== 'fail' || !prefix) return outcome;
+  return { ...outcome, detail: `${prefix}${outcome.detail ?? ''}` };
+}
+
+/**
+ * Two saves, each compared with the input: first the unedited (clean) save,
+ * then, once that passes, a plain `toBuffer()` save through the full
+ * serializer. A failure of the second save has `detail` starting `full save: `.
+ */
+export async function runRoundTripCheck(input: Uint8Array): Promise<CheckOutcome> {
+  let before: PackageContents | undefined;
+  for (const [save, prefix] of [[saveUnedited, ''], [saveFull, 'full save: ']] as const) {
+    const result = await saveAndReload(input, save, prefix);
+    if ('outcome' in result) return result.outcome;
+    try {
+      before ??= await readPackage(input);
+      const after = await readPackage(result.saved);
+      const diff = comparePackages(before, after);
+      if (diff) return withPrefix(diff, prefix);
+    } catch (error) {
+      // The independent reader could not read a package the product loaded.
+      return { status: 'error', errorName: `HarnessRead:${error instanceof Error ? error.constructor.name : 'unknown'}` };
+    }
   }
+  return { status: 'pass' };
 }

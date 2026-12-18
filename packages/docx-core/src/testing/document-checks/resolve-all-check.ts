@@ -8,16 +8,25 @@
 import { DocxDocument } from '../../primitives/document.js';
 import { type CheckOutcome, outcomeFromThrow } from './types.js';
 import { type PackageContents, W_NS, tryParsePart } from './package-reader.js';
-import { HarnessReadError, type StoryText, discoverStoryParts, readStories, readStoryPackage } from './revision-reading.js';
+import {
+  type BoundStoryText,
+  HarnessReadError,
+  type StoryText,
+  discoverStoryParts,
+  readStoryPackage,
+  readStoryReading,
+} from './revision-reading.js';
 
 /**
  * Tracked-change elements the product's accept and reject document as
  * resolved (DocxDocument.acceptChanges / rejectChanges, and the scope note of
  * accept_reject_invariant_corpus.test.ts). Hard-coded here, not imported, so
- * the harness states the contract independently. Cell-topology, grid and
- * numbering revisions (`w:cellIns`, `w:cellDel`, `w:cellMerge`,
- * `w:tblGridChange`, `w:numberingChange`) are documented as unresolved and
- * are not listed.
+ * the harness states the contract independently. Grid and numbering
+ * revisions (`w:tblGridChange`, `w:numberingChange`) and `w:cellMerge` are
+ * not listed.
+ *
+ * @see #1916 (the product leaves custom XML range markers behind when a
+ * range marks one tag of a content control)
  */
 export const RESOLVED_REVISION_ELEMENTS: readonly string[] = [
   'ins', 'del', 'moveFrom', 'moveTo',
@@ -25,6 +34,15 @@ export const RESOLVED_REVISION_ELEMENTS: readonly string[] = [
   // marker (removeAllByLocalName for all four names).
   'moveFromRangeStart', 'moveFromRangeEnd', 'moveToRangeStart', 'moveToRangeEnd',
   'rPrChange', 'pPrChange', 'sectPrChange', 'tblPrChange', 'trPrChange', 'tcPrChange',
+  // resolveTableCellRevisions (table_cell_revisions.ts, called from
+  // accept_changes.ts and reject_changes.ts with 'accept' / 'reject') removes
+  // every live cellIns and cellDel marker in both modes: the kept cell loses
+  // its marker, the other cell is removed with it.
+  'cellIns', 'cellDel',
+  'customXmlInsRangeStart', 'customXmlInsRangeEnd',
+  'customXmlDelRangeStart', 'customXmlDelRangeEnd',
+  'customXmlMoveFromRangeStart', 'customXmlMoveFromRangeEnd',
+  'customXmlMoveToRangeStart', 'customXmlMoveToRangeEnd',
 ];
 
 export type Resolution = 'accept' | 'reject';
@@ -86,6 +104,21 @@ export function compareStoryTexts(expected: StoryText[], actual: StoryText[]): C
   return null;
 }
 
+/**
+ * Compare header and footer bindings: for each surviving section in order,
+ * its (header or footer, type, bound text) list. Null when they agree.
+ */
+export function compareSectionBindings(expected: BoundStoryText[], actual: BoundStoryText[]): CheckOutcome | null {
+  const key = (b: BoundStoryText): string => JSON.stringify([b.section, b.kind, b.type, b.text]);
+  const order = (list: BoundStoryText[]): string[] => list.map(key).sort();
+  const a = order(expected);
+  const b = order(actual);
+  const i = a.findIndex((k, n) => k !== b[n]);
+  if (a.length === b.length && i < 0) return null;
+  const at = i < 0 ? Math.min(a.length, b.length) : i;
+  return { status: 'fail', reason: 'section-bindings-differ', detail: `expected ${a[at] ?? '<none>'} actual ${b[at] ?? '<none>'}` };
+}
+
 function firstTextDifference(a: string, b: string): string {
   let i = 0;
   while (i < a.length && i < b.length && a[i] === b[i]) i += 1;
@@ -103,10 +136,14 @@ export async function runResolveAllCheck(input: Uint8Array, resolution: Resoluti
   try {
     const before = await readStoryPackage(input);
     const after = await readStoryPackage(output);
-    const expected = await readStories(before, resolution === 'accept' ? 'accepted' : 'rejected');
-    const actual = await readStories(after, 'as-is');
-    const textOutcome = compareStoryTexts(expected, actual);
+    const expected = await readStoryReading(before, resolution === 'accept' ? 'accepted' : 'rejected');
+    const actual = await readStoryReading(after, 'as-is');
+    // Order of failure classes: text, paragraph boundaries, story set,
+    // section bindings, leftover markup. The first that applies wins.
+    const textOutcome = compareStoryTexts(expected.stories, actual.stories);
     if (textOutcome) return textOutcome;
+    const bindingOutcome = compareSectionBindings(expected.bindings, actual.bindings);
+    if (bindingOutcome) return bindingOutcome;
     const remaining = countRemainingRevisionMarkup(after, await discoverStoryParts(after));
     if (remaining.count > 0) {
       return { status: 'fail', reason: 'revision-markup-remains', detail: `${remaining.count} element(s); first ${remaining.first}` };

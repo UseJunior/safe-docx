@@ -292,3 +292,27 @@ test('a redirect to a different origin does not receive the Authorization header
     });
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('a FIFO at a source LICENSE is refused, and a cache hit holding one is fetched again', { skip: process.platform === 'win32' }, async (t) => {
+  const dir = scratch();
+  try {
+    const top = 'Owner-test-docs-f';
+    const { manifestSha } = buildSet(join(dir, top));
+    const tarball = tarballOf(dir, top);
+    const pin = writePin(dir, COMMIT, manifestSha);
+    const cache = join(dir, 'cache');
+    const cached = buildSet(join(cache, COMMIT));
+    assert.equal(cached.manifestSha, manifestSha);
+    const license = join(cache, COMMIT, 'sources/demo/LICENSE');
+    rmSync(license);
+    const mk = spawnSync('mkfifo', [license]);
+    if (mk.error || mk.status !== 0) { t.skip('mkfifo unavailable'); return; }
+    await assert.rejects(verifySetDir(join(cache, COMMIT), { expectedManifestSha256: manifestSha }),
+      (e) => e instanceof VerificationError && /not a regular file or directory: sources\/demo\/LICENSE/.test(e.message));
+    await withServer((req, res) => { res.writeHead(200); res.end(tarball); }, async (base, requests) => {
+      const out = await fetchTestDocuments({ env: { SAFE_DOCX_TEST_DOCUMENTS_CACHE: cache, SAFE_DOCX_TEST_DOCUMENTS_API_BASE: base }, pinPath: pin, log: quiet });
+      assert.equal(requests.length, 1, 'a cache entry holding a FIFO must not be a cache hit');
+      assert.equal(readFileSync(join(out, 'sources/demo/LICENSE'), 'utf8'), 'license');
+    });
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

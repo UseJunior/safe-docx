@@ -75,11 +75,70 @@ export function parseXmlStrict(text: string): Document {
   return doc;
 }
 
-/** Decode with `fatal: true`, so malformed bytes throw instead of becoming U+FFFD. */
+/**
+ * The XML part declares an encoding the harness does not decode (anything
+ * but UTF-8 and UTF-16). The class name is the reported error name:
+ * `HarnessRead:UnsupportedEncoding`.
+ */
+export class UnsupportedEncoding extends Error {}
+
+const XML_DECL_ENCODING = /^<\?xml\s[^>]*?\bencoding\s*=\s*(["'])([^"']*)\1/;
+
+/** Encoding named in an XML declaration's text, lower-cased; `utf-8` when absent. */
+export function declaredEncoding(declarationOrText: string): string {
+  const match = XML_DECL_ENCODING.exec(declarationOrText);
+  return match ? match[2]!.trim().toLowerCase() : 'utf-8';
+}
+
+function encodingFamily(label: string): 'utf-8' | 'utf-16' | null {
+  if (label === 'utf-8' || label === 'utf8') return 'utf-8';
+  if (label === 'utf-16' || label === 'utf-16le' || label === 'utf-16be') return 'utf-16';
+  return null;
+}
+
+/**
+ * Decode XML bytes by their byte-order mark and declared encoding, with
+ * `fatal: true` so malformed bytes throw instead of becoming U+FFFD.
+ * UTF-8 (with or without BOM) and UTF-16 (BOM, or a declaration-led
+ * `<` pattern) are decoded. Any other declared encoding throws
+ * UnsupportedEncoding; a BOM that contradicts the declaration throws Error.
+ */
 export function decodeUtf(bytes: Uint8Array): string {
-  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le', { fatal: true }).decode(bytes.subarray(2));
-  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be', { fatal: true }).decode(bytes.subarray(2));
-  return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  let text: string;
+  let bomFamily: 'utf-8' | 'utf-16' | null = null;
+  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
+    bomFamily = 'utf-16';
+    text = new TextDecoder('utf-16le', { fatal: true }).decode(bytes.subarray(2));
+  } else if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+    bomFamily = 'utf-16';
+    text = new TextDecoder('utf-16be', { fatal: true }).decode(bytes.subarray(2));
+  } else if (bytes.length >= 4 && bytes[0] === 0x3c && bytes[1] === 0x00 && bytes[2] === 0x3f && bytes[3] === 0x00) {
+    text = new TextDecoder('utf-16le', { fatal: true }).decode(bytes);
+    bomFamily = 'utf-16';
+  } else if (bytes.length >= 4 && bytes[0] === 0x00 && bytes[1] === 0x3c && bytes[2] === 0x00 && bytes[3] === 0x3f) {
+    text = new TextDecoder('utf-16be', { fatal: true }).decode(bytes);
+    bomFamily = 'utf-16';
+  } else {
+    if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) bomFamily = 'utf-8';
+    // The declaration is ASCII; read it before choosing a decoder.
+    const head = Array.from(bytes.subarray(bomFamily ? 3 : 0, (bomFamily ? 3 : 0) + 200), (b) => String.fromCharCode(b)).join('');
+    const label = declaredEncoding(head);
+    const family = encodingFamily(label);
+    if (family === null) throw new UnsupportedEncoding(`declared encoding ${label}`);
+    if (family !== 'utf-8') throw new Error(`declared encoding ${label} without a UTF-16 byte pattern`);
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes); // strips a UTF-8 BOM
+  }
+  const label = declaredEncoding(text);
+  const family = encodingFamily(label);
+  // A UTF-16 entity may omit the declaration's encoding only with a BOM.
+  if (!XML_DECL_ENCODING.test(text) && bomFamily === 'utf-16' && bytes[0] !== 0xff && bytes[0] !== 0xfe) {
+    throw new Error('UTF-16 without a byte-order mark or encoding declaration');
+  }
+  if (XML_DECL_ENCODING.test(text)) {
+    if (family === null) throw new UnsupportedEncoding(`declared encoding ${label}`);
+    if (family !== 'utf-16') throw new Error(`declared encoding ${label} contradicts a UTF-16 byte pattern`);
+  }
+  return text;
 }
 
 /** Parse a part as XML, or return null when it is absent or not parseable. */
@@ -195,13 +254,27 @@ export function relTypeIs(rel: Relationship, suffix: string): boolean {
  * element by element, so a change of prefix binding is a difference.
  * Processing instructions compare by target and data; comments exactly.
  * Adjacent text and CDATA are coalesced into one logical string. Nodes
- * outside the root element are compared too; only the XML declaration is
- * ignored.
+ * outside the root element are compared too, including a document type
+ * declaration (added, removed or changed is a difference). From the XML
+ * declaration only the declared encoding is compared (case-insensitive;
+ * absent means UTF-8), since it decides how the part's bytes are read.
  *
  * Returns null when equal, else a short path to the first difference.
  */
 export function firstXmlDifference(a: Document, b: Document): string | null {
+  const ea = documentEncoding(a);
+  const eb = documentEncoding(b);
+  if (ea !== eb) return `XML declaration encoding ${ea}→${eb}`;
   return compareChildren(a as unknown as Node, b as unknown as Node, '');
+}
+
+function documentEncoding(doc: Document): string {
+  for (let c = doc.firstChild; c; c = c.nextSibling) {
+    if (c.nodeType === 7 && (c as ProcessingInstruction).target === 'xml') {
+      return declaredEncoding(`<?xml ${(c as ProcessingInstruction).data ?? ''}?>`);
+    }
+  }
+  return 'utf-8';
 }
 
 function nodeLabel(el: Element): string {
@@ -212,7 +285,8 @@ type LogicalNode =
   | { kind: 'element'; el: Element }
   | { kind: 'text'; value: string }
   | { kind: 'comment'; value: string }
-  | { kind: 'pi'; target: string; value: string };
+  | { kind: 'pi'; target: string; value: string }
+  | { kind: 'doctype'; value: string };
 
 function logicalChildren(node: Node): LogicalNode[] {
   const out: LogicalNode[] = [];
@@ -229,6 +303,10 @@ function logicalChildren(node: Node): LogicalNode[] {
       const pi = c as ProcessingInstruction;
       if (pi.target === 'xml') continue; // the XML declaration
       out.push({ kind: 'pi', target: pi.target, value: pi.data ?? '' });
+    } else if (c.nodeType === 10) {
+      const dt = c as DocumentType;
+      const internal = (dt as unknown as { internalSubset?: string }).internalSubset ?? '';
+      out.push({ kind: 'doctype', value: JSON.stringify([dt.name, dt.publicId ?? '', dt.systemId ?? '', internal]) });
     }
   }
   return out;

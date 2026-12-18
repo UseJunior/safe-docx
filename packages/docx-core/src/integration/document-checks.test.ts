@@ -13,6 +13,7 @@ import JSZip from 'jszip';
 import {
   FIELD_INSTRUCTIONS,
   buildDocxFromBodyXml,
+  buildDocxWithAncillaryParts,
   completeField,
   delInstrText,
   fldChar,
@@ -31,9 +32,9 @@ import {
 import { VITEST_DOCUMENT_MAX_BYTES, listInRepoDocuments, dedupeDocuments } from '../testing/document-checks/document-set.js';
 import { runDocumentChecks } from '../testing/document-checks/run-document-checks.js';
 import { readPackage, parseXmlStrict } from '../testing/document-checks/package-reader.js';
-import { readStories, readStoryPackage, readStoryParagraphs, type ReadingMode } from '../testing/document-checks/revision-reading.js';
+import { readStories, readStoryPackage, readStoryParagraphs, readStoryReading, type ReadingMode } from '../testing/document-checks/revision-reading.js';
 import { comparePackages, runRoundTripCheck } from '../testing/document-checks/round-trip-check.js';
-import { compareStoryTexts, resolveAllWithProduct } from '../testing/document-checks/resolve-all-check.js';
+import { compareSectionBindings, compareStoryTexts, resolveAllWithProduct } from '../testing/document-checks/resolve-all-check.js';
 import { runAcceptAllCheck } from '../testing/document-checks/accept-all-check.js';
 import { runRejectAllCheck } from '../testing/document-checks/reject-all-check.js';
 
@@ -190,6 +191,154 @@ describe('document checks — independent revision reader', () => {
     for (const mode of ['accepted', 'rejected', 'as-is'] as const) expect(readBody(body, mode)).toEqual(['Box', 'A after']);
   });
 });
+
+const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const delMark = `<w:del w:id="91" ${meta}/>`;
+const insMark = `<w:ins w:id="92" ${meta}/>`;
+const tcW = '<w:tcW w:w="2000" w:type="dxa"/>';
+const cellWith = (inner: string, marker = ''): string => `<w:tc><w:tcPr>${tcW}${marker}</w:tcPr>${p(inner)}</w:tc>`;
+const sdtBlock = (inner: string): string => `<w:sdt><w:sdtPr><w:id w:val="7"/></w:sdtPr><w:sdtContent>${inner}</w:sdtContent></w:sdt>`;
+const headerXml = (text: string): string => `<w:hdr xmlns:w="${W}">${p(r(text))}</w:hdr>`;
+const HEADER_CT = 'application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml';
+
+/** Run all three checks end to end; every one must pass. */
+async function expectAllChecksPass(docx: Uint8Array): Promise<void> {
+  expect(await runAcceptAllCheck(docx)).toEqual({ status: 'pass' });
+  expect(await runRejectAllCheck(docx)).toEqual({ status: 'pass' });
+  expect(await runRoundTripCheck(docx)).toEqual({ status: 'pass' });
+}
+
+describe('document checks — reader rules for cells, barriers and empty carries', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.2
+  readerCase('a deleted and an inserted table cell', {
+    body:
+      `<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid>` +
+      `<w:tr>${cellWith(r('A'))}${cellWith(r('B'), `<w:cellDel w:id="5" ${meta}/>`)}${cellWith(r('C'), `<w:cellIns w:id="6" ${meta}/>`)}</w:tr></w:tbl>` +
+      p(''),
+    accepted: ['A', 'C', ''], rejected: ['A', 'B', ''], asIs: ['A', 'B', 'C', ''],
+  });
+
+  // Standard silent (README: rules where the standard is silent).
+  readerCase('a paragraph-mark merge stopping at a block-level content control', {
+    body: p(r('One'), delMark) + sdtBlock(p(r('In'))) + p(r('After')),
+    accepted: ['One', 'In', 'After'], rejected: ['One', 'In', 'After'], asIs: ['One', 'In', 'After'],
+  });
+
+  // Standard silent (README: rules where the standard is silent).
+  readerCase('an empty carry reaching a table', {
+    body: p(r('A')) + p('', delMark) + table(row(r('x'))) + p(''),
+    accepted: ['A', 'x', ''], rejected: ['A', '', 'x', ''], asIs: ['A', '', 'x', ''],
+  });
+
+  // Standard silent (README: rules where the standard is silent).
+  readerCase('an empty carry reaching a block-level content control', {
+    body: p(r('A')) + p(ins(1, r('New')), insMark) + sdtBlock(p(r('In'))) + p(''),
+    accepted: ['A', 'New', 'In', ''], rejected: ['A', 'In', ''], asIs: ['A', 'New', 'In', ''],
+  });
+
+  // Standard silent (README: rules where the standard is silent).
+  readerCase('a table whose rows are all dropped', {
+    body: p(r('One'), delMark) + table(row(del(3, dr('gone')), `<w:del w:id="4" ${meta}/>`)) + p(r('Two')),
+    accepted: ['OneTwo'], rejected: ['One', 'gone', 'Two'], asIs: ['One', 'gone', 'Two'],
+  });
+
+  it('keeps the only paragraph of a table cell even when its mark merges', () => {
+    const body = table(`<w:tr><w:tc><w:tcPr>${tcW}</w:tcPr>${p('', delMark)}</w:tc></w:tr>`) + p('');
+    expect(readBody(body, 'accepted')).toEqual(['', '']);
+  });
+});
+
+describe('document checks — stories per reading', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  it('drops headers bound only to a section whose paragraph mark merges in the reading', async () => {
+    const docx = await buildDocxWithAncillaryParts({
+      bodyXml:
+        `<w:p><w:pPr><w:rPr>${delMark}</w:rPr><w:sectPr><w:headerReference w:type="default" r:id="rIdH1"/></w:sectPr></w:pPr>${r('One')}</w:p>` +
+        p(r('Two')),
+      sectPrXml: '<w:sectPr><w:headerReference w:type="default" r:id="rIdH2"/></w:sectPr>',
+      relationships: [
+        { id: 'rIdH1', type: `${REL}/header`, target: 'header1.xml' },
+        { id: 'rIdH2', type: `${REL}/header`, target: 'header2.xml' },
+      ],
+      parts: [
+        { path: 'word/header1.xml', contentType: HEADER_CT, xml: headerXml('First') },
+        { path: 'word/header2.xml', contentType: HEADER_CT, xml: headerXml('Second') },
+      ],
+    });
+    const pkg = await readStoryPackage(docx);
+    expect((await readStories(pkg, 'accepted')).map((s) => s.part)).toEqual(['word/document.xml', 'word/header2.xml']);
+    expect((await readStories(pkg, 'rejected')).map((s) => s.part)).toEqual(['word/document.xml', 'word/header1.xml', 'word/header2.xml']);
+    await expectAllChecksPass(docx);
+  });
+
+  it('fails with section-bindings-differ when two sections swap headers', async () => {
+    const build = (first: string, second: string) => buildDocxWithAncillaryParts({
+      bodyXml: `<w:p><w:pPr><w:sectPr><w:headerReference w:type="default" r:id="${first}"/></w:sectPr></w:pPr>${r('One')}</w:p>${p(r('Two'))}`,
+      sectPrXml: `<w:sectPr><w:headerReference w:type="default" r:id="${second}"/></w:sectPr>`,
+      relationships: [
+        { id: 'rIdH1', type: `${REL}/header`, target: 'header1.xml' },
+        { id: 'rIdH2', type: `${REL}/header`, target: 'header2.xml' },
+      ],
+      parts: [
+        { path: 'word/header1.xml', contentType: HEADER_CT, xml: headerXml('First') },
+        { path: 'word/header2.xml', contentType: HEADER_CT, xml: headerXml('Second') },
+      ],
+    });
+    const original = await readStoryReading(await readStoryPackage(await build('rIdH1', 'rIdH2')), 'accepted');
+    const swapped = await readStoryReading(await readStoryPackage(await build('rIdH2', 'rIdH1')), 'as-is');
+    expect(compareStoryTexts(original.stories, swapped.stories)).toBeNull();
+    expect(compareSectionBindings(original.bindings, swapped.bindings)).toMatchObject({ status: 'fail', reason: 'section-bindings-differ' });
+    expect(compareSectionBindings(original.bindings, original.bindings)).toBeNull();
+  });
+
+  it('reports a main story that is not a w:document with a w:body as NoMainStory', async () => {
+    const zip = await JSZip.loadAsync(await buildDocxFromBodyXml(p(r('Hello'))));
+    zip.file('word/document.xml', '<anything/>');
+    await expect(readStories(await readStoryPackage(await zip.generateAsync({ type: 'uint8array' })), 'accepted'))
+      .rejects.toMatchObject({ kind: 'NoMainStory' });
+  });
+
+  const FOOTNOTES_CT = 'application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml';
+  const COMMENTS_CT = 'application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml';
+  const noteRef = (id: number): string => `<w:r><w:footnoteReference w:id="${id}"/></w:r>`;
+
+  it('drops a footnote whose only reference is dropped and keeps unreferenced separators', async () => {
+    const docx = await buildDocxWithAncillaryParts({
+      bodyXml: p(`${r('A')}${ins(1, noteRef(2) + r('B'))}`) + p(`${r('C')}${noteRef(3)}`),
+      sectPrXml: '<w:sectPr/>',
+      relationships: [{ id: 'rIdF', type: `${REL}/footnotes`, target: 'footnotes.xml' }],
+      parts: [{
+        path: 'word/footnotes.xml', contentType: FOOTNOTES_CT,
+        xml: `<w:footnotes xmlns:w="${W}">` +
+          `<w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote>` +
+          `<w:footnote w:id="2">${p(r('Note two'))}</w:footnote>` +
+          `<w:footnote w:id="3">${p(r('Note three'))}</w:footnote></w:footnotes>`,
+      }],
+    });
+    const pkg = await readStoryPackage(docx);
+    const notes = (mode: ReadingMode) => readStories(pkg, mode).then((s) => s.find((x) => x.part === 'word/footnotes.xml')!.paragraphs);
+    expect(await notes('accepted')).toEqual(['', 'Note two', 'Note three']);
+    expect(await notes('rejected')).toEqual(['', 'Note three']);
+    await expectAllChecksPass(docx);
+  });
+
+  it('keeps a comment whose reference is dropped, as the product does', async () => {
+    const docx = await buildDocxWithAncillaryParts({
+      bodyXml: p(r('Keep')) + p(del(5, `<w:r><w:commentReference w:id="0"/></w:r>${dr('gone')}`)),
+      sectPrXml: '<w:sectPr/>',
+      relationships: [{ id: 'rIdC', type: `${REL}/comments`, target: 'comments.xml' }],
+      parts: [{
+        path: 'word/comments.xml', contentType: COMMENTS_CT,
+        xml: `<w:comments xmlns:w="${W}"><w:comment w:id="0" w:author="A">${p(r('C0'))}</w:comment></w:comments>`,
+      }],
+    });
+    const comments = (await readStories(await readStoryPackage(docx), 'accepted')).find((s) => s.part === 'word/comments.xml');
+    expect(comments?.paragraphs).toEqual(['C0']);
+    await expectAllChecksPass(docx);
+  });
+});
+
 
 describe('document checks — outcome mapping', () => {
   it('maps a coded product error to refused and an uncoded throw to error', () => {

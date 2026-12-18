@@ -23,6 +23,63 @@ function escapeAttr(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
+const XMLNS_NS = 'http://www.w3.org/2000/xmlns/';
+const XML_WHITESPACE = /[\x20\x09\x0a\x0d]/g;
+
+/**
+ * Serialize the document-level content of one `pkg:xmlData`: the part root
+ * plus any comments and processing instructions around it, in order. The
+ * root is copied and given every namespace declaration in scope from its
+ * flat-OPC ancestors that it does not declare itself (nearest ancestor wins),
+ * so a prefix used only in an attribute value such as
+ * `mc:Choice Requires="w14"` or `mc:Ignorable` stays bound in the part.
+ */
+function serializeXmlData(xmlData: Element, serializer: XMLSerializer): string {
+  let root: Element | null = null;
+  const nodes: Node[] = [];
+  for (let c = xmlData.firstChild; c; c = c.nextSibling) {
+    if (c.nodeType === 1) {
+      if (root) throw new FlatOpcError('pkg:xmlData without exactly one child element');
+      root = c as Element;
+      nodes.push(c);
+    } else if (c.nodeType === 7 || c.nodeType === 8) {
+      nodes.push(c);
+    } else if ((c.nodeType === 3 || c.nodeType === 4) && (c.nodeValue ?? '').replace(XML_WHITESPACE, '') !== '') {
+      throw new FlatOpcError('pkg:xmlData with text outside the part root');
+    }
+  }
+  if (!root) throw new FlatOpcError('pkg:xmlData without exactly one child element');
+
+  const inherited = new Map<string, string>();
+  for (let anc = xmlData as Node | null; anc && anc.nodeType === 1; anc = anc.parentNode) {
+    const el = anc as Element;
+    for (let i = 0; i < el.attributes.length; i += 1) {
+      const attr = el.attributes.item(i)!;
+      if ((attr.name === 'xmlns' || attr.name.startsWith('xmlns:')) && !inherited.has(attr.name)) {
+        inherited.set(attr.name, attr.value);
+      }
+    }
+  }
+  const copy = root.cloneNode(true) as Element;
+  for (const [declName, value] of inherited) {
+    if (!copy.hasAttribute(declName)) copy.setAttributeNS(XMLNS_NS, declName, value);
+  }
+  return nodes.map((n) => serializer.serializeToString((n === root ? copy : n) as unknown as Node)).join('');
+}
+
+/**
+ * Decode `pkg:binaryData` text. XML whitespace is removed; what remains must
+ * be canonical-alphabet base64 with correct padding. `Buffer.from` would
+ * silently skip invalid characters instead.
+ */
+function decodeBase64Strict(text: string): Uint8Array {
+  const base64 = text.replace(XML_WHITESPACE, '');
+  if (base64.length % 4 !== 0 || !/^[A-Za-z0-9+/]*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(base64)) {
+    throw new FlatOpcError('pkg:binaryData is not valid base64');
+  }
+  return new Uint8Array(Buffer.from(base64, 'base64'));
+}
+
 /** True when the bytes parse as XML with a `pkg:package` root. Never throws. */
 export function looksLikeFlatOpc(data: Uint8Array): boolean {
   if (data.length >= 2 && data[0] === 0x50 && data[1] === 0x4b) return false; // ZIP
@@ -50,6 +107,7 @@ export async function flatOpcToZip(data: Uint8Array): Promise<Uint8Array> {
   const serializer = new XMLSerializer();
   const members: Array<{ name: string; bytes: Uint8Array | string }> = [];
   const overrides: string[] = [];
+  const seen = new Set<string>();
   let relsDefault = false;
   let xmlDefault = false;
   for (const part of parts) {
@@ -59,17 +117,19 @@ export async function flatOpcToZip(data: Uint8Array): Promise<Uint8Array> {
     if (!name || name.split('/').some((seg) => seg === '' || seg === '.' || seg === '..')) {
       throw new FlatOpcError('part with an unusable pkg:name');
     }
-    const xmlData = childElements(part).find((el) => el.namespaceURI === PKG_NS && el.localName === 'xmlData');
-    const binaryData = childElements(part).find((el) => el.namespaceURI === PKG_NS && el.localName === 'binaryData');
-    if (xmlData) {
-      const children = childElements(xmlData);
-      if (children.length !== 1) throw new FlatOpcError('pkg:xmlData without exactly one child element');
-      members.push({ name, bytes: XML_DECLARATION + serializer.serializeToString(children[0] as unknown as Node) });
-    } else if (binaryData) {
-      const base64 = (binaryData.textContent ?? '').replace(/\s+/g, '');
-      members.push({ name, bytes: new Uint8Array(Buffer.from(base64, 'base64')) });
+    // OPC part names are equivalent when they differ only in ASCII case.
+    const key = name.toLowerCase();
+    if (key === '[content_types].xml') throw new FlatOpcError('pkg:part named [Content_Types].xml');
+    if (seen.has(key)) throw new FlatOpcError(`duplicate pkg:part ${rawName}`);
+    seen.add(key);
+    if (!contentType) throw new FlatOpcError(`pkg:part ${rawName} without pkg:contentType`);
+    const payloads = childElements(part).filter((el) => el.namespaceURI === PKG_NS && (el.localName === 'xmlData' || el.localName === 'binaryData'));
+    if (payloads.length !== 1) throw new FlatOpcError(`pkg:part ${rawName} needs exactly one of pkg:xmlData and pkg:binaryData`);
+    const payload = payloads[0]!;
+    if (payload.localName === 'xmlData') {
+      members.push({ name, bytes: XML_DECLARATION + serializeXmlData(payload, serializer) });
     } else {
-      throw new FlatOpcError('pkg:part with neither pkg:xmlData nor pkg:binaryData');
+      members.push({ name, bytes: decodeBase64Strict(payload.textContent ?? '') });
     }
     if (name.toLowerCase().endsWith('.rels') && contentType === RELS_CONTENT_TYPE) {
       relsDefault = true;
