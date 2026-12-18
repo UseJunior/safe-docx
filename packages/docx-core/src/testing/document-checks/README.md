@@ -56,7 +56,8 @@ never `pass`. A discovered story that does not parse is
 Leftover markup after accept or reject: `w:ins`, `w:del`, `w:moveFrom`,
 `w:moveTo`, the move range markers (`w:moveFromRangeStart/End`,
 `w:moveToRangeStart/End`, which `accept_changes.ts` and `reject_changes.ts`
-both remove), the `*PrChange` elements, the cell markers `w:cellIns` and
+both remove), the `*PrChange` elements and `w:tblPrExChange` (in `PR_CHANGE_LOCALS` of
+both `accept_changes.ts` and `reject_changes.ts`), the cell markers `w:cellIns` and
 `w:cellDel` (`resolveTableCellRevisions` in `table_cell_revisions.ts`, called
 from both, removes every live marker in either mode) and the eight custom
 XML range markers (`w:customXmlInsRangeStart/End`,
@@ -82,11 +83,16 @@ those documents report `revision-markup-remains` or an earlier class.
   `xml-part-changed`, `reload-failed`.
 - Accept all / reject all, first that applies, in this order:
   `text-differs`, `paragraph-boundaries-differ`, `story-set-differs`,
-  `section-bindings-differ`, `revision-markup-remains`. A product output
+  `section-bindings-differ`, `note-bindings-differ`,
+  `revision-markup-remains`. A product output
   with leftover markup and a text difference therefore reports
   `text-differs`. `section-bindings-differ`: for some section that survives
-  the reading the list of (header or footer, `w:type`, text of the bound
-  part) differs, for example when two sections swap their headers.
+  the reading the list of (header or footer, `w:type`, paragraphs of the
+  bound part) differs, for example when two sections swap their headers.
+  `note-bindings-differ`: per story, the surviving
+  `w:footnoteReference`/`w:endnoteReference` elements in order, each with the
+  paragraphs of the note it points to, differ (two references swapped; a
+  consistent renumbering of note ids still passes).
 
 An `errorName` starting `HarnessRead:` means the product produced or accepted
 bytes the harness's own reader could not read. The runner exits non-zero when
@@ -156,15 +162,23 @@ harness follows the product here; none has been checked against Word yet.
 1. A block-level content control (a `w:sdt` whose `w:sdtContent` holds
    paragraphs or tables) is a merge barrier, like a table cell.
 2. An empty carry disappears at a barrier: when a paragraph's mark merges and
-   the text carried forward is empty when it reaches a table, a table cell, a
-   block-level content control, a note, a comment or the end of the story, no
-   paragraph is emitted for it. The only paragraph of a table cell is never
+   the text carried forward is empty when it reaches a table, a table cell,
+   a block-level content control, a note, a comment or the end of the story,
+   or when it leaves a table cell, a note, a comment or a block-level content
+   control, no paragraph is emitted for it. Exception on leaving: when the
+   container emitted no paragraph at all, the empty paragraph is its only
+   content and stays (the product keeps one paragraph in a content control
+   whose paragraphs all merge away, e.g. TestSdtMoveRevisions in the
+   external set). The only paragraph of a table cell is never
    removed this way. Nor is a paragraph directly between two tables (the
    previous block emitted in the same container is a table that survives the
    reading, and the barrier reached is a table that survives the reading):
    Word needs a paragraph there, or the two tables would join.
 3. A table all of whose rows are dropped in the reading is not a barrier: the
-   table is gone, so the paragraphs before and after it are adjacent.
+   table is gone, so the paragraphs before and after it are adjacent. Rows
+   are found with the text walk's traversal: row-level content controls and
+   custom XML are entered, dropped revision wrappers are skipped, and
+   `mc:AlternateContent` reads its first `mc:Choice`.
 
 ### Sections, notes and comments per reading
 
@@ -234,6 +248,8 @@ runner covers every in-repo document. Documents above the cap today:
 
 Fetch the external set with
 `node scripts/fetch_test_documents.mjs`; its pin is `test-documents.pin.json`.
-Verification refuses any entry under `sources/` that is neither a regular
-file nor a directory (FIFO, socket, device), including a source's `LICENSE`
-or `source.json`; a cached set holding one is fetched again.
+Verification refuses any entry anywhere in the set directory that is a
+symbolic link or is neither a regular file nor a directory (FIFO, socket,
+device), including a source's `LICENSE` or `source.json`; a top-level `.git`
+is skipped so `--from-dir` works on a git checkout. The unlisted-file rule
+applies under `sources/` only. A cached set failing this is fetched again.

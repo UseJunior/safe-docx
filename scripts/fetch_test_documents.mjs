@@ -173,9 +173,18 @@ export async function verifySetDir(dir, { expectedManifestSha256 = null } = {}) 
     const hash = await sha256File(full);
     if (hash !== entry.sha256) throw new VerificationError(`hash mismatch for ${entry.path}: manifest ${entry.sha256}, file ${hash}`);
   }
+  // Entry types are checked over the whole set (no links, FIFOs, sockets or
+  // devices anywhere). A top-level .git is skipped so --from-dir works on a
+  // git checkout. The unlisted-file rule stays scoped to sources/.
   const present = [];
-  if (existsSync(join(dir, 'sources'))) walk(join(dir, 'sources'), 'sources', present);
-  const unlisted = present.filter((p) => !listed.has(p) && !isSourceMetadata(p));
+  for (const name of readdirSync(dir)) {
+    if (name === '.git') continue;
+    const st = lstatSync(join(dir, name));
+    if (st.isSymbolicLink()) throw new VerificationError(`symbolic link in document set: ${name}`);
+    if (st.isDirectory()) walk(join(dir, name), name, present);
+    else if (!st.isFile()) throw new VerificationError(`not a regular file or directory: ${name}`);
+  }
+  const unlisted = present.filter((p) => p.startsWith('sources/') && !listed.has(p) && !isSourceMetadata(p));
   if (unlisted.length > 0) {
     throw new VerificationError(`unlisted file(s) under sources/: ${unlisted.slice(0, 5).join(', ')}${unlisted.length > 5 ? ' …' : ''}`);
   }

@@ -23,6 +23,7 @@ export type RevisionFailReason =
   | 'paragraph-boundaries-differ'
   | 'story-set-differs'
   | 'section-bindings-differ'
+  | 'note-bindings-differ'
   | 'revision-markup-remains';
 
 export type FailReason = RoundTripFailReason | RevisionFailReason;

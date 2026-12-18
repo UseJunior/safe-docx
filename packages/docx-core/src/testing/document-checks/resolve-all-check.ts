@@ -9,6 +9,7 @@ import { DocxDocument } from '../../primitives/document.js';
 import { type CheckOutcome, outcomeFromThrow } from './types.js';
 import { type PackageContents, W_NS, tryParsePart } from './package-reader.js';
 import {
+  type BoundNoteText,
   type BoundStoryText,
   HarnessReadError,
   type StoryText,
@@ -34,6 +35,9 @@ export const RESOLVED_REVISION_ELEMENTS: readonly string[] = [
   // marker (removeAllByLocalName for all four names).
   'moveFromRangeStart', 'moveFromRangeEnd', 'moveToRangeStart', 'moveToRangeEnd',
   'rPrChange', 'pPrChange', 'sectPrChange', 'tblPrChange', 'trPrChange', 'tcPrChange',
+  // PR_CHANGE_LOCALS in accept_changes.ts (line 195-198) and
+  // reject_changes.ts (line 221-224) both list tblPrExChange.
+  'tblPrExChange',
   // resolveTableCellRevisions (table_cell_revisions.ts, called from
   // accept_changes.ts and reject_changes.ts with 'accept' / 'reject') removes
   // every live cellIns and cellDel marker in both modes: the kept cell loses
@@ -58,7 +62,7 @@ export async function resolveAllWithProduct(input: Uint8Array, resolution: Resol
   return new Uint8Array(buffer);
 }
 
-function countRemainingRevisionMarkup(pkg: PackageContents, parts: string[]): { count: number; first?: string } {
+export function countRemainingRevisionMarkup(pkg: PackageContents, parts: string[]): { count: number; first?: string } {
   let count = 0;
   let first: string | undefined;
   for (const part of parts) {
@@ -109,7 +113,7 @@ export function compareStoryTexts(expected: StoryText[], actual: StoryText[]): C
  * its (header or footer, type, bound text) list. Null when they agree.
  */
 export function compareSectionBindings(expected: BoundStoryText[], actual: BoundStoryText[]): CheckOutcome | null {
-  const key = (b: BoundStoryText): string => JSON.stringify([b.section, b.kind, b.type, b.text]);
+  const key = (b: BoundStoryText): string => JSON.stringify([b.section, b.kind, b.type, b.paragraphs]);
   const order = (list: BoundStoryText[]): string[] => list.map(key).sort();
   const a = order(expected);
   const b = order(actual);
@@ -117,6 +121,21 @@ export function compareSectionBindings(expected: BoundStoryText[], actual: Bound
   if (a.length === b.length && i < 0) return null;
   const at = i < 0 ? Math.min(a.length, b.length) : i;
   return { status: 'fail', reason: 'section-bindings-differ', detail: `expected ${a[at] ?? '<none>'} actual ${b[at] ?? '<none>'}` };
+}
+
+/**
+ * Compare surviving note references, story by story in order, by the
+ * paragraphs of the note each points to (ids themselves may be renumbered).
+ */
+export function compareNoteBindings(expected: BoundNoteText[], actual: BoundNoteText[]): CheckOutcome | null {
+  const key = (b: BoundNoteText | undefined): string => (b ? JSON.stringify([b.story, b.kind, b.paragraphs]) : '<none>');
+  const n = Math.max(expected.length, actual.length);
+  for (let i = 0; i < n; i += 1) {
+    const a = key(expected[i]);
+    const b = key(actual[i]);
+    if (a !== b) return { status: 'fail', reason: 'note-bindings-differ', detail: `note reference ${i}: expected ${a.slice(0, 120)} actual ${b.slice(0, 120)}` };
+  }
+  return null;
 }
 
 function firstTextDifference(a: string, b: string): string {
@@ -139,11 +158,13 @@ export async function runResolveAllCheck(input: Uint8Array, resolution: Resoluti
     const expected = await readStoryReading(before, resolution === 'accept' ? 'accepted' : 'rejected');
     const actual = await readStoryReading(after, 'as-is');
     // Order of failure classes: text, paragraph boundaries, story set,
-    // section bindings, leftover markup. The first that applies wins.
+    // section bindings, note bindings, leftover markup. The first that applies wins.
     const textOutcome = compareStoryTexts(expected.stories, actual.stories);
     if (textOutcome) return textOutcome;
     const bindingOutcome = compareSectionBindings(expected.bindings, actual.bindings);
     if (bindingOutcome) return bindingOutcome;
+    const noteOutcome = compareNoteBindings(expected.noteBindings, actual.noteBindings);
+    if (noteOutcome) return noteOutcome;
     const remaining = countRemainingRevisionMarkup(after, await discoverStoryParts(after));
     if (remaining.count > 0) {
       return { status: 'fail', reason: 'revision-markup-remains', detail: `${remaining.count} element(s); first ${remaining.first}` };

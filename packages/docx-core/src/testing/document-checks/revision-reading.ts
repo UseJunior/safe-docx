@@ -154,17 +154,34 @@ export function cellIsDropped(tc: Element, mode: ReadingMode): boolean {
  */
 function tableIsDropped(tbl: Element, mode: ReadingMode): boolean {
   if (mode === 'as-is') return false;
+  // Same traversal as the text walk: row-level content controls and custom
+  // XML are entered, content the reading drops is skipped, mc:AlternateContent
+  // reads its first mc:Choice. Other children (range markers, bookmarks) hold
+  // no rows.
   let rows = 0;
-  for (const child of childElements(tbl)) {
-    if (isW(child, 'tblPr') || isW(child, 'tblGrid')) continue;
-    // Row-level content controls and custom XML may hold rows: keep the
-    // table. Other children (range markers, bookmarks) hold no content.
-    if (isW(child, 'sdt') || isW(child, 'customXml') || child.namespaceURI !== W_NS) return false;
-    if (!isW(child, 'tr')) continue;
-    rows += 1;
-    if (!rowIsDropped(child, mode)) return false;
+  let surviving = 0;
+  const stack: Element[] = childElements(tbl).reverse();
+  while (stack.length > 0) {
+    const el = stack.pop()!;
+    if (el.namespaceURI === MC_NS) {
+      if (el.localName === 'AlternateContent') {
+        const choice = childElements(el).find((c) => c.namespaceURI === MC_NS && c.localName === 'Choice');
+        if (choice) stack.push(...childElements(choice).reverse());
+      }
+      continue;
+    }
+    if (el.namespaceURI === W_NS) {
+      if (SKIPPED_SUBTREES.has(el.localName)) continue;
+      if (dropsContent(el.localName, mode)) { rows += el.getElementsByTagNameNS(W_NS, 'tr').length; continue; }
+      if (el.localName === 'tr') {
+        rows += 1;
+        if (!rowIsDropped(el, mode)) surviving += 1;
+        continue;
+      }
+    }
+    stack.push(...childElements(el).reverse());
   }
-  return rows > 0;
+  return rows > 0 && surviving === 0;
 }
 
 /**
@@ -257,6 +274,8 @@ class ParagraphCollector {
 export interface ReferenceSink {
   footnote: Set<string>;
   endnote: Set<string>;
+  /** Every surviving reference in story order. */
+  ordered?: Array<{ kind: 'footnote' | 'endnote'; id: string }>;
 }
 
 export interface WalkOptions {
@@ -279,9 +298,13 @@ function walk(root: Element, mode: ReadingMode, out: ParagraphCollector, options
     const children = childElements(node);
     for (let i = children.length - 1; i >= 0; i -= 1) stack.push(children[i]!);
   };
+  // Leaving a cell, note, comment or block content control drops an empty
+  // carry, unless the container emitted no paragraph at all: then the empty
+  // paragraph is its only content and stays.
   const enterBarrier = (): void => {
     out.barrier(true);
-    stack.push(() => out.barrier());
+    const start = out.paragraphs.length;
+    stack.push(() => out.barrier(out.paragraphs.length > start));
   };
   pushChildren(root);
   while (stack.length > 0) {
@@ -319,7 +342,11 @@ function walk(root: Element, mode: ReadingMode, out: ParagraphCollector, options
       case 'footnoteReference':
       case 'endnoteReference': {
         const id = el.getAttributeNS(W_NS, 'id');
-        if (id && options.references) options.references[local === 'footnoteReference' ? 'footnote' : 'endnote'].add(id);
+        if (id && options.references) {
+          const kind = local === 'footnoteReference' ? 'footnote' : 'endnote';
+          options.references[kind].add(id);
+          options.references.ordered?.push({ kind, id });
+        }
         break;
       }
       case 'txbxContent': {
@@ -525,12 +552,21 @@ export interface BoundStoryText {
   section: number;
   kind: 'header' | 'footer';
   type: string;
-  text: string;
+  paragraphs: string[];
+}
+
+/** A surviving note reference, in story order, with the paragraphs of the note it points to. */
+export interface BoundNoteText {
+  story: string;
+  kind: 'footnote' | 'endnote';
+  /** Null when no note with that id exists. */
+  paragraphs: string[] | null;
 }
 
 export interface StoryReading {
   stories: StoryText[];
   bindings: BoundStoryText[];
+  noteBindings: BoundNoteText[];
 }
 
 function parseStory(pkg: PackageContents, part: string): Element {
@@ -568,11 +604,14 @@ export async function readStoryReading(pkg: PackageContents, mode: ReadingMode):
   const present: ReferenceSink = { footnote: new Set(), endnote: new Set() };
   const texts = new Map<string, string[]>();
   const noteParts: string[] = [];
+  const orderedRefs = new Map<string, Array<{ kind: 'footnote' | 'endnote'; id: string }>>();
   for (const part of found.parts) {
     const kind = found.kinds.get(part);
     if (kind === 'footnotes' || kind === 'endnotes') { noteParts.push(part); continue; }
     const root = parseStory(pkg, part);
-    const references = kind === 'glossary' ? undefined : kept;
+    const ordered: Array<{ kind: 'footnote' | 'endnote'; id: string }> = [];
+    orderedRefs.set(part, ordered);
+    const references = kind === 'glossary' ? undefined : { ...kept, ordered };
     texts.set(part, readStoryParagraphs(root, mode, references ? { references } : {}));
     if (kind !== 'glossary') {
       const all = allNoteReferences(root);
@@ -580,9 +619,14 @@ export async function readStoryReading(pkg: PackageContents, mode: ReadingMode):
       for (const id of all.endnote) present.endnote.add(id);
     }
   }
+  const noteTexts: Record<'footnote' | 'endnote', Map<string, string[]>> = { footnote: new Map(), endnote: new Map() };
   for (const part of noteParts) {
     const root = parseStory(pkg, part);
     const key = found.kinds.get(part) === 'footnotes' ? 'footnote' : 'endnote';
+    for (const note of childElements(root)) {
+      const id = note.getAttributeNS(W_NS, 'id');
+      if (isW(note, key) && id && !noteTexts[key].has(id)) noteTexts[key].set(id, readStoryParagraphs(note, mode));
+    }
     const skip = (el: Element): boolean => {
       if (el.parentNode !== root || !isW(el, key)) return false;
       const id = el.getAttributeNS(W_NS, 'id');
@@ -591,8 +635,14 @@ export async function readStoryReading(pkg: PackageContents, mode: ReadingMode):
     texts.set(part, readStoryParagraphs(root, mode, mode === 'as-is' ? {} : { skip }));
   }
   const stories = found.parts.map((part) => ({ part, paragraphs: texts.get(part)! }));
-  const bindings = found.bindings.map((b) => ({ section: b.section, kind: b.kind, type: b.type, text: texts.get(b.part)!.join('\n') }));
-  return { stories, bindings };
+  const bindings = found.bindings.map((b) => ({ section: b.section, kind: b.kind, type: b.type, paragraphs: texts.get(b.part)! }));
+  const noteBindings: BoundNoteText[] = [];
+  for (const part of found.parts) {
+    for (const ref of orderedRefs.get(part) ?? []) {
+      noteBindings.push({ story: part, kind: ref.kind, paragraphs: noteTexts[ref.kind].get(ref.id) ?? null });
+    }
+  }
+  return { stories, bindings, noteBindings };
 }
 
 /** Read every story of a package. A story that does not parse throws `UnparseableStory`. */

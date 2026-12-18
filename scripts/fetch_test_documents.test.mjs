@@ -316,3 +316,18 @@ test('a FIFO at a source LICENSE is refused, and a cache hit holding one is fetc
     });
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('a FIFO at the set root is refused; a top-level .git is skipped', { skip: process.platform === 'win32' }, async (t) => {
+  const dir = scratch();
+  try {
+    const set = join(dir, 'set');
+    const { manifestSha } = buildSet(set);
+    mkdirSync(join(set, '.git'));
+    const gitFifo = spawnSync('mkfifo', [join(set, '.git', 'pipe')]);
+    if (gitFifo.error || gitFifo.status !== 0) { t.skip('mkfifo unavailable'); return; }
+    await verifySetDir(set, { expectedManifestSha256: manifestSha });
+    spawnSync('mkfifo', [join(set, 'extra.fifo')]);
+    await assert.rejects(verifySetDir(set, { expectedManifestSha256: manifestSha }),
+      (e) => e instanceof VerificationError && /not a regular file or directory: extra\.fifo/.test(e.message));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
