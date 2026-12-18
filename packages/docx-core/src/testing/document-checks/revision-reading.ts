@@ -154,34 +154,56 @@ export function cellIsDropped(tc: Element, mode: ReadingMode): boolean {
  */
 function tableIsDropped(tbl: Element, mode: ReadingMode): boolean {
   if (mode === 'as-is') return false;
-  // Same traversal as the text walk: row-level content controls and custom
-  // XML are entered, content the reading drops is skipped, mc:AlternateContent
-  // reads its first mc:Choice. Other children (range markers, bookmarks) hold
-  // no rows.
+  const { rows, surviving } = countTableRows(tbl, mode);
+  return rows > 0 && surviving === 0;
+}
+
+/**
+ * Count a table's rows with the text walk's traversal: row-level content
+ * controls and custom XML are entered, `mc:AlternateContent` reads its first
+ * `mc:Choice` only, nested tables are not entered. A row inside a revision
+ * wrapper the reading drops counts as a row but never survives. Other
+ * children (range markers, bookmarks) hold no rows.
+ */
+export function countTableRows(tbl: Element, mode: ReadingMode): { rows: number; surviving: number } {
   let rows = 0;
   let surviving = 0;
-  const stack: Element[] = childElements(tbl).reverse();
+  const stack: Array<[Element, boolean]> = childElements(tbl).reverse().map((el) => [el, false]);
   while (stack.length > 0) {
-    const el = stack.pop()!;
+    const [el, dropped] = stack.pop()!;
+    const pushKids = (node: Element, d: boolean): void => {
+      for (const child of childElements(node).reverse()) stack.push([child, d]);
+    };
     if (el.namespaceURI === MC_NS) {
       if (el.localName === 'AlternateContent') {
         const choice = childElements(el).find((c) => c.namespaceURI === MC_NS && c.localName === 'Choice');
-        if (choice) stack.push(...childElements(choice).reverse());
+        if (choice) pushKids(choice, dropped);
       }
       continue;
     }
     if (el.namespaceURI === W_NS) {
-      if (SKIPPED_SUBTREES.has(el.localName)) continue;
-      if (dropsContent(el.localName, mode)) { rows += el.getElementsByTagNameNS(W_NS, 'tr').length; continue; }
+      if (SKIPPED_SUBTREES.has(el.localName) || el.localName === 'tbl') continue;
       if (el.localName === 'tr') {
         rows += 1;
-        if (!rowIsDropped(el, mode)) surviving += 1;
+        if (!dropped && !(mode !== 'as-is' && rowIsDropped(el, mode))) surviving += 1;
         continue;
       }
+      if (dropsContent(el.localName, mode)) { pushKids(el, true); continue; }
     }
-    stack.push(...childElements(el).reverse());
+    pushKids(el, dropped);
   }
-  return rows > 0 && surviving === 0;
+  return { rows, surviving };
+}
+
+/** Tables in a story with no row at all (see countTableRows), outside unread markup. */
+export function countRowlessTables(root: Element): number {
+  const tables = root.getElementsByTagNameNS(W_NS, 'tbl');
+  let n = 0;
+  for (let i = 0; i < tables.length; i += 1) {
+    const tbl = tables.item(i)!;
+    if (!inUnreadMarkup(tbl) && countTableRows(tbl, 'as-is').rows === 0) n += 1;
+  }
+  return n;
 }
 
 /**

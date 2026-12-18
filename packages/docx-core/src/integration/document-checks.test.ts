@@ -32,9 +32,9 @@ import {
 import { VITEST_DOCUMENT_MAX_BYTES, listInRepoDocuments, dedupeDocuments } from '../testing/document-checks/document-set.js';
 import { runDocumentChecks } from '../testing/document-checks/run-document-checks.js';
 import { loadParts, readPackage, parseXmlStrict } from '../testing/document-checks/package-reader.js';
-import { discoverStoryParts, readStories, readStoryPackage, readStoryParagraphs, readStoryReading, type ReadingMode } from '../testing/document-checks/revision-reading.js';
+import { countTableRows, discoverStoryParts, readStories, readStoryPackage, readStoryParagraphs, readStoryReading, type ReadingMode } from '../testing/document-checks/revision-reading.js';
 import { comparePackages, runRoundTripCheck } from '../testing/document-checks/round-trip-check.js';
-import { compareNoteBindings, compareSectionBindings, compareStoryTexts, countRemainingRevisionMarkup, resolveAllWithProduct } from '../testing/document-checks/resolve-all-check.js';
+import { compareNoteBindings, compareResolution, compareSectionBindings, compareStoryTexts, countRemainingRevisionMarkup, resolveAllWithProduct } from '../testing/document-checks/resolve-all-check.js';
 import { runAcceptAllCheck } from '../testing/document-checks/accept-all-check.js';
 import { runRejectAllCheck } from '../testing/document-checks/reject-all-check.js';
 
@@ -430,6 +430,46 @@ describe('document checks — third review regressions', () => {
     await loadParts(pkg, parts);
     expect(countRemainingRevisionMarkup(pkg, parts)).toMatchObject({ count: 1, first: 'word/document.xml: w:tblPrExChange' });
     await expectAllChecksPass(docx);
+  });
+});
+
+describe('document checks — fourth review regressions', () => {
+  const shell = '<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid></w:tbl>';
+  const rowSdt4 = (inner: string): string => `<w:sdt><w:sdtPr><w:id w:val="8"/></w:sdtPr><w:sdtContent>${inner}</w:sdtContent></w:sdt>`;
+  const wrappedDeletedRow = p(r('One'), delMark) + table(rowSdt4(row(del(3, dr('gone')), `<w:del w:id="4" ${meta}/>`))) + p(r('Two'));
+
+  it('reports a table shell left without rows as empty-table-remains', async () => {
+    const input = await buildDocxFromBodyXml(wrappedDeletedRow);
+    const handMade = await buildDocxFromBodyXml(p(r('OneTwo')) + shell);
+    expect(await compareResolution(input, handMade, 'accept')).toMatchObject({ status: 'fail', reason: 'empty-table-remains' });
+    expect(await compareResolution(input, await resolveAllWithProduct(input, 'accept'), 'accept')).toEqual({ status: 'pass' });
+  });
+
+  it('lets a table the input already holds without rows stay', async () => {
+    const docx = await buildDocxFromBodyXml(p(r('A')) + shell + p(''));
+    await expectAllChecksPass(docx);
+  });
+
+  it('counts table rows with the text walk traversal: rows in mc:Fallback inside a dropped wrapper do not count', () => {
+    const fallbackRow = `<w:del w:id="5" ${meta}><mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">` +
+      `<mc:Choice Requires="w14"/><mc:Fallback>${row(r('fb'))}</mc:Fallback></mc:AlternateContent></w:del>`;
+    const tbl = `<w:tbl><w:tblPr/><w:tblGrid/>${fallbackRow}</w:tbl>`;
+    const doc = parseXmlStrict(`<w:document xmlns:w="${W}"><w:body>${tbl}</w:body></w:document>`);
+    expect(countTableRows(doc.getElementsByTagNameNS(W, 'tbl').item(0)!, 'accepted')).toEqual({ rows: 0, surviving: 0 });
+    // The table is therefore no dropped table: it stays a barrier.
+    expect(readBody(p(r('One'), delMark) + tbl + p(r('Two')), 'accepted')).toEqual(['One', 'Two']);
+  });
+
+  it('counts retained w:tblGridChange and w:cellMerge as leftover revision markup', async () => {
+    const grid = `<w:tblGrid><w:gridCol w:w="2000"/><w:tblGridChange w:id="9"><w:tblGrid><w:gridCol w:w="1000"/></w:tblGrid></w:tblGridChange></w:tblGrid>`;
+    const merge = `<w:tc><w:tcPr>${tcW}<w:cellMerge w:id="10" ${meta} w:vMerge="rest"/></w:tcPr>${p(r('x'))}</w:tc>`;
+    const docx = await buildDocxFromBodyXml(`<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr>${grid}<w:tr>${merge}</w:tr></w:tbl>` + p(''));
+    const pkg = await readStoryPackage(docx);
+    const parts = await discoverStoryParts(pkg);
+    await loadParts(pkg, parts);
+    expect(countRemainingRevisionMarkup(pkg, parts)).toMatchObject({ count: 2 });
+    expect(await runAcceptAllCheck(docx)).toEqual({ status: 'pass' });
+    expect(await runRejectAllCheck(docx)).toEqual({ status: 'pass' });
   });
 });
 

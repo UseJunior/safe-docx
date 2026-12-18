@@ -24,6 +24,7 @@ export type RevisionFailReason =
   | 'story-set-differs'
   | 'section-bindings-differ'
   | 'note-bindings-differ'
+  | 'empty-table-remains'
   | 'revision-markup-remains';
 
 export type FailReason = RoundTripFailReason | RevisionFailReason;

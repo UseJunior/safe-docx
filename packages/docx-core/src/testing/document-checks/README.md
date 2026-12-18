@@ -56,10 +56,11 @@ never `pass`. A discovered story that does not parse is
 Leftover markup after accept or reject: `w:ins`, `w:del`, `w:moveFrom`,
 `w:moveTo`, the move range markers (`w:moveFromRangeStart/End`,
 `w:moveToRangeStart/End`, which `accept_changes.ts` and `reject_changes.ts`
-both remove), the `*PrChange` elements and `w:tblPrExChange` (in `PR_CHANGE_LOCALS` of
-both `accept_changes.ts` and `reject_changes.ts`), the cell markers `w:cellIns` and
-`w:cellDel` (`resolveTableCellRevisions` in `table_cell_revisions.ts`, called
-from both, removes every live marker in either mode) and the eight custom
+both remove), the `*PrChange` elements, `w:tblPrExChange` and
+`w:tblGridChange` (all in `PR_CHANGE_LOCALS` of both `accept_changes.ts` and
+`reject_changes.ts`), the cell markers `w:cellIns`, `w:cellDel` and
+`w:cellMerge` (`resolveTableCellRevisions` in `table_cell_revisions.ts`,
+called from both, removes every live marker in either mode) and the eight custom
 XML range markers (`w:customXmlInsRangeStart/End`,
 `w:customXmlDelRangeStart/End`, `w:customXmlMoveFromRangeStart/End`,
 `w:customXmlMoveToRangeStart/End`). The product leaves custom XML range
@@ -83,7 +84,7 @@ those documents report `revision-markup-remains` or an earlier class.
   `xml-part-changed`, `reload-failed`.
 - Accept all / reject all, first that applies, in this order:
   `text-differs`, `paragraph-boundaries-differ`, `story-set-differs`,
-  `section-bindings-differ`, `note-bindings-differ`,
+  `section-bindings-differ`, `note-bindings-differ`, `empty-table-remains`,
   `revision-markup-remains`. A product output
   with leftover markup and a text difference therefore reports
   `text-differs`. `section-bindings-differ`: for some section that survives
@@ -92,7 +93,12 @@ those documents report `revision-markup-remains` or an earlier class.
   `note-bindings-differ`: per story, the surviving
   `w:footnoteReference`/`w:endnoteReference` elements in order, each with the
   paragraphs of the note it points to, differ (two references swapped; a
-  consistent renumbering of note ids still passes).
+  consistent renumbering of note ids still passes). `empty-table-remains`:
+  the output holds more tables without any row (looking through row-level
+  content controls and custom XML, first `mc:Choice` only) than the input
+  does; a table the input already holds without rows may stay.
+  `w:numberingChange` is not a leftover-markup element: the product does not
+  resolve it.
 
 An `errorName` starting `HarnessRead:` means the product produced or accepted
 bytes the harness's own reader could not read. The runner exits non-zero when

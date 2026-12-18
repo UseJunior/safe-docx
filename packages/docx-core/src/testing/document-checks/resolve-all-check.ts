@@ -12,6 +12,7 @@ import {
   type BoundNoteText,
   type BoundStoryText,
   HarnessReadError,
+  countRowlessTables,
   type StoryText,
   discoverStoryParts,
   readStoryPackage,
@@ -22,9 +23,8 @@ import {
  * Tracked-change elements the product's accept and reject document as
  * resolved (DocxDocument.acceptChanges / rejectChanges, and the scope note of
  * accept_reject_invariant_corpus.test.ts). Hard-coded here, not imported, so
- * the harness states the contract independently. Grid and numbering
- * revisions (`w:tblGridChange`, `w:numberingChange`) and `w:cellMerge` are
- * not listed.
+ * the harness states the contract independently. `w:numberingChange` is
+ * not listed: neither accept_changes.ts nor reject_changes.ts resolves it.
  *
  * @see #1916 (the product leaves custom XML range markers behind when a
  * range marks one tag of a content control)
@@ -36,13 +36,17 @@ export const RESOLVED_REVISION_ELEMENTS: readonly string[] = [
   'moveFromRangeStart', 'moveFromRangeEnd', 'moveToRangeStart', 'moveToRangeEnd',
   'rPrChange', 'pPrChange', 'sectPrChange', 'tblPrChange', 'trPrChange', 'tcPrChange',
   // PR_CHANGE_LOCALS in accept_changes.ts (line 195-198) and
-  // reject_changes.ts (line 221-224) both list tblPrExChange.
-  'tblPrExChange',
+  // reject_changes.ts (line 221-224) both list tblPrExChange and
+  // tblGridChange.
+  'tblPrExChange', 'tblGridChange',
   // resolveTableCellRevisions (table_cell_revisions.ts, called from
   // accept_changes.ts and reject_changes.ts with 'accept' / 'reject') removes
   // every live cellIns and cellDel marker in both modes: the kept cell loses
   // its marker, the other cell is removed with it.
   'cellIns', 'cellDel',
+  // The same function also removes every live cellMerge marker in both modes
+  // (table_cell_revisions.ts line 103-113).
+  'cellMerge',
   'customXmlInsRangeStart', 'customXmlInsRangeEnd',
   'customXmlDelRangeStart', 'customXmlDelRangeEnd',
   'customXmlMoveFromRangeStart', 'customXmlMoveFromRangeEnd',
@@ -60,6 +64,16 @@ export async function resolveAllWithProduct(input: Uint8Array, resolution: Resol
   // subject. The plain save is an order of magnitude cheaper.
   const { buffer } = await doc.toBuffer();
   return new Uint8Array(buffer);
+}
+
+/** Tables without any row, summed over the given story parts. */
+export function countRowlessTablesIn(pkg: PackageContents, parts: string[]): number {
+  let n = 0;
+  for (const part of parts) {
+    const doc = tryParsePart(pkg, part);
+    if (doc) n += countRowlessTables(doc.documentElement);
+  }
+  return n;
 }
 
 export function countRemainingRevisionMarkup(pkg: PackageContents, parts: string[]): { count: number; first?: string } {
@@ -152,19 +166,28 @@ export async function runResolveAllCheck(input: Uint8Array, resolution: Resoluti
   } catch (error) {
     return outcomeFromThrow(error);
   }
+  return compareResolution(input, output, resolution);
+}
+
+/** Compare a product output with the harness's reading of the input. Never throws. */
+export async function compareResolution(input: Uint8Array, output: Uint8Array, resolution: Resolution): Promise<CheckOutcome> {
   try {
     const before = await readStoryPackage(input);
     const after = await readStoryPackage(output);
     const expected = await readStoryReading(before, resolution === 'accept' ? 'accepted' : 'rejected');
     const actual = await readStoryReading(after, 'as-is');
     // Order of failure classes: text, paragraph boundaries, story set,
-    // section bindings, note bindings, leftover markup. The first that applies wins.
+    // section bindings, note bindings, empty tables, leftover markup. The first that applies wins.
     const textOutcome = compareStoryTexts(expected.stories, actual.stories);
     if (textOutcome) return textOutcome;
     const bindingOutcome = compareSectionBindings(expected.bindings, actual.bindings);
     if (bindingOutcome) return bindingOutcome;
     const noteOutcome = compareNoteBindings(expected.noteBindings, actual.noteBindings);
     if (noteOutcome) return noteOutcome;
+    const shells = countRowlessTablesIn(after, await discoverStoryParts(after)) - countRowlessTablesIn(before, await discoverStoryParts(before));
+    if (shells > 0) {
+      return { status: 'fail', reason: 'empty-table-remains', detail: `${shells} table(s) without rows beyond the input's own` };
+    }
     const remaining = countRemainingRevisionMarkup(after, await discoverStoryParts(after));
     if (remaining.count > 0) {
       return { status: 'fail', reason: 'revision-markup-remains', detail: `${remaining.count} element(s); first ${remaining.first}` };
