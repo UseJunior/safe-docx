@@ -189,8 +189,13 @@ export function renderApiReport({ packageRoot, packageName, entryPoints, extraHe
   /** Resolved declaration identity plus value/type meaning of an export. */
   const binding = (exported) => {
     const symbol = exported.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(exported) : exported;
+    // `export type { X }` / `export { type X }` make X type-only for this
+    // entry even though it resolves to the same symbol as a value export.
+    const typeOnly = (exported.declarations ?? []).some((declaration) =>
+      (ts.isExportSpecifier(declaration) && (declaration.isTypeOnly || declaration.parent.parent.isTypeOnly))
+      || (ts.isImportSpecifier?.(declaration) && declaration.isTypeOnly));
     const meaning = [
-      symbol.flags & ts.SymbolFlags.Value ? 'value' : '',
+      !typeOnly && symbol.flags & ts.SymbolFlags.Value ? 'value' : '',
       symbol.flags & ts.SymbolFlags.Type ? 'type' : '',
     ].filter(Boolean).join('+');
     return { symbol, meaning };

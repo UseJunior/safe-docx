@@ -76,10 +76,21 @@ for (const [exportPath, over] of Object.entries(ADDITIONS_OVER)) {
   }
 }
 
+/** Every key of "exports" with each condition path and its target, in manifest order. */
+function exportLines(target, key, conditions = []) {
+  if (target === null || typeof target === 'string') {
+    const path = conditions.length ? ` [${conditions.join(' > ')}]` : '';
+    return [`- \`${key}\`${path} → \`${target === null ? 'null' : target}\``];
+  }
+  if (Array.isArray(target)) return target.flatMap((item, index) => exportLines(item, key, [...conditions, `#${index}`]));
+  return Object.entries(target).flatMap(([condition, value]) => exportLines(value, key, [...conditions, condition]));
+}
+const exportsLines = Object.entries(exportsMap).flatMap(([key, target]) => exportLines(target, key));
+
 await runApiReportCli({
   packageRoot,
   packageName: '@usejunior/docx-core',
   entryPoints,
-  extraHeaderLines: [`Entries, from package.json "exports": ${entryPoints.map((entry) => `\`${entry.exportPath}\``).join(', ')}.`, '', wildcardLine, ''],
+  extraHeaderLines: ['package.json "exports", as written:', '', ...exportsLines, '', `Entries, from package.json "exports": ${entryPoints.map((entry) => `\`${entry.exportPath}\``).join(', ')}.`, '', wildcardLine, ''],
   detailed: true,
 });

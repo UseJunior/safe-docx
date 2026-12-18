@@ -6,6 +6,17 @@ Every export of the package root and of each subpath, with its full
 signature or members. A change to this file is a change to the public
 surface: review it as one.
 
+package.json "exports", as written:
+
+- `.` [node > types] → `./dist/node.d.ts`
+- `.` [node > default] → `./dist/node.js`
+- `.` [types] → `./dist/index.d.ts`
+- `.` [default] → `./dist/index.js`
+- `./node` [types] → `./dist/node.d.ts`
+- `./node` [default] → `./dist/node.js`
+- `./dist/*` → `./dist/*`
+- `./package.json` → `./package.json`
+
 Entries, from package.json "exports": `.`, `./node`.
 
 Wildcard exports, not itemised here: `./dist/*` → `./dist/*` (138 modules).
