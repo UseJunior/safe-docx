@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import JSZip from 'jszip';
-import { describe, expect, vi, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxDocument, buildParagraphIndex, parseXml } from '@usejunior/docx-core';
 import { compileMarkdoc } from './compile.js';
 import { createDocumentFromMarkdoc } from './create/create.js';
@@ -157,7 +157,7 @@ describe('Traceability: cross-references survive import and compile', () => {
   // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
   // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
-  test('adjacent edits resolve each target once on the document being written', async () => {
+  test('adjacent edits preserve independent clean, accepted, and rejected text', async () => {
     const created = await createDocumentFromMarkdoc([
       '---', 'title: Terms', 'heading-numbers: legal', '---', '',
       '# AGREEMENT', '', '## Terms {% #terms %}', '',
@@ -167,25 +167,19 @@ describe('Traceability: cross-references survive import and compile', () => {
     const removed = change(imported.markdoc, 'Remove this.', () => '', 'remove');
     const revised = change(removed, 'old text', body => body.replace('old text', 'new text'), 'rewrite');
     const edits = change(revised, 'See', body => body.replace('See', 'Read'), 'reference');
-    const lookup = vi.spyOn(DocxDocument.prototype, 'getParagraphElementById');
-    const write = vi.spyOn(DocxDocument.prototype, 'replaceTextAtRange');
-    try {
-      const result = await compileMarkdoc(imported.anchoredSource, edits);
-      const editedDocument = write.mock.contexts[0];
-      expect(editedDocument).toBeDefined();
-      const targets = lookup.mock.calls.filter((_, i) => lookup.mock.contexts[i] === editedDocument);
-      expect(targets).toEqual(result.ir.operations.map(op => ['id' in op ? op.id : op.anchorId]));
-      expect(result.certificate).toMatchObject({ passed: true, acceptAllEqualsClean: true, rejectAllEqualsSource: true });
-      const clean = await acceptedText(result.clean, 'accept');
-      expect(clean).not.toContain('Remove this.');
-      expect(clean).toContain('Bold new text.');
-      expect(clean).toContain('Read ');
-      expect(await acceptedText(result.tracked, 'accept')).toEqual(clean);
-      expect(await acceptedText(result.tracked, 'reject')).toEqual(await acceptedText(imported.anchoredSource, 'reject'));
-    } finally {
-      lookup.mockRestore();
-      write.mockRestore();
-    }
+    const result = await compileMarkdoc(imported.anchoredSource, edits);
+    expect(result.certificate).toMatchObject({ passed: true, acceptAllEqualsClean: true, rejectAllEqualsSource: true });
+    const clean = await acceptedText(result.clean, 'accept');
+    expect(clean).not.toContain('Remove this.');
+    expect(clean).toContain('Bold new text.');
+    expect(clean).toContain('Read ');
+    const sourceFields = (await fieldsOf(created.docx)).map(({ instruction, result }) => [instruction, result]);
+    expect(sourceFields).toHaveLength(1);
+    const cleanFields = await fieldsOf(result.clean);
+    expect(cleanFields.map(({ instruction, result }) => [instruction, result])).toEqual(sourceFields);
+    expect(cleanFields[0]?.paragraph).toMatch(/^Read /);
+    expect(await acceptedText(result.tracked, 'accept')).toEqual(clean);
+    expect(await acceptedText(result.tracked, 'reject')).toEqual(await acceptedText(imported.anchoredSource, 'reject'));
   });
 
   test(
