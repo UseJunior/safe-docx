@@ -2,9 +2,8 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
-import { afterEach, describe, expect } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
 import { parseXml, serializeXml } from '@usejunior/docx-core';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { commandHelp } from '../cli-help.js';
 import { formatBareCrossReference } from './bare-references.js';
 import { lintCreationSource, requiredPdfText, runCreateCommand } from './cli-create.js';
@@ -14,17 +13,6 @@ import { resolveCreationProfile } from './profile.js';
 import { readCreatedDocx } from './readback.js';
 import { pullCreationEdits } from './pull.js';
 import { RUN_IN_HEADING_WARNING } from './run-in-headings.js';
-
-const TEST_FEATURE = 'add-created-run-in-headings';
-const test = testAllure
-  .epic('DOCX Markdoc')
-  .withLabels({
-    feature: TEST_FEATURE,
-    story: 'Issue 1782 run-in Section headings and heading indents from the style profile',
-    severity: 'critical',
-  })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.1.12' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.9.28' });
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -108,7 +96,9 @@ afterEach(async () => {
 });
 
 describe('Traceability: run-in headings and heading indents in created documents', () => {
-  test.openspec('[SDX-MDOC-RUNINHEAD-01] a run-in Section reads label, tab, underlined heading, period and body in one live paragraph')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.28
+  test(
     'Scenario: a run-in Section reads label, tab, underlined heading, period and body in one live paragraph',
     async () => {
       const directory = await mkdtemp(path.join(tmpdir(), 'run-in-headings-'));
@@ -180,7 +170,9 @@ describe('Traceability: run-in headings and heading indents in created documents
     },
   );
 
-  test.openspec('[SDX-MDOC-RUNINHEAD-02] heading indents without run-in, and invalid values fail closed')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.28
+  test(
     'Scenario: heading indents without run-in, and invalid values fail closed',
     async () => {
       const source = '---\nheading-numbers: legal\n---\n## General\n\n### Notices\n\nNotices are in writing.\n';
@@ -217,7 +209,9 @@ describe('Traceability: run-in headings and heading indents in created documents
     },
   );
 
-  test.openspec('[SDX-MDOC-RUNINHEAD-03] a heading that cannot run in stands alone with a warning')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.28
+  test(
     'Scenario: a heading that cannot run in stands alone with a warning',
     async () => {
       const source = [
@@ -310,7 +304,9 @@ describe('Traceability: run-in headings and heading indents in created documents
     },
   );
 
-  test.openspec('[SDX-MDOC-RUNINHEAD-04] verification expects the joined text, capitals only on the heading, and the label layout')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.28
+  test(
     'Scenario: verification expects the joined text, capitals only on the heading, and the label layout',
     async () => {
       const source = '---\nheading-numbers: legal\n---\n## General\n\n### Notices\n\nAll **notices** go to the address in {% xref to="sec-law" /%}.\n\n### Governing Law {% #sec-law %}\n\nThe law of Delaware governs.\n';

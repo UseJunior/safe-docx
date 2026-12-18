@@ -13,12 +13,11 @@
  * @see https://github.com/UseJunior/safe-docx/issues/1494
  */
 
-import { afterEach, beforeEach, describe, expect, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, vi, test } from 'vitest';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { DocxArchive, OOXML, parseXml } from '@usejunior/docx-core';
+import { DocxArchive, OOXML } from '@usejunior/docx-core';
 import { compareDocuments, type CompareOptions } from '@usejunior/docx-compare';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import {
   assertSuccess,
   createTestSessionManager,
@@ -36,15 +35,6 @@ const { buildDocxFromBodyXml }: {
 const { runCompareCli }: {
   runCompareCli(argv: string[]): Promise<{ help?: boolean; output?: string }>;
 } = await import(new URL('../../../docx-compare/src/cli/compare-two.ts', import.meta.url).href);
-
-const TEST_FEATURE = 'add-dateless-compare-revisions';
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE, story: 'Compare surfaces can omit revision dates' })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.14' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.18' },
-  );
 
 const W_NS = OOXML.W_NS;
 const FROZEN_NOW = new Date('2026-11-16T00:00:00.000Z');
@@ -134,39 +124,38 @@ function revisionCount(xml: string): number {
 }
 
 describe('compare surfaces can omit revision dates', () => {
-  test.openspec('Every compare surface can omit revision dates')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test(
     '--no-date on both CLIs and revision_date none on MCP equal the library date: null output',
-    async ({ given, when, then, and }: AllureBddContext) => {
-      const pair = await given('a phrase replacement plus a reordered paragraph', () =>
-        writePair(PHRASE_ORIGINAL + REORDER_ORIGINAL, PHRASE_REVISED + REORDER_REVISED));
-      const outputs = await when('each surface compares the pair without dates and with the default date', async () => ({
+    async () => {
+      const pair = await writePair(PHRASE_ORIGINAL + REORDER_ORIGINAL, PHRASE_REVISED + REORDER_REVISED);
+      const outputs = await ({
         library: await libraryXml(pair, { date: null }),
         dated: await libraryXml(pair),
         docxComparison: await docxComparisonCliXml(pair, 'nodate', ['--no-date']),
         safeDocx: await safeDocxCliXml(pair, 'nodate', ['--no-date']),
         mcp: await mcpXml(pair, 'nodate', 'none'),
         mcpNow: await mcpXml(pair, 'now', 'now'),
-      }));
+      });
 
-      await then('every dateless surface produces the library date: null XML with no w:date', () => {
-        expect(dateCount(outputs.library)).toBe(0);
-        expect(outputs.docxComparison).toBe(outputs.library);
-        expect(outputs.safeDocx).toBe(outputs.library);
-        expect(outputs.mcp).toBe(outputs.library);
-      });
-      await and('the dated default keeps its dates and the same revisions', () => {
-        expect(dateCount(outputs.dated)).toBeGreaterThan(0);
-        expect(revisionCount(outputs.library)).toBe(revisionCount(outputs.dated));
-        expect(outputs.mcpNow).toBe(outputs.dated);
-      });
+      expect(dateCount(outputs.library)).toBe(0);
+      expect(outputs.docxComparison).toBe(outputs.library);
+      expect(outputs.safeDocx).toBe(outputs.library);
+      expect(outputs.mcp).toBe(outputs.library);
+      expect(dateCount(outputs.dated)).toBeGreaterThan(0);
+      expect(revisionCount(outputs.library)).toBe(revisionCount(outputs.dated));
+      expect(outputs.mcpNow).toBe(outputs.dated);
     },
   );
 
-  test.openspec('An invalid revision_date fails cleanly')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test(
     'the MCP tool rejects an unsupported revision_date and accepts an ISO date-time',
-    async ({ given, when, then }: AllureBddContext) => {
-      const pair = await given('the phrase-replacement pair', () => writePair(PHRASE_ORIGINAL, PHRASE_REVISED));
-      const results = await when('compare_documents runs with a bad and an ISO revision_date', async () => ({
+    async () => {
+      const pair = await writePair(PHRASE_ORIGINAL, PHRASE_REVISED);
+      const results = await ({
         bad: await compareDocuments_tool(createTestSessionManager(), {
           original_file_path: pair.originalPath,
           revised_file_path: pair.revisedPath,
@@ -174,12 +163,10 @@ describe('compare surfaces can omit revision dates', () => {
           revision_date: 'yesterday',
         }),
         iso: await mcpXml(pair, 'iso', '2025-02-03T04:05:06Z'),
-      }));
-      await then('the bad value is INVALID_PARAMS with no output and the ISO value stamps revisions', async () => {
-        expect(results.bad).toMatchObject({ success: false, error: { code: 'INVALID_PARAMS' } });
-        await expect(fs.access(path.join(pair.dir, 'bad.docx'))).rejects.toThrow();
-        expect(results.iso).toContain('w:date="2025-02-03T04:05:06Z"');
       });
+      expect(results.bad).toMatchObject({ success: false, error: { code: 'INVALID_PARAMS' } });
+      await expect(fs.access(path.join(pair.dir, 'bad.docx'))).rejects.toThrow();
+      expect(results.iso).toContain('w:date="2025-02-03T04:05:06Z"');
     },
   );
 });

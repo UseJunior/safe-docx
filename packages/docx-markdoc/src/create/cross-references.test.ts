@@ -2,25 +2,14 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxDocument, parseXml, type InlineSpec, type ParagraphSpec } from '@usejunior/docx-core';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { compileMarkdoc } from '../compile.js';
 import { importDocxToMarkdoc } from '../import.js';
 import { defaultPdfRenderTools } from '../pdf/tools.js';
 import { controlsSummary, requiredPdfText, runCreateCommand } from './cli-create.js';
 import { createDocumentFromMarkdoc, type CreationCertificate } from './create.js';
 import { projectSourceText } from './oracle.js';
-
-const TEST_FEATURE = 'add-generated-cross-references';
-const test = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Issue 1236 cross-references in created documents',
-  severity: 'critical',
-});
-const conforming = test
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.6.2' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.5.51' });
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -78,7 +67,9 @@ async function failure(source: string): Promise<{ code?: string; line?: number }
 }
 
 describe('Traceability: cross-references in created documents', () => {
-  conforming.openspec('[SDX-MDOC-XREF-01] ids and xref tags create bookmarks and REF fields with the numbers Word shows')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'Scenario: ids and xref tags create bookmarks and REF fields with the numbers Word shows',
     async () => {
       const created = await createDocumentFromMarkdoc(SOURCE);
@@ -153,7 +144,7 @@ describe('Traceability: cross-references in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-XREF-02] malformed ids and cross-references fail closed with a code and a line')(
+  test(
     'Scenario: malformed ids and cross-references fail closed with a code and a line',
     async () => {
       const item = '# T\n\n1. One {% #one %}\n\n';
@@ -182,7 +173,7 @@ describe('Traceability: cross-references in created documents', () => {
     },
   );
 
-  test.openspec("[SDX-MDOC-XREF-03] verification checks each cross-reference's number and destination against the source")(
+  test(
     "Scenario: verification checks each cross-reference's number and destination against the source",
     async () => {
       const source = '# T\n\n1. One {% #one %}\n2. Two {% #two %}\n\nSee {% xref to="two" /%}.\n';
@@ -271,7 +262,7 @@ describe('Traceability: cross-references in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-XREF-04] the PDF checks expect the number as LibreOffice renders it')(
+  test(
     'Scenario: the PDF checks expect the number as LibreOffice renders it',
     async () => {
       const word = projectSourceText(SOURCE);
@@ -290,7 +281,9 @@ describe('Traceability: cross-references in created documents', () => {
     },
   );
 
-  conforming.openspec('[SDX-MDOC-XREF-05] cross-references survive import and compile as REF fields')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'Scenario: cross-references survive import and compile as REF fields',
     async () => {
       const created = await createDocumentFromMarkdoc(SOURCE);
@@ -330,7 +323,7 @@ describe('Traceability: cross-references in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-XREF-06] the CLI summary reports the cross-reference check')(
+  test(
     'Scenario: the CLI summary reports the cross-reference check',
     async () => {
       const dir = await mkdtemp(path.join(os.tmpdir(), 'sdx-create-xref-summary-'));
@@ -366,7 +359,7 @@ const realTools = defaultPdfRenderTools();
 const describeWithLibreOffice = realTools.resolve('soffice') && realTools.resolve('pdftotext') ? describe : describe.skip;
 
 describeWithLibreOffice('Traceability: cross-references in a real LibreOffice PDF', () => {
-  test.openspec('[SDX-MDOC-XREF-04] the PDF checks expect the number as LibreOffice renders it')(
+  test(
     'Scenario: a real LibreOffice PDF of a document with cross-references passes the PDF checks',
     async () => {
       const dir = await mkdtemp(path.join(os.tmpdir(), 'sdx-create-xref-'));

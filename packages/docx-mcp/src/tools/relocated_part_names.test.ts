@@ -1,12 +1,11 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import JSZip from 'jszip';
-import { afterEach, describe, expect, vi } from 'vitest';
+import { afterEach, describe, expect, vi, test } from 'vitest';
 import { DocxDocument, type AiRevisionValidationTouchedContext } from '@usejunior/docx-core';
 import { dispatchToolCall } from '../server.js';
 import { openDocument } from './open_document.js';
 import { type DocxSession } from '../session/manager.js';
-import { testAllure } from '../testing/allure-test.js';
 import { extractParaIdsFromToon } from '../testing/docx_test_utils.js';
 import {
   assertSuccess,
@@ -21,10 +20,6 @@ import {
 // non-revision manifest, the conventional names word/document.xml,
 // word/comments.xml and so on. In a package with other part names the
 // preflight checked parts that do not exist and never the real ones.
-const test = testAllure
-  .epic('Document Editing')
-  .withLabels({ feature: 'Relocated Part Names In Tool Reports' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '11.3.10' });
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const W15_NS = 'http://schemas.microsoft.com/office/word/2012/wordml';
@@ -204,6 +199,7 @@ describe('comment and footnote tools report the parts the package names', () => 
   afterEach(() => { vi.restoreAllMocks(); });
 
   for (const c of CASES) {
+    // @conformance ECMA-376 edition 5, Part 1 § 11.3.10
     test(`add_comment (root and reply) and delete_comment: ${c.name}`, async () => {
       const { mgr, filePath, paraIds } = await open(await buildPackage(c.layout, { sideParts: c.sideParts }));
       const l = c.layout;
@@ -249,6 +245,7 @@ describe('comment and footnote tools report the parts the package names', () => 
       expect(reported).toContain(l.comments);
     });
 
+    // @conformance ECMA-376 edition 5, Part 1 § 11.3.10
     test(`add_footnote, update_footnote and delete_footnote: ${c.name}`, async () => {
       const { mgr, filePath, paraIds } = await open(await buildPackage(c.layout, { sideParts: c.sideParts }));
       const l = c.layout;
@@ -285,6 +282,7 @@ describe('comment and footnote tools report the parts the package names', () => 
   }
 
   for (const layout of [RELOCATED, CONVENTIONAL]) {
+    // @conformance ECMA-376 edition 5, Part 1 § 11.3.10
     test(`the preflight checks the real relationships part (${layout.document})`, async () => {
       // A relationship whose target is missing is a pre-existing finding in
       // the part the edit touches: the preflight reports it as a warning.
@@ -302,6 +300,7 @@ describe('comment and footnote tools report the parts the package names', () => 
     });
   }
 
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.10
   test('delete_footnote reports NOTE_NOT_FOUND when a relocated package has no footnotes part', async () => {
     const { mgr, filePath } = await open(await buildPackage(RELOCATED, { sideParts: false }));
     const removed = await call(mgr, 'delete_footnote', { file_path: filePath, note_id: 1 });
@@ -309,6 +308,7 @@ describe('comment and footnote tools report the parts the package names', () => 
     expect(removed.error.code).toBe('NOTE_NOT_FOUND');
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.10
   test('set_header_footer names the relocated main document and the footer it rewrites', async () => {
     const { mgr, filePath } = await open(await buildPackage(RELOCATED, { sideParts: false }));
     const first = await call(mgr, 'set_header_footer', {
@@ -361,6 +361,7 @@ describe('comment and footnote tools report the parts the package names', () => 
     return saved;
   }
 
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.10
   test('save counts AI revisions in a selected header outside the main document directory', async () => {
     const saved = await savedRevisions(await buildStoryPackage(
       'stories/main.xml',
@@ -372,6 +373,7 @@ describe('comment and footnote tools report the parts the package names', () => 
     expect(saved.tracked_changes_stats).toEqual({ insertions: 2, deletions: 0, modifications: 0 });
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.10
   test('save does not count markup in unrelated parts when the main document is at the package root', async () => {
     const saved = await savedRevisions(await buildStoryPackage(
       'main.xml',
@@ -391,6 +393,7 @@ describe('comment and footnote tools report the parts the package names', () => 
     return { blocked, mgr, filePath, outPath };
   }
 
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.10
   test('the clean-save discard guard sees an AI revision left in a selected header outside word/', async () => {
     const { blocked, mgr, filePath, outPath } = await cleanSaveAfterSelectiveAccept(await buildStoryPackage(
       'word/document.xml',
@@ -409,6 +412,7 @@ describe('comment and footnote tools report the parts the package names', () => 
     expect(header).not.toContain('w:id="901"');
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.10
   test('the clean-save discard guard ignores markup in a part beside a relocated main document that no story selects', async () => {
     const { blocked, outPath } = await cleanSaveAfterSelectiveAccept(await buildStoryPackage(
       'stories/main.xml',

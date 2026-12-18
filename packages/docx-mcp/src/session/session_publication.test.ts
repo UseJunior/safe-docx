@@ -1,17 +1,12 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { afterEach, describe, expect, vi } from 'vitest';
+import { afterEach, describe, expect, vi, test } from 'vitest';
 import { DocxDocument } from '@usejunior/docx-core';
 import { SessionManager } from './manager.js';
 import { openDocument } from '../tools/open_document.js';
 import { resolveSessionForTool } from '../tools/session_resolution.js';
-import { testAllure } from '../testing/allure-test.js';
 import { createTestSessionManager, createTrackedTempDir, registerCleanup } from '../testing/session-test-utils.js';
 import { makeMinimalDocx } from '../testing/docx_test_utils.js';
-
-const test = testAllure.epic('Document Editing').withLabels({ feature: 'Session publication' });
-const TEST_FEATURE = 'finalize-session-publication';
-const scenarioTest = testAllure.epic('Document Editing').withLabels({ feature: TEST_FEATURE });
 
 describe('session publication lifecycle', () => {
   registerCleanup();
@@ -26,7 +21,7 @@ describe('session publication lifecycle', () => {
     return manager;
   }
 
-  scenarioTest.openspec('Finalized DOCX publication')('creation publishes a finalized session and repeated finalization is inert', async () => {
+  test('creation publishes a finalized session and repeated finalization is inert', async () => {
     const manager = newManager();
     const dir = await createTrackedTempDir('publication-');
     const session = await manager.createSession(await makeMinimalDocx(['ready']), 'input.docx', path.join(dir, 'input.docx'), { skipNormalization: true });
@@ -44,7 +39,7 @@ describe('session publication lifecycle', () => {
     } finally { normalize.mockRestore(); }
   });
 
-  scenarioTest.openspec('Failed candidate preserves prior resource')('failed finalization retains the active session and removes candidate artifacts', async () => {
+  test('failed finalization retains the active session and removes candidate artifacts', async () => {
     const manager = newManager();
     const dir = await createTrackedTempDir('publication-failure-');
     const originalPath = path.join(dir, 'input.docx');
@@ -61,7 +56,7 @@ describe('session publication lifecycle', () => {
     } finally { normalize.mockRestore(); mkdir.mockRestore(); }
   });
 
-  scenarioTest.openspec('Expiry and repeated cleanup')('expiry retires a session and asynchronously removes its artifacts', async () => {
+  test('expiry retires a session and asynchronously removes its artifacts', async () => {
     const manager = newManager();
     const dir = await createTrackedTempDir('publication-expiry-');
     const session = await manager.createSession(await makeMinimalDocx(['expired']), 'input.docx', path.join(dir, 'input.docx'));
@@ -139,7 +134,7 @@ describe('session publication lifecycle', () => {
       await expect(fs.stat(candidateDir)).rejects.toMatchObject({ code: 'ENOENT' });
     });
 
-    scenarioTest.openspec('Retirement failure after publication')(`${provider} retirement failure preserves successful publication and retries on clear-all`, async () => {
+    test(`${provider} retirement failure preserves successful publication and retries on clear-all`, async () => {
       const manager = newManager();
       const dir = await createTrackedTempDir('publication-retirement-');
       const originalPath = path.join(dir, `input.${provider}`);

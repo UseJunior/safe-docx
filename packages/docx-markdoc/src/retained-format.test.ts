@@ -3,17 +3,13 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { buildSyntheticDocx, DocxDocument, getParagraphRuns } from '@usejunior/docx-core';
-import { itAllure } from '../../docx-core/src/testing/allure-test.js';
 import { buildDocxFromBodyXml } from '../../docx-core/src/testing/ooxml-fixtures.js';
 import { certifyRetainedFormatting, compileMarkdoc } from './compile.js';
 import { importDocxToMarkdoc } from './import.js';
 import { requireMarkdoc } from './markdoc.js';
 
-const retainedTest = itAllure
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.2.28' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.31' });
 
 function directChild(parent: Element, localName: string): Element | undefined {
   return Array.from(parent.childNodes).find((child): child is Element =>
@@ -73,7 +69,9 @@ async function trackedXml(buffer: Buffer): Promise<string> {
 }
 
 describe('retained common-text formatting', () => {
-  retainedTest('[SDX-MDOC-138] certifies format-only edits in adjacent near-identical paragraphs (#1414)', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.28
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  it('[SDX-MDOC-138] certifies format-only edits in adjacent near-identical paragraphs (#1414)', async () => {
     const paragraphs = ['1. Definitions.', '“Alpha” has the meaning given in the preamble.', '“Bravo” has the meaning given in the preamble.', 'The end.'];
     const imported = await importDocxToMarkdoc(await buildSyntheticDocx({ paragraphs }));
     let markdoc = imported.markdoc;
@@ -99,7 +97,9 @@ describe('retained common-text formatting', () => {
     }
   });
 
-  retainedTest('[SDX-MDOC-130][SDX-MDOC-131][SDX-MDOC-132][SDX-MDOC-136][SDX-MDOC-137] removes one repeated highlight with native property revision evidence', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.28
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  it('[SDX-MDOC-130][SDX-MDOC-131][SDX-MDOC-132][SDX-MDOC-136][SDX-MDOC-137] removes one repeated highlight with native property revision evidence', async () => {
     const imported = await importedStyled([
       { text: 'Complete / ', highlight: true, bold: true },
       { text: 'Complete', highlight: true, bold: true },
@@ -127,7 +127,9 @@ describe('retained common-text formatting', () => {
     expect(xml).toContain('<w:highlight w:val="yellow"/>');
   });
 
-  retainedTest('[SDX-MDOC-132][SDX-MDOC-135] supports set/remove vocabulary and rejects deterministic no-ops', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.28
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  it('[SDX-MDOC-132][SDX-MDOC-135] supports set/remove vocabulary and rejects deterministic no-ops', async () => {
     const imported = await importedStyled([{ text: 'Complete', highlight: true }]);
     const setUnderline = change(imported.markdoc, 'Complete', '{% retain-format highlight="none" underline="single" %}Complete{% /retain-format %}');
     const result = await compileMarkdoc(imported.anchoredSource, setUnderline);
@@ -151,7 +153,9 @@ describe('retained common-text formatting', () => {
     }
   });
 
-  retainedTest('[SDX-MDOC-133][SDX-MDOC-134][SDX-MDOC-135] rejects non-common, mixed, empty, and nested scopes transactionally', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.28
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  it('[SDX-MDOC-133][SDX-MDOC-134][SDX-MDOC-135] rejects non-common, mixed, empty, and nested scopes transactionally', async () => {
     const mixed = await importedStyled([{ text: 'Alpha ', bold: true }, { text: 'Beta' }]);
     await expect(compileMarkdoc(mixed.anchoredSource, change(mixed.markdoc, 'Alpha Beta', '{% retain-format underline="single" %}Alpha Beta{% /retain-format %}')))
       .rejects.toMatchObject({ code: 'MIXED_FORMAT_RETAINED_SCOPE' });
@@ -182,7 +186,9 @@ describe('retained common-text formatting', () => {
     ))).rejects.toMatchObject({ code: 'UNSUPPORTED_EDIT_STRUCTURE' });
   });
 
-  retainedTest('[SDX-MDOC-136][SDX-MDOC-138] admits neighboring text edits while certifying no text revision overlaps the retained interval', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.28
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  it('[SDX-MDOC-136][SDX-MDOC-138] admits neighboring text edits while certifying no text revision overlaps the retained interval', async () => {
     const imported = await importedStyled([{ text: 'Draft: ' }, { text: 'Complete', highlight: true }]);
     const result = await compileMarkdoc(imported.anchoredSource, change(imported.markdoc, 'Draft: Complete', 'Final version: {% retain-format highlight="none" %}Complete{% /retain-format %}'));
     expect(result.certificate.retainedFormatting).toMatchObject({ textRevisionOverlaps: 0, passed: true });
@@ -192,7 +198,9 @@ describe('retained common-text formatting', () => {
     expect(xml).toContain('<w:rPrChange');
   });
 
-  retainedTest('[SDX-MDOC-132][SDX-MDOC-138] preserves compact xml:space, removes duplicate properties, and emits schema-valid revisions', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.28
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  it('[SDX-MDOC-132][SDX-MDOC-138] preserves compact xml:space, removes duplicate properties, and emits schema-valid revisions', async () => {
     const source = await buildDocxFromBodyXml(
       '<w:p><w:r><w:rPr><w:u w:val="single"/><w:u w:val="single"/><w:highlight w:val="yellow"/></w:rPr>'
       + '<w:t xml:space="preserve">Complete</w:t></w:r></w:p>',
@@ -222,7 +230,9 @@ describe('retained common-text formatting', () => {
     }
   });
 
-  retainedTest('[SDX-MDOC-138] requires complete property-revision coverage and exact interval text', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.28
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  it('[SDX-MDOC-138] requires complete property-revision coverage and exact interval text', async () => {
     const source = await buildDocxFromBodyXml(
       '<w:p><w:r><w:rPr><w:u w:val="single"/></w:rPr><w:t>Com</w:t></w:r>'
       + '<w:r><w:rPr><w:u w:val="single"/></w:rPr><w:t>plete</w:t></w:r></w:p>',
@@ -252,7 +262,9 @@ describe('retained common-text formatting', () => {
     });
   });
 
-  retainedTest('[SDX-MDOC-133][SDX-MDOC-138] maps comparator-wide punctuation replacement to a retained-scope diagnostic', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.28
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  it('[SDX-MDOC-133][SDX-MDOC-138] maps comparator-wide punctuation replacement to a retained-scope diagnostic', async () => {
     const imported = await importDocxToMarkdoc(await buildSyntheticDocx({ paragraphs: ['Draft-Complete', 'Status pending'] }));
     const failing = change(imported.markdoc, 'Draft-Complete', 'Final-{% retain-format underline="single" %}Complete{% /retain-format %}', 'bad-edit');
     const both = change(failing, 'Status pending', '{% retain-format underline="single" %}Status{% /retain-format %} pending', 'good-edit');
@@ -262,7 +274,9 @@ describe('retained common-text formatting', () => {
     });
   });
 
-  retainedTest('[SDX-MDOC-138] rejects a tracked character wrapper over a declared property-only interval', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.28
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  it('[SDX-MDOC-138] rejects a tracked character wrapper over a declared property-only interval', async () => {
     const source = await buildSyntheticDocx({ paragraphs: ['Complete'] });
     const imported = await importDocxToMarkdoc(source);
     const document = await DocxDocument.load(imported.anchoredSource);
@@ -286,7 +300,9 @@ describe('retained common-text formatting', () => {
     expect(report.textRevisionOverlaps).toBeGreaterThan(0);
   });
 
-  retainedTest('[SDX-MDOC-130] formats retained text inside an existing physical table cell without changing topology', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.28
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  it('[SDX-MDOC-130] formats retained text inside an existing physical table cell without changing topology', async () => {
     const source = await buildDocxFromBodyXml(
       '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2400"/></w:tblGrid>'
       + '<w:tr><w:tc><w:tcPr><w:tcW w:w="2400" w:type="dxa"/></w:tcPr>'

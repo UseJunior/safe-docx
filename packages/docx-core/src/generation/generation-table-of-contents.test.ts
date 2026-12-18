@@ -10,20 +10,13 @@
  * compilation.
  */
 
-import { describe, expect } from 'vitest';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { readZipText } from '../primitives/zip.js';
 import { parseXml } from '../primitives/xml.js';
 import { generateDocx } from './compile.js';
 import { GenerationSpecError } from './errors.js';
 import { checkGeneratedPackage } from './structural-checks.js';
 import type { BlockSpec, DocumentSpec, ParagraphSpec } from './types.js';
-
-const TEST_FEATURE = 'add-created-run-in-numbering-and-toc';
-const test = testAllure
-  .epic('Document Generation')
-  .withLabels({ feature: TEST_FEATURE })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.5.68' });
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -67,38 +60,36 @@ async function paragraphTokens(buffer: Buffer): Promise<string[][]> {
 }
 
 describe('Tables of contents and TC entries', () => {
-  test.openspec('[SDX-GEN-137] a table of contents and its TC entries are written as complex fields')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.68
+  test(
     'Scenario: a table of contents and its TC entries are written as complex fields',
-    async ({ given, then, attachPrettyJson }: AllureBddContext) => {
+    async () => {
       let buffer!: Buffer;
-      await given('a spec with a two-entry table of contents and two TC entries, one on a bookmarked paragraph', async () => {
-        buffer = await generateDocx(tocSpec(TOC_BLOCKS));
-        await attachPrettyJson('paragraphs', await paragraphTokens(buffer));
-      });
+      buffer = await generateDocx(tocSpec(TOC_BLOCKS));
 
-      await then('the table of contents opens in its first paragraph and closes in its last', async () => {
+      {
         const [first, last] = await paragraphTokens(buffer);
         expect(first).toEqual(['<begin>', '{ TOC \\f \\l "1-3" \\n }', '<separate>', '1. Services']);
         expect(last).toEqual(['1.01 Engagement', '<end>']);
-      });
+      }
 
-      await then('each TC entry is a field without a result, after the paragraph bookmark', async () => {
+      {
         const [, , heading, body] = await paragraphTokens(buffer);
         expect(heading).toEqual(['[bm', 'Services.', 'bm]', '<begin>', '{ TC "1. Services" \\l 1 }', '<end>']);
         // A text reference to the heading copies its text runs, not its TC entry.
         expect(body).toEqual(['Engagement. See ', '<begin>', '{ REF services \\h }', '<separate>', 'Services.', '<end>', '<begin>', '{ TC "1.01 Engagement" \\l 2 }', '<end>']);
-      });
+      }
 
-      await then('the package passes the structural checks and compiles byte-identically', async () => {
+      {
         const result = await checkGeneratedPackage(buffer);
         expect(result.ok, JSON.stringify(result.issues)).toBe(true);
         expect((await generateDocx(tocSpec(TOC_BLOCKS))).equals(buffer)).toBe(true);
         // One paragraph that both opens and closes the field is a one-entry table of contents.
         const single = await generateDocx(tocSpec([{ kind: 'paragraph', styleId: 'TOC1', tableOfContents: { opens: { levels: { from: 1, to: 1 } }, closes: true }, runs: [{ kind: 'text', text: 'Only' }] }]));
         expect((await paragraphTokens(single))[0]).toEqual(['<begin>', '{ TOC \\f \\l "1-1" \\n }', '<separate>', 'Only', '<end>']);
-      });
+      }
 
-      await then('malformed entries and tables of contents are refused before compilation', async () => {
+      {
         const paragraph = (extra: Partial<ParagraphSpec>, runs: ParagraphSpec['runs'] = [{ kind: 'text', text: 'x' }]): ParagraphSpec => ({ kind: 'paragraph', runs, ...extra });
         const refused: Array<[string, DocumentSpec]> = [
           ['not last', tocSpec([paragraph({}, [{ kind: 'tableOfContentsEntry', text: 'A', level: 1 }, { kind: 'text', text: 'x' }])])],
@@ -120,7 +111,7 @@ describe('Tables of contents and TC entries', () => {
         for (const [name, spec] of refused) {
           await expect(generateDocx(spec), name).rejects.toBeInstanceOf(GenerationSpecError);
         }
-      });
+      }
     },
   );
 });

@@ -21,26 +21,13 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxArchive, DocxDocument, OOXML, parseXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { canonicalNode } from './opaquePassthrough.js';
 import { compareDocumentsAtomizer } from './pipeline.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import { UnsupportedTextBoxRevisionError } from './textBoxRevisionSafety.js';
-
-const TEST_FEATURE = 'Text-Box Storage Shape Changes';
-
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE, severity: 'critical' })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 4, section: '14.9.1.1' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '20.4.2.38' },
-    { spec: 'ECMA-376', edition: 5, part: 4, section: '19.1.2.22' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5' },
-  );
 
 const W_NS = OOXML.W_NS;
 const MC_NS = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
@@ -300,122 +287,106 @@ const STORAGE_CHANGES: ReadonlyArray<readonly [label: string, original: Storage,
 ];
 
 describe('text boxes stored as DrawingML only or differently in the two documents (#1383)', { timeout: LOAD_SENSITIVE_TIMEOUT_MS }, () => {
-  test('tracks the text of a DrawingML-only body box inside the box', async ({
-    given, when, then, and,
-  }: AllureBddContext) => {
-    const original = await given('a DrawingML text box with no VML fallback', () =>
-      bodyPackage(drawingMlOnly('Notice to: Old address')));
-    const revised = await given('the same box with its text edited', () =>
-      bodyPackage(drawingMlOnly('Notice to: New address')));
-    const result = await when('the documents are compared', () =>
-      compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  test('tracks the text of a DrawingML-only body box inside the box', async () => {
+    const original = await bodyPackage(drawingMlOnly('Notice to: Old address'));
+    const revised = await bodyPackage(drawingMlOnly('Notice to: New address'));
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
     const output = await partXml(result.document, BODY);
 
-    await then('the edit is tracked inside the box and the drawing is not', () => {
-      expect(trackedCopyText(output)).toEqual([{ deleted: 'Old', inserted: 'New' }]);
-      expect(storageUntracked(output)).toBe(true);
-      expect(result.unrepresentedChanges).toBeUndefined();
-    });
-    await and('Accept All is the revised document and Reject All the original, exactly', async () => {
+    expect(trackedCopyText(output)).toEqual([{ deleted: 'Old', inserted: 'New' }]);
+    expect(storageUntracked(output)).toBe(true);
+    expect(result.unrepresentedChanges).toBeUndefined();
+    {
       const originalView = readerView(await partXml(original, BODY));
       expect(readerView(rejectAllChanges(output))).toEqual(originalView);
       expect(readerView(await docxCorePart(result.document, 'reject', BODY))).toEqual(originalView);
       await assertProjections(original, revised, result.document, BODY);
-    });
+    }
   });
 
   for (const [label, originalStorage, revisedStorage] of STORAGE_CHANGES) {
-    test(`tracks the text of a body box stored ${label} in every stored copy`, async ({
-      given, when, then, and,
-    }: AllureBddContext) => {
-      const original = await given('the box as the original stores it', () =>
-        bodyPackage(originalStorage('Notice to: Old address')));
-      const revised = await given('the box stored the other way, its text and the body edited', () =>
-        bodyPackage(revisedStorage('Notice to: New address'), REVISED_BODY));
-      const result = await when('the documents are compared', () =>
-        compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+    // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+    // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+    // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.22
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+    test(`tracks the text of a body box stored ${label} in every stored copy`, async () => {
+      const original = await bodyPackage(originalStorage('Notice to: Old address'));
+      const revised = await bodyPackage(revisedStorage('Notice to: New address'), REVISED_BODY);
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
       const output = await partXml(result.document, BODY);
       const revisedCopies = parseXml(await partXml(revised, BODY)).getElementsByTagNameNS(W_NS, 'txbxContent').length;
 
-      await then('every stored copy carries the same tracked edit, in the revised storage', () => {
-        expect(trackedCopyText(output)).toEqual(
-          Array.from({ length: revisedCopies }, () => ({ deleted: 'Old', inserted: 'New' })),
-        );
-        expect(storageUntracked(output)).toBe(true);
-      });
-      await and('the added or dropped spelling is listed as a drawing change, once', () => {
-        expect(result.unrepresentedChanges).toEqual(listedDrawing(revisedStorage, 'body'));
-      });
-      await and('Accept All is the revised document; Reject All the original text in the revised storage', () =>
-        assertProjections(original, revised, result.document, BODY));
+      expect(trackedCopyText(output)).toEqual(
+        Array.from({ length: revisedCopies }, () => ({ deleted: 'Old', inserted: 'New' })),
+      );
+      expect(storageUntracked(output)).toBe(true);
+      expect(result.unrepresentedChanges).toEqual(listedDrawing(revisedStorage, 'body'));
+      await assertProjections(original, revised, result.document, BODY);
     });
 
-    test(`shows no revision for a body box only re-stored ${label}`, async ({
-      given, when, then,
-    }: AllureBddContext) => {
+    // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+    // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+    // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.22
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+    test(`shows no revision for a body box only re-stored ${label}`, async () => {
       // A newer Word re-saving an older document rewrites how the box is
       // stored without changing what the box says. There is no text for a
       // reviewer to accept or reject; the spelling one side alone stores
       // cannot be shown to draw the same box, so it is listed, not hidden.
-      const original = await given('the box as the original stores it', () =>
-        bodyPackage(originalStorage('Notice to: Same address')));
-      const revised = await given('the same box and text, stored the other way', () =>
-        bodyPackage(revisedStorage('Notice to: Same address')));
-      const result = await when('the documents are compared', () =>
-        compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+      const original = await bodyPackage(originalStorage('Notice to: Same address'));
+      const revised = await bodyPackage(revisedStorage('Notice to: Same address'));
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
-      await then('the redline is the revised document with no revision and the drawing listed', async () => {
+      {
         const output = await partXml(result.document, BODY);
         expect(revisionCount(output)).toBe(0);
         expect(result.unrepresentedChanges).toEqual(listedDrawing(revisedStorage, 'body'));
         await assertProjections(original, revised, result.document, BODY);
-      });
+      }
     });
   }
 
-  test('lists the drawing of a re-stored box whose shape and text both changed', async ({
-    given, when, then, and,
-  }: AllureBddContext) => {
-    const original = await given('a VML-only box 200pt wide', () =>
-      bodyPackage(vmlOnly('Notice to: Old address')));
-    const revised = await given('the box twinned, widened in both spellings and edited', () =>
-      bodyPackage(twinned('3302000', '260pt')('Notice to: New address')));
-    const result = await when('the documents are compared', () =>
-      compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  test('lists the drawing of a re-stored box whose shape and text both changed', async () => {
+    const original = await bodyPackage(vmlOnly('Notice to: Old address'));
+    const revised = await bodyPackage(twinned('3302000', '260pt')('Notice to: New address'));
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
     const output = await partXml(result.document, BODY);
 
-    await then('the edit is tracked in both stored copies', () => {
-      expect(trackedCopyText(output)).toEqual([
-        { deleted: 'Old', inserted: 'New' },
-        { deleted: 'Old', inserted: 'New' },
-      ]);
-      expect(storageUntracked(output)).toBe(true);
-    });
-    await and('the one visual box is listed once, by the drawing Word renders', () => {
-      expect(result.unrepresentedChanges).toEqual([{
-        scope: 'drawing',
-        kind: 'changed',
-        sectionIndex: 0,
-        drawing: { story: 'body', partPath: BODY, index: 0, element: 'drawing', name: 'Text Box 1' },
-      }]);
-    });
-    await and('the projections are the documented ones', () =>
-      assertProjections(original, revised, result.document, BODY));
+    expect(trackedCopyText(output)).toEqual([
+      { deleted: 'Old', inserted: 'New' },
+      { deleted: 'Old', inserted: 'New' },
+    ]);
+    expect(storageUntracked(output)).toBe(true);
+    expect(result.unrepresentedChanges).toEqual([{
+      scope: 'drawing',
+      kind: 'changed',
+      sectionIndex: 0,
+      drawing: { story: 'body', partPath: BODY, index: 0, element: 'drawing', name: 'Text Box 1' },
+    }]);
+    await assertProjections(original, revised, result.document, BODY);
   });
 
-  test('control: a re-stored, resized body box with unchanged text keeps its native redline', async ({
-    given, when, then,
-  }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  test('control: a re-stored, resized body box with unchanged text keeps its native redline', async () => {
     // As for any box whose drawing alone changed (#1382), the outer
     // comparison tracks the old box as deleted and the new one as inserted,
     // so Reject All restores the original storage and shape exactly.
-    const original = await given('a VML-only box', () => bodyPackage(vmlOnly('Notice to: Same address')));
-    const revised = await given('the box twinned and widened, its text unchanged', () =>
-      bodyPackage(twinned('3302000', '260pt')('Notice to: Same address')));
-    const result = await when('the documents are compared', () =>
-      compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+    const original = await bodyPackage(vmlOnly('Notice to: Same address'));
+    const revised = await bodyPackage(twinned('3302000', '260pt')('Notice to: Same address'));
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
-    await then('the box is tracked as replaced and nothing is listed', async () => {
+    {
       const output = await partXml(result.document, BODY);
       expect(result.unrepresentedChanges).toBeUndefined();
       expect(storageUntracked(output)).toBe(false);
@@ -426,20 +397,21 @@ describe('text boxes stored as DrawingML only or differently in the two document
       expect(readerView(await docxCorePart(result.document, 'accept', BODY))).toEqual(revisedView);
       expect(readerView(await docxCorePart(result.document, 'reject', BODY))).toEqual(originalView);
       await assertSchema(result.document);
-    });
+    }
   });
 
-  test('control: a DrawingML-only box replaced by a VML-only box with no shared identity is a native replacement', async ({
-    given, when, then,
-  }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  test('control: a DrawingML-only box replaced by a VML-only box with no shared identity is a native replacement', async () => {
     // No spelling is stored on both sides, so nothing says the two are one
     // box: the outer comparison tracks one box deleted and the other inserted.
-    const original = await given('a DrawingML-only box', () => bodyPackage(drawingMlOnly('Notice to: Old address')));
-    const revised = await given('a VML-only box', () => bodyPackage(vmlOnly('Notice to: New address')));
-    const result = await when('the documents are compared', () =>
-      compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+    const original = await bodyPackage(drawingMlOnly('Notice to: Old address'));
+    const revised = await bodyPackage(vmlOnly('Notice to: New address'));
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
-    await then('the box is tracked as replaced, exactly reversible', async () => {
+    {
       const output = await partXml(result.document, BODY);
       expect(storageUntracked(output)).toBe(false);
       const originalView = readerView(await partXml(original, BODY));
@@ -449,27 +421,27 @@ describe('text boxes stored as DrawingML only or differently in the two document
       expect(readerView(await docxCorePart(result.document, 'accept', BODY))).toEqual(revisedView);
       expect(readerView(await docxCorePart(result.document, 'reject', BODY))).toEqual(originalView);
       await assertSchema(result.document);
-    });
+    }
   });
 
-  test('control: a twin whose two copies disagree is not re-stored, so Reject All keeps both', async ({
-    given, when, then,
-  }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  test('control: a twin whose two copies disagree is not re-stored, so Reject All keeps both', async () => {
     // Word reads the mc:Choice and an older reader the mc:Fallback. When the
     // two say different things, carrying one copy's story into the other
     // spelling would change what one reader saw, so the box stays a native
     // replacement in the body and is refused in a footer.
     const disagreeing = '<w:r><mc:AlternateContent><mc:Choice Requires="wps">' + drawingMl('Notice to: Choice address') +
       '</mc:Choice><mc:Fallback>' + vmlPict('Notice to: Fallback address') + '</mc:Fallback></mc:AlternateContent></w:r>';
-    const original = await given('a twin whose Choice and Fallback texts differ', () => bodyPackage(disagreeing));
-    const revised = await given('the box saved back as VML only, edited', () => bodyPackage(vmlOnly('Notice to: New address')));
-    const result = await when('the documents are compared', () =>
-      compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-    const footerFailure = await when('the same pair is compared in a footer', async () =>
-      compareDocumentsAtomizer(await footerPackage(disagreeing), await footerPackage(vmlOnly('Notice to: New address')), COMPARE_OPTIONS)
-        .then(() => undefined, (error: unknown) => error));
+    const original = await bodyPackage(disagreeing);
+    const revised = await bodyPackage(vmlOnly('Notice to: New address'));
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+    const footerFailure = await compareDocumentsAtomizer(await footerPackage(disagreeing), await footerPackage(vmlOnly('Notice to: New address')), COMPARE_OPTIONS)
+        .then(() => undefined, (error: unknown) => error);
 
-    await then('the body box is replaced natively and Reject All restores both copies', async () => {
+    {
       const output = await partXml(result.document, BODY);
       expect(storageUntracked(output)).toBe(false);
       const copies = (xml: string): string[] =>
@@ -478,58 +450,58 @@ describe('text boxes stored as DrawingML only or differently in the two document
       expect(copies(acceptAllChanges(output))).toEqual(['Notice to: New address']);
       await assertSchema(result.document);
       expect(footerFailure).toBeInstanceOf(UnsupportedTextBoxRevisionError);
-    });
+    }
   });
 
-  test('treats a twin whose DrawingML and VML spellings draw different sizes as a drawing change', async ({
-    given, when, then, and,
-  }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  test('treats a twin whose DrawingML and VML spellings draw different sizes as a drawing change', async () => {
     // Word renders the 260pt mc:Choice; saved back as VML only, it renders
     // the 200pt spelling. The VML both documents store is unchanged, but the
     // drawing Word shows is not, so the change is never silent: the dropped
     // spelling is listed whether or not the text changed.
     const lopsided = twinned('3302000', '200pt');
-    const sameText = await given('the twin saved back as VML only, text unchanged', async () => ({
+    const sameText = await ({
       original: await bodyPackage(lopsided('Notice to: Same address')),
       revised: await bodyPackage(vmlOnly('Notice to: Same address')),
-    }));
-    const edited = await given('the twin saved back as VML only, text edited', async () => ({
+    });
+    const edited = await ({
       original: await bodyPackage(lopsided('Notice to: Old address')),
       revised: await bodyPackage(vmlOnly('Notice to: New address')),
-    }));
-    const sameResult = await when('the unedited pair is compared', () =>
-      compareDocumentsAtomizer(sameText.original, sameText.revised, COMPARE_OPTIONS));
-    const editedResult = await when('the edited pair is compared', () =>
-      compareDocumentsAtomizer(edited.original, edited.revised, COMPARE_OPTIONS));
-    const footerResult = await when('the edited pair is compared in a footer', async () => {
+    });
+    const sameResult = await compareDocumentsAtomizer(sameText.original, sameText.revised, COMPARE_OPTIONS);
+    const editedResult = await compareDocumentsAtomizer(edited.original, edited.revised, COMPARE_OPTIONS);
+    const footerResult = await (async () => {
       const original = await footerPackage(lopsided('Footer notice: Old'));
       const revised = await footerPackage(vmlOnly('Footer notice: New'));
       return { original, revised, result: await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS) };
-    });
+    })();
 
-    await then('the unedited body box shows no revision and its drawing is listed', async () => {
+    {
       const output = await partXml(sameResult.document, BODY);
       expect(revisionCount(output)).toBe(0);
       expect(sameResult.unrepresentedChanges).toEqual(listedDrawing(vmlOnly, 'body'));
       await assertProjections(sameText.original, sameText.revised, sameResult.document, BODY);
-    });
-    await and('the edited box is tracked in place and its drawing listed, in the body and in a footer', async () => {
-      expect(trackedCopyText(await partXml(editedResult.document, BODY))).toEqual([{ deleted: 'Old', inserted: 'New' }]);
-      expect(editedResult.unrepresentedChanges).toEqual([{
-        scope: 'drawing',
-        kind: 'changed',
-        sectionIndex: 0,
-        drawing: { story: 'body', partPath: BODY, index: 0, element: 'pict', name: 'box1' },
-      }]);
-      await assertProjections(edited.original, edited.revised, editedResult.document, BODY);
-      expect(footerResult.result.unrepresentedChanges?.map((change) => change.scope)).toEqual(['drawing']);
-      await assertProjections(footerResult.original, footerResult.revised, footerResult.result.document, FOOTER);
-    });
+    }
+    expect(trackedCopyText(await partXml(editedResult.document, BODY))).toEqual([{ deleted: 'Old', inserted: 'New' }]);
+    expect(editedResult.unrepresentedChanges).toEqual([{
+      scope: 'drawing',
+      kind: 'changed',
+      sectionIndex: 0,
+      drawing: { story: 'body', partPath: BODY, index: 0, element: 'pict', name: 'box1' },
+    }]);
+    await assertProjections(edited.original, edited.revised, editedResult.document, BODY);
+    expect(footerResult.result.unrepresentedChanges?.map((change) => change.scope)).toEqual(['drawing']);
+    await assertProjections(footerResult.original, footerResult.revised, footerResult.result.document, FOOTER);
   });
 
-  test('lists the drawing of a re-stored twin whose DrawingML spelling places or paints the box differently', async ({
-    when, then,
-  }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  test('lists the drawing of a re-stored twin whose DrawingML spelling places or paints the box differently', async () => {
     // The size and offsets both spellings write can agree while the DrawingML
     // one draws a different box: `simplePos="1"` places it by `wp:simplePos`,
     // `behindDoc` sends it behind the text, `a:xfrm/@rot` turns it. No rule
@@ -541,8 +513,7 @@ describe('text boxes stored as DrawingML only or differently in the two document
       ['sent behind the text', (xml) => xml.replace('behindDoc="0"', 'behindDoc="1"')],
       ['rotated', (xml) => xml.replace('<a:xfrm>', '<a:xfrm rot="5400000">')],
     ];
-    const results = await when('a VML-only box is compared with each re-stored twin, text unchanged', () =>
-      Promise.all(variants.map(async ([label, vary]) => {
+    const results = await Promise.all(variants.map(async ([label, vary]) => {
         const original = await bodyPackage(vmlOnly('Notice to: Same address'));
         const revised = await bodyPackage(vary(twin('Notice to: Same address')));
         const footerOriginal = await footerPackage(vmlOnly('Footer notice'));
@@ -552,19 +523,21 @@ describe('text boxes stored as DrawingML only or differently in the two document
           body: await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS),
           footer: await compareDocumentsAtomizer(footerOriginal, footerRevised, COMPARE_OPTIONS),
         };
-      })));
+      }));
 
-    await then('each one lists the drawing, in the body and in a footer', () => {
+    {
       for (const { label, body, footer } of results) {
         expect(body.unrepresentedChanges, label).toEqual(listedDrawing(twin, 'body'));
         expect(footer.unrepresentedChanges, label).toEqual(listedDrawing(twin, 'footer'));
       }
-    });
+    }
   });
 
-  test('control: a box whose drawing defines a template another box names is not re-stored', async ({
-    given, when, then,
-  }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  test('control: a box whose drawing defines a template another box names is not re-stored', async () => {
     // The original's first box defines the v:shapetype both boxes name. The
     // revised document twins the first box and moves the definition into the
     // second box's drawing. Carrying the first box's revised storage would
@@ -574,18 +547,15 @@ describe('text boxes stored as DrawingML only or differently in the two document
     const box = (text: string, id: string, withTemplate: boolean): string =>
       vmlPict(text).replace('<v:shape ', `${withTemplate ? template : ''}<v:shape `)
         .replace('id="box1"', `id="${id}"`).replace('type="#_x0000_t202"', 'type="#shared"');
-    const original = await given('two VML boxes, the first defining their shared template', () =>
-      bodyPackage(`<w:r>${box('Notice to: Old address', 'box1', true)}</w:r><w:r>${box('Second box', 'box2', false)}</w:r>`));
-    const revised = await given('the first box twinned and edited, the template moved to the second', () =>
-      bodyPackage(
+    const original = await bodyPackage(`<w:r>${box('Notice to: Old address', 'box1', true)}</w:r><w:r>${box('Second box', 'box2', false)}</w:r>`);
+    const revised = await bodyPackage(
         `<w:r><mc:AlternateContent><mc:Choice Requires="wps">${drawingMl('Notice to: New address').replace('id="1" name="Text Box 1"', 'id="1" name="box1"')}</mc:Choice>` +
           `<mc:Fallback>${box('Notice to: New address', 'box1', false)}</mc:Fallback></mc:AlternateContent></w:r>` +
           `<w:r>${box('Second box', 'box2', true)}</w:r>`,
-      ));
-    const result = await when('the documents are compared', () =>
-      compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+      );
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
-    await then('Reject All keeps the template definition the second box names', async () => {
+    {
       const rejected = parseXml(rejectAllChanges(await partXml(result.document, BODY)));
       expect(Array.from(rejected.getElementsByTagNameNS(NAMESPACES.v, 'shapetype'))
         .map((element) => element.getAttribute('id'))).toEqual(['shared']);
@@ -593,149 +563,135 @@ describe('text boxes stored as DrawingML only or differently in the two document
       expect(coreRejected.getElementsByTagNameNS(NAMESPACES.v, 'shapetype')).toHaveLength(1);
       expect(readerView(rejectAllChanges(await partXml(result.document, BODY))).boxes)
         .toEqual(['Notice to: Old address', 'Second box']);
-    });
+    }
   });
 
-  test('tracks the text of a DrawingML-only footer box inside the box', async ({
-    given, when, then,
-  }: AllureBddContext) => {
-    const original = await given('a DrawingML-only footer box', () =>
-      footerPackage(drawingMlOnly('Footer notice: Old')));
-    const revised = await given('the footer box edited, with a body edit', () =>
-      footerPackage(drawingMlOnly('Footer notice: New'), REVISED_BODY));
-    const result = await when('the documents are compared', () =>
-      compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  test('tracks the text of a DrawingML-only footer box inside the box', async () => {
+    const original = await footerPackage(drawingMlOnly('Footer notice: Old'));
+    const revised = await footerPackage(drawingMlOnly('Footer notice: New'), REVISED_BODY);
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
-    await then('the edit is tracked inside the footer box and nothing is listed', async () => {
+    {
       const output = await partXml(result.document, FOOTER);
       expect(trackedCopyText(output)).toEqual([{ deleted: 'Old', inserted: 'New' }]);
       expect(storageUntracked(output)).toBe(true);
       expect(result.unrepresentedChanges).toBeUndefined();
       await assertProjections(original, revised, result.document, FOOTER);
       await assertProjections(original, revised, result.document, BODY);
-    });
+    }
   });
 
   for (const [label, originalStorage, revisedStorage] of STORAGE_CHANGES) {
-    test(`tracks the text of a footer box stored ${label} in every stored copy`, async ({
-      given, when, then, and,
-    }: AllureBddContext) => {
-      const original = await given('the footer box as the original stores it', () =>
-        footerPackage(originalStorage('Footer notice: Old')));
-      const revised = await given('the footer box stored the other way and edited', () =>
-        footerPackage(revisedStorage('Footer notice: New')));
-      const result = await when('the documents are compared', () =>
-        compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+    // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+    // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+    // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.22
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+    test(`tracks the text of a footer box stored ${label} in every stored copy`, async () => {
+      const original = await footerPackage(originalStorage('Footer notice: Old'));
+      const revised = await footerPackage(revisedStorage('Footer notice: New'));
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
       const output = await partXml(result.document, FOOTER);
       const revisedCopies = parseXml(await partXml(revised, FOOTER)).getElementsByTagNameNS(W_NS, 'txbxContent').length;
 
-      await then('every stored copy carries the same tracked edit', () => {
-        expect(trackedCopyText(output)).toEqual(
-          Array.from({ length: revisedCopies }, () => ({ deleted: 'Old', inserted: 'New' })),
-        );
-        expect(storageUntracked(output)).toBe(true);
-      });
-      await and('the footer is not listed; the added or dropped spelling is, as a drawing', () => {
-        expect(result.unrepresentedChanges).toEqual(listedDrawing(revisedStorage, 'footer'));
-      });
-      await and('Accept All is the revised footer; Reject All the original text in the revised storage', () =>
-        assertProjections(original, revised, result.document, FOOTER));
+      expect(trackedCopyText(output)).toEqual(
+        Array.from({ length: revisedCopies }, () => ({ deleted: 'Old', inserted: 'New' })),
+      );
+      expect(storageUntracked(output)).toBe(true);
+      expect(result.unrepresentedChanges).toEqual(listedDrawing(revisedStorage, 'footer'));
+      await assertProjections(original, revised, result.document, FOOTER);
     });
   }
 
-  test('shows no revision for a footer box only re-stored twinned', async ({
-    given, when, then,
-  }: AllureBddContext) => {
-    const original = await given('a VML-only footer box', () => footerPackage(vmlOnly('Footer notice')));
-    const revised = await given('the same footer box twinned', () => footerPackage(twin('Footer notice')));
-    const result = await when('the documents are compared', () =>
-      compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  test('shows no revision for a footer box only re-stored twinned', async () => {
+    const original = await footerPackage(vmlOnly('Footer notice'));
+    const revised = await footerPackage(twin('Footer notice'));
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
-    await then('the footer carries no revision and only the added spelling is listed', async () => {
-      expect(revisionCount(await partXml(result.document, FOOTER))).toBe(0);
-      expect(result.unrepresentedChanges).toEqual(listedDrawing(twin, 'footer'));
-      await assertProjections(original, revised, result.document, FOOTER);
-    });
+    expect(revisionCount(await partXml(result.document, FOOTER))).toBe(0);
+    expect(result.unrepresentedChanges).toEqual(listedDrawing(twin, 'footer'));
+    await assertProjections(original, revised, result.document, FOOTER);
   });
 
-  test('lists the drawing of a re-stored, resized footer box once', async ({
-    given, when, then,
-  }: AllureBddContext) => {
-    const original = await given('a VML-only footer box', () => footerPackage(vmlOnly('Footer notice: Old')));
-    const revised = await given('the footer box twinned, widened and edited', () =>
-      footerPackage(twinned('3302000', '260pt')('Footer notice: New')));
-    const result = await when('the documents are compared', () =>
-      compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  test('lists the drawing of a re-stored, resized footer box once', async () => {
+    const original = await footerPackage(vmlOnly('Footer notice: Old'));
+    const revised = await footerPackage(twinned('3302000', '260pt')('Footer notice: New'));
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
-    await then('the drawing is listed in place of the footer, and the text is tracked', async () => {
-      expect(result.unrepresentedChanges).toEqual([{
-        scope: 'drawing',
-        kind: 'changed',
-        sectionIndex: 0,
-        role: 'default',
-        drawing: { story: 'footer', partPath: FOOTER, index: 0, element: 'drawing', name: 'Text Box 1' },
-      }]);
-      expect(trackedCopyText(await partXml(result.document, FOOTER))).toEqual([
-        { deleted: 'Old', inserted: 'New' },
-        { deleted: 'Old', inserted: 'New' },
-      ]);
-      await assertProjections(original, revised, result.document, FOOTER);
-    });
+    expect(result.unrepresentedChanges).toEqual([{
+      scope: 'drawing',
+      kind: 'changed',
+      sectionIndex: 0,
+      role: 'default',
+      drawing: { story: 'footer', partPath: FOOTER, index: 0, element: 'drawing', name: 'Text Box 1' },
+    }]);
+    expect(trackedCopyText(await partXml(result.document, FOOTER))).toEqual([
+      { deleted: 'Old', inserted: 'New' },
+      { deleted: 'Old', inserted: 'New' },
+    ]);
+    await assertProjections(original, revised, result.document, FOOTER);
   });
 
-  test('tracks an ordinary footer edit beside an edited box and an edited, resized box', async ({
-    given, when, then,
-  }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  test('tracks an ordinary footer edit beside an edited box and an edited, resized box', async () => {
     const secondBox = (text: string, width: string): string =>
       `<w:r>${vmlPict(text, width).replace('id="box1"', 'id="box2"').replace('_x0000_s1026', '_x0000_s1027')}</w:r>`;
     const footerParagraph = (prefix: 'Old' | 'New', width: string): string =>
       twin(prefix) + secondBox(`${prefix} second`, width) +
       `<w:r><w:t xml:space="preserve">${prefix} ordinary</w:t></w:r>`;
-    const original = await given('a footer with a twinned box, a VML box and ordinary text', () =>
-      footerPackage(footerParagraph('Old', '200pt')));
-    const revised = await given('both boxes edited, the VML box widened, the ordinary text edited', () =>
-      footerPackage(footerParagraph('New', '260pt')));
-    const result = await when('the documents are compared', () =>
-      compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+    const original = await footerPackage(footerParagraph('Old', '200pt'));
+    const revised = await footerPackage(footerParagraph('New', '260pt'));
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
     const output = await partXml(result.document, FOOTER);
 
-    await then('every text change is tracked and only the resize is listed', async () => {
-      expect(trackedCopyText(output)).toEqual([
-        { deleted: 'Old', inserted: 'New' },
-        { deleted: 'Old', inserted: 'New' },
-        { deleted: 'Old', inserted: 'New' },
-      ]);
-      expect(result.unrepresentedChanges).toEqual([{
-        scope: 'drawing',
-        kind: 'changed',
-        sectionIndex: 0,
-        role: 'default',
-        drawing: { story: 'footer', partPath: FOOTER, index: 1, element: 'pict', name: 'box2' },
-      }]);
-      await assertProjections(original, revised, result.document, FOOTER);
-    });
+    expect(trackedCopyText(output)).toEqual([
+      { deleted: 'Old', inserted: 'New' },
+      { deleted: 'Old', inserted: 'New' },
+      { deleted: 'Old', inserted: 'New' },
+    ]);
+    expect(result.unrepresentedChanges).toEqual([{
+      scope: 'drawing',
+      kind: 'changed',
+      sectionIndex: 0,
+      role: 'default',
+      drawing: { story: 'footer', partPath: FOOTER, index: 1, element: 'pict', name: 'box2' },
+    }]);
+    await assertProjections(original, revised, result.document, FOOTER);
   });
 
-  test('tracks a footer box with no spelling in common as replaced', async ({
-    given, when, then, and,
-  }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  test('tracks a footer box with no spelling in common as replaced', async () => {
     // A DrawingML-only box against a VML-only box shares no identity, so it
     // is a different box: the footer tracks the old one as deleted and the
     // new one as inserted, as the body does (#1384).
-    const original = await given('a DrawingML-only footer box', () => footerPackage(drawingMlOnly('Footer notice: Old')));
-    const revised = await given('a VML-only footer box', () => footerPackage(vmlOnly('Footer notice: New')));
-    const result = await when('the documents are compared', () =>
-      compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+    const original = await footerPackage(drawingMlOnly('Footer notice: Old'));
+    const revised = await footerPackage(vmlOnly('Footer notice: New'));
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
     const output = await partXml(result.document, FOOTER);
 
-    await then('the old box is tracked as deleted and the new one as inserted', () => {
-      expect(trackedCopyText(output)).toEqual([
-        { deleted: 'Footer notice: Old', inserted: '' },
-        { deleted: '', inserted: 'Footer notice: New' },
-      ]);
-      expect(result.unrepresentedChanges).toBeUndefined();
-    });
-    await and('Accept All is the revised footer and Reject All the original, exactly', async () => {
+    expect(trackedCopyText(output)).toEqual([
+      { deleted: 'Footer notice: Old', inserted: '' },
+      { deleted: '', inserted: 'Footer notice: New' },
+    ]);
+    expect(result.unrepresentedChanges).toBeUndefined();
+    {
       const originalView = readerView(await partXml(original, FOOTER));
       const revisedView = readerView(await partXml(revised, FOOTER));
       expect(readerView(acceptAllChanges(output))).toEqual(revisedView);
@@ -743,7 +699,7 @@ describe('text boxes stored as DrawingML only or differently in the two document
       expect(readerView(await docxCorePart(result.document, 'accept', FOOTER))).toEqual(revisedView);
       expect(readerView(await docxCorePart(result.document, 'reject', FOOTER))).toEqual(originalView);
       await assertSchema(result.document);
-    });
+    }
   });
 });
 
@@ -771,6 +727,10 @@ async function odtFrameTexts(odt: Buffer): Promise<string[]> {
 // unusable LibreOffice.
 const reader = process.env.SAFE_DOCX_TEXT_BOX_STORAGE_READER_REQUIRED === '1' ? describe : describe.skip;
 reader('LibreOffice reads a re-stored, edited text box as the source text (#1383)', () => {
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
   test('accepts to the revised box text and rejects to the original, body and footer', async () => {
     const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
     // Which copy of a twin LibreOffice renders: Choice and Fallback disagree here.

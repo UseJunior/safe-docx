@@ -1,21 +1,14 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { refreshDocumentFieldsXml } from '../primitives/field_evaluation.js';
 import { parseXml } from '../primitives/xml.js';
 import { readZipText } from '../primitives/zip.js';
-import { testAllure } from '../testing/allure-test.js';
 import { generateDocx } from './compile.js';
 import { GenerationSpecError } from './errors.js';
 import { checkGeneratedPackage } from './structural-checks.js';
 import type { BlockSpec, DocumentSpec, InlineSpec, NumberingSpec, ParagraphSpec, StyleSpec } from './types.js';
-
-const TEST_FEATURE = 'add-text-cross-references';
-const test = testAllure.epic('Document Generation').withLabels({ feature: TEST_FEATURE });
-const refConforming = test
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.5.51' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.18' });
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const EVIDENCE_PATH = path.resolve(__dirname, '../../../../scripts/oracle/word/evidence/issue-1259-word-16.114.json');
@@ -126,7 +119,9 @@ async function specError(spec: DocumentSpec): Promise<GenerationSpecError> {
 }
 
 describe('Traceability: generated text cross-references', () => {
-  refConforming.openspec("[SDX-GEN-127] text cross-references emit REF fields whose cached result is the target's text runs")(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  test(
     "Scenario: text cross-references emit REF fields whose cached result is the target's text runs",
     async () => {
       const spec = agreement([
@@ -166,7 +161,9 @@ describe('Traceability: generated text cross-references', () => {
     },
   );
 
-  refConforming.openspec("[SDX-GEN-128] text cross-reference results equal Word's after-update results")(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  test(
     "Scenario: text cross-reference results equal Word's after-update results",
     async () => {
       const evidence = JSON.parse(readFileSync(EVIDENCE_PATH, 'utf8')) as Evidence;
@@ -218,7 +215,7 @@ describe('Traceability: generated text cross-references', () => {
     },
   );
 
-  test.openspec('[SDX-GEN-129] invalid text cross-references are rejected')(
+  test(
     'Scenario: invalid text cross-references are rejected',
     async () => {
       const target = (runs: InlineSpec[], reference: InlineSpec = tref('t')) => doc([para(runs, { bookmark: 't' }), para([text('See '), reference])]);

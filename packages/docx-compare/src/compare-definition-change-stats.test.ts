@@ -1,13 +1,10 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import JSZip from 'jszip';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { parseXml } from '@usejunior/docx-core';
 import { compareDocuments } from './index.js';
-import { testAllure } from './testing/allure-test.js';
 
-const TEST_FEATURE = 'report-definition-change-statistics';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: TEST_FEATURE });
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const DATE = new Date('2026-12-06T12:00:00Z');
 // Each comparison takes about a second on an idle machine; a shared CI runner can be far slower.
@@ -70,7 +67,7 @@ async function propertyChangeRecords(docx: Buffer, part: string): Promise<number
 }
 
 describe('public comparison statistics report definition formatting changes (#1703)', () => {
-  test.openspec('A style-only redline reports its style definition changes')(
+  test(
     'reports a Normal font-size change in styleDefinitionChanges with every story count at zero',
     async () => {
       const original = await build();
@@ -92,7 +89,7 @@ describe('public comparison statistics report definition formatting changes (#17
     COMPARISON_TIMEOUT_MS,
   );
 
-  test.openspec('A style-only redline reports its style definition changes')(
+  test(
     'counts one record per changed property container across style definitions and the document defaults',
     async () => {
       const original = await build();
@@ -112,7 +109,7 @@ describe('public comparison statistics report definition formatting changes (#17
     COMPARISON_TIMEOUT_MS,
   );
 
-  test.openspec('A list-level indent change reports its numbering level changes')(
+  test(
     'reports a list-level indent change in numberingLevelChanges',
     async () => {
       const original = await build();
@@ -129,7 +126,7 @@ describe('public comparison statistics report definition formatting changes (#17
     COMPARISON_TIMEOUT_MS,
   );
 
-  test.openspec('Definition fields are zero without definition changes')(
+  test(
     'reports zero definition fields for a text edit and an identical pair',
     async () => {
       const original = await build();
@@ -144,7 +141,7 @@ describe('public comparison statistics report definition formatting changes (#17
     COMPARISON_TIMEOUT_MS,
   );
 
-  test.openspec('Definition fields are zero without definition changes')(
+  test(
     'reports zero definition fields and writes no records with format detection off',
     async () => {
       const original = await build();

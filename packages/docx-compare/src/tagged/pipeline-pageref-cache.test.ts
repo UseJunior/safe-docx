@@ -7,7 +7,7 @@
  */
 
 import { DocxArchive, parseXml } from '@usejunior/docx-core';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import {
   buildDocxFromBodyXml,
   completeField,
@@ -15,7 +15,6 @@ import {
   instrText,
   resultText,
 } from '../testing/ooxml-fixtures.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { compareDocumentsAtomizer } from './pipeline.js';
 import {
   acceptAllChanges,
@@ -23,17 +22,6 @@ import {
   rejectAllChanges,
 } from './trackChangesAcceptorAst.js';
 
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({
-    feature: 'In-Place Reconstruction',
-    story: 'TOC PAGEREF Cached Results',
-    severity: 'critical',
-  })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.18' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.5.45' },
-  );
 
 interface TocEntry {
   title: string;
@@ -96,84 +84,55 @@ const ORIGINAL: TocEntry[] = [
 ];
 
 describe('cached PAGEREF comparison (#716)', () => {
-  test('does not mark repaginated cached results as authored changes', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
-    const original = await given('a multi-paragraph TOC with three PAGEREF fields', () =>
-      buildDocxFromBodyXml(tocBody(ORIGINAL)),
-    );
-    const revised = await given('the same TOC after pagination changes every cached result', () =>
-      buildDocxFromBodyXml(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
+  test('does not mark repaginated cached results as authored changes', async () => {
+    const original = await buildDocxFromBodyXml(tocBody(ORIGINAL));
+    const revised = await buildDocxFromBodyXml(
         tocBody(ORIGINAL.map((entry, index) => ({ ...entry, page: String(10 + index) }))),
-      ),
-    );
+      );
 
-    const result = await when('the adaptive in-place comparison runs', () =>
-      compareDocumentsAtomizer(original, revised, {
+    const result = await compareDocumentsAtomizer(original, revised, {
         date: new Date('2026-07-28T12:00:00Z'),
-      }),
-    );
+      });
     const outputXml = await documentXml(result.document);
 
-    await then('the cached page numbers produce no insertion or deletion', async () => {
-      expect(revisionTexts(outputXml)).toEqual([]);
-    });
-    await then('the sole tagged path succeeds', () => {
-      expect(result.engine).toBe('tagged-tree');
-    });
-    await then('both cache-insensitive projections preserve their source TOC', async () => {
-      expect(cacheInsensitiveText(acceptAllChanges(outputXml))).toBe(
-        cacheInsensitiveText(await documentXml(revised)),
-      );
-      expect(cacheInsensitiveText(rejectAllChanges(outputXml))).toBe(
-        cacheInsensitiveText(await documentXml(original)),
-      );
-    });
+    expect(revisionTexts(outputXml)).toEqual([]);
+    expect(result.engine).toBe('tagged-tree');
+    expect(cacheInsensitiveText(acceptAllChanges(outputXml))).toBe(
+      cacheInsensitiveText(await documentXml(revised)),
+    );
+    expect(cacheInsensitiveText(rejectAllChanges(outputXml))).toBe(
+      cacheInsensitiveText(await documentXml(original)),
+    );
   });
 
-  test('still represents a renamed and newly added TOC entry without revising page caches', async ({
-    given,
-    when,
-    then,
-    and,
-  }: AllureBddContext) => {
-    const original = await given('the original three-entry TOC', () =>
-      buildDocxFromBodyXml(tocBody(ORIGINAL)),
-    );
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
+  test('still represents a renamed and newly added TOC entry without revising page caches', async () => {
+    const original = await buildDocxFromBodyXml(tocBody(ORIGINAL));
     const revisedEntries: TocEntry[] = [
       ORIGINAL[0]!,
       { ...ORIGINAL[1]!, title: 'Beta Topic Revised' },
       { title: 'Delta Topic', target: '_Toc250', page: '12' },
       ORIGINAL[2]!,
     ];
-    const revised = await given('a renamed entry and a new entry with stable existing caches', () =>
-      buildDocxFromBodyXml(tocBody(revisedEntries)),
-    );
+    const revised = await buildDocxFromBodyXml(tocBody(revisedEntries));
 
-    const result = await when('the adaptive in-place comparison runs', () =>
-      compareDocumentsAtomizer(original, revised, {
+    const result = await compareDocumentsAtomizer(original, revised, {
         date: new Date('2026-07-28T12:00:00Z'),
-      }),
-    );
+      });
     const outputXml = await documentXml(result.document);
     const revisions = revisionTexts(outputXml);
 
-    await then('the substantive entry edits remain visible', () => {
-      expect(revisions.join(' ')).toContain('Revised');
-      expect(revisions.join(' ')).toContain('Delta Topic');
-    });
-    await and('no cached page number is marked as inserted or deleted', () => {
-      expect(revisions).not.toContainEqual(expect.stringMatching(/^\d+$/u));
-    });
-    await and('accept and reject recover the intended TOC apart from volatile caches', async () => {
-      expect(cacheInsensitiveText(acceptAllChanges(outputXml))).toBe(
-        cacheInsensitiveText(await documentXml(revised)),
-      );
-      expect(cacheInsensitiveText(rejectAllChanges(outputXml))).toBe(
-        cacheInsensitiveText(await documentXml(original)),
-      );
-    });
+    expect(revisions.join(' ')).toContain('Revised');
+    expect(revisions.join(' ')).toContain('Delta Topic');
+    expect(revisions).not.toContainEqual(expect.stringMatching(/^\d+$/u));
+    expect(cacheInsensitiveText(acceptAllChanges(outputXml))).toBe(
+      cacheInsensitiveText(await documentXml(revised)),
+    );
+    expect(cacheInsensitiveText(rejectAllChanges(outputXml))).toBe(
+      cacheInsensitiveText(await documentXml(original)),
+    );
   });
 });

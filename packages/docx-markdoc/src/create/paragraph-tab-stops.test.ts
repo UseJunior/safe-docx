@@ -3,9 +3,8 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { parseXml } from '@usejunior/docx-core';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { creationGrammarHelp } from '../cli-help.js';
 import { defaultPdfRenderTools } from '../pdf/tools.js';
 import { requiredPdfText, runCreateCommand } from './cli-create.js';
@@ -14,16 +13,6 @@ import type { CreationLowering } from './lower.js';
 import { comparePdfWords, projectSourceText } from './oracle.js';
 import { pullCreationEdits } from './pull.js';
 import { paragraphLayoutReadback } from './readback.js';
-
-const TEST_FEATURE = 'add-created-paragraph-tab-stops';
-const test = testAllure
-  .epic('DOCX Markdoc')
-  .withLabels({
-    feature: TEST_FEATURE,
-    story: 'Issue 1710 tab stops on created paragraph layout',
-    severity: 'critical',
-  })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.1.38' });
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const TAB = '\t';
@@ -211,7 +200,8 @@ async function pdfWords(pdf: string): Promise<Array<{ xMin: number; yMin: number
 const STYLE_PROFILE = { paragraphStyles: { 'Contents Line': { align: 'left', tabs: '0.5 left, 6.5 right dot' } } } as const;
 
 describe('Traceability: tab stops on created paragraph layout', () => {
-  test.openspec('[SDX-MDOC-PARATABS-01] paragraph-layout tabs write tab stops and tab runs, verified')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.38
+  test(
     'Scenario: paragraph-layout tabs write tab stops and tab runs, verified',
     async () => {
       const created = await createDocumentFromMarkdoc(AGREEMENT);
@@ -304,7 +294,8 @@ describe('Traceability: tab stops on created paragraph layout', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-PARATABS-02] tab stops place text where they say in a rendered page')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.38
+  test(
     'Scenario: tab stops place text where they say in a rendered page',
     async () => {
       const created = await createDocumentFromMarkdoc(WRAPPING);
@@ -481,7 +472,8 @@ describe('Traceability: tab stops on created paragraph layout', () => {
     180_000,
   );
 
-  test.openspec('[SDX-MDOC-PARATABS-03] verification fails when a tab stop or tab run is lost')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.38
+  test(
     'Scenario: verification fails when a tab stop or tab run is lost',
     async () => {
       const lostStop = await verificationFailure(AGREEMENT, { transformLowering: rewriteFirstTabbed((paragraph) => { delete paragraph.tabs; }) });
@@ -526,7 +518,8 @@ describe('Traceability: tab stops on created paragraph layout', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-PARATABS-04] a malformed tabs value or a TAB Markdown would drop fails closed')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.38
+  test(
     'Scenario: a malformed tabs value or a TAB Markdown would drop fails closed',
     async () => {
       const tagged = (tabs: string) => `{% paragraph-layout tabs="${tabs}" %}A${TAB}B{% /paragraph-layout %}\n`;
@@ -590,7 +583,8 @@ describe('Traceability: tab stops on created paragraph layout', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-PARATABS-05] a named profile style carries tab stops a paragraph adds to')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.38
+  test(
     'Scenario: a named profile style carries tab stops a paragraph adds to',
     async () => {
       const source = [
@@ -629,7 +623,8 @@ describe('Traceability: tab stops on created paragraph layout', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-PARATABS-06] pull writes TABs and tab stops back as paragraph-layout')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.38
+  test(
     'Scenario: pull writes TABs and tab stops back as paragraph-layout',
     async () => {
       const base = await createDocumentFromMarkdoc(AGREEMENT);

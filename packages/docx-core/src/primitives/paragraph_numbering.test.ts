@@ -1,5 +1,4 @@
-import { describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { getParagraphBookmarkId, insertParagraphBookmarks } from './bookmarks.js';
 import { getDirectChildrenByName } from './dom-helpers.js';
 import { OOXML, W } from './namespaces.js';
@@ -12,14 +11,6 @@ import { createRevisionContext, createRevisionIdState } from './track-changes-em
 import { parseXml, serializeXml } from './xml.js';
 
 const W_NS = OOXML.W_NS;
-const test = testAllure.epic('Document Comparison').withLabels({
-  feature: 'Add Paragraph Numbering Formatting',
-});
-const numberingConformanceTest = test.conformance(
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.1.19' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.9.18' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.9.3' },
-);
 
 function makeDocument(bodyXml: string): Document {
   const doc = parseXml(
@@ -59,7 +50,10 @@ function attr(el: Element, name: string): string | null {
 }
 
 describe('direct paragraph numbering mutation', () => {
-  numberingConformanceTest('sets a validated reference in schema order and preserves unrelated properties', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.19
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.3
+  test('sets a validated reference in schema order and preserves unrelated properties', () => {
     const doc = makeDocument(
       '<w:p><w:pPr><w:pStyle w:val="Body"/><w:spacing w:after="120"/></w:pPr><w:r><w:t>Alpha</w:t></w:r></w:p>',
     );

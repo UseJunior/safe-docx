@@ -10,20 +10,9 @@
  */
 
 import { readFileSync } from 'node:fs';
-import { describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { sha256, REAL_CORPUS_ENV } from './real-corpus-fixtures.js';
 import { authoredPairOutcome, authoredPairPaths, authoredPairs, missingAuthoredPairs } from '../testing/authoredPairs.js';
-
-const TEST_FEATURE = 'docx-comparison';
-
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({
-    feature: TEST_FEATURE,
-    story: 'Authored Corpus Pairs',
-    severity: 'critical',
-  });
 
 const CORPUS_ROOT = process.env[REAL_CORPUS_ENV] ?? '';
 /** The largest pairs (UK MSC, ~800 REF fields) compare and prove within this. */

@@ -1,4 +1,4 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { parseXml, serializeXml } from '@usejunior/docx-core';
@@ -8,7 +8,6 @@ import { openDocument } from './open_document.js';
 import { type DocxSession } from '../session/manager.js';
 import { MCP_TOOLS } from '../server.js';
 import { makeDocxWithDocumentXml } from '../testing/docx_test_utils.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import {
   assertSuccess,
   registerCleanup,
@@ -16,7 +15,6 @@ import {
   createTrackedTempDir,
 } from '../testing/session-test-utils.js';
 
-const TEST_FEATURE = 'add-accept-tracked-changes';
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
 // ── XML builder helpers ─────────────────────────────────────────────
@@ -58,12 +56,7 @@ function getBodyText(doc: Document): string {
 // ── Tests ───────────────────────────────────────────────────────────
 
 describe('Traceability: Accept Tracked Changes', () => {
-  const test = testAllure.epic('Document Editing').withLabels({ feature: TEST_FEATURE });
-  const humanReadableTest = test.allure({
-    tags: ['human-readable'],
-    parameters: { audience: 'non-technical' },
-  });
-  registerCleanup();
+      registerCleanup();
 
   // ── Spec: docx-primitives — Tracked Change Acceptance Engine ────
   // These tests map to the docx-primitives spec (not mcp-server), so they
@@ -72,44 +65,38 @@ describe('Traceability: Accept Tracked Changes', () => {
 
   test(
     'Scenario: accept insertions by unwrapping w:ins wrappers',
-    async ({ when, then, attachPrettyJson }: AllureBddContext) => {
+    async () => {
       const mgr = createTestSessionManager();
       const dir = await createTrackedTempDir();
 
       const bodyXml = `<w:p><w:ins w:id="1" w:author="A"><w:r><w:t>new text</w:t></w:r></w:ins></w:p>`;
       const filePath = await writeTestDocx(dir, 'ins.docx', bodyXml);
-      await attachPrettyJson('input-body-xml', bodyXml);
 
-      const result = await when('Call accept_changes tool', () =>
-        acceptChangesTool(mgr, { file_path: filePath }),
-      );
+      const result = await acceptChangesTool(mgr, { file_path: filePath });
       assertSuccess(result, 'accept_changes');
-      await attachPrettyJson('result', result);
 
-      await then('No w:ins elements remain', async () => {
+      {
         const session = (await mgr.getSessionByFilePath(filePath)) as DocxSession;
         const xml = serializeDoc(session);
         const dom = parseDocXml(xml);
         expect(hasElement(dom, 'ins')).toBe(false);
-      });
+      }
 
-      await then('Promoted run with text present in parent w:p', async () => {
+      {
         const session = (await mgr.getSessionByFilePath(filePath)) as DocxSession;
         const xml = serializeDoc(session);
         const dom = parseDocXml(xml);
         expect(getBodyText(dom)).toContain('new text');
         expect(hasElement(dom, 'r')).toBe(true);
-      });
+      }
 
-      await then('Stats: insertionsAccepted >= 1', () => {
-        expect(result.insertionsAccepted).toBeGreaterThanOrEqual(1);
-      });
+      expect(result.insertionsAccepted).toBeGreaterThanOrEqual(1);
     },
   );
 
   test(
     'Scenario: accept deletions by removing w:del elements and content',
-    async ({ when, then, attachPrettyJson }: AllureBddContext) => {
+    async () => {
       const mgr = createTestSessionManager();
       const dir = await createTrackedTempDir();
 
@@ -118,41 +105,36 @@ describe('Traceability: Accept Tracked Changes', () => {
         `<w:del w:id="2" w:author="A"><w:r><w:delText>old text</w:delText></w:r></w:del></w:p>`;
       const filePath = await writeTestDocx(dir, 'del.docx', bodyXml);
 
-      const result = await when('Call accept_changes tool', () =>
-        acceptChangesTool(mgr, { file_path: filePath }),
-      );
+      const result = await acceptChangesTool(mgr, { file_path: filePath });
       assertSuccess(result, 'accept_changes');
-      await attachPrettyJson('result', result);
 
-      await then('No w:del elements remain', async () => {
+      {
         const session = (await mgr.getSessionByFilePath(filePath)) as DocxSession;
         const xml = serializeDoc(session);
         const dom = parseDocXml(xml);
         expect(hasElement(dom, 'del')).toBe(false);
-      });
+      }
 
-      await then('No w:delText elements remain', async () => {
+      {
         const session = (await mgr.getSessionByFilePath(filePath)) as DocxSession;
         const xml = serializeDoc(session);
         const dom = parseDocXml(xml);
         expect(hasElement(dom, 'delText')).toBe(false);
-      });
+      }
 
-      await then('"old text" not present in document body', async () => {
+      {
         const session = (await mgr.getSessionByFilePath(filePath)) as DocxSession;
         const xml = serializeDoc(session);
         expect(xml).not.toContain('old text');
-      });
+      }
 
-      await then('Stats: deletionsAccepted >= 1', () => {
-        expect(result.deletionsAccepted).toBeGreaterThanOrEqual(1);
-      });
+      expect(result.deletionsAccepted).toBeGreaterThanOrEqual(1);
     },
   );
 
   test(
     'Scenario: accept property changes by removing change records',
-    async ({ when, then, attachPrettyJson }: AllureBddContext) => {
+    async () => {
       const mgr = createTestSessionManager();
       const dir = await createTrackedTempDir();
 
@@ -166,38 +148,33 @@ describe('Traceability: Accept Tracked Changes', () => {
         `<w:p><w:r><w:t>cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`;
       const filePath = await writeTestDocx(dir, 'prchange.docx', bodyXml);
 
-      const result = await when('Call accept_changes tool', () =>
-        acceptChangesTool(mgr, { file_path: filePath }),
-      );
+      const result = await acceptChangesTool(mgr, { file_path: filePath });
       assertSuccess(result, 'accept_changes');
-      await attachPrettyJson('result', result);
 
-      await then('No *PrChange elements remain', async () => {
+      {
         const session = (await mgr.getSessionByFilePath(filePath)) as DocxSession;
         const xml = serializeDoc(session);
         const dom = parseDocXml(xml);
         for (const local of ['rPrChange', 'pPrChange', 'sectPrChange', 'tblPrChange', 'trPrChange', 'tcPrChange']) {
           expect(hasElement(dom, local)).toBe(false);
         }
-      });
+      }
 
-      await then('Current formatting preserved', async () => {
+      {
         const session = (await mgr.getSessionByFilePath(filePath)) as DocxSession;
         const xml = serializeDoc(session);
         const dom = parseDocXml(xml);
         expect(hasElement(dom, 'b')).toBe(true);
         expect(hasElement(dom, 'pStyle')).toBe(true);
-      });
+      }
 
-      await then('Stats: propertyChangesResolved >= 1', () => {
-        expect(result.propertyChangesResolved).toBeGreaterThanOrEqual(1);
-      });
+      expect(result.propertyChangesResolved).toBeGreaterThanOrEqual(1);
     },
   );
 
   test(
     'Scenario: accept moves by keeping destination and removing source',
-    async ({ when, then, attachPrettyJson }: AllureBddContext) => {
+    async () => {
       const mgr = createTestSessionManager();
       const dir = await createTrackedTempDir();
 
@@ -210,28 +187,25 @@ describe('Traceability: Accept Tracked Changes', () => {
         `<w:moveToRangeEnd w:id="22"/></w:p>`;
       const filePath = await writeTestDocx(dir, 'move.docx', bodyXml);
 
-      const result = await when('Call accept_changes tool', () =>
-        acceptChangesTool(mgr, { file_path: filePath }),
-      );
+      const result = await acceptChangesTool(mgr, { file_path: filePath });
       assertSuccess(result, 'accept_changes');
-      await attachPrettyJson('result', result);
 
-      await then('w:moveFrom removed', async () => {
+      {
         const session = (await mgr.getSessionByFilePath(filePath)) as DocxSession;
         const xml = serializeDoc(session);
         const dom = parseDocXml(xml);
         expect(hasElement(dom, 'moveFrom')).toBe(false);
-      });
+      }
 
-      await then('w:moveTo unwrapped, content at destination', async () => {
+      {
         const session = (await mgr.getSessionByFilePath(filePath)) as DocxSession;
         const xml = serializeDoc(session);
         const dom = parseDocXml(xml);
         expect(hasElement(dom, 'moveTo')).toBe(false);
         expect(getBodyText(dom)).toContain('moved text');
-      });
+      }
 
-      await then('No move range markers remain', async () => {
+      {
         const session = (await mgr.getSessionByFilePath(filePath)) as DocxSession;
         const xml = serializeDoc(session);
         const dom = parseDocXml(xml);
@@ -239,17 +213,15 @@ describe('Traceability: Accept Tracked Changes', () => {
         expect(hasElement(dom, 'moveFromRangeEnd')).toBe(false);
         expect(hasElement(dom, 'moveToRangeStart')).toBe(false);
         expect(hasElement(dom, 'moveToRangeEnd')).toBe(false);
-      });
+      }
 
-      await then('Stats: movesResolved >= 1', () => {
-        expect(result.movesResolved).toBeGreaterThanOrEqual(1);
-      });
+      expect(result.movesResolved).toBeGreaterThanOrEqual(1);
     },
   );
 
   test(
     'Scenario: bottom-up processing resolves nested revisions',
-    async ({ when, then, attachPrettyJson }: AllureBddContext) => {
+    async () => {
       const mgr = createTestSessionManager();
       const dir = await createTrackedTempDir();
 
@@ -260,35 +232,26 @@ describe('Traceability: Accept Tracked Changes', () => {
         `</w:ins></w:p>`;
       const filePath = await writeTestDocx(dir, 'nested.docx', bodyXml);
 
-      const result = await when('Call accept_changes tool', () =>
-        acceptChangesTool(mgr, { file_path: filePath }),
-      );
+      const result = await acceptChangesTool(mgr, { file_path: filePath });
       assertSuccess(result, 'accept_changes');
-      await attachPrettyJson('result', result);
 
       const session = (await mgr.getSessionByFilePath(filePath)) as DocxSession;
       const xml = serializeDoc(session);
       const dom = parseDocXml(xml);
 
-      await then('Inner w:del removed (deleted text gone)', () => {
-        expect(hasElement(dom, 'del')).toBe(false);
-        expect(xml).not.toContain('deleted inside ins');
-      });
+      expect(hasElement(dom, 'del')).toBe(false);
+      expect(xml).not.toContain('deleted inside ins');
 
-      await then('Outer w:ins unwrapped ("kept" text remains)', () => {
-        expect(hasElement(dom, 'ins')).toBe(false);
-        expect(getBodyText(dom)).toContain('kept');
-      });
+      expect(hasElement(dom, 'ins')).toBe(false);
+      expect(getBodyText(dom)).toContain('kept');
 
-      await then('No orphaned elements remain', () => {
-        expect(hasElement(dom, 'delText')).toBe(false);
-      });
+      expect(hasElement(dom, 'delText')).toBe(false);
     },
   );
 
   test(
     'Scenario: orphaned moves handled with safe fallback',
-    async ({ when, then }: AllureBddContext) => {
+    async () => {
       const mgr = createTestSessionManager();
       const dir = await createTrackedTempDir();
 
@@ -298,32 +261,26 @@ describe('Traceability: Accept Tracked Changes', () => {
         `<w:p><w:moveTo w:id="41" w:author="A"><w:r><w:t>orphan dest</w:t></w:r></w:moveTo></w:p>`;
       const filePath = await writeTestDocx(dir, 'orphan-move.docx', bodyXml);
 
-      const result = await when('Call accept_changes tool', () =>
-        acceptChangesTool(mgr, { file_path: filePath }),
-      );
+      const result = await acceptChangesTool(mgr, { file_path: filePath });
       assertSuccess(result, 'accept_changes');
 
       const session = (await mgr.getSessionByFilePath(filePath)) as DocxSession;
       const xml = serializeDoc(session);
       const dom = parseDocXml(xml);
 
-      await then('Orphaned moveFrom removed entirely', () => {
-        expect(hasElement(dom, 'moveFrom')).toBe(false);
-        expect(xml).not.toContain('orphan source');
-      });
+      expect(hasElement(dom, 'moveFrom')).toBe(false);
+      expect(xml).not.toContain('orphan source');
 
-      await then('Orphaned moveTo unwrapped, children promoted', () => {
-        expect(hasElement(dom, 'moveTo')).toBe(false);
-        expect(getBodyText(dom)).toContain('orphan dest');
-      });
+      expect(hasElement(dom, 'moveTo')).toBe(false);
+      expect(getBodyText(dom)).toContain('orphan dest');
     },
   );
 
   // ── Spec: mcp-server — Accept Tracked Changes Tool ─────────────
 
-  humanReadableTest.openspec('accept_changes produces clean document body with no revision markup')(
+  test(
     'Scenario: accept_changes produces clean document body with no revision markup',
-    async ({ when, then, attachPrettyJson }: AllureBddContext) => {
+    async () => {
       const mgr = createTestSessionManager();
       const dir = await createTrackedTempDir();
 
@@ -337,20 +294,15 @@ describe('Traceability: Accept Tracked Changes', () => {
         `<w:p><w:moveTo w:id="54" w:author="A"><w:r><w:t>move dst</w:t></w:r></w:moveTo></w:p>`;
       const filePath = await writeTestDocx(dir, 'mixed.docx', bodyXml);
 
-      const result = await when('Call accept_changes with file_path', () =>
-        acceptChangesTool(mgr, { file_path: filePath }),
-      );
+      const result = await acceptChangesTool(mgr, { file_path: filePath });
       assertSuccess(result, 'accept_changes');
-      await attachPrettyJson('result', result);
 
-      await then('Response includes correct stat counts', () => {
-        expect(result.insertionsAccepted).toBeGreaterThanOrEqual(1);
-        expect(result.deletionsAccepted).toBeGreaterThanOrEqual(1);
-        expect(result.movesResolved).toBeGreaterThanOrEqual(1);
-        expect(result.propertyChangesResolved).toBeGreaterThanOrEqual(1);
-      });
+      expect(result.insertionsAccepted).toBeGreaterThanOrEqual(1);
+      expect(result.deletionsAccepted).toBeGreaterThanOrEqual(1);
+      expect(result.movesResolved).toBeGreaterThanOrEqual(1);
+      expect(result.propertyChangesResolved).toBeGreaterThanOrEqual(1);
 
-      await then('Re-reading session shows no revision markup', async () => {
+      {
         const session = (await mgr.getSessionByFilePath(filePath)) as DocxSession;
         const xml = serializeDoc(session);
         const dom = parseDocXml(xml);
@@ -359,13 +311,13 @@ describe('Traceability: Accept Tracked Changes', () => {
         expect(hasElement(dom, 'moveFrom')).toBe(false);
         expect(hasElement(dom, 'moveTo')).toBe(false);
         expect(hasElement(dom, 'rPrChange')).toBe(false);
-      });
+      }
     },
   );
 
-  humanReadableTest.openspec('accepted document opens cleanly in Microsoft Word')(
+  test(
     'Scenario: accepted document opens cleanly in Microsoft Word (well-formed XML proxy)',
-    async ({ when, then }: AllureBddContext) => {
+    async () => {
       const mgr = createTestSessionManager();
       const dir = await createTrackedTempDir();
 
@@ -378,20 +330,18 @@ describe('Traceability: Accept Tracked Changes', () => {
         `<w:r><w:t>para</w:t></w:r></w:p>`;
       const filePath = await writeTestDocx(dir, 'wellformed.docx', bodyXml);
 
-      const result = await when('Call accept_changes', () =>
-        acceptChangesTool(mgr, { file_path: filePath }),
-      );
+      const result = await acceptChangesTool(mgr, { file_path: filePath });
       assertSuccess(result, 'accept_changes');
 
-      await then('Output XML parses without errors', async () => {
+      {
         const session = (await mgr.getSessionByFilePath(filePath)) as DocxSession;
         const xml = serializeDoc(session);
         // If parseDocXml throws, the step fails
         const dom = parseDocXml(xml);
         expect(dom).toBeTruthy();
-      });
+      }
 
-      await then('No revision elements exist', async () => {
+      {
         const session = (await mgr.getSessionByFilePath(filePath)) as DocxSession;
         const xml = serializeDoc(session);
         const dom = parseDocXml(xml);
@@ -403,13 +353,13 @@ describe('Traceability: Accept Tracked Changes', () => {
         for (const local of forbidden) {
           expect(hasElement(dom, local)).toBe(false);
         }
-      });
+      }
     },
   );
 
-  humanReadableTest.openspec('original document is not mutated')(
+  test(
     'Scenario: original document is not mutated',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       const mgr = createTestSessionManager();
       const dir = await createTrackedTempDir();
 
@@ -418,47 +368,37 @@ describe('Traceability: Accept Tracked Changes', () => {
       const filePath = await writeTestDocx(dir, 'immutable.docx', bodyXml);
 
       // Open session and snapshot originalBuffer
-      const opened = await given('Open session', () =>
-        openDocument(mgr, { file_path: filePath }),
-      );
+      const opened = await openDocument(mgr, { file_path: filePath });
       assertSuccess(opened, 'open');
 
       const session = (await mgr.getSessionByFilePath(filePath)) as DocxSession;
       const snapshotBefore = Buffer.from(session.originalBuffer);
 
-      await when('Call accept_changes', () =>
-        acceptChangesTool(mgr, { file_path: filePath }),
-      );
+      await acceptChangesTool(mgr, { file_path: filePath });
 
-      await then('originalBuffer is byte-identical to snapshot', () => {
-        expect(session.originalBuffer.equals(snapshotBefore)).toBe(true);
-      });
+      expect(session.originalBuffer.equals(snapshotBefore)).toBe(true);
     },
   );
 
   // ── Additional edge case tests ────────────────────────────────────
 
-  test('Empty document (no tracked changes) returns zero stats', async ({ when, then }: AllureBddContext) => {
+  test('Empty document (no tracked changes) returns zero stats', async () => {
     const mgr = createTestSessionManager();
     const dir = await createTrackedTempDir();
 
     const bodyXml = `<w:p><w:r><w:t>clean paragraph</w:t></w:r></w:p>`;
     const filePath = await writeTestDocx(dir, 'clean.docx', bodyXml);
 
-    const result = await when('Call accept_changes', () =>
-      acceptChangesTool(mgr, { file_path: filePath }),
-    );
+    const result = await acceptChangesTool(mgr, { file_path: filePath });
     assertSuccess(result, 'accept_changes');
 
-    await then('All stats are 0', () => {
-      expect(result.insertionsAccepted).toBe(0);
-      expect(result.deletionsAccepted).toBe(0);
-      expect(result.movesResolved).toBe(0);
-      expect(result.propertyChangesResolved).toBe(0);
-    });
+    expect(result.insertionsAccepted).toBe(0);
+    expect(result.deletionsAccepted).toBe(0);
+    expect(result.movesResolved).toBe(0);
+    expect(result.propertyChangesResolved).toBe(0);
   });
 
-  test('Full-paragraph deletion removes entire paragraph', async ({ when, then }: AllureBddContext) => {
+  test('Full-paragraph deletion removes entire paragraph', async () => {
     const mgr = createTestSessionManager();
     const dir = await createTrackedTempDir();
 
@@ -467,12 +407,10 @@ describe('Traceability: Accept Tracked Changes', () => {
       `<w:p><w:del w:id="80" w:author="A"><w:r><w:delText>whole para deleted</w:delText></w:r></w:del></w:p>`;
     const filePath = await writeTestDocx(dir, 'full-para-del.docx', bodyXml);
 
-    const result = await when('Call accept_changes', () =>
-      acceptChangesTool(mgr, { file_path: filePath }),
-    );
+    const result = await acceptChangesTool(mgr, { file_path: filePath });
     assertSuccess(result, 'accept_changes');
 
-    await then('Deleted paragraph is removed from body', async () => {
+    {
       const session = (await mgr.getSessionByFilePath(filePath)) as DocxSession;
       const xml = serializeDoc(session);
       const dom = parseDocXml(xml);
@@ -481,7 +419,7 @@ describe('Traceability: Accept Tracked Changes', () => {
       // Should only have the kept paragraph (+ possibly bookmarked paras from normalization)
       expect(xml).not.toContain('whole para deleted');
       expect(getBodyText(dom)).toContain('kept paragraph');
-    });
+    }
   });
 
   // ── Tool registration check ───────────────────────────────────────

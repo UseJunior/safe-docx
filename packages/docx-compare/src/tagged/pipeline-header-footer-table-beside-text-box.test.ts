@@ -28,24 +28,12 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxArchive, DocxDocument, OOXML, parseXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml, COMPLETE_PAGE_FIELD } from '../testing/ooxml-fixtures.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { extractRoundTripComparisonText } from '../fieldComparisonSemantics.js';
 import { compareDocumentsAtomizer, type TaggedCompareResult } from './pipeline.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
-
-const TEST_FEATURE = 'add-markdoc-header-footer-authoring';
-
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE, severity: 'critical' })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.17' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.12' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.5' },
-  );
 
 const W_NS = OOXML.W_NS;
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -274,13 +262,12 @@ async function boxRunRevisions(buffer: Buffer, kind: Kind): Promise<number> {
 }
 
 async function expectProjections(
-  { then }: Pick<AllureBddContext, 'then'>,
   kind: Kind,
   original: Buffer,
   revised: Buffer,
   result: TaggedCompareResult,
 ): Promise<void> {
-  await then(`the ${kind} shows the revised table and box after Accept All and the original after Reject All, with both appliers`, async () => {
+  {
     for (const applier of ['ast', 'core'] as const) {
       const expectedAccepted = await projectedPart(revised, kind, 'accept', applier);
       const expectedRejected = await projectedPart(original, kind, 'reject', applier);
@@ -288,12 +275,10 @@ async function expectProjections(
       expect(await projectedPart(result.document, kind, 'accept', applier), applier).toEqual(expectedAccepted);
       expect(await projectedPart(result.document, kind, 'reject', applier), applier).toEqual(expectedRejected);
     }
-  });
-  await then('body text round-trips', async () => {
-    expect(await bodyText(result.document, acceptAllChanges)).toBe(await bodyText(revised, acceptAllChanges));
-    expect(await bodyText(result.document, rejectAllChanges)).toBe(await bodyText(original, rejectAllChanges));
-  });
-  await then('the compared package passes the emitted-document schema gate', () => assertSchema(result.document, kind));
+  }
+  expect(await bodyText(result.document, acceptAllChanges)).toBe(await bodyText(revised, acceptAllChanges));
+  expect(await bodyText(result.document, rejectAllChanges)).toBe(await bodyText(original, rejectAllChanges));
+  await assertSchema(result.document, kind);
 }
 
 interface BesideBoxCase {
@@ -337,24 +322,24 @@ describe('a header or footer table row inserted or deleted beside a text box (#1
   for (const kind of ['header', 'footer'] as const) {
     for (const flavour of ['VML', 'DrawingML'] as const) {
       for (const besideCase of BESIDE_BOX_CASES) {
-        test.openspec('[SDX-CMP-STORY-07] Header and footer table rows are tracked as whole-row revisions')(
+        // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+        // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+        // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+        test(
           `tracks ${besideCase.name} in a ${kind} with a ${flavour} text box`,
-          async ({ given, when, then }: AllureBddContext) => {
-            const [original, revised] = await given(`a default ${kind} table beside a ${flavour} text box; the revision has ${besideCase.name}, beside a body edit`, () =>
-              Promise.all([
+          async () => {
+            const [original, revised] = await Promise.all([
                 storyPackage('Body draft', kind, besideBoxStory(flavour, besideCase.original)),
                 storyPackage('Body final', kind, besideBoxStory(flavour, besideCase.revised)),
-              ]));
-            const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-            await then(`nothing is left unrepresented and the ${kind} carries the whole-row markers, none around a cell`, async () => {
-              expect(result.unrepresentedChanges).toBeUndefined();
-              expect(await rowRevisions(result.document, kind)).toEqual({ ...besideCase.markers, wrappedCells: 0 });
-            });
-            await then('a changed box text is tracked inside the box', async () => {
+              ]);
+            const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+            expect(result.unrepresentedChanges).toBeUndefined();
+            expect(await rowRevisions(result.document, kind)).toEqual({ ...besideCase.markers, wrappedCells: 0 });
+            {
               const changed = besideCase.original.box !== besideCase.revised.box;
               expect((await boxRunRevisions(result.document, kind)) > 0).toBe(changed);
-            });
-            await expectProjections({ then }, kind, original, revised, result);
+            }
+            await expectProjections(kind, original, revised, result);
           },
         );
       }
@@ -369,25 +354,25 @@ describe('a header or footer table row inserted or deleted beside a text box (#1
 describe('a header or footer table row inserted beside a text box the part gains or loses (#1469)', { timeout: LOAD_SENSITIVE_TIMEOUT_MS }, () => {
   for (const kind of ['header', 'footer'] as const) {
     for (const lifecycle of ['gains', 'loses'] as const) {
-      test.openspec('[SDX-CMP-STORY-07] Header and footer table rows are tracked as whole-row revisions')(
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+      // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+      test(
         `tracks a row inserted beside a kept text box in a ${kind} that ${lifecycle} another DrawingML text box`,
-        async ({ given, when, then }: AllureBddContext) => {
+        async () => {
           // A kept box stays in the part, so the part's own scaffold still holds a text box.
           const kept = textBox('DrawingML', paragraph(text('Confidential')));
           const added = textBox('DrawingML', paragraph(text('Draft')), 2);
           const [withoutBox, withBox] = [table(COMPANY) + kept, table(COMPANY) + kept + added];
-          const [original, revised] = await given(`a default ${kind} table beside a kept text box that gains a row while the ${kind} ${lifecycle} another text box, beside a body edit`, () =>
-            Promise.all([
+          const [original, revised] = await Promise.all([
               storyPackage('Body draft', kind, lifecycle === 'gains' ? withoutBox : withBox),
               storyPackage('Body final', kind, (lifecycle === 'gains' ? withBox : withoutBox)
                 .replace(COMPANY, COMPANY + ADDRESS)),
-            ]));
-          const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-          await then(`nothing is left unrepresented and the ${kind} carries one inserted-row marker`, async () => {
-            expect(result.unrepresentedChanges).toBeUndefined();
-            expect(await rowRevisions(result.document, kind)).toEqual({ inserted: 1, deleted: 0, wrappedCells: 0 });
-          });
-          await expectProjections({ then }, kind, original, revised, result);
+            ]);
+          const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+          expect(result.unrepresentedChanges).toBeUndefined();
+          expect(await rowRevisions(result.document, kind)).toEqual({ inserted: 1, deleted: 0, wrappedCells: 0 });
+          await expectProjections(kind, original, revised, result);
         },
       );
     }
@@ -438,9 +423,12 @@ describe('a cell added or removed beside a cell-level content control in a heade
       for (const cellCase of CELL_CONTROL_CASES) {
         for (const besideOrdinaryEdit of [false, true]) {
           const name = besideOrdinaryEdit ? ' beside an edit to the part\'s own text' : '';
-          test.openspec('[SDX-CMP-STORY-07] Header and footer table rows are tracked as whole-row revisions')(
+          // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+          // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+          // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+          test(
             `replaces the row with ${cellCase.name} a cell-level content control in a ${kind} ${flavour} text box${name}`,
-            async ({ given, when, then }: AllureBddContext) => {
+            async () => {
               // The grid holds three columns; a short row leaves the rest after its cells.
               const part = (cells: string[], ownText: string): string => {
                 const short = controlRow(...cells).replace('<w:tr>', '<w:tr><w:trPr><w:gridAfter w:val="1"/></w:trPr>');
@@ -448,25 +436,22 @@ describe('a cell added or removed beside a cell-level content control in a heade
                   .replace('</w:tblGrid>', '<w:gridCol w:w="3000"/></w:tblGrid>');
                 return paragraph(text(ownText)) + textBox(flavour, box + paragraph(text('Box')));
               };
-              const [original, revised] = await given(`a ${flavour} text box table whose row has ${cellCase.name} a cell-level content control, beside a body edit`, () =>
-                Promise.all([
+              const [original, revised] = await Promise.all([
                   storyPackage('Body draft', kind, part(cellCase.original, 'Draft')),
                   storyPackage('Body final', kind, part(cellCase.revised, besideOrdinaryEdit ? 'Final' : 'Draft')),
-                ]));
-              const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-              await then(`nothing is left unrepresented and the ${kind} replaces the row, with no revision around a cell`, async () => {
-                expect(result.unrepresentedChanges).toBeUndefined();
-                expect(await rowRevisions(result.document, kind)).toEqual({ inserted: 1, deleted: 1, wrappedCells: 0 });
-              });
-              await then('each projection keeps one whole content control, with both appliers', async () => {
+                ]);
+              const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+              expect(result.unrepresentedChanges).toBeUndefined();
+              expect(await rowRevisions(result.document, kind)).toEqual({ inserted: 1, deleted: 1, wrappedCells: 0 });
+              {
                 for (const applier of ['ast', 'core'] as const) {
                   expect(await projectedControls(result.document, PART_PATH(kind), 'accept', applier), applier)
                     .toEqual(await projectedControls(revised, PART_PATH(kind), 'none', 'ast'));
                   expect(await projectedControls(result.document, PART_PATH(kind), 'reject', applier), applier)
                     .toEqual(await projectedControls(original, PART_PATH(kind), 'none', 'ast'));
                 }
-              });
-              await expectProjections({ then }, kind, original, revised, result);
+              }
+              await expectProjections(kind, original, revised, result);
             },
           );
         }
@@ -482,21 +467,23 @@ describe('a cell added or removed beside a cell-level content control in a heade
 describe('a cell added or removed beside a cell-level content control in a body text box (#1483)', { timeout: LOAD_SENSITIVE_TIMEOUT_MS }, () => {
   for (const flavour of ['VML', 'DrawingML'] as const) {
     for (const cellCase of CELL_CONTROL_CASES) {
-      test.openspec('[SDX-COMPTABLE-12] a row holding a cell-level content control emits a native row replacement')(
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+      // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+      test(
         `replaces the row with ${cellCase.name} a cell-level content control in a ${flavour} body text box`,
-        async ({ given, when, then }: AllureBddContext) => {
+        async () => {
           const body = (cells: string[], ownText: string): string => {
             const short = controlRow(...cells).replace('<w:tr>', '<w:tr><w:trPr><w:gridAfter w:val="1"/></w:trPr>');
             const box = table(cells.length > 0 ? controlRow(...cells) : short)
               .replace('</w:tblGrid>', '<w:gridCol w:w="3000"/></w:tblGrid>');
             return paragraph(text(ownText)) + textBox(flavour, box + paragraph(text('Box')));
           };
-          const [original, revised] = await given(`a ${flavour} body text box table whose row has ${cellCase.name} a cell-level content control, beside a body edit`, () =>
-            Promise.all([
+          const [original, revised] = await Promise.all([
               buildDocxFromBodyXml(body(cellCase.original, 'Body draft'), [], BODY_NAMESPACE_OPTIONS),
               buildDocxFromBodyXml(body(cellCase.revised, 'Body final'), [], BODY_NAMESPACE_OPTIONS),
-            ]));
-          const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+            ]);
+          const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
           const BODY = 'word/document.xml';
           const boxes = async (buffer: Buffer, projection: Projection | 'none', applier: 'ast' | 'core') => {
             let archive = await DocxArchive.load(buffer);
@@ -512,7 +499,7 @@ describe('a cell added or removed beside a cell-level content control in a body 
               : projection === 'accept' ? acceptAllChanges : rejectAllChanges;
             return partView(project(xml)).boxes;
           };
-          await then('nothing is left unrepresented and the box table replaces the row, with no revision around a cell', async () => {
+          {
             expect(result.unrepresentedChanges).toBeUndefined();
             const document = parseXml(await (await DocxArchive.load(result.document)).getDocumentXml());
             const markers = Array.from(document.getElementsByTagNameNS(W_NS, 'trPr')).flatMap(elementChildren);
@@ -522,8 +509,8 @@ describe('a cell added or removed beside a cell-level content control in a body 
               .filter((element) => isW(element, 'ins', 'del', 'moveFrom', 'moveTo'))
               .filter((wrapper) => elementChildren(wrapper).some((child) => isW(child, 'tr', 'tc', 'sdt')));
             expect(wrapped).toHaveLength(0);
-          });
-          await then('the box shows the revised table and control after Accept All and the original after Reject All, with both appliers', async () => {
+          }
+          {
             for (const applier of ['ast', 'core'] as const) {
               expect(await boxes(result.document, 'accept', applier), applier).toEqual(await boxes(revised, 'none', 'ast'));
               expect(await boxes(result.document, 'reject', applier), applier).toEqual(await boxes(original, 'none', 'ast'));
@@ -534,8 +521,8 @@ describe('a cell added or removed beside a cell-level content control in a body 
             }
             expect(await bodyText(result.document, acceptAllChanges)).toBe(await bodyText(revised, acceptAllChanges));
             expect(await bodyText(result.document, rejectAllChanges)).toBe(await bodyText(original, rejectAllChanges));
-          });
-          await then('the compared package passes the emitted-document schema gate', async () => {
+          }
+          {
             const directory = await mkdtemp(join(tmpdir(), 'sdx-1483-'));
             try {
               const path = join(directory, 'compared.docx');
@@ -545,7 +532,7 @@ describe('a cell added or removed beside a cell-level content control in a body 
             } finally {
               await rm(directory, { recursive: true, force: true });
             }
-          });
+          }
         },
       );
     }
@@ -574,17 +561,19 @@ async function pendingCellInsertions(buffer: Buffer, partPath: string): Promise<
 }
 
 describe('a body text box row whose skeleton changes beside a pending cell insertion (#1400)', { timeout: LOAD_SENSITIVE_TIMEOUT_MS }, () => {
-  test.openspec('[SDX-COMPTABLE-09] a row holding a pending cell-level revision emits a native row replacement')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  test(
     'replaces the row, each copy keeping its pending w:cellIns, instead of wrapping a cell in w:ins',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       const body = (extra: string, trPr: string, ownText: string): string => paragraph(text(ownText))
         + textBox('DrawingML', pendingBoxTable(extra, trPr));
-      const [original, revised] = await given('a body text box table whose row gains a cell beside a cell carrying a pending w:cellIns', () =>
-        Promise.all([
+      const [original, revised] = await Promise.all([
           buildDocxFromBodyXml(body('', '<w:trPr><w:gridAfter w:val="1"/></w:trPr>', 'Body draft'), [], BODY_NAMESPACE_OPTIONS),
           buildDocxFromBodyXml(body(cell(text('Inc')), '', 'Body final'), [], BODY_NAMESPACE_OPTIONS),
-        ]));
-      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+        ]);
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
       const BODY = 'word/document.xml';
       const boxes = async (buffer: Buffer, projection: Projection | 'none', applier: 'ast' | 'core') => {
         let archive = await DocxArchive.load(buffer);
@@ -600,7 +589,7 @@ describe('a body text box row whose skeleton changes beside a pending cell inser
           : projection === 'accept' ? acceptAllChanges : rejectAllChanges;
         return partView(project(xml)).boxes;
       };
-      await then('the box table replaces the row, both copies keeping the pending w:cellIns, with no revision around a cell', async () => {
+      {
         expect(result.unrepresentedChanges).toBeUndefined();
         const document = parseXml(await (await DocxArchive.load(result.document)).getDocumentXml());
         const markers = Array.from(document.getElementsByTagNameNS(W_NS, 'trPr')).flatMap(elementChildren);
@@ -611,16 +600,16 @@ describe('a body text box row whose skeleton changes beside a pending cell inser
           .filter((element) => isW(element, 'ins', 'del', 'moveFrom', 'moveTo'))
           .filter((wrapper) => elementChildren(wrapper).some((child) => isW(child, 'tr', 'tc', 'sdt')));
         expect(wrapped).toHaveLength(0);
-      });
-      await then('the box projects as each source does, with both appliers', async () => {
+      }
+      {
         for (const applier of ['ast', 'core'] as const) {
           expect(await boxes(result.document, 'accept', applier), applier).toEqual(await boxes(revised, 'accept', applier));
           expect(await boxes(result.document, 'reject', applier), applier).toEqual(await boxes(original, 'reject', applier));
         }
         expect(await bodyText(result.document, acceptAllChanges)).toBe(await bodyText(revised, acceptAllChanges));
         expect(await bodyText(result.document, rejectAllChanges)).toBe(await bodyText(original, rejectAllChanges));
-      });
-      await then('the compared package passes the emitted-document schema gate', async () => {
+      }
+      {
         const directory = await mkdtemp(join(tmpdir(), 'sdx-1400-'));
         try {
           const path = join(directory, 'compared.docx');
@@ -630,7 +619,7 @@ describe('a body text box row whose skeleton changes beside a pending cell inser
         } finally {
           await rm(directory, { recursive: true, force: true });
         }
-      });
+      }
     },
   );
 });
@@ -638,23 +627,23 @@ describe('a body text box row whose skeleton changes beside a pending cell inser
 /** The same change in a header or footer text box replaces the row inside the part. */
 describe('a header or footer text box row whose skeleton changes beside a pending cell insertion (#1400)', { timeout: LOAD_SENSITIVE_TIMEOUT_MS }, () => {
   for (const kind of ['header', 'footer'] as const) {
-    test.openspec('[SDX-CMP-STORY-07] Header and footer table rows are tracked as whole-row revisions')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+    test(
       `replaces the ${kind} row, each copy keeping its pending w:cellIns, instead of wrapping a cell in w:ins`,
-      async ({ given, when, then }: AllureBddContext) => {
+      async () => {
         const part = (extra: string, trPr: string, ownText: string): string => paragraph(text(ownText))
           + textBox('VML', pendingBoxTable(extra, trPr));
-        const [original, revised] = await given(`a ${kind} text box table whose row gains a cell beside a cell carrying a pending w:cellIns, beside a body edit`, () =>
-          Promise.all([
+        const [original, revised] = await Promise.all([
             storyPackage('Body draft', kind, part('', '<w:trPr><w:gridAfter w:val="1"/></w:trPr>', 'Draft')),
             storyPackage('Body final', kind, part(cell(text('Inc')), '', 'Final')),
-          ]));
-        const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-        await then(`nothing is left unrepresented and the ${kind} replaces the row, both copies keeping the pending w:cellIns`, async () => {
-          expect(result.unrepresentedChanges).toBeUndefined();
-          expect(await rowRevisions(result.document, kind)).toEqual({ inserted: 1, deleted: 1, wrappedCells: 0 });
-          expect(await pendingCellInsertions(result.document, PART_PATH(kind))).toBe(2);
-        });
-        await expectProjections({ then }, kind, original, revised, result);
+          ]);
+        const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+        expect(result.unrepresentedChanges).toBeUndefined();
+        expect(await rowRevisions(result.document, kind)).toEqual({ inserted: 1, deleted: 1, wrappedCells: 0 });
+        expect(await pendingCellInsertions(result.document, PART_PATH(kind))).toBe(2);
+        await expectProjections(kind, original, revised, result);
       },
     );
   }
@@ -693,6 +682,9 @@ async function odtStoryView(odt: Buffer): Promise<Record<string, { rows: string[
 const reader = process.env.SAFE_DOCX_HEADER_FOOTER_TABLE_ROWS_READER_REQUIRED === '1' ? describe : describe.skip;
 reader('LibreOffice accepts and rejects a header or footer table row beside a text box as compared (#1469)', () => {
   for (const [kind, besideCase] of [['header', BESIDE_BOX_CASES[0]!], ['footer', BESIDE_BOX_CASES[1]!]] as const) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
     test(`shows the revised rows and box after Accept All and the original after Reject All for ${besideCase.name} in a ${kind}`, async () => {
       const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
       const original = await storyPackage('Body draft', kind, besideBoxStory('DrawingML', besideCase.original));

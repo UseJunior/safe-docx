@@ -17,14 +17,11 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxArchive, DocxDocument, parseXml } from '@usejunior/docx-core';
-import { testAllure } from '../testing/allure-test.js';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import { compareDocuments, acceptAllChanges, rejectAllChanges } from '../index.js';
 
-const TEST_FEATURE = 'Tracked-input nested revision shapes';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: TEST_FEATURE });
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const SCHEMA_SCRIPT = fileURLToPath(new URL('../../../../scripts/check_emitted_document_schema.mjs', import.meta.url));
 const REVISION = new Set(['ins', 'del', 'moveFrom', 'moveTo']);
@@ -119,12 +116,14 @@ async function compareAndCheck(originalBody: string, revisedBody: string): Promi
 }
 
 describe('tracked-input nested revision shapes are schema-valid and keep PRESERVE exact', () => {
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.18' })('wraps prior insertions and deletions in a comparison insertion (ins>ins, ins>del)', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('wraps prior insertions and deletions in a comparison insertion (ins>ins, ins>del)', async () => {
     const { chains } = await compareAndCheck(CLEAN, TRACKED);
     expect(chains).toEqual(['ins(cmp)>del(Reviewer)', 'ins(cmp)>ins(Reviewer)']);
   });
 
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.14' })('wraps prior insertions and deletions in a comparison deletion (del>del, del>ins>delText)', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  test('wraps prior insertions and deletions in a comparison deletion (del>del, del>ins>delText)', async () => {
     const { xml, chains } = await compareAndCheck(TRACKED, CLEAN);
     expect(chains).toEqual(['del(cmp)>del(Reviewer)', 'del(cmp)>ins(Reviewer)']);
     const priorInsertion = Array.from(parseXml(xml).getElementsByTagNameNS(W, 'ins'))
@@ -133,29 +132,34 @@ describe('tracked-input nested revision shapes are schema-valid and keep PRESERV
     expect(priorInsertion.getElementsByTagNameNS(W, 'delText')[0]?.textContent).toBe('Inserted text');
   });
 
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.18' })('nests comparison revisions inside a prior insertion edited by the revised side (ins>ins, ins>del)', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('nests comparison revisions inside a prior insertion edited by the revised side (ins>ins, ins>del)', async () => {
     const editedInside = p(t('Kept text ') + del(2, 'Reviewer', dt('Deleted text')) + ins(3, 'Reviewer', t('Inserted fresh text')) + t(' and more.'));
     const { chains } = await compareAndCheck(TRACKED, editedInside);
     expect(chains).toEqual(['ins(Reviewer)>del(cmp)', 'ins(Reviewer)>ins(cmp)']);
   });
 
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.14' })('deletes a prior multi-author stack as a three-level del>ins>del chain', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  test('deletes a prior multi-author stack as a three-level del>ins>del chain', async () => {
     const { chains } = await compareAndCheck(NESTED_PRIOR, p(t('A keep  B')));
     expect(chains).toEqual(['del(cmp)>ins(R1)>del(R2)']);
   });
 
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.18' })('inserts a prior multi-author stack as a three-level ins>ins>del chain', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('inserts a prior multi-author stack as a three-level ins>ins>del chain', async () => {
     const { chains } = await compareAndCheck(p(t('A keep  B')), NESTED_PRIOR);
     expect(chains).toEqual(['ins(cmp)>ins(R1)>del(R2)']);
   });
 
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.18' })('wraps a prior move source without range markers in a comparison insertion (ins>moveFrom)', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('wraps a prior move source without range markers in a comparison insertion (ins>moveFrom)', async () => {
     const moved = p(`<w:moveFrom w:id="13" w:author="Reviewer" ${DATE}>${t('Moved')}</w:moveFrom>` + t(' stay '));
     const { chains } = await compareAndCheck(p(t('Moved stay ')), moved);
     expect(chains).toEqual(['ins(cmp)>moveFrom(Reviewer)']);
   });
 
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.15' })('keeps a prior deleted paragraph mark beside a comparison property change', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  test('keeps a prior deleted paragraph mark beside a comparison property change', async () => {
     const markDeleted = `<w:p><w:pPr><w:rPr><w:del w:id="11" w:author="Reviewer" ${DATE}/></w:rPr></w:pPr>${t('First ')}${del(12, 'Reviewer', dt('half'))}</w:p>` + p(t('Second'));
     const base = p(t('First ')) + p(t('Second'));
     for (const [original, revised] of <[string, string][]>[[base, markDeleted], [markDeleted, base]]) {
@@ -167,7 +171,8 @@ describe('tracked-input nested revision shapes are schema-valid and keep PRESERV
     }
   });
 
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.31' })('never stacks a second rPrChange on a run that carries a prior one', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  test('never stacks a second rPrChange on a run that carries a prior one', async () => {
     const priorFormat = p(`<w:r><w:rPr><w:b/><w:rPrChange w:id="7" w:author="Reviewer" ${DATE}><w:rPr/></w:rPrChange></w:rPr><w:t>Bold now</w:t></w:r>`);
     for (const [original, revised] of <[string, string][]>[
       [p('<w:r><w:t>Bold now</w:t></w:r>'), priorFormat],

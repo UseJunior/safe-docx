@@ -1,5 +1,4 @@
-import { describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import { DocxArchive, parseXml } from '@usejunior/docx-core';
 import { compareForProof, finalPackageProofFailures } from '../testing/finalPackageProof.js';
@@ -8,11 +7,6 @@ import { compareForProof, finalPackageProofFailures } from '../testing/finalPack
 // over unchanged properties, keeps its own author and date instead of being
 // re-authored by the comparison. (The final body section is #1632.)
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Prior Property Records Kept' })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.32' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.35' },
-  );
 
 const EARLIER = 'w:author="Earlier Reviewer" w:date="2025-05-05T00:00:00Z"';
 
@@ -40,6 +34,8 @@ const EXCEPTION_RECORD = `<w:tblPrExChange w:id="50" ${EARLIER}><w:tblPrEx><w:jc
 
 describe('prior property records both inputs carry', () => {
   for (const [name, edit] of [['with an edit in the section', 'First section revised text'], ['with an edit elsewhere', 'First section text']] as const) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.35
     test(`a paragraph section record keeps its reviewer and date, ${name}`, async () => {
       const tail = (text: string) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`;
       const { authors, proof } = await records(
@@ -53,6 +49,8 @@ describe('prior property records both inputs carry', () => {
   }
 
   for (const [name, edit] of [['with an edit in the row', 'Alpha revised term'], ['without an edit', 'Alpha term']] as const) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.35
     test(`a row's table property exception record keeps its reviewer and date, ${name}`, async () => {
       const { authors, proof } = await records(
         table(row('Alpha term', EXCEPTION_RECORD) + row('Beta', '')),

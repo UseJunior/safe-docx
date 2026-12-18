@@ -1,14 +1,11 @@
-import { afterEach, describe, expect } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { testAllure as it, type AllureBddContext } from '../../testing/allure-test.js';
 import { dispatchToolCall } from '../../server.js';
 import { SessionManager } from '../../session/manager.js';
 
-const TEST_FEATURE = 'add-odf-comments';
-const test = it.epic('Document Editing').withLabels({ feature: TEST_FEATURE });
 const FIXTURE = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
   '../../../../odf-core/src/__fixtures__/sample.odt',
@@ -51,73 +48,61 @@ type McpComment = {
 };
 
 describe('ODF add_comment + get_comments lane', () => {
-  test.openspec('[OPCM-01] `add_comment` annotates a whole ODF paragraph')(
+  test(
     'add_comment routes to the ODF handler and anchors a whole-paragraph comment',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let manager: SessionManager;
       let filePath: string;
       let result: Awaited<ReturnType<typeof dispatchToolCall>>;
 
-      await given('a file-first ODF session', async () => {
-        manager = new SessionManager();
-        filePath = await copyFixture();
+      manager = new SessionManager();
+      filePath = await copyFixture();
+      result = await dispatchToolCall(manager, 'add_comment', {
+        file_path: filePath,
+        target_paragraph_id: 'p1',
+        author: 'Jane Doe',
+        text: 'Whole-paragraph note',
       });
-      await when('add_comment is called with a .odt path and no anchor_text', async () => {
-        result = await dispatchToolCall(manager, 'add_comment', {
-          file_path: filePath,
-          target_paragraph_id: 'p1',
-          author: 'Jane Doe',
-          text: 'Whole-paragraph note',
-        });
-      });
-      await then('the ODF handler inserts a root annotation on that paragraph', () => {
-        assertSuccess(result, 'add_comment');
-        expect(result.provider).toBe('odf');
-        expect(result.mode).toBe('root');
-        expect(result.anchor_paragraph_id).toBe('p1');
-        expect(result.anchor_text).toBeNull();
-        expect(typeof result.comment_id).toBe('number');
-      });
+      assertSuccess(result, 'add_comment');
+      expect(result.provider).toBe('odf');
+      expect(result.mode).toBe('root');
+      expect(result.anchor_paragraph_id).toBe('p1');
+      expect(result.anchor_text).toBeNull();
+      expect(typeof result.comment_id).toBe('number');
     },
   );
 
-  test.openspec('[OPCM-02] `add_comment` annotates a substring via `anchor_text`')(
+  test(
     'add_comment brackets the matched substring and echoes the anchor_text',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let manager: SessionManager;
       let filePath: string;
       let result: Awaited<ReturnType<typeof dispatchToolCall>>;
 
-      await given('a file-first ODF session', async () => {
-        manager = new SessionManager();
-        filePath = await copyFixture();
+      manager = new SessionManager();
+      filePath = await copyFixture();
+      result = await dispatchToolCall(manager, 'add_comment', {
+        file_path: filePath,
+        target_paragraph_id: 'p0',
+        anchor_text: 'quick brown',
+        author: 'Jane Doe',
+        text: 'on the phrase',
       });
-      await when('add_comment is called with an anchor_text present once', async () => {
-        result = await dispatchToolCall(manager, 'add_comment', {
-          file_path: filePath,
-          target_paragraph_id: 'p0',
-          anchor_text: 'quick brown',
-          author: 'Jane Doe',
-          text: 'on the phrase',
-        });
-      });
-      await then('the response echoes the anchor_text and the comment is anchored', () => {
-        assertSuccess(result, 'add_comment ranged');
-        expect(result.provider).toBe('odf');
-        expect(result.anchor_text).toBe('quick brown');
-        expect(result.anchor_paragraph_id).toBe('p0');
-      });
+      assertSuccess(result, 'add_comment ranged');
+      expect(result.provider).toBe('odf');
+      expect(result.anchor_text).toBe('quick brown');
+      expect(result.anchor_paragraph_id).toBe('p0');
     },
   );
 
-  test.openspec('[OPCM-03] `get_comments` returns ODF annotations')(
+  test(
     'get_comments returns the added comment with author, body, anchor, and empty replies',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let manager: SessionManager;
       let filePath: string;
       let result: Awaited<ReturnType<typeof dispatchToolCall>>;
 
-      await given('an ODF session with one comment added', async () => {
+      {
         manager = new SessionManager();
         filePath = await copyFixture();
         const add = await dispatchToolCall(manager, 'add_comment', {
@@ -127,11 +112,9 @@ describe('ODF add_comment + get_comments lane', () => {
           text: 'Check this figure',
         });
         assertSuccess(add, 'add_comment');
-      });
-      await when('get_comments is called on the .odt path', async () => {
-        result = await dispatchToolCall(manager, 'get_comments', { file_path: filePath });
-      });
-      await then('the comment is returned with metadata and no replies', () => {
+      }
+      result = await dispatchToolCall(manager, 'get_comments', { file_path: filePath });
+      {
         assertSuccess(result, 'get_comments');
         expect(result.provider).toBe('odf');
         const comments = result.comments as McpComment[];
@@ -141,66 +124,54 @@ describe('ODF add_comment + get_comments lane', () => {
         expect(comments[0]!.anchored_paragraph_id).toBe('p2');
         expect(comments[0]!.replies).toEqual([]);
         expect(comments[0]!.date).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/);
-      });
+      }
     },
   );
 
-  test.openspec('[OPCM-04] Replies are unsupported for ODF')(
+  test(
     'add_comment with parent_comment_id on a .odt returns UNSUPPORTED_FOR_ODF',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let manager: SessionManager;
       let filePath: string;
       let result: Awaited<ReturnType<typeof dispatchToolCall>>;
 
-      await given('a file-first ODF session', async () => {
-        manager = new SessionManager();
-        filePath = await copyFixture();
+      manager = new SessionManager();
+      filePath = await copyFixture();
+      result = await dispatchToolCall(manager, 'add_comment', {
+        file_path: filePath,
+        parent_comment_id: 1,
+        author: 'Jane Doe',
+        text: 'a reply',
       });
-      await when('add_comment is called with a parent_comment_id', async () => {
-        result = await dispatchToolCall(manager, 'add_comment', {
-          file_path: filePath,
-          parent_comment_id: 1,
-          author: 'Jane Doe',
-          text: 'a reply',
-        });
-      });
-      await then('the ODF handler rejects the reply', () => {
-        assertError(result, 'UNSUPPORTED_FOR_ODF');
-      });
+      assertError(result, 'UNSUPPORTED_FOR_ODF');
     },
   );
 
-  test.openspec('[OPCM-05] Missing or ambiguous `anchor_text` is rejected')(
+  test(
     'add_comment returns TEXT_NOT_FOUND for an absent anchor_text and MULTIPLE_MATCHES for an ambiguous one',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let manager: SessionManager;
       let filePath: string;
       let notFound: Awaited<ReturnType<typeof dispatchToolCall>>;
       let multiple: Awaited<ReturnType<typeof dispatchToolCall>>;
 
-      await given('a file-first ODF session', async () => {
-        manager = new SessionManager();
-        filePath = await copyFixture();
+      manager = new SessionManager();
+      filePath = await copyFixture();
+      notFound = await dispatchToolCall(manager, 'add_comment', {
+        file_path: filePath, target_paragraph_id: 'p0', anchor_text: 'zebra', author: 'A', text: 'x',
       });
-      await when('add_comment is called with absent then ambiguous anchor_text', async () => {
-        notFound = await dispatchToolCall(manager, 'add_comment', {
-          file_path: filePath, target_paragraph_id: 'p0', anchor_text: 'zebra', author: 'A', text: 'x',
-        });
-        multiple = await dispatchToolCall(manager, 'add_comment', {
-          file_path: filePath, target_paragraph_id: 'p0', anchor_text: 'o', author: 'A', text: 'x',
-        });
+      multiple = await dispatchToolCall(manager, 'add_comment', {
+        file_path: filePath, target_paragraph_id: 'p0', anchor_text: 'o', author: 'A', text: 'x',
       });
-      await then('each rejection carries the right error code', () => {
-        assertError(notFound, 'TEXT_NOT_FOUND');
-        assertError(multiple, 'MULTIPLE_MATCHES');
-      });
+      assertError(notFound, 'TEXT_NOT_FOUND');
+      assertError(multiple, 'MULTIPLE_MATCHES');
     },
   );
 });
 
 // Branch-coverage tests for the ODF comment handlers.
 describe('ODF comments branch coverage', () => {
-  it('add_comment requires target_paragraph_id for root comments', async () => {
+  test('add_comment requires target_paragraph_id for root comments', async () => {
     const manager = new SessionManager();
     const filePath = await copyFixture();
     const res = await dispatchToolCall(manager, 'add_comment', {
@@ -209,7 +180,7 @@ describe('ODF comments branch coverage', () => {
     assertError(res, 'MISSING_PARAMETER');
   });
 
-  it('add_comment returns ANCHOR_NOT_FOUND for an unknown paragraph id', async () => {
+  test('add_comment returns ANCHOR_NOT_FOUND for an unknown paragraph id', async () => {
     const manager = new SessionManager();
     const filePath = await copyFixture();
     const res = await dispatchToolCall(manager, 'add_comment', {
@@ -218,7 +189,7 @@ describe('ODF comments branch coverage', () => {
     assertError(res, 'ANCHOR_NOT_FOUND');
   });
 
-  it('comments survive a save → reopen round trip', async () => {
+  test('comments survive a save → reopen round trip', async () => {
     const manager = new SessionManager();
     const filePath = await copyFixture();
     const add = await dispatchToolCall(manager, 'add_comment', {
@@ -240,7 +211,7 @@ describe('ODF comments branch coverage', () => {
     expect(comments[0]!.anchored_paragraph_id).toBe('p0');
   });
 
-  it('get_comments returns an empty list when there are no annotations', async () => {
+  test('get_comments returns an empty list when there are no annotations', async () => {
     const manager = new SessionManager();
     const filePath = await copyFixture();
     const res = await dispatchToolCall(manager, 'get_comments', { file_path: filePath });

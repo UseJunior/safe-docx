@@ -3,15 +3,11 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import * as ts from 'typescript';
-import { describe, expect } from 'vitest';
-import { testAllure } from './testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 
 const sourceDirectory = dirname(fileURLToPath(import.meta.url));
 const packageDirectory = resolve(sourceDirectory, '..');
 const matrixPath = resolve(packageDirectory, 'TAGGED_OPTION_OBSERVABLE_MATRIX.md');
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: 'Tagged Option Matrix', story: 'Documentation Freshness' });
 
 function interfaceProperties(source: string, interfaceName: string): string[] {
   const sourceFile = ts.createSourceFile(

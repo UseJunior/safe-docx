@@ -4,21 +4,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { parseXml, type InlineSpec, type ParagraphSpec } from '@usejunior/docx-core';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { defaultPdfRenderTools } from '../pdf/tools.js';
 import { requiredPdfText, runCreateCommand } from './cli-create.js';
 import { createDocumentFromMarkdoc, type CreationCertificate } from './create.js';
 import { projectSourceText } from './oracle.js';
-
-const TEST_FEATURE = 'add-relative-cross-references';
-const test = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Issue 1258 relative cross-references in created documents',
-  severity: 'critical',
-});
-const conforming = test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.5.51' });
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -68,7 +59,8 @@ async function verificationFailure(promise: Promise<unknown>): Promise<CreationC
 }
 
 describe('Traceability: relative cross-references in created documents', () => {
-  conforming.openspec('[SDX-MDOC-XREFREL-01] number="relative" cross-references show the numbers Word shows from where they sit')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'Scenario: number="relative" cross-references show the numbers Word shows from where they sit',
     async () => {
       for (const entry of [LEGAL, LISTS]) {
@@ -105,7 +97,8 @@ describe('Traceability: relative cross-references in created documents', () => {
     },
   );
 
-  conforming.openspec('[SDX-MDOC-XREFREL-02] relative cross-references follow a Section inserted in Word as create numbers it')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'Scenario: relative cross-references follow a Section inserted in Word as create numbers it',
     async () => {
       const [beforeAdjustment, beforeClauses] = LEGAL.afterInsertingSection!;
@@ -124,7 +117,7 @@ describe('Traceability: relative cross-references in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-XREFREL-03] relative cross-references Word and LibreOffice would number differently fail closed with a code and a line')(
+  test(
     'Scenario: relative cross-references Word and LibreOffice would number differently fail closed with a code and a line',
     async () => {
       const lists = '# T\n\n1. One.\n2. Two.\n   1. Two a. {% #two-a %}\n\nText.\n\n1. Again one.\n2. Again two.\n';
@@ -150,7 +143,7 @@ describe('Traceability: relative cross-references in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-XREFREL-07] relative cross-references in or after clauses directly under an Article show the numbers Word shows')(
+  test(
     'Scenario: relative cross-references in or after clauses directly under an Article show the numbers Word shows',
     async () => {
       const legal = '---\nheading-numbers: legal\n---\n\n# T\n\n## Sale\n\n### Price {% #price %}\n\n1. Paid. {% #paid %}\n\n## Misc {% #misc %}\n\n1. Clause under the Article. {% #article-clause %}\n   1. Its first part. {% #article-clause-i %}\n';
@@ -165,7 +158,7 @@ describe('Traceability: relative cross-references in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-XREFREL-04] verification checks each relative cross-reference against the number the oracle reads from where it sits')(
+  test(
     'Scenario: verification checks each relative cross-reference against the number the oracle reads from where it sits',
     async () => {
       const source = '# T\n\n1. One.\n2. Two. {% #two %}\n   1. Two a, see {% xref to="two-b" number="relative" /%}.\n   2. Two b. {% #two-b %}\n';
@@ -191,7 +184,7 @@ describe('Traceability: relative cross-references in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-XREFREL-05] the CLI summary counts relative cross-references and the PDF checks expect LibreOffice numbers')(
+  test(
     'Scenario: the CLI summary counts relative cross-references and the PDF checks expect LibreOffice numbers',
     async () => {
       const dir = await mkdtemp(path.join(os.tmpdir(), 'sdx-create-xref-relative-summary-'));
@@ -216,7 +209,7 @@ const realTools = defaultPdfRenderTools();
 const describeWithLibreOffice = realTools.resolve('soffice') && realTools.resolve('pdftotext') ? describe : describe.skip;
 
 describeWithLibreOffice('Traceability: relative cross-references in a real LibreOffice PDF', () => {
-  test.openspec('[SDX-MDOC-XREFREL-06] a real LibreOffice PDF of relative cross-references passes the PDF checks')(
+  test(
     'Scenario: a real LibreOffice PDF of relative cross-references passes the PDF checks',
     async () => {
       const dir = await mkdtemp(path.join(os.tmpdir(), 'sdx-create-xref-relative-'));

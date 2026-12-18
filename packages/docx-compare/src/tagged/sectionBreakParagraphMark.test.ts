@@ -20,7 +20,7 @@
  */
 
 import { XMLSerializer } from '@xmldom/xmldom';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -35,7 +35,6 @@ import {
   serializeXml,
 } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { testAllure } from '../testing/allure-test.js';
 import { duplicateRevisionIdsInPackage } from '../testing/revisionIdUniqueness.js';
 import { compareDocumentsAtomizer } from './pipeline.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
@@ -50,20 +49,6 @@ const COMPARE_OPTIONS = {
   author: 'Comparison',
   date: new Date('2026-10-07T00:00:00.000Z'),
 };
-
-const TEST_FEATURE = 'emit-section-break-paragraph-mark-revisions';
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({
-    feature: TEST_FEATURE,
-    story: 'Section Break Paragraph-Mark Revisions',
-    severity: 'critical',
-  })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.15' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.20' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.6.17' },
-  );
 
 interface StoryPart {
   id: string;
@@ -396,8 +381,10 @@ async function sideShape(side: Side): Promise<DocumentShape> {
 
 describe('section-break inserts and deletes are paragraph-mark revisions (#1144)', () => {
   for (const scenario of SECTION_BREAK_ROUND_TRIP_CASES) {
-    const caseTest = scenario.openspec ? test.openspec(scenario.openspec) : test;
-    caseTest(`${scenario.label}: accept-all reproduces the revised and reject-all the original document`, async () => {
+        // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+    // @conformance ECMA-376 edition 5, Part 1 § 17.6.17
+    test(`${scenario.label}: accept-all reproduces the revised and reject-all the original document`, async () => {
       const result = await compareDocumentsAtomizer(
         await sidePackage(scenario.original),
         await sidePackage(scenario.revised),
@@ -425,6 +412,9 @@ describe('section-break inserts and deletes are paragraph-mark revisions (#1144)
     });
   }
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.17
   test('a removed break is published as a deleted mark carrying the full original w:sectPr', async () => {
     const [scenario] = SECTION_BREAK_ROUND_TRIP_CASES;
     const result = await compareDocumentsAtomizer(
@@ -452,6 +442,9 @@ describe('section-break inserts and deletes are paragraph-mark revisions (#1144)
     expect(result.stats.formatChanges).toBe(1);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.17
   test('an added break is published as an inserted mark carrying the revised w:sectPr', async () => {
     const scenario = SECTION_BREAK_ROUND_TRIP_CASES[1]!;
     const result = await compareDocumentsAtomizer(
@@ -472,7 +465,10 @@ describe('section-break inserts and deletes are paragraph-mark revisions (#1144)
     expect(boundary!.getElementsByTagNameNS(W_NS, 't').length).toBe(0);
   });
 
-  test.openspec('a page-setup change to an existing section keeps w:sectPrChange')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.17
+  test(
     'a page-setup change to a section present on both sides keeps w:sectPrChange', async () => {
     const original: Side = {
       body: paragraph('First section', FIRST_SECTION) + paragraph('Second section'),
@@ -506,7 +502,10 @@ describe('section-break inserts and deletes are paragraph-mark revisions (#1144)
       .toEqual(await sideShape(revised));
   });
 
-  test.openspec('a break change on a mark that already carries a tracked revision is reported')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.17
+  test(
     'a break change on a mark that already carries a tracked revision keeps w:sectPrChange and is reported', async () => {
       const priorDeletedMark = '<w:rPr><w:del w:id="50" w:author="Existing" w:date="2026-01-01T00:00:00Z"/></w:rPr>';
       const original: Side = {

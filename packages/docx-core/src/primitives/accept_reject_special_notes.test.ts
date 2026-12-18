@@ -1,5 +1,4 @@
-import { describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { parseXml } from './xml.js';
 import { DocxDocument } from './document.js';
 import { DocxZip } from './zip.js';
@@ -9,11 +8,6 @@ import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 // an orphan, leaving settings.xml w:footnotePr referencing a missing note.
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Special note survival across accept and reject' })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.11.9' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.11.10' },
-  );
 
 const DATE = 'w:author="A" w:date="2026-01-01T00:00:00Z"';
 const special = (kind: 'footnote' | 'endnote') =>
@@ -66,6 +60,8 @@ const BODY =
   `<w:p><w:r><w:t>More</w:t></w:r><w:ins w:id="11" ${DATE}><w:r><w:footnoteReference w:id="2"/></w:r></w:ins></w:p>`;
 
 describe('accept/reject keep settings-referenced special notes (#1489)', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.9
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.10
   test('acceptChanges keeps separator, continuationSeparator and continuationNotice notes', async () => {
     const doc = await DocxDocument.load(await buildPackage(BODY));
     await doc.acceptChanges();
@@ -75,6 +71,8 @@ describe('accept/reject keep settings-referenced special notes (#1489)', () => {
     await settingsRefsResolve(out);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.9
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.10
   test('rejectChanges keeps separator, continuationSeparator and continuationNotice notes', async () => {
     const doc = await DocxDocument.load(await buildPackage(BODY));
     await doc.rejectChanges();
@@ -84,6 +82,8 @@ describe('accept/reject keep settings-referenced special notes (#1489)', () => {
     await settingsRefsResolve(out);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.9
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.10
   test('an orphaned ordinary note is still pruned', async () => {
     const doc = await DocxDocument.load(await buildPackage(
       `<w:p><w:r><w:t>Text</w:t></w:r><w:del w:id="10" ${DATE}><w:r><w:footnoteReference w:id="2"/></w:r></w:del></w:p>`));

@@ -1,6 +1,5 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { buildDocxWithAncillaryParts, paragraphWithText } from '../testing/ooxml-fixtures.js';
-import { testAllure } from '../testing/allure-test.js';
 import { DocxDocument } from './document.js';
 import { readZipText } from './zip.js';
 
@@ -8,12 +7,6 @@ const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const REL_BASE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const HEADER_CONTENT_TYPE =
   'application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml';
-const TEST_FEATURE = 'add-markdoc-header-footer-authoring';
-
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE });
-
 async function fixture(): Promise<Buffer> {
   const selected =
     `<w:hdr xmlns:w="${W_NS}"><w:p>` +
@@ -42,11 +35,11 @@ async function fixture(): Promise<Buffer> {
 }
 
 describe('relationship-selected header/footer revision projection', () => {
-  test.openspec('[SDX-PRIM-STORY-01] Selected header revisions project package-wide')(
+  test(
     'accepts and rejects a shared selected header while leaving an orphan untouched',
     async () => {
-      testAllure.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.5' });
-      testAllure.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.4' });
+      // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+      // @conformance ECMA-376 edition 5, Part 1 § 17.10.4
       const source = await fixture();
 
       const acceptedDocument = await DocxDocument.load(source);

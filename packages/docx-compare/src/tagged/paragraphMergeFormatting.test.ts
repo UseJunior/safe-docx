@@ -1,15 +1,11 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { buildDocxFromParts, parseXml, serializeXml, acceptChanges, rejectChanges } from '@usejunior/docx-core';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
-import { testAllure } from '../testing/allure-test.js';
 import { fldChar, delInstrText, resultText, completeField } from '../testing/ooxml-fixtures.js';
 import { constructTaggedTree } from './taggedTreeConstruction.js';
 import { createPreservePlan, serializeTaggedTree } from './taggedTreeSerializer.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-const TEST_FEATURE = 'Paragraph merge formatting';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: TEST_FEATURE })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.15' });
 const wrap = (body: string) => `<w:document xmlns:w="${W}"><w:body>${body}</w:body></w:document>`;
 const cases = ['accept', 'reject'].flatMap(op => [false, true].flatMap(first => [false, true].map(second => {
   const tag = op === 'accept' ? 'del' : 'ins';
@@ -22,7 +18,8 @@ const cases = ['accept', 'reject'].flatMap(op => [false, true].flatMap(first => 
 
 describe('paragraph merge formatting decision table', () => {
   for (const op of ['accept', 'reject'] as const) {
-    for (const history of ['paragraph', 'mark'] as const) test.openspec('Selective merge retains following pending property history')(`${op}: resolve following ${history} history before selecting merge formatting`, () => {
+    for (const history of ['paragraph', 'mark'] as const) // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+    test(`${op}: resolve following ${history} history before selecting merge formatting`, () => {
       const tag = op === 'accept' ? 'del' : 'ins';
       const pending = history === 'paragraph'
         ? '<w:pPrChange w:id="8" w:author="Other"><w:pPr><w:jc w:val="left"/></w:pPr></w:pPrChange>'
@@ -41,7 +38,8 @@ describe('paragraph merge formatting decision table', () => {
       }
     });
   }
-  for (const op of ['accept', 'reject'] as const) test(`${op}: an empty run does not own merge formatting`, () => {
+  for (const op of ['accept', 'reject'] as const) // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  test(`${op}: an empty run does not own merge formatting`, () => {
     const tag = op === 'accept' ? 'del' : 'ins';
     const input = wrap(`<w:p><w:pPr><w:jc w:val="right"/><w:rPr><w:${tag} w:id="1" w:author="T"/></w:rPr></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t/></w:r></w:p><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:t>SECOND</w:t></w:r></w:p>`);
     const doc = parseXml(input);
@@ -50,6 +48,7 @@ describe('paragraph merge formatting decision table', () => {
       expect(parseXml(xml).getElementsByTagNameNS(W, 'jc')[0]?.getAttributeNS(W, 'val')).toBe('center');
     }
   });
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('preserves the leading mark font while retaining the surviving section and pending mark revision', () => {
     const input = wrap('<w:p><w:pPr><w:jc w:val="right"/><w:rPr><w:color w:val="FF0000"/><w:sz w:val="40"/><w:del w:id="1" w:author="T"/></w:rPr></w:pPr><w:r><w:t>FIRST</w:t></w:r></w:p><w:p><w:pPr><w:jc w:val="center"/><w:rPr><w:color w:val="0000FF"/><w:ins w:id="2" w:author="Other"/></w:rPr><w:sectPr><w:pgSz w:w="12240" w:h="15840"/></w:sectPr></w:pPr><w:r><w:t>SECOND</w:t></w:r></w:p>');
     const doc = parseXml(input);
@@ -62,7 +61,8 @@ describe('paragraph merge formatting decision table', () => {
     expect(Array.from(p.getElementsByTagNameNS(W, 'rPr')[0]!.childNodes)
       .filter(child => child.nodeType === 1).map(child => (child as Element).localName)).toEqual(['ins', 'color', 'sz']);
   });
-  for (const op of ['accept', 'reject'] as const) test(`${op}: cascading breaks retain the first surviving format and partial text`, async () => {
+  for (const op of ['accept', 'reject'] as const) // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  test(`${op}: cascading breaks retain the first surviving format and partial text`, async () => {
     const tag = op === 'accept' ? 'del' : 'ins';
     const mark = (id: number) => `<w:rPr><w:${tag} w:id="${id}" w:author="T"/></w:rPr>`;
     const removed = `<w:${tag} w:id="3" w:author="T"><w:r><w:${tag === 'del' ? 'delText' : 't'}>DROP</w:${tag === 'del' ? 'delText' : 't'}></w:r></w:${tag}>`;
@@ -84,7 +84,8 @@ describe('paragraph merge formatting decision table', () => {
       expect(ps[0]!.getElementsByTagNameNS(W, 'jc')[0]!.getAttributeNS(W, 'val')).toBe('right');
     }
   }, 180_000);
-  for (const c of cases) test(`${c.op}: first survives=${c.first}, second survives=${c.second}`, () => {
+  for (const c of cases) // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  test(`${c.op}: first survives=${c.first}, second survives=${c.second}`, () => {
     const ast = c.op === 'accept' ? acceptAllChanges(wrap(c.body)) : rejectAllChanges(wrap(c.body));
     const primitive = parseXml(wrap(c.body));
     if (c.op === 'accept') acceptChanges(primitive); else rejectChanges(primitive);
@@ -99,6 +100,7 @@ describe('paragraph merge formatting decision table', () => {
 
 const reader = process.env.SAFE_DOCX_NOTE_READER_REQUIRED === '1' ? describe : describe.skip;
 reader('independent paragraph merge formatting decision table', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('emitted multiple-field paragraph deletion retains the following paragraph formatting in the reader', async () => {
     const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
     const fields = completeField(' REF Removed \\h ', '1') + completeField(' REF Removed \\h ', '1');
@@ -113,6 +115,7 @@ reader('independent paragraph merge formatting decision table', () => {
     expect(doc.getElementsByTagNameNS(W, 'fldChar')).toHaveLength(0);
     expect(doc.getElementsByTagNameNS(W, 'jc')[0]?.getAttributeNS(W, 'val')).toBe('center');
   }, 180_000);
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('characterizes empty runs and surviving field delimiters independently of paragraph removal', async () => {
     const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
     for (const residual of ['<w:r><w:rPr><w:b/></w:rPr></w:r>', '<w:r><w:t/></w:r>', fldChar('begin') + fldChar('separate') + fldChar('end')]) {
@@ -126,6 +129,7 @@ reader('independent paragraph merge formatting decision table', () => {
       }
     }
   }, 180_000);
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('characterizes deleted field instructions and results with unwrapped field delimiters', async () => {
     const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
     const deleted = (xml: string) => `<w:del w:id="2" w:author="T">${xml}</w:del>`;
@@ -141,6 +145,7 @@ reader('independent paragraph merge formatting decision table', () => {
       expect(doc.getElementsByTagNameNS(W, 'jc')[0]?.getAttributeNS(W, 'val')).toBe(i === 0 ? 'right' : 'center');
     }
   }, 180_000);
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('measures the leading paragraph-mark font on Accept and Reject', async () => {
     const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
     for (const op of ['accept', 'reject'] as const) {
@@ -151,6 +156,7 @@ reader('independent paragraph merge formatting decision table', () => {
       expect(props.getElementsByTagNameNS(W, 'sz')[0]!.getAttributeNS(W, 'val')).toBe('40');
     }
   }, 180_000);
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('checks inherited, direct and suppressed numbering against independently loaded clean controls', async () => {
     const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
     const stylesXml = `<w:styles xmlns:w="${W}"><w:style w:type="paragraph" w:styleId="Alpha"><w:name w:val="Alpha"/><w:pPr><w:numPr><w:numId w:val="1"/></w:numPr><w:jc w:val="right"/></w:pPr></w:style><w:style w:type="paragraph" w:styleId="Beta"><w:name w:val="Beta"/><w:pPr><w:numPr><w:numId w:val="2"/></w:numPr><w:jc w:val="center"/></w:pPr></w:style></w:styles>`;
@@ -176,6 +182,7 @@ reader('independent paragraph merge formatting decision table', () => {
       for (let i = 0; i < cases.length; i++) expect(project(results[i * 2]!), `${mode}: ${JSON.stringify(cases[i])}`).toEqual(project(results[i * 2 + 1]!));
     }
   }, 180_000);
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('checks the complete survival matrix in LibreOffice, including the all-empty asymmetry', async () => {
     const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
     const results = await runLibreOfficeOracle(await Promise.all(cases.map(async c => ({ op: c.op, docx: await buildDocxFromParts({ bodyXml: c.body }), saveAs: 'odt' as const }))));

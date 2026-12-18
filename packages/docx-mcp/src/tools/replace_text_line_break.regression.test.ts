@@ -11,7 +11,7 @@
  */
 import path from 'node:path';
 import fs from 'node:fs/promises';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import {
   DocxArchive,
   parseXml,
@@ -19,7 +19,6 @@ import {
   rejectChanges,
   getParagraphText,
 } from '@usejunior/docx-core';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import {
   openSession,
   assertSuccess,
@@ -30,7 +29,6 @@ import { replaceText } from './replace_text.js';
 import { readFile } from './read_file.js';
 import { save } from './save.js';
 
-const test = testAllure.epic('Document Editing').withLabels({ feature: 'Tracked Change Emission' });
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -54,15 +52,13 @@ async function loadDocumentXml(outPath: string): Promise<Document> {
 describe('replace_text — multi-line paragraphs with <w:br/> line breaks (#1198)', () => {
   registerCleanup();
 
-  test('synthetic repro: replacing "A: ___\\nB: ___\\nC: ___" with wider underscores does not split the first line across deleted breaks', async ({ given, when, then }: AllureBddContext) => {
+  test('synthetic repro: replacing "A: ___\\nB: ___\\nC: ___" with wider underscores does not split the first line across deleted breaks', async () => {
     const mgr = createTestSessionManager({ defaultAiAuthor: 'SafeDocX' });
     const xml = makeDocXml(
       '<w:r><w:t>A: ___</w:t><w:br/><w:t>B: ___</w:t><w:br/><w:t>C: ___</w:t></w:r>',
     );
 
-    const session = await given('a paragraph with three lines separated by <w:br/> in a single run', () =>
-      openSession([], { mgr, xml }),
-    );
+    const session = await openSession([], { mgr, xml });
     const paraId = session.paraIds[0]!;
     const oldStr = 'A: ___\nB: ___\nC: ___';
     const newStr = 'A: ______\n\nB: ______\nC: ______';
@@ -70,7 +66,7 @@ describe('replace_text — multi-line paragraphs with <w:br/> line breaks (#1198
     const trackedPath = path.join(session.tmpDir, 'out-tracked.docx');
     const cleanPath = path.join(session.tmpDir, 'out-clean.docx');
 
-    await when('replace_text widens every blank and inserts a blank line after A', async () => {
+    {
       const res = await replaceText(mgr, {
         file_path: session.inputPath,
         target_paragraph_id: paraId,
@@ -89,9 +85,9 @@ describe('replace_text — multi-line paragraphs with <w:br/> line breaks (#1198
 
       assertSuccess(await save(mgr, { file_path: session.inputPath, save_to_local_path: trackedPath, save_format: 'tracked' }), 'save tracked');
       assertSuccess(await save(mgr, { file_path: session.inputPath, save_to_local_path: cleanPath, save_format: 'clean' }), 'save clean');
-    });
+    }
 
-    await then('accepting tracked changes yields new_string, rejecting restores old_string, and clean save matches new_string', async () => {
+    {
       const trackedForAccept = await loadDocumentXml(trackedPath);
       acceptChanges(trackedForAccept);
       const acceptedP = trackedForAccept.getElementsByTagNameNS(W_NS, 'p').item(0)!;
@@ -105,10 +101,10 @@ describe('replace_text — multi-line paragraphs with <w:br/> line breaks (#1198
       const cleanDoc = await loadDocumentXml(cleanPath);
       const cleanP = cleanDoc.getElementsByTagNameNS(W_NS, 'p').item(0)!;
       expect(getParagraphText(cleanP)).toBe(newStr);
-    });
+    }
   });
 
-  test('case 1: replacing all 5 lines of a <w:br/> signature block preserves line structure without orphaned underscores', async ({ given, when, then }: AllureBddContext) => {
+  test('case 1: replacing all 5 lines of a <w:br/> signature block preserves line structure without orphaned underscores', async () => {
     const mgr = createTestSessionManager({ defaultAiAuthor: 'SafeDocX' });
     const xml = makeDocXml(
       '<w:r><w:t>By: ____</w:t></w:r>' +
@@ -118,15 +114,13 @@ describe('replace_text — multi-line paragraphs with <w:br/> line breaks (#1198
       '<w:r><w:br/><w:t>Email: ____</w:t></w:r>',
     );
 
-    const session = await given('a 5-line signature block paragraph using <w:br/> line breaks', () =>
-      openSession([], { mgr, xml }),
-    );
+    const session = await openSession([], { mgr, xml });
     const paraId = session.paraIds[0]!;
     const oldStr = 'By: ____\nName: ____\nTitle: ____\nDate: ____\nEmail: ____';
     const newStr = 'By: ________\nName: ________\nTitle: ________\nDate: ________\nEmail: ________';
 
     let afterText = '';
-    await when('replace_text widens all five underscore blanks', async () => {
+    {
       const res = await replaceText(mgr, {
         file_path: session.inputPath,
         target_paragraph_id: paraId,
@@ -136,14 +130,12 @@ describe('replace_text — multi-line paragraphs with <w:br/> line breaks (#1198
       });
       assertSuccess(res, 'replace_text');
       afterText = res.after_text as string;
-    });
+    }
 
-    await then('after_text exactly matches new_string with no extra blank lines or split underscores', () => {
-      expect(afterText).toBe(newStr);
-    });
+    expect(afterText).toBe(newStr);
   });
 
-  test('case 2: replacing the tail lines of a 7-line <w:br/> notice block does not leak deleted breaks as extra blank lines', async ({ given, when, then }: AllureBddContext) => {
+  test('case 2: replacing the tail lines of a 7-line <w:br/> notice block does not leak deleted breaks as extra blank lines', async () => {
     const mgr = createTestSessionManager({ defaultAiAuthor: 'SafeDocX' });
     const xml = makeDocXml(
       '<w:r><w:t>If to Company:</w:t></w:r>' +
@@ -155,9 +147,7 @@ describe('replace_text — multi-line paragraphs with <w:br/> line breaks (#1198
       '<w:r><w:br/><w:t>Fax: ____</w:t></w:r>',
     );
 
-    const session = await given('a 7-line notice block paragraph where the last 4 lines have fill-in blanks', () =>
-      openSession([], { mgr, xml }),
-    );
+    const session = await openSession([], { mgr, xml });
     const paraId = session.paraIds[0]!;
     const oldStr = 'Attn: ____\nEmail: ____\nPhone: ____\nFax: ____';
     const newStr = '\nAttn: ________\nEmail: ________\nPhone: ________\nFax: ________';
@@ -166,7 +156,7 @@ describe('replace_text — multi-line paragraphs with <w:br/> line breaks (#1198
       'Attn: ________\nEmail: ________\nPhone: ________\nFax: ________';
 
     let afterText = '';
-    await when('replace_text replaces the last 4 lines and prefixes a blank line', async () => {
+    {
       const res = await replaceText(mgr, {
         file_path: session.inputPath,
         target_paragraph_id: paraId,
@@ -176,15 +166,15 @@ describe('replace_text — multi-line paragraphs with <w:br/> line breaks (#1198
       });
       assertSuccess(res, 'replace_text');
       afterText = res.after_text as string;
-    });
+    }
 
-    await then('the resulting paragraph has exactly one blank line before the contact lines, not five', async () => {
+    {
       expect(afterText).toBe(expectedFull);
       const readRes = await readFile(mgr, { file_path: session.inputPath, format: 'json' });
       assertSuccess(readRes, 'read_file');
       const nodes = JSON.parse(readRes.content as string) as Array<{ raw_text: string; text: string }>;
       expect(nodes[0]?.raw_text).toBe(expectedFull);
       expect(nodes[0]?.text).toBe(expectedFull);
-    });
+    }
   });
 });

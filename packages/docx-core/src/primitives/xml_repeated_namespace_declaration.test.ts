@@ -11,8 +11,7 @@
 
 import { DOMParser } from '@xmldom/xmldom';
 import JSZip from 'jszip';
-import { afterEach, describe, expect, vi } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { afterEach, describe, expect, vi, test } from 'vitest';
 import { buildDocxFromBodyXml, buildDocxWithAncillaryParts } from '../testing/ooxml-fixtures.js';
 import { DocxDocument } from './document.js';
 import {
@@ -24,9 +23,6 @@ import {
   XmlPartParseError,
 } from './xml.js';
 
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: 'XML part repeated namespace declaration tolerance' });
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';

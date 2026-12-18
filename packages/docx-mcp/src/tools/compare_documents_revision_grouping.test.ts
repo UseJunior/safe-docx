@@ -1,4 +1,4 @@
-import { expect } from 'vitest';
+import { expect, test } from 'vitest';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { DocxArchive, parseXml, OOXML } from '@usejunior/docx-core';
@@ -10,7 +10,6 @@ import {
 
 import { compareDocuments_tool } from './compare_documents.js';
 import { MCP_TOOLS } from '../server.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import {
   assertFailure,
   assertSuccess,
@@ -25,15 +24,6 @@ import {
 const { buildDocxFromBodyXml }: {
   buildDocxFromBodyXml(body: string): Promise<Buffer>;
 } = await import(new URL('../../../docx-core/src/testing/ooxml-fixtures.ts', import.meta.url).href);
-
-const TEST_FEATURE = 'add-readable-semantic-revision-grouping';
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE, story: 'compare_documents revision_grouping' })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.14' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.18' },
-  );
 
 const W_NS = OOXML.W_NS;
 
@@ -74,80 +64,75 @@ function paragraphChildNames(xml: string): string[] {
     .filter((name) => name !== 'pPr');
 }
 
-test.openspec('compare_documents defaults to readable semantic grouping')(
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+test(
   'groups a rewritten paragraph into one deletion and one insertion by default',
-  async ({ given, when, then, and }: AllureBddContext) => {
-    const { dir, originalPath, revisedPath } = await given('a party paragraph and its heavy rewrite', writeFixturePair);
+  async () => {
+    const { dir, originalPath, revisedPath } = await (writeFixturePair)();
     const outputPath = path.join(dir, 'readable.docx');
-    const result = await when('compare_documents runs without revision_grouping', () =>
-      compareDocuments_tool(createTestSessionManager(), {
+    const result = await compareDocuments_tool(createTestSessionManager(), {
         original_file_path: originalPath,
         revised_file_path: revisedPath,
         save_to_local_path: outputPath,
-      }));
+      });
 
-    await then('the response reports the readable default', () => {
-      assertSuccess(result, 'compare_documents');
-      expect(result.revision_grouping).toBe('readable-semantic');
-    });
-    await and('the rewrite is one deletion followed by one insertion with exact projections', async () => {
+    assertSuccess(result, 'compare_documents');
+    expect(result.revision_grouping).toBe('readable-semantic');
+    {
       const tracked = await readDocumentXml(outputPath);
       expect(paragraphChildNames(tracked)).toEqual(['r', 'del', 'ins', 'r']);
       expect(extractTextWithParagraphs(acceptAllChanges(tracked))).toBe(REVISED_RUNS.join(''));
       expect(extractTextWithParagraphs(rejectAllChanges(tracked))).toBe(ORIGINAL);
-    });
-    await and('the tool schema advertises the parameter', () => {
+    }
+    {
       const tool = MCP_TOOLS.find((entry) => entry.name === 'compare_documents')!;
       expect(tool.inputSchema.properties).toHaveProperty('revision_grouping');
-    });
+    }
   },
 );
 
-test.openspec('compare_documents honors token-minimal grouping on request')(
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+test(
   'keeps the word-level redline when token-minimal grouping is requested',
-  async ({ given, when, then, and }: AllureBddContext) => {
-    const { dir, originalPath, revisedPath } = await given('a party paragraph and its heavy rewrite', writeFixturePair);
+  async () => {
+    const { dir, originalPath, revisedPath } = await (writeFixturePair)();
     const outputPath = path.join(dir, 'minimal.docx');
-    const result = await when('compare_documents runs with revision_grouping token-minimal', () =>
-      compareDocuments_tool(createTestSessionManager(), {
+    const result = await compareDocuments_tool(createTestSessionManager(), {
         original_file_path: originalPath,
         revised_file_path: revisedPath,
         save_to_local_path: outputPath,
         revision_grouping: 'token-minimal',
-      }));
+      });
 
-    await then('the response reports token-minimal grouping', () => {
-      assertSuccess(result, 'compare_documents');
-      expect(result.revision_grouping).toBe('token-minimal');
-    });
-    await and('the redline alternates word by word with exact projections', async () => {
+    assertSuccess(result, 'compare_documents');
+    expect(result.revision_grouping).toBe('token-minimal');
+    {
       const tracked = await readDocumentXml(outputPath);
       const names = paragraphChildNames(tracked);
       expect(names.filter((name) => name === 'del').length).toBeGreaterThan(10);
       expect(extractTextWithParagraphs(acceptAllChanges(tracked))).toBe(REVISED_RUNS.join(''));
       expect(extractTextWithParagraphs(rejectAllChanges(tracked))).toBe(ORIGINAL);
-    });
+    }
   },
 );
 
-test.openspec('compare_documents rejects an unsupported revision grouping')(
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+test(
   'fails with INVALID_PARAMS and writes nothing for an unsupported grouping',
-  async ({ given, when, then, and }: AllureBddContext) => {
-    const { dir, originalPath, revisedPath } = await given('a valid document pair', writeFixturePair);
+  async () => {
+    const { dir, originalPath, revisedPath } = await (writeFixturePair)();
     const outputPath = path.join(dir, 'unsupported.docx');
-    const result = await when('compare_documents runs with an unsupported revision_grouping', () =>
-      compareDocuments_tool(createTestSessionManager(), {
+    const result = await compareDocuments_tool(createTestSessionManager(), {
         original_file_path: originalPath,
         revised_file_path: revisedPath,
         save_to_local_path: outputPath,
         revision_grouping: 'readable-whitespace' as 'token-minimal',
-      }));
+      });
 
-    await then('the tool fails with INVALID_PARAMS', () => {
-      assertFailure(result, 'INVALID_PARAMS', 'compare_documents');
-    });
-    await and('no output file is written', async () => {
-      await expect(fs.access(outputPath)).rejects.toThrow();
-    });
+    assertFailure(result, 'INVALID_PARAMS', 'compare_documents');
+    await expect(fs.access(outputPath)).rejects.toThrow();
   },
 );

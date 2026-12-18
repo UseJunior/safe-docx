@@ -1,5 +1,4 @@
-import { describe, expect } from 'vitest';
-import { testAllure } from './helpers/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import {
   buildDocxFromBodyXml,
   completeField,
@@ -16,22 +15,17 @@ import {
 } from '../src/primitives/field_evaluation.js';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-const TEST_FEATURE = 'add-scoped-field-evaluation';
-const test = testAllure.epic('DOCX Primitives').withLabels({ feature: TEST_FEATURE });
-const conformanceTest = test.conformance(
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.18' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.5.44' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.5.42' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.5.45' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.5.51' },
-);
-
 function documentXml(body: string): string {
   return `<w:document xmlns:w="${W_NS}"><w:body>${body}</w:body></w:document>`;
 }
 
 describe('scoped field evaluation', () => {
-  conformanceTest.openspec('[SDX-FIELD-EVAL-01] REF cache refreshes from bookmark text')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.44
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.42
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'replaces cached text while preserving its formatted result run',
     () => {
       const xml = documentXml(
@@ -65,7 +59,12 @@ describe('scoped field evaluation', () => {
     },
   );
 
-  conformanceTest.openspec('[SDX-FIELD-EVAL-02] Layout-dependent field is marked dirty')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.44
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.42
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'marks layout fields for Word without overwriting their cached values',
     () => {
       const xml = documentXml(
@@ -96,7 +95,12 @@ describe('scoped field evaluation', () => {
     },
   );
 
-  conformanceTest.openspec('[SDX-FIELD-EVAL-03] Unsupported REF projection is preserved')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.44
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.42
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'returns the original XML byte-for-byte for an unsupported projection switch',
     () => {
       const xml = documentXml(
@@ -115,7 +119,12 @@ describe('scoped field evaluation', () => {
     },
   );
 
-  conformanceTest.openspec('[SDX-FIELD-EVAL-04] Ambiguous bookmark does not retarget')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.44
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.42
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'preserves a REF field when the bookmark name is duplicated',
     () => {
       const xml = documentXml(
@@ -136,7 +145,12 @@ describe('scoped field evaluation', () => {
     },
   );
 
-  conformanceTest.openspec('[SDX-FIELD-EVAL-05] Malformed field topology fails transactionally')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.44
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.42
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'throws a typed error for a stray separator',
     () => {
       const xml = documentXml(
@@ -178,7 +192,12 @@ describe('scoped field evaluation', () => {
       + `<w:r><w:t>${result}</w:t></w:r>`
       + '<w:r><w:fldChar w:fldCharType="end"/></w:r>';
 
-  conformanceTest.openspec('[SDX-FIELD-EVAL-08] Layout-bearing bookmark projection is refused')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.44
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.42
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'refuses tabbed and multi-paragraph bookmark projections instead of flattening them',
     () => {
       const tabbed = documentXml(
@@ -205,7 +224,12 @@ describe('scoped field evaluation', () => {
     },
   );
 
-  conformanceTest.openspec('[SDX-FIELD-EVAL-09] Simple field inside a cached result is opaque')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.44
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.42
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'leaves a nested simple field cached result untouched',
     () => {
       const xml = documentXml(
@@ -229,7 +253,12 @@ describe('scoped field evaluation', () => {
     },
   );
 
-  conformanceTest.openspec('[SDX-FIELD-EVAL-10] Revised instruction classifies from the surviving text')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.44
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.42
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'reports the surviving instruction rather than a deleted and current chimera',
     () => {
       const xml = documentXml(
@@ -258,7 +287,12 @@ describe('scoped field evaluation', () => {
     },
   );
 
-  conformanceTest.openspec('[SDX-FIELD-EVAL-11] Unread field-bearing stories are named')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.44
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.42
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'names header and footnote parts the main-story refresh did not read',
     async () => {
       const source = await buildDocxFromBodyXml(
@@ -285,7 +319,12 @@ describe('scoped field evaluation', () => {
     },
   );
 
-  conformanceTest.openspec('[SDX-FIELD-EVAL-04] Ambiguous bookmark does not retarget')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.44
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.42
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'reports each bookmark-resolution failure without touching the cached result',
     () => {
       const ref = `<w:p>${refField(' REF bk \\h ', 'Stale')}</w:p>`;
@@ -326,7 +365,12 @@ describe('scoped field evaluation', () => {
     },
   );
 
-  conformanceTest.openspec('[SDX-FIELD-EVAL-04] Ambiguous bookmark does not retarget')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.44
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.42
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'refuses a bookmark range that encloses the field referencing it',
     () => {
       const xml = documentXml(
@@ -341,7 +385,12 @@ describe('scoped field evaluation', () => {
     },
   );
 
-  conformanceTest.openspec('[SDX-FIELD-EVAL-05] Malformed field topology fails transactionally')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.44
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.42
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'rejects stray, unknown, and unclosed field characters before mutating',
     () => {
       const malformed = [
@@ -359,7 +408,12 @@ describe('scoped field evaluation', () => {
     },
   );
 
-  conformanceTest.openspec('[SDX-FIELD-EVAL-03] Unsupported REF projection is preserved')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.44
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.42
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'reports nested, locked, cross-paragraph, and result-less fields as unsupported',
     () => {
       const bookmark =

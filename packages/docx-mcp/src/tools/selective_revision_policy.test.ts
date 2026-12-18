@@ -1,9 +1,8 @@
-import { afterEach, describe, expect, vi } from 'vitest';
+import { afterEach, describe, expect, vi, test } from 'vitest';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { DocxZip } from '@usejunior/docx-core';
 import { isDocxSession } from '../session/manager.js';
-import { testAllure } from '../testing/allure-test.js';
 import { assertFailure, assertSuccess, createTestSessionManager, openSession, registerCleanup } from '../testing/session-test-utils.js';
 import { acceptAiEdits } from './accept_ai_edits.js';
 import { rejectAiEdits } from './reject_ai_edits.js';
@@ -12,8 +11,6 @@ import { replaceText } from './replace_text.js';
 import { addComment } from './add_comment.js';
 import { save } from './save.js';
 
-const TEST_FEATURE = 'model-selective-revision-policy';
-const test = testAllure.epic('Document Editing').withLabels({ feature: TEST_FEATURE });
 const AI = 'SafeDocX AI';
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const date = '2026-01-01T00:00:00Z';
@@ -64,7 +61,7 @@ describe('session selective revision policy', () => {
   registerCleanup();
   afterEach(() => vi.restoreAllMocks());
 
-  test.openspec('Selective preservation remains sticky across later edits and saves')('ordinary edits, non-revision writes and acknowledged exports retain sticky policy', async () => {
+  test('ordinary edits, non-revision writes and acknowledged exports retain sticky policy', async () => {
     const f = await fixture();
     expect(f.session.selectiveRevisionPolicy).toEqual({ mode: 'ordinary' });
     await f.select();
@@ -111,7 +108,7 @@ describe('session selective revision policy', () => {
     expect(f.session.selectiveRevisionPolicy).toBe(livePolicy);
   });
 
-  test.openspec('Complete resolution and subsequent AI edits')('repeated selective actions resolve all AI history, retain humans and guard later AI edits', async () => {
+  test('repeated selective actions resolve all AI history, retain humans and guard later AI edits', async () => {
     const f = await fixture();
     await f.select();
     assertSuccess(await rejectAiEdits(f.mgr, { file_path: f.filePath, author: AI }), 'reject remaining AI');
@@ -130,7 +127,7 @@ describe('session selective revision policy', () => {
     expect(f.session.selectiveRevisionPolicy).toEqual(policy);
   });
 
-  test.openspec('Complete resolution and subsequent AI edits')('global acceptance retains mode and a genuinely reopened session starts ordinary', async () => {
+  test('global acceptance retains mode and a genuinely reopened session starts ordinary', async () => {
     const f = await fixture();
     await f.select();
     const policy = structuredClone(f.session.selectiveRevisionPolicy);
@@ -162,7 +159,7 @@ describe('session selective revision policy', () => {
   });
 
   for (const call of [acceptAiEdits, rejectAiEdits]) {
-    test.openspec('Failed and no-op selections do not publish policy')(`${call.name} selecting an unsupported numbering revision leaves ordinary policy and all bookkeeping untouched`, async () => {
+    test(`${call.name} selecting an unsupported numbering revision leaves ordinary policy and all bookkeeping untouched`, async () => {
       const opened = await openSession([], {
         mgr: createTestSessionManager({ defaultAiAuthor: AI }),
         xml: `<w:document xmlns:w="${W}"><w:body><w:p><w:r><w:t>Anchor</w:t></w:r></w:p>`
@@ -213,7 +210,7 @@ describe('session selective revision policy', () => {
       expect(resolved.getElementsByTagNameNS(W, 'gridCol')[0]!.getAttributeNS(W, 'w')).toBe(call === acceptAiEdits ? '1000' : '900');
     });
 
-    test.openspec('Failed and no-op selections do not publish policy')(`${call.name} rolls back staged policy and keeps no-op bookkeeping`, async () => {
+    test(`${call.name} rolls back staged policy and keeps no-op bookkeeping`, async () => {
       const f = await fixture();
       await f.select();
       assertSuccess(await f.exportTo('warm', 'tracked'), 'warm cache');
@@ -301,7 +298,7 @@ describe('session selective revision policy', () => {
   });
 
   for (const cacheHit of [false, true]) {
-    test.openspec('Save captures policy and document generation together')(`ordinary ${cacheHit ? 'cached' : 'fresh'} save uses captured mode while the first selective resolution commits`, async () => {
+    test(`ordinary ${cacheHit ? 'cached' : 'fresh'} save uses captured mode while the first selective resolution commits`, async () => {
       const f = await fixture();
       expect(f.session.selectiveRevisionPolicy.mode).toBe('ordinary');
       if (cacheHit) assertSuccess(await f.exportTo('warm-ordinary', 'both'), 'warm ordinary cache');
@@ -335,7 +332,7 @@ describe('session selective revision policy', () => {
       expect(current.preserved_revisions).toEqual({ count: 1, author: AI, ids: [103] });
     });
 
-    test.openspec('Save captures policy and document generation together')(`captured ${cacheHit ? 'cached' : 'fresh'} policy and diagnostics survive a concurrent selective action`, async () => {
+    test(`captured ${cacheHit ? 'cached' : 'fresh'} policy and diagnostics survive a concurrent selective action`, async () => {
       const f = await fixture();
       await f.select();
       const capturedPolicy = structuredClone(f.session.selectiveRevisionPolicy);
@@ -359,7 +356,7 @@ describe('session selective revision policy', () => {
       assertSuccess(await f.exportTo('current', 'both'), 'current fully resolved save');
     });
 
-    test.openspec('Save captures policy and document generation together')(`acknowledged ${cacheHit ? 'cached' : 'fresh'} export keeps captured artifacts and cannot publish stale cache`, async () => {
+    test(`acknowledged ${cacheHit ? 'cached' : 'fresh'} export keeps captured artifacts and cannot publish stale cache`, async () => {
       const f = await fixture();
       await f.select();
       if (cacheHit) assertSuccess(await f.exportTo('warm', 'both', true), 'warm cache');

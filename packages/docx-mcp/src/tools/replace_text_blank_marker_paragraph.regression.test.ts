@@ -12,9 +12,8 @@
  */
 import path from 'node:path';
 import fs from 'node:fs/promises';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxArchive, acceptChanges, parseXml, rejectChanges } from '@usejunior/docx-core';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import {
   openSession,
   assertSuccess,
@@ -24,7 +23,6 @@ import {
 import { replaceText } from './replace_text.js';
 import { save } from './save.js';
 
-const test = testAllure.epic('Document Editing').withLabels({ feature: 'Tracked Change Emission' });
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const CT = 'application/vnd.openxmlformats-officedocument.wordprocessingml';
@@ -138,23 +136,17 @@ describe('replace_text — blanking a paragraph that carries a bookmark or comme
   registerCleanup();
 
   for (const c of CASES) {
-    test(`${c.name}: tracked and clean agree the paragraph survives, and accept-all equals the clean save`, async ({ given, when, then }: AllureBddContext) => {
+    test(`${c.name}: tracked and clean agree the paragraph survives, and accept-all equals the clean save`, async () => {
       let trackedPath: string;
       let cleanPath: string;
 
-      await given('the paragraph blanked with replace_text and saved clean', async () => {
-        cleanPath = await blankAndSave(c.paragraph, false);
-      });
+      cleanPath = await blankAndSave(c.paragraph, false);
 
-      await when('the same edit is saved tracked', async () => {
-        trackedPath = await blankAndSave(c.paragraph, true);
-      });
+      trackedPath = await blankAndSave(c.paragraph, true);
 
-      await then('the clean save keeps three paragraphs, the middle one empty with its markers', async () => {
-        expect(bodySignature(await loadBody(cleanPath))).toEqual(['Intro paragraph.', c.blanked, 'Closing paragraph.']);
-      });
+      expect(bodySignature(await loadBody(cleanPath))).toEqual(['Intro paragraph.', c.blanked, 'Closing paragraph.']);
 
-      await then('the tracked save deletes the text but keeps the paragraph mark, markers live', async () => {
+      {
         const doc = await loadBody(trackedPath);
         const middle = Array.from(doc.getElementsByTagNameNS(W_NS, 'p'))[1]!;
         expect(paragraphMarkDeleted(middle)).toBe(false);
@@ -163,19 +155,19 @@ describe('replace_text — blanking a paragraph that carries a bookmark or comme
           expect(inside(m, 'del')).toBe(false);
           expect(inside(m, 'ins')).toBe(false);
         }
-      });
+      }
 
-      await then('accept-all of the tracked save equals the clean save: no marker dropped or moved', async () => {
+      {
         const doc = await loadBody(trackedPath);
         acceptChanges(doc);
         expect(bodySignature(doc)).toEqual(['Intro paragraph.', c.blanked, 'Closing paragraph.']);
-      });
+      }
 
-      await then('reject-all of the tracked save equals the original', async () => {
+      {
         const doc = await loadBody(trackedPath);
         rejectChanges(doc);
         expect(bodySignature(doc)).toEqual(['Intro paragraph.', c.original, 'Closing paragraph.']);
-      });
+      }
     });
   }
 });

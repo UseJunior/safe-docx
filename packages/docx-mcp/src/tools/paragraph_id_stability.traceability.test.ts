@@ -1,4 +1,4 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 
@@ -6,7 +6,6 @@ import { openDocument } from './open_document.js';
 import { readFile } from './read_file.js';
 import { insertParagraph } from './insert_paragraph.js';
 import { extractParaIdsFromToon, makeMinimalDocx } from '../testing/docx_test_utils.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import {
   openSession,
   assertSuccess,
@@ -15,14 +14,11 @@ import {
   createTestSessionManager,
 } from '../testing/session-test-utils.js';
 
-const TEST_FEATURE = 'document-paragraph-id-stability-and-fingerprint';
-
 describe('Traceability: Persisted Intrinsic Node IDs (under document-paragraph-id-stability-and-fingerprint)', () => {
-  const test = testAllure.epic('Document Editing').withLabels({ feature: TEST_FEATURE });
 
   registerCleanup();
 
-  test.openspec('Re-opening unchanged document yields same IDs')(
+  test(
     'Re-opening unchanged document yields same IDs',
     async () => {
       const tmpDir = await createTrackedTempDir('id-reopen-');
@@ -47,7 +43,7 @@ describe('Traceability: Persisted Intrinsic Node IDs (under document-paragraph-i
     },
   );
 
-  test.openspec('Inserting new paragraph does not renumber unrelated IDs')(
+  test(
     'Inserting new paragraph does not renumber unrelated IDs',
     async () => {
       const mgr = createTestSessionManager();
@@ -73,7 +69,7 @@ describe('Traceability: Persisted Intrinsic Node IDs (under document-paragraph-i
     },
   );
 
-  test.openspec('Two identical signature-block paragraphs remain uniquely addressable')(
+  test(
     'Two identical signature-block paragraphs remain uniquely addressable',
     async () => {
       const mgr = createTestSessionManager();
@@ -84,7 +80,7 @@ describe('Traceability: Persisted Intrinsic Node IDs (under document-paragraph-i
     },
   );
 
-  test.openspec('Missing intrinsic IDs are backfilled once')(
+  test(
     'Missing intrinsic IDs are backfilled once',
     async () => {
       const mgr = createTestSessionManager();
@@ -95,7 +91,7 @@ describe('Traceability: Persisted Intrinsic Node IDs (under document-paragraph-i
     },
   );
 
-  test.openspec('Identifiers are byte-identical across machines for identical stored bytes')(
+  test(
     'Identifiers are byte-identical across machines for identical stored bytes',
     async () => {
       // Determinism check: opening the same byte content twice in two independent
@@ -138,7 +134,6 @@ describe('Traceability: Persisted Intrinsic Node IDs (under document-paragraph-i
  * anchor the same paragraph had while the glyph was invisible.
  */
 describe('Paragraph IDs for symbol-bearing paragraphs (under document-paragraph-id-stability-and-fingerprint)', () => {
-  const test = testAllure.epic('Document Editing').withLabels({ feature: TEST_FEATURE });
 
   registerCleanup();
 
@@ -152,28 +147,24 @@ describe('Paragraph IDs for symbol-bearing paragraphs (under document-paragraph-
     '<w:p><w:r><w:t>Closing paragraph.</w:t></w:r></w:p>' +
     '</w:body></w:document>';
 
-  test('a symbol-bearing paragraph keeps the same ID across reopen', async ({ given, then }: AllureBddContext) => {
-    const [first, second] = await given('the same symbol-bearing document opened in two sessions', async () => [
+  test('a symbol-bearing paragraph keeps the same ID across reopen', async () => {
+    const [first, second] = await ([
       await openSession([], { mgr: createTestSessionManager(), xml: documentXml(SYMBOL_RUN) }),
       await openSession([], { mgr: createTestSessionManager(), xml: documentXml(SYMBOL_RUN) }),
     ]);
-    await then('both sessions report identical paragraph IDs', () => {
-      expect(first.paraIds).toHaveLength(4);
-      expect(second.paraIds).toEqual(first.paraIds);
-    });
+    expect(first.paraIds).toHaveLength(4);
+    expect(second.paraIds).toEqual(first.paraIds);
   });
 
-  test('the ID is seeded from paragraph text that includes the glyph', async ({ given, then }: AllureBddContext) => {
-    const [withSymbol, withoutSymbol] = await given('the document, and its twin with the checkbox run left empty', async () => [
+  test('the ID is seeded from paragraph text that includes the glyph', async () => {
+    const [withSymbol, withoutSymbol] = await ([
       await openSession([], { mgr: createTestSessionManager(), xml: documentXml(SYMBOL_RUN) }),
       await openSession([], { mgr: createTestSessionManager(), xml: documentXml('<w:r><w:rPr><w:rFonts w:ascii="Wingdings" w:hAnsi="Wingdings"/></w:rPr></w:r>') }),
     ]);
-    await then('the symbol paragraph and its two neighbours get different IDs; the paragraph two away does not', () => {
-      expect(withSymbol.content).toContain('Alpha \uF0A8 Bravo');
-      expect(withSymbol.paraIds[0]).not.toBe(withoutSymbol.paraIds[0]);
-      expect(withSymbol.paraIds[1]).not.toBe(withoutSymbol.paraIds[1]);
-      expect(withSymbol.paraIds[2]).not.toBe(withoutSymbol.paraIds[2]);
-      expect(withSymbol.paraIds[3]).toBe(withoutSymbol.paraIds[3]);
-    });
+    expect(withSymbol.content).toContain('Alpha \uF0A8 Bravo');
+    expect(withSymbol.paraIds[0]).not.toBe(withoutSymbol.paraIds[0]);
+    expect(withSymbol.paraIds[1]).not.toBe(withoutSymbol.paraIds[1]);
+    expect(withSymbol.paraIds[2]).not.toBe(withoutSymbol.paraIds[2]);
+    expect(withSymbol.paraIds[3]).toBe(withoutSymbol.paraIds[3]);
   });
 });

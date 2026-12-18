@@ -13,15 +13,11 @@
  * @see https://github.com/UseJunior/safe-docx/issues/1092
  */
 
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxArchive, parseXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { testAllure } from '../testing/allure-test.js';
 import { compareDocuments } from '../index.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
-
-const TEST_FEATURE = 'Bookmark Into Moved Paragraph';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: TEST_FEATURE });
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const A = '<w:p><w:bookmarkStart w:id="7" w:name="Span"/><w:r><w:t>first stable anchor paragraph of ordinary prose</w:t></w:r></w:p>';

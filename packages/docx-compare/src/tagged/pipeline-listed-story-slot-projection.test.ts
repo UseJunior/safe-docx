@@ -21,26 +21,13 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxArchive, DocxDocument, OOXML, parseXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { canonicalNode } from './opaquePassthrough.js';
 import { compareDocumentsAtomizer } from './pipeline.js';
 import { assertAncillaryTextBoxStoryProjection } from './textBoxRevisionSafety.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
-
-const TEST_FEATURE = 'Listed Header/Footer Slot Projection';
-
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE, severity: 'critical' })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.5' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.2' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.14' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.18' },
-  );
 
 const W_NS = OOXML.W_NS;
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -246,145 +233,114 @@ async function assertProjections(
 const BODY_EDIT = { original: 'The parties agree as follows.', revised: 'The parties hereby agree as follows.' };
 
 describe('a listed header/footer slot beside a tracked one (#1391)', { timeout: LOAD_SENSITIVE_TIMEOUT_MS }, () => {
-  test('tracks a header edit beside a footer whose logo was resized', async ({
-    given, when, then, and,
-  }: AllureBddContext) => {
-    const original = await given('a header reading "Draft" and a footer logo one inch square', () =>
-      storyPackage({ body: BODY_EDIT.original, header: paragraph(run('Draft')), footer: paragraph(logo()) }));
-    const revised = await given('the header edited to "Final", the logo resized and the body edited', () =>
-      storyPackage({ body: BODY_EDIT.revised, header: paragraph(run('Final')), footer: paragraph(logo('1828800')) }));
-    const result = await when('the documents are compared', () =>
-      compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('tracks a header edit beside a footer whose logo was resized', async () => {
+    const original = await storyPackage({ body: BODY_EDIT.original, header: paragraph(run('Draft')), footer: paragraph(logo()) });
+    const revised = await storyPackage({ body: BODY_EDIT.revised, header: paragraph(run('Final')), footer: paragraph(logo('1828800')) });
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
-    await then('the header edit is tracked', async () => {
-      expect(trackedText(await partXml(result.document, HEADER))).toEqual({ deleted: 'Draft', inserted: 'Final' });
-    });
-    await and('only the footer is listed', () => {
-      expect(result.unrepresentedChanges).toEqual([
-        { scope: 'footer', kind: 'changed', sectionIndex: 0, role: 'default' },
-      ]);
-    });
-    await and('the header and body keep exact parity and the footer reads as revised', () =>
-      assertProjections(original, revised, result.document, { represented: [HEADER], listed: [FOOTER] }));
+    expect(trackedText(await partXml(result.document, HEADER))).toEqual({ deleted: 'Draft', inserted: 'Final' });
+    expect(result.unrepresentedChanges).toEqual([
+      { scope: 'footer', kind: 'changed', sectionIndex: 0, role: 'default' },
+    ]);
+    await assertProjections(original, revised, result.document, { represented: [HEADER], listed: [FOOTER] });
   });
 
-  test('tracks a header edit beside a listed footer whose logo was removed, leaving it blank', async ({
-    given, when, then, and,
-  }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('tracks a header edit beside a listed footer whose logo was removed, leaving it blank', async () => {
     // The revised footer still has its reference, but its only paragraph
     // shows nothing, so the listed slot's pages read as blank in the output.
-    const original = await given('a header reading "Draft" and a footer logo', () =>
-      storyPackage({ header: paragraph(run('Draft')), footer: paragraph(logo()) }));
-    const revised = await given('the header edited to "Final" and the footer left with a spaced empty paragraph', () =>
-      storyPackage({
+    const original = await storyPackage({ header: paragraph(run('Draft')), footer: paragraph(logo()) });
+    const revised = await storyPackage({
         header: paragraph(run('Final')),
         footer: '<w:p><w:pPr><w:spacing w:after="400"/></w:pPr></w:p>',
-      }));
-    const result = await when('the documents are compared', () =>
-      compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+      });
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
-    await then('the header edit is tracked', async () => {
-      expect(trackedText(await partXml(result.document, HEADER))).toEqual({ deleted: 'Draft', inserted: 'Final' });
-    });
-    await and('the footer stays listed', () => {
-      expect(result.unrepresentedChanges).toEqual([
-        { scope: 'footer', kind: 'changed', sectionIndex: 0, role: 'default' },
-      ]);
-    });
-    await and('the header keeps exact parity and the footer reads as revised', () =>
-      assertProjections(original, revised, result.document, { represented: [HEADER], listed: [FOOTER] }));
+    expect(trackedText(await partXml(result.document, HEADER))).toEqual({ deleted: 'Draft', inserted: 'Final' });
+    expect(result.unrepresentedChanges).toEqual([
+      { scope: 'footer', kind: 'changed', sectionIndex: 0, role: 'default' },
+    ]);
+    await assertProjections(original, revised, result.document, { represented: [HEADER], listed: [FOOTER] });
   });
 
-  test('tracks a header edit beside a footer whose logo image was replaced under the same markup', async ({
-    given, when, then, and,
-  }: AllureBddContext) => {
-    const original = await given('a header reading "Draft" and a footer logo', () =>
-      storyPackage({ header: paragraph(run('Draft')), footer: paragraph(logo()) }));
-    const revised = await given('the header edited to "Final" and the logo bytes replaced', () =>
-      storyPackage({ header: paragraph(run('Final')), footer: paragraph(logo()), image: OTHER_PNG }));
-    const result = await when('the documents are compared', () =>
-      compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('tracks a header edit beside a footer whose logo image was replaced under the same markup', async () => {
+    const original = await storyPackage({ header: paragraph(run('Draft')), footer: paragraph(logo()) });
+    const revised = await storyPackage({ header: paragraph(run('Final')), footer: paragraph(logo()), image: OTHER_PNG });
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
-    await then('the header edit is tracked', async () => {
-      expect(trackedText(await partXml(result.document, HEADER))).toEqual({ deleted: 'Draft', inserted: 'Final' });
-    });
-    await and('the footer picture is listed', () => {
-      expect(result.unrepresentedChanges).toEqual([expect.objectContaining({
-        scope: 'picture',
-        picture: expect.objectContaining({ story: 'footer', partPath: FOOTER, relationshipId: 'rIdImage' }),
-      })]);
-    });
-    await and('every story keeps its documented projection', () =>
-      assertProjections(original, revised, result.document, { represented: [HEADER], listed: [FOOTER] }));
+    expect(trackedText(await partXml(result.document, HEADER))).toEqual({ deleted: 'Draft', inserted: 'Final' });
+    expect(result.unrepresentedChanges).toEqual([expect.objectContaining({
+      scope: 'picture',
+      picture: expect.objectContaining({ story: 'footer', partPath: FOOTER, relationshipId: 'rIdImage' }),
+    })]);
+    await assertProjections(original, revised, result.document, { represented: [HEADER], listed: [FOOTER] });
   });
 
-  test('tracks a header edit beside a footer edit and logo resize carried as listed', async ({
-    given, when, then, and,
-  }: AllureBddContext) => {
-    const original = await given('a header reading "Draft" and a footer "Page" beside a logo', () =>
-      storyPackage({ header: paragraph(run('Draft')), footer: paragraph(run('Page') + logo()) }));
-    const revised = await given('the header and footer text edited and the logo resized', () =>
-      storyPackage({ header: paragraph(run('Final')), footer: paragraph(run('Folio') + logo('1828800')) }));
-    const result = await when('the documents are compared', () =>
-      compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('tracks a header edit beside a footer edit and logo resize carried as listed', async () => {
+    const original = await storyPackage({ header: paragraph(run('Draft')), footer: paragraph(run('Page') + logo()) });
+    const revised = await storyPackage({ header: paragraph(run('Final')), footer: paragraph(run('Folio') + logo('1828800')) });
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
-    await then('the header edit is tracked and the footer is listed', async () => {
-      expect(trackedText(await partXml(result.document, HEADER))).toEqual({ deleted: 'Draft', inserted: 'Final' });
-      expect(result.unrepresentedChanges).toEqual([
-        { scope: 'footer', kind: 'changed', sectionIndex: 0, role: 'default' },
-      ]);
-    });
-    await and('the header keeps exact parity and the footer reads as revised', () =>
-      assertProjections(original, revised, result.document, { represented: [HEADER], listed: [FOOTER] }));
+    expect(trackedText(await partXml(result.document, HEADER))).toEqual({ deleted: 'Draft', inserted: 'Final' });
+    expect(result.unrepresentedChanges).toEqual([
+      { scope: 'footer', kind: 'changed', sectionIndex: 0, role: 'default' },
+    ]);
+    await assertProjections(original, revised, result.document, { represented: [HEADER], listed: [FOOTER] });
   });
 
-  test('tracks a footer text-box edit beside a header whose rectangle was resized', async ({
-    given, when, then, and,
-  }: AllureBddContext) => {
-    const original = await given('a header rectangle and a footer text box reading "Notice: Old"', () =>
-      storyPackage({ header: paragraph(rectangle('100pt')), footer: paragraph(textBox('Notice: Old')) }));
-    const revised = await given('the rectangle resized and the box edited to "Notice: New"', () =>
-      storyPackage({ header: paragraph(rectangle('150pt')), footer: paragraph(textBox('Notice: New')) }));
-    const result = await when('the documents are compared', () =>
-      compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('tracks a footer text-box edit beside a header whose rectangle was resized', async () => {
+    const original = await storyPackage({ header: paragraph(rectangle('100pt')), footer: paragraph(textBox('Notice: Old')) });
+    const revised = await storyPackage({ header: paragraph(rectangle('150pt')), footer: paragraph(textBox('Notice: New')) });
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
-    await then('the box edit is tracked inside the footer box', async () => {
-      expect(trackedText(await partXml(result.document, FOOTER))).toEqual({ deleted: 'Old', inserted: 'New' });
-    });
-    await and('the header stays listed', () => {
-      expect(result.unrepresentedChanges).toContainEqual(
-        { scope: 'header', kind: 'changed', sectionIndex: 0, role: 'default' },
-      );
-    });
-    await and('the footer keeps exact parity and the header reads as revised', () =>
-      assertProjections(original, revised, result.document, { represented: [FOOTER], listed: [HEADER] }));
+    expect(trackedText(await partXml(result.document, FOOTER))).toEqual({ deleted: 'Old', inserted: 'New' });
+    expect(result.unrepresentedChanges).toContainEqual(
+      { scope: 'header', kind: 'changed', sectionIndex: 0, role: 'default' },
+    );
+    await assertProjections(original, revised, result.document, { represented: [FOOTER], listed: [HEADER] });
   });
 
-  test('tracks a resized footer text-box edit beside a header whose rectangle was resized', async ({
-    given, when, then, and,
-  }: AllureBddContext) => {
-    const original = await given('a header rectangle and a footer text box reading "Notice: Old"', () =>
-      storyPackage({ header: paragraph(rectangle('100pt')), footer: paragraph(textBox('Notice: Old')) }));
-    const revised = await given('the rectangle resized and the box edited and widened', () =>
-      storyPackage({ header: paragraph(rectangle('150pt')), footer: paragraph(textBox('Notice: New', '260pt')) }));
-    const result = await when('the documents are compared', () =>
-      compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('tracks a resized footer text-box edit beside a header whose rectangle was resized', async () => {
+    const original = await storyPackage({ header: paragraph(rectangle('100pt')), footer: paragraph(textBox('Notice: Old')) });
+    const revised = await storyPackage({ header: paragraph(rectangle('150pt')), footer: paragraph(textBox('Notice: New', '260pt')) });
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
-    await then('the box edit is tracked and the header and the footer drawing are each listed', async () => {
-      expect(trackedText(await partXml(result.document, FOOTER))).toEqual({ deleted: 'Old', inserted: 'New' });
-      expect(result.unrepresentedChanges).toHaveLength(2);
-      expect(result.unrepresentedChanges).toEqual(expect.arrayContaining([
-        { scope: 'header', kind: 'changed', sectionIndex: 0, role: 'default' },
-        expect.objectContaining({ scope: 'drawing', drawing: expect.objectContaining({ partPath: FOOTER }) }),
-      ]));
-    });
-    await and('the header reads as revised', async () => {
+    expect(trackedText(await partXml(result.document, FOOTER))).toEqual({ deleted: 'Old', inserted: 'New' });
+    expect(result.unrepresentedChanges).toHaveLength(2);
+    expect(result.unrepresentedChanges).toEqual(expect.arrayContaining([
+      { scope: 'header', kind: 'changed', sectionIndex: 0, role: 'default' },
+      expect.objectContaining({ scope: 'drawing', drawing: expect.objectContaining({ partPath: FOOTER }) }),
+    ]));
+    {
       const output = await partXml(result.document, HEADER);
       const revisedView = storyView(await partXml(revised, HEADER));
       expect(storyView(rejectAllChanges(output))).toEqual(revisedView);
       expect(storyView(await docxCorePart(result.document, 'reject', HEADER))).toEqual(revisedView);
       await assertSchema(result.document);
-    });
+    }
   });
 });
 
@@ -404,44 +360,54 @@ describe('the package projection check excludes only listed, uncompared slots (#
   };
   const comparedPartPaths = new Set([HEADER]);
 
-  test('accepts the redline while the footer stays listed', async ({ given, then }: AllureBddContext) => {
-    const { original, revised, document, changes } = await given('a header edit beside a listed footer', fixture);
-    await then('the projection check passes', () =>
-      expect(assertAncillaryTextBoxStoryProjection(original, revised, document, { changes, comparedPartPaths }))
-        .resolves.toBeUndefined());
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('accepts the redline while the footer stays listed', async () => {
+    const { original, revised, document, changes } = await (fixture)();
+    await expect(assertAncillaryTextBoxStoryProjection(original, revised, document, { changes, comparedPartPaths }))
+        .resolves.toBeUndefined();
   });
 
-  test('refuses the redline once the footer is no longer listed', async ({ given, then }: AllureBddContext) => {
-    const { original, revised, document } = await given('a header edit beside an unlisted footer', fixture);
-    await then('the footer is held to the original and the check fails', () =>
-      expect(assertAncillaryTextBoxStoryProjection(original, revised, document, { changes: [], comparedPartPaths }))
-        .rejects.toThrow(/package projection validation/u));
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('refuses the redline once the footer is no longer listed', async () => {
+    const { original, revised, document } = await (fixture)();
+    await expect(assertAncillaryTextBoxStoryProjection(original, revised, document, { changes: [], comparedPartPaths }))
+        .rejects.toThrow(/package projection validation/u);
     // The error names the footer page, not a text box (#1420).
-    await then('the error names the footer page it compared', async () => {
+    {
       const error = await assertAncillaryTextBoxStoryProjection(
         original, revised, document, { changes: [], comparedPartPaths },
       ).catch((caught: unknown) => caught as Error);
       expect(error?.message).toContain('Reject All section 1 odd footer');
       expect(error?.message).not.toContain('w:txbxContent');
-    });
+    }
   });
 
-  test('refuses a listed footer that is not the revised part', async ({ given, when, then }: AllureBddContext) => {
-    const { original, revised, document, changes } = await given('a header edit beside a listed footer', fixture);
-    const altered = await when('the output footer is replaced by a third story', async () =>
-      withPart(document, FOOTER, (await partXml(document, FOOTER)).replace('<w:p>', `<w:p>${run('Other')}`)));
-    await then('the footer is held to the revised side and the check fails', () =>
-      expect(assertAncillaryTextBoxStoryProjection(original, revised, altered, { changes, comparedPartPaths }))
-        .rejects.toThrow(/package projection validation/u));
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('refuses a listed footer that is not the revised part', async () => {
+    const { original, revised, document, changes } = await (fixture)();
+    const altered = await withPart(document, FOOTER, (await partXml(document, FOOTER)).replace('<w:p>', `<w:p>${run('Other')}`));
+    await expect(assertAncillaryTextBoxStoryProjection(original, revised, altered, { changes, comparedPartPaths }))
+        .rejects.toThrow(/package projection validation/u);
   });
 
-  test('refuses an untracked header even while the footer is listed', async ({ given, when, then }: AllureBddContext) => {
-    const { original, revised, document, changes } = await given('a header edit beside a listed footer', fixture);
-    const untracked = await when('the output header is replaced by the revised header', async () =>
-      withPart(document, HEADER, await partXml(revised, HEADER)));
-    await then('the compared header keeps exact parity and the check fails', () =>
-      expect(assertAncillaryTextBoxStoryProjection(original, revised, untracked, { changes, comparedPartPaths }))
-        .rejects.toThrow(/package projection validation/u));
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('refuses an untracked header even while the footer is listed', async () => {
+    const { original, revised, document, changes } = await (fixture)();
+    const untracked = await withPart(document, HEADER, await partXml(revised, HEADER));
+    await expect(assertAncillaryTextBoxStoryProjection(original, revised, untracked, { changes, comparedPartPaths }))
+        .rejects.toThrow(/package projection validation/u);
   });
 });
 
@@ -469,6 +435,10 @@ async function odtStories(odt: Buffer): Promise<{ header: string; footer: string
 // unusable LibreOffice.
 const reader = process.env.SAFE_DOCX_LISTED_STORY_SLOT_READER_REQUIRED === '1' ? describe : describe.skip;
 reader('LibreOffice reads a header edit beside a listed footer as documented (#1391)', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
   test('accepts to the revised header and footer, rejects to the original header and the revised footer', async () => {
     const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
     const original = await storyPackage({ body: BODY_EDIT.original, header: paragraph(run('Draft')), footer: paragraph(logo()) });

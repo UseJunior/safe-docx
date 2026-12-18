@@ -1,8 +1,6 @@
-import { describe, expect, vi } from 'vitest';
-import { testAllure } from './testing/allure-test.js';
+import { describe, expect, vi, test } from 'vitest';
 import { ProviderLoader } from './provider_loader.js';
 
-const test = testAllure.epic('Document Editing').withLabels({ feature: 'Provider loading' });
 
 describe('provider loading states', () => {
   test('shares the pending promise and retains the loaded module', async () => {

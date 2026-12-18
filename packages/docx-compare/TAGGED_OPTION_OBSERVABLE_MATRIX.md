@@ -4,7 +4,7 @@ This matrix inventories every setting accepted by the stable `compareDocuments`
 facade and the exported low-level `compareDocumentsAtomizer` entry point. Both
 entry points use the tagged-tree comparison and revised-base publication path.
 The migration decisions that retired the former selectors are recorded in the
-[archived tagged-tree change](../../openspec/changes/archive/2026-08-19-refactor-tagged-tree-spine/specs/docx-comparison/spec.md).
+[revision contract and tagged-tree migration records](docs/revision-contract.md).
 The facade rejects any key in `REMOVED_COMPARISON_OPTIONS` with a `TypeError`
 instead of silently accepting an obsolete selector.
 

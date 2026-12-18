@@ -12,8 +12,7 @@ import { existsSync } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import {
   assertCharacterizationSafety,
   assertExpectedPackageParts,
@@ -77,20 +76,11 @@ async function loadFixture(entry: PrivateCorpusEntry): Promise<StrategyDifferent
   };
 }
 
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({
-    feature: 'Refactor Tagged Tree Spine',
-    story: 'Private Comparison Corpus',
-    severity: 'critical',
-  })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.6.1' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.6.2' },
-  );
 
 describe('private comparison corpus availability', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
   test('fails loudly when private evidence is required but unavailable', () => {
     expect(manifest.length).toBeGreaterThan(0);
     expect(missingFiles.length === 0).toBe(available);
@@ -103,6 +93,9 @@ describe('private comparison corpus availability', () => {
     }
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
   test('keeps hash-identical private evidence out of public fixtures', async () => {
     const privateHashes = new Set(
       manifest.flatMap((entry) => [entry.originalSha256, entry.revisedSha256]),
@@ -115,6 +108,9 @@ describe('private comparison corpus availability', () => {
 
 describe.skipIf(!available)('private comparison corpus safety', () => {
   for (const entry of manifest) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
     test(`preserves projections and package safety for ${entry.id}`, async () => {
       const fixture = await loadFixture(entry);
       const row = await characterizeStrategyDifferential(fixture);

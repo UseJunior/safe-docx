@@ -1,4 +1,4 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { parseXml, serializeXml } from '@usejunior/docx-core';
@@ -6,7 +6,6 @@ import { parseXml, serializeXml } from '@usejunior/docx-core';
 import { acceptChanges as acceptChangesTool } from './accept_changes.js';
 import { type DocxSession } from '../session/manager.js';
 import { makeDocxWithDocumentXml } from '../testing/docx_test_utils.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import {
   assertSuccess,
   registerCleanup,
@@ -14,7 +13,6 @@ import {
   createTrackedTempDir,
 } from '../testing/session-test-utils.js';
 
-const TEST_FEATURE = 'add-structural-table-row-operations';
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
 function serializeDoc(session: DocxSession): string {
@@ -33,12 +31,11 @@ async function writeTestDocx(dir: string, name: string, bodyXml: string): Promis
 }
 
 describe('Traceability: row-level revision resolution (MCP surface)', () => {
-  const test = testAllure.epic('Document Editing').withLabels({ feature: TEST_FEATURE });
-  registerCleanup();
+    registerCleanup();
 
-  test.openspec('[SDX-ROWREV-MCP-01] accept_changes resolves a deleted table row')(
+  test(
     'a row marked deleted is removed and counted once',
-    async ({ when, then, attachPrettyJson }: AllureBddContext) => {
+    async () => {
       const mgr = createTestSessionManager();
       const dir = await createTrackedTempDir();
 
@@ -52,20 +49,14 @@ describe('Traceability: row-level revision resolution (MCP surface)', () => {
         + `<w:p><w:ins w:id="1" w:author="Reviewer" w:date="2026-01-01T00:00:00Z">`
         + `<w:r><w:t>new text</w:t></w:r></w:ins></w:p>`;
       const filePath = await writeTestDocx(dir, 'row-revision.docx', bodyXml);
-      await attachPrettyJson('input-body-xml', bodyXml);
 
-      const result = await when('Call accept_changes on a document with a row-level revision', () =>
-        acceptChangesTool(mgr, { file_path: filePath }),
-      );
+      const result = await acceptChangesTool(mgr, { file_path: filePath });
       assertSuccess(result, 'accept_changes');
-      await attachPrettyJson('result', result);
 
-      await then('The response reports supported resolution once', () => {
-        expect(result.unresolvedRowRevisions).toBe(0);
-        expect(result.deletionsAccepted).toBe(1);
-      });
+      expect(result.unresolvedRowRevisions).toBe(0);
+      expect(result.deletionsAccepted).toBe(1);
 
-      await then('The row marker and its row are absent', async () => {
+      {
         const session = (await mgr.getSessionByFilePath(filePath)) as DocxSession;
         const dom = parseXml(serializeDoc(session));
 
@@ -81,9 +72,9 @@ describe('Traceability: row-level revision resolution (MCP surface)', () => {
           }
         }
         expect(rowMarker).toBeNull();
-      });
+      }
 
-      await then('Ordinary content revisions were still accepted', async () => {
+      {
         const session = (await mgr.getSessionByFilePath(filePath)) as DocxSession;
         const dom = parseXml(serializeDoc(session));
 
@@ -93,7 +84,7 @@ describe('Traceability: row-level revision resolution (MCP surface)', () => {
         expect(serializeDoc(session)).toContain('new text');
         expect(dom.getElementsByTagNameNS(W_NS, 'ins').length).toBe(0);
         expect(result.insertionsAccepted).toBeGreaterThanOrEqual(1);
-      });
+      }
     },
   );
 
@@ -103,9 +94,9 @@ describe('Traceability: row-level revision resolution (MCP surface)', () => {
   // what the scenario claims — resolvable-only input where the scenario is
   // about a clean result, not a row-marker fixture standing in for one.
 
-  test.openspec('accept_changes produces clean document body with no revision markup')(
+  test(
     'a document without row-level markers still yields a body with no revision markup',
-    async ({ when, then }: AllureBddContext) => {
+    async () => {
       const mgr = createTestSessionManager();
       const dir = await createTrackedTempDir();
 
@@ -114,12 +105,10 @@ describe('Traceability: row-level revision resolution (MCP surface)', () => {
         + `<w:del w:id="61" w:author="A"><w:r><w:delText>del</w:delText></w:r></w:del></w:p>`;
       const filePath = await writeTestDocx(dir, 'clean.docx', bodyXml);
 
-      const result = await when('Call accept_changes', () =>
-        acceptChangesTool(mgr, { file_path: filePath }),
-      );
+      const result = await acceptChangesTool(mgr, { file_path: filePath });
       assertSuccess(result, 'accept_changes');
 
-      await then('No revision markup remains and nothing is reported unresolved', async () => {
+      {
         const session = (await mgr.getSessionByFilePath(filePath)) as DocxSession;
         const dom = parseXml(serializeDoc(session));
         for (const local of ['ins', 'del', 'delText', 'trPrChange', 'rPrChange', 'pPrChange']) {
@@ -132,13 +121,13 @@ describe('Traceability: row-level revision resolution (MCP surface)', () => {
         const tEls = dom.getElementsByTagNameNS(W_NS, 't');
         for (let i = 0; i < tEls.length; i++) texts.push(tEls[i]!.textContent ?? '');
         expect(texts.join('')).toBe('ins');
-      });
+      }
     },
   );
 
-  test.openspec('accepted document opens cleanly in Microsoft Word')(
+  test(
     'resolvable-only input leaves no revision markup at all (well-formed XML proxy)',
-    async ({ when, then }: AllureBddContext) => {
+    async () => {
       const mgr = createTestSessionManager();
       const dir = await createTrackedTempDir();
 
@@ -154,12 +143,10 @@ describe('Traceability: row-level revision resolution (MCP surface)', () => {
         + `<w:r><w:t>para</w:t></w:r></w:p>`;
       const filePath = await writeTestDocx(dir, 'resolvable-only.docx', bodyXml);
 
-      const result = await when('Call accept_changes', () =>
-        acceptChangesTool(mgr, { file_path: filePath }),
-      );
+      const result = await acceptChangesTool(mgr, { file_path: filePath });
       assertSuccess(result, 'accept_changes');
 
-      await then('Output parses and holds no revision markup for the review pane to show', async () => {
+      {
         const session = (await mgr.getSessionByFilePath(filePath)) as DocxSession;
         const dom = parseXml(serializeDoc(session));
         expect(dom).toBeTruthy();
@@ -171,13 +158,13 @@ describe('Traceability: row-level revision resolution (MCP surface)', () => {
           expect(dom.getElementsByTagNameNS(W_NS, local).length).toBe(0);
         }
         expect(result.unresolvedRowRevisions).toBe(0);
-      });
+      }
     },
   );
 
-  test.openspec('[SDX-ROWREV-MCP-02] accepted output has no row marker and remains structurally valid')(
+  test(
     'the resolved marker and deleted row are absent from well-formed output',
-    async ({ when, then }: AllureBddContext) => {
+    async () => {
       const mgr = createTestSessionManager();
       const dir = await createTrackedTempDir();
 
@@ -188,12 +175,10 @@ describe('Traceability: row-level revision resolution (MCP surface)', () => {
         + `<w:p><w:r><w:t>body</w:t></w:r></w:p>`;
       const filePath = await writeTestDocx(dir, 'unresolved-structural.docx', bodyXml);
 
-      const result = await when('Call accept_changes', () =>
-        acceptChangesTool(mgr, { file_path: filePath }),
-      );
+      const result = await acceptChangesTool(mgr, { file_path: filePath });
       assertSuccess(result, 'accept_changes');
 
-      await then('The row marker is gone and the output is well-formed', async () => {
+      {
         const session = (await mgr.getSessionByFilePath(filePath)) as DocxSession;
         const dom = parseXml(serializeDoc(session));
         expect(dom).toBeTruthy();
@@ -203,13 +188,13 @@ describe('Traceability: row-level revision resolution (MCP surface)', () => {
         expect(dom.getElementsByTagNameNS(W_NS, 'tr').length).toBe(0);
         expect(dom.getElementsByTagNameNS(W_NS, 'tbl').length).toBe(0);
         expect(result.unresolvedRowRevisions).toBe(0);
-      });
+      }
     },
   );
 
-  test.openspec('original document is not mutated')(
+  test(
     'the source file on disk is untouched when a row marker is preserved',
-    async ({ when, then }: AllureBddContext) => {
+    async () => {
       const mgr = createTestSessionManager();
       const dir = await createTrackedTempDir();
 
@@ -220,15 +205,13 @@ describe('Traceability: row-level revision resolution (MCP surface)', () => {
       const filePath = await writeTestDocx(dir, 'immutable.docx', bodyXml);
       const before = await fs.readFile(filePath);
 
-      const result = await when('Call accept_changes', () =>
-        acceptChangesTool(mgr, { file_path: filePath }),
-      );
+      const result = await acceptChangesTool(mgr, { file_path: filePath });
       assertSuccess(result, 'accept_changes');
 
-      await then('The bytes on disk are unchanged', async () => {
+      {
         const after = await fs.readFile(filePath);
         expect(Buffer.compare(before, after)).toBe(0);
-      });
+      }
     },
   );
 });
