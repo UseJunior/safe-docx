@@ -1,8 +1,8 @@
 import { XMLSerializer } from '@xmldom/xmldom';
-import { DocxArchive, OOXML, parseXml } from '@usejunior/docx-core';
+import { DocxArchive, OOXML, formatDate, parseXml } from '@usejunior/docx-core';
 import { AncillaryStorySafetyError, canonicalNoteId } from './ancillaryFieldSafety.js';
 import { separateRepeatedNoteReferences } from './noteReferenceIdentity.js';
-import { createRevisionIdState, formatDate, wrapRunWithTrackChange } from './revisionMarkup.js';
+import { createRevisionIdState, wrapRunWithTrackChange } from './revisionMarkup.js';
 import { recordDegradation } from '../degradations.js';
 
 const serializer = new XMLSerializer();

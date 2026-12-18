@@ -1,4 +1,4 @@
-import { createHash } from '@usejunior/docx-core';
+import { createHash, formatDate } from '@usejunior/docx-core';
 import { XMLSerializer } from '@xmldom/xmldom';
 import {
   childElements,
@@ -16,7 +16,7 @@ import {
   serializeTaggedTree,
   verifySerializedMoveRanges,
 } from './taggedTreeSerializer.js';
-import { formatDate, isParagraphMoveMarker } from './revisionMarkup.js';
+import { isParagraphMoveMarker } from './revisionMarkup.js';
 import type {
   CompareStats,
   RevisionAttributionRange,

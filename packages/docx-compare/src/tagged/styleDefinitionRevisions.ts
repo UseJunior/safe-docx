@@ -1,6 +1,6 @@
-import { DocxArchive, OOXML, findRelatedPartPath, parseXml, serializeXml } from '@usejunior/docx-core';
+import { DocxArchive, OOXML, findRelatedPartPath, formatDate, parseXml, serializeXml } from '@usejunior/docx-core';
 import type { UnrepresentedChange, UnrepresentedStyleChange } from '../compare-types.js';
-import { formatDate, revisionStoryPartPaths } from './revisionMarkup.js';
+import { revisionStoryPartPaths } from './revisionMarkup.js';
 
 const W = OOXML.W_NS;
 const STYLES_RELATIONSHIP_TYPE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles';

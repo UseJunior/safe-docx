@@ -1,4 +1,4 @@
-import { createHash, RUN_PROPERTY_FRIENDLY_NAMES } from '@usejunior/docx-core';
+import { createHash, formatDate, RUN_PROPERTY_FRIENDLY_NAMES } from '@usejunior/docx-core';
 import { PARAGRAPH_PROPERTY_FRIENDLY_NAMES } from '../propertyNaming.js';
 import { boundStoryFormattingMatches } from './formattingFidelity.js';
 import { readSettingsXml } from './settingsPart.js';
@@ -47,7 +47,6 @@ import {
   addParagraphMarkRevisionMarker,
   allocateRevisionId,
   createRevisionIdState,
-  formatDate,
   wrapRunWithTrackChange,
 } from './revisionMarkup.js';
 import { importRelationshipTarget } from './relationshipIdCollision.js';
