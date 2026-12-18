@@ -488,6 +488,12 @@
       "scope": "test"
     },
     {
+      "file": "scripts/run_document_checks.ts",
+      "target": "docx-core",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
       "file": "scripts/update_strategy_differential_manifest.ts",
       "target": "docx-compare",
       "kind": "relative-reach-in",
