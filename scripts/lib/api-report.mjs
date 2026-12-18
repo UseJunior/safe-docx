@@ -21,9 +21,14 @@ import { createRequire } from 'node:module';
 
 const FAIL_PREFIX = 'api-report';
 
-function fail(message) {
+function fail(message, code = 1) {
   process.stderr.write(`${FAIL_PREFIX}: ${message}\n`);
-  process.exit(1);
+  process.exit(code);
+}
+
+/** Configuration errors (an entry that cannot be mapped, a bad option) exit 2. */
+export function failConfig(message) {
+  fail(message, 2);
 }
 
 /**
@@ -34,7 +39,13 @@ function loadTypeScript(packageRoot) {
   return createRequire(resolve(packageRoot, 'package.json'))('typescript');
 }
 
-function makeDescriber(ts) {
+/**
+ * `detailed` (opt-in; docx-core uses it) adds what the original format left
+ * out: public static class members, interface call/construct/index
+ * signatures, and overloads kept in declaration order within a member. It is
+ * off by default so existing reports keep their exact bytes.
+ */
+function makeDescriber(ts, detailed = false) {
   const FORMAT = ts.TypeFormatFlags.NoTruncation | ts.TypeFormatFlags.WriteArrayAsGenericType;
 
   function isPublicMember(symbol) {
@@ -53,25 +64,46 @@ function makeDescriber(ts) {
     });
   }
 
-  function memberLines(checker, type, location) {
-    const lines = [];
+  function memberLines(checker, type, location, prefix = '') {
+    const groups = [];
     for (const property of checker.getPropertiesOfType(type)) {
       if (!isPublicMember(property)) continue;
+      // Statics: skip `prototype` and statics inherited from library types
+      // (Error.captureStackTrace and the like), which are not this package's surface.
+      if (prefix && (property.name === 'prototype' || (property.declarations ?? []).every((declaration) =>
+        declaration.getSourceFile().fileName.includes('/node_modules/')))) continue;
+      const lines = [];
+      groups.push({ name: `${prefix}${property.name}`, lines });
       const declaration = property.valueDeclaration ?? property.declarations?.[0] ?? location;
       const propertyType = checker.getTypeOfSymbolAtLocation(property, declaration);
       const signatures = propertyType.getCallSignatures();
       const isMethod = (property.flags & ts.SymbolFlags.Method) !== 0;
       if (isMethod && signatures.length > 0) {
         for (const signature of signatures) {
-          lines.push(`${property.name}${checker.signatureToString(signature, undefined, FORMAT)}`);
+          lines.push(`${prefix}${property.name}${checker.signatureToString(signature, undefined, FORMAT)}`);
         }
         continue;
       }
       const optional = (property.flags & ts.SymbolFlags.Optional) !== 0 ? '?' : '';
       const readonly = isReadonly(property) ? 'readonly ' : '';
-      lines.push(`${readonly}${property.name}${optional}: ${checker.typeToString(propertyType, declaration, FORMAT)}`);
+      lines.push(`${prefix}${readonly}${property.name}${optional}: ${checker.typeToString(propertyType, declaration, FORMAT)}`);
     }
-    return lines.sort();
+    if (!detailed) return groups.flatMap((group) => group.lines).sort();
+    // Sort members by name; keep each member's overloads in declaration order.
+    return groups.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)).flatMap((group) => group.lines);
+  }
+
+  /** Call, construct and index signatures of an interface (detailed mode only). */
+  function signatureLines(checker, type) {
+    if (!detailed) return [];
+    return [
+      ...checker.getSignaturesOfType(type, ts.SignatureKind.Call)
+        .map((signature) => `call ${checker.signatureToString(signature, undefined, FORMAT)}`),
+      ...checker.getSignaturesOfType(type, ts.SignatureKind.Construct)
+        .map((signature) => `new ${checker.signatureToString(signature, undefined, FORMAT)}`),
+      ...checker.getIndexInfosOfType(type).map((info) =>
+        `${info.isReadonly ? 'readonly ' : ''}[key: ${checker.typeToString(info.keyType, undefined, FORMAT)}]: ${checker.typeToString(info.type, undefined, FORMAT)}`),
+    ];
   }
 
   return function describe(checker, exported) {
@@ -88,11 +120,13 @@ function makeDescriber(ts) {
           ...constructorType.getConstructSignatures().map((signature) =>
             `constructor${checker.signatureToString(signature, undefined, FORMAT)}`),
           ...memberLines(checker, instanceType, declaration),
+          ...(detailed ? memberLines(checker, constructorType, declaration, 'static ') : []),
         ],
       };
     }
     if (symbol.flags & ts.SymbolFlags.Interface) {
-      return { kind: 'interface', lines: memberLines(checker, checker.getDeclaredTypeOfSymbol(symbol), declaration) };
+      const type = checker.getDeclaredTypeOfSymbol(symbol);
+      return { kind: 'interface', lines: [...signatureLines(checker, type), ...memberLines(checker, type, declaration)] };
     }
     if (symbol.flags & ts.SymbolFlags.TypeAlias) {
       const type = checker.getDeclaredTypeOfSymbol(symbol);
@@ -127,9 +161,9 @@ const byName = (a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
  *   re-export); a root export it drops is listed as missing.
  * @param {string[]} [options.extraHeaderLines] lines added after the preamble
  */
-export function renderApiReport({ packageRoot, packageName, entryPoints, extraHeaderLines = [] }) {
+export function renderApiReport({ packageRoot, packageName, entryPoints, extraHeaderLines = [], detailed = false }) {
   const ts = loadTypeScript(packageRoot);
-  const describe = makeDescriber(ts);
+  const describe = makeDescriber(ts, detailed);
   const sources = entryPoints.map((entry) => resolve(packageRoot, entry.source));
   const program = ts.createProgram(sources, {
     module: ts.ModuleKind.NodeNext,
@@ -151,6 +185,16 @@ export function renderApiReport({ packageRoot, packageName, entryPoints, extraHe
     ...extraHeaderLines,
   ];
   const namesByPath = new Map();
+  const bindingsByPath = new Map();
+  /** Resolved declaration identity plus value/type meaning of an export. */
+  const binding = (exported) => {
+    const symbol = exported.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(exported) : exported;
+    const meaning = [
+      symbol.flags & ts.SymbolFlags.Value ? 'value' : '',
+      symbol.flags & ts.SymbolFlags.Type ? 'type' : '',
+    ].filter(Boolean).join('+');
+    return { symbol, meaning };
+  };
   entryPoints.forEach(({ exportPath, additionsOver }, index) => {
     const sourcePath = sources[index];
     const source = program.getSourceFile(sourcePath);
@@ -158,6 +202,7 @@ export function renderApiReport({ packageRoot, packageName, entryPoints, extraHe
     if (!moduleSymbol) fail(`cannot resolve module exports for ${sourcePath}`);
     const exportedSymbols = checker.getExportsOfModule(moduleSymbol);
     namesByPath.set(exportPath, new Set(exportedSymbols.map((exported) => exported.name)));
+    bindingsByPath.set(exportPath, new Map(exportedSymbols.map((exported) => [exported.name, binding(exported)])));
     let shown = exportedSymbols;
     const heading = exportPath === '.' ? '' : `# Subpath \`${exportPath}\`\n\n`;
     if (heading) out.push(heading.trimEnd(), '');
@@ -173,6 +218,22 @@ export function renderApiReport({ packageRoot, packageName, entryPoints, extraHe
       );
       if (missing.length) {
         out.push(`Not re-exported from \`${additionsOver}\`:`, '', ...missing.map((name) => `- \`${name}\``), '');
+      }
+      // A shared name can still be bound to something else (a local export
+      // shadowing a star re-export): compare resolved symbols, not names.
+      const baseBindings = bindingsByPath.get(additionsOver);
+      const ownBindings = bindingsByPath.get(exportPath);
+      const differing = [...base].filter((name) => own.has(name)).sort().filter((name) => {
+        const a = baseBindings.get(name);
+        const b = ownBindings.get(name);
+        return a.symbol !== b.symbol || a.meaning !== b.meaning;
+      });
+      if (differing.length) {
+        out.push(`Bound differently from \`${additionsOver}\`: ${differing.length}`, '');
+        for (const name of differing) {
+          const entry = describe(checker, exportedSymbols.find((exported) => exported.name === name));
+          out.push(`## \`${name}\` (${entry.kind}, rebound; ${ownBindings.get(name).meaning} here, ${baseBindings.get(name).meaning} in \`${additionsOver}\`)`, '', '```ts', ...entry.lines, '```', '');
+        }
       }
     }
     const entries = shown
@@ -215,7 +276,8 @@ export async function runApiReportCli(options, argv = process.argv.slice(2)) {
   }
   let current = '';
   try {
-    current = await readFile(reportPath, 'utf8');
+    // A checkout with CRLF line endings must not read as a stale report.
+    current = (await readFile(reportPath, 'utf8')).replace(/\r\n/g, '\n');
   } catch {
     fail(`API_REPORT.md is missing; run \`${regenerate}\``);
   }

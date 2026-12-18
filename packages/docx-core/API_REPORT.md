@@ -6,7 +6,9 @@ Every export of the package root and of each subpath, with its full
 signature or members. A change to this file is a change to the public
 surface: review it as one.
 
-Wildcard exports (`./dist/*`) expose 138 modules, not itemised here.
+Entries, from package.json "exports": `.`, `./node`.
+
+Wildcard exports, not itemised here: `./dist/*` → `./dist/*` (138 modules).
 
 Exports: 831
 
@@ -181,9 +183,9 @@ matched: Array<{ original: ParagraphInfo; revised: ParagraphInfo; similarity: nu
 extends Error
 constructor(overlaps: Array<AiRevisionOverlap>): AmbiguousRevisionOverlapError
 cause?: unknown
+readonly code: "AMBIGUOUS_REVISION_OVERLAP"
 message: string
 name: string
-readonly code: "AMBIGUOUS_REVISION_OVERLAP"
 readonly overlaps: Array<AiRevisionOverlap>
 stack?: string | undefined
 ```
@@ -239,9 +241,9 @@ unmatchedStartIds: Array<string>
 extends Error
 constructor(code: BookmarkNameErrorCode, slugs: ReadonlyArray<string>, message: string): BookmarkNameError
 cause?: unknown
+readonly code: BookmarkNameErrorCode
 message: string
 name: string
-readonly code: BookmarkNameErrorCode
 readonly slugs: ReadonlyArray<string>
 stack?: string | undefined
 ```
@@ -582,9 +584,9 @@ MoveDetectionSettings
 extends Error
 constructor(code: DocumentPropertiesErrorCode, message: string, property?: string | undefined): DocumentPropertiesError
 cause?: unknown
+readonly code: DocumentPropertiesErrorCode
 message: string
 name: string
-readonly code: DocumentPropertiesErrorCode
 readonly property?: string | undefined
 stack?: string | undefined
 ```
@@ -666,6 +668,8 @@ mainDocumentRelatedPartPath(part: MainDocumentRelatedPart): Promise<string | und
 save(): Promise<Buffer<ArrayBufferLike>>
 setDocumentXml(xml: string, options?: { date?: Date | undefined; } | undefined): void
 setFile(path: string, content: string | Uint8Array<ArrayBufferLike>, options?: { date?: Date | undefined; } | undefined): void
+static create(): Promise<DocxArchive>
+static load(buffer: Uint8Array<ArrayBufferLike>): Promise<DocxArchive>
 ```
 
 ## `DocxDocument` (class)
@@ -758,6 +762,7 @@ updateSectionProperties(mutation: SectionPropertiesMutation, ctx?: RevisionConte
 validate(): ValidateDocumentResult
 validateAiRevisions(aiAuthor: string, touched?: AiRevisionValidationTouchedContext | undefined): Promise<ValidateAiRevisionsResult>
 validateStoryParagraphTableCell(partPath: string, bookmarkId: string): Promise<StoryParagraphTableContext>
+static load(buffer: Uint8Array<ArrayBufferLike>): Promise<DocxDocument>
 ```
 
 ## `DocxPartPaths` (interface)
@@ -798,6 +803,7 @@ readText(path: string): Promise<string>
 readTextOrNull(path: string): Promise<string | null>
 toBuffer(opts?: { fileDate?: Date | undefined; textOverrides?: Readonly<Record<string, string>> | undefined; } | undefined): Promise<Buffer<ArrayBufferLike>>
 writeText(path: string, text: string): void
+static load(buffer: Uint8Array<ArrayBufferLike>): Promise<DocxZip>
 ```
 
 ## `DraftingNoteSpec` (type)
@@ -949,9 +955,9 @@ paragraphOrdinal?: number | undefined
 extends Error
 constructor(code: "MALFORMED_FIELD_TOPOLOGY", message: string): FieldRefreshError
 cause?: unknown
+readonly code: "MALFORMED_FIELD_TOPOLOGY"
 message: string
 name: string
-readonly code: "MALFORMED_FIELD_TOPOLOGY"
 stack?: string | undefined
 ```
 
@@ -1166,9 +1172,9 @@ stack?: string | undefined
 extends Error
 constructor(code: GenerationSpecErrorCode, path: string, message: string): GenerationSpecError
 cause?: unknown
+readonly code: GenerationSpecErrorCode
 message: string
 name: string
-readonly code: GenerationSpecErrorCode
 readonly path: string
 stack?: string | undefined
 ```
@@ -1293,9 +1299,9 @@ ReadonlyArray<HeaderFooterType>
 extends Error
 constructor(code: HeaderFooterErrorCode, message: string): HeaderFooterError
 cause?: unknown
+readonly code: HeaderFooterErrorCode
 message: string
 name: string
-readonly code: HeaderFooterErrorCode
 stack?: string | undefined
 ```
 
@@ -1740,9 +1746,9 @@ uri: string
 extends Error
 constructor(issue: OpcRelationshipTargetIssue, message: string): OpcRelationshipTargetError
 cause?: unknown
+readonly issue: OpcRelationshipTargetIssue
 message: string
 name: string
-readonly issue: OpcRelationshipTargetIssue
 stack?: string | undefined
 ```
 
@@ -1848,9 +1854,9 @@ ListLabelSnapshot & { source: ParagraphNumberingSource; }
 extends Error
 constructor(code: ParagraphNumberingMutationErrorCode, message: string): ParagraphNumberingMutationError
 cause?: unknown
+readonly code: ParagraphNumberingMutationErrorCode
 message: string
 name: string
-readonly code: ParagraphNumberingMutationErrorCode
 stack?: string | undefined
 ```
 
@@ -1884,9 +1890,9 @@ stack?: string | undefined
 extends Error
 constructor(code: "FOREIGN_PARAGRAPH_REVISION", message: string): ParagraphPropertiesMutationError
 cause?: unknown
+readonly code: "FOREIGN_PARAGRAPH_REVISION"
 message: string
 name: string
-readonly code: "FOREIGN_PARAGRAPH_REVISION"
 stack?: string | undefined
 ```
 
@@ -2152,10 +2158,10 @@ storyPaths?: ReadonlyArray<string> | undefined
 extends Error
 constructor(failures: Array<RevisionFidelityFailure>): RevisionFidelityViolation
 cause?: unknown
-message: string
-name: string
 readonly code: "REVISION_FIDELITY_VIOLATION"
 readonly failures: Array<RevisionFidelityFailure>
+message: string
+name: string
 stack?: string | undefined
 ```
 
@@ -2269,11 +2275,11 @@ underline?: string | undefined
 extends Error
 constructor(code: SafeDocxErrorCode, message: string, hint?: string | undefined, detail?: unknown): SafeDocxError
 cause?: unknown
-message: string
-name: string
 readonly code: SafeDocxErrorCode
 readonly detail?: unknown
 readonly hint?: string | undefined
+message: string
+name: string
 stack?: string | undefined
 ```
 
@@ -2370,9 +2376,9 @@ targetPath: string
 extends Error
 constructor(code: SectionMutationErrorCode, message: string): SectionMutationError
 cause?: unknown
+readonly code: SectionMutationErrorCode
 message: string
 name: string
-readonly code: SectionMutationErrorCode
 stack?: string | undefined
 ```
 
@@ -2761,10 +2767,10 @@ Set<string>
 extends Error
 constructor(feature: "occupancy" | "gridSpan" | "hMerge" | "vMerge" | "gridBefore" | "gridAfter" | "topologyRevision", rowIndex: number, cellIndex: number | undefined, message: string): TableOccupancyError
 cause?: unknown
-message: string
-name: string
 readonly cellIndex: number | undefined
 readonly feature: "occupancy" | "gridSpan" | "hMerge" | "vMerge" | "gridBefore" | "gridAfter" | "topologyRevision"
+message: string
+name: string
 readonly rowIndex: number
 stack?: string | undefined
 ```
@@ -2949,12 +2955,12 @@ Map<string, Array<ToonCommentMarker>>
 extends SafeDocxError
 constructor(context?: ConformanceGateContext): UnsupportedConformanceClassError
 cause?: unknown
-message: string
-name: string
 readonly code: SafeDocxErrorCode
 readonly conformanceClass: "strict"
 readonly detail?: unknown
 readonly hint?: string | undefined
+message: string
+name: string
 readonly namespaceUri: string
 readonly partPath: string
 readonly side?: "original" | "revised" | undefined
@@ -3494,12 +3500,12 @@ Document
 ```ts
 extends Error
 constructor(elementName: string, attributeName: string, firstValue: string, secondValue: string): XmlNamespaceRedeclarationError
-cause?: unknown
-message: string
-name: string
 readonly attributeName: string
+cause?: unknown
 readonly elementName: string
 readonly firstValue: string
+message: string
+name: string
 readonly secondValue: string
 stack?: string | undefined
 ```
@@ -3517,9 +3523,9 @@ refuseDoctype?: boolean | undefined
 extends Error
 constructor(reason: "doctype" | "elementDepth", partName?: string | undefined, limit?: number | undefined): XmlParseLimitError
 cause?: unknown
+readonly limit: number | undefined
 message: string
 name: string
-readonly limit: number | undefined
 readonly partName: string | undefined
 readonly reason: "doctype" | "elementDepth"
 stack?: string | undefined

@@ -1,7 +1,8 @@
 /**
  * Public API report for @usejunior/docx-core.
  *
- * Writes API_REPORT.md: every export of the `.` entry (src/index.ts) with its
+ * Writes API_REPORT.md for each entry of package.json `exports` (mapped from
+ * ./dist/<x>.js to src/<x>.ts; an unmappable entry exits 2): every export of the `.` entry (src/index.ts) with its
  * kind and its full signature (functions), member list (interfaces, classes)
  * or type (aliases, values), and what the `./node` entry (src/node.ts) adds
  * to it. The generator is shared with docx-compare:
@@ -15,11 +16,11 @@
  *   node scripts/generate-api-report.mjs --check
  */
 
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runApiReportCli } from '../../../scripts/lib/api-report.mjs';
+import { failConfig, runApiReportCli } from '../../../scripts/lib/api-report.mjs';
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const packageJson = JSON.parse(readFileSync(resolve(packageRoot, 'package.json'), 'utf8'));
@@ -34,18 +35,51 @@ function wildcardModuleCount() {
   return parsed.fileNames.filter((file) => !file.endsWith('.d.ts')).length;
 }
 
-const wildcardKeys = Object.keys(packageJson.exports ?? {}).filter((key) => key.includes('*'));
+/**
+ * The string a target resolves to with no special condition: the target
+ * itself, or its `default` branch (searched recursively). `.` has a `node`
+ * branch that points at node.js; the default branch is the portable entry.
+ */
+function defaultTarget(target) {
+  if (typeof target === 'string') return target;
+  if (target && typeof target === 'object' && !Array.isArray(target)) return defaultTarget(target.default);
+  return null;
+}
+
+/** Map a built target (./dist/x.js) back to its source (src/x.ts). */
+function sourceFor(target) {
+  const match = /^\.\/dist\/(.+)\.js$/.exec(target ?? '');
+  return match ? `src/${match[1]}.ts` : null;
+}
+
+const exportsMap = packageJson.exports ?? {};
+const wildcardKeys = Object.keys(exportsMap).filter((key) => key.includes('*'));
 const wildcardLine = wildcardKeys.length
-  ? `Wildcard exports (${wildcardKeys.map((key) => `\`${key}\``).join(', ')}) expose ${wildcardModuleCount()} modules, not itemised here.`
+  ? `Wildcard exports, not itemised here: ${wildcardKeys
+    .map((key) => `\`${key}\` → \`${typeof exportsMap[key] === "string" ? exportsMap[key] : JSON.stringify(exportsMap[key])}\``).join(', ')} (${wildcardModuleCount()} modules).`
   : 'Wildcard exports: none.';
+
+/** Entries re-exporting another entry are listed by what they add to it. */
+const ADDITIONS_OVER = { './node': '.' };
+const entryPoints = [];
+for (const [exportPath, target] of Object.entries(exportsMap)) {
+  if (exportPath.includes('*') || exportPath === './package.json') continue;
+  const source = sourceFor(defaultTarget(target));
+  if (!source || !existsSync(resolve(packageRoot, source))) {
+    failConfig(`export ${exportPath} (${JSON.stringify(target)}) does not map to a source file under src/`);
+  }
+  entryPoints.push({ exportPath, source, ...(ADDITIONS_OVER[exportPath] ? { additionsOver: ADDITIONS_OVER[exportPath] } : {}) });
+}
+for (const [exportPath, over] of Object.entries(ADDITIONS_OVER)) {
+  if (entryPoints.some((entry) => entry.exportPath === exportPath) && !entryPoints.some((entry) => entry.exportPath === over)) {
+    failConfig(`export ${exportPath} is listed as additions over ${over}, which package.json does not export`);
+  }
+}
 
 await runApiReportCli({
   packageRoot,
   packageName: '@usejunior/docx-core',
-  entryPoints: [
-    { exportPath: '.', source: 'src/index.ts' },
-    // Under the `node` condition `.` resolves to this entry too.
-    { exportPath: './node', source: 'src/node.ts', additionsOver: '.' },
-  ],
-  extraHeaderLines: [wildcardLine, ''],
+  entryPoints,
+  extraHeaderLines: [`Entries, from package.json "exports": ${entryPoints.map((entry) => `\`${entry.exportPath}\``).join(', ')}.`, '', wildcardLine, ''],
+  detailed: true,
 });
