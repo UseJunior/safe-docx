@@ -14,12 +14,11 @@ it('selects the same source edit as the original search, including precedence an
     { kind: 'insert-after', operationId: 'insert', anchorId: 'd', revisedText: 'added' },
     { kind: 'delete-table-row', operationId: 'row', anchorId: 'e' },
   ];
-  const explicit = new Map(operations
-    .filter(op => op.kind === 'replace-source' || op.kind === 'delete-source')
-    .map(op => [op.id, op]));
   const edits = indexSourceEdits(operations);
-  for (const id of ['a', 'b', 'c', 'd', 'e', 'unchanged']) {
-    expect(edits.get(id)).toBe(explicit.get(id) ?? operations.find(op => 'id' in op && op.id === id));
-  }
-  expect(edits.size).toBe(3);
+  expect(Array.from(edits, ([id, operation]) => [id, operation.operationId])).toEqual([
+    ['a', 'first'],
+    ['b', 'replace'],
+    ['c', 'delete'],
+  ]);
+  for (const id of ['d', 'e', 'unchanged']) expect(edits.has(id)).toBe(false);
 });
