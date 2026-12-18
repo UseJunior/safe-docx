@@ -2,6 +2,8 @@ import { childElements, inventoryTableOccupancy, OOXML, type DocxDocument } from
 import { DocxMarkdocError } from './errors.js';
 import type { EditOperation, InsertTableColumnOperation } from './types.js';
 
+type ParagraphLookup = Pick<DocxDocument, 'getParagraphElementById'>;
+
 const W = OOXML.W_NS;
 const isW = (element: Element, name: string): boolean => element.namespaceURI === W && element.localName === name;
 
@@ -13,7 +15,7 @@ function tableOf(paragraph: Element | null): Element | undefined {
 }
 
 /** Read-only planning for the initial direct-body rectangular-column surface. */
-export function tableColumnTarget(document: DocxDocument, operation: InsertTableColumnOperation) {
+export function tableColumnTarget(document: ParagraphLookup, operation: InsertTableColumnOperation) {
   if (!Number.isSafeInteger(operation.widthTwips) || operation.widthTwips <= 0
     || (operation.columnIndex !== undefined && (!Number.isSafeInteger(operation.columnIndex) || operation.columnIndex < 0))
     || (operation.landscape !== undefined && typeof operation.landscape !== 'boolean')
@@ -59,7 +61,7 @@ export function tableColumnTarget(document: DocxDocument, operation: InsertTable
   return { table, columnIndex, sectionIndex };
 }
 
-export function assertTableColumnConflicts(document: DocxDocument, operations: readonly EditOperation[]): void {
+export function assertTableColumnConflicts(document: ParagraphLookup, operations: readonly EditOperation[]): void {
   const columns = new Map<Element, InsertTableColumnOperation>();
   for (const operation of operations) {
     if (operation.kind !== 'insert-table-column') continue;
