@@ -1,11 +1,10 @@
-import { afterEach, describe, expect, vi } from 'vitest';
+import { afterEach, describe, expect, vi, test } from 'vitest';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { DocxDocument, createRevisionIdState, OOXML, buildSyntheticDocx } from '@usejunior/docx-core';
 import { OdfArchive, OdfDocument } from '@usejunior/odf-core';
-import { testAllure } from '../testing/allure-test.js';
-import { SessionManager, getRevisionContextForSession, type DocxSession } from './manager.js';
+import { SessionManager, type DocxSession } from './manager.js';
 import { ok, err } from '../tools/types.js';
 import { clearFormatting } from '../tools/clear_formatting.js';
 import { replaceText } from '../tools/replace_text.js';
@@ -27,8 +26,6 @@ import { deleteFootnote } from '../tools/delete_footnote.js';
 const { buildDocxFromBodyXml }: { buildDocxFromBodyXml(body: string): Promise<Buffer> } =
   await import(new URL('../../../docx-core/src/testing/ooxml-fixtures.ts', import.meta.url).href);
 
-const TEST_FEATURE = 'centralize-session-mutations';
-const test = testAllure.epic('Document Editing').withLabels({ feature: TEST_FEATURE });
 const managers: SessionManager[] = [];
 const dirs: string[] = [];
 afterEach(async () => {
@@ -233,7 +230,7 @@ describe('local mutation boundary', () => {
     expect(order).toEqual(['later-enter', 'later-end', 'escaped']);
   });
 
-  test.openspec('Precommit candidate remains invisible')('reads see the old document until atomic publication; queued writes see the committed predecessor', async () => {
+  test('reads see the old document until atomic publication; queued writes see the committed predecessor', async () => {
     const { manager, session, file, ids } = await setup();
     const metadata = seedMetadata(session);
     const entered = barrier();
@@ -270,7 +267,7 @@ describe('local mutation boundary', () => {
     expect(session.selectiveRevisionPolicy).toEqual(metadata.policy);
   });
 
-  test.openspec('Precommit candidate remains invisible')('a direct-DOM tool failure preserves active XML, allocator, cache and usable temp resource', async () => {
+  test('a direct-DOM tool failure preserves active XML, allocator, cache and usable temp resource', async () => {
     const buffer = await buildDocxFromBodyXml('<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>First</w:t></w:r></w:p>');
     const { manager, session, file, ids } = await setup(buffer);
     const metadata = seedMetadata(session);
@@ -309,7 +306,7 @@ describe('local mutation boundary', () => {
     expect(session.nonRevisionManifest).toEqual([]);
   });
 
-  test.openspec('No-op preserves bookkeeping')('identical replacement preserves exact active document, caches, allocator and sticky selective policy', async () => {
+  test('identical replacement preserves exact active document, caches, allocator and sticky selective policy', async () => {
     const { manager, session, file, ids } = await setup();
     const metadata = seedMetadata(session);
     const cache = session.saveCache;
@@ -326,7 +323,7 @@ describe('local mutation boundary', () => {
   });
 
   for (const retirement of ['close', 'replace', 'expire'] as const) {
-    test.openspec('Retired generation cannot commit')(`a paused mutation cannot commit after ${retirement}`, async () => {
+    test(`a paused mutation cannot commit after ${retirement}`, async () => {
       const { manager, session, file, ids } = await setup();
       const entered = barrier();
       const resume = barrier();
@@ -386,7 +383,7 @@ describe('local mutation boundary', () => {
     expect(reopened.buildDocumentView().nodes.map(node => node.text)).toEqual(['Unchanged block', 'Forked']);
   });
 
-  test.openspec('No-op preserves bookkeeping')('selected unresolved numbering revisions do not count as edits', async () => {
+  test('selected unresolved numbering revisions do not count as edits', async () => {
     const buffer = await buildDocxFromBodyXml('<w:p><w:pPr><w:numPr><w:numberingChange w:id="42" w:author="Synthetic"/></w:numPr></w:pPr><w:r><w:t>Numbered</w:t></w:r></w:p>');
     const { manager, session, file } = await setup(buffer);
     const metadata = seedMetadata(session);
@@ -400,7 +397,7 @@ describe('local mutation boundary', () => {
   });
 });
 
-test.openspec('ODF identity across transaction forks')('ODF forks preserve stable session IDs and insertion response keys', async () => {
+test('ODF forks preserve stable session IDs and insertion response keys', async () => {
   const { manager, file } = await setup();
   const xml = '<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><office:body><office:text><text:p>First</text:p><text:p>Second</text:p></office:text></office:body></office:document-content>';
   const archive = OdfArchive.create({ contentXml: xml });
@@ -434,7 +431,7 @@ test.openspec('ODF identity across transaction forks')('ODF forks preserve stabl
   }
 });
 
-test.openspec('Remote write succeeds and refresh fails')('confirmed Google success is counted after failed refresh without claiming rollback', async () => {
+test('confirmed Google success is counted after failed refresh without claiming rollback', async () => {
   const manager = new SessionManager();
   managers.push(manager);
   let version = 0;

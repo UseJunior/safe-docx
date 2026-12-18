@@ -2,9 +2,8 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
-import { afterEach, describe, expect } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
 import { parseXml, serializeXml } from '@usejunior/docx-core';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { creationGrammarHelp } from '../cli-help.js';
 import { runCli } from '../cli-run.js';
 import { formatPullReport } from './cli-pull.js';
@@ -14,13 +13,6 @@ import { removeIgnorableTags } from './ignorable-tags.js';
 import { lowerCreationMarkdoc } from './lower.js';
 import { comparePdfWords, projectSourceText } from './oracle.js';
 import { pullCreationEdits } from './pull.js';
-
-const TEST_FEATURE = 'add-created-ignorable-tags';
-const test = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Issue 1800 ignorable x- tags in creation sources',
-  severity: 'critical',
-});
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -187,7 +179,7 @@ async function scratchDir(): Promise<string> {
 }
 
 describe('ignorable x- tags in creation sources (#1800)', () => {
-  test.openspec('[SDX-MDOC-XTAG-01] the issue sample builds byte-identical to the source without its x- tags')(
+  test(
     'Scenario: the issue sample builds byte-identical to the source without its x- tags',
     async () => {
       const created = await createDocumentFromMarkdoc(SAMPLE);
@@ -206,7 +198,7 @@ describe('ignorable x- tags in creation sources (#1800)', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-XTAG-02] the whitespace around a removed tag follows one rule and line numbers are kept')(
+  test(
     'Scenario: the whitespace around a removed tag follows one rule and line numbers are kept',
     async () => {
       const removed = (source: string) => removeIgnorableTags(source).source;
@@ -254,7 +246,7 @@ describe('ignorable x- tags in creation sources (#1800)', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-XTAG-03] x- tags are accepted everywhere text is and every reader of the source sets them aside')(
+  test(
     'Scenario: x- tags are accepted everywhere text is and every reader of the source sets them aside',
     async () => {
       const options = { notes: { mode: 'comments' as const }, warnOnBareXref: true };
@@ -302,7 +294,7 @@ describe('ignorable x- tags in creation sources (#1800)', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-XTAG-04] a paired x- tag keeps its content and a malformed or misspelled tag still fails')(
+  test(
     'Scenario: a paired x- tag keeps its content and a malformed or misspelled tag still fails',
     async () => {
       // The content of a paired tag is kept, formatting and tags inside it included.
@@ -341,7 +333,7 @@ describe('ignorable x- tags in creation sources (#1800)', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-XTAG-05] pull leaves the tags out of a pulled source and says so')(
+  test(
     'Scenario: pull leaves the tags out of a pulled source and says so',
     async () => {
       const base = await createDocumentFromMarkdoc(SAMPLE);
@@ -362,7 +354,7 @@ describe('ignorable x- tags in creation sources (#1800)', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-XTAG-06] create --help names the ignorable tag namespace')(
+  test(
     'Scenario: create --help names the ignorable tag namespace',
     async () => {
       const help = creationGrammarHelp().join('\n');

@@ -7,9 +7,8 @@
  * @see https://github.com/UseJunior/safe-docx/issues/1390
  */
 
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { OOXML } from '@usejunior/docx-core';
-import { testAllure } from '../testing/allure-test.js';
 import { resolveEffectiveStoryBindings, type EffectiveStoryBindings } from './effectiveStoryBindings.js';
 import {
   alignedStoryKeys,
@@ -17,16 +16,6 @@ import {
   pairStoriesThroughSectionAlignment,
   type SectionAlignedPairingInput,
 } from './sectionAlignedStoryPairing.js';
-
-const TEST_FEATURE = 'Section-Aligned Header/Footer Story Pairing';
-
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.5' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.1' },
-  );
 
 const W_NS = OOXML.W_NS;
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -66,12 +55,16 @@ function input(overrides: Partial<SectionAlignedPairingInput>): SectionAlignedPa
 }
 
 describe('pairStoriesThroughSectionAlignment (#1390)', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.1
   test('pairs the compared part with the one original story its pages show', () => {
     const pairing = pairStoriesThroughSectionAlignment(input({}));
     expect([...pairing.pairs]).toEqual([['word/b.xml', 'word/a.xml']]);
     expect(pairing.representedSectionKinds).toEqual([{ sectionIndex: 0, kind: 'footer' }]);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.1
   test('does not pair when the projections and inputs have different section counts', () => {
     expect(alignedStoryKeys(bindings([[['default', 'b']], [['default', 'b']]]), bindings([[['default', 'a']]]))).toBeUndefined();
     const pairing = pairStoriesThroughSectionAlignment(input({
@@ -81,6 +74,8 @@ describe('pairStoriesThroughSectionAlignment (#1390)', () => {
     expect(pairing.representedSectionKinds).toEqual([]);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.1
   test('does not pair a part whose pages show two different original stories', () => {
     const pairing = pairStoriesThroughSectionAlignment(input({
       rejected: bindings([[['default', 'b']], [['default', 'b']]]),
@@ -91,11 +86,15 @@ describe('pairStoriesThroughSectionAlignment (#1390)', () => {
     expect(pairing.pairs.size).toBe(0);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.1
   test('does not pair a part whose pages were blank in the original, nor an ineligible one', () => {
     expect(pairStoriesThroughSectionAlignment(input({ original: bindings([[]]) })).pairs.size).toBe(0);
     expect(pairStoriesThroughSectionAlignment(input({ eligible: () => false })).pairs.size).toBe(0);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.1
   test('drops a pair when an original page showing the paired story would not come back', () => {
     // Even pages are on in the compared package with no even story, so its
     // rejected even pages are blank where the original showed story a.
@@ -108,6 +107,8 @@ describe('pairStoriesThroughSectionAlignment (#1390)', () => {
     expect(pairing.representedSectionKinds).toEqual([]);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.1
   test('drops a pair when Accept All would show the paired part where the revision shows another story', () => {
     const pairing = pairStoriesThroughSectionAlignment(input({
       accepted: bindings([[['default', 'b']], [['default', 'b']]]),
@@ -117,6 +118,8 @@ describe('pairStoriesThroughSectionAlignment (#1390)', () => {
     expect(pairing.pairs.size).toBe(0);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.1
   test('pairs a new even story with the default story the original showed on even pages', () => {
     const pairing = pairStoriesThroughSectionAlignment(input({
       rejected: bindings([[['default', 'b'], ['even', 'e']]], true),

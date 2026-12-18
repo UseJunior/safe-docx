@@ -1,6 +1,5 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { getParagraphRuns, readZipText } from '@usejunior/docx-core';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { replaceText } from './replace_text.js';
 import { readFile } from './read_file.js';
 import {
@@ -11,11 +10,6 @@ import {
 } from '../testing/session-test-utils.js';
 import { firstParaIdFromToon } from '../testing/docx_test_utils.js';
 
-const test = testAllure.epic('Document Editing').withLabels({ feature: 'Replace Text' });
-const humanReadableReplaceTest = test.allure({
-  tags: ['human-readable'],
-  parameters: { audience: 'non-technical' },
-});
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -100,8 +94,8 @@ describe('replace_text branch coverage', () => {
     assertFailure(missingAnchor, 'ANCHOR_NOT_FOUND', 'anchor missing');
   });
 
-  test('edits text wholly inside an anchored hyperlink and localizes a crossing range', async ({ given, when, then, and }: AllureBddContext) => {
-    testAllure.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.22' });
+  test('edits text wholly inside an anchored hyperlink and localizes a crossing range', async () => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.16.22
     let contained: Awaited<ReturnType<typeof openSession>>;
     let crossing: Awaited<ReturnType<typeof openSession>>;
     let containedResult: Awaited<ReturnType<typeof replaceText>>;
@@ -115,41 +109,33 @@ describe('replace_text branch coverage', () => {
       `</w:p>`,
     );
 
-    await given('two sessions containing the same literal-hyperlink-literal paragraph', async () => {
-      contained = await openSession([], { xml });
-      crossing = await openSession([], { xml });
+    contained = await openSession([], { xml });
+    crossing = await openSession([], { xml });
+
+    containedResult = await replaceText(contained.mgr, {
+      file_path: contained.filePath,
+      target_paragraph_id: contained.firstParaId,
+      old_string: '4.2(b)(ix)',
+      new_string: '4.2(b)(xii)',
+      instruction: 'renumber hyperlink',
+    });
+    crossingResult = await replaceText(crossing.mgr, {
+      file_path: crossing.filePath,
+      target_paragraph_id: crossing.firstParaId,
+      old_string: 'Section 4.2(b)(ix)',
+      new_string: 'Clause 5.3(c)(xii)!',
+      instruction: 'cross hyperlink boundary',
     });
 
-    await when('one edit stays in the hyperlink and one crosses into it', async () => {
-      containedResult = await replaceText(contained.mgr, {
-        file_path: contained.filePath,
-        target_paragraph_id: contained.firstParaId,
-        old_string: '4.2(b)(ix)',
-        new_string: '4.2(b)(xii)',
-        instruction: 'renumber hyperlink',
-      });
-      crossingResult = await replaceText(crossing.mgr, {
-        file_path: crossing.filePath,
-        target_paragraph_id: crossing.firstParaId,
-        old_string: 'Section 4.2(b)(ix)',
-        new_string: 'Clause 5.3(c)(xii)!',
-        instruction: 'cross hyperlink boundary',
-      });
-    });
+    assertSuccess(containedResult);
+    expect(containedResult.after_text).toContain('Section 4.2(b)(xii) for details.');
 
-    await then('the contained edit succeeds through replace_text', () => {
-      assertSuccess(containedResult);
-      expect(containedResult.after_text).toContain('Section 4.2(b)(xii) for details.');
-    });
-
-    await and('the crossing edit returns a structured, actionable boundary error', () => {
-      assertFailure(crossingResult, 'UNSAFE_CONTAINER_BOUNDARY');
-      expect(crossingResult.error.message).toContain('range [4, 22)');
-      expect(crossingResult.error.message).toContain('at offset 12');
-      expect(crossingResult.error.message).toContain('(w:p → w:hyperlink)');
-      expect(crossingResult.error.message).toContain('[12, 22) in w:hyperlink, "4.2(b)(ix)"');
-      expect(crossingResult.error.hint).toContain('each side of offset 12');
-    });
+    assertFailure(crossingResult, 'UNSAFE_CONTAINER_BOUNDARY');
+    expect(crossingResult.error.message).toContain('range [4, 22)');
+    expect(crossingResult.error.message).toContain('at offset 12');
+    expect(crossingResult.error.message).toContain('(w:p → w:hyperlink)');
+    expect(crossingResult.error.message).toContain('[12, 22) in w:hyperlink, "4.2(b)(ix)"');
+    expect(crossingResult.error.hint).toContain('each side of offset 12');
   });
 
   test('non-markup replacement across mixed-format runs uses template from trimmed range', async () => {
@@ -608,64 +594,30 @@ describe('replace_text branch coverage', () => {
     expect(pEl!.getElementsByTagNameNS(W_NS, 'fldChar')).toHaveLength(3);
   });
 
-  humanReadableReplaceTest
-    .allure({
-      title: 'replace_text exposes edited document XML previews',
-      description: [
-        'This test confirms replace_text edits are visible both in plain-text reads and raw DOCX XML output.',
-        'It attaches a Word-like preview and pretty XML preview as evidence for manual review.',
-      ].join('\n'),
-    })(
+  test(
     'Scenario: edited document XML previews are attached for replace_text',
-    async ({
-      given,
-      when,
-      then,
-      attachXmlPreviews,
-      attachJsonLastStep,
-    }: AllureBddContext) => {
+    async () => {
       const inputParagraphs = ['Hello world', 'Second paragraph'];
       const replacement = {
         old_string: 'Hello world',
         new_string: 'Hi world',
         instruction: 'replace_text xml preview evidence',
       } as const;
-      const debugContext = {
-        scenario: 'replace_text xml preview evidence',
-        input_paragraphs: inputParagraphs,
-        replacement,
-        expected_output_contains: replacement.new_string,
-      } as const;
 
-      let debugResult: Record<string, unknown> | null = null;
 
-      try {
-        const { mgr, filePath, firstParaId } = await given(
-          'a clean two-paragraph document is open in a session',
-          () => openSession(inputParagraphs, { trackOpenStep: false }),
-          { paragraph_count: inputParagraphs.length },
-        );
+      {
+        const { mgr, filePath, firstParaId } = await openSession(inputParagraphs);
 
-        const editResult = await when(
-          'I run replace_text on the first paragraph',
-          () => replaceText(mgr, {
+        const editResult = await replaceText(mgr, {
             file_path: filePath,
             target_paragraph_id: firstParaId,
             old_string: replacement.old_string,
             new_string: replacement.new_string,
             instruction: replacement.instruction,
-          }),
-          {
-            target_paragraph_id: firstParaId,
-            old_string: replacement.old_string,
-            new_string: replacement.new_string,
-          },
-        );
+          });
         assertSuccess(editResult, 'replace_text');
 
-        const readResult = await then(
-          'the replacement appears in read_file output',
-          async () => {
+        const readResult = await (async () => {
             const read = await readFile(mgr, {
               file_path: filePath,
               node_ids: [firstParaId],
@@ -674,11 +626,9 @@ describe('replace_text branch coverage', () => {
             assertSuccess(read, 'read after replace_text');
             expect(String(read.content)).toContain(replacement.new_string);
             return read;
-          },
-          { expected_text: replacement.new_string },
-        );
+          })();
 
-        await then('Evidence: edited document XML previews are attached for review', async () => {
+        {
           const session = (await mgr.getSessionByFilePath(filePath))!;
           const { buffer } = await session.doc.toBuffer({ cleanBookmarks: true });
           const outputXml = await readZipText(buffer, 'word/document.xml');
@@ -688,25 +638,8 @@ describe('replace_text branch coverage', () => {
           // so check paragraph text instead of raw XML for contiguous string.
           const afterText = session.doc.getParagraphTextById(firstParaId) ?? '';
           expect(afterText).toContain(replacement.new_string);
-          await attachXmlPreviews(xml, {
-            wordLikeName: '01 Output Word-like preview',
-            xmlName: '02 Output XML fixture (pretty XML)',
-            wordLike: {
-              baseText: [replacement.new_string, inputParagraphs[1]].join('\n'),
-            },
-          });
-          debugResult = {
-            edit_result: editResult,
-            read_result: readResult,
-            output_xml_contains: replacement.new_string,
-          };
-        });
-      } finally {
-        await attachJsonLastStep({
-          context: debugContext,
-          result: debugResult,
-          stepName: 'Attach debug JSON (context + result)',
-        });
+
+        }
       }
     },
   );

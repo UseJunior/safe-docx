@@ -15,9 +15,8 @@
  */
 import path from 'node:path';
 import fs from 'node:fs/promises';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxArchive, acceptChanges, parseXml, rejectChanges } from '@usejunior/docx-core';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import {
   openSession,
   assertSuccess,
@@ -27,7 +26,6 @@ import {
 import { replaceText } from './replace_text.js';
 import { save } from './save.js';
 
-const test = testAllure.epic('Document Editing').withLabels({ feature: 'Tracked Change Emission' });
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -112,14 +110,12 @@ describe('replace_text — zero-length content at a range boundary stays outside
 
   for (const c of CASES) {
     for (const tracked of [true, false]) {
-      test(`${tracked ? 'tracked' : 'clean'} save (${c.name}): the XE field stays live and in place; only "Bravo" is replaced`, async ({ given, when, then }: AllureBddContext) => {
+      test(`${tracked ? 'tracked' : 'clean'} save (${c.name}): the XE field stays live and in place; only "Bravo" is replaced`, async () => {
         const mgr = createTestSessionManager({ defaultAiAuthor: tracked ? 'SafeDocX' : null });
-        const session = await given('a paragraph with a result-less XE field sharing a run with "Bravo"', () =>
-          openSession([], { mgr, xml: wrapDoc(c.paragraph) }),
-        );
+        const session = await openSession([], { mgr, xml: wrapDoc(c.paragraph) });
         const outPath = path.join(session.tmpDir, 'out.docx');
 
-        await when(`replace_text replaces "Bravo" with "Delta" and the session is saved ${tracked ? 'tracked' : 'clean'}`, async () => {
+        {
           const replaced = await replaceText(mgr, {
             file_path: session.inputPath,
             target_paragraph_id: session.paraIds[1]!,
@@ -129,10 +125,10 @@ describe('replace_text — zero-length content at a range boundary stays outside
           });
           assertSuccess(replaced, 'replace_text');
           assertSuccess(await save(mgr, { file_path: session.inputPath, save_to_local_path: outPath, save_format: tracked ? 'tracked' : 'clean' }), 'save');
-        });
+        }
 
         if (tracked) {
-          await then('the field markers are live in the tracked save; accept-all keeps the field and reject-all yields the original', async () => {
+          {
             const saved = await loadBodyParagraph(outPath);
             expectFieldLive(saved.paragraph());
             acceptChanges(saved.doc);
@@ -143,37 +139,35 @@ describe('replace_text — zero-length content at a range boundary stays outside
             rejectChanges(rejected.doc);
             expect(signature(rejected.paragraph())).toBe(c.original);
             expectFieldLive(rejected.paragraph());
-          });
+          }
         } else {
-          await then('the clean save keeps the field and reads as intended', async () => {
+          {
             const { paragraph } = await loadBodyParagraph(outPath);
             expectFieldLive(paragraph());
             expect(signature(paragraph())).toBe(c.target);
-          });
+          }
         }
       });
     }
   }
 
-  test('tracked save: a range that genuinely spans the field still deletes it, as in #1082', async ({ given, when, then }: AllureBddContext) => {
+  test('tracked save: a range that genuinely spans the field still deletes it, as in #1082', async () => {
     const mgr = createTestSessionManager({ defaultAiAuthor: 'SafeDocX' });
-    const session = await given('the issue\'s paragraph', () => openSession([], { mgr, xml: wrapDoc(FIELD_LEADS_RUN) }));
+    const session = await openSession([], { mgr, xml: wrapDoc(FIELD_LEADS_RUN) });
     const outPath = path.join(session.tmpDir, 'out-tracked.docx');
 
     // The replacement shares no prefix or suffix with the match, so the tool
     // cannot narrow the changed range to "Bravo" and the range truly spans the field.
-    await when('replace_text replaces "a Bravo" (spanning the field) with "X" and saves tracked', async () => {
-      assertSuccess(await replaceText(mgr, {
-        file_path: session.inputPath,
-        target_paragraph_id: session.paraIds[1]!,
-        old_string: 'a Bravo',
-        new_string: 'X',
-        instruction: 'collapse across the entry',
-      }), 'replace_text');
-      assertSuccess(await save(mgr, { file_path: session.inputPath, save_to_local_path: outPath, save_format: 'tracked' }), 'save tracked');
-    });
+    assertSuccess(await replaceText(mgr, {
+      file_path: session.inputPath,
+      target_paragraph_id: session.paraIds[1]!,
+      old_string: 'a Bravo',
+      new_string: 'X',
+      instruction: 'collapse across the entry',
+    }), 'replace_text');
+    assertSuccess(await save(mgr, { file_path: session.inputPath, save_to_local_path: outPath, save_format: 'tracked' }), 'save tracked');
 
-    await then('every field marker is inside w:del; accept-all drops the field and reject-all restores it', async () => {
+    {
       const saved = await loadBodyParagraph(outPath);
       const markers = fieldMarkers(saved.paragraph());
       expect(markers.map((m) => m.localName)).toEqual(['fldChar', 'delInstrText', 'fldChar']);
@@ -185,6 +179,6 @@ describe('replace_text — zero-length content at a range boundary stays outside
       const rejected = await loadBodyParagraph(outPath);
       rejectChanges(rejected.doc);
       expect(signature(rejected.paragraph())).toBe(`Alpha ${FIELD}Bravo Charlie`);
-    });
+    }
   });
 });

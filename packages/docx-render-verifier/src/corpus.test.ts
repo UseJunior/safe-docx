@@ -3,8 +3,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect } from 'vitest';
-import { itAllure } from '../../docx-core/src/testing/allure-test.js';
+import { afterEach, describe, expect, it } from 'vitest';
 import { runPrivateCorpus } from './corpus.js';
 
 const testId = `render-corpus-test-${process.pid}-${Date.now()}`;
@@ -24,7 +23,7 @@ afterEach(async () => {
 });
 
 describe('private renderer corpus', () => {
-  itAllure('accepts only an ignored manifest/output and emits no markup text', async () => {
+  it('accepts only an ignored manifest/output and emits no markup text', async () => {
     await mkdir(externalDir, { recursive: true });
     const docx = path.join(externalDir, 'tracked.docx');
     const expected = path.join(externalDir, 'expected.txt');
@@ -41,7 +40,7 @@ describe('private renderer corpus', () => {
     expect(await readFile(path.join(outputDir, 'summary.json'), 'utf8')).not.toContain('private expected markup');
   });
 
-  itAllure('rejects a Git-tracked repository artifact as a private corpus input', async () => {
+  it('rejects a Git-tracked repository artifact as a private corpus input', async () => {
     await mkdir(externalDir, { recursive: true });
     const expected = path.join(externalDir, 'expected.txt');
     await writeFile(expected, 'not used');
@@ -54,7 +53,7 @@ describe('private renderer corpus', () => {
     await expect(runPrivateCorpus(manifestPath)).rejects.toThrow('must not be Git-tracked');
   });
 
-  itAllure('fails empty expectations without stopping other corpus cases', async () => {
+  it('fails empty expectations without stopping other corpus cases', async () => {
     await mkdir(externalDir, { recursive: true });
     const docx = path.join(externalDir, 'tracked.docx');
     const empty = path.join(externalDir, 'empty.txt');
@@ -87,7 +86,7 @@ describe('private renderer corpus', () => {
     ]);
   });
 
-  itAllure('fails an unreadable expectation without stopping other corpus cases', async () => {
+  it('fails an unreadable expectation without stopping other corpus cases', async () => {
     await mkdir(externalDir, { recursive: true });
     const docx = path.join(externalDir, 'tracked.docx');
     const missing = path.join(externalDir, 'missing.txt');
@@ -116,7 +115,7 @@ describe('private renderer corpus', () => {
     expect(await readFile(path.join(outputDir, 'summary.json'), 'utf8')).not.toContain(missing);
   });
 
-  itAllure('checks an optional expectation hash without exposing expectation text', async () => {
+  it('checks an optional expectation hash without exposing expectation text', async () => {
     await mkdir(externalDir, { recursive: true });
     const docx = path.join(externalDir, 'tracked.docx');
     const expected = path.join(externalDir, 'expected.txt');

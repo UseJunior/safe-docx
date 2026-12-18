@@ -1,18 +1,10 @@
-import { describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { classifyFieldInstruction } from './field-semantics.js';
 
-const TEST_FEATURE = 'add-scoped-field-evaluation';
-const test = testAllure.epic('Document Comparison').withLabels({
-  feature: TEST_FEATURE,
-});
-const conformanceTest = test.conformance(
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.5.45' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.5.51' },
-);
-
 describe('field instruction semantics', () => {
-  conformanceTest.openspec('[SDX-FIELD-EVAL-06] Shared classifier recognizes PAGEREF')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'normalizes fragmented whitespace without confusing REF and PAGEREF',
     () => {
       expect(classifyFieldInstruction('  pageref   "_Toc 42"  \\h ')).toMatchObject({
@@ -29,7 +21,9 @@ describe('field instruction semantics', () => {
     },
   );
 
-  conformanceTest.openspec('[SDX-FIELD-EVAL-03] Unsupported REF projection is preserved')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'admits presentation-only switches and rejects projection switches',
     () => {
       expect(classifyFieldInstruction(' REF Clause_1 \\h \\* MERGEFORMAT ')).toMatchObject({
@@ -56,7 +50,9 @@ describe('field instruction semantics', () => {
 });
 
 describe('field instruction classification boundaries', () => {
-  conformanceTest.openspec('[SDX-FIELD-EVAL-03] Unsupported REF projection is preserved')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'rejects malformed quoting and unsupported switch shapes',
     () => {
       const malformed = ['REF a"b \\h', 'REF "a"b \\h', 'REF "unterminated \\h'];
@@ -95,7 +91,9 @@ describe('field instruction classification boundaries', () => {
     },
   );
 
-  conformanceTest.openspec('[SDX-FIELD-EVAL-02] Layout-dependent field is marked dirty')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.45
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  test(
     'classifies layout-dependent, counter, and unknown field kinds',
     () => {
       expect(classifyFieldInstruction('TOC \\o "1-3" \\h \\z \\u')).toMatchObject({

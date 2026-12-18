@@ -8,14 +8,13 @@
  */
 
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import {
   buildDocxFromParts,
   buildSyntheticDocx,
   stripXmlLeadingNoise,
   XmlPartParseError,
 } from '@usejunior/docx-core';
-import { testAllure } from '../testing/allure-test.js';
 import { compareDocuments as compareDocumentsRedacted, type CompareResult } from '../index.js';
 
 // These tests read refusal details, which the default errorDetail
@@ -24,9 +23,6 @@ const compareDocuments: typeof compareDocumentsRedacted = (original, revised, op
   compareDocumentsRedacted(original, revised, { errorDetail: 'full', ...options });
 
 
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: 'XML part leading BOM tolerance' });
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const DECL = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';

@@ -8,10 +8,9 @@
  */
 import path from 'node:path';
 import fs from 'node:fs/promises';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { XMLSerializer } from '@xmldom/xmldom';
 import { parseXml } from '@usejunior/docx-core';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { makeDocxWithDocumentXml, readDocumentXmlFromPath } from '../testing/docx_test_utils.js';
 import {
   assertSuccess,
@@ -24,7 +23,6 @@ import { readFile } from './read_file.js';
 import { replaceText } from './replace_text.js';
 import { save } from './save.js';
 
-const TEST_FEATURE = 'remove-comparison-from-default-save';
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const AI_AUTHOR = 'Finalization Test';
 
@@ -91,23 +89,16 @@ async function openEditedSession(): Promise<{
 }
 
 describe('Traceability: Write-Time Canonical Redline on Save', () => {
-  const test = testAllure.epic('Document Editing').withLabels({ feature: TEST_FEATURE });
-  const humanReadableTest = test.allure({
-    tags: ['human-readable'],
-    parameters: { audience: 'non-technical' },
-  });
-  registerCleanup();
+      registerCleanup();
 
-  humanReadableTest.openspec('default save serializes write-time tracked markup without comparison')('Scenario: default save serializes write-time tracked markup without comparison', async ({ given, when, then }: AllureBddContext) => {
+  test('Scenario: default save serializes write-time tracked markup without comparison', async () => {
     let session: Awaited<ReturnType<typeof openEditedSession>>;
     let saved: Awaited<ReturnType<typeof save>>;
     let trackedXml = '';
 
-    await given('a tracked session whose AI author has edited a paragraph', async () => {
-      session = await openEditedSession();
-    });
+    session = await openEditedSession();
 
-    await when('save is called with tracked output', async () => {
+    {
       const trackedPath = path.join(session.tmpDir, 'tracked.docx');
       saved = await save(session.mgr, {
         file_path: session.filePath,
@@ -116,26 +107,22 @@ describe('Traceability: Write-Time Canonical Redline on Save', () => {
       });
       assertSuccess(saved, 'save tracked');
       trackedXml = await readDocumentXmlFromPath(trackedPath);
-    });
+    }
 
-    await then('the redline is the write-time markup and no comparison engine ran', () => {
-      expect(trackedXml.includes('<w:ins') || trackedXml.includes('<w:del')).toBe(true);
-      expect(saved.tracked_changes_source).toBe('write-time');
-      // A comparison/reconstruction run would surface these fields; write-time never does.
-      expect((saved as Record<string, unknown>).tracked_reconstruction_mode).toBeUndefined();
-    });
+    expect(trackedXml.includes('<w:ins') || trackedXml.includes('<w:del')).toBe(true);
+    expect(saved.tracked_changes_source).toBe('write-time');
+    // A comparison/reconstruction run would surface these fields; write-time never does.
+    expect((saved as Record<string, unknown>).tracked_reconstruction_mode).toBeUndefined();
   });
 
-  humanReadableTest.openspec('clean artifact accepts AI edits and preserves untouched blocks')('Scenario: clean artifact accepts AI edits and preserves untouched blocks', async ({ given, when, then }: AllureBddContext) => {
+  test('Scenario: clean artifact accepts AI edits and preserves untouched blocks', async () => {
     let session: Awaited<ReturnType<typeof openEditedSession>>;
     let inputBlocks: string[] = [];
     let cleanBlocks: string[] = [];
 
-    await given('a tracked session with an edit to one paragraph among several', async () => {
-      session = await openEditedSession();
-    });
+    session = await openEditedSession();
 
-    await when('the clean artifact is generated', async () => {
+    {
       const cleanPath = path.join(session.tmpDir, 'clean.docx');
       const saved = await save(session.mgr, {
         file_path: session.filePath,
@@ -145,47 +132,41 @@ describe('Traceability: Write-Time Canonical Redline on Save', () => {
       assertSuccess(saved, 'save clean');
       inputBlocks = bodyBlocks(await readDocumentXmlFromPath(session.inputPath));
       cleanBlocks = bodyBlocks(await readDocumentXmlFromPath(cleanPath));
-    });
+    }
 
-    await then('the edit is accepted and untouched paragraphs stay byte-identical to the source', () => {
-      expect(cleanBlocks).toHaveLength(inputBlocks.length);
-      // Edited paragraph: accepted final text, no residual markup.
-      expect(cleanBlocks[1]).toContain('two (2) years');
-      expect(cleanBlocks[1]).not.toContain('w:ins');
-      expect(cleanBlocks[1]).not.toContain('w:del');
-      // Untouched paragraphs: byte-identical, keeping proofErr + split runs (#408).
-      expect(cleanBlocks[0]).toBe(inputBlocks[0]);
-      expect(cleanBlocks[2]).toBe(inputBlocks[2]);
-      expect(cleanBlocks[0]).toContain('proofErr');
-    });
+    expect(cleanBlocks).toHaveLength(inputBlocks.length);
+    // Edited paragraph: accepted final text, no residual markup.
+    expect(cleanBlocks[1]).toContain('two (2) years');
+    expect(cleanBlocks[1]).not.toContain('w:ins');
+    expect(cleanBlocks[1]).not.toContain('w:del');
+    // Untouched paragraphs: byte-identical, keeping proofErr + split runs (#408).
+    expect(cleanBlocks[0]).toBe(inputBlocks[0]);
+    expect(cleanBlocks[2]).toBe(inputBlocks[2]);
+    expect(cleanBlocks[0]).toContain('proofErr');
   });
 
-  humanReadableTest.openspec('comparison-only fields are absent from the save report')('Scenario: comparison-only fields are absent from the save report', async ({ given, when, then }: AllureBddContext) => {
+  test('Scenario: comparison-only fields are absent from the save report', async () => {
     let session: Awaited<ReturnType<typeof openEditedSession>>;
     let saved: Awaited<ReturnType<typeof save>>;
 
-    await given('a tracked session with an edit', async () => {
-      session = await openEditedSession();
-    });
+    session = await openEditedSession();
 
-    await when('save is called with the deprecated comparison knobs supplied', async () => {
-      saved = await save(session.mgr, {
-        file_path: session.filePath,
-        save_to_local_path: path.join(session.tmpDir, 'both.docx'),
-        save_format: 'both',
-        tracked_changes_engine: 'atomizer',
-        fail_on_rebuild_fallback: true,
-      });
-      assertSuccess(saved, 'save both');
+    saved = await save(session.mgr, {
+      file_path: session.filePath,
+      save_to_local_path: path.join(session.tmpDir, 'both.docx'),
+      save_format: 'both',
+      tracked_changes_engine: 'atomizer',
+      fail_on_rebuild_fallback: true,
     });
+    assertSuccess(saved, 'save both');
 
-    await then('the report omits comparison fields and the deprecated knobs are ignored', () => {
+    {
       const record = saved as Record<string, unknown>;
       expect(record.tracked_reconstruction_mode).toBeUndefined();
       expect(record.tracked_fallback_reason).toBeUndefined();
       expect(record.tracked_blocks_restored).toBeUndefined();
       expect(record.tracked_restore_error).toBeUndefined();
       expect(saved.tracked_changes_source).toBe('write-time');
-    });
+    }
   });
 });

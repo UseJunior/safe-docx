@@ -3,24 +3,14 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import Markdoc from '@markdoc/markdoc';
 import JSZip from 'jszip';
-import { afterEach, describe, expect } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
 import { parseXml, serializeXml } from '@usejunior/docx-core';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { lintCreationSource } from './cli-create.js';
 import { formatPullReport } from './cli-pull.js';
 import { createDocumentFromMarkdoc, notesCheck, smartQuotesCheck } from './create.js';
 import { projectSourceText } from './oracle.js';
 import { pullCreationEdits } from './pull.js';
 import { curlSourceQuotes, keptStraight, smartQuoteMismatch, straightenTypedQuotes } from './smart-quotes.js';
-
-const TEST_FEATURE = 'add-created-smart-quotes';
-const test = testAllure
-  .epic('DOCX Markdoc')
-  .withLabels({
-    feature: TEST_FEATURE,
-    story: 'Issue 1801 curly quotes from the style profile',
-    severity: 'critical',
-  });
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const PROFILE = { typography: { smartQuotes: true } };
@@ -106,7 +96,7 @@ afterEach(async () => {
 });
 
 describe('Traceability: curly quotes from the style profile', () => {
-  test.openspec('[SDX-MDOC-SMARTQ-01] smartQuotes curls the text by the rule, across inline markup and next to cross-references')(
+  test(
     'Scenario: smartQuotes curls the text by the rule, across inline markup and next to cross-references',
     async () => {
       const created = await createDocumentFromMarkdoc(SOURCE, { profile: PROFILE });
@@ -133,7 +123,7 @@ describe('Traceability: curly quotes from the style profile', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-SMARTQ-01] smartQuotes curls the text by the rule, across inline markup and next to cross-references')(
+  test(
     'Scenario: the rule reads the character before each quote across inline nodes',
     async () => {
       expect(curled('**"Widget"** and "**Widget**" and *\'x\'*')).toEqual(['“Widget” and “Widget” and ‘x’']);
@@ -151,7 +141,7 @@ describe('Traceability: curly quotes from the style profile', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-SMARTQ-01] smartQuotes curls the text by the rule, across inline markup and next to cross-references')(
+  test(
     'Scenario: table-of-contents entries and text cross-references keep the quotes of the text they copy',
     async () => {
       const source = [
@@ -178,7 +168,7 @@ describe('Traceability: curly quotes from the style profile', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-SMARTQ-01] smartQuotes curls the text by the rule, across inline markup and next to cross-references')(
+  test(
     'Scenario: notes to draft curl in footnotes and in comments',
     async () => {
       const source = [
@@ -202,7 +192,7 @@ describe('Traceability: curly quotes from the style profile', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-SMARTQ-02] without smartQuotes the text is written as typed, and invalid values fail closed')(
+  test(
     'Scenario: without smartQuotes the text is written as typed, and invalid values fail closed',
     async () => {
       const house = await createDocumentFromMarkdoc(SOURCE);
@@ -240,7 +230,7 @@ describe('Traceability: curly quotes from the style profile', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-SMARTQ-03] verification catches quotes not curled by the rule')(
+  test(
     'Scenario: verification catches quotes not curled by the rule',
     async () => {
       // A lowering that leaves one quote straight fails the round trip against the curled source projection.
@@ -370,7 +360,7 @@ describe('Traceability: curly quotes from the style profile', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-SMARTQ-04] pull writes the source back with straight quotes')(
+  test(
     'Scenario: pull writes the source back with straight quotes',
     async () => {
       const base = await createDocumentFromMarkdoc(SOURCE, { profile: PROFILE });

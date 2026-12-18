@@ -19,23 +19,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxArchive, DocxDocument, parseXml, serializeXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { testAllure } from '../testing/allure-test.js';
 import { compareDocuments } from '../index.js';
 import { acceptAllChanges, extractTextWithParagraphs, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import { bodyTableFootprint } from './tableTopologyGuard.js';
 import { REAL_CORPUS_ENV } from '../integration/real-corpus-fixtures.js';
-
-const TEST_FEATURE = 'Table Row Pairing';
-const test = testAllure.epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.12' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.17' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.4.17' },
-  );
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const schemaScript = fileURLToPath(new URL('../../../../scripts/check_emitted_document_schema.mjs', import.meta.url));
@@ -161,6 +151,9 @@ async function compareChecked(originalBody: string, revisedBody: string, detectM
 describe('table rows pair by cell-text similarity', () => {
   for (const [name, rows, insertedDescription] of variants) {
     // The issue compared with move detection off (`compare_moves: false`).
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+    // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
     test(`marks the issue generator's ${name} variant per cell and per word`, async () => {
       const { result, xml } = await compareChecked(issueBody(base, R0), issueBody(editedBody, rows), false);
       const view = tableView(xml);
@@ -199,6 +192,9 @@ describe('table rows pair by cell-text similarity', () => {
     });
   }
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
   test('turns a deleted row beside an unrelated inserted row into whole-row revisions', async () => {
     const { result, xml } = await compareChecked(
       table(R0),
@@ -211,6 +207,9 @@ describe('table rows pair by cell-text similarity', () => {
     expect(result.stats).toMatchObject({ insertedTableRows: 1, deletedTableRows: 1 });
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
   test('turns a reordered row into a deletion plus an insertion', async () => {
     const { xml } = await compareChecked(
       table(R0),
@@ -219,6 +218,9 @@ describe('table rows pair by cell-text similarity', () => {
     expect(tableView(xml).map((entry) => entry.marker).sort()).toEqual(['', '', '', 'del', 'ins']);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
   test('pairs an edited row across an inserted row beside it', async () => {
     const { result, xml } = await compareChecked(
       table(R0),
@@ -230,6 +232,9 @@ describe('table rows pair by cell-text similarity', () => {
     expect(result.stats).toMatchObject({ insertedTableRows: 1, deletedTableRows: 0 });
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
   test('pairs the cells of a paired row by grid interval, not by equal text', async () => {
     // Text keys would anchor the revised first cell to the original second
     // cell and leave the original first and revised second cells side-only.
@@ -248,6 +253,9 @@ describe('table rows pair by cell-text similarity', () => {
     expect(result.stats).toMatchObject({ insertedTableRows: 0, deletedTableRows: 0 });
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
   test('pairs across positions only rows whose cell skeleton matches', async () => {
     // The edited row merges two cells and a row is inserted beside it: the
     // topology guard owns skeleton changes, so the rows are not paired.
@@ -271,6 +279,9 @@ describe('table rows pair by cell-text similarity', () => {
    *
    * @see https://github.com/UseJunior/safe-docx/issues/1419
    */
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
   test('pairs the edited row, not boilerplate-sharing neighbours, in a governance-policy table', async () => {
     const policies: Array<[string, string]> = [
       ['[Investment and cash management policy', '[60] days post-Closing]'],
@@ -313,6 +324,9 @@ describe('table rows pair by cell-text similarity', () => {
    *
    * @see https://github.com/UseJunior/safe-docx/issues/1419
    */
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
   test('keeps later position anchors after refusing a row pair in an equal-count gap', async () => {
     const cells = (policy: string, deadline: string) => `<w:tc>${p(policy)}</w:tc><w:tc>${p(deadline)}</w:tc>`;
     const plain = (policy: string, deadline: string) => `<w:tr>${cells(policy, deadline)}</w:tr>`;
@@ -349,6 +363,9 @@ describe('table rows pair by cell-text similarity', () => {
       .flatMap((ins) => Array.from(ins.getElementsByTagNameNS(W_NS, 't')).map((text) => text.textContent)).join('')).toBe('60');
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
   test('pairs an edited row that holds a complete field in another cell', async () => {
     // A field complete within a row cannot be split by pairing the row, so
     // the row is still diffed cell by cell.
@@ -364,6 +381,9 @@ describe('table rows pair by cell-text similarity', () => {
     expect(result.stats).toMatchObject({ insertedTableRows: 0, deletedTableRows: 0 });
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
   test('keeps same-position pairing for rows whose cells sit in a cell-level wrapper', async () => {
     // Grid-interval keys do not reach wrapped cells, so such rows never pair
     // across positions; text keys inside the wrapper must not emit w:tc
@@ -383,6 +403,9 @@ describe('table rows pair by cell-text similarity', () => {
     }
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
   test('keeps same-position pairing for rows that already carry a row revision', async () => {
     // A whole-row revision on a row whose w:trPr already holds w:ins or w:del
     // would duplicate the marker.
@@ -409,6 +432,9 @@ describe('table rows pair by cell-text similarity', () => {
 // unusable LibreOffice or a missing corpus.
 const reader = process.env.SAFE_DOCX_TABLE_ROW_READER_REQUIRED === '1' ? describe : describe.skip;
 reader('LibreOffice table-row projections on a real document', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
   test('accepts and rejects an edited row beside an inserted row in the NVCA investors rights agreement', async () => {
     const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
     const corpus = process.env[REAL_CORPUS_ENV];

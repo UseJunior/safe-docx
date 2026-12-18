@@ -1,11 +1,7 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { parseXml, serializeXml } from '@usejunior/docx-core';
-import { testAllure } from '../testing/allure-test.js';
 import { alignedInlineNoteAnchorPair } from './inlineFootnoteAnchorPair.js';
 
-const TEST_FEATURE = 'Inline footnote anchor eligibility';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: TEST_FEATURE })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.11.14' });
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const AUTHOR = 'Comparator';
 
@@ -37,6 +33,7 @@ function replaceElement(element: Element, namespace: string, name: string) {
 describe('pure inline footnote anchor eligibility', () => {
   for (const properties of ['', '<w:rPr><w:b/><w:color w:val="123456"/></w:rPr>']) {
     for (const whitespace of ['', '\n  ']) {
+      // @conformance ECMA-376 edition 5, Part 1 § 17.11.14
       test(`returns the exact eligible nodes without mutation: properties=${Boolean(properties)}, whitespace=${Boolean(whitespace)}`, () => {
         const fixture = pairFixture(properties, whitespace);
         const before = serializeXml(fixture.document);
@@ -51,6 +48,7 @@ describe('pure inline footnote anchor eligibility', () => {
     }
   }
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.14
   test('matches decimal-equivalent IDs and ignores only identity and namespace declarations', () => {
     const fixture = pairFixture();
     fixture.oldReference.setAttributeNS(W, 'w:id', '01');
@@ -119,6 +117,7 @@ describe('pure inline footnote anchor eligibility', () => {
     ['changed reference properties', f => { f.newReference.setAttributeNS(W, 'w:customMarkFollows', '1'); }],
   ];
   for (const [reason, mutate] of refusals) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.11.14
     test(`declines ${reason} without consuming source history`, () => {
       const fixture = pairFixture(); mutate(fixture);
       const before = serializeXml(fixture.document);
@@ -129,6 +128,7 @@ describe('pure inline footnote anchor eligibility', () => {
 });
 
 describe('inline endnote anchor eligibility', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.14
   test('returns the eligible endnote pair without mutation', () => {
     const fixture = pairFixture('', '', 'endnote');
     const before = serializeXml(fixture.document);
@@ -137,6 +137,7 @@ describe('inline endnote anchor eligibility', () => {
     expect(serializeXml(fixture.document)).toBe(before);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.14
   test('keeps footnote and endnote identifier spaces separate', () => {
     const endnotes = pairFixture('', '', 'endnote');
     // Same-numbered footnote anchors elsewhere neither duplicate nor supply the endnote pair.

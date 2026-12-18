@@ -13,16 +13,9 @@
 
 import fc from 'fast-check';
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { compareDocuments } from '../index.js';
-import { testAllure } from '../testing/allure-test.js';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-
-const TEST_FEATURE = 'docx-comparison';
-
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE, story: 'Run Re-segmentation Noise', severity: 'normal' });
 
 const escape = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const run = (text: string, rPr = '') => `<w:r>${rPr}<w:t xml:space="preserve">${escape(text)}</w:t></w:r>`;

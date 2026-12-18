@@ -17,10 +17,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxArchive, DocxDocument, OOXML, parseXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { compareDocumentsAtomizer as compareDocumentsAtomizerRedacted } from './pipeline.js';
 import { UnsupportedTextBoxRevisionError } from './textBoxRevisionSafety.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
@@ -31,20 +30,6 @@ const compareDocumentsAtomizer: typeof compareDocumentsAtomizerRedacted = (origi
   compareDocumentsAtomizerRedacted(original, revised, { errorDetail: 'full', ...options });
 
 
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({
-    feature: 'In-Place Reconstruction',
-    story: 'Text-Box Atomic Leaves',
-    severity: 'critical',
-  })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 4, section: '14.9.1.1' },
-    { spec: 'ECMA-376', edition: 5, part: 4, section: '19.1.2.11' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '20.4.2.38' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.14' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.18' },
-  );
 
 const W_NS = OOXML.W_NS;
 const VML_NS = 'urn:schemas-microsoft-com:vml';
@@ -356,114 +341,119 @@ async function expectListedPayloadSwap(
 }
 
 describe('Text-box stories holding pictures, objects and nested boxes (#1380)', { timeout: LOAD_SENSITIVE_TIMEOUT_MS }, () => {
-  test('tracks a text edit in a box holding a VML picture and carries the picture untouched', async ({
-    given, when, then, and,
-  }: AllureBddContext) => {
-    const fixture = await given('a VML text box holding a picture, whose text changes', () =>
-      compare(bodyWithBox(run('Box old') + vmlPicture()), bodyWithBox(run('Box new') + vmlPicture())));
-    const result = await when('the documents are compared', fixture.compare);
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.11
+  // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('tracks a text edit in a box holding a VML picture and carries the picture untouched', async () => {
+    const fixture = await compare(bodyWithBox(run('Box old') + vmlPicture()), bodyWithBox(run('Box new') + vmlPicture()));
+    const result = await fixture.compare();
     const document = await documentXmlOf(result.document);
 
-    await then('the text edit is tracked inside the box and the picture is not', () => {
+    {
       const [box] = boxes(document);
       expect(trackedText(box!)).toEqual({ inserted: 'new', deleted: 'old' });
       const picture = Array.from(box!.getElementsByTagNameNS(W_NS, 'pict'));
       expect(picture).toHaveLength(1);
       expect(isInside(picture[0]!, ['ins', 'del'])).toBe(false);
       expect(result.unrepresentedChanges ?? []).toEqual([]);
-    });
-    await and('accept and reject reproduce the two documents', () =>
-      assertFaithfulRedline(fixture.original, fixture.revised, result.document));
+    }
+    await assertFaithfulRedline(fixture.original, fixture.revised, result.document);
   });
 
-  test('tracks a text edit in a box holding an embedded object', async ({
-    given, when, then, and,
-  }: AllureBddContext) => {
-    const fixture = await given('a VML text box holding an OLE object, whose text changes', () =>
-      compare(bodyWithBox(run('Box old') + EMBEDDED_OBJECT), bodyWithBox(run('Box new') + EMBEDDED_OBJECT)));
-    const result = await when('the documents are compared', fixture.compare);
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.11
+  // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('tracks a text edit in a box holding an embedded object', async () => {
+    const fixture = await compare(bodyWithBox(run('Box old') + EMBEDDED_OBJECT), bodyWithBox(run('Box new') + EMBEDDED_OBJECT));
+    const result = await fixture.compare();
     const document = await documentXmlOf(result.document);
 
-    await then('the text edit is tracked and the object is carried as one untracked leaf', () => {
+    {
       const [box] = boxes(document);
       expect(trackedText(box!)).toEqual({ inserted: 'new', deleted: 'old' });
       const objects = Array.from(box!.getElementsByTagNameNS(W_NS, 'object'));
       expect(objects).toHaveLength(1);
       expect(isInside(objects[0]!, ['ins', 'del'])).toBe(false);
-    });
-    await and('accept and reject reproduce the two documents', () =>
-      assertFaithfulRedline(fixture.original, fixture.revised, result.document));
+    }
+    await assertFaithfulRedline(fixture.original, fixture.revised, result.document);
   });
 
-  test('tracks both stored copies of a Word text box holding a picture', async ({
-    given, when, then, and,
-  }: AllureBddContext) => {
-    const fixture = await given('an mc:AlternateContent box: DrawingML picture in Choice, VML picture in Fallback', () =>
-      compare(
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.11
+  // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('tracks both stored copies of a Word text box holding a picture', async () => {
+    const fixture = await compare(
         bodyWithTwinBox(run('Box old') + drawingPicture(), run('Box old') + vmlPicture()),
         bodyWithTwinBox(run('Box new') + drawingPicture(), run('Box new') + vmlPicture()),
-      ));
-    const result = await when('the documents are compared', fixture.compare);
+      );
+    const result = await fixture.compare();
     const document = await documentXmlOf(result.document);
 
-    await then('each stored copy carries the tracked edit', () => {
+    {
       const copies = boxes(document);
       expect(copies).toHaveLength(2);
       for (const copy of copies) expect(trackedText(copy)).toEqual({ inserted: 'new', deleted: 'old' });
-    });
-    await and('accept and reject reproduce the two documents', () =>
-      assertFaithfulRedline(fixture.original, fixture.revised, result.document));
+    }
+    await assertFaithfulRedline(fixture.original, fixture.revised, result.document);
   });
 
-  test('tracks a resized picture inside a changed box as a deleted and an inserted picture', async ({
-    given, when, then, and,
-  }: AllureBddContext) => {
-    const fixture = await given('a box whose text changes and whose VML picture is resized', () =>
-      compare(
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.11
+  // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('tracks a resized picture inside a changed box as a deleted and an inserted picture', async () => {
+    const fixture = await compare(
         bodyWithBox(run('Box old') + vmlPicture()),
         bodyWithBox(run('Box new') + vmlPicture({ size: '40pt' })),
-      ));
-    const result = await when('the documents are compared', fixture.compare);
+      );
+    const result = await fixture.compare();
     const document = await documentXmlOf(result.document);
 
-    await then('the old picture is a tracked deletion and the new one a tracked insertion', () => {
+    {
       const pictures = Array.from(boxes(document)[0]!.getElementsByTagNameNS(VML_NS, 'shape'));
       const placement = pictures.map((shape) =>
         `${isInside(shape, ['del']) ? 'del' : isInside(shape, ['ins']) ? 'ins' : 'kept'}:${shape.getAttribute('style')}`);
       expect(placement).toEqual(['del:width:20pt;height:20pt', 'ins:width:40pt;height:40pt']);
       expect(trackedText(boxes(document)[0]!)).toEqual({ inserted: 'new', deleted: 'old' });
-    });
-    await and('accept and reject reproduce the two documents', () =>
-      assertFaithfulRedline(fixture.original, fixture.revised, result.document));
+    }
+    await assertFaithfulRedline(fixture.original, fixture.revised, result.document);
   });
 
-  test('redlines a picture whose o:relid now names another image, beside a box text edit', async ({
-    given, when, then, and,
-  }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.11
+  // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('redlines a picture whose o:relid now names another image, beside a box text edit', async () => {
     // Until #1381 a changed relationship closure refused the comparison. The
     // story comparison now tracks the old picture as deleted (bound to the
     // original image, imported into the owning part) and the new one as
     // inserted.
-    const fixture = await given('a box whose text changes and whose o:relid picture now names another image', async () => ({
+    const fixture = await ({
       original: await packageWith(bodyWithBox(run('Box old') + vmlPicture({ relid: true }))),
       revised: await packageWith(
         bodyWithBox(run('Box new') + vmlPicture({ relid: true })),
         'media/image2.png',
         { image: Buffer.concat([Buffer.from(PNG, 'base64'), Buffer.from([0])]) },
       ),
-    }));
-    const result = await when('the documents are compared', () =>
-      compareDocumentsAtomizer(fixture.original, fixture.revised, COMPARE_OPTIONS));
+    });
+    const result = await compareDocumentsAtomizer(fixture.original, fixture.revised, COMPARE_OPTIONS);
     const document = await documentXmlOf(result.document);
 
-    await then('the old picture is a tracked deletion and the new one a tracked insertion', () => {
+    {
       const placement = Array.from(boxes(document)[0]!.getElementsByTagNameNS(VML_NS, 'shape'))
         .map((shape) => (isInside(shape, ['del']) ? 'del' : isInside(shape, ['ins']) ? 'ins' : 'kept'));
       expect(placement).toEqual(['del', 'ins']);
       expect(trackedText(boxes(document)[0]!)).toEqual({ inserted: 'new', deleted: 'old' });
-    });
-    await and('accept and reject reproduce the two documents, each picture bound to its own image', () =>
-      assertFaithfulRedline(fixture.original, fixture.revised, result.document));
+    }
+    await assertFaithfulRedline(fixture.original, fixture.revised, result.document);
   });
 
   for (const [label, storyXml, payload] of [
@@ -471,24 +461,26 @@ describe('Text-box stories holding pictures, objects and nested boxes (#1380)', 
     ['an r:id picture whose image part was replaced', vmlPicture(), { image: Buffer.concat([Buffer.from(PNG, 'base64'), Buffer.from([0])]) }],
     ['an o:relid picture whose image part was replaced', vmlPicture({ relid: true }), { image: Buffer.concat([Buffer.from(PNG, 'base64'), Buffer.from([0])]) }],
   ] as const) {
-    test(`lists, rather than loses or refuses, ${label} under the same relationship`, async ({
-      given, when, then,
-    }: AllureBddContext) => {
-      const original = await given('a box holding the leaf, with its original part', () =>
-        packageWith(bodyWithBox(run('Box old') + storyXml)));
-      const revised = await given('the box text edited and the part bytes replaced at the same path', () =>
-        packageWith(bodyWithBox(run('Box new') + storyXml), undefined, payload));
+    // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+    // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.11
+    // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+    test(`lists, rather than loses or refuses, ${label} under the same relationship`, async () => {
+      const original = await packageWith(bodyWithBox(run('Box old') + storyXml));
+      const revised = await packageWith(bodyWithBox(run('Box new') + storyXml), undefined, payload);
       const relationshipId = storyXml === EMBEDDED_OBJECT && 'embedding' in payload ? 'rIdObject' : 'rIdImage';
-      const result = await when('the documents are compared', () =>
-        compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-      await then('the box edit is tracked and the changed part is listed instead of being carried untracked', () =>
-        expectListedPayloadSwap(result, relationshipId));
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      await expectListedPayloadSwap(result, relationshipId);
     });
   }
 
-  test('lists, rather than loses or refuses, a chart whose embedded workbook was replaced', async ({
-    given, when, then,
-  }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.11
+  // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('lists, rather than loses or refuses, a chart whose embedded workbook was replaced', async () => {
     const chart =
       `<w:r><w:drawing><wp:inline><wp:extent cx="100000" cy="100000"/><wp:docPr id="8" name="Chart 8"/>` +
       `<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">` +
@@ -517,14 +509,10 @@ describe('Text-box stories holding pictures, objects and nested boxes (#1380)', 
       archive.setFile('word/embeddings/workbook.xlsx', Buffer.from(workbook));
       return archive.save();
     };
-    const original = await given('a box holding a chart and its embedded workbook', () =>
-      withChart('Box old', 'workbook one'));
-    const revised = await given('the box text edited and the workbook bytes replaced', () =>
-      withChart('Box new', 'workbook two'));
-    const result = await when('the documents are compared', () =>
-      compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-    await then('the replaced workbook below the chart is listed', () =>
-      expectListedPayloadSwap(result, 'rIdChart'));
+    const original = await withChart('Box old', 'workbook one');
+    const revised = await withChart('Box new', 'workbook two');
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+    await expectListedPayloadSwap(result, 'rIdChart');
   });
 
   // Round-3 review of #1380: the workbook relates back to the chart, closing
@@ -536,9 +524,12 @@ describe('Text-box stories holding pictures, objects and nested boxes (#1380)', 
   // Round-4 review: the chart's own relationship may use a namespace prefix
   // (`<pr:Relationship>`); the closure must still follow it to the workbook.
   for (const workbookFirst of [true, false]) for (const prefixed of [false, true]) {
-    test(`lists a replaced workbook on a relationship cycle (workbook listed ${workbookFirst ? 'first' : 'last'}${prefixed ? ', prefixed chart relationship' : ''})`, async ({
-      given, when, then,
-    }: AllureBddContext) => {
+    // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+    // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.11
+    // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+    test(`lists a replaced workbook on a relationship cycle (workbook listed ${workbookFirst ? 'first' : 'last'}${prefixed ? ', prefixed chart relationship' : ''})`, async () => {
       const chart =
         `<w:r><w:drawing><wp:inline><wp:extent cx="100000" cy="100000"/><wp:docPr id="8" name="Chart 8"/>` +
         `<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">` +
@@ -580,104 +571,100 @@ describe('Text-box stories holding pictures, objects and nested boxes (#1380)', 
         archive.setFile('word/embeddings/workbook.xlsx', Buffer.from(workbook));
         return archive.save();
       };
-      const original = await given('a box holding a chart whose workbook relates back to it', () =>
-        withCycle('Box old', 'workbook one'));
-      const revised = await given('the box text edited and the workbook bytes replaced', () =>
-        withCycle('Box new', 'workbook two'));
-      const result = await when('the documents are compared', () =>
-        compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-      await then('the replaced workbook on the cycle is listed', () =>
-        expectListedPayloadSwap(result, 'rIdChart'));
+      const original = await withCycle('Box old', 'workbook one');
+      const revised = await withCycle('Box new', 'workbook two');
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      await expectListedPayloadSwap(result, 'rIdChart');
     });
   }
 
-  test('keeps an o:relid picture bound to its image across a text edit', async ({
-    given, when, then, and,
-  }: AllureBddContext) => {
-    const fixture = await given('a box holding an o:relid picture, whose text changes', () =>
-      compare(
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.11
+  // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('keeps an o:relid picture bound to its image across a text edit', async () => {
+    const fixture = await compare(
         bodyWithBox(run('Box old') + vmlPicture({ relid: true })),
         bodyWithBox(run('Box new') + vmlPicture({ relid: true })),
-      ));
-    const result = await when('the documents are compared', fixture.compare);
-
-    await then('the picture still resolves to the image part', async () => {
-      expect(await packageView(result.document)).toContain(
-        'vml:picture1:width:20pt;height:20pt:media/image1.png',
       );
-    });
-    await and('accept and reject reproduce the two documents', () =>
-      assertFaithfulRedline(fixture.original, fixture.revised, result.document));
+    const result = await fixture.compare();
+
+    expect(await packageView(result.document)).toContain(
+      'vml:picture1:width:20pt;height:20pt:media/image1.png',
+    );
+    await assertFaithfulRedline(fixture.original, fixture.revised, result.document);
   });
 
-  test('tracks edits in a box and in the box nested inside it, with unique revision ids', async ({
-    given, when, then, and,
-  }: AllureBddContext) => {
-    const fixture = await given('an outer box and a nested box, both with a text edit', () =>
-      compare(
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.11
+  // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('tracks edits in a box and in the box nested inside it, with unique revision ids', async () => {
+    const fixture = await compare(
         bodyWithBox(run('Outer old') + nestedBox('Inner old')),
         bodyWithBox(run('Outer new') + nestedBox('Inner new')),
-      ));
-    const result = await when('the documents are compared', fixture.compare);
+      );
+    const result = await fixture.compare();
     const document = await documentXmlOf(result.document);
 
-    await then('each story carries its own tracked edit', () => {
+    {
       const [outer, inner] = boxes(document);
       expect(boxes(document)).toHaveLength(2);
       expect(trackedText(inner!)).toEqual({ inserted: 'new', deleted: 'old' });
       expect(trackedText(outer!)).toEqual({ inserted: 'newnew', deleted: 'oldold' });
       expect(isInside(inner!, ['ins', 'del'])).toBe(false);
       expectUniqueRevisionIds(document);
-    });
-    await and('accept and reject reproduce the two documents', () =>
-      assertFaithfulRedline(fixture.original, fixture.revised, result.document));
+    }
+    await assertFaithfulRedline(fixture.original, fixture.revised, result.document);
   });
 
-  test('tracks an edit only in the nested box', async ({
-    given, when, then, and,
-  }: AllureBddContext) => {
-    const fixture = await given('a nested box whose text changes inside an otherwise unchanged box', () =>
-      compare(
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.11
+  // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('tracks an edit only in the nested box', async () => {
+    const fixture = await compare(
         bodyWithBox(run('Outer') + nestedBox('Inner old')),
         bodyWithBox(run('Outer') + nestedBox('Inner new')),
-      ));
-    const result = await when('the documents are compared', fixture.compare);
+      );
+    const result = await fixture.compare();
     const document = await documentXmlOf(result.document);
 
-    await then('the nested story carries the edit', () => {
-      expect(trackedText(boxes(document)[1]!)).toEqual({ inserted: 'new', deleted: 'old' });
-    });
-    await and('accept and reject reproduce the two documents', () =>
-      assertFaithfulRedline(fixture.original, fixture.revised, result.document));
+    expect(trackedText(boxes(document)[1]!)).toEqual({ inserted: 'new', deleted: 'old' });
+    await assertFaithfulRedline(fixture.original, fixture.revised, result.document);
   });
 
-  test('finds a nested placeholder when the outer box holds nothing but the nested box', async ({
-    given, when, then, and,
-  }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.11
+  // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('finds a nested placeholder when the outer box holds nothing but the nested box', async () => {
     const outerOnlyNested = (text: string): string =>
       `<w:p>${run('Body')}</w:p>` +
       `<w:p>${vmlTextBoxRun(`<w:p>${nestedBox(text)}</w:p>`, 'box1', '_x0000_s1026')}</w:p>`;
-    const fixture = await given('an outer box whose only text is in its nested box', () =>
-      compare(outerOnlyNested('Inner old'), outerOnlyNested('Inner new')));
-    const result = await when('the documents are compared', fixture.compare);
+    const fixture = await compare(outerOnlyNested('Inner old'), outerOnlyNested('Inner new'));
+    const result = await fixture.compare();
     const document = await documentXmlOf(result.document);
 
-    await then('the nested story carries the edit', () => {
-      expect(trackedText(boxes(document)[1]!)).toEqual({ inserted: 'new', deleted: 'old' });
-    });
-    await and('accept and reject reproduce the two documents', () =>
-      assertFaithfulRedline(fixture.original, fixture.revised, result.document));
+    expect(trackedText(boxes(document)[1]!)).toEqual({ inserted: 'new', deleted: 'old' });
+    await assertFaithfulRedline(fixture.original, fixture.revised, result.document);
   });
 
-  test('marks the story of a box inserted inside a changed box', async ({
-    given, when, then, and,
-  }: AllureBddContext) => {
-    const fixture = await given('a changed box that gains a nested box', () =>
-      compare(bodyWithBox(run('Outer old')), bodyWithBox(run('Outer new') + nestedBox('Inner'))));
-    const result = await when('the documents are compared', fixture.compare);
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.11
+  // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('marks the story of a box inserted inside a changed box', async () => {
+    const fixture = await compare(bodyWithBox(run('Outer old')), bodyWithBox(run('Outer new') + nestedBox('Inner')));
+    const result = await fixture.compare();
     const document = await documentXmlOf(result.document);
 
-    await then('the nested anchor is inserted and so is every paragraph and run of its story', () => {
+    {
       const inner = boxes(document)[1]!;
       expect(isInside(inner, ['ins'])).toBe(true);
       const paragraph = inner.getElementsByTagNameNS(W_NS, 'p').item(0)!;
@@ -685,51 +672,53 @@ describe('Text-box stories holding pictures, objects and nested boxes (#1380)', 
       expect(mark?.getElementsByTagNameNS(W_NS, 'ins').length).toBe(1);
       expect(trackedText(inner)).toEqual({ inserted: 'Inner', deleted: '' });
       expectUniqueRevisionIds(document);
-    });
-    await and('accept and reject reproduce the two documents', () =>
-      assertFaithfulRedline(fixture.original, fixture.revised, result.document));
+    }
+    await assertFaithfulRedline(fixture.original, fixture.revised, result.document);
   });
 
-  test('tracks an inserted box that holds a picture, an object and a nested box', async ({
-    given, when, then, and,
-  }: AllureBddContext) => {
-    const fixture = await given('a revised document that adds a full box', () =>
-      compare(
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.11
+  // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('tracks an inserted box that holds a picture, an object and a nested box', async () => {
+    const fixture = await compare(
         `<w:p>${run('Body')}</w:p>`,
         bodyWithBox(run('Box') + vmlPicture() + EMBEDDED_OBJECT + nestedBox('Inner')),
-      ));
-    const result = await when('the documents are compared', fixture.compare);
+      );
+    const result = await fixture.compare();
     const document = await documentXmlOf(result.document);
 
-    await then('the box and its nested box are inserted', () => {
+    {
       const [outer, inner] = boxes(document);
       expect(isInside(outer!, ['ins'])).toBe(true);
       expect(trackedText(inner!).inserted).toBe('Inner');
       expectUniqueRevisionIds(document);
-    });
-    await and('accept and reject reproduce the two documents', () =>
-      assertFaithfulRedline(fixture.original, fixture.revised, result.document));
+    }
+    await assertFaithfulRedline(fixture.original, fixture.revised, result.document);
   });
 
-  test('tracks a text edit in a footer text box holding a picture', async ({
-    given, when, then, and,
-  }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.11
+  // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('tracks a text edit in a footer text box holding a picture', async () => {
     const footerBox = (text: string): string =>
       `<w:p>${vmlTextBoxRun(`<w:p>${run(text)}${vmlPicture()}</w:p>`, 'box1', '_x0000_s1026')}</w:p>`;
-    const original = await given('a footer text box holding a picture', () => packageWithFooter(footerBox('Box old')));
-    const revised = await given('the same footer with the box text edited', () => packageWithFooter(footerBox('Box new')));
-    const result = await when('the documents are compared', () =>
-      compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+    const original = await packageWithFooter(footerBox('Box old'));
+    const revised = await packageWithFooter(footerBox('Box new'));
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
     const footer = await footerXmlOf(result.document);
 
-    await then('the edit is tracked inside the footer box and the picture is kept untracked', () => {
+    {
       const [box] = boxes(footer);
       expect(trackedText(box!)).toEqual({ inserted: 'new', deleted: 'old' });
       const picture = box!.getElementsByTagNameNS(VML_NS, 'imagedata').item(0)!;
       expect(isInside(picture, ['ins', 'del'])).toBe(false);
       expect(picture.getAttributeNS(R_NS, 'id')).toBe('rIdImage');
-    });
-    await and('accept and reject reproduce the two footers', async () => {
+    }
+    {
       const text = (document: Document): string => boxes(document)[0]!.textContent ?? '';
       expect(text(await footerXmlOf(result.document, acceptAllChanges))).toBe('Box new');
       expect(text(await footerXmlOf(result.document, rejectAllChanges))).toBe('Box old');
@@ -740,30 +729,31 @@ describe('Text-box stories holding pictures, objects and nested boxes (#1380)', 
         expect(text(await footerXmlOf((await document.toBuffer()).buffer))).toBe(expected);
       }
       await assertSchema(result.document);
-    });
+    }
   });
 
-  test('still refuses a nested box in a changed footer text box', async ({
-    given, when, then,
-  }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.11
+  // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('still refuses a nested box in a changed footer text box', async () => {
     const footerBox = (text: string): string =>
       `<w:p>${vmlTextBoxRun(`<w:p>${run(text)}${nestedBox('Inner')}</w:p>`, 'box1', '_x0000_s1026')}</w:p>`;
-    const original = await given('a footer text box holding a nested box', () => packageWithFooter(footerBox('Box old')));
-    const revised = await given('the same footer with the outer text edited', () => packageWithFooter(footerBox('Box new')));
+    const original = await packageWithFooter(footerBox('Box old'));
+    const revised = await packageWithFooter(footerBox('Box new'));
     let failure: unknown;
-    await when('the documents are compared', async () => {
+    {
       try {
         await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
       } catch (error) {
         failure = error;
       }
-    });
+    }
 
     // Header and footer stories splice back by raw position, which a nested
     // box would shift; the refusal names the cause rather than guessing.
-    await then('the comparison names the nested box', () => {
-      expect(failure).toBeInstanceOf(UnsupportedTextBoxRevisionError);
-      expect((failure as Error).message).toContain('nested text boxes are not supported');
-    });
+    expect(failure).toBeInstanceOf(UnsupportedTextBoxRevisionError);
+    expect((failure as Error).message).toContain('nested text boxes are not supported');
   });
 });

@@ -1,22 +1,14 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { parseXml } from '../primitives/xml.js';
 import { readZipText } from '../primitives/zip.js';
-import { testAllure } from '../testing/allure-test.js';
 import { generateDocx } from './compile.js';
 import { GenerationSpecError } from './errors.js';
 import { checkGeneratedPackage } from './structural-checks.js';
 import type { DocumentSpec, FootnoteNumberSeparator, FootnoteSpec, InlineSpec, ParagraphSpec } from './types.js';
-
-const TEST_FEATURE = 'add-created-footnote-format';
-const test = testAllure
-  .epic('Document Generation')
-  .withLabels({ feature: TEST_FEATURE })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.11.13' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.3.32' });
 
 function paragraph(runs: InlineSpec[]): ParagraphSpec {
   return { kind: 'paragraph', runs };
@@ -56,7 +48,9 @@ function validateAgainstSchema(name: string, xml: string): void {
 }
 
 describe('Traceability: footnote number separators in generated documents', () => {
-  test.openspec('[SDX-GEN-141] a footnote opens with a space, a tab or nothing after its number, as its numberSeparator asks')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.13
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.32
+  test(
     'Scenario: a footnote opens with a space, a tab or nothing after its number, as its numberSeparator asks',
     async () => {
       const buffer = await generateDocx(spec([undefined, 'space', 'tab', 'none']));

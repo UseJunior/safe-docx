@@ -15,9 +15,8 @@
 
 import { DOMParser, type Element as XmlElement } from '@xmldom/xmldom';
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { compareDocuments } from '../index.js';
-import { testAllure } from '../testing/allure-test.js';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import { checkGeneratedPackage } from '@usejunior/docx-core';
 import {
@@ -27,10 +26,6 @@ import {
 } from './real-corpus-fixtures.js';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-const test = testAllure.epic('Document Comparison').withLabels({
-  feature: 'DOCX Comparison',
-  story: 'Word-Authored Agreement Run Re-segmentation',
-});
 
 const run = (text: string, bold = false): string =>
   `<w:r>${bold ? '<w:rPr><w:b/></w:rPr>' : ''}<w:t xml:space="preserve">${text}</w:t></w:r>`;
@@ -96,13 +91,6 @@ describe('real-corpus re-segmentation fixture', () => {
   });
 });
 
-const deletionTest = testAllure.epic('Document Comparison').withLabels({
-  feature: 'DOCX Comparison',
-  story: 'Real-Corpus Paragraph Deletion Fixture Bookmark Pairing',
-}).conformance(
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.6.1' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.6.2' },
-);
 
 // The middle paragraph is the one the fixture deletes: it holds a REF-targeted
 // bookmark with text after it. It also closes _Before (opened in the first
@@ -141,7 +129,9 @@ function bookmarkPairingIssues(issues: Array<{ check: string; message: string }>
 }
 
 describe('real-corpus paragraph-deletion fixture', () => {
-  deletionTest('moves bookmark boundaries that span the deleted paragraph instead of orphaning them', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+  test('moves bookmark boundaries that span the deleted paragraph instead of orphaning them', async () => {
     const source = await buildDocxFromBodyXml(spanningBody);
     expect(bookmarkPairingIssues((await checkGeneratedPackage(source)).issues)).toEqual([]);
 
@@ -173,7 +163,9 @@ describe('real-corpus paragraph-deletion fixture', () => {
       .toHaveLength(2);
   });
 
-  deletionTest('keeps spanning boundaries at body level when a table follows the deletion', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+  test('keeps spanning boundaries at body level when a table follows the deletion', async () => {
     // Body-level bookmark boundaries are valid block-level content, so they stay
     // in w:body at the deletion point rather than moving into the table.
     const source = await buildDocxFromBodyXml(tableFollowsBody);

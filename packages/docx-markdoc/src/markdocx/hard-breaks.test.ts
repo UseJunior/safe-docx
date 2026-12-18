@@ -1,7 +1,6 @@
 import Markdoc from '@markdoc/markdoc';
 import type { ParagraphSpec } from '@usejunior/docx-core';
-import { describe, expect } from 'vitest';
-import { itAllure as it } from '../../../docx-core/src/testing/allure-test.js';
+import { describe, expect, it } from 'vitest';
 import { defaultPreset } from './default-theme.js';
 import { createMarkdocxRenderer } from './engine.js';
 

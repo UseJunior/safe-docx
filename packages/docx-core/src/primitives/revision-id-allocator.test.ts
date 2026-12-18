@@ -1,5 +1,4 @@
-import { describe, expect, vi } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, vi, test } from 'vitest';
 import { RevisionIdAllocator } from './revision-id-allocator.js';
 import { allocateRevisionId, createRevisionIdState, inferStartingRevisionIdState, createRevisionContext, wrapSerializedContentWithDel } from './track-changes-emitter.js';
 import { parseXml, serializeXml } from './xml.js';
@@ -9,7 +8,6 @@ import { getSidePartRevisionSeedDocs } from './revision-parts.js';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import { OOXML } from './namespaces.js';
 
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Revision ID Readiness' });
 
 describe('managed revision ID allocator', () => {
   test('current story snapshots include unflushed header bindings and every fixed story without publishing archive changes', async () => {
@@ -162,7 +160,8 @@ describe('managed revision ID allocator', () => {
     }
   });
 
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.14' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  test(
     'seeds above grouped sibling fragments without rewriting their logical revision', async () => {
       const xml = '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p>'
         + '<w:del w:id="7" w:author="Human" w:date="2026-01-01T00:00:00Z"><w:r><w:delText>A</w:delText></w:r></w:del>'

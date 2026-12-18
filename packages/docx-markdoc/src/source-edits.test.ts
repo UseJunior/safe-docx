@@ -1,5 +1,4 @@
-import { expect } from 'vitest';
-import { itAllure as it } from '../../docx-core/src/testing/allure-test.js';
+import { expect, it } from 'vitest';
 import { indexSourceEdits } from './source-edits.js';
 import type { EditOperation } from './types.js';
 

@@ -17,10 +17,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxArchive, DocxDocument, OOXML, parseXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { compareDocuments as compareDocumentsRedacted, UnsupportedTextBoxRevisionError } from '../index.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import {
@@ -33,19 +32,6 @@ import {
 const compareDocuments: typeof compareDocumentsRedacted = (original, revised, options = {}) =>
   compareDocumentsRedacted(original, revised, { errorDetail: 'full', ...options });
 
-
-const TEST_FEATURE = 'Text-Box Insertion and Deletion';
-
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 4, section: '14.9.1.1' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.18' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.14' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.20' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.15' },
-  );
 
 const W_NS = OOXML.W_NS;
 const VML_NS = 'urn:schemas-microsoft-com:vml';
@@ -175,109 +161,120 @@ function shapeIdOf(textBox: Element): string | null {
 }
 
 describe('body text-box insertion and deletion', () => {
-  test('tracks an inserted text box alongside a body edit (issue reproduction)', async ({ given, when, then, and }: AllureBddContext) => {
-    const original = await given('a body paragraph and one text box', () =>
-      docx(para('Intro.') + vmlBox('Box one')));
-    const revised = await given('an edited paragraph and a second, new text box', () =>
-      docx(para('Intro, amended.') + vmlBox('Box one') + vmlBox('Box two', 'tb2')));
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  test('tracks an inserted text box alongside a body edit (issue reproduction)', async () => {
+    const original = await docx(para('Intro.') + vmlBox('Box one'));
+    const revised = await docx(para('Intro, amended.') + vmlBox('Box one') + vmlBox('Box two', 'tb2'));
 
-    const result = await when('the documents are compared', () => compareDocuments(original, revised));
+    const result = await compareDocuments(original, revised);
     const output = await documentXml(result.document);
 
-    await then('the body edit is tracked', () => {
+    {
       const inserted = Array.from(parseXml(output).getElementsByTagNameNS(W_NS, 'ins'))
         .map((element) => element.textContent ?? '');
       expect(inserted).toContain(', amended');
-    });
-    await and('the new box anchor is inserted and its story marked inserted', () => {
+    }
+    {
       const [unchanged, added] = textBoxes(output);
       expect(anchorWrapper(unchanged!)).toBeUndefined();
       expect(unchanged!.getElementsByTagNameNS(W_NS, 'ins')).toHaveLength(0);
       expect(anchorWrapper(added!)).toBe('ins');
       expectStoryMarked(added!, 'ins');
-    });
-    await and('accept-all and reject-all reproduce both inputs', () =>
-      assertProjections(original, revised, result.document));
-    await and('the output passes the emitted-document schema gate', () => assertSchema(result.document));
+    }
+    await assertProjections(original, revised, result.document);
+    await assertSchema(result.document);
   });
 
-  test('tracks a deleted text box (deleted-box mirror)', async ({ given, when, then, and }: AllureBddContext) => {
-    const original = await given('a paragraph and two text boxes', () =>
-      docx(para('Intro, amended.') + vmlBox('Box one') + vmlBox('Box two', 'tb2')));
-    const revised = await given('an edited paragraph and the second box removed', () =>
-      docx(para('Intro.') + vmlBox('Box one')));
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  test('tracks a deleted text box (deleted-box mirror)', async () => {
+    const original = await docx(para('Intro, amended.') + vmlBox('Box one') + vmlBox('Box two', 'tb2'));
+    const revised = await docx(para('Intro.') + vmlBox('Box one'));
 
-    const result = await when('the documents are compared', () => compareDocuments(original, revised));
+    const result = await compareDocuments(original, revised);
     const output = await documentXml(result.document);
 
-    await then('the removed box anchor is deleted and its story marked deleted', () => {
+    {
       const removed = textBoxes(output).find((box) => shapeIdOf(box) === 'tb2')!;
       expect(anchorWrapper(removed)).toBe('del');
       expectStoryMarked(removed, 'del');
       expect(removed.getElementsByTagNameNS(W_NS, 't')).toHaveLength(0);
-    });
-    await and('accept-all and reject-all reproduce both inputs', () =>
-      assertProjections(original, revised, result.document));
-    await and('the output passes the emitted-document schema gate', () => assertSchema(result.document));
+    }
+    await assertProjections(original, revised, result.document);
+    await assertSchema(result.document);
   });
 
-  test('two boxes that swap order never pair with each other', async ({ given, when, then, and }: AllureBddContext) => {
-    const original = await given('box A then box B', () =>
-      docx(para('Lead.') + vmlBox('Alpha notice', 'boxA') + vmlBox('Bravo notice', 'boxB')));
-    const revised = await given('box B then box A, with A edited', () =>
-      docx(para('Lead.') + vmlBox('Bravo notice', 'boxB') + vmlBox('Alpha notice, revised', 'boxA')));
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  test('two boxes that swap order never pair with each other', async () => {
+    const original = await docx(para('Lead.') + vmlBox('Alpha notice', 'boxA') + vmlBox('Bravo notice', 'boxB'));
+    const revised = await docx(para('Lead.') + vmlBox('Bravo notice', 'boxB') + vmlBox('Alpha notice, revised', 'boxA'));
 
-    const result = await when('the documents are compared', () => compareDocuments(original, revised));
+    const result = await compareDocuments(original, revised);
     const output = await documentXml(result.document);
 
-    await then('every box holds only its own text', () => {
+    {
       for (const box of textBoxes(output)) {
         const text = box.textContent ?? '';
         if (shapeIdOf(box) === 'boxA') expect(text).not.toContain('Bravo');
         else expect(text).not.toContain('Alpha');
       }
-    });
-    await and('accept-all and reject-all reproduce both inputs', () =>
-      assertProjections(original, revised, result.document));
-    await and('the output passes the emitted-document schema gate', () => assertSchema(result.document));
+    }
+    await assertProjections(original, revised, result.document);
+    await assertSchema(result.document);
   });
 
-  test('an inserted box ahead of an edited box keeps the edit in its own story', async ({ given, when, then, and }: AllureBddContext) => {
-    const original = await given('one box', () =>
-      docx(para('Lead.') + vmlBox('Notice to Acme', 'boxA')));
-    const revised = await given('a new box first, then the original box edited', () =>
-      docx(para('Lead.') + vmlBox('New notice', 'boxN') + vmlBox('Notice to Acme Inc.', 'boxA')));
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  test('an inserted box ahead of an edited box keeps the edit in its own story', async () => {
+    const original = await docx(para('Lead.') + vmlBox('Notice to Acme', 'boxA'));
+    const revised = await docx(para('Lead.') + vmlBox('New notice', 'boxN') + vmlBox('Notice to Acme Inc.', 'boxA'));
 
-    const result = await when('the documents are compared', () => compareDocuments(original, revised));
+    const result = await compareDocuments(original, revised);
     const output = await documentXml(result.document);
 
-    await then('the edited box carries an in-story redline under an untracked anchor', () => {
+    {
       const edited = textBoxes(output).find((box) => shapeIdOf(box) === 'boxA')!;
       expect(anchorWrapper(edited)).toBeUndefined();
       const inserted = Array.from(edited.getElementsByTagNameNS(W_NS, 'ins'))
         .map((element) => element.textContent ?? '').join('');
       expect(inserted).toContain(' Inc.');
-    });
-    await and('the new box is inserted whole', () => {
+    }
+    {
       const added = textBoxes(output).find((box) => shapeIdOf(box) === 'boxN')!;
       expect(anchorWrapper(added)).toBe('ins');
       expectStoryMarked(added, 'ins');
-    });
-    await and('accept-all and reject-all reproduce both inputs', () =>
-      assertProjections(original, revised, result.document));
-    await and('the output passes the emitted-document schema gate', () => assertSchema(result.document));
+    }
+    await assertProjections(original, revised, result.document);
+    await assertSchema(result.document);
   });
 
-  test('an inserted mc:AlternateContent box marks both stored copies', async ({ given, when, then, and }: AllureBddContext) => {
-    const original = await given('a twinned Word box', () =>
-      docx(para('Lead.') + twinBox('Existing', '1')));
-    const revised = await given('a second twinned Word box added', () =>
-      docx(para('Lead.') + twinBox('Existing', '1') + twinBox('Added', '2')));
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  test('an inserted mc:AlternateContent box marks both stored copies', async () => {
+    const original = await docx(para('Lead.') + twinBox('Existing', '1'));
+    const revised = await docx(para('Lead.') + twinBox('Existing', '1') + twinBox('Added', '2'));
 
-    const result = await when('the documents are compared', () => compareDocuments(original, revised));
+    const result = await compareDocuments(original, revised);
     const output = await documentXml(result.document);
 
-    await then('both stored copies of the new box are marked inserted', () => {
+    {
       const boxes = textBoxes(output);
       expect(boxes).toHaveLength(4);
       for (const box of boxes.slice(0, 2)) {
@@ -287,77 +284,87 @@ describe('body text-box insertion and deletion', () => {
         expect(anchorWrapper(box)).toBe('ins');
         expectStoryMarked(box, 'ins');
       }
-    });
-    await and('accept-all and reject-all reproduce both inputs', () =>
-      assertProjections(original, revised, result.document));
-    await and('the output passes the emitted-document schema gate', () => assertSchema(result.document));
+    }
+    await assertProjections(original, revised, result.document);
+    await assertSchema(result.document);
   });
 
-  test('a deleted mc:AlternateContent box marks both stored copies', async ({ given, when, then, and }: AllureBddContext) => {
-    const original = await given('two twinned Word boxes', () =>
-      docx(para('Lead.') + twinBox('Removed', '7') + twinBox('Kept', '8')));
-    const revised = await given('the first box removed', () =>
-      docx(para('Lead.') + twinBox('Kept', '8')));
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  test('a deleted mc:AlternateContent box marks both stored copies', async () => {
+    const original = await docx(para('Lead.') + twinBox('Removed', '7') + twinBox('Kept', '8'));
+    const revised = await docx(para('Lead.') + twinBox('Kept', '8'));
 
-    const result = await when('the documents are compared', () => compareDocuments(original, revised));
+    const result = await compareDocuments(original, revised);
     const output = await documentXml(result.document);
 
-    await then('both stored copies of the removed box are marked deleted', () => {
+    {
       const boxes = textBoxes(output);
       expect(boxes).toHaveLength(4);
       for (const box of boxes.slice(0, 2)) {
         expect(anchorWrapper(box)).toBe('del');
         expectStoryMarked(box, 'del');
       }
-    });
-    await and('accept-all and reject-all reproduce both inputs', () =>
-      assertProjections(original, revised, result.document));
-    await and('the output passes the emitted-document schema gate', () => assertSchema(result.document));
+    }
+    await assertProjections(original, revised, result.document);
+    await assertSchema(result.document);
   });
 
-  test('a box whose identity changed is tracked as replaced, not redlined in place', async ({ given, when, then, and }: AllureBddContext) => {
-    const original = await given('a box with one identity', () =>
-      docx(para('Lead.') + vmlBox('Old address', 'boxOld')));
-    const revised = await given('a different box in the same place', () =>
-      docx(para('Lead.') + vmlBox('New address', 'boxNew')));
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  test('a box whose identity changed is tracked as replaced, not redlined in place', async () => {
+    const original = await docx(para('Lead.') + vmlBox('Old address', 'boxOld'));
+    const revised = await docx(para('Lead.') + vmlBox('New address', 'boxNew'));
 
-    const result = await when('the documents are compared', () => compareDocuments(original, revised));
+    const result = await compareDocuments(original, revised);
     const output = await documentXml(result.document);
 
-    await then('the old box is deleted and the new box inserted', () => {
+    {
       const boxes = textBoxes(output);
       expect(boxes.map((box) => [shapeIdOf(box), anchorWrapper(box)])).toEqual([
         ['boxOld', 'del'],
         ['boxNew', 'ins'],
       ]);
-    });
-    await and('accept-all and reject-all reproduce both inputs', () =>
-      assertProjections(original, revised, result.document));
+    }
+    await assertProjections(original, revised, result.document);
   });
 
-  test('a changed box in a rewritten anchor paragraph keeps its in-story redline', async ({ given, when, then, and }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  test('a changed box in a rewritten anchor paragraph keeps its in-story redline', async () => {
     const anchored = (lead: string, story: string): string =>
       `<w:p><w:r><w:t>${lead}</w:t></w:r><w:r><w:pict><v:shape id="boxA" style="width:200pt;height:50pt">` +
       `<v:textbox><w:txbxContent>${para(story)}</w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>`;
-    const original = await given('a box anchored in a paragraph', () =>
-      docx(anchored('Notices shall be delivered by hand to the registered office', 'Acme Corp')));
-    const revised = await given('the anchor paragraph rewritten and the box edited', () =>
-      docx(anchored('Zebra quokka umbrella xylophone', 'Acme Corporation Ltd')));
+    const original = await docx(anchored('Notices shall be delivered by hand to the registered office', 'Acme Corp'));
+    const revised = await docx(anchored('Zebra quokka umbrella xylophone', 'Acme Corporation Ltd'));
 
-    const result = await when('the documents are compared', () => compareDocuments(original, revised));
+    const result = await compareDocuments(original, revised);
     const output = await documentXml(result.document);
 
-    await then('the box keeps its anchor and carries the story redline', () => {
+    {
       expect(output).not.toContain('__safe_docx_text_box_story_');
       const [box] = textBoxes(output);
       expect(anchorWrapper(box!)).toBeUndefined();
       expect(box!.getElementsByTagNameNS(W_NS, 'ins').length).toBeGreaterThan(0);
-    });
-    await and('accept-all and reject-all reproduce both inputs', () =>
-      assertProjections(original, revised, result.document));
+    }
+    await assertProjections(original, revised, result.document);
   });
 
-  test('an edited box whose anchor paragraph is relocated is tracked whole on both sides', async ({ given, when, then, and }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  test('an edited box whose anchor paragraph is relocated is tracked whole on both sides', async () => {
     // The box pairs by identity and its story changed, but the body comparison
     // deletes and reinserts its relocated anchor paragraph. Each tracked anchor
     // receives that side's story, marked to match.
@@ -366,14 +373,13 @@ describe('body text-box insertion and deletion', () => {
       `<w:r><w:pict><v:shape id="boxA" style="width:200pt;height:50pt"><v:textbox><w:txbxContent>${para(story)}` +
       `</w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>`;
     const others = para('Second paragraph stays here with plenty of words.') + para('Third paragraph also stays put with words.');
-    const original = await given('the box paragraph first', () => docx(anchored('Acme Corp, 1 Main Street') + others));
-    const revised = await given('the box paragraph last, with the box edited', () =>
-      docx(others + anchored('Acme Corporation, 1 Main Street')));
+    const original = await docx(anchored('Acme Corp, 1 Main Street') + others);
+    const revised = await docx(others + anchored('Acme Corporation, 1 Main Street'));
 
-    const result = await when('the documents are compared', () => compareDocuments(original, revised));
+    const result = await compareDocuments(original, revised);
     const output = await documentXml(result.document);
 
-    await then('the deleted anchor holds the original story and the inserted anchor the revised one', () => {
+    {
       expect(output).not.toContain('__safe_docx_text_box_story_');
       const boxes = textBoxes(output);
       expect(boxes).toHaveLength(2);
@@ -383,13 +389,17 @@ describe('body text-box insertion and deletion', () => {
       expectStoryMarked(deleted, 'del');
       expect(inserted.textContent).toBe('Acme Corporation, 1 Main Street');
       expectStoryMarked(inserted, 'ins');
-    });
-    await and('accept-all and reject-all reproduce both inputs', () =>
-      assertProjections(original, revised, result.document));
-    await and('the output passes the emitted-document schema gate', () => assertSchema(result.document));
+    }
+    await assertProjections(original, revised, result.document);
+    await assertSchema(result.document);
   });
 
-  test('a paired story whose anchor the outer comparison re-tracked receives each side whole', async ({ given, when, then, and }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  test('a paired story whose anchor the outer comparison re-tracked receives each side whole', async () => {
     // The outer comparison normally keeps a paired box's placeholder once. When
     // it instead deletes and reinserts the anchor, the splice must give the
     // deleted copy the original story and the inserted copy the revised one.
@@ -399,12 +409,11 @@ describe('body text-box insertion and deletion', () => {
       `<w:r><w:pict><v:shape id="boxA" style="width:200pt;height:50pt"><v:textbox><w:txbxContent>` +
       `<w:p><w:r><w:${wrapper === 'del' ? 'delText' : 't'}>${token}</w:${wrapper === 'del' ? 'delText' : 't'}></w:r></w:p>` +
       `</w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:${wrapper}></w:p>`;
-    const outer = await given('an outer comparison that re-tracked the placeholder anchor', () =>
-      docx(placeholderBox('del') + placeholderBox('ins')));
-    const originalStory = await given('the original story', () => docx(para('Old address')));
-    const revisedStory = await given('the revised story', () => docx(para('New address')));
+    const outer = await docx(placeholderBox('del') + placeholderBox('ins'));
+    const originalStory = await docx(para('Old address'));
+    const revisedStory = await docx(para('New address'));
 
-    const assembled = await when('the story is spliced and lifecycles marked', async () => {
+    const assembled = await (async () => {
       const spliced = await assembleTextBoxStoryComparison(outer, [{
         index: 0,
         visualIndex: 0,
@@ -415,23 +424,26 @@ describe('body text-box insertion and deletion', () => {
         revised: revisedStory,
       }]);
       return (await markTrackedTextBoxLifecycles(spliced, 'Comparison', new Date('2026-01-01T00:00:00Z'))).document;
-    });
+    })();
     const output = await documentXml(assembled);
 
-    await then('each tracked copy holds its own side, marked to match its anchor', () => {
+    {
       const [deleted, inserted] = textBoxes(output);
       expect(deleted!.textContent).toBe('Old address');
       expectStoryMarked(deleted!, 'del');
       expect(inserted!.textContent).toBe('New address');
       expectStoryMarked(inserted!, 'ins');
-    });
-    await and('accept-all keeps only the revised story and reject-all only the original', () => {
-      expect(paragraphTexts(acceptAllChanges(output)).filter(Boolean)).toEqual(['New address']);
-      expect(paragraphTexts(rejectAllChanges(output)).filter(Boolean)).toEqual(['Old address']);
-    });
+    }
+    expect(paragraphTexts(acceptAllChanges(output)).filter(Boolean)).toEqual(['New address']);
+    expect(paragraphTexts(rejectAllChanges(output)).filter(Boolean)).toEqual(['Old address']);
   });
 
-  test('a relocated anchor rebinds the story hyperlink ids of both sides', async ({ given, when, then, and }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  test('a relocated anchor rebinds the story hyperlink ids of both sides', async () => {
     // Peer review of #1031: the side stories spliced into a re-tracked anchor
     // carry their own documents' relationship ids. The original numbers the
     // unchanged link rId5, the revised rId6; the output keeps only rId6.
@@ -442,12 +454,10 @@ describe('body text-box insertion and deletion', () => {
       `</w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>`;
     const others = para('Second paragraph stays here with plenty of words.') + para('Third paragraph also stays put with words.');
     const link = (id: string) => [{ id, target: 'https://acme.example/' }];
-    const original = await given('a linked box first, its link numbered rId5', () =>
-      buildDocxFromBodyXml(anchored('Acme Corp', 'rId5') + others, link('rId5'), NAMESPACES));
-    const revised = await given('the linked box last and edited, its link numbered rId6', () =>
-      buildDocxFromBodyXml(others + anchored('Acme Corporation', 'rId6'), link('rId6'), NAMESPACES));
+    const original = await buildDocxFromBodyXml(anchored('Acme Corp', 'rId5') + others, link('rId5'), NAMESPACES);
+    const revised = await buildDocxFromBodyXml(others + anchored('Acme Corporation', 'rId6'), link('rId6'), NAMESPACES);
 
-    const result = await when('the documents are compared', () => compareDocuments(original, revised));
+    const result = await compareDocuments(original, revised);
     const archive = await DocxArchive.load(result.document);
     const output = await archive.getDocumentXml();
     const relationshipIds = new Set(
@@ -458,19 +468,22 @@ describe('body text-box insertion and deletion', () => {
       Array.from(parseXml(xml).getElementsByTagNameNS(W_NS, 'hyperlink')).map((hyperlink) =>
         hyperlink.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id'));
 
-    await then('the anchor was re-tracked, so both side stories were spliced', () => {
-      expect(textBoxes(output).map(anchorWrapper).sort()).toEqual(['del', 'ins']);
-    });
-    await and('every hyperlink in the output, accept-all and reject-all resolves', () => {
+    expect(textBoxes(output).map(anchorWrapper).sort()).toEqual(['del', 'ins']);
+    {
       for (const xml of [output, acceptAllChanges(output), rejectAllChanges(output)]) {
         const ids = linkIds(xml);
         expect(ids.length).toBeGreaterThan(0);
         for (const id of ids) expect(relationshipIds.has(id)).toBe(true);
       }
-    });
+    }
   });
 
-  test('an inserted or deleted box holding a nested text box is tracked with its nested story', async ({ given, when, then }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  test('an inserted or deleted box holding a nested text box is tracked with its nested story', async () => {
     // #1380: the nested box's story is marked with the box, so neither
     // direction carries an unmarked story into the redline.
     const nestedBox =
@@ -478,16 +491,15 @@ describe('body text-box insertion and deletion', () => {
       `<w:p><w:r><w:t>Outer</w:t></w:r><w:r><w:pict><v:shape id="inner"><v:textbox><w:txbxContent>` +
       `${para('Inner')}</w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>` +
       `</w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>`;
-    const plain = await given('a document without boxes', () => docx(para('Lead.')));
-    const nested = await given('the same document with a box holding a nested box', () =>
-      docx(para('Lead.') + nestedBox));
+    const plain = await docx(para('Lead.'));
+    const nested = await docx(para('Lead.') + nestedBox);
 
-    const results = await when('the box is inserted, then deleted', async () => [
+    const results = await ([
       { original: plain, revised: nested, kind: 'ins', result: await compareDocuments(plain, nested) },
       { original: nested, revised: plain, kind: 'del', result: await compareDocuments(nested, plain) },
     ]);
 
-    await then('both directions mark the outer and the nested story, and round-trip', async () => {
+    {
       for (const { original, revised, kind, result } of results) {
         const output = parseXml(await documentXml(result.document));
         const [outer, inner] = Array.from(output.getElementsByTagNameNS(W_NS, 'txbxContent'));
@@ -500,10 +512,15 @@ describe('body text-box insertion and deletion', () => {
         await assertProjections(original, revised, result.document);
         await assertSchema(result.document);
       }
-    });
+    }
   });
 
-  test('anonymous boxes that disagree about storage stay refused (#1383)', async ({ given, when, then }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  test('anonymous boxes that disagree about storage stay refused (#1383)', async () => {
     const plain = (text: string): string =>
       `<w:p><w:r><w:pict><v:shape><v:textbox><w:txbxContent>${para(text)}` +
       `</w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>`;
@@ -513,22 +530,20 @@ describe('body text-box insertion and deletion', () => {
       `</wps:wsp></a:graphicData></a:graphic></wp:inline></w:drawing></mc:Choice>` +
       `<mc:Fallback><w:pict><v:shape><v:textbox><w:txbxContent>${para(text)}</w:txbxContent>` +
       `</v:textbox></v:shape></w:pict></mc:Fallback></mc:AlternateContent></w:r></w:p>`;
-    const original = await given('two plain anonymous boxes', () => docx(plain('Charlie') + plain('Echo')));
-    const revised = await given('one twinned anonymous box', () => docx(twin('Charlie')));
+    const original = await docx(plain('Charlie') + plain('Echo'));
+    const revised = await docx(twin('Charlie'));
 
     let failure: unknown;
-    await when('the documents are compared', async () => {
+    {
       try {
         await compareDocuments(original, revised);
       } catch (error) {
         failure = error;
       }
-    });
+    }
 
-    await then('the storage-shape refusal stands', () => {
-      expect(failure).toBeInstanceOf(UnsupportedTextBoxRevisionError);
-      expect((failure as UnsupportedTextBoxRevisionError).changes[0]?.reason)
-        .toContain('storage shape differs');
-    });
+    expect(failure).toBeInstanceOf(UnsupportedTextBoxRevisionError);
+    expect((failure as UnsupportedTextBoxRevisionError).changes[0]?.reason)
+      .toContain('storage shape differs');
   });
 });

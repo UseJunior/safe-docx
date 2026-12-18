@@ -1,16 +1,13 @@
-import { afterEach, describe, expect, vi } from 'vitest';
+import { afterEach, describe, expect, vi, test } from 'vitest';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createRevisionContext, createRevisionIdState, allocateRevisionId, OOXML } from '@usejunior/docx-core';
-import { testAllure } from '../testing/allure-test.js';
 import { makeDocxWithDocumentXml } from '../testing/docx_test_utils.js';
 import { SessionManager, getRevisionContextForSession } from './manager.js';
 import { replaceText } from '../tools/replace_text.js';
 import { ok, err } from '../tools/types.js';
 
-const TEST_FEATURE = 'encapsulate-revision-id-readiness';
-const test = testAllure.epic('Document Editing').withLabels({ feature: TEST_FEATURE });
 const managers: SessionManager[] = [];
 const dirs: string[] = [];
 afterEach(async () => {
@@ -44,7 +41,7 @@ async function setup(parts: Record<string, string> = {}, section = '') {
 }
 
 describe('managed session revision readiness', () => {
-  test.openspec('Shared first seed and retry')('concurrent direct callers share the seed and advanced data identity', async () => {
+  test('concurrent direct callers share the seed and advanced data identity', async () => {
     const { session } = await setup();
     const entered = barrier();
     const resume = barrier();
@@ -69,7 +66,7 @@ describe('managed session revision readiness', () => {
     expect(allocateRevisionId(contexts[2]!.idState)).toBe(2);
   });
 
-  test.openspec('Shared first seed and retry')('seed failure leaves session unseeded and concurrent retry succeeds', async () => {
+  test('seed failure leaves session unseeded and concurrent retry succeeds', async () => {
     const { session } = await setup();
     const original = session.doc.getRevisionSeedDocuments.bind(session.doc);
     const scan = vi.spyOn(session.doc, 'getRevisionSeedDocuments')
@@ -84,7 +81,7 @@ describe('managed session revision readiness', () => {
   });
 
   for (const seedBefore of [false, true]) {
-    test.openspec('Candidate allocation publication')(`failure after tentative allocations preserves active counter (seed before mutation: ${seedBefore})`, async () => {
+    test(`failure after tentative allocations preserves active counter (seed before mutation: ${seedBefore})`, async () => {
       const { manager, session, id, edit } = await setup();
       const direct = seedBefore ? await getRevisionContextForSession(session) : undefined;
       const identity = session.revisionIdState;
@@ -225,7 +222,7 @@ describe('managed session revision readiness', () => {
     ['word/letterhead.xml', 'hdr', ''],
     ['word/legal-footer.xml', 'ftr', ''],
   ] as const) {
-    test.openspec('Supported story maxima')(`first tracked edit seeds above ${part} revisions and ignores unrelated IDs`, async () => {
+    test(`first tracked edit seeds above ${part} revisions and ignores unrelated IDs`, async () => {
       const kind = root === 'hdr' ? 'header' : root === 'ftr' ? 'footer' : null;
       const section = kind ? `<w:sectPr><w:${kind}Reference w:type="default" r:id="rStory"/></w:sectPr>` : '';
       const paragraph = '<w:p><w:ins w:id="500" w:author="Human"><w:r><w:t>Side</w:t></w:r></w:ins></w:p>';

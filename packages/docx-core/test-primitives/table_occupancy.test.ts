@@ -1,16 +1,6 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { inventoryTableOccupancy, TableOccupancyError } from '../src/primitives/table_occupancy.js';
 import { parseXml, serializeXml } from '../src/primitives/xml.js';
-import { testAllure } from './helpers/allure-test.js';
-
-const TEST_FEATURE = 'add-merged-table-row-operations';
-const test = testAllure.epic('DOCX Primitives').withLabels({ feature: TEST_FEATURE })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.4.48' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.4.17' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.4.23' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.4.84' },
-  );
 
 function table(rows: string, columns = 3): Element {
   const grid = '<w:gridCol/>'.repeat(columns);
@@ -22,7 +12,11 @@ const cell = (properties = '') => `<w:tc><w:tcPr>${properties}</w:tcPr><w:p/></w
 const row = (cells: string, properties = '') => `<w:tr><w:trPr>${properties}</w:trPr>${cells}</w:tr>`;
 
 describe('logical table occupancy inventory', () => {
-  test.openspec('[SDX-MERGEDROW-INV-01] rectangular merge ownership is stable')('tracks a two-dimensional rectangle through omitted-val continuations', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.48
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.23
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.84
+  test('tracks a two-dimensional rectangle through omitted-val continuations', () => {
     const source = table(
       row(cell('<w:gridSpan w:val="2"/><w:vMerge w:val="restart"/>') + cell())
       + row(cell('<w:gridSpan w:val="2"/><w:vMerge/>') + cell())
@@ -42,6 +36,10 @@ describe('logical table occupancy inventory', () => {
     expect(serializeXml(source.ownerDocument!)).toBe(before);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.48
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.23
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.84
   test('accounts for explicit row offsets without inventing physical cells', () => {
     const occupancy = inventoryTableOccupancy(table(
       row(cell() + cell(), '<w:gridBefore w:val="1"/>')
@@ -51,6 +49,10 @@ describe('logical table occupancy inventory', () => {
     expect(occupancy.rows[1]!.slots.map((slot) => slot?.cellIndex ?? null)).toEqual([0, 0, null]);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.48
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.23
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.84
   test('rejects orphan and changed-width vertical continuations with coordinates', () => {
     const orphan = table(row(cell('<w:vMerge/>') + cell() + cell()));
     expect(() => inventoryTableOccupancy(orphan)).toThrowError(TableOccupancyError);
@@ -64,6 +66,10 @@ describe('logical table occupancy inventory', () => {
     expect(error).toMatchObject({ feature: 'vMerge', rowIndex: 1, cellIndex: 0 });
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.48
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.23
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.84
   test('rejects grid overfill and implicit holes', () => {
     const overfill = table(row(cell('<w:gridSpan w:val="4"/>')));
     expect(() => inventoryTableOccupancy(overfill)).toThrowError('Cell extends beyond effective grid');
@@ -71,7 +77,11 @@ describe('logical table occupancy inventory', () => {
     expect(() => inventoryTableOccupancy(hole)).toThrowError('Row occupancy does not match tblGrid');
   });
 
-  test.openspec('[SDX-MERGEDROW-INV-02] invalid or unmodeled topology fails closed')('does not skip wrapped rows or pending topology revisions', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.48
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.23
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.84
+  test('does not skip wrapped rows or pending topology revisions', () => {
     const wrapped = table(row(cell() + cell() + cell())
       + `<w:sdt><w:sdtContent>${row(cell() + cell() + cell())}</w:sdtContent></w:sdt>`);
     expect(() => inventoryTableOccupancy(wrapped)).toThrowError('Unsupported row container');

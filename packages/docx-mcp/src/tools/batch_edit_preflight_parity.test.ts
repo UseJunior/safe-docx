@@ -1,6 +1,5 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { SessionManager } from '../session/manager.js';
-import { testAllure } from '../testing/allure-test.js';
 import { assertSuccess, openSession, registerCleanup } from '../testing/session-test-utils.js';
 import { batchEdit } from './batch_edit.js';
 import { insertParagraph } from './insert_paragraph.js';
@@ -14,9 +13,6 @@ import { FORMATTING_CONVENTION_WARNING_CODE } from './formatting_convention.js';
  * verdict (blocked or not, and the same formatting-convention warnings) as the
  * standalone tool given the same input.
  */
-const test = testAllure
-  .epic('Document Editing')
-  .withLabels({ feature: 'Batch Edit Preflight Parity' });
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const AI = 'SafeDocX AI';

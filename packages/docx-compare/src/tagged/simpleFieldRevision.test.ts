@@ -12,7 +12,7 @@
  * @see https://github.com/UseJunior/safe-docx/issues/1422
  */
 
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -20,7 +20,6 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DocxArchive, DocxDocument, OOXML, parseXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { compareDocumentsAtomizer } from './pipeline.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 
@@ -31,15 +30,6 @@ const SCHEMA_GATE = fileURLToPath(
   new URL('../../../../scripts/check_emitted_document_schema.mjs', import.meta.url),
 );
 const FOOTER_PATH = 'word/footer1.xml';
-
-const TEST_FEATURE = 'Simple field revisions';
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE, story: 'Track changed simple fields as complex fields', severity: 'critical' })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.18' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.13' },
-  );
 
 interface FieldValue {
   instruction: string;
@@ -212,52 +202,46 @@ const SCENARIOS: Scenario[] = [
 
 describe('changed simple fields (#1422)', () => {
   for (const scenario of SCENARIOS) {
-    test(`${scenario.name}: tracks the field as complex-field runs, schema-valid, projecting both sides`, async ({ given, when, then, and }: AllureBddContext) => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+    // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
+    test(`${scenario.name}: tracks the field as complex-field runs, schema-valid, projecting both sides`, async () => {
       const path = 'word/document.xml';
       const build = (content: string): Promise<Buffer> => buildDocxFromBodyXml(content);
-      const originalDocx = await given('an original document with a simple field', () => build(scenario.original));
-      const revisedDocx = await given('a revised document whose simple field differs', () => build(scenario.revised));
-      const result = await when('the documents are compared', () =>
-        compareDocumentsAtomizer(originalDocx, revisedDocx, { date: new Date('2026-11-11T00:00:00Z') }));
+      const originalDocx = await build(scenario.original);
+      const revisedDocx = await build(scenario.revised);
+      const result = await compareDocumentsAtomizer(originalDocx, revisedDocx, { date: new Date('2026-11-11T00:00:00Z') });
       const tracked = await storyXml(result.document, path);
       const accepted = acceptAllChanges(tracked);
       const rejected = rejectAllChanges(tracked);
       const originalXml = await storyXml(originalDocx, path);
       const revisedXml = await storyXml(revisedDocx, path);
 
-      await then('the comparison records revisions for the field change', () => {
+      {
         const document = parseXml(tracked);
         expect(document.getElementsByTagNameNS(W_NS, 'ins').length).toBeGreaterThan(0);
         expect(document.getElementsByTagNameNS(W_NS, 'del').length).toBeGreaterThan(0);
-      });
-      await and('no w:fldSimple is a direct child of a revision wrapper', () => {
-        expect(revisionWrappedSimpleFields(tracked)).toEqual([]);
-      });
-      await and('the tracked story and both projections pass the emitted-document schema gate', () => {
-        expectSchemaValid([['tracked', tracked], ['accepted', accepted], ['rejected', rejected]]);
-      });
-      await and('Accept All yields the revised fields and Reject All the original fields', async () => {
-        expect(fieldValues(accepted)).toEqual(fieldValues(revisedXml));
-        expect(fieldValues(rejected)).toEqual(fieldValues(originalXml));
-        expect(fieldValues(await docxCoreProjection(result.document, 'accept', path))).toEqual(fieldValues(revisedXml));
-        expect(fieldValues(await docxCoreProjection(result.document, 'reject', path))).toEqual(fieldValues(originalXml));
-      });
+      }
+      expect(revisionWrappedSimpleFields(tracked)).toEqual([]);
+      expectSchemaValid([['tracked', tracked], ['accepted', accepted], ['rejected', rejected]]);
+      expect(fieldValues(accepted)).toEqual(fieldValues(revisedXml));
+      expect(fieldValues(rejected)).toEqual(fieldValues(originalXml));
+      expect(fieldValues(await docxCoreProjection(result.document, 'accept', path))).toEqual(fieldValues(revisedXml));
+      expect(fieldValues(await docxCoreProjection(result.document, 'reject', path))).toEqual(fieldValues(originalXml));
     });
   }
 
-  test('keeps the complex-field begin flags, field data and result formatting', async ({ given, when, then }: AllureBddContext) => {
-    const originalDocx = await given('a locked, dirty simple field with field data and a formatted result', () =>
-      buildDocxFromBodyXml(paragraph(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
+  test('keeps the complex-field begin flags, field data and result formatting', async () => {
+    const originalDocx = await buildDocxFromBodyXml(paragraph(
         '<w:fldSimple w:instr=" PAGE " w:fldLock="1" w:dirty="true"><w:fldData>AQID</w:fldData>' +
         BOLD_RESULT.replace('$RESULT', '1') + '</w:fldSimple>',
-      )));
-    const revisedDocx = await given('the same field with a different instruction', () =>
-      buildDocxFromBodyXml(paragraph(simpleField('NUMPAGES', '3', '', BOLD_RESULT))));
-    const result = await when('the documents are compared', () =>
-      compareDocumentsAtomizer(originalDocx, revisedDocx, { date: new Date('2026-11-11T00:00:00Z') }));
+      ));
+    const revisedDocx = await buildDocxFromBodyXml(paragraph(simpleField('NUMPAGES', '3', '', BOLD_RESULT)));
+    const result = await compareDocumentsAtomizer(originalDocx, revisedDocx, { date: new Date('2026-11-11T00:00:00Z') });
     const tracked = parseXml(await storyXml(result.document, 'word/document.xml'));
 
-    await then('the deleted begin character carries the lock, dirty flag and field data', () => {
+    {
       const deletion = Array.from(tracked.getElementsByTagNameNS(W_NS, 'del'))
         .find((element) => element.getElementsByTagNameNS(W_NS, 'delInstrText').length > 0)!;
       const begin = deletion.getElementsByTagNameNS(W_NS, 'fldChar')[0]!;
@@ -269,29 +253,28 @@ describe('changed simple fields (#1422)', () => {
       for (const run of Array.from(deletion.getElementsByTagNameNS(W_NS, 'r'))) {
         expect(run.getElementsByTagNameNS(W_NS, 'b')).toHaveLength(1);
       }
-    });
+    }
   });
 
-  test('emits a schema-valid footer when its PAGE simple field changes', async ({ given, when, then }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
+  test('emits a schema-valid footer when its PAGE simple field changes', async () => {
     // Header/footer stories are compared only when their field scaffold is
     // unchanged; a changed field instruction keeps the revised story live and
     // is reported through unrepresentedChanges. Either way, the emitted footer
     // must not hold a revision-wrapped w:fldSimple.
-    const originalDocx = await given('a footer with a PAGE simple field', () =>
-      packageWithFooter(paragraph(text('Page ') + PAGE())));
-    const revisedDocx = await given('the same footer with a NUMPAGES simple field', () =>
-      packageWithFooter(paragraph(text('Page ') + NUMPAGES())));
-    const result = await when('the documents are compared', () =>
-      compareDocumentsAtomizer(originalDocx, revisedDocx, { date: new Date('2026-11-11T00:00:00Z') }));
+    const originalDocx = await packageWithFooter(paragraph(text('Page ') + PAGE()));
+    const revisedDocx = await packageWithFooter(paragraph(text('Page ') + NUMPAGES()));
+    const result = await compareDocumentsAtomizer(originalDocx, revisedDocx, { date: new Date('2026-11-11T00:00:00Z') });
     const footer = await storyXml(result.document, FOOTER_PATH);
 
-    await then('the footer and its projections pass the schema gate with no revision-wrapped simple field', () => {
-      expect(revisionWrappedSimpleFields(footer)).toEqual([]);
-      expectSchemaValid([['tracked', footer], ['accepted', acceptAllChanges(footer)], ['rejected', rejectAllChanges(footer)]]);
-    });
+    expect(revisionWrappedSimpleFields(footer)).toEqual([]);
+    expectSchemaValid([['tracked', footer], ['accepted', acceptAllChanges(footer)], ['rejected', rejectAllChanges(footer)]]);
   });
 
-  for (const revisionGrouping of ['token-minimal', 'readable-semantic'] as const) test(`keeps a deleted simple field inside its deletion when a deleted complex field spans paragraphs (${revisionGrouping})`, async ({ given, when, then, and }: AllureBddContext) => {
+  for (const revisionGrouping of ['token-minimal', 'readable-semantic'] as const) // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
+  test(`keeps a deleted simple field inside its deletion when a deleted complex field spans paragraphs (${revisionGrouping})`, async () => {
     // The deletion holding the simple field also holds an incomplete complex
     // field (its end lies in the next paragraph), whose characters are hoisted
     // live. The re-expressed simple field must stay inside the deletion: Accept
@@ -308,41 +291,38 @@ describe('changed simple fields (#1422)', () => {
       });
       return { original, document: compared.document };
     };
-    const withField = await given('a complex field spanning two paragraphs with a PAGE simple field in its result', () => compare(PAGE()));
-    const control = await when('both paragraphs are deleted, and again with plain text in place of the simple field', () => compare(text('1')));
+    const withField = await compare(PAGE());
+    const control = await compare(text('1'));
     const tracked = await storyXml(withField.document, 'word/document.xml');
     const accepted = acceptAllChanges(tracked);
     const rejected = rejectAllChanges(tracked);
     const controlAccepted = acceptAllChanges(await storyXml(control.document, 'word/document.xml'));
 
-    await then('Accept All keeps no field the simple field would add, with both appliers', async () => {
+    {
       const expected = fieldValues(controlAccepted).length;
       expect(fieldValues(accepted)).toHaveLength(expected);
       expect(fieldValues(await docxCoreProjection(withField.document, 'accept', 'word/document.xml'))).toHaveLength(expected);
-    });
-    await and('Reject All restores the original fields and the output stays schema-valid', async () => {
-      expect(fieldValues(rejected)).toEqual(fieldValues(await storyXml(withField.original, 'word/document.xml')));
-      expect(revisionWrappedSimpleFields(tracked)).toEqual([]);
-      expectSchemaValid([['tracked', tracked], ['accepted', accepted], ['rejected', rejected]]);
-    });
+    }
+    expect(fieldValues(rejected)).toEqual(fieldValues(await storyXml(withField.original, 'word/document.xml')));
+    expect(revisionWrappedSimpleFields(tracked)).toEqual([]);
+    expectSchemaValid([['tracked', tracked], ['accepted', accepted], ['rejected', rejected]]);
   });
 
-  test('leaves an unchanged simple field as w:fldSimple', async ({ given, when, then }: AllureBddContext) => {
-    const originalDocx = await given('a PAGE simple field beside text', () =>
-      buildDocxFromBodyXml(paragraph(text('Page ') + PAGE()) + paragraph(text('Old text.'))));
-    const revisedDocx = await given('the same field with only the other paragraph edited', () =>
-      buildDocxFromBodyXml(paragraph(text('Page ') + PAGE()) + paragraph(text('New text.'))));
-    const result = await when('the documents are compared', () =>
-      compareDocumentsAtomizer(originalDocx, revisedDocx, { date: new Date('2026-11-11T00:00:00Z') }));
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
+  test('leaves an unchanged simple field as w:fldSimple', async () => {
+    const originalDocx = await buildDocxFromBodyXml(paragraph(text('Page ') + PAGE()) + paragraph(text('Old text.')));
+    const revisedDocx = await buildDocxFromBodyXml(paragraph(text('Page ') + PAGE()) + paragraph(text('New text.')));
+    const result = await compareDocumentsAtomizer(originalDocx, revisedDocx, { date: new Date('2026-11-11T00:00:00Z') });
     const tracked = await storyXml(result.document, 'word/document.xml');
 
-    await then('the field stays a live simple field and no complex field is introduced', () => {
+    {
       const document = parseXml(tracked);
       const fields = Array.from(document.getElementsByTagNameNS(W_NS, 'fldSimple'));
       expect(fields).toHaveLength(1);
       expect(fields[0]!.getAttributeNS(W_NS, 'instr')).toBe(' PAGE ');
       expect(revisionWrappedSimpleFields(tracked)).toEqual([]);
       expect(document.getElementsByTagNameNS(W_NS, 'fldChar')).toHaveLength(0);
-    });
+    }
   });
 });

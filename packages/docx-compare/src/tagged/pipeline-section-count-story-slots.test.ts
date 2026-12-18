@@ -28,10 +28,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxArchive, DocxDocument, OOXML, parseXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { testAllure } from '../testing/allure-test.js';
 import { extractRoundTripComparisonText } from '../fieldComparisonSemantics.js';
 import { compareDocumentsAtomizer } from './pipeline.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
@@ -40,17 +39,6 @@ import {
   pageStorySlots,
   resolveEffectiveStoryBindings,
 } from './effectiveStoryBindings.js';
-
-const TEST_FEATURE = 'Header Footer Changes Beside A Section Count Change';
-
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE, severity: 'critical' })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.5' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.2' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.32' },
-  );
 
 const W_NS = OOXML.W_NS;
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -247,6 +235,9 @@ describe('header/footer changes beside an added or removed section break (#1475)
       // the break, re-points the merged section at the first section's part;
       // the text-box pairing aligns that pair by content (follow-up).
       if (direction === 'removed' && label === 'a boxed header copied and edited for the final section') continue;
+      // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+      // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
       test(`break ${direction}: ${label}`, async () => {
         const one = await oneSection(single);
         const two = await twoSections(first, last);
@@ -271,6 +262,9 @@ describe('header/footer changes beside an added or removed section break (#1475)
   }
 
   for (const mode of ['ins', 'del'] as const) for (const boxed of [false, true]) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
     test(`a ${boxed ? 'boxed ' : ''}header already holding a tracked paragraph ${mode === 'ins' ? 'insertion' : 'deletion'} keeps its author and date beside an added or removed break`, async () => {
       // Lifecycle marking would restamp the prior revision (PRESERVE), so such
       // a story is left to the earlier pairing.

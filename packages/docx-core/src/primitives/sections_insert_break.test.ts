@@ -1,5 +1,4 @@
-import { describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import {
   getParagraphBookmarkId,
   insertParagraphBookmarks,
@@ -14,17 +13,6 @@ import {
 import { createRevisionContext, createRevisionIdState } from './track-changes-emitter.js';
 import { parseXml, serializeXml } from './xml.js';
 import { OOXML, W } from './namespaces.js';
-
-const TEST_FEATURE = 'add-section-break-insertion';
-const test = testAllure.epic('Document Comparison').withLabels({
-  feature: TEST_FEATURE,
-});
-const conformanceTest = test.conformance(
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.6.18' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.6.22' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.20' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.32' },
-);
 
 const W_NS = OOXML.W_NS;
 const R_NS = OOXML.R_NS;
@@ -63,7 +51,11 @@ function directChildren(parent: Element): string[] {
 }
 
 describe('OpenSpec: anchored section-break primitive', () => {
-  conformanceTest.openspec('Insert a boundary inside the final section')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'adds a dedicated boundary and preserves section properties and references',
     () => {
       const doc = makeDocument();
@@ -98,7 +90,11 @@ describe('OpenSpec: anchored section-break primitive', () => {
     },
   );
 
-  conformanceTest.openspec('Inherit and override the following section')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'applies one following-section property change without disturbing other properties',
     () => {
       const doc = makeDocument();
@@ -128,7 +124,11 @@ describe('OpenSpec: anchored section-break primitive', () => {
     },
   );
 
-  conformanceTest.openspec('Reset non-relationship properties')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'removes inherited layout but retains relationship references and explicit overrides',
     () => {
       const doc = makeDocument();
@@ -176,7 +176,11 @@ describe('OpenSpec: anchored section-break primitive', () => {
     },
   );
 
-  conformanceTest.openspec('Accept and reject restore topology')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'keeps the split on accept and restores the exact original setup on reject',
     () => {
       const tracked = makeDocument();
@@ -222,7 +226,11 @@ describe('OpenSpec: anchored section-break primitive', () => {
     },
   );
 
-  conformanceTest.openspec('Reject unsupported or stale anchors atomically')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'rejects invalid anchors, existing boundaries, and incomplete reset setup without mutation',
     () => {
       const doc = makeDocument();

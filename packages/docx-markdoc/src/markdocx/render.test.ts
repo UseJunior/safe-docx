@@ -1,6 +1,5 @@
 import JSZip from 'jszip';
-import {describe, expect} from 'vitest';
-import {itAllure as it} from '../../../docx-core/src/testing/allure-test.js';
+import { describe, expect, it } from 'vitest';
 
 import {MDX_BULLET_NUM_ID, MDX_ORDERED_NUM_ID} from './default-theme.js';
 import {renderMarkdocxToDocumentSpec, renderMarkdocxToDocx} from './render.js';

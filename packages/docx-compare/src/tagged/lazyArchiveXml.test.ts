@@ -1,9 +1,7 @@
-import { describe, expect, vi } from 'vitest';
+import { describe, expect, vi, test } from 'vitest';
 import { DocxArchive } from '@usejunior/docx-core';
-import { testAllure } from '../testing/allure-test.js';
 import { LazyArchiveXml } from './auxiliaryIdCollision.js';
 
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Auxiliary ID Collision' });
 const path = 'part.xml';
 const source = '<?xml version="1.0"?><root><item id="1"/><item/></root>';
 

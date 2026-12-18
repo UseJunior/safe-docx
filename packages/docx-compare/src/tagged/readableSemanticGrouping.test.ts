@@ -11,7 +11,7 @@
  * @see https://github.com/UseJunior/safe-docx/issues/1411
  */
 
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import fc from 'fast-check';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -21,7 +21,6 @@ import { fileURLToPath } from 'node:url';
 import { XMLSerializer } from '@xmldom/xmldom';
 import { buildSyntheticDocx, DocxArchive, OOXML, parseXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml, completeField } from '../testing/ooxml-fixtures.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { compareDocuments, type CompareRevisionGrouping } from '../index.js';
 import {
   acceptAllChanges,
@@ -34,15 +33,6 @@ const SCHEMA_GATE = fileURLToPath(
   new URL('../../../../scripts/check_emitted_document_schema.mjs', import.meta.url),
 );
 const DATE = new Date('2026-11-10T00:00:00Z');
-
-const TEST_FEATURE = 'add-readable-semantic-revision-grouping';
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE, story: 'Readable semantic revision grouping', severity: 'critical' })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.14' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.18' },
-  );
 
 const HIGHLIGHT = '<w:rPr><w:highlight w:val="yellow"/></w:rPr>';
 const BOLD = '<w:rPr><w:b/></w:rPr>';
@@ -177,22 +167,18 @@ const ISSUE_REVISED_RUNS = [
 ];
 
 describe('readable semantic revision grouping (#1411)', () => {
-  test.openspec('A rewritten paragraph with a highlighted placeholder groups into one deletion and one insertion')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test(
     'groups the issue repro into one deletion followed by one insertion',
-    async ({ given, when, then, and }: AllureBddContext) => {
-      const originalDocx = await given('a one-run original party paragraph', () =>
-        buildDocxFromBodyXml(paragraph(run(ISSUE_ORIGINAL))));
-      const revisedDocx = await given('a rewritten paragraph with a yellow-highlighted placeholder run', () =>
-        buildDocxFromBodyXml(paragraph(...ISSUE_REVISED_RUNS)));
-      const minimal = await when('the pair is compared token-minimally', () =>
-        compareGrouped(originalDocx, revisedDocx, 'token-minimal'));
-      const readable = await when('the pair is compared with readable semantic grouping', () =>
-        compareGrouped(originalDocx, revisedDocx));
+    async () => {
+      const originalDocx = await buildDocxFromBodyXml(paragraph(run(ISSUE_ORIGINAL)));
+      const revisedDocx = await buildDocxFromBodyXml(paragraph(...ISSUE_REVISED_RUNS));
+      const minimal = await compareGrouped(originalDocx, revisedDocx, 'token-minimal');
+      const readable = await compareGrouped(originalDocx, revisedDocx);
 
-      await then('the token-minimal redline alternates word by word', () => {
-        expect(wrapperCount(minimal.tracked)).toBeGreaterThan(20);
-      });
-      await and('the readable redline is anchor, one deletion, one insertion, anchor', () => {
+      expect(wrapperCount(minimal.tracked)).toBeGreaterThan(20);
+      {
         const [p] = bodyParagraphs(readable.tracked);
         expect(childLocalNames(p!)).toEqual(['r', 'del', 'ins', 'r']);
         expect(wrapperTexts(p!, 'del')).toEqual([
@@ -201,113 +187,97 @@ describe('readable semantic revision grouping (#1411)', () => {
         expect(wrapperTexts(p!, 'ins')).toEqual([
           'Gamma Fund LP, a Delaware limited partnership, [NAME OF GENERAL PARTNER], a Delaware limited liability company, and Alpha Holdings LLC, a Delaware limited liability company located at 1 Main Street',
         ]);
-      });
-      await and('the placeholder keeps its highlight inside the insertion', () => {
-        expect(formattedRunTexts(readable.tracked, 'highlight')).toEqual(['[NAME OF GENERAL PARTNER]']);
-        expect(formattedRunTexts(readable.accepted, 'highlight')).toEqual(['[NAME OF GENERAL PARTNER]']);
-        expect(formattedRunTexts(readable.rejected, 'highlight')).toEqual([]);
-      });
-      await and('both projections are exact and schema-valid', () => {
-        expectExactProjections(minimal);
-        expectExactProjections(readable);
-      });
+      }
+      expect(formattedRunTexts(readable.tracked, 'highlight')).toEqual(['[NAME OF GENERAL PARTNER]']);
+      expect(formattedRunTexts(readable.accepted, 'highlight')).toEqual(['[NAME OF GENERAL PARTNER]']);
+      expect(formattedRunTexts(readable.rejected, 'highlight')).toEqual([]);
+      expectExactProjections(minimal);
+      expectExactProjections(readable);
     },
   );
 
-  test.openspec('Mixed run formatting does not disable grouping')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test(
     'groups a cluster spanning bold defined terms and keeps each run formatting',
-    async ({ given, when, then, and }: AllureBddContext) => {
-      const originalDocx = await given('a party paragraph with a bold defined term', () =>
-        buildDocxFromBodyXml(paragraph(
+    async () => {
+      const originalDocx = await buildDocxFromBodyXml(paragraph(
           run('This Agreement is made by Alpha Holdings LLC (the “'),
           run('Company', BOLD),
           run('”), a Texas limited liability company, on the date below.'),
-        )));
-      const revisedDocx = await given('the party and its bold defined term rewritten', () =>
-        buildDocxFromBodyXml(paragraph(
+        ));
+      const revisedDocx = await buildDocxFromBodyXml(paragraph(
           run('This Agreement is made by Gamma Fund LP (the “'),
           run('Partnership', BOLD),
           run('”), a Delaware limited partnership, on the date below.'),
-        )));
-      const readable = await when('the pair is compared with readable semantic grouping', () =>
-        compareGrouped(originalDocx, revisedDocx));
+        ));
+      const readable = await compareGrouped(originalDocx, revisedDocx);
 
-      await then('the rewrite is one deletion followed by one insertion', () => {
+      {
         const [p] = bodyParagraphs(readable.tracked);
         expect(childLocalNames(p!)).toEqual(['r', 'del', 'ins', 'r']);
         expect(wrapperTexts(p!, 'del')).toEqual(['Alpha Holdings LLC (the “Company”), a Texas limited liability company']);
         expect(wrapperTexts(p!, 'ins')).toEqual(['Gamma Fund LP (the “Partnership”), a Delaware limited partnership']);
-      });
-      await and('each side keeps its own bold run', () => {
-        expect(formattedRunTexts(readable.tracked, 'b')).toEqual(['Company', 'Partnership']);
-        expect(formattedRunTexts(readable.accepted, 'b')).toEqual(['Partnership']);
-        expect(formattedRunTexts(readable.rejected, 'b')).toEqual(['Company']);
-      });
-      await and('both projections are exact and schema-valid', () => {
-        expectExactProjections(readable);
-      });
+      }
+      expect(formattedRunTexts(readable.tracked, 'b')).toEqual(['Company', 'Partnership']);
+      expect(formattedRunTexts(readable.accepted, 'b')).toEqual(['Partnership']);
+      expect(formattedRunTexts(readable.rejected, 'b')).toEqual(['Company']);
+      expectExactProjections(readable);
     },
   );
 
-  test.openspec('Mixed run formatting does not disable grouping')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test(
     'absorbs an unchanged word whose formatting changed, keeping each side formatting',
-    async ({ given, when, then, and }: AllureBddContext) => {
-      const originalDocx = await given('two replaced names joined by a plain "and"', () =>
-        buildDocxFromBodyXml(paragraph(
+    async () => {
+      const originalDocx = await buildDocxFromBodyXml(paragraph(
           run('Signed by Alpha Holdings '),
           run('and'),
           run(' Beta Fund today.'),
-        )));
-      const revisedDocx = await given('the names replaced and "and" italicized', () =>
-        buildDocxFromBodyXml(paragraph(
+        ));
+      const revisedDocx = await buildDocxFromBodyXml(paragraph(
           run('Signed by Gamma Partners '),
           run('and', ITALIC),
           run(' Delta Trust today.'),
-        )));
-      const readable = await when('the pair is compared with readable semantic grouping', () =>
-        compareGrouped(originalDocx, revisedDocx));
+        ));
+      const readable = await compareGrouped(originalDocx, revisedDocx);
 
-      await then('the names and the joining word form one cluster', () => {
+      {
         const [p] = bodyParagraphs(readable.tracked);
         expect(childLocalNames(p!)).toEqual(['r', 'del', 'ins', 'r']);
         expect(wrapperTexts(p!, 'del')).toEqual(['Alpha Holdings and Beta Fund']);
         expect(wrapperTexts(p!, 'ins')).toEqual(['Gamma Partners and Delta Trust']);
         expect(parseXml(readable.tracked).getElementsByTagNameNS(W_NS, 'rPrChange')).toHaveLength(0);
-      });
-      await and('only the revised side italicizes the joining word', () => {
-        expect(formattedRunTexts(readable.accepted, 'i')).toEqual(['and']);
-        expect(formattedRunTexts(readable.rejected, 'i')).toEqual([]);
-      });
-      await and('both projections are exact and schema-valid', () => {
-        expectExactProjections(readable);
-      });
+      }
+      expect(formattedRunTexts(readable.accepted, 'i')).toEqual(['and']);
+      expect(formattedRunTexts(readable.rejected, 'i')).toEqual([]);
+      expectExactProjections(readable);
     },
   );
 
-  test.openspec('Short common words between replacements are absorbed while real anchors stay plain')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test(
     'absorbs a, an, the and as between replacements but keeps a multi-word anchor',
-    async ({ given, when, then, and }: AllureBddContext) => {
-      const originalDocx = await given('a rewritten obligation with short common words between replacements', () =>
-        buildDocxFromBodyXml(paragraph(run(
+    async () => {
+      const originalDocx = await buildDocxFromBodyXml(paragraph(run(
           'The Seller shall deliver a notice to the Buyer as agent for an Affiliate, and the parties agree to the terms set out in this Agreement.',
-        ))));
-      const revisedDocx = await given('the revised obligation sharing only the short words and the closing sentence', () =>
-        buildDocxFromBodyXml(paragraph(run(
+        )));
+      const revisedDocx = await buildDocxFromBodyXml(paragraph(run(
           'The Purchaser must provide a statement to the Vendor as trustee for an Investor, and the parties agree to the terms set out in this Agreement.',
-        ))));
-      const minimal = await when('the pair is compared token-minimally', () =>
-        compareGrouped(originalDocx, revisedDocx, 'token-minimal'));
-      const readable = await when('the pair is compared with readable semantic grouping', () =>
-        compareGrouped(originalDocx, revisedDocx));
+        )));
+      const minimal = await compareGrouped(originalDocx, revisedDocx, 'token-minimal');
+      const readable = await compareGrouped(originalDocx, revisedDocx);
 
-      await then('the token-minimal redline splits around the short words', () => {
+      {
         const [p] = bodyParagraphs(minimal.tracked);
         const plain = Array.from(p!.childNodes)
           .filter((node): node is Element => node.nodeType === 1 && (node as Element).localName === 'r')
           .map((node) => node.textContent ?? '');
         expect(plain).toEqual(expect.arrayContaining([' a ', ' to the ', ' as ', ' for an ']));
-      });
-      await and('the readable redline is one cluster before the unchanged closing clause', () => {
+      }
+      {
         const [p] = bodyParagraphs(readable.tracked);
         expect(childLocalNames(p!)).toEqual(['r', 'del', 'ins', 'r']);
         expect(wrapperTexts(p!, 'del')).toEqual(['Seller shall deliver a notice to the Buyer as agent for an Affiliate']);
@@ -316,16 +286,16 @@ describe('readable semantic revision grouping (#1411)', () => {
           .filter((node): node is Element => node.nodeType === 1 && (node as Element).localName === 'r')
           .map((node) => node.textContent ?? '');
         expect(anchors).toEqual(['The ', ', and the parties agree to the terms set out in this Agreement.']);
-      });
-      await and('both projections are exact and schema-valid', () => {
-        expectExactProjections(readable);
-      });
+      }
+      expectExactProjections(readable);
     },
   );
 
-  test.openspec('Non-text atoms are barriers that grouping never crosses')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test(
     'keeps a bookmark, a field and a note reference outside the grouped clusters',
-    async ({ given, when, then, and }: AllureBddContext) => {
+    async () => {
       const barrierCases: Array<{ name: string; barrier: string; localName: string; build: (body: string) => Promise<Buffer> }> = [
         {
           name: 'bookmark',
@@ -347,65 +317,56 @@ describe('readable semantic revision grouping (#1411)', () => {
         },
       ];
       for (const barrierCase of barrierCases) {
-        const originalDocx = await given(`an original with a ${barrierCase.name} between two rewritten phrases`, () =>
-          barrierCase.build(paragraph(run('Alpha Holdings LLC, a Texas company'), barrierCase.barrier, run('Beta Fund LP, a Texas partnership'))));
-        const revisedDocx = await given(`the revised phrases around the same ${barrierCase.name}`, () =>
-          barrierCase.build(paragraph(run('Gamma Fund LP, a Delaware partnership'), barrierCase.barrier, run('Delta Trust, a Delaware trust'))));
-        const readable = await when(`the ${barrierCase.name} pair is compared with readable semantic grouping`, () =>
-          compareGrouped(originalDocx, revisedDocx));
+        const originalDocx = await barrierCase.build(paragraph(run('Alpha Holdings LLC, a Texas company'), barrierCase.barrier, run('Beta Fund LP, a Texas partnership')));
+        const revisedDocx = await barrierCase.build(paragraph(run('Gamma Fund LP, a Delaware partnership'), barrierCase.barrier, run('Delta Trust, a Delaware trust')));
+        const readable = await compareGrouped(originalDocx, revisedDocx);
 
-        await then(`the ${barrierCase.name} stays live between two separate clusters`, () => {
+        {
           const [p] = bodyParagraphs(readable.tracked);
           const barriers = Array.from(p!.getElementsByTagNameNS(W_NS, barrierCase.localName));
           expect(barriers.length).toBeGreaterThan(0);
           for (const barrier of barriers) expect(isInsideRevision(barrier)).toBe(false);
           expect(wrapperTexts(p!, 'del')).toEqual(['Alpha Holdings LLC, a Texas company', 'Beta Fund LP, a Texas partnership']);
           expect(wrapperTexts(p!, 'ins')).toEqual(['Gamma Fund LP, a Delaware partnership', 'Delta Trust, a Delaware trust']);
-        });
-        await and(`the ${barrierCase.name} projections are exact and schema-valid`, () => {
-          expectExactProjections(readable);
-        });
+        }
+        expectExactProjections(readable);
       }
     },
   );
 
-  test.openspec('Non-text atoms are barriers that grouping never crosses')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test(
     'keeps a pre-existing tracked insertion outside the grouped clusters',
-    async ({ given, when, then, and }: AllureBddContext) => {
+    async () => {
       const preserved = '<w:ins w:id="90" w:author="Alice" w:date="2026-01-01T00:00:00Z"><w:r><w:t xml:space="preserve"> and </w:t></w:r></w:ins>';
-      const originalDocx = await given('an original with an authored insertion between two rewritten phrases', () =>
-        buildDocxFromBodyXml(paragraph(run('Alpha Holdings LLC, a Texas company'), preserved, run('Beta Fund LP, a Texas partnership'))));
-      const revisedDocx = await given('the revised phrases around the same authored insertion', () =>
-        buildDocxFromBodyXml(paragraph(run('Gamma Fund LP, a Delaware partnership'), preserved, run('Delta Trust, a Delaware trust'))));
-      const readable = await when('the pair is compared with readable semantic grouping', () =>
-        compareGrouped(originalDocx, revisedDocx));
+      const originalDocx = await buildDocxFromBodyXml(paragraph(run('Alpha Holdings LLC, a Texas company'), preserved, run('Beta Fund LP, a Texas partnership')));
+      const revisedDocx = await buildDocxFromBodyXml(paragraph(run('Gamma Fund LP, a Delaware partnership'), preserved, run('Delta Trust, a Delaware trust')));
+      const readable = await compareGrouped(originalDocx, revisedDocx);
 
-      await then('the authored insertion keeps its own author and text', () => {
+      {
         const [p] = bodyParagraphs(readable.tracked);
         const authored = Array.from(p!.getElementsByTagNameNS(W_NS, 'ins'))
           .filter((wrapper) => wrapper.getAttributeNS(W_NS, 'author') === 'Alice');
         expect(authored.map((wrapper) => wrapper.textContent)).toEqual([' and ']);
         expect((authored[0]!.parentNode as Element).localName).toBe('p');
         expect(wrapperTexts(p!, 'del')).toEqual(['Alpha Holdings LLC, a Texas company', 'Beta Fund LP, a Texas partnership']);
-      });
-      await and('both projections are exact and schema-valid', () => {
-        expectExactProjections(readable);
-      });
+      }
+      expectExactProjections(readable);
     },
   );
 
-  test.openspec('Non-text atoms are barriers that grouping never crosses')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test(
     'keeps a pre-existing formatting revision outside the grouped clusters',
-    async ({ given, when, then, and }: AllureBddContext) => {
+    async () => {
       const authored = '<w:rPr><w:i/><w:rPrChange w:id="90" w:author="Alice" w:date="2026-01-01T00:00:00Z"><w:rPr><w:b/></w:rPr></w:rPrChange></w:rPr>';
-      const originalDocx = await given('two replaced names joined by a word carrying an authored formatting revision', () =>
-        buildDocxFromBodyXml(paragraph(run('Signed by Alpha Holdings '), run('and', authored), run(' Beta Fund today.'))));
-      const revisedDocx = await given('the names replaced around the same authored formatting revision', () =>
-        buildDocxFromBodyXml(paragraph(run('Signed by Gamma Partners '), run('and', authored), run(' Delta Trust today.'))));
-      const readable = await when('the pair is compared with readable semantic grouping', () =>
-        compareGrouped(originalDocx, revisedDocx));
+      const originalDocx = await buildDocxFromBodyXml(paragraph(run('Signed by Alpha Holdings '), run('and', authored), run(' Beta Fund today.')));
+      const revisedDocx = await buildDocxFromBodyXml(paragraph(run('Signed by Gamma Partners '), run('and', authored), run(' Delta Trust today.')));
+      const readable = await compareGrouped(originalDocx, revisedDocx);
 
-      await then('the authored formatting revision survives with its identity and stays outside generated wrappers', () => {
+      {
         const changes = Array.from(parseXml(readable.tracked).getElementsByTagNameNS(W_NS, 'rPrChange'));
         expect(changes.map((change) => [
           change.getAttributeNS(W_NS, 'author'),
@@ -413,21 +374,21 @@ describe('readable semantic revision grouping (#1411)', () => {
           change.parentNode!.parentNode!.textContent,
         ])).toEqual([['Alice', '2026-01-01T00:00:00Z', 'and']]);
         expect(isInsideRevision(changes[0]!)).toBe(false);
-      });
-      await and('the names form two separate clusters on either side of it', () => {
+      }
+      {
         const [p] = bodyParagraphs(readable.tracked);
         expect(wrapperTexts(p!, 'del')).toEqual(['Alpha Holdings', 'Beta Fund']);
         expect(wrapperTexts(p!, 'ins')).toEqual(['Gamma Partners', 'Delta Trust']);
-      });
-      await and('both projections are exact and schema-valid', () => {
-        expectExactProjections(readable);
-      });
+      }
+      expectExactProjections(readable);
     },
   );
 
-  test.openspec('Mixed run formatting does not disable grouping')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test(
     'keeps Accept All and Reject All exact for random mixed-format rewrites',
-    async ({ given, then }: AllureBddContext) => {
+    async () => {
       const words = ['a', 'an', 'the', 'as', 'Alpha', 'Beta', 'Fund', 'LLC', 'Texas', 'Delaware', 'company', ',', '.', 'shall', 'notice'];
       const word = fc.constantFrom(...words);
       const segment = fc.record({
@@ -435,9 +396,8 @@ describe('readable semantic revision grouping (#1411)', () => {
         format: fc.constantFrom('', BOLD, ITALIC, HIGHLIGHT),
       });
       const side = fc.array(segment, { minLength: 1, maxLength: 6 });
-      const pairs = await given('random paragraphs built from short legal words in mixed formatting', () =>
-        fc.sample(fc.tuple(side, side), { numRuns: 25, seed: 1411 }));
-      await then('every pair projects exactly and validates against the schema', async () => {
+      const pairs = await fc.sample(fc.tuple(side, side), { numRuns: 25, seed: 1411 });
+      {
         const variants: Array<[string, string]> = [];
         for (const [index, [before, after]] of pairs.entries()) {
           const body = (segments: typeof before): string =>
@@ -455,77 +415,68 @@ describe('readable semantic revision grouping (#1411)', () => {
           variants.push([`tracked-${index}`, pair.tracked], [`accepted-${index}`, pair.accepted], [`rejected-${index}`, pair.rejected]);
         }
         expectSchemaValid(variants);
-      });
+      }
     },
   );
 
-  test.openspec('A rewritten paragraph with a highlighted placeholder groups into one deletion and one insertion')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test(
     'treats a rendered page-break cache marker as part of the text it sits in',
-    async ({ given, when, then, and }: AllureBddContext) => {
-      const originalDocx = await given('a one-run original party paragraph', () =>
-        buildDocxFromBodyXml(paragraph(run(ISSUE_ORIGINAL))));
-      const revisedDocx = await given('the rewrite with a w:lastRenderedPageBreak inside the placeholder run', () =>
-        buildDocxFromBodyXml(paragraph(
+    async () => {
+      const originalDocx = await buildDocxFromBodyXml(paragraph(run(ISSUE_ORIGINAL)));
+      const revisedDocx = await buildDocxFromBodyXml(paragraph(
           ISSUE_REVISED_RUNS[0]!,
           `<w:r>${HIGHLIGHT}<w:lastRenderedPageBreak/><w:t>[NAME OF GENERAL PARTNER]</w:t></w:r>`,
           ISSUE_REVISED_RUNS[2]!,
-        )));
-      const readable = await when('the pair is compared with readable semantic grouping', () =>
-        compareGrouped(originalDocx, revisedDocx));
+        ));
+      const readable = await compareGrouped(originalDocx, revisedDocx);
 
-      await then('the marker run is grouped with its neighbours into one insertion', () => {
+      {
         const markers = Array.from(parseXml(readable.tracked).getElementsByTagNameNS(W_NS, 'lastRenderedPageBreak'));
         expect(markers).toHaveLength(1);
         const wrapper = markers[0]!.parentNode!.parentNode as Element;
         expect(wrapper.localName).toBe('ins');
         expect(wrapper.textContent).toContain('Gamma Fund LP, a Delaware limited partnership, [NAME OF GENERAL PARTNER], a Delaware');
-      });
-      await and('no wrapper is immediately followed by another of the same kind', () => {
+      }
+      {
         const names = childLocalNames(bodyParagraphs(readable.tracked)[0]!);
         for (let index = 1; index < names.length; index++) {
           if (['ins', 'del'].includes(names[index]!)) expect(names[index]).not.toBe(names[index - 1]);
         }
-      });
-      await and('both projections are exact and schema-valid', () => {
-        expectExactProjections(readable);
-      });
+      }
+      expectExactProjections(readable);
     },
   );
 
-  test.openspec('Readable semantic grouping is the library default')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test(
     'gives the readable-semantic redline when no grouping is requested and rejects unknown values',
-    async ({ given, when, then, and }: AllureBddContext) => {
-      const originalDocx = await given('the issue repro original', () =>
-        buildDocxFromBodyXml(paragraph(run(ISSUE_ORIGINAL))));
-      const revisedDocx = await given('the issue repro revision', () =>
-        buildDocxFromBodyXml(paragraph(...ISSUE_REVISED_RUNS)));
-      const defaulted = await when('the pair is compared without a grouping option', async () =>
-        documentXml((await compareDocuments(originalDocx, revisedDocx, { date: DATE })).document));
-      const readable = await when('the pair is compared with readable semantic grouping', () =>
-        compareGrouped(originalDocx, revisedDocx, 'readable-semantic'));
+    async () => {
+      const originalDocx = await buildDocxFromBodyXml(paragraph(run(ISSUE_ORIGINAL)));
+      const revisedDocx = await buildDocxFromBodyXml(paragraph(...ISSUE_REVISED_RUNS));
+      const defaulted = await documentXml((await compareDocuments(originalDocx, revisedDocx, { date: DATE })).document);
+      const readable = await compareGrouped(originalDocx, revisedDocx, 'readable-semantic');
 
-      await then('the default output equals the explicit readable-semantic output', () => {
-        expect(defaulted).toBe(readable.tracked);
-      });
-      await and('an unknown grouping value is rejected before comparison', async () => {
-        await expect(compareDocuments(originalDocx, revisedDocx, {
-          revisionGrouping: 'readable-whitespace' as CompareRevisionGrouping,
-        })).rejects.toThrow(TypeError);
-      });
+      expect(defaulted).toBe(readable.tracked);
+      await expect(compareDocuments(originalDocx, revisedDocx, {
+        revisionGrouping: 'readable-whitespace' as CompareRevisionGrouping,
+      })).rejects.toThrow(TypeError);
     },
   );
-  test.openspec('Readable semantic grouping is the library default')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test(
     'groups a rewritten footnote like the body when no grouping is requested (#1526)',
-    async ({ given, when, then, and }: AllureBddContext) => {
+    async () => {
       const footnoteDocx = (footnoteText: string) => buildSyntheticDocx({
         paragraphs: ['Body text.'],
         footnoteOnParagraph: 0,
         footnoteText,
       });
-      const originalDocx = await given('a footnote holding the issue repro original', () =>
-        footnoteDocx(ISSUE_ORIGINAL));
-      const revisedDocx = await given('the same footnote rewritten', () =>
-        footnoteDocx('This Agreement is made by Gamma Fund LP, a Delaware limited partnership, [NAME OF GENERAL PARTNER], a Delaware limited liability company, and Alpha Holdings LLC, a Delaware limited liability company located at 1 Main Street.'));
+      const originalDocx = await footnoteDocx(ISSUE_ORIGINAL);
+      const revisedDocx = await footnoteDocx('This Agreement is made by Gamma Fund LP, a Delaware limited partnership, [NAME OF GENERAL PARTNER], a Delaware limited liability company, and Alpha Holdings LLC, a Delaware limited liability company located at 1 Main Street.');
       const footnotesOf = async (revisionGrouping?: CompareRevisionGrouping) => {
         const result = await compareDocuments(originalDocx, revisedDocx, {
           date: DATE,
@@ -535,21 +486,16 @@ describe('readable semantic revision grouping (#1411)', () => {
         if (!xml) throw new Error('comparison emitted no footnotes part');
         return xml;
       };
-      const defaulted = await when('the pair is compared without a grouping option', () => footnotesOf());
-      const readable = await when('the pair is compared with readable semantic grouping', () =>
-        footnotesOf('readable-semantic'));
-      const minimal = await when('the pair is compared token-minimally', () => footnotesOf('token-minimal'));
+      const defaulted = await footnotesOf();
+      const readable = await footnotesOf('readable-semantic');
+      const minimal = await footnotesOf('token-minimal');
 
-      await then('the default footnote redline equals the explicit readable-semantic one', () => {
-        expect(defaulted).toBe(readable);
-      });
-      await and('the footnote story honours the grouping instead of staying token-minimal', () => {
-        expect(wrapperCount(readable)).toBeLessThan(wrapperCount(minimal));
-        expect(extractTextWithParagraphs(acceptAllChanges(readable)))
-          .toBe(extractTextWithParagraphs(acceptAllChanges(minimal)));
-        expect(extractTextWithParagraphs(rejectAllChanges(readable)))
-          .toBe(extractTextWithParagraphs(rejectAllChanges(minimal)));
-      });
+      expect(defaulted).toBe(readable);
+      expect(wrapperCount(readable)).toBeLessThan(wrapperCount(minimal));
+      expect(extractTextWithParagraphs(acceptAllChanges(readable)))
+        .toBe(extractTextWithParagraphs(acceptAllChanges(minimal)));
+      expect(extractTextWithParagraphs(rejectAllChanges(readable)))
+        .toBe(extractTextWithParagraphs(rejectAllChanges(minimal)));
     },
   );
 });

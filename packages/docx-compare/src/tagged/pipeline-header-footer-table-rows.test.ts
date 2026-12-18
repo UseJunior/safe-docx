@@ -25,7 +25,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import {
   collectStrictFieldStructureIssues,
   DocxArchive,
@@ -34,22 +34,10 @@ import {
   parseXml,
 } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml, COMPLETE_NUMPAGES_FIELD } from '../testing/ooxml-fixtures.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { extractRoundTripComparisonText } from '../fieldComparisonSemantics.js';
 import { compareDocumentsAtomizer, type TaggedCompareResult } from './pipeline.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import { compareSourceProjectedFormattingFidelity } from './formattingFidelity.js';
-
-const TEST_FEATURE = 'add-markdoc-header-footer-authoring';
-
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE, severity: 'critical' })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.17' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.12' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.5' },
-  );
 
 const W_NS = OOXML.W_NS;
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -288,21 +276,18 @@ async function rowMarkers(buffer: Buffer): Promise<Record<string, { inserted: nu
 }
 
 async function expectTrackedRows(
-  { then }: Pick<AllureBddContext, 'then'>,
   original: Buffer,
   revised: Buffer,
   result: TaggedCompareResult,
   expectedMarkers: { inserted: number; deleted: number },
 ): Promise<void> {
-  await then('nothing is left unrepresented', () => {
-    expect(result.unrepresentedChanges).toBeUndefined();
-  });
-  await then('every header and footer carries the whole-row revision markers', async () => {
+  expect(result.unrepresentedChanges).toBeUndefined();
+  {
     for (const [path, counts] of Object.entries(await rowMarkers(result.document))) {
       expect(counts, path).toEqual(expectedMarkers);
     }
-  });
-  await then('every header and footer shows the revised tables after Accept All and the original after Reject All, with both appliers', async () => {
+  }
+  {
     const expectedAccepted = await projectedStories(revised, 'none', 'ast');
     const expectedRejected = await projectedStories(original, 'none', 'ast');
     expect(expectedAccepted).not.toEqual(expectedRejected);
@@ -310,8 +295,8 @@ async function expectTrackedRows(
       expect(await projectedStories(result.document, 'accept', applier), applier).toEqual(expectedAccepted);
       expect(await projectedStories(result.document, 'reject', applier), applier).toEqual(expectedRejected);
     }
-  });
-  await then('the formatting-fidelity check scores every header and footer 1 in both projections', async () => {
+  }
+  {
     const archives = await Promise.all(
       [original, revised, result.document].map((buffer) => DocxArchive.load(buffer)),
     );
@@ -324,12 +309,10 @@ async function expectTrackedRows(
       expect(fidelity.reject.divergences, partPath(slot)).toEqual([]);
       expect(fidelity.score, partPath(slot)).toBe(1);
     }
-  });
-  await then('body text round-trips', async () => {
-    expect(await bodyText(result.document, acceptAllChanges)).toBe(await bodyText(revised));
-    expect(await bodyText(result.document, rejectAllChanges)).toBe(await bodyText(original));
-  });
-  await then('the compared package passes the emitted-document schema gate', () => assertSchema(result.document));
+  }
+  expect(await bodyText(result.document, acceptAllChanges)).toBe(await bodyText(revised));
+  expect(await bodyText(result.document, rejectAllChanges)).toBe(await bodyText(original));
+  await assertSchema(result.document);
 }
 
 /**
@@ -368,12 +351,11 @@ function fieldStructure(xml: string): string[] {
  * original (reject) story's, and the strict field-structure check finds nothing.
  */
 async function expectFieldStructure(
-  { then }: Pick<AllureBddContext, 'then'>,
   original: Buffer,
   revised: Buffer,
   result: TaggedCompareResult,
 ): Promise<void> {
-  await then('every header and footer keeps its field structure in both projections, with both appliers', async () => {
+  {
     const originalArchive = await DocxArchive.load(original);
     const revisedArchive = await DocxArchive.load(revised);
     const comparedArchive = await DocxArchive.load(result.document);
@@ -402,7 +384,7 @@ async function expectFieldStructure(
         }
       }
     }
-  });
+  }
 }
 
 interface RowCase {
@@ -461,16 +443,18 @@ const ROW_CASES: readonly RowCase[] = [
 describe('a header or footer table that gains or loses a row (#1393)', { timeout: LOAD_SENSITIVE_TIMEOUT_MS }, () => {
   // One test per case, so each comparison has its own time budget.
   for (const rowCase of ROW_CASES) {
-    test.openspec('[SDX-CMP-STORY-07] Header and footer table rows are tracked as whole-row revisions')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+    test(
     `tracks ${rowCase.name} in every header and footer`,
-    async ({ given, when, then }: AllureBddContext) => {
-      const [original, revised] = await given(`six stories each holding a table; the revision has ${rowCase.name} and edits the body`, () =>
-        Promise.all([
+    async () => {
+      const [original, revised] = await Promise.all([
           storyPackage('Body draft', () => story(...rowCase.original)),
           storyPackage('Body final', () => story(...rowCase.revised)),
-        ]));
-      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-      await expectTrackedRows({ then }, original, revised, result, rowCase.markers);
+        ]);
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      await expectTrackedRows(original, revised, result, rowCase.markers);
     },
   );
   }
@@ -481,17 +465,19 @@ describe('a header or footer table that gains or loses a row (#1393)', { timeout
     { name: 'a row deleted above a PAGE-field row', original: [COMPANY, ADDRESS, pageRow], revised: [COMPANY, pageRow], markers: { inserted: 0, deleted: 1 } },
   ];
   for (const rowCase of FIELD_CASES) {
-    test.openspec('[SDX-CMP-STORY-07] Header and footer table rows are tracked as whole-row revisions')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+    test(
     `tracks ${rowCase.name} and keeps the field whole`,
-    async ({ given, when, then }: AllureBddContext) => {
-      const [original, revised] = await given(`six page-number tables; the revision has ${rowCase.name}`, () =>
-        Promise.all([
+    async () => {
+      const [original, revised] = await Promise.all([
           storyPackage('Body', () => story(...rowCase.original)),
           storyPackage('Body', () => story(...rowCase.revised)),
-        ]));
-      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-      await expectTrackedRows({ then }, original, revised, result, rowCase.markers);
-      await then('the PAGE field keeps its structure and gains no revision', async () => {
+        ]);
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      await expectTrackedRows(original, revised, result, rowCase.markers);
+      {
         const archive = await DocxArchive.load(result.document);
         for (const slot of SLOTS) {
           const document = parseXml((await archive.getFile(partPath(slot)))!);
@@ -502,7 +488,7 @@ describe('a header or footer table that gains or loses a row (#1393)', { timeout
           expect(Array.from(document.getElementsByTagNameNS(W_NS, 'fldChar'))
             .map((element) => element.getAttributeNS(W_NS, 'fldCharType'))).toEqual(['begin', 'separate', 'end']);
         }
-      });
+      }
     },
   );
   }
@@ -541,46 +527,48 @@ describe('a table inside a header text box (#1393)', { timeout: LOAD_SENSITIVE_T
     { name: 'a row whose two cells merge into one', original: [COMPANY, ADDRESS], revised: [COMPANY, MERGED_ADDRESS], markers: { inserted: 1, deleted: 1 } },
   ];
   for (const boxCase of BOX_CASES) {
-    test.openspec('[SDX-CMP-STORY-07] Header and footer table rows are tracked as whole-row revisions')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+    test(
       `tracks ${boxCase.name} in a table inside a header text box`,
-      async ({ given, when, then }: AllureBddContext) => {
-        const [original, revised] = await given(`a default header text box holding a table; the revision has ${boxCase.name}`, () =>
-          Promise.all([
+      async () => {
+        const [original, revised] = await Promise.all([
             storyPackage('Body draft', ({ kind, role }) =>
               (kind === 'header' && role === 'default' ? boxStory(...boxCase.original) : paragraph(text('Plain')))),
             storyPackage('Body final', ({ kind, role }) =>
               (kind === 'header' && role === 'default' ? boxStory(...boxCase.revised) : paragraph(text('Plain')))),
-          ]));
-        const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-        await then('nothing is left unrepresented and the header carries the whole-row markers', async () => {
-          expect(result.unrepresentedChanges).toBeUndefined();
-          expect((await rowMarkers(result.document))[partPath({ kind: 'header', role: 'default' })]).toEqual(boxCase.markers);
-        });
-        await then('the text box shows the revised rows after Accept All and the original after Reject All, with both appliers', async () => {
+          ]);
+        const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+        expect(result.unrepresentedChanges).toBeUndefined();
+        expect((await rowMarkers(result.document))[partPath({ kind: 'header', role: 'default' })]).toEqual(boxCase.markers);
+        {
           for (const applier of ['ast', 'core'] as const) {
             expect(await boxRows(result.document, 'accept', applier), applier).toEqual(await boxRows(revised, 'none', 'ast'));
             expect(await boxRows(result.document, 'reject', applier), applier).toEqual(await boxRows(original, 'none', 'ast'));
           }
-        });
-        await then('the compared package passes the emitted-document schema gate', () => assertSchema(result.document));
+        }
+        await assertSchema(result.document);
       },
     );
   }
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
   test(
     'tracks a grid-width change inside a header text box with inverse projections',
-    async ({ given, when, then }: AllureBddContext) => {
-      const [original, revised] = await given('a default header text box table whose first grid column widens, beside a body edit', () =>
-        Promise.all([
+    async () => {
+      const [original, revised] = await Promise.all([
           storyPackage('Body draft', ({ kind, role }) =>
             (kind === 'header' && role === 'default' ? boxStory(COMPANY) : paragraph(text('Plain')))),
           storyPackage('Body final', ({ kind, role }) =>
             (kind === 'header' && role === 'default'
               ? boxStory(COMPANY).replace('<w:gridCol w:w="4500"/>', '<w:gridCol w:w="5000"/>')
               : paragraph(text('Plain')))),
-        ]));
-      const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-      await then('the grid and body edit are tracked and the package is schema-valid', async () => {
+        ]);
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      {
         expect(result.unrepresentedChanges).toBeUndefined();
         const headerPath = partPath({ kind: 'header', role: 'default' });
         const header = (await (await DocxArchive.load(result.document)).getFile(headerPath))!;
@@ -602,7 +590,7 @@ describe('a table inside a header text box (#1393)', { timeout: LOAD_SENSITIVE_T
         expect(await bodyText(result.document, acceptAllChanges)).toBe(await bodyText(revised));
         expect(await bodyText(result.document, rejectAllChanges)).toBe(await bodyText(original));
         await assertSchema(result.document);
-      });
+      }
     },
   );
 });
@@ -663,17 +651,19 @@ describe('a header or footer table row holding a field, content control or range
     { name: 'a deleted row holding a nested table', original: [COMPANY, NESTED_TABLE_ROW], revised: [COMPANY], markers: { inserted: 0, deleted: 1 } },
   ];
   for (const richCase of RICH_CASES) {
-    test.openspec('[SDX-CMP-STORY-07] Header and footer table rows are tracked as whole-row revisions')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+    test(
       `tracks ${richCase.name} in every header and footer`,
-      async ({ given, when, then }: AllureBddContext) => {
-        const [original, revised] = await given(`six stories each holding a table; the revision has ${richCase.name} and edits the body`, () =>
-          Promise.all([
+      async () => {
+        const [original, revised] = await Promise.all([
             storyPackage('Body draft', () => story(...richCase.original)),
             storyPackage('Body final', () => story(...richCase.revised)),
-          ]));
-        const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-        await expectTrackedRows({ then }, original, revised, result, richCase.markers);
-        await expectFieldStructure({ then }, original, revised, result);
+          ]);
+        const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+        await expectTrackedRows(original, revised, result, richCase.markers);
+        await expectFieldStructure(original, revised, result);
       },
     );
   }
@@ -729,17 +719,19 @@ describe('header and footer table changes the row revisions cannot carry stay li
     },
   ];
   for (const listedCase of LISTED_CASES) {
-    test.openspec('[SDX-CMP-STORY-05] Unsupported topology remains unrepresented')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+    test(
       `lists ${listedCase.name} instead of aborting or claiming it`,
-      async ({ given, when, then }: AllureBddContext) => {
-        const [original, revised] = await given(`a default footer table with ${listedCase.name} beside a body edit`, () =>
-          Promise.all([
+      async () => {
+        const [original, revised] = await Promise.all([
             storyPackage('Body draft', () => listedCase.original),
             storyPackage('Body final', ({ kind, role }) =>
               (kind === 'footer' && role === 'default' ? listedCase.revised : listedCase.original)),
-          ]));
-        const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-        await then('the default footer is listed and carries no row revision', async () => {
+          ]);
+        const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+        {
           expect(result.unrepresentedChanges).toEqual([
             expect.objectContaining({ scope: 'footer', kind: 'changed', role: 'default' }),
           ]);
@@ -747,8 +739,8 @@ describe('header and footer table changes the row revisions cannot carry stay li
           expect((await rowMarkers(result.document))[footer]).toEqual({ inserted: 0, deleted: 0 });
           expect(await bodyText(result.document, acceptAllChanges)).toBe(await bodyText(revised));
           expect(await bodyText(result.document, rejectAllChanges)).toBe(await bodyText(original));
-        });
-        await then('the compared package passes the emitted-document schema gate', () => assertSchema(result.document));
+        }
+        await assertSchema(result.document);
       },
     );
   }
@@ -780,6 +772,9 @@ const reader = process.env.SAFE_DOCX_HEADER_FOOTER_TABLE_ROWS_READER_REQUIRED ==
 reader('LibreOffice accepts and rejects header and footer table rows as compared (#1393)', () => {
   const READER_CASES: readonly RowCase[] = [ROW_CASES[2]!, ROW_CASES[4]!];
   for (const readerCase of READER_CASES) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
     test(`shows the revised rows after Accept All and the original rows after Reject All for ${readerCase.name}`, async () => {
       const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
       const original = await storyPackage('Body draft', () => story(...readerCase.original));
@@ -830,6 +825,9 @@ reader('LibreOffice accepts and rejects header and footer table rows holding fie
     { name: 'a deleted row holding a PAGE field', original: [COMPANY, PAGE_ROW], revised: [COMPANY], markers: { inserted: 0, deleted: 1 } },
   ];
   for (const readerCase of READER_CASES) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
     test(`shows the revised rows and fields after Accept All and the original after Reject All for ${readerCase.name}`, async () => {
       const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
       const original = await storyPackage('Body draft', () => story(...readerCase.original));

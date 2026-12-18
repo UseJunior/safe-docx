@@ -8,13 +8,9 @@
 
 import { readFileSync } from 'node:fs';
 import { DocxDocument, buildSyntheticDocx } from '@usejunior/docx-core';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { compareDocumentsAtomizer } from '../tagged/pipeline.js';
 import { compareWithRevisionAttribution, type RevisionAttributionRange } from '../markdoc.js';
-import { testAllure } from '../testing/allure-test.js';
-
-const TEST_FEATURE = 'Markdoc Comparison Subpath';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: TEST_FEATURE });
 
 async function pair(): Promise<{ original: Buffer; revised: Buffer; ranges: RevisionAttributionRange[] }> {
   const anchored = await DocxDocument.load(await buildSyntheticDocx({

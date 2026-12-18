@@ -3,9 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { testAllure } from '../testing/allure-test.js';
 import { duplicateRevisionIdsInPackage } from '../testing/revisionIdUniqueness.js';
 import {
   acceptChanges,
@@ -19,15 +18,6 @@ import { compareDocuments, formatUnrepresentedChangeWarnings } from '../index.js
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import { compareSourceProjectedFormattingFidelity } from './formattingFidelity.js';
 
-const TEST_FEATURE = 'Block Container Revisions';
-const test = testAllure.epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.5.2.29' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.5.2.31' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.14' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.18' },
-  );
 const paragraph = (text: string) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`;
 const blockControl = `<w:sdt><w:sdtPr/><w:sdtContent>${paragraph('Inside')}</w:sdtContent></w:sdt>`;
 const runControl = '<w:p><w:sdt><w:sdtPr/><w:sdtContent>'
@@ -167,6 +157,10 @@ describe('block content-control revision publication', () => {
   // With and without a following paragraph: a container can close the body story.
   for (const [placement, after] of [['before a paragraph', paragraph('After')], ['at the end of the body', '']] as const) {
     blockContainerCases.forEach((xml, caseIndex) => {
+      // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.29
+      // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.31
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
       test(`tracks a whole inserted or deleted block container (shape ${caseIndex}, ${placement}) through its paragraph marks and runs`, async () => {
         const plain = await buildDocxFromBodyXml(paragraph('Outside') + after);
         const withBlock = await buildDocxFromBodyXml(paragraph('Outside') + xml + after);
@@ -176,6 +170,10 @@ describe('block content-control revision publication', () => {
     });
   }
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.31
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
   test('tracks a relocated block container as a deletion and an insertion, not a move', async () => {
     const control = wrapControl(paragraph('The optional rider applies to every closing under this agreement.'));
     const original = await buildDocxFromBodyXml(paragraph('Lead') + control + paragraph('Middle') + paragraph('Tail'));
@@ -203,6 +201,10 @@ describe('block content-control revision publication', () => {
     expect((result.unrepresentedChanges ?? []).filter((change) => change.scope === 'contentControl')).toEqual([]);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.31
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
   test('tracks a whole block container in a text box through its custom XML markup range', async () => {
     const textBox = (inner: string) => buildDocxFromBodyXml('<w:p><w:r><w:pict>'
       + '<v:shape xmlns:v="urn:schemas-microsoft-com:vml" id="box1"><v:textbox><w:txbxContent>'
@@ -229,6 +231,10 @@ describe('block content-control revision publication', () => {
     }
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.31
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
   test('still lists a whole data-bound content control, whose binding no revision records', async () => {
     const bound = '<w:sdt><w:sdtPr><w:dataBinding w:xpath="/root/a" w:storeItemID="{11111111-2222-3333-4444-555555555555}"/>'
       + '</w:sdtPr><w:sdtContent>' + paragraph('Bound') + '</w:sdtContent></w:sdt>';
@@ -239,6 +245,10 @@ describe('block content-control revision publication', () => {
       .map((change) => [change.kind, change.contentControl?.element])).toEqual([['added', 'sdt']]);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.31
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
   test('keeps run-level content controls comparable in both directions', async () => {
     const plain = await buildDocxFromBodyXml(paragraph('Outside'));
     const withRun = await buildDocxFromBodyXml(paragraph('Outside') + runControl);
@@ -248,6 +258,10 @@ describe('block content-control revision publication', () => {
     }
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.31
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
   test('keeps run-level custom-XML containers comparable in both directions', async () => {
     const plain = await buildDocxFromBodyXml(paragraph('Outside'));
     const withRun = await buildDocxFromBodyXml(paragraph('Outside')
@@ -258,6 +272,10 @@ describe('block content-control revision publication', () => {
     }
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.31
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
   test('keeps an aligned block control comparable when only its text changes', async () => {
     const original = await buildDocxFromBodyXml(paragraph('Outside') + blockControl);
     const revised = await buildDocxFromBodyXml(paragraph('Outside')
@@ -267,6 +285,10 @@ describe('block content-control revision publication', () => {
   });
 
   blockContainerCases.forEach((xml, caseIndex) => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.29
+    // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.31
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
     test(`tracks a side-only block container (shape ${caseIndex}) inside an otherwise aligned table cell`, async () => {
       const table = (cellContent: string) => '<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/>'
         + '</w:tblGrid><w:tr><w:tc>' + cellContent + '</w:tc></w:tr></w:tbl>';
@@ -285,6 +307,10 @@ describe('block content-control formatting fidelity', () => {
     + fill + '"/></w:tcPr>' + cellContent + '</w:tc></w:tr></w:tbl>';
   const documentXml = async (buffer: Buffer) => (await DocxArchive.load(buffer)).getDocumentXml();
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.31
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
   test('still measures the table formatting of an empty control both documents hold', async () => {
     const emptyControl = wrapControl('<w:p/>');
     const originalXml = await documentXml(await buildDocxFromBodyXml(shadedTable('FF0000', emptyControl)));
@@ -294,6 +320,10 @@ describe('block content-control formatting fidelity', () => {
     expect(fidelity.score).toBeLessThan(1);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.31
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
   test('skips only the placeholder paragraph a whole inserted or deleted container leaves in a cell', async () => {
     const plain = await buildDocxFromBodyXml(shadedTable('FF0000', paragraph('Outside')));
     // A plain control, and one holding a paragraph and a table: the final
@@ -345,6 +375,10 @@ describe('block content-control boundary moves (#1028)', () => {
 
   for (const [name, [originalBody, revisedBody]] of cases) {
     for (const detectMoves of [false, true]) {
+      // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.29
+      // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.31
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
       test(`${name} with detectMoves=${detectMoves} tracks paragraphs, not the control`, async () => {
         const original = await buildDocxFromBodyXml(originalBody);
         const revised = await buildDocxFromBodyXml(revisedBody);
@@ -462,6 +496,10 @@ describe('block customXml boundary moves (#1102)', () => {
 
   for (const [name, [originalBody, revisedBody], customCount] of pairedCases) {
     for (const detectMoves of [false, true]) {
+      // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.29
+      // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.31
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
       test(`${name} with detectMoves=${detectMoves} pairs the container and tracks only the moved paragraph`, async () => {
         const { result, document, projections, fidelity } = await compareAndProject(originalBody, revisedBody, detectMoves);
         expect(fidelity.accept.divergences).toEqual([]);
@@ -505,6 +543,10 @@ describe('block customXml boundary moves (#1102)', () => {
 
   for (const [name, originalBody, revisedBody, kind, index] of propertyCases) {
     for (const detectMoves of [false, true]) {
+      // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.29
+      // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.31
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
       test(`${name} with detectMoves=${detectMoves}: publishes the revised w:customXmlPr and reports it`, async () => {
         const { result, document, projections } = await compareAndProject(originalBody, revisedBody, detectMoves);
         for (const properties of Array.from(document.getElementsByTagNameNS(W, 'customXmlPr'))) {
@@ -551,6 +593,10 @@ describe('block customXml boundary moves (#1102)', () => {
   ] as const;
 
   for (const [name, container, originalBody, revisedBody, removedShell, addedShell, removedName, addedName] of renamedCases) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.29
+    // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.31
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
     test(`${name}: tracks the content out of one container and into the other, reporting both by name`, async () => {
       const { result, document, projections } = await compareAndProject(originalBody, revisedBody, false);
       expect(document.getElementsByTagNameNS(W, container)).toHaveLength(2);
@@ -573,8 +619,7 @@ describe('block customXml boundary moves (#1102)', () => {
   // it diffs its children through the same field guard, so no paragraph
   // holding a field is fuzzily paired and no field complex is split (#1459).
   describe('a block container holding a field (#1459)', () => {
-    const fieldTest = test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.18' });
-    const fieldBegin = '<w:r><w:fldChar w:fldCharType="begin"/></w:r>';
+        const fieldBegin = '<w:r><w:fldChar w:fldCharType="begin"/></w:r>';
     const fieldInstruction = (instruction: string) =>
       `<w:r><w:instrText xml:space="preserve"> ${instruction} </w:instrText></w:r>`;
     const fieldSeparate = '<w:r><w:fldChar w:fldCharType="separate"/></w:r>';
@@ -657,7 +702,12 @@ describe('block customXml boundary moves (#1102)', () => {
 
     for (const [name, [originalBody, revisedBody], customCount] of fieldPairedCases) {
       for (const detectMoves of [false, true]) {
-        fieldTest(`${name} with detectMoves=${detectMoves} pairs the container and leaves the field untracked`, async () => {
+        // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.29
+        // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.31
+        // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+        // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+        // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+        test(`${name} with detectMoves=${detectMoves} pairs the container and leaves the field untracked`, async () => {
           const { result, document, projections, fidelity } =
             await compareAndProject(originalBody, revisedBody, detectMoves, fieldShape);
           expect(fidelity.accept.divergences).toEqual([]);
@@ -710,7 +760,12 @@ describe('block customXml boundary moves (#1102)', () => {
 
     for (const [name, [originalBody, revisedBody], customCount] of fieldTrackedCases) {
       for (const detectMoves of [false, true]) {
-        fieldTest(`${name} with detectMoves=${detectMoves} pairs the container and tracks the field paragraph whole`, async () => {
+        // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.29
+        // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.31
+        // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+        // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+        // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+        test(`${name} with detectMoves=${detectMoves} pairs the container and tracks the field paragraph whole`, async () => {
           const { result, document, projections, fidelity, xml } =
             await compareAndProject(originalBody, revisedBody, detectMoves, fieldShape);
           expect(fidelity.accept.divergences).toEqual([]);
@@ -742,8 +797,7 @@ describe('block customXml boundary moves (#1102)', () => {
     // instruction) after Accept All while every field-structure check passed.
     // `fieldShape` compares text, field characters and instructions in
     // document order, so a duplicated or dropped field character fails.
-    const crossingTest = fieldTest.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.14' });
-    const sourceStrict = (body: string) =>
+        const sourceStrict = (body: string) =>
       collectStrictFieldStructureIssues(`<w:document xmlns:w="${W}"><w:body>${body}</w:body></w:document>`);
     async function expectFieldExactProjections(
       originalBody: string,
@@ -826,7 +880,12 @@ describe('block customXml boundary moves (#1102)', () => {
 
     for (const [name, [originalBody, revisedBody]] of crossingCases) {
       for (const detectMoves of [false, true]) {
-        crossingTest(`${name} with detectMoves=${detectMoves} pairs the container and keeps one field in each projection`, async () => {
+        // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.29
+        // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.31
+        // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+        // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+        // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+        test(`${name} with detectMoves=${detectMoves} pairs the container and keeps one field in each projection`, async () => {
           const { document } = await expectFieldExactProjections(originalBody, revisedBody, detectMoves);
           // Each deleted half keeps its field characters inside its deletion.
           for (const fieldChar of Array.from(document.getElementsByTagNameNS(W, 'fldChar'))) {
@@ -900,7 +959,12 @@ describe('block customXml boundary moves (#1102)', () => {
     ] as const);
     for (const [name, [originalBody, revisedBody]] of priorChangeCases) {
       for (const detectMoves of [false, true]) {
-        crossingTest(`${name} with detectMoves=${detectMoves} resolves the earlier change as each source does`, async () => {
+        // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.29
+        // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.31
+        // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+        // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+        // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+        test(`${name} with detectMoves=${detectMoves} resolves the earlier change as each source does`, async () => {
           const original = await buildDocxFromBodyXml(originalBody);
           const revised = await buildDocxFromBodyXml(revisedBody);
           const result = await compareDocuments(original, revised, { detectMoves });
@@ -924,7 +988,12 @@ describe('block customXml boundary moves (#1102)', () => {
 
     for (const [name, [originalBody, revisedBody], listed] of [...unpairedCases, ...identityCases]) {
       for (const detectMoves of [false, true]) {
-        crossingTest(`${name} with detectMoves=${detectMoves} tracks it whole and keeps one field in each projection`, async () => {
+        // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.29
+        // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.31
+        // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+        // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+        // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+        test(`${name} with detectMoves=${detectMoves} tracks it whole and keeps one field in each projection`, async () => {
           await expectFieldExactProjections(originalBody, revisedBody, detectMoves, listed);
         });
       }
@@ -936,6 +1005,10 @@ describe('block customXml boundary moves (#1102)', () => {
 // run must fail, never silently skip an unusable installed LibreOffice.
 const reader = process.env.SAFE_DOCX_BLOCK_CONTAINER_READER_REQUIRED === '1' ? describe : describe.skip;
 reader('LibreOffice resolves a whole inserted or deleted block container', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.31
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
   test('accepts and rejects to the source content, leaving at most the emptied container or its empty paragraph', async () => {
     const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
     const table = (cellContent: string) => '<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr>'
@@ -988,6 +1061,10 @@ reader('LibreOffice resolves a whole inserted or deleted block container', () =>
 
   // LibreOffice drops a block content control's wrapper on save, so the
   // paragraphs' text and field characters are compared, not the containers.
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.31
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
   test('resolves a field crossing a block container boundary to one field in each projection', async () => {
     const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
     const run = (text: string) => `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`;

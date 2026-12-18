@@ -1,12 +1,10 @@
-import { describe, expect } from 'vitest';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { assertSuccess, openSession, registerCleanup } from '../testing/session-test-utils.js';
 import { addComment } from './add_comment.js';
 import { addFootnote } from './add_footnote.js';
 import { DEFAULT_CONTENT_TOKEN_BUDGET, estimateTokens } from './pagination.js';
 import { readFile } from './read_file.js';
 
-const test = testAllure.epic('Document Reading');
 
 function toonLines(content: unknown): string[] {
   return String(content).split('\n');
@@ -101,10 +99,10 @@ async function renderCommentFixture(params: {
 describe('read_file comment rendering', () => {
   registerCleanup();
 
-  test('single root comment renders one #COMMENT line', async ({ given, when, then }: AllureBddContext) => {
-    const opened = await given('a document with one paragraph', async () => openSession(['Alpha paragraph.']));
+  test('single root comment renders one #COMMENT line', async () => {
+    const opened = await openSession(['Alpha paragraph.']);
 
-    const created = await when('a root comment is added and read_file is called', async () => {
+    const created = await (async () => {
       const result = await addComment(opened.mgr, {
         file_path: opened.inputPath,
         target_paragraph_id: opened.firstParaId,
@@ -115,9 +113,9 @@ describe('read_file comment rendering', () => {
       const read = await readFile(opened.mgr, { file_path: opened.inputPath });
       assertSuccess(read, 'read_file');
       return { commentId: Number(result.comment_id), read };
-    });
+    })();
 
-    await then('the paragraph row is followed by one #COMMENT line and no replies', async () => {
+    {
       const lines = toonLines(created.read.content);
       const paragraphIndex = lines.indexOf(findParagraphLine(lines, opened.firstParaId));
       const commentLine = lines.find((line) => line.startsWith(`#COMMENT ${opened.firstParaId} c${created.commentId} Alice `));
@@ -126,13 +124,13 @@ describe('read_file comment rendering', () => {
       expect(lines.filter((line) => line.startsWith('#REPLY '))).toHaveLength(0);
       expect(lines[paragraphIndex + 1]).toBe(commentLine);
       expect(Number(created.read.paragraphs_returned)).toBe(1);
-    });
+    }
   });
 
-  test('comment with replies renders ordered #REPLY lines', async ({ given, when, then }: AllureBddContext) => {
-    const opened = await given('a document with one paragraph', async () => openSession(['Discussion paragraph.']));
+  test('comment with replies renders ordered #REPLY lines', async () => {
+    const opened = await openSession(['Discussion paragraph.']);
 
-    const created = await when('a nested comment thread is added', async () => {
+    const created = await (async () => {
       const root = await addComment(opened.mgr, {
         file_path: opened.inputPath,
         target_paragraph_id: opened.firstParaId,
@@ -163,9 +161,9 @@ describe('read_file comment rendering', () => {
         nestedReplyId: Number(nestedReply.comment_id),
         read,
       };
-    });
+    })();
 
-    await then('the thread is emitted in parent-child order', async () => {
+    {
       const lines = toonLines(created.read.content);
       const rootIndex = lines.findIndex((line) => line.startsWith(`#COMMENT ${opened.firstParaId} c${created.rootId} Alice `));
       const replyIndex = lines.findIndex((line) => line.startsWith(`#REPLY c${created.replyId} -> c${created.rootId} Bob `));
@@ -173,13 +171,13 @@ describe('read_file comment rendering', () => {
       expect(rootIndex).toBeGreaterThan(-1);
       expect(replyIndex).toBeGreaterThan(rootIndex);
       expect(nestedReplyIndex).toBeGreaterThan(replyIndex);
-    });
+    }
   });
 
-  test('multiple root comments on one paragraph all render', async ({ given, when, then }: AllureBddContext) => {
-    const opened = await given('a document with one paragraph', async () => openSession(['Shared paragraph.']));
+  test('multiple root comments on one paragraph all render', async () => {
+    const opened = await openSession(['Shared paragraph.']);
 
-    const read = await when('two root comments are added to the same paragraph', async () => {
+    const read = await (async () => {
       const first = await addComment(opened.mgr, {
         file_path: opened.inputPath,
         target_paragraph_id: opened.firstParaId,
@@ -197,17 +195,17 @@ describe('read_file comment rendering', () => {
       const result = await readFile(opened.mgr, { file_path: opened.inputPath });
       assertSuccess(result, 'read_file');
       return result;
-    });
+    })();
 
-    await then('both root comments appear under the paragraph', async () => {
+    {
       const commentLines = toonLines(read.content).filter((line) => line.startsWith('#COMMENT '));
       expect(commentLines).toHaveLength(2);
       expect(commentLines[0]).toContain('First root.');
       expect(commentLines[1]).toContain('Second root.');
-    });
+    }
   });
 
-  test('comment on a table-cell paragraph renders inside the #TABLE block', async ({ given, when, then }: AllureBddContext) => {
+  test('comment on a table-cell paragraph renders inside the #TABLE block', async () => {
     const xml =
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
       `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">` +
@@ -216,9 +214,9 @@ describe('read_file comment rendering', () => {
       `<w:tr><w:tc><w:p><w:r><w:t>Table cell text.</w:t></w:r></w:p></w:tc></w:tr>` +
       `</w:tbl>` +
       `</w:body></w:document>`;
-    const opened = await given('a document with a one-cell table', async () => openSession([], { xml }));
+    const opened = await openSession([], { xml });
 
-    const read = await when('a comment is added to the table cell paragraph', async () => {
+    const read = await (async () => {
       const result = await addComment(opened.mgr, {
         file_path: opened.inputPath,
         target_paragraph_id: opened.firstParaId,
@@ -229,9 +227,9 @@ describe('read_file comment rendering', () => {
       const rendered = await readFile(opened.mgr, { file_path: opened.inputPath });
       assertSuccess(rendered, 'read_file');
       return rendered;
-    });
+    })();
 
-    await then('the comment line stays inside the table block after the cell paragraph', async () => {
+    {
       const lines = toonLines(read.content);
       const tableIndex = lines.indexOf('#TABLE _tbl_0 | 1 rows × 1 cols');
       const paragraphIndex = lines.indexOf(findParagraphLine(lines, opened.firstParaId));
@@ -241,13 +239,13 @@ describe('read_file comment rendering', () => {
       expect(paragraphIndex).toBeGreaterThan(tableIndex);
       expect(commentIndex).toBe(paragraphIndex + 1);
       expect(endIndex).toBeGreaterThan(commentIndex);
-    });
+    }
   });
 
-  test('paragraph with footnote and comment shows both with no interaction', async ({ given, when, then }: AllureBddContext) => {
-    const opened = await given('a document with one paragraph', async () => openSession(['Clause text.']));
+  test('paragraph with footnote and comment shows both with no interaction', async () => {
+    const opened = await openSession(['Clause text.']);
 
-    const read = await when('a footnote and comment are added to the same paragraph', async () => {
+    const read = await (async () => {
       const note = await addFootnote(opened.mgr, {
         file_path: opened.inputPath,
         target_paragraph_id: opened.firstParaId,
@@ -264,20 +262,20 @@ describe('read_file comment rendering', () => {
       const result = await readFile(opened.mgr, { file_path: opened.inputPath });
       assertSuccess(result, 'read_file');
       return result;
-    });
+    })();
 
-    await then('the paragraph retains the footnote marker and gains a comment line', async () => {
+    {
       const lines = toonLines(read.content);
       expect(findParagraphLine(lines, opened.firstParaId)).toContain('[^1]');
       expect(lines.some((line) => line.startsWith(`#COMMENT ${opened.firstParaId} `) && line.includes('Comment body.'))).toBe(true);
-    });
+    }
   });
 
-  test('simple format warns when a single commented paragraph exceeds the budget', async ({ given, when, then }: AllureBddContext) => {
+  test('simple format warns when a single commented paragraph exceeds the budget', async () => {
     const oversizedComment = 'Comment payload '.repeat(6_000);
-    const opened = await given('a document with one paragraph', async () => openSession(['Clause text.']));
+    const opened = await openSession(['Clause text.']);
 
-    const read = await when('a very large comment is added and read_file renders simple format', async () => {
+    const read = await (async () => {
       const comment = await addComment(opened.mgr, {
         file_path: opened.inputPath,
         target_paragraph_id: opened.firstParaId,
@@ -291,23 +289,21 @@ describe('read_file comment rendering', () => {
       });
       assertSuccess(result, 'read_file');
       return result;
-    });
+    })();
 
-    await then('the response keeps the full comment payload and surfaces the first-node overflow warning', async () => {
-      expect(Number(read.paragraphs_returned)).toBe(1);
-      expect(estimateTokens(String(read.content))).toBeGreaterThan(DEFAULT_CONTENT_TOKEN_BUDGET);
-      expect(read.warnings).toEqual(['budget_exceeded_by_first_node']);
-    });
+    expect(Number(read.paragraphs_returned)).toBe(1);
+    expect(estimateTokens(String(read.content))).toBeGreaterThan(DEFAULT_CONTENT_TOKEN_BUDGET);
+    expect(read.warnings).toEqual(['budget_exceeded_by_first_node']);
   });
 
-  test('paginated reads render only comments for in-window paragraphs', async ({ given, when, then }: AllureBddContext) => {
-    const opened = await given('a document with three paragraphs', async () => openSession([
+  test('paginated reads render only comments for in-window paragraphs', async () => {
+    const opened = await openSession([
       'First paragraph.',
       'Second paragraph.',
       'Third paragraph.',
-    ]));
+    ]);
 
-    const read = await when('comments are added to two paragraphs and a windowed read is requested', async () => {
+    const read = await (async () => {
       const first = await addComment(opened.mgr, {
         file_path: opened.inputPath,
         target_paragraph_id: opened.paraIds[0],
@@ -329,19 +325,19 @@ describe('read_file comment rendering', () => {
       });
       assertSuccess(result, 'read_file');
       return result;
-    });
+    })();
 
-    await then('only the in-window paragraph and its comments are rendered', async () => {
+    {
       const content = String(read.content);
       expect(content).toContain('Second paragraph');
       expect(content).toContain('Second window comment.');
       expect(content).not.toContain('First paragraph.');
       expect(content).not.toContain('First window comment.');
       expect(Number(read.paragraphs_returned)).toBe(1);
-    });
+    }
   });
 
-  test('endnotes mode emits one trailing #COMMENTS block after #END_TABLE with no inline comment lines', async ({ given, when, then }: AllureBddContext) => {
+  test('endnotes mode emits one trailing #COMMENTS block after #END_TABLE with no inline comment lines', async () => {
     const xml =
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
       `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">` +
@@ -350,9 +346,9 @@ describe('read_file comment rendering', () => {
       `<w:tr><w:tc><w:p><w:r><w:t>Table cell text.</w:t></w:r></w:p></w:tc></w:tr>` +
       `</w:tbl>` +
       `</w:body></w:document>`;
-    const opened = await given('a document with a one-cell table', async () => openSession([], { xml }));
+    const opened = await openSession([], { xml });
 
-    const rendered = await when('a table-cell comment is read in endnotes mode', async () => {
+    const rendered = await (async () => {
       const result = await addComment(opened.mgr, {
         file_path: opened.inputPath,
         target_paragraph_id: opened.firstParaId,
@@ -366,9 +362,9 @@ describe('read_file comment rendering', () => {
       });
       assertSuccess(read, 'read_file');
       return { commentId: Number(result.comment_id), read };
-    });
+    })();
 
-    await then('the TOON view closes the table before a single trailing comments block', async () => {
+    {
       const lines = toonLines(rendered.read.content);
       const endTableIndex = lines.indexOf('#END_TABLE');
       const commentsIndex = lines.indexOf('#COMMENTS');
@@ -379,13 +375,13 @@ describe('read_file comment rendering', () => {
       expect(commentsIndex).toBe(endTableIndex + 1);
       expect(lines[commentsIndex + 1]).toContain(`c${rendered.commentId} @ ${opened.firstParaId} Alice `);
       expect(lines[commentsIndex + 1]).toContain('| Cell comment.');
-    });
+    }
   });
 
-  test('endnotes mode renders a single root comment as one block entry', async ({ given, when, then }: AllureBddContext) => {
-    const opened = await given('a document with one paragraph', async () => openSession(['Alpha paragraph.']));
+  test('endnotes mode renders a single root comment as one block entry', async () => {
+    const opened = await openSession(['Alpha paragraph.']);
 
-    const rendered = await when('a root comment is added and read in endnotes mode', async () => {
+    const rendered = await (async () => {
       const result = await addComment(opened.mgr, {
         file_path: opened.inputPath,
         target_paragraph_id: opened.firstParaId,
@@ -399,9 +395,9 @@ describe('read_file comment rendering', () => {
       });
       assertSuccess(read, 'read_file');
       return { commentId: Number(result.comment_id), read };
-    });
+    })();
 
-    await then('the comments block contains exactly one root entry after the paragraph data', async () => {
+    {
       const lines = toonLines(rendered.read.content);
       const commentsBlock = commentBlockLines(lines);
       const paragraphIndex = lines.indexOf(findParagraphLine(lines, opened.firstParaId));
@@ -411,13 +407,13 @@ describe('read_file comment rendering', () => {
       expect(commentsBlock[1]).toContain('| Please review this clause.');
       expect(lines.indexOf('#COMMENTS')).toBe(paragraphIndex + 1);
       expect(Number(rendered.read.paragraphs_returned)).toBe(1);
-    });
+    }
   });
 
-  test('endnotes mode renders parent comments followed by ordered replies', async ({ given, when, then }: AllureBddContext) => {
-    const opened = await given('a document with one paragraph', async () => openSession(['Discussion paragraph.']));
+  test('endnotes mode renders parent comments followed by ordered replies', async () => {
+    const opened = await openSession(['Discussion paragraph.']);
 
-    const rendered = await when('a nested comment thread is added and read in endnotes mode', async () => {
+    const rendered = await (async () => {
       const root = await addComment(opened.mgr, {
         file_path: opened.inputPath,
         target_paragraph_id: opened.firstParaId,
@@ -451,9 +447,9 @@ describe('read_file comment rendering', () => {
         nestedReplyId: Number(nestedReply.comment_id),
         read,
       };
-    });
+    })();
 
-    await then('the block emits the parent entry first and each reply directly after its parent chain', async () => {
+    {
       const commentsBlock = commentBlockLines(toonLines(rendered.read.content));
       const rootIndex = commentsBlock.findIndex((line) => line.startsWith(`c${rendered.rootId} @ ${opened.firstParaId} Alice `));
       const replyIndex = commentsBlock.findIndex((line) => line.startsWith(`c${rendered.replyId} -> c${rendered.rootId} Bob `));
@@ -461,17 +457,17 @@ describe('read_file comment rendering', () => {
       expect(rootIndex).toBeGreaterThan(0);
       expect(replyIndex).toBe(rootIndex + 1);
       expect(nestedReplyIndex).toBe(replyIndex + 1);
-    });
+    }
   });
 
-  test('endnotes mode lists comments in document order by anchor paragraph', async ({ given, when, then }: AllureBddContext) => {
-    const opened = await given('a document with three paragraphs', async () => openSession([
+  test('endnotes mode lists comments in document order by anchor paragraph', async () => {
+    const opened = await openSession([
       'First paragraph.',
       'Second paragraph.',
       'Third paragraph.',
-    ]));
+    ]);
 
-    const rendered = await when('comments are added out of paragraph order and read in endnotes mode', async () => {
+    const rendered = await (async () => {
       const second = await addComment(opened.mgr, {
         file_path: opened.inputPath,
         target_paragraph_id: opened.paraIds[1],
@@ -499,24 +495,24 @@ describe('read_file comment rendering', () => {
       });
       assertSuccess(read, 'read_file');
       return { read };
-    });
+    })();
 
-    await then('the comments block follows paragraph order instead of comment creation order', async () => {
+    {
       const commentsBlock = commentBlockLines(toonLines(rendered.read.content));
       expect(commentsBlock[1]).toContain(`@ ${opened.paraIds[0]} `);
       expect(commentsBlock[2]).toContain(`@ ${opened.paraIds[1]} `);
       expect(commentsBlock[3]).toContain(`@ ${opened.paraIds[2]} `);
-    });
+    }
   });
 
-  test('paginated endnotes reads include only in-window anchored comments', async ({ given, when, then }: AllureBddContext) => {
-    const opened = await given('a document with three paragraphs', async () => openSession([
+  test('paginated endnotes reads include only in-window anchored comments', async () => {
+    const opened = await openSession([
       'First paragraph.',
       'Second paragraph.',
       'Third paragraph.',
-    ]));
+    ]);
 
-    const rendered = await when('comments are added to multiple paragraphs and a one-paragraph endnotes window is read', async () => {
+    const rendered = await (async () => {
       const first = await addComment(opened.mgr, {
         file_path: opened.inputPath,
         target_paragraph_id: opened.paraIds[0],
@@ -539,9 +535,9 @@ describe('read_file comment rendering', () => {
       });
       assertSuccess(read, 'read_file');
       return read;
-    });
+    })();
 
-    await then('the trailing comments block lists only the comment anchored to the returned paragraph', async () => {
+    {
       const content = String(rendered.content);
       const commentsBlock = commentBlockLines(toonLines(content));
       expect(content).toContain('Second paragraph');
@@ -551,13 +547,13 @@ describe('read_file comment rendering', () => {
       expect(content).not.toContain('First paragraph.');
       expect(content).not.toContain('First window comment.');
       expect(Number(rendered.paragraphs_returned)).toBe(1);
-    });
+    }
   });
 
-  test('endnotes mode and footnotes render independently in the same view', async ({ given, when, then }: AllureBddContext) => {
-    const opened = await given('a document with one paragraph', async () => openSession(['Clause text.']));
+  test('endnotes mode and footnotes render independently in the same view', async () => {
+    const opened = await openSession(['Clause text.']);
 
-    const rendered = await when('a footnote and comment are added to the same paragraph and read in endnotes mode', async () => {
+    const rendered = await (async () => {
       const note = await addFootnote(opened.mgr, {
         file_path: opened.inputPath,
         target_paragraph_id: opened.firstParaId,
@@ -577,39 +573,37 @@ describe('read_file comment rendering', () => {
       });
       assertSuccess(read, 'read_file');
       return read;
-    });
+    })();
 
-    await then('the paragraph keeps the footnote marker and the trailing comments block contains the comment', async () => {
+    {
       const lines = toonLines(rendered.content);
       const commentsBlock = commentBlockLines(lines);
       expect(findParagraphLine(lines, opened.firstParaId)).toContain('[^1]');
       expect(commentsBlock).toHaveLength(2);
       expect(commentsBlock[1]).toContain(`@ ${opened.firstParaId} `);
       expect(commentsBlock[1]).toContain('Comment body.');
-    });
+    }
   });
 
-  test('endnotes mode skips the #COMMENTS block when no in-window comments exist', async ({ given, when, then }: AllureBddContext) => {
-    const opened = await given('a document with one paragraph and no comments', async () => openSession(['Plain paragraph.']));
+  test('endnotes mode skips the #COMMENTS block when no in-window comments exist', async () => {
+    const opened = await openSession(['Plain paragraph.']);
 
-    const rendered = await when('read_file is called in endnotes mode without comments', async () => {
+    const rendered = await (async () => {
       const read = await readFile(opened.mgr, {
         file_path: opened.inputPath,
         comment_rendering: 'endnotes',
       });
       assertSuccess(read, 'read_file');
       return read;
-    });
+    })();
 
-    await then('the output contains no stray comments header', async () => {
-      expect(String(rendered.content)).not.toContain('#COMMENTS');
-    });
+    expect(String(rendered.content)).not.toContain('#COMMENTS');
   });
 
-  test('comment_rendering none preserves the previous output exactly', async ({ given, when, then }: AllureBddContext) => {
-    const opened = await given('a document with one paragraph', async () => openSession(['Regression paragraph.']));
+  test('comment_rendering none preserves the previous output exactly', async () => {
+    const opened = await openSession(['Regression paragraph.']);
 
-    const read = await when('a comment is added but comment rendering is disabled', async () => {
+    const read = await (async () => {
       const result = await addComment(opened.mgr, {
         file_path: opened.inputPath,
         target_paragraph_id: opened.firstParaId,
@@ -623,17 +617,15 @@ describe('read_file comment rendering', () => {
       });
       assertSuccess(rendered, 'read_file');
       return rendered;
-    });
+    })();
 
-    await then('the TOON output matches the pre-comment baseline exactly', async () => {
-      expect(String(read.content)).toBe(opened.content);
-    });
+    expect(String(read.content)).toBe(opened.content);
   });
 
-  test('paragraph_notes is the default comment rendering mode', async ({ given, when, then }: AllureBddContext) => {
-    const opened = await given('a document with one paragraph', async () => openSession(['Default behavior paragraph.']));
+  test('paragraph_notes is the default comment rendering mode', async () => {
+    const opened = await openSession(['Default behavior paragraph.']);
 
-    const read = await when('a comment is added and read_file is called without the option', async () => {
+    const read = await (async () => {
       const result = await addComment(opened.mgr, {
         file_path: opened.inputPath,
         target_paragraph_id: opened.firstParaId,
@@ -644,18 +636,18 @@ describe('read_file comment rendering', () => {
       const rendered = await readFile(opened.mgr, { file_path: opened.inputPath });
       assertSuccess(rendered, 'read_file');
       return rendered;
-    });
+    })();
 
-    await then('the comment line is present by default', async () => {
+    {
       expect(String(read.content)).toContain('Default comment.');
       expect(String(read.content)).toContain(`#COMMENT ${opened.firstParaId} `);
-    });
+    }
   });
 
-  test('json mode populates comments and simple mode appends comment suffixes', async ({ given, when, then }: AllureBddContext) => {
-    const opened = await given('a document with one paragraph', async () => openSession(['JSON paragraph.']));
+  test('json mode populates comments and simple mode appends comment suffixes', async () => {
+    const opened = await openSession(['JSON paragraph.']);
 
-    const rendered = await when('a comment thread is added and json and simple reads are requested', async () => {
+    const rendered = await (async () => {
       const root = await addComment(opened.mgr, {
         file_path: opened.inputPath,
         target_paragraph_id: opened.firstParaId,
@@ -675,9 +667,9 @@ describe('read_file comment rendering', () => {
       const simpleRead = await readFile(opened.mgr, { file_path: opened.inputPath, format: 'simple' });
       assertSuccess(simpleRead, 'read_file(simple)');
       return { rootId: Number(root.comment_id), replyId: Number(reply.comment_id), jsonRead, simpleRead };
-    });
+    })();
 
-    await then('json nodes include comments and simple output includes flattened comment suffixes', async () => {
+    {
       const nodes = JSON.parse(String(rendered.jsonRead.content)) as Array<{
         id: string;
         comments?: Array<{ id: number; text: string; replies: Array<{ id: number; text: string }> }>;
@@ -690,13 +682,13 @@ describe('read_file comment rendering', () => {
       expect(node?.comments?.[0]?.replies[0]?.id).toBe(rendered.replyId);
       expect(String(rendered.simpleRead.content)).toContain(`[c${rendered.rootId}: Root json note.]`);
       expect(String(rendered.simpleRead.content)).toContain(`[c${rendered.replyId}->c${rendered.rootId}: Reply json note.]`);
-    });
+    }
   });
 
-  test('endnotes mode keeps json node comments and paragraph-local simple suffixes', async ({ given, when, then }: AllureBddContext) => {
-    const opened = await given('a document with one paragraph', async () => openSession(['Simple endnotes paragraph.']));
+  test('endnotes mode keeps json node comments and paragraph-local simple suffixes', async () => {
+    const opened = await openSession(['Simple endnotes paragraph.']);
 
-    const rendered = await when('a comment thread is added and json and simple reads use endnotes mode', async () => {
+    const rendered = await (async () => {
       const root = await addComment(opened.mgr, {
         file_path: opened.inputPath,
         target_paragraph_id: opened.firstParaId,
@@ -724,9 +716,9 @@ describe('read_file comment rendering', () => {
       });
       assertSuccess(simpleRead, 'read_file(simple)');
       return { rootId: Number(root.comment_id), replyId: Number(reply.comment_id), jsonRead, simpleRead };
-    });
+    })();
 
-    await then('json still includes node-attached comments and simple format keeps paragraph-style suffixes for parity', async () => {
+    {
       const nodes = JSON.parse(String(rendered.jsonRead.content)) as Array<{
         id: string;
         comments?: Array<{ id: number; text: string; replies: Array<{ id: number; text: string }> }>;
@@ -737,13 +729,13 @@ describe('read_file comment rendering', () => {
       expect(node?.comments?.[0]?.replies[0]?.id).toBe(rendered.replyId);
       expect(String(rendered.simpleRead.content)).toContain(`[c${rendered.rootId}: Root endnote note.]`);
       expect(String(rendered.simpleRead.content)).toContain(`[c${rendered.replyId}->c${rendered.rootId}: Reply endnote note.]`);
-    });
+    }
   });
 
-  test('comment text containing literal pipes is escaped on TOON emit', async ({ given, when, then }: AllureBddContext) => {
-    const opened = await given('a document with one paragraph', async () => openSession(['Pipe paragraph.']));
+  test('comment text containing literal pipes is escaped on TOON emit', async () => {
+    const opened = await openSession(['Pipe paragraph.']);
 
-    const read = await when('a comment with pipe characters is added', async () => {
+    const read = await (async () => {
       const result = await addComment(opened.mgr, {
         file_path: opened.inputPath,
         target_paragraph_id: opened.firstParaId,
@@ -754,18 +746,16 @@ describe('read_file comment rendering', () => {
       const rendered = await readFile(opened.mgr, { file_path: opened.inputPath });
       assertSuccess(rendered, 'read_file');
       return rendered;
-    });
+    })();
 
-    await then('the rendered comment line escapes literal pipes', async () => {
-      expect(String(read.content)).toContain('A\\|B');
-      expect(String(read.content)).toContain('Clause \\| note.');
-    });
+    expect(String(read.content)).toContain('A\\|B');
+    expect(String(read.content)).toContain('Clause \\| note.');
   });
 
-  test('multiline comment text is escaped to a single TOON line', async ({ given, when, then }: AllureBddContext) => {
-    const opened = await given('a document with one paragraph', async () => openSession(['Multiline paragraph.']));
+  test('multiline comment text is escaped to a single TOON line', async () => {
+    const opened = await openSession(['Multiline paragraph.']);
 
-    const read = await when('a comment containing newlines is added', async () => {
+    const read = await (async () => {
       const result = await addComment(opened.mgr, {
         file_path: opened.inputPath,
         target_paragraph_id: opened.firstParaId,
@@ -776,9 +766,9 @@ describe('read_file comment rendering', () => {
       const rendered = await readFile(opened.mgr, { file_path: opened.inputPath });
       assertSuccess(rendered, 'read_file');
       return rendered;
-    });
+    })();
 
-    await then('the comment renders as exactly one #COMMENT line with literal escapes', async () => {
+    {
       const lines = toonLines(read.content);
       const commentLines = lines.filter((line) => line.startsWith('#COMMENT '));
       expect(commentLines).toHaveLength(1);
@@ -789,13 +779,13 @@ describe('read_file comment rendering', () => {
       expect(commentLines[0]).toMatch(/\\[nr]/);
       expect(commentLines[0]).not.toContain('\n');
       expect(commentLines[0]).not.toContain('\r');
-    });
+    }
   });
 
-  test('multiline comment text is escaped to a single line in simple format', async ({ given, when, then }: AllureBddContext) => {
-    const opened = await given('a document with one paragraph', async () => openSession(['Multiline simple paragraph.']));
+  test('multiline comment text is escaped to a single line in simple format', async () => {
+    const opened = await openSession(['Multiline simple paragraph.']);
 
-    const read = await when('a comment containing newlines is added and read in simple format', async () => {
+    const read = await (async () => {
       const result = await addComment(opened.mgr, {
         file_path: opened.inputPath,
         target_paragraph_id: opened.firstParaId,
@@ -806,14 +796,14 @@ describe('read_file comment rendering', () => {
       const rendered = await readFile(opened.mgr, { file_path: opened.inputPath, format: 'simple' });
       assertSuccess(rendered, 'read_file');
       return rendered;
-    });
+    })();
 
-    await then('the simple-format suffix renders on a single line with literal escapes', async () => {
+    {
       const lines = String(read.content).split('\n');
       const paragraphLines = lines.filter((line) => line.includes(opened.firstParaId));
       expect(paragraphLines).toHaveLength(1);
       expect(paragraphLines[0]).toContain('Alpha\\nBeta\\nGamma');
-    });
+    }
   });
 
   const inlineMarkerParagraphCases = [

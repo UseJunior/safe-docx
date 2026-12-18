@@ -1,10 +1,9 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { parseXml, readZipText } from '@usejunior/docx-core';
 import { type DocxSession } from '../session/manager.js';
 import { makeDocxWithDocumentXml } from '../testing/docx_test_utils.js';
-import { testAllure } from '../testing/allure-test.js';
 import {
   assertSuccess,
   createTestSessionManager,
@@ -20,12 +19,6 @@ import { rejectAiEdits } from './reject_ai_edits.js';
 // accept(compare(A, B)) shows B's.
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const REL_BASE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Style definition revisions through MCP tools' })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.7.4.17' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.29' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.31' },
-  );
 
 const CHANGE_NAMES = ['pPrChange', 'rPrChange', 'trPrChange', 'tcPrChange'];
 
@@ -104,6 +97,9 @@ async function compareStyleOnlyChange(): Promise<{ redlinePath: string; dir: str
 describe('style-definition revisions through accept_changes / reject_ai_edits (#1586)', () => {
   registerCleanup();
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
   test('accept_changes on a style-only comparison keeps the revised styles and resolves the records', async () => {
     const { redlinePath } = await compareStyleOnlyChange();
     const manager = createTestSessionManager();
@@ -117,6 +113,9 @@ describe('style-definition revisions through accept_changes / reject_ai_edits (#
       .toEqual({ changeRecords: 0, normalSize: '28', headingAfter: '240' });
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
   test('reject_ai_edits by the comparison author restores the original styles', async () => {
     const { redlinePath } = await compareStyleOnlyChange();
     const manager = createTestSessionManager();

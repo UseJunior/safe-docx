@@ -13,24 +13,10 @@ import {
   DocxDocument,
   parseXml,
 } from '@usejunior/docx-core';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { compareDocumentsAtomizer } from '../tagged/pipeline.js';
-import { testAllure } from '../testing/allure-test.js';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-const TEST_FEATURE = 'Refactor Tagged Tree Spine';
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({
-    feature: TEST_FEATURE,
-    story: 'Tagged Rationale Attribution',
-    severity: 'critical',
-  })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.4.2' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5' },
-  );
-
 async function fixture(): Promise<Awaited<ReturnType<typeof compareDocumentsAtomizer>>> {
   const source = await buildSyntheticDocx({
     paragraphs: [
@@ -87,7 +73,9 @@ function attributedFixture(): ReturnType<typeof fixture> {
 }
 
 describe('tagged revision rationale attribution', () => {
-  test.openspec('Multiple operations retain disjoint rationale ranges')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  test(
     'maps each operation to one unique balanced and non-overlapping emitted interval',
     async () => {
       const result = await attributedFixture();
@@ -127,7 +115,9 @@ describe('tagged revision rationale attribution', () => {
     },
   );
 
-  test.openspec('Private attribution data does not leak')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  test(
     'removes every private operation marker before any package part is published',
     async () => {
       const result = await attributedFixture();

@@ -14,16 +14,9 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import JSZip from 'jszip';
-import { afterEach, describe, expect, vi } from 'vitest';
+import { afterEach, describe, expect, vi, test } from 'vitest';
 import { compareDocuments } from '../index.js';
-import { testAllure } from '../testing/allure-test.js';
 import { defaultSuitePairs, directions } from '../testing/comparisonPairs.js';
-
-const TEST_FEATURE = 'docx-comparison';
-
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE, story: 'Deterministic Output', severity: 'critical' });
 
 const CLOCKS = ['2001-02-03T04:05:06Z', '2031-07-08T09:10:11Z'];
 const PAIRS = ['simple-word-change', 'paragraph-delete', 'run-level-change', 'complete-rewrite', 'word-authored text box'];

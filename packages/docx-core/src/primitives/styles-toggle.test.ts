@@ -1,10 +1,8 @@
-import { describe, expect } from 'vitest';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { OOXML } from './namespaces.js';
 import { extractEffectiveRunFormatting, extractParagraphFormatting, parseStylesXml, type RunFormatting } from './styles.js';
 import { parseXml } from './xml.js';
 
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Effective Run Formatting' });
 const TOGGLES = [
   ['bold', 'b'],
   ['italic', 'i'],
@@ -42,60 +40,53 @@ function evaluate(stylesInner: string, runRPr: string): RunFormatting {
 }
 
 describe('effective toggle-property evaluation', () => {
-  test
-    .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.7.3' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.3
+  test(
       'repeated style declarations use parity across the complete supported toggle set',
-      async ({ given, when, then }: AllureBddContext) => {
+      async () => {
         let formatting!: RunFormatting;
 
-        await given('two style-level on declarations for every supported toggle', async () => {});
-        await when('the derived character style is resolved', async () => {
+        {
           const declarations = TOGGLES.map(([, tag]) => `<w:${tag}/>`).join('');
           formatting = evaluate(
             style('Base', declarations) + style('Derived', declarations, 'Base'),
             '<w:rStyle w:val="Derived"/>',
           );
-        });
-        await then('each repeated declaration cancels by parity', async () => {
+        }
+        {
           for (const [field] of TOGGLES) expect(formatting[field]).toBe(false);
-        });
+        }
       },
     );
 
-  test
-    .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.7.3' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.3
+  test(
       'style-level false preserves inherited state while direct false forces off',
-      async ({ given, when, then }: AllureBddContext) => {
+      async () => {
         let styleOff!: RunFormatting;
         let directOff!: RunFormatting;
 
-        await given('an enabled base style, a derived style-level off, and a direct-formatting off case', async () => {});
-        await when('both runs are resolved', async () => {
-          styleOff = evaluate(
-            style('Base', '<w:b/>') + style('Derived', '<w:b w:val="0"/>', 'Base'),
-            '<w:rStyle w:val="Derived"/>',
-          );
-          directOff = evaluate(style('Base', '<w:b/>'), '<w:rStyle w:val="Base"/><w:b w:val="0"/>');
-        });
-        await then('only direct formatting disables bold', async () => {
-          expect(styleOff.bold).toBe(true);
-          expect(directOff.bold).toBe(false);
-        });
+        styleOff = evaluate(
+          style('Base', '<w:b/>') + style('Derived', '<w:b w:val="0"/>', 'Base'),
+          '<w:rStyle w:val="Derived"/>',
+        );
+        directOff = evaluate(style('Base', '<w:b/>'), '<w:rStyle w:val="Base"/><w:b w:val="0"/>');
+        expect(styleOff.bold).toBe(true);
+        expect(directOff.bold).toBe(false);
       },
     );
 
-  test
-    .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.29' })
-    .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.31' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  test(
     'tracked rPrChange and pPrChange snapshots are not read as current formatting across direct runs, paragraph styles, and character styles (#1179)',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let directFormatting!: RunFormatting;
       let paragraphStyleFormatting!: RunFormatting;
       let characterStyleFormatting!: RunFormatting;
 
-      await given('runs and styles whose current properties are off or unset while w:rPrChange records old bold, font, size, color, underline, and highlight', async () => {});
 
-      await when('effective run formatting is resolved for direct run rPr, paragraph style rPr, and character style rPr', async () => {
+      {
         const oldRPrChange =
           `<w:rPrChange w:id="1" w:author="Reviewer" w:date="2026-01-01T00:00:00Z">` +
           `<w:rPr><w:b/><w:i/><w:u w:val="single"/><w:rFonts w:ascii="Courier New"/><w:sz w:val="32"/><w:color w:val="FF0000"/><w:highlight w:val="yellow"/></w:rPr>` +
@@ -137,9 +128,9 @@ describe('effective toggle-property evaluation', () => {
           style('EmphasisCurrent', oldRPrChange),
           `<w:rStyle w:val="EmphasisCurrent"/><w:rPrChange w:id="3" w:author="Reviewer" w:date="2026-01-01T00:00:00Z"><w:rPr><w:rStyle w:val="OldCharStyle"/><w:b/></w:rPr></w:rPrChange>`,
         );
-      });
+      }
 
-      await then('every layer reports the current state instead of the pre-revision w:rPrChange / w:pPrChange state', () => {
+      {
         for (const resolved of [directFormatting, paragraphStyleFormatting, characterStyleFormatting]) {
           expect(resolved.bold).toBe(false);
           expect(resolved.italic).toBe(false);
@@ -149,27 +140,26 @@ describe('effective toggle-property evaluation', () => {
           expect(resolved.colorHex).toBe('auto');
           expect(resolved.highlightVal).toBe(false);
         }
-      });
+      }
     },
   );
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.29' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  test(
     'a paragraph with no current layout or style never inherits its old property snapshot',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let pPr!: Element;
       let styles!: ReturnType<typeof parseStylesXml>;
       let formatting!: ReturnType<typeof extractParagraphFormatting>;
-      await given('only historical style, alignment, indentation and outline properties', () => {
+      {
         const doc = parseXml(`<w:pPr xmlns:w="${OOXML.W_NS}"><w:pPrChange w:id="1" w:author="Reviewer"><w:pPr><w:pStyle w:val="Old"/><w:jc w:val="right"/><w:ind w:left="720"/><w:outlineLvl w:val="0"/></w:pPr></w:pPrChange></w:pPr>`);
         pPr = doc.documentElement!;
         styles = parseStylesXml(null);
-      });
-      await when('current paragraph formatting is read', () => { formatting = extractParagraphFormatting(pPr, styles); });
-      await then('all properties use current defaults', () => {
-        expect(formatting.styleId).toBeNull();
-        expect(formatting.alignment).toBe('LEFT');
-        expect(formatting.leftIndentPt).toBe(0);
-        expect(formatting.outlineLevel).toBeNull();
-      });
+      }
+      formatting = extractParagraphFormatting(pPr, styles);
+      expect(formatting.styleId).toBeNull();
+      expect(formatting.alignment).toBe('LEFT');
+      expect(formatting.leftIndentPt).toBe(0);
+      expect(formatting.outlineLevel).toBeNull();
     },
   );
 

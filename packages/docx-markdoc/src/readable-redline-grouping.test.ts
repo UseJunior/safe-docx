@@ -1,21 +1,11 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import JSZip from 'jszip';
 import { buildSyntheticDocx, parseXml } from '@usejunior/docx-core';
-import { testAllure } from '../../docx-core/src/testing/allure-test.js';
 import { buildDocxFromBodyXml } from '../../docx-core/src/testing/ooxml-fixtures.js';
 import { compileMarkdoc } from './compile.js';
 import { importDocxToMarkdoc } from './import.js';
 import { requireMarkdoc } from './markdoc.js';
 import type { CompileOptions } from './types.js';
-
-const TEST_FEATURE = 'Readable redline coalescing';
-const revisionTest = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Issue 998 readability-aware revision grouping',
-  severity: 'critical',
-})
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.14' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.18' });
 
 async function fixture(
   before = 'The old red term applies.',
@@ -62,7 +52,9 @@ async function customRunFixture(bodyXml: string, before: string, afterMarkup: st
 }
 
 describe('readable redline grouping', () => {
-  revisionTest('[SDX-MDOC-139][SDX-MDOC-142] readable grouping is the sole default', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('[SDX-MDOC-139][SDX-MDOC-142] readable grouping is the sole default', async () => {
     const { result, xml } = await fixture();
     expect(result.certificate.passed).toBe(true);
     expect(result.certificate.rejectAllEqualsSource).toBe(true);
@@ -84,12 +76,16 @@ describe('readable redline grouping', () => {
     expect(xml).toMatch(/<w:t xml:space="preserve"> <\/w:t>/u);
   });
 
-  revisionTest('[SDX-MDOC-142] groups an eligible chain spanning the whole paragraph', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('[SDX-MDOC-142] groups an eligible chain spanning the whole paragraph', async () => {
     const { result } = await fixture('old red', 'new blue');
     expect(result.certificate.revisionGrouping).toMatchObject({ groupedChains: 1, coalescedSpaceTokens: 1 });
   });
 
-  revisionTest('[SDX-MDOC-140] rejects former declarative selectors before mutation', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('[SDX-MDOC-140] rejects former declarative selectors before mutation', async () => {
     for (const policy of ['token-minimal', 'readable-whitespace'] as const) {
       await expect(fixture(undefined, undefined, policy)).rejects.toMatchObject({
         code: 'INVALID_MARKDOC',
@@ -98,7 +94,9 @@ describe('readable redline grouping', () => {
     }
   });
 
-  revisionTest('[SDX-MDOC-141] rejects own runtime selectors even when undefined', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('[SDX-MDOC-141] rejects own runtime selectors even when undefined', async () => {
     for (const value of [{ policy: 'token-minimal' }, undefined]) {
       const options = { revisionGrouping: value } as unknown as CompileOptions;
       await expect(fixture(undefined, undefined, undefined, options))
@@ -106,12 +104,16 @@ describe('readable redline grouping', () => {
     }
   });
 
-  revisionTest('[SDX-MDOC-143] minimal-hunk validation still rejects ambiguous formatting', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('[SDX-MDOC-143] minimal-hunk validation still rejects ambiguous formatting', async () => {
     await expect(fixture(undefined, undefined, undefined, {}, ' underline="single"'))
       .rejects.toMatchObject({ code: 'AMBIGUOUS_RUN_FORMAT_SCOPE' });
   });
 
-  revisionTest('[SDX-MDOC-146] does not attribute preserved pre-existing grouping to this build', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('[SDX-MDOC-146] does not attribute preserved pre-existing grouping to this build', async () => {
     const source = await buildDocxFromBodyXml(
       '<w:p><w:r><w:t xml:space="preserve">Keep </w:t></w:r>'
       + '<w:del w:id="1" w:author="Prior" w:date="2026-01-01T00:00:00Z"><w:r><w:delText>aa bb</w:delText></w:r></w:del>'
@@ -126,7 +128,9 @@ describe('readable redline grouping', () => {
     expect(result.certificate.existingRevisionsPreserved).toBe(true);
   });
 
-  revisionTest('[SDX-MDOC-144][SDX-MDOC-145] punctuation, structural whitespace, and lone fragments remain ungrouped', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('[SDX-MDOC-144][SDX-MDOC-145] punctuation, structural whitespace, and lone fragments remain ungrouped', async () => {
     const cases: Array<[string, string]> = [
       ['The old, red term.', 'The new, blue term.'],
       ['The old\tred term.', 'The new\tblue term.'],
@@ -141,7 +145,9 @@ describe('readable redline grouping', () => {
     }
   });
 
-  revisionTest('[SDX-MDOC-144] incompatible run formatting and retained-format bridges stop grouping', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('[SDX-MDOC-144] incompatible run formatting and retained-format bridges stop grouping', async () => {
     const incompatible = await customRunFixture(
       '<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>old</w:t></w:r><w:r><w:t xml:space="preserve"> </w:t></w:r><w:r><w:rPr><w:i/></w:rPr><w:t>red</w:t></w:r></w:p>',
       'old red',
