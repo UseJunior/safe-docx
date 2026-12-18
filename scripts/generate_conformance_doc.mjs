@@ -65,9 +65,8 @@ function renderConformanceMd(registry) {
   lines.push('');
   lines.push(`safe-docx targets a defined subset of **${specFamilyTitle(entries) || 'no specs yet'}**.`);
   lines.push('Each entry below carries a stable serial ID, the section it claims, and a');
-  lines.push('binding into a vendored normative schema. Tests carry matching structured');
-  lines.push('Allure labels via `testAllure.conformance({…})`; source code carries');
-  lines.push('`@conformance` JSDoc tags. The citation-hygiene lint at');
+  lines.push('binding into a vendored normative schema. Source and test citations use');
+  lines.push('`@conformance` tags. The citation-hygiene lint at');
   lines.push('`scripts/check_conformance_citations.mjs` enforces both.');
   lines.push('');
   lines.push('## Targeted sections');

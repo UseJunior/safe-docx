@@ -13,7 +13,6 @@ import {
   makeMinimalDocx,
   makeDocxWithDocumentXml,
 } from './docx_test_utils.js';
-import { allureStep } from './allure-test.js';
 
 // ---------------------------------------------------------------------------
 // Tracked temp dirs with automatic cleanup
@@ -56,7 +55,6 @@ interface OpenSessionOptions {
   format?: 'toon' | 'simple' | 'json';
   mgr?: SessionManager;
   prefix?: string;
-  trackOpenStep?: boolean;
 }
 
 interface OpenSessionResult {
@@ -74,34 +72,27 @@ export async function openSession(
   paragraphs: string[],
   opts?: OpenSessionOptions,
 ): Promise<OpenSessionResult> {
-  const open = async () => {
-    const mgr = opts?.mgr ?? createTestSessionManager();
-    const tmpDir = await createTrackedTempDir(opts?.prefix);
-    const inputPath = path.join(tmpDir, 'input.docx');
+  const mgr = opts?.mgr ?? createTestSessionManager();
+  const tmpDir = await createTrackedTempDir(opts?.prefix);
+  const inputPath = path.join(tmpDir, 'input.docx');
 
-    const buf = opts?.xml
-      ? await makeDocxWithDocumentXml(opts.xml, opts.extraFiles)
-      : await makeMinimalDocx(paragraphs);
-    await fs.writeFile(inputPath, new Uint8Array(buf));
+  const buf = opts?.xml
+    ? await makeDocxWithDocumentXml(opts.xml, opts.extraFiles)
+    : await makeMinimalDocx(paragraphs);
+  await fs.writeFile(inputPath, new Uint8Array(buf));
 
-    const opened = await openDocument(mgr, { file_path: inputPath });
-    assertSuccess(opened, 'open');
-    const sessionId = opened.session_id as string ?? '';
-    const filePath = (opened.file_path as string) ?? inputPath;
+  const opened = await openDocument(mgr, { file_path: inputPath });
+  assertSuccess(opened, 'open');
+  const sessionId = opened.session_id as string ?? '';
+  const filePath = (opened.file_path as string) ?? inputPath;
 
-    const read = await readFile(mgr, { file_path: inputPath, format: opts?.format });
-    assertSuccess(read, 'read');
-    const content = String(read.content);
-    const paraIds = extractParaIdsFromToon(content);
-    const firstParaId = paraIds.length > 0 ? paraIds[0]! : firstParaIdFromToon(content);
+  const read = await readFile(mgr, { file_path: inputPath, format: opts?.format });
+  assertSuccess(read, 'read');
+  const content = String(read.content);
+  const paraIds = extractParaIdsFromToon(content);
+  const firstParaId = paraIds.length > 0 ? paraIds[0]! : firstParaIdFromToon(content);
 
-    return { mgr, sessionId, filePath, content, paraIds, firstParaId, tmpDir, inputPath };
-  };
-
-  if (opts?.trackOpenStep === false) {
-    return open();
-  }
-  return allureStep('Open test session', open);
+  return { mgr, sessionId, filePath, content, paraIds, firstParaId, tmpDir, inputPath };
 }
 
 // ---------------------------------------------------------------------------

@@ -1,7 +1,8 @@
 import type { WmlElement } from '@usejunior/docx-core';
-import { childElements, isW } from '@usejunior/docx-core';
-import { alignComparisonSequences, tokenizeComparisonText } from '../textAlignment.js';
+import { childElements, countOperation, isW } from '@usejunior/docx-core';
+import { alignKeyedSequences, tokenizeComparisonText } from '../textAlignment.js';
 import { revisionProvenance, verifyTaggedTree, type BothNode } from './taggedTree.js';
+import { recordDegradation } from '../degradations.js';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const W14_NS = 'http://schemas.microsoft.com/office/word/2010/wordml';
@@ -147,12 +148,17 @@ function joinSeams(
   // The full alignment plus one per member to prove each member contributes.
   const cost = singleTokens.length * memberTokens.length * (members.length + 1);
   if (cost > budget.cells) {
-    budget.cells = 0;
+    countOperation('cap.joinAlignmentBudget');
+    recordDegradation('paragraphJoinBudgetExhausted');
+    // Negative marks the budget refused, which stops the search. A budget
+    // spent to exactly zero is not refused yet: the next candidate still
+    // reaches this check and records the degradation.
+    budget.cells = -1;
     return undefined;
   }
   budget.cells -= cost;
   const align = (tokens: readonly Token[]) =>
-    alignComparisonSequences(singleTokens, tokens, (left, right) => left.value === right.value).matches;
+    alignKeyedSequences(singleTokens.map((token) => token.value), tokens.map((token) => token.value)).matches;
   const matches = align(memberTokens);
   if (matches.length < MIN_ALIGNED_RATIO * singleTokens.length ||
       matches.length < MIN_ALIGNED_RATIO * memberTokens.length) return undefined;
@@ -273,9 +279,13 @@ export function detectParagraphJoins(
   revisedGap: readonly WmlElement[],
   buildPart: (original: WmlElement, revised: WmlElement) => BothNode,
 ): ParagraphJoinGroup[] {
+  if (originalGap.length * revisedGap.length > MAX_GAP_PAIRS) {
+    countOperation('cap.joinGapPairs');
+    recordDegradation('paragraphJoinGapCapped');
+    return [];
+  }
   if (originalGap.length === 0 || revisedGap.length === 0 ||
-      originalGap.length + revisedGap.length < 3 ||
-      originalGap.length * revisedGap.length > MAX_GAP_PAIRS) return [];
+      originalGap.length + revisedGap.length < 3) return [];
   const originals = originalGap.map(eligibleParagraph);
   const revisions = revisedGap.map(eligibleParagraph);
   if (originals.every((paragraph) => !paragraph) || revisions.every((paragraph) => !paragraph)) return [];
@@ -298,7 +308,7 @@ export function detectParagraphJoins(
     singles.forEach((single, singleIndex) => {
       if (!single) return;
       const singleWords = single.tokenCount;
-      for (let start = 0; start + 1 < multiples.length && budget.cells > 0; start++) {
+      for (let start = 0; start + 1 < multiples.length && budget.cells >= 0; start++) {
         const members: EligibleParagraph[] = [];
         let memberWords = 0;
         for (let index = start; index < multiples.length && members.length < MAX_JOIN_PARAGRAPHS; index++) {

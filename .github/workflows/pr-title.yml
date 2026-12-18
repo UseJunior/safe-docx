@@ -1,7 +1,12 @@
 name: PR Title Lint
 
+# `pull_request`, not `pull_request_target`: GitHub now blocks
+# `pull_request_target` on public repositories unless an Actions policy allows
+# it, and every run failed at startup. Neither job checks out code, so the
+# plain event loses nothing for same-repository PRs. Fork and Dependabot PRs
+# still get the title check but skip the auto-label job.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, synchronize, reopened]
     branches: [main]
 
@@ -46,6 +51,8 @@ jobs:
 
   auto-label:
     name: Apply type label from PR title
+    # Fork and Dependabot runs get a read-only token and cannot write labels.
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
       - name: Parse title and set label

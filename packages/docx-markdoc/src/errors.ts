@@ -5,12 +5,42 @@ export class DocxMarkdocError extends Error {
   readonly issues?: ValidationIssue[];
   readonly details?: unknown;
 
-  constructor(code: string, message: string, details?: unknown) {
+  /**
+   * `issues`, when given, lists every problem the error reports (the CLI
+   * prints one line per entry); otherwise an array `details` is taken as the
+   * issues, as before.
+   */
+  constructor(code: string, message: string, details?: unknown, issues?: ValidationIssue[]) {
     super(message);
     this.name = 'DocxMarkdocError';
     this.code = code;
     this.details = details;
-    this.issues = Array.isArray(details) ? details as ValidationIssue[] : undefined;
+    this.issues = issues ?? (Array.isArray(details) ? details as ValidationIssue[] : undefined);
+  }
+}
+
+/**
+ * Every error a creation source's checks found in one run (#1746), so an
+ * author fixes them all before running again. `issues` lists each one in
+ * source order, its message without the ` (line N)` suffix and its line
+ * apart; errors without a line (most frontmatter values) sort by the line they
+ * sit on, and document-wide ones last. `code`, `message` and `details` are the
+ * first error the checks found, exactly as a run that stopped there would have
+ * thrown it, so callers that read only those see what they always did.
+ * `notRun` names checks that could not run because an earlier error left
+ * nothing reliable to check (a Markdoc parse error, notes to draft that could
+ * not be resolved, a frontmatter value they depend on), so a clean rerun may
+ * still find more; the CLI prints each as a `NOTE <code>: <message>` line
+ * after the errors.
+ */
+export class CreationValidationError extends DocxMarkdocError {
+  declare readonly issues: ValidationIssue[];
+  readonly notRun: ValidationIssue[];
+
+  constructor(first: DocxMarkdocError, issues: ValidationIssue[], notRun: ValidationIssue[] = []) {
+    super(first.code, first.message, first.details, issues);
+    this.name = 'CreationValidationError';
+    this.notRun = notRun;
   }
 }
 

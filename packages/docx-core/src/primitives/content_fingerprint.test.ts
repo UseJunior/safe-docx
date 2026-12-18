@@ -1,8 +1,6 @@
-import { describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { computeContentFingerprint, contentFingerprintMatches } from './content_fingerprint.js';
 
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Content Fingerprint' });
 
 describe('computeContentFingerprint', () => {
   test('emits sha256:nfkc: prefix and exactly 16 hex chars', ({}) => {

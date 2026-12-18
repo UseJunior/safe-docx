@@ -809,6 +809,84 @@
       }
     },
     {
+      "id": "ADV-NUMBERING-LEVEL-01",
+      "element": "numbering level pPrChange",
+      "operation": "accept",
+      "story": "numbering",
+      "assertions": {
+        "observable": true,
+        "mutationsDetected": [
+          "remove-target",
+          "corrupt-target"
+        ]
+      }
+    },
+    {
+      "id": "ADV-NUMBERING-LEVEL-01",
+      "element": "numbering level pPrChange",
+      "operation": "comparison.inplace",
+      "story": "numbering",
+      "assertions": {
+        "observable": true,
+        "mutationsDetected": [
+          "remove-target",
+          "corrupt-target"
+        ]
+      }
+    },
+    {
+      "id": "ADV-NUMBERING-LEVEL-01",
+      "element": "numbering level pPrChange",
+      "operation": "reject",
+      "story": "numbering",
+      "assertions": {
+        "observable": true,
+        "mutationsDetected": [
+          "remove-target",
+          "corrupt-target"
+        ]
+      }
+    },
+    {
+      "id": "ADV-NUMBERING-LEVEL-01",
+      "element": "numbering level rPrChange",
+      "operation": "accept",
+      "story": "numbering",
+      "assertions": {
+        "observable": true,
+        "mutationsDetected": [
+          "remove-target",
+          "corrupt-target"
+        ]
+      }
+    },
+    {
+      "id": "ADV-NUMBERING-LEVEL-01",
+      "element": "numbering level rPrChange",
+      "operation": "comparison.inplace",
+      "story": "numbering",
+      "assertions": {
+        "observable": true,
+        "mutationsDetected": [
+          "remove-target",
+          "corrupt-target"
+        ]
+      }
+    },
+    {
+      "id": "ADV-NUMBERING-LEVEL-01",
+      "element": "numbering level rPrChange",
+      "operation": "reject",
+      "story": "numbering",
+      "assertions": {
+        "observable": true,
+        "mutationsDetected": [
+          "remove-target",
+          "corrupt-target"
+        ]
+      }
+    },
+    {
       "id": "ADV-NUMBERING-PLACEMENT-01",
       "element": "numberingChange",
       "operation": "validate",
@@ -1421,7 +1499,7 @@
     },
     {
       "id": "ADV-STORY-BOUNDARY-01",
-      "element": "footer story revisions",
+      "element": "unselected footer story revisions",
       "operation": "accept",
       "story": "footer",
       "assertions": {
@@ -1434,7 +1512,7 @@
     },
     {
       "id": "ADV-STORY-BOUNDARY-01",
-      "element": "footer story revisions",
+      "element": "unselected footer story revisions",
       "operation": "preserve",
       "story": "footer",
       "assertions": {
@@ -1447,7 +1525,7 @@
     },
     {
       "id": "ADV-STORY-BOUNDARY-01",
-      "element": "footer story revisions",
+      "element": "unselected footer story revisions",
       "operation": "reject",
       "story": "footer",
       "assertions": {
@@ -1460,7 +1538,7 @@
     },
     {
       "id": "ADV-STORY-BOUNDARY-01",
-      "element": "header story revisions",
+      "element": "unselected header story revisions",
       "operation": "accept",
       "story": "header",
       "assertions": {
@@ -1473,7 +1551,7 @@
     },
     {
       "id": "ADV-STORY-BOUNDARY-01",
-      "element": "header story revisions",
+      "element": "unselected header story revisions",
       "operation": "preserve",
       "story": "header",
       "assertions": {
@@ -1486,7 +1564,59 @@
     },
     {
       "id": "ADV-STORY-BOUNDARY-01",
-      "element": "header story revisions",
+      "element": "unselected header story revisions",
+      "operation": "reject",
+      "story": "header",
+      "assertions": {
+        "observable": true,
+        "mutationsDetected": [
+          "remove-target",
+          "corrupt-target"
+        ]
+      }
+    },
+    {
+      "id": "ADV-STORY-SELECTED-01",
+      "element": "selected footer story revisions",
+      "operation": "accept",
+      "story": "footer",
+      "assertions": {
+        "observable": true,
+        "mutationsDetected": [
+          "remove-target",
+          "corrupt-target"
+        ]
+      }
+    },
+    {
+      "id": "ADV-STORY-SELECTED-01",
+      "element": "selected footer story revisions",
+      "operation": "reject",
+      "story": "footer",
+      "assertions": {
+        "observable": true,
+        "mutationsDetected": [
+          "remove-target",
+          "corrupt-target"
+        ]
+      }
+    },
+    {
+      "id": "ADV-STORY-SELECTED-01",
+      "element": "selected header story revisions",
+      "operation": "accept",
+      "story": "header",
+      "assertions": {
+        "observable": true,
+        "mutationsDetected": [
+          "remove-target",
+          "corrupt-target"
+        ]
+      }
+    },
+    {
+      "id": "ADV-STORY-SELECTED-01",
+      "element": "selected header story revisions",
       "operation": "reject",
       "story": "header",
       "assertions": {

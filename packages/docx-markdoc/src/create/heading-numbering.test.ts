@@ -4,25 +4,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { OOXML, computeParagraphListLabels, parseNumberingXml, parseStylesXml, parseXml, type NumberingSpec, type ParagraphSpec } from '@usejunior/docx-core';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { defaultPdfRenderTools } from '../pdf/tools.js';
 import { runCreateCommand } from './cli-create.js';
 import { createDocumentFromMarkdoc, type CreationCertificate } from './create.js';
 import { lowerCreationMarkdoc } from './lower.js';
 import { comparePdfWords, projectSourceText } from './oracle.js';
-
-const TEST_FEATURE = 'add-created-heading-numbering';
-const test = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Issue 1250 numbered headings in created documents',
-  severity: 'critical',
-});
-const conforming = test
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.9.23' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.9.4' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.9.10' });
 
 const W = OOXML.W_NS;
 const EVIDENCE_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../scripts/oracle/word/evidence/issue-1250-word-16.114.json');
@@ -124,7 +112,10 @@ async function verificationFailure(promise: Promise<unknown>): Promise<CreationC
 const headingDefinition = (numbering: readonly NumberingSpec[] | undefined) => numbering!.find((definition) => definition.levels[0]!.pStyle !== undefined)!;
 
 describe('Traceability: numbered headings in created documents', () => {
-  conforming.openspec('[SDX-MDOC-HEADNUM-01] heading-numbers legal numbers headings and the clause lists under them with one style-linked definition')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.23
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.4
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.10
+  test(
     'Scenario: heading-numbers legal numbers headings and the clause lists under them with one style-linked definition',
     async () => {
       const created = await createDocumentFromMarkdoc(SOURCE);
@@ -184,7 +175,7 @@ describe('Traceability: numbered headings in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-HEADNUM-02] cross-references to numbered headings and their clauses show the numbers Word shows and renumber with them')(
+  test(
     'Scenario: cross-references to numbered headings and their clauses show the numbers Word shows and renumber with them',
     async () => {
       const created = await createDocumentFromMarkdoc(SOURCE);
@@ -227,7 +218,7 @@ describe('Traceability: numbered headings in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-HEADNUM-03] verification holds numbered headings and their references to the source')(
+  test(
     'Scenario: verification holds numbered headings and their references to the source',
     async () => {
       // The source projection numbers the headings and clauses from the source alone.
@@ -279,18 +270,21 @@ describe('Traceability: numbered headings in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-HEADNUM-04] heading numbering fails closed on sources Word would number differently')(
+  test(
     'Scenario: heading numbering fails closed on sources Word would number differently',
     async () => {
-      expect(await failure('---\nheading-numbers: outline\n---\n## A\n')).toEqual({ code: 'UNSUPPORTED_CREATION_FRONTMATTER' });
+      expect(await failure('---\nheading-numbers: outline\n---\n## A\n')).toEqual({ code: 'UNSUPPORTED_CREATION_FRONTMATTER', line: 2 });
       expect(await failure(`${LEGAL}# T\n\n### Orphan\n`)).toEqual({ code: 'HEADING_NUMBER_SKIPS_LEVEL', line: 6 });
-      expect(await failure(`${LEGAL}## ARTICLE IV Definitions\n`)).toEqual({ code: 'DUPLICATE_HEADING_NUMBER', line: 4 });
-      expect(await failure(`${LEGAL}## Definitions\n\n### Section 1.01 Terms\n`)).toEqual({ code: 'DUPLICATE_HEADING_NUMBER', line: 6 });
+      // A heading may start with its own number (#1798), not with another one, nor in a form create cannot read.
+      expect(await failure(`${LEGAL}## ARTICLE IV Definitions\n`)).toEqual({ code: 'HEADING_NUMBER_MISMATCH', line: 4 });
+      expect(await failure(`${LEGAL}## Definitions\n\n### Section 1.02 Terms\n`)).toEqual({ code: 'HEADING_NUMBER_MISMATCH', line: 6 });
+      expect(await failure(`${LEGAL}## Definitions\n\n### Section 1.01.Terms\n`)).toEqual({ code: 'DUPLICATE_HEADING_NUMBER', line: 6 });
       // Ordinary words after "Article", and statutory section references, are heading text, not a number.
       const admitted = await createDocumentFromMarkdoc(`${LEGAL}## Article Civil Rights\n\n## Article Integrity\n\n### Section 409A Matters\n\n## Articles of Incorporation\n\n## Article Légal\n\n## Article Me\u0301me\n\n### Section 1.409A Compliance\n\n### Section 1.409 Regulations\n\n### Section 1.04.5 Rules\n`);
       expect(admitted.readback.paragraphs).toEqual(['Article Civil Rights', 'Article Integrity', 'Section 409A Matters', 'Articles of Incorporation', 'Article Légal', 'Article Me\u0301me', 'Section 1.409A Compliance', 'Section 1.409 Regulations', 'Section 1.04.5 Rules']);
       expect(await failure(`${LEGAL}## Definitions\n\n### Section 2.04. Terms\n`)).toEqual({ code: 'DUPLICATE_HEADING_NUMBER', line: 6 });
-      expect(await failure(`${LEGAL}## Article XIV. Notices\n`)).toEqual({ code: 'DUPLICATE_HEADING_NUMBER', line: 4 });
+      expect(await failure(`${LEGAL}## Article XIV. Notices\n`)).toEqual({ code: 'HEADING_NUMBER_MISMATCH', line: 4 });
+      expect(await failure(`${LEGAL}## **ARTICLE I** Notices\n`)).toEqual({ code: 'DUPLICATE_HEADING_NUMBER', line: 4 });
       // Clauses restart at (a) under each heading; a list continues only the list before it under the same heading.
       expect(await failure(`${LEGAL}## A\n\n### S\n\n2. Two.\n`)).toEqual({ code: 'HEADING_LIST_START', line: 8 });
       expect(await failure(`${LEGAL}## A\n\n### S\n\n1. One.\n\nText.\n\n3. Three.\n`)).toEqual({ code: 'HEADING_LIST_START', line: 12 });
@@ -315,7 +309,7 @@ const realTools = defaultPdfRenderTools();
 const describeWithLibreOffice = realTools.resolve('soffice') && realTools.resolve('pdftotext') ? describe : describe.skip;
 
 describeWithLibreOffice('Traceability: numbered headings in a real LibreOffice PDF', () => {
-  test.openspec('[SDX-MDOC-HEADNUM-03] verification holds numbered headings and their references to the source')(
+  test(
     'Scenario: a real LibreOffice PDF of a document with numbered headings passes the PDF checks',
     async () => {
       const dir = await mkdtemp(path.join(os.tmpdir(), 'sdx-create-headnum-'));

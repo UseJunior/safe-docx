@@ -1,18 +1,11 @@
 import { readFile } from 'node:fs/promises';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import JSZip from 'jszip';
 import { buildDocxFromParts, buildSyntheticDocx, DocxDocument, OOXML, parseRelationshipEntries, parseXml } from '@usejunior/docx-core';
-import { testAllure } from '../../docx-core/src/testing/allure-test.js';
 import { compileMarkdoc } from './compile.js';
 import { importDocxToMarkdoc } from './import.js';
 import { requireMarkdoc } from './markdoc.js';
 
-const test = testAllure.epic('DOCX Markdoc').withLabels({ feature: 'Canonical annotations' });
-const commentsConformance = test
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.4.4' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.4.3' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.4.5' });
-const footnoteConformance = test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.11.14' });
 
 // These round trips build, compile and re-import real DOCX packages. They finish
 // well inside vitest's 5s default alone but overrun it when the whole suite runs
@@ -128,7 +121,10 @@ function relationshipEntries(xml: string): ReturnType<typeof parseRelationshipEn
 }
 
 describe('canonical annotation round trips', { timeout: LOAD_SENSITIVE_TIMEOUT_MS }, () => {
-  commentsConformance('[SDX-MDOC-82] imports and re-emits exact ranged comments with editable structured bodies', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.4
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
+  test('[SDX-MDOC-70][SDX-MDOC-73] imports and re-emits exact ranged comments with editable structured bodies', async () => {
     const imported = await importDocxToMarkdoc(await sourceWithComment(6, 10));
     const annotation = imported.annotations[0]!;
     expect(annotation).toMatchObject({
@@ -149,7 +145,10 @@ describe('canonical annotation round trips', { timeout: LOAD_SENSITIVE_TIMEOUT_M
     expect(comments[0]?.paragraphs[0]?.text).toBe('Edited note');
   });
 
-  commentsConformance('[SDX-MDOC-83] preserves point comments without guessing a selected range', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.4
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
+  test('[SDX-MDOC-84] preserves point comments without guessing a selected range', async () => {
     const imported = await importDocxToMarkdoc(await sourceWithComment(5, 5));
     expect(imported.annotations[0]?.sourceAnchor).toMatchObject({ kind: 'point', point: { offset: 5 } });
     const markdoc = imported.markdoc.replace('source-presentation="comment"', 'source-presentation="comment" presentation="comment"');
@@ -160,7 +159,8 @@ describe('canonical annotation round trips', { timeout: LOAD_SENSITIVE_TIMEOUT_M
     expect(result.certificate.annotationRendering.dispositions[0]).toMatchObject({ as: 'comment', lossy: false });
   });
 
-  footnoteConformance('[SDX-MDOC-84] imports footnotes as substantive exact points and requires explicit conversion choices', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.14
+  test('[SDX-MDOC-71][SDX-MDOC-79] imports footnotes as substantive exact points and requires explicit conversion choices', async () => {
     const imported = await importDocxToMarkdoc(await sourceWithFootnote(7));
     expect(imported.annotations[0]).toMatchObject({
       semanticRole: 'substantive-footnote', audience: 'unspecified', sourcePresentation: 'footnote',
@@ -177,11 +177,10 @@ describe('canonical annotation round trips', { timeout: LOAD_SENSITIVE_TIMEOUT_M
     expect(result.certificate.annotationRendering.dispositions[0]).toMatchObject({ as: 'comment', lossy: false });
   });
 
-  const runStyleConformance = test
-    .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.2.29' })
-    .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.2.38' });
 
-  runStyleConformance('[SDX-MDOC-101] preserves inherited named run styles and direct sizes across annotation projections', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.38
+  test('[SDX-MDOC-101] preserves inherited named run styles and direct sizes across annotation projections', async () => {
     const source = await sourceWithNamedStyleComment([
       '<w:style w:type="character" w:styleId="AnnotationParent"><w:name w:val="Annotation Parent"/><w:rPr><w:b/><w:color w:val="884400"/></w:rPr></w:style>',
       '<w:style w:type="character" w:styleId="AnnotationChild"><w:name w:val="Annotation Child"/><w:basedOn w:val="AnnotationParent"/></w:style>',
@@ -207,7 +206,9 @@ describe('canonical annotation round trips', { timeout: LOAD_SENSITIVE_TIMEOUT_M
     expect(footnoteXml).toContain('<w:sz w:val="18"/>');
   });
 
-  runStyleConformance('[SDX-MDOC-102] rejects missing and cyclic named annotation styles', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.38
+  test('[SDX-MDOC-102] rejects missing and cyclic named annotation styles', async () => {
     await expect(importDocxToMarkdoc(await sourceWithNamedStyleComment(''))).rejects.toMatchObject({
       code: 'ANNOTATION_IMPORT_UNSUPPORTED', details: { annotationId: 'comment:0', reason: 'missing-style' },
     });
@@ -224,7 +225,9 @@ describe('canonical annotation round trips', { timeout: LOAD_SENSITIVE_TIMEOUT_M
     });
   });
 
-  runStyleConformance('keeps a direct colour and size that restate the document defaults over a named style (#753)', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.38
+  test('keeps a direct colour and size that restate the document defaults over a named style (#753)', async () => {
     // docDefaults: red, 12pt, Times New Roman. The character style turns the
     // run blue at 9pt. The run then restates red and 12pt directly, so its
     // effective formatting equals the document defaults but differs from the
@@ -272,7 +275,9 @@ describe('canonical annotation round trips', { timeout: LOAD_SENSITIVE_TIMEOUT_M
     }
   }, LOAD_SENSITIVE_TIMEOUT_MS);
 
-  runStyleConformance('[SDX-MDOC-103] admits real ILPA style runs and external hyperlinks before the next bookmark boundary', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.38
+  test('[SDX-MDOC-103] admits real ILPA style runs and external hyperlinks before the next bookmark boundary', async () => {
     const wof = await readFile(new URL('../../../tests/test_documents/redline/ILPA-Model-Limited-Partnership-Agreement-WOF_v2.docx', import.meta.url));
     await expect(importDocxToMarkdoc(wof)).rejects.toMatchObject({
       code: 'ANNOTATION_IMPORT_UNSUPPORTED', details: { annotationId: 'footnote:19', element: 'w:bookmarkStart' },
@@ -286,12 +291,11 @@ describe('canonical annotation round trips', { timeout: LOAD_SENSITIVE_TIMEOUT_M
       .toContainEqual(expect.objectContaining({ hyperlink: { destination: PRIMARY_LINK.replace('example.com/annotation-primary', 'ilpa.org/wp-content/uploads/2017/06/ILPA-Subscription-Lines-of-Credit-and-Alignment-of-Interests-June-2017.pdf') } }));
   }, REAL_ILPA_DOCUMENT_TIMEOUT_MS);
 
-  const hyperlinkConformance = test
-    .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.22' })
-    .conformance({ spec: 'ECMA-376', edition: 5, part: 2, section: '6.5.2.3' })
-    .conformance({ spec: 'ECMA-376', edition: 5, part: 2, section: '6.5.3.4' });
 
-  hyperlinkConformance('[SDX-MDOC-104] preserves external links and formatting across all annotation projections', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.22
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.2.3
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
+  test('[SDX-MDOC-104] preserves external links and formatting across all annotation projections', async () => {
     for (const source of ['comment', 'footnote'] as const) {
       const imported = await importDocxToMarkdoc(await sourceWithLinkedAnnotation(source));
       const linkedRuns = imported.annotations[0]!.body[0]!.runs.filter((run) => run.hyperlink);
@@ -327,7 +331,10 @@ describe('canonical annotation round trips', { timeout: LOAD_SENSITIVE_TIMEOUT_M
     }
   });
 
-  hyperlinkConformance('keeps reserved Markdoc characters in destinations and authors exact across the round trip', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.22
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.2.3
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
+  test('keeps reserved Markdoc characters in destinations and authors exact across the round trip', async () => {
     const destination = 'https://example.com/search?a=1&b=2&q="quoted"\\path';
     const base = await buildSyntheticDocx({ paragraphs: ['Alpha beta gamma.'] });
     const document = await DocxDocument.load(base);
@@ -354,7 +361,10 @@ describe('canonical annotation round trips', { timeout: LOAD_SENSITIVE_TIMEOUT_M
     }
   });
 
-  hyperlinkConformance('[SDX-MDOC-105] allocates repeated annotation destinations deterministically across relationship collisions', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.22
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.2.3
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
+  test('[SDX-MDOC-105] allocates repeated annotation destinations deterministically across relationship collisions', async () => {
     const source = await sourceWithLinkedAnnotation('footnote');
     const collided = await withDestinationRelationshipCollision(source, 'comment');
     const imported = await importDocxToMarkdoc(collided);
@@ -377,7 +387,10 @@ describe('canonical annotation round trips', { timeout: LOAD_SENSITIVE_TIMEOUT_M
     expect(secondRels).toBe(firstRels);
   });
 
-  hyperlinkConformance('[SDX-MDOC-106] rejects malformed and invalid external annotation hyperlink relationships', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.22
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.2.3
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
+  test('[SDX-MDOC-106] rejects malformed and invalid external annotation hyperlink relationships', async () => {
     const source = await sourceWithLinkedAnnotation('comment');
     const cases: Array<{ reason: string; mutatePart?: (xml: string) => string; mutateRels?: (xml: string) => string }> = [
       { reason: 'missing-hyperlink-id', mutatePart: (xml) => xml.replace(/ r:id="rId1"/u, '') },
@@ -399,7 +412,10 @@ describe('canonical annotation round trips', { timeout: LOAD_SENSITIVE_TIMEOUT_M
     }
   });
 
-  hyperlinkConformance('[SDX-MDOC-107] keeps internal annotation anchors and bookmark markers fail-closed', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.22
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.2.3
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
+  test('[SDX-MDOC-107] keeps internal annotation anchors and bookmark markers fail-closed', async () => {
     const source = await sourceWithLinkedAnnotation('comment');
     const anchorZip = await JSZip.loadAsync(source);
     const commentXml = await anchorZip.file('word/comments.xml')!.async('string');
@@ -422,7 +438,10 @@ describe('canonical annotation round trips', { timeout: LOAD_SENSITIVE_TIMEOUT_M
     ['deal-by-deal', '../../../tests/test_documents/redline/ILPA-Model-Limited-Parnership-Agreement-Deal-By-Deal_v1.docx'],
   ] as const) {
     for (const destination of ['comment', 'footnote'] as const) {
-      hyperlinkConformance('projects bookmark-stripped ' + label + ' ILPA hyperlinks as ' + destination + ' with valid destination-part relationships', async () => {
+      // @conformance ECMA-376 edition 5, Part 1 § 17.16.22
+      // @conformance ECMA-376 edition 5, Part 2 § 6.5.2.3
+      // @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
+      test('projects bookmark-stripped ' + label + ' ILPA hyperlinks as ' + destination + ' with valid destination-part relationships', async () => {
         const expectedDestination = 'https://ilpa.org/wp-content/uploads/2017/06/ILPA-Subscription-Lines-of-Credit-and-Alignment-of-Interests-June-2017.pdf';
         const expectedText = expectedDestination;
         const source = await withoutFootnoteBookmarks(await readFile(new URL(fixture, import.meta.url)));
@@ -453,7 +472,8 @@ describe('canonical annotation round trips', { timeout: LOAD_SENSITIVE_TIMEOUT_M
     }
   }
 
-  footnoteConformance('[SDX-MDOC-85] switches profiles and style-only recompiles from one immutable annotation', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.14
+  test('[SDX-MDOC-85] switches profiles and style-only recompiles from one immutable annotation', async () => {
     const imported = await importDocxToMarkdoc(await sourceWithComment(0, 5));
     const parsed = requireMarkdoc(imported.markdoc);
     parsed.annotations[0]!.audience = 'internal';
@@ -482,7 +502,10 @@ describe('canonical annotation round trips', { timeout: LOAD_SENSITIVE_TIMEOUT_M
     expect(result.certificate.annotationRendering.warnings[0]).toContain('intentionally absent');
   });
 
-  commentsConformance('[SDX-MDOC-86] retains reply topology and fails closed when the parent projection is incompatible', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.4
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
+  test('[SDX-MDOC-86] retains reply topology and fails closed when the parent projection is incompatible', async () => {
     const imported = await importDocxToMarkdoc(await sourceWithComment(0, 5, true));
     expect(imported.annotations[1]?.replyParentId).toBe(imported.annotations[0]?.id);
     const explicitComments = imported.markdoc.replaceAll('source-presentation="comment"', 'source-presentation="comment" presentation="comment"');
@@ -494,7 +517,7 @@ describe('canonical annotation round trips', { timeout: LOAD_SENSITIVE_TIMEOUT_M
     expect(footnotes.certificate.annotationRendering.dispositions[1]).toMatchObject({ lossy: true });
   });
 
-  test('[SDX-MDOC-87] fails closed for unrouted unspecified annotations and ambiguous edited anchors', async () => {
+  test('[SDX-MDOC-77][SDX-MDOC-80] fails closed for unrouted unspecified annotations and ambiguous edited anchors', async () => {
     const imported = await importDocxToMarkdoc(await sourceWithComment(7, 8));
     await expect(compileMarkdoc(imported.anchoredSource, imported.markdoc)).rejects.toMatchObject({ code: 'UNROUTED_ANNOTATION' });
     const paragraph = requireMarkdoc(imported.markdoc).scaffold[0]!;
@@ -506,7 +529,10 @@ describe('canonical annotation round trips', { timeout: LOAD_SENSITIVE_TIMEOUT_M
     });
   });
 
-  commentsConformance('[SDX-MDOC-88] remaps an anchor after an unambiguous operative-text edit', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.4
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
+  test('[SDX-MDOC-88] remaps an anchor after an unambiguous operative-text edit', async () => {
     const imported = await importDocxToMarkdoc(await sourceWithComment(11, 16));
     const paragraph = requireMarkdoc(imported.markdoc).scaffold[0]!;
     const edited = imported.markdoc
@@ -519,7 +545,10 @@ describe('canonical annotation round trips', { timeout: LOAD_SENSITIVE_TIMEOUT_M
     expect(result.ir.annotations[0]?.sourceAnchor).toMatchObject({ kind: 'range', start: { offset: 11 }, end: { offset: 16 } });
   });
 
-  commentsConformance('[SDX-MDOC-90] rejects unsupported bodies and orphan reply topology atomically', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.4
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
+  test('[SDX-MDOC-72][SDX-MDOC-81] rejects unsupported bodies and orphan reply topology atomically', async () => {
     const source = await sourceWithComment(0, 5, true);
     const unsupportedZip = await JSZip.loadAsync(source);
     const commentsXml = await unsupportedZip.file('word/comments.xml')!.async('string');
@@ -556,7 +585,10 @@ describe('canonical annotation round trips', { timeout: LOAD_SENSITIVE_TIMEOUT_M
     }
   }, LOAD_SENSITIVE_TIMEOUT_MS);
 
-  commentsConformance('[SDX-MDOC-82][SDX-MDOC-90] imports and round-trips Google Docs export comments with paragraph layout properties while rejecting content-bearing pPr children', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.4
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
+  test('[SDX-MDOC-72] imports and round-trips Google Docs export comments with paragraph layout properties while rejecting content-bearing pPr children', async () => {
     const source = await sourceWithComment(6, 10);
     const googleExportZip = await JSZip.loadAsync(source);
     const commentsXml = await googleExportZip.file('word/comments.xml')!.async('string');

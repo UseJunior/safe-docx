@@ -1,18 +1,13 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import {
   compareDocuments,
   type AncillaryFieldEvidence,
   type CompareResult,
   type CompareStats,
+  type ComparisonDiagnostics,
   type UnrepresentedChange,
 } from './index.js';
 import { buildDocxFromBodyXml, paragraphWithText } from './testing/ooxml-fixtures.js';
-import { testAllure } from './testing/allure-test.js';
-
-const TEST_FEATURE = 'Refactor Tagged Tree Spine';
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE });
 
 type ExpectedCompareResult = {
   document: Buffer;
@@ -20,6 +15,7 @@ type ExpectedCompareResult = {
   engine: 'tagged-tree';
   unrepresentedChanges?: UnrepresentedChange[];
   ancillaryFieldEvidence?: AncillaryFieldEvidence;
+  diagnostics?: ComparisonDiagnostics;
 };
 
 type TypesEqual<Left, Right> =
@@ -48,7 +44,7 @@ const RETIRED_RESULT_FIELDS = [
 ] as const;
 
 describe('public comparison result metadata', () => {
-  test.openspec('Public comparison reports only tagged result metadata')(
+  test(
     'returns truthful tagged metadata and no retired engine, mode, or fallback fields',
     async () => {
       const [original, revised] = await Promise.all([
@@ -64,10 +60,13 @@ describe('public comparison result metadata', () => {
       expect(result.engine).toBe('tagged-tree');
       expect(Object.keys(result).sort()).toEqual([
         'ancillaryFieldEvidence',
+        'diagnostics',
         'document',
         'engine',
         'stats',
       ]);
+      // A one-word edit takes no fallback.
+      expect(result.diagnostics).toEqual({ degradations: [] });
       for (const field of RETIRED_RESULT_FIELDS) {
         expect(Object.hasOwn(result, field), field).toBe(false);
       }

@@ -1,11 +1,7 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import JSZip from 'jszip';
-import { testAllure, type AllureBddContext } from './helpers/allure-test.js';
 import { DocxDocument } from '../src/primitives/document.js';
 import { OOXML, W } from '../src/primitives/namespaces.js';
-
-const TEST_FEATURE = 'add-apply-plan-and-style-source';
-const test = testAllure.epic('DOCX Primitives').withLabels({ feature: TEST_FEATURE });
 
 function makeDocXml(bodyXml: string): string {
   return (
@@ -73,9 +69,9 @@ function getFirstRunFormattingTags(paragraph: Element): string[] {
 }
 
 describe('Traceability: insertParagraph styleSourceId', () => {
-  test.openspec('styleSourceId clones pPr from specified paragraph')(
+  test(
     'styleSourceId clones pPr from specified paragraph',
-    async ({ given, when, then, attachPrettyJson }: AllureBddContext) => {
+    async () => {
       const bodyXml = [
         '<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:spacing w:before="0" w:after="0"/></w:pPr><w:r><w:t>Anchor</w:t></w:r></w:p>',
         '<w:p><w:pPr><w:pStyle w:val="BodyText"/><w:spacing w:before="120" w:after="360"/></w:pPr><w:r><w:t>Style Source</w:t></w:r></w:p>',
@@ -84,26 +80,23 @@ describe('Traceability: insertParagraph styleSourceId', () => {
       let doc!: DocxDocument;
       let anchorId = '';
       let styleSourceId = '';
-      await given('anchor and style-source paragraphs with different paragraph properties', async () => {
+      {
         doc = await DocxDocument.load(await makeDocxBuffer(bodyXml));
         doc.insertParagraphBookmarks('style-source-ppr');
         const refs = doc.readParagraphs().paragraphs;
         anchorId = refs[0]!.id;
         styleSourceId = refs[1]!.id;
-      });
+      }
 
       let result!: ReturnType<DocxDocument['insertParagraph']>;
-      await when('insertParagraph is called with styleSourceId set to the style-source paragraph', async () => {
-        result = doc.insertParagraph({
-          positionalAnchorNodeId: anchorId,
-          relativePosition: 'AFTER',
-          newText: 'Inserted paragraph',
-          styleSourceId,
-        });
-        await attachPrettyJson('insert-paragraph-style-source-ppr-result', result);
+      result = doc.insertParagraph({
+        positionalAnchorNodeId: anchorId,
+        relativePosition: 'AFTER',
+        newText: 'Inserted paragraph',
+        styleSourceId,
       });
 
-      await then('the inserted paragraph clones style-source pPr and is positioned relative to the anchor', () => {
+      {
         const inserted = doc.getParagraphElementById(result.newParagraphId);
         expect(inserted).toBeTruthy();
         const insertedStyleId = getParagraphStyleId(inserted!);
@@ -113,13 +106,13 @@ describe('Traceability: insertParagraph styleSourceId', () => {
 
         const orderedIds = doc.readParagraphs().paragraphs.map((p) => p.id);
         expect(orderedIds.indexOf(result.newParagraphId)).toBe(orderedIds.indexOf(anchorId) + 1);
-      });
+      }
     },
   );
 
-  test.openspec('styleSourceId selects template run from style source')(
+  test(
     'styleSourceId selects template run from style source',
-    async ({ given, when, then, attachPrettyJson }: AllureBddContext) => {
+    async () => {
       const bodyXml = [
         '<w:p><w:r><w:rPr><w:u w:val="single"/></w:rPr><w:t>Anchor</w:t></w:r></w:p>',
         [
@@ -133,40 +126,37 @@ describe('Traceability: insertParagraph styleSourceId', () => {
       let doc!: DocxDocument;
       let anchorId = '';
       let styleSourceId = '';
-      await given('a style-source paragraph with multiple runs and distinct run formatting', async () => {
+      {
         doc = await DocxDocument.load(await makeDocxBuffer(bodyXml));
         doc.insertParagraphBookmarks('style-source-template-run');
         const refs = doc.readParagraphs().paragraphs;
         anchorId = refs[0]!.id;
         styleSourceId = refs[1]!.id;
-      });
+      }
 
       let result!: ReturnType<DocxDocument['insertParagraph']>;
-      await when('insertParagraph is called with styleSourceId', async () => {
-        result = doc.insertParagraph({
-          positionalAnchorNodeId: anchorId,
-          relativePosition: 'AFTER',
-          newText: 'Inserted via style source',
-          styleSourceId,
-        });
+      result = doc.insertParagraph({
+        positionalAnchorNodeId: anchorId,
+        relativePosition: 'AFTER',
+        newText: 'Inserted via style source',
+        styleSourceId,
       });
 
-      await then('the inserted run formatting is cloned from the style-source template run', async () => {
+      {
         const inserted = doc.getParagraphElementById(result.newParagraphId);
         expect(inserted).toBeTruthy();
         const tags = getFirstRunFormattingTags(inserted!);
-        await attachPrettyJson('insert-paragraph-style-source-template-run-tags', { tags });
 
         expect(tags).toContain('i');
         expect(tags).not.toContain('b');
         expect(tags).not.toContain('u');
-      });
+      }
     },
   );
 
-  test.openspec('styleSourceId not found falls back to anchor')(
+  test(
     'styleSourceId not found falls back to anchor',
-    async ({ given, when, then, attachPrettyJson }: AllureBddContext) => {
+    async () => {
       const bodyXml = [
         '<w:p><w:pPr><w:pStyle w:val="HeadingFallback"/></w:pPr><w:r><w:rPr><w:u w:val="single"/></w:rPr><w:t>Anchor</w:t></w:r></w:p>',
         '<w:p><w:pPr><w:pStyle w:val="BodyIgnored"/></w:pPr><w:r><w:rPr><w:i/></w:rPr><w:t>Style Source</w:t></w:r></w:p>',
@@ -174,41 +164,36 @@ describe('Traceability: insertParagraph styleSourceId', () => {
 
       let doc!: DocxDocument;
       let anchorId = '';
-      await given('a styleSourceId that does not exist in the document', async () => {
-        doc = await DocxDocument.load(await makeDocxBuffer(bodyXml));
-        doc.insertParagraphBookmarks('style-source-fallback');
-        anchorId = doc.readParagraphs().paragraphs[0]!.id;
-      });
+      doc = await DocxDocument.load(await makeDocxBuffer(bodyXml));
+      doc.insertParagraphBookmarks('style-source-fallback');
+      anchorId = doc.readParagraphs().paragraphs[0]!.id;
 
       let result!: ReturnType<DocxDocument['insertParagraph']>;
-      await when('insertParagraph is called with the missing styleSourceId', async () => {
-        result = doc.insertParagraph({
-          positionalAnchorNodeId: anchorId,
-          relativePosition: 'AFTER',
-          newText: 'Inserted with fallback',
-          styleSourceId: '_bk_missing_style_source',
-        });
+      result = doc.insertParagraph({
+        positionalAnchorNodeId: anchorId,
+        relativePosition: 'AFTER',
+        newText: 'Inserted with fallback',
+        styleSourceId: '_bk_missing_style_source',
       });
 
-      await then('the primitive falls back to anchor formatting and sets styleSourceFallback=true', async () => {
+      {
         expect(result.styleSourceFallback).toBe(true);
         const inserted = doc.getParagraphElementById(result.newParagraphId);
         expect(inserted).toBeTruthy();
 
         const styleId = getParagraphStyleId(inserted!);
         const tags = getFirstRunFormattingTags(inserted!);
-        await attachPrettyJson('insert-paragraph-style-source-fallback', { styleId, tags });
 
         expect(styleId).toBe('HeadingFallback');
         expect(tags).toContain('u');
         expect(tags).not.toContain('i');
-      });
+      }
     },
   );
 
-  test.openspec('styleSourceId omitted preserves existing behavior')(
+  test(
     'styleSourceId omitted preserves existing behavior',
-    async ({ given, when, then, attachPrettyJson }: AllureBddContext) => {
+    async () => {
       const bodyXml = [
         '<w:p><w:pPr><w:pStyle w:val="AnchorDefault"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>Anchor</w:t></w:r></w:p>',
         '<w:p><w:pPr><w:pStyle w:val="OtherStyle"/></w:pPr><w:r><w:rPr><w:i/></w:rPr><w:t>Other</w:t></w:r></w:p>',
@@ -216,34 +201,29 @@ describe('Traceability: insertParagraph styleSourceId', () => {
 
       let doc!: DocxDocument;
       let anchorId = '';
-      await given('anchor and non-anchor paragraphs with different formatting', async () => {
-        doc = await DocxDocument.load(await makeDocxBuffer(bodyXml));
-        doc.insertParagraphBookmarks('style-source-omitted');
-        anchorId = doc.readParagraphs().paragraphs[0]!.id;
-      });
+      doc = await DocxDocument.load(await makeDocxBuffer(bodyXml));
+      doc.insertParagraphBookmarks('style-source-omitted');
+      anchorId = doc.readParagraphs().paragraphs[0]!.id;
 
       let result!: ReturnType<DocxDocument['insertParagraph']>;
-      await when('insertParagraph is called without styleSourceId', async () => {
-        result = doc.insertParagraph({
-          positionalAnchorNodeId: anchorId,
-          relativePosition: 'AFTER',
-          newText: 'Inserted without style source',
-        });
+      result = doc.insertParagraph({
+        positionalAnchorNodeId: anchorId,
+        relativePosition: 'AFTER',
+        newText: 'Inserted without style source',
       });
 
-      await then('anchor formatting is used and styleSourceFallback is not set', async () => {
+      {
         expect(result.styleSourceFallback).toBeUndefined();
         const inserted = doc.getParagraphElementById(result.newParagraphId);
         expect(inserted).toBeTruthy();
 
         const styleId = getParagraphStyleId(inserted!);
         const tags = getFirstRunFormattingTags(inserted!);
-        await attachPrettyJson('insert-paragraph-style-source-omitted', { styleId, tags });
 
         expect(styleId).toBe('AnchorDefault');
         expect(tags).toContain('b');
         expect(tags).not.toContain('i');
-      });
+      }
     },
   );
 });

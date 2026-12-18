@@ -8,6 +8,7 @@
 
 import { XMLSerializer } from '@xmldom/xmldom';
 import { OOXML, W } from './namespaces.js';
+import { appendAll } from './bounded_spread.js';
 
 export type MergeRunsResult = {
   runsMerged: number;
@@ -215,7 +216,7 @@ function collectMergeableRunGroups(paragraph: Element): Element[][] {
     const wrappers = Array.from(
       paragraph.getElementsByTagNameNS(OOXML.W_NS, local),
     );
-    containers.push(...wrappers);
+    appendAll(containers, wrappers);
   }
 
   for (const container of containers) {

@@ -17,6 +17,7 @@ import { OOXML } from '../primitives/namespaces.js';
 import { parseXml } from '../primitives/xml.js';
 import { DocxZip } from '../primitives/zip.js';
 import { FieldTraversal } from '../shared/field-structure.js';
+import { appendAll } from '../primitives/bounded_spread.js';
 
 export type StructuralIssue = {
   check:
@@ -84,8 +85,8 @@ export async function checkGeneratedPackage(
   ];
   const duplicateNames = checkBookmarkNameUniqueness(contents);
   const warnings: StructuralIssue[] = [];
-  if (options.duplicateBookmarkNames === 'warning') warnings.push(...duplicateNames);
-  else issues.push(...duplicateNames);
+  if (options.duplicateBookmarkNames === 'warning') appendAll(warnings, duplicateNames);
+  else appendAll(issues, duplicateNames);
   return { ok: issues.length === 0, issues, warnings };
 }
 

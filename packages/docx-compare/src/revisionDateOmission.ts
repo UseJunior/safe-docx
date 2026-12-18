@@ -1,6 +1,16 @@
 /**
- * Support for `CompareOptions.date: null`, which publishes the comparison's
- * own revisions without a `w:date` attribute.
+ * The placeholder revision date every comparison runs with, and its
+ * replacement in the finished package.
+ *
+ * A comparison stamps its own revisions with a placeholder timestamp that
+ * occurs in neither input package. The stamp then marks exactly the
+ * revisions this comparison wrote, through nested-story saves and reloads,
+ * so they can be told apart from preserved revisions of the same author and
+ * date (a redline compared again). At the end the stamp becomes the real
+ * date, or under `CompareOptions.date: null` is removed.
+ *
+ * `date: null` publishes the comparison's own revisions without a `w:date`
+ * attribute.
  *
  * `w:date` is optional on every CT_TrackChange-derived revision element, so a
  * dateless revision is valid. The move-range start markers
@@ -56,10 +66,18 @@ export async function choosePlaceholderRevisionDate(inputs: readonly Buffer[]): 
     // literal character, so the encoded form would otherwise hide a collision.
     for (const { xml } of await packageXmlParts(archive)) texts.push(xml, decodeXmlReferences(xml));
   }
+  // Collect every stamp-shaped string once. Two stamps cannot overlap (their
+  // separators sit at fixed offsets), so this set holds every stamp a
+  // substring search would find, and the search below takes at most one step
+  // per collected stamp instead of rescanning every part per step (branch
+  // review: 16,000 consecutive stamps took 0.6 s and grew quadratically).
+  const present = new Set<string>();
+  for (const text of texts) {
+    for (const match of text.matchAll(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z/gu)) present.add(match[0]);
+  }
   for (let offset = 0; ; offset += 1) {
     const candidate = new Date(FIRST_PLACEHOLDER_MS + offset * 1000);
-    const stamp = formatDate(candidate);
-    if (!texts.some((xml) => xml.includes(stamp))) return candidate;
+    if (!present.has(formatDate(candidate))) return candidate;
   }
 }
 
@@ -77,35 +95,59 @@ const DATE_REQUIRED_LOCAL_NAMES = new Set(['moveFromRangeStart', 'moveToRangeSta
 const XML_DECLARATION = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 
 /**
- * Remove every WordprocessingML `date` attribute whose value is the
- * placeholder, except on move-range start markers, where it becomes
- * {@link MOVE_RANGE_NEUTRAL_DATE}. The part is parsed so only real attributes are touched, never
- * text or another attribute's value that happens to spell the same stamp.
+ * Replace every WordprocessingML `date` attribute whose value is the
+ * placeholder with `replacement`'s stamp, or, when `replacement` is null,
+ * remove it, except on move-range start markers, where it becomes
+ * {@link MOVE_RANGE_NEUTRAL_DATE}.
+ *
+ * The placeholder occurs in neither input and the comparison writes it only
+ * as the `w:date` attribute of elements it creates, which the serializer
+ * always spells ` w:date="<stamp>"`; so an exact replacement of that text
+ * touches nothing else, and needs no parse. A part where the stamp is still
+ * present afterwards, spelled some other way, is rewritten through the
+ * parser instead, which only ever touches real attributes.
  */
-export async function omitPlaceholderRevisionDates(document: Buffer, placeholder: Date): Promise<Buffer> {
+export async function finalizePlaceholderRevisionDates(
+  document: Buffer,
+  placeholder: Date,
+  replacement: Date | null,
+): Promise<Buffer> {
   const stamp = formatDate(placeholder);
+  const attribute = ` w:date="${stamp}"`;
+  const replacementAttribute = replacement === null ? '' : ` w:date="${formatDate(replacement)}"`;
   const archive = await DocxArchive.load(document);
   let changed = false;
   for (const { path, xml } of await packageXmlParts(archive)) {
     if (!xml.includes(stamp)) continue;
-    const doc = parseXml(xml);
-    let removed = 0;
-    const elements = doc.getElementsByTagName('*');
-    for (let index = 0; index < elements.length; index++) {
-      const element = elements[index]!;
-      if (element.getAttributeNS(W_NS, 'date') === stamp) {
-        if (element.namespaceURI === W_NS && DATE_REQUIRED_LOCAL_NAMES.has(element.localName ?? '')) {
-          element.setAttributeNS(W_NS, 'w:date', MOVE_RANGE_NEUTRAL_DATE);
-        } else {
-          element.removeAttributeNS(W_NS, 'date');
-        }
-        removed += 1;
-      }
-    }
-    if (removed === 0) continue;
-    const serialized = serializeXml(doc);
-    archive.setFile(path, serialized.startsWith('<?xml') ? serialized : XML_DECLARATION + serialized);
+    let rewritten = replacement === null
+      ? xml.replace(MOVE_RANGE_START_TAG, (tag) => tag.split(attribute).join(` w:date="${MOVE_RANGE_NEUTRAL_DATE}"`))
+      : xml;
+    rewritten = rewritten.split(attribute).join(replacementAttribute);
+    if (rewritten.includes(stamp)) rewritten = rewriteDatesThroughParser(xml, stamp, replacement);
+    archive.setFile(path, rewritten);
     changed = true;
   }
   return changed ? archive.save() : document;
+}
+
+/** A `w:moveFromRangeStart` / `w:moveToRangeStart` start tag; attribute values are double-quoted by the serializer. */
+const MOVE_RANGE_START_TAG = /<w:move(?:From|To)RangeStart(?:\s+[^\s=/>]+="[^"]*")*\s*\/?>/gu;
+
+function rewriteDatesThroughParser(xml: string, stamp: string, replacement: Date | null): string {
+  const replacementStamp = replacement === null ? null : formatDate(replacement);
+  const doc = parseXml(xml);
+  const elements = doc.getElementsByTagName('*');
+  for (let index = 0; index < elements.length; index++) {
+    const element = elements[index]!;
+    if (element.getAttributeNS(W_NS, 'date') !== stamp) continue;
+    if (replacementStamp !== null) {
+      element.setAttributeNS(W_NS, 'w:date', replacementStamp);
+    } else if (element.namespaceURI === W_NS && DATE_REQUIRED_LOCAL_NAMES.has(element.localName ?? '')) {
+      element.setAttributeNS(W_NS, 'w:date', MOVE_RANGE_NEUTRAL_DATE);
+    } else {
+      element.removeAttributeNS(W_NS, 'date');
+    }
+  }
+  const serialized = serializeXml(doc);
+  return serialized.startsWith('<?xml') ? serialized : XML_DECLARATION + serialized;
 }

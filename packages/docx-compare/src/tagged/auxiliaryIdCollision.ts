@@ -40,6 +40,7 @@
 import { XMLSerializer } from '@xmldom/xmldom';
 import { parseXml } from '@usejunior/docx-core';
 import type { DocxArchive } from '@usejunior/docx-core';
+import { isReservedNoteEntry } from './reservedNoteEntry.js';
 
 const serializer = new XMLSerializer();
 
@@ -115,15 +116,6 @@ export interface RenumberedAuxiliaryId {
   toId: string;
 }
 
-/**
- * Footnote/endnote separator entries exist in virtually every document and
- * are never anchored from document.xml; renumbering them would only churn
- * IDs Word expects to find.
- */
-function isSeparatorEntry(el: Element): boolean {
-  const type = el.getAttribute('w:type');
-  return type === 'separator' || type === 'continuationSeparator';
-}
 
 function trackMaxNumericId(value: string | null, current: number): number {
   if (!value) return current;
@@ -336,7 +328,9 @@ export async function renumberCollidingAuxiliaryIds(
     for (const [id, revisedEntry] of revisedParsed.entries) {
       const originalEntry = originalParsed.entries.get(id);
       if (!originalEntry) continue;
-      if (isSeparatorEntry(originalEntry) || isSeparatorEntry(revisedEntry)) continue;
+      // Reserved entries are never cited and settings.xml names them by id;
+      // renumbering one leaves that id dangling.
+      if (isReservedNoteEntry(originalEntry) || isReservedNoteEntry(revisedEntry)) continue;
       // Both parts went through the same parse, so serialization is a
       // canonical-enough content identity. xmldom preserves source attribute
       // order, so two byte-different but semantically identical entries DO

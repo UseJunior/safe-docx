@@ -6,11 +6,9 @@
  * deleted content referencing those definitions.
  */
 
-import { describe, expect } from 'vitest';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Auxiliary Part Merging' });
-import { compareDocumentsAtomizer as compareDocuments } from '@usejunior/docx-compare';
+import { compareDocuments } from '@usejunior/docx-compare';
 import { buildSyntheticDocx, getResultParts } from './synthetic-docx-fixture.js';
 
 function countOccurrences(xml: string, pattern: RegExp): number {
@@ -23,28 +21,23 @@ function countOccurrences(xml: string, pattern: RegExp): number {
 
 describe('Inplace Auxiliary Part Merging', () => {
   describe('Comment merging — part absent in revised', () => {
-    test('merges comment definition and bootstraps OPC metadata', async ({ given, when, then }: AllureBddContext) => {
+    test('merges comment definition and bootstraps OPC metadata', async () => {
       let original: Buffer, revised: Buffer;
-      await given('original document has a commented paragraph and revised has none', async () => {
-        // Original: paragraph with a comment
-        original = await buildSyntheticDocx({
-          paragraphs: ['First paragraph', 'Commented paragraph', 'Third paragraph'],
-          commentOnParagraph: 1,
-          commentText: 'Review needed',
-          commentAuthor: 'Reviewer',
-        });
+      original = await buildSyntheticDocx({
+        paragraphs: ['First paragraph', 'Commented paragraph', 'Third paragraph'],
+        commentOnParagraph: 1,
+        commentText: 'Review needed',
+        commentAuthor: 'Reviewer',
+      });
 
-        // Revised: same paragraphs, no comments at all
-        revised = await buildSyntheticDocx({
-          paragraphs: ['First paragraph', 'Commented paragraph', 'Third paragraph'],
-        });
+      // Revised: same paragraphs, no comments at all
+      revised = await buildSyntheticDocx({
+        paragraphs: ['First paragraph', 'Commented paragraph', 'Third paragraph'],
       });
       let result: Awaited<ReturnType<typeof compareDocuments>>;
-      await when('documents are compared in inplace mode', async () => {
-        result = await compareDocuments(original, revised, {
-        });
+      result = await compareDocuments(original, revised, {
       });
-      await then('result contains merged comment definition and OPC metadata', async () => {
+      await (async () => {
         const parts = await getResultParts(result.document);
 
         // The document.xml should reference comments
@@ -69,37 +62,31 @@ describe('Inplace Auxiliary Part Merging', () => {
         expect(parts.relsXml).toContain(
           'http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments'
         );
-      });
+      })();
     });
   });
 
   describe('Comment merging — part exists in revised', () => {
-    test('merges missing comment entries without duplicating existing ones', async ({ given, when, then }: AllureBddContext) => {
+    test('merges missing comment entries without duplicating existing ones', async () => {
       let original: Buffer, revised: Buffer;
-      await given('both original and revised documents have the same comment', async () => {
-        // Original: 2 comments — comment on para 1 AND para 2
-        // Build original with comment on paragraph 1
-        original = await buildSyntheticDocx({
-          paragraphs: ['First paragraph', 'Second paragraph', 'Third paragraph'],
-          commentOnParagraph: 1,
-          commentText: 'Original comment',
-          commentAuthor: 'AuthorA',
-        });
+      original = await buildSyntheticDocx({
+        paragraphs: ['First paragraph', 'Second paragraph', 'Third paragraph'],
+        commentOnParagraph: 1,
+        commentText: 'Original comment',
+        commentAuthor: 'AuthorA',
+      });
 
-        // Revised: same content with same comment (no deletion)
-        revised = await buildSyntheticDocx({
-          paragraphs: ['First paragraph', 'Second paragraph', 'Third paragraph'],
-          commentOnParagraph: 1,
-          commentText: 'Original comment',
-          commentAuthor: 'AuthorA',
-        });
+      // Revised: same content with same comment (no deletion)
+      revised = await buildSyntheticDocx({
+        paragraphs: ['First paragraph', 'Second paragraph', 'Third paragraph'],
+        commentOnParagraph: 1,
+        commentText: 'Original comment',
+        commentAuthor: 'AuthorA',
       });
       let result: Awaited<ReturnType<typeof compareDocuments>>;
-      await when('documents are compared in inplace mode', async () => {
-        result = await compareDocuments(original, revised, {
-        });
+      result = await compareDocuments(original, revised, {
       });
-      await then('comments.xml does not contain duplicate entries', async () => {
+      {
         const parts = await getResultParts(result.document);
 
         if (parts.commentsXml) {
@@ -107,32 +94,27 @@ describe('Inplace Auxiliary Part Merging', () => {
           const commentCount = countOccurrences(parts.commentsXml, /<w:comment\b/g);
           expect(commentCount).toBeLessThanOrEqual(1);
         }
-      });
+      }
     });
   });
 
   describe('Footnote regression guard', () => {
-    test('merges footnote definitions from original when absent in revised', async ({ given, when, then }: AllureBddContext) => {
+    test('merges footnote definitions from original when absent in revised', async () => {
       let original: Buffer, revised: Buffer;
-      await given('original has a footnoted paragraph and revised has the paragraph removed', async () => {
-        // Original: paragraph with footnote
-        original = await buildSyntheticDocx({
-          paragraphs: ['Text with footnote', 'Another paragraph'],
-          footnoteOnParagraph: 0,
-          footnoteText: 'Important note',
-        });
+      original = await buildSyntheticDocx({
+        paragraphs: ['Text with footnote', 'Another paragraph'],
+        footnoteOnParagraph: 0,
+        footnoteText: 'Important note',
+      });
 
-        // Revised: footnote paragraph removed
-        revised = await buildSyntheticDocx({
-          paragraphs: ['Another paragraph'],
-        });
+      // Revised: footnote paragraph removed
+      revised = await buildSyntheticDocx({
+        paragraphs: ['Another paragraph'],
       });
       let result: Awaited<ReturnType<typeof compareDocuments>>;
-      await when('documents are compared in inplace mode', async () => {
-        result = await compareDocuments(original, revised, {
-        });
+      result = await compareDocuments(original, revised, {
       });
-      await then('result contains merged footnote definition and OPC infrastructure', async () => {
+      await (async () => {
         const parts = await getResultParts(result.document);
 
         // The document.xml should reference footnotes via deleted content
@@ -147,33 +129,28 @@ describe('Inplace Auxiliary Part Merging', () => {
         // Assert: OPC infrastructure is correct
         expect(parts.contentTypesXml).toContain('word/footnotes.xml');
         expect(parts.relsXml).toContain('footnotes.xml');
-      });
+      })();
     });
   });
 
   describe('No-merge needed guard', () => {
-    test('does not duplicate entries when both documents have matching definitions', async ({ given, when, then }: AllureBddContext) => {
+    test('does not duplicate entries when both documents have matching definitions', async () => {
       let original: Buffer, revised: Buffer;
-      await given('both documents share the same footnote definition', async () => {
-        // Both have same footnote
-        original = await buildSyntheticDocx({
-          paragraphs: ['Text with footnote', 'Another paragraph'],
-          footnoteOnParagraph: 0,
-          footnoteText: 'Shared note',
-        });
+      original = await buildSyntheticDocx({
+        paragraphs: ['Text with footnote', 'Another paragraph'],
+        footnoteOnParagraph: 0,
+        footnoteText: 'Shared note',
+      });
 
-        revised = await buildSyntheticDocx({
-          paragraphs: ['Text with footnote', 'Another paragraph'],
-          footnoteOnParagraph: 0,
-          footnoteText: 'Shared note',
-        });
+      revised = await buildSyntheticDocx({
+        paragraphs: ['Text with footnote', 'Another paragraph'],
+        footnoteOnParagraph: 0,
+        footnoteText: 'Shared note',
       });
       let result: Awaited<ReturnType<typeof compareDocuments>>;
-      await when('documents are compared in inplace mode', async () => {
-        result = await compareDocuments(original, revised, {
-        });
+      result = await compareDocuments(original, revised, {
       });
-      await then('footnotes.xml contains exactly one user-defined footnote entry', async () => {
+      {
         const parts = await getResultParts(result.document);
 
         if (parts.footnotesXml) {
@@ -184,30 +161,26 @@ describe('Inplace Auxiliary Part Merging', () => {
           );
           expect(userFootnotes).toBe(1);
         }
-      });
+      }
     });
   });
 
   describe('Reference integrity', () => {
-    test('every footnoteReference in result has a matching definition', async ({ given, when, then }: AllureBddContext) => {
+    test('every footnoteReference in result has a matching definition', async () => {
       let original: Buffer, revised: Buffer;
-      await given('original has a footnoted paragraph that is deleted in revised', async () => {
-        original = await buildSyntheticDocx({
-          paragraphs: ['Footnoted text', 'Other text'],
-          footnoteOnParagraph: 0,
-          footnoteText: 'A footnote',
-        });
+      original = await buildSyntheticDocx({
+        paragraphs: ['Footnoted text', 'Other text'],
+        footnoteOnParagraph: 0,
+        footnoteText: 'A footnote',
+      });
 
-        revised = await buildSyntheticDocx({
-          paragraphs: ['Other text'],
-        });
+      revised = await buildSyntheticDocx({
+        paragraphs: ['Other text'],
       });
       let result: Awaited<ReturnType<typeof compareDocuments>>;
-      await when('documents are compared in inplace mode', async () => {
-        result = await compareDocuments(original, revised, {
-        });
+      result = await compareDocuments(original, revised, {
       });
-      await then('every footnoteReference ID in document.xml has a matching entry in footnotes.xml', async () => {
+      await (async () => {
         const parts = await getResultParts(result.document);
 
         // Collect all footnoteReference IDs from document.xml
@@ -225,7 +198,7 @@ describe('Inplace Auxiliary Part Merging', () => {
         for (const id of refIds) {
           expect(parts.footnotesXml).toContain(`w:id="${id}"`);
         }
-      });
+      })();
     });
   });
 });

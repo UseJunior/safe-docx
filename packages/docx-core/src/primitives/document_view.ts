@@ -112,6 +112,8 @@ function emitHighlightTagsFromParagraph(p: Element): string {
   return out.join('');
 }
 
+type ViewParagraph = { id: string; p: Element; tableContext?: TableContext };
+
 /**
  * Collect the bookmarked paragraphs of a document, each with its derived table
  * context, in document order. This is the shared paragraph-collection core used
@@ -123,21 +125,21 @@ function emitHighlightTagsFromParagraph(p: Element): string {
  * consumer operating on un-bookmarked source DOCX MUST call
  * `DocxDocument.insertParagraphBookmarks()` first, or the result is empty.
  */
-export function collectViewParagraphs(
-  documentXml: Document,
-): Array<{ id: string; p: Element; tableContext?: ReturnType<typeof deriveTableContext> }> {
+export function collectViewParagraphs(documentXml: Document): ViewParagraph[] {
   const body = documentXml.getElementsByTagNameNS(OOXML.W_NS, W.body).item(0);
   if (!body) return [];
-  const tableMetaMap = buildTableMetaMap(body as Element);
-
-  return Array.from(body.getElementsByTagNameNS(OOXML.W_NS, W.p))
-    .map((p) => {
-      const id = getParagraphBookmarkId(p);
-      if (!id) return null;
-      const tableContext = deriveTableContext(p, tableMetaMap);
-      return tableContext ? { id, p, tableContext } : { id, p };
-    })
-    .filter((x): x is { id: string; p: Element; tableContext?: TableContext } => x !== null);
+  const tableMetaMap = buildTableMetaMap(body);
+  const paragraphs = body.getElementsByTagNameNS(OOXML.W_NS, W.p);
+  const result: ViewParagraph[] = [];
+  for (let i = 0; i < paragraphs.length; i++) {
+    const p = paragraphs.item(i);
+    if (!p) continue;
+    const id = getParagraphBookmarkId(p);
+    if (!id) continue;
+    const tableContext = deriveTableContext(p, tableMetaMap);
+    result.push(tableContext ? { id, p, tableContext } : { id, p });
+  }
+  return result;
 }
 
 /**
@@ -449,7 +451,7 @@ function injectFootnoteMarkers(
 }
 
 export function buildNodesForDocumentView(params: {
-  paragraphs: Array<{ id: string; p: Element; tableContext?: TableContext }>;
+  paragraphs: ViewParagraph[];
   stylesXml: Document | null;
   themeXml?: Document | null;
   numberingXml: Document | null;

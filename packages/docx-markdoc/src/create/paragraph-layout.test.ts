@@ -1,19 +1,11 @@
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { parseXml } from '@usejunior/docx-core';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { creationGrammarHelp } from '../cli-help.js';
 import { createDocumentFromMarkdoc, type CreationCertificate } from './create.js';
 import type { CreationLowering } from './lower.js';
 import { projectSourceText } from './oracle.js';
 import { pullCreationEdits } from './pull.js';
-
-const TEST_FEATURE = 'add-created-paragraph-layout';
-const test = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Issues 1424 and 1196 paragraph layout in created documents',
-  severity: 'critical',
-});
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -82,7 +74,7 @@ async function editDocument(docx: Buffer, change: (xml: string) => string): Prom
 }
 
 describe('Traceability: paragraph layout in created documents', () => {
-  test.openspec('[SDX-MDOC-PARALAYOUT-01] a paragraph-layout tag gives each of its paragraphs its own alignment and indents')(
+  test(
     'Scenario: a paragraph-layout tag gives each of its paragraphs its own alignment and indents',
     async () => {
       const created = await createDocumentFromMarkdoc(AGREEMENT);
@@ -124,11 +116,11 @@ describe('Traceability: paragraph layout in created documents', () => {
         const one = await createDocumentFromMarkdoc(`{% paragraph-layout align="${align}" %}Text.{% /paragraph-layout %}\n`);
         expect((await bodyLayouts(one.docx))[0]).toEqual({ text: 'Text.', jc });
       }
-      expect(creationGrammarHelp().join('\n')).toContain('paragraph-layout (align, indent-left, indent-hanging, keep-with-next, keep-lines): {% paragraph-layout ... %}');
+      expect(creationGrammarHelp().join('\n')).toContain('paragraph-layout (align, indent-left, indent-first, indent-hanging, tabs, keep-with-next, keep-lines, style): {% paragraph-layout ... %}');
     },
   );
 
-  test.openspec('[SDX-MDOC-PARALAYOUT-02] verification fails when a layout is lost, changed or added on the way')(
+  test(
     'Scenario: verification fails when a layout is lost, changed or added on the way',
     async () => {
       // The emitter loses the hanging indent: the read-back against the lowering fails, and so does the round trip.
@@ -202,13 +194,13 @@ describe('Traceability: paragraph layout in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-PARALAYOUT-03] a malformed paragraph-layout tag fails closed before any output')(
+  test(
     'Scenario: a malformed paragraph-layout tag fails closed before any output',
     async () => {
       const cases: Array<[string, string, RegExp]> = [
-        ['{% paragraph-layout %}Text.{% /paragraph-layout %}\n', 'INVALID_PARAGRAPH_LAYOUT', /needs at least one of align, indent-left, indent-hanging, keep-with-next or keep-lines/u],
+        ['{% paragraph-layout %}Text.{% /paragraph-layout %}\n', 'INVALID_PARAGRAPH_LAYOUT', /needs at least one of align, indent-left, indent-first, indent-hanging, tabs, keep-with-next, keep-lines or style/u],
         ['{% paragraph-layout align="both" %}Text.{% /paragraph-layout %}\n', 'INVALID_PARAGRAPH_LAYOUT', /paragraph-layout align must be "left", "center", "right" or "justify", got "both"/u],
-        ['{% paragraph-layout indent-left="0.3" %}Text.{% /paragraph-layout %}\n', 'INVALID_PARAGRAPH_LAYOUT', /paragraph-layout indent-left must be "0\.25", .* got "0\.3"/u],
+        ['{% paragraph-layout indent-left="0.3" %}Text.{% /paragraph-layout %}\n', 'INVALID_PARAGRAPH_LAYOUT', /paragraph-layout indent-left must be one of 0\.25 to 6\.5 in steps of 0\.25, got "0\.3"/u],
         ['{% paragraph-layout indent-left=0.5 indent-hanging=1 %}Text.{% /paragraph-layout %}\n', 'INVALID_PARAGRAPH_LAYOUT', /indent-hanging="1" needs an indent-left of at least "1"/u],
         ['{% paragraph-layout indent-hanging="0.5" %}Text.{% /paragraph-layout %}\n', 'INVALID_PARAGRAPH_LAYOUT', /indent-hanging="0\.5" needs an indent-left of at least "0\.5"/u],
         ['{% paragraph-layout align="left" %}\n{% /paragraph-layout %}\n', 'INVALID_PARAGRAPH_LAYOUT', /needs text/u],
@@ -223,7 +215,7 @@ describe('Traceability: paragraph layout in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-PARALAYOUT-04] created documents do not stretch justified lines that end in a line break')(
+  test(
     'Scenario: created documents do not stretch justified lines that end in a line break',
     async () => {
       const created = await createDocumentFromMarkdoc('Return to:\\\nJane Roe\\\n1 Main Street\n');
@@ -238,7 +230,7 @@ describe('Traceability: paragraph layout in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-PARALAYOUT-05] pull carries a wording edit inside a paragraph-layout tag back into the tag')(
+  test(
     'Scenario: pull carries a wording edit inside a paragraph-layout tag back into the tag',
     async () => {
       const base = await createDocumentFromMarkdoc(AGREEMENT);

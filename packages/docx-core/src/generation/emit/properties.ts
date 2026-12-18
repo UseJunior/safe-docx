@@ -30,16 +30,23 @@ const ALIGNMENT_TO_JC: Record<NonNullable<ParagraphProps['alignment']>, string> 
  *
  * Complex-script twins (bCs/iCs/szCs) and the full rFonts script coverage
  * (ascii + hAnsi + eastAsia + cs) are always emitted alongside their base
- * properties so all script ranges agree.
+ * properties so all script ranges agree. `opts.characterStyleId` adds the
+ * run's character style as `w:rStyle`, first in the rPr.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.28
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.43
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.29
  */
 export function buildRunPropsElement(
   doc: Document,
   props: RunProps,
-  opts?: { themeColorValues?: ReadonlyMap<ThemeColorSlot, string> },
+  opts?: { themeColorValues?: ReadonlyMap<ThemeColorSlot, string>; characterStyleId?: string },
 ): Element | null {
   const children = new Map<string, Element | Element[]>();
+
+  if (opts?.characterStyleId !== undefined) {
+    children.set(W.rStyle, createWmlElement(doc, W.rStyle, { 'w:val': opts.characterStyleId }));
+  }
 
   if (props.font !== undefined) {
     // Generation never writes theme-font attributes, so these four explicit
@@ -76,6 +83,9 @@ export function buildRunPropsElement(
     if (props.themeTint !== undefined) attrs['w:themeTint'] = props.themeTint;
     if (props.themeShade !== undefined) attrs['w:themeShade'] = props.themeShade;
     children.set(W.color, createWmlElement(doc, W.color, attrs));
+  }
+  if (props.characterScalePercent !== undefined) {
+    children.set('w', createWmlElement(doc, 'w', { 'w:val': String(props.characterScalePercent) }));
   }
   if (props.sizePt !== undefined) {
     const halfPoints = String(Math.round(props.sizePt * 2));

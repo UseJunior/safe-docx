@@ -8,14 +8,12 @@
  * 4) Bookmark start/end ID integrity.
  */
 
-import { describe, expect, beforeAll } from 'vitest';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
+import { describe, expect, beforeAll, test } from 'vitest';
 
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Structural Round-Trip Invariants' });
 import { readFile } from 'fs/promises';
 import { join, dirname } from 'path';
 import { createHash } from 'crypto';
-import { compareDocumentsAtomizer as compareDocuments } from '@usejunior/docx-compare';
+import { compareDocuments } from '@usejunior/docx-compare';
 import { DocxArchive, DOCX_PATHS } from '../shared/docx/DocxArchive.js';
 import {
   acceptAllChanges,
@@ -66,11 +64,11 @@ const projectRoot = join(integrationDir, '../../../..');
 
 const SYNTHETIC_CORE_ORIGINAL_DOC = join(
   integrationDir,
-  '../testing/fixtures/split-run-boundary-change/original.docx'
+  '../../../docx-compare/src/testing/fixtures/split-run-boundary-change/original.docx'
 );
 const SYNTHETIC_CORE_REVISED_DOC = join(
   integrationDir,
-  '../testing/fixtures/split-run-boundary-change/revised.docx'
+  '../../../docx-compare/src/testing/fixtures/split-run-boundary-change/revised.docx'
 );
 
 const ILPA_ORIGINAL_DOC = join(
@@ -254,9 +252,8 @@ describe('Structural Round-Trip Invariants - Synthetic Core Pair', () => {
   for (const mode of MODES) {
     test(
       `enforces accept/reject parity for non-document core OOXML parts (${mode})`,
-      async ({ given, then }: AllureBddContext) => {
-        await given(`round-trip artifacts for mode '${mode}' are pre-built in beforeAll`, () => {});
-        await then('accepted and rejected core OOXML parts match revised and original respectively', async () => {
+      async () => {
+        {
           const artifacts = artifactsByMode.get(mode);
           expect(artifacts, `missing artifacts for mode ${mode}`).toBeDefined();
           const typedArtifacts = artifacts!;
@@ -275,16 +272,15 @@ describe('Structural Round-Trip Invariants - Synthetic Core Pair', () => {
               `SyntheticCore/${mode}/reject-all`
             );
           }
-        });
+        }
       },
       120000
     );
 
     test(
       `enforces read_text accept/reject parity (${mode})`,
-      async ({ given, then }: AllureBddContext) => {
-        await given(`round-trip artifacts for mode '${mode}' are pre-built in beforeAll`, () => {});
-        await then('read_text of accepted matches revised and rejected matches original', async () => {
+      async () => {
+        {
           const artifacts = artifactsByMode.get(mode);
           expect(artifacts, `missing artifacts for mode ${mode}`).toBeDefined();
           const typedArtifacts = artifacts!;
@@ -299,7 +295,7 @@ describe('Structural Round-Trip Invariants - Synthetic Core Pair', () => {
             typedArtifacts.originalArchive,
             `SyntheticCore/${mode}/reject-all`
           );
-        });
+        }
       },
       120000
     );
@@ -321,9 +317,8 @@ describe('Structural Round-Trip Invariants - ILPA Pair (feature-rich)', () => {
   for (const mode of ILPA_MODES) {
     test(
       `enforces read_text accept/reject parity (${mode})`,
-      async ({ given, then }: AllureBddContext) => {
-        await given(`ILPA round-trip artifacts for mode '${mode}' are pre-built in beforeAll`, () => {});
-        await then('read_text of accepted matches revised and rejected matches original', async () => {
+      async () => {
+        {
           const artifacts = artifactsByMode.get(mode);
           expect(artifacts, `missing artifacts for mode ${mode}`).toBeDefined();
           const typedArtifacts = artifacts!;
@@ -338,16 +333,15 @@ describe('Structural Round-Trip Invariants - ILPA Pair (feature-rich)', () => {
             typedArtifacts.originalArchive,
             `ILPA/${mode}/reject-all`
           );
-        });
+        }
       },
       120000
     );
 
     test(
       `keeps numbering references valid after accept/reject (${mode})`,
-      async ({ given, then }: AllureBddContext) => {
-        await given(`ILPA round-trip artifacts for mode '${mode}' are pre-built in beforeAll`, () => {});
-        await then('numbering diagnostics match between accepted/revised and rejected/original', async () => {
+      async () => {
+        {
           const artifacts = artifactsByMode.get(mode);
           expect(artifacts, `missing artifacts for mode ${mode}`).toBeDefined();
           const typedArtifacts = artifacts!;
@@ -372,16 +366,15 @@ describe('Structural Round-Trip Invariants - ILPA Pair (feature-rich)', () => {
           expect(rejectedDiagnostics, `ILPA/${mode}/reject numbering diagnostics mismatch vs original`).toEqual(
             originalDiagnostics
           );
-        });
+        }
       },
       120000
     );
 
     test(
       `keeps footnote/endnote references valid after accept/reject (${mode})`,
-      async ({ given, then }: AllureBddContext) => {
-        await given(`ILPA round-trip artifacts for mode '${mode}' are pre-built in beforeAll`, () => {});
-        await then('note diagnostics match between accepted/revised and rejected/original', async () => {
+      async () => {
+        {
           const artifacts = artifactsByMode.get(mode);
           expect(artifacts, `missing artifacts for mode ${mode}`).toBeDefined();
           const typedArtifacts = artifacts!;
@@ -427,16 +420,15 @@ describe('Structural Round-Trip Invariants - ILPA Pair (feature-rich)', () => {
           expect(rejectedDiagnostics, `ILPA/${mode}/reject note diagnostics mismatch vs original`).toEqual(
             originalDiagnostics
           );
-        });
+        }
       },
       120000
     );
 
     test(
       `keeps bookmark structure valid after accept/reject (${mode})`,
-      async ({ given, then }: AllureBddContext) => {
-        await given(`ILPA round-trip artifacts for mode '${mode}' are pre-built in beforeAll`, () => {});
-        await then('bookmark diagnostics match between accepted/revised and rejected/original', async () => {
+      async () => {
+        {
           const artifacts = artifactsByMode.get(mode);
           expect(artifacts, `missing artifacts for mode ${mode}`).toBeDefined();
           const typedArtifacts = artifacts!;
@@ -456,7 +448,7 @@ describe('Structural Round-Trip Invariants - ILPA Pair (feature-rich)', () => {
           expect(rejectedDiagnostics, `ILPA/${mode}/reject bookmark diagnostics mismatch vs original`).toEqual(
             originalDiagnostics
           );
-        });
+        }
       },
       120000
     );

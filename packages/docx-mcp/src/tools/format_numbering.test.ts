@@ -1,9 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { readZipText } from '@usejunior/docx-core';
 import { dispatchToolCall } from '../server.js';
-import { testAllure } from '../testing/allure-test.js';
 import {
   assertFailure,
   assertSuccess,
@@ -17,9 +16,7 @@ import { readFile } from './read_file.js';
 import { rejectAiEdits } from './reject_ai_edits.js';
 import { save } from './save.js';
 
-const TEST_FEATURE = 'add-paragraph-numbering-formatting';
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-const test = testAllure.epic('Document Editing').withLabels({ feature: TEST_FEATURE });
 
 const DOCUMENT_XML =
   `<w:document xmlns:w="${W_NS}"><w:body>`
@@ -62,7 +59,7 @@ async function sessionNumbering(
 registerCleanup();
 
 describe('OpenSpec traceability: paragraph numbering formatting', () => {
-  test.openspec('Remove direct paragraph numbering')(
+  test(
     'removes direct numbering without changing paragraph text',
     async () => {
       const opened = await openNumberingSession();
@@ -82,7 +79,7 @@ describe('OpenSpec traceability: paragraph numbering formatting', () => {
     },
   );
 
-  test.openspec("Match another paragraph's explicit numbering")(
+  test(
     'copies the source reference and joins its visible sequence',
     async () => {
       const opened = await openNumberingSession();
@@ -104,7 +101,7 @@ describe('OpenSpec traceability: paragraph numbering formatting', () => {
     },
   );
 
-  test.openspec('Set an existing numbering reference directly')(
+  test(
     'sets an existing instance and level',
     async () => {
       const opened = await openNumberingSession();
@@ -119,7 +116,7 @@ describe('OpenSpec traceability: paragraph numbering formatting', () => {
     },
   );
 
-  test.openspec('Identical direct numbering is a deterministic no-op')(
+  test(
     'does not increment edit accounting for an identical request',
     async () => {
       const opened = await openNumberingSession();
@@ -144,7 +141,7 @@ describe('OpenSpec traceability: paragraph numbering formatting', () => {
     },
   );
 
-  test.openspec('Mutually exclusive operation forms are enforced')(
+  test(
     'rejects combined and incomplete operation forms',
     async () => {
       const opened = await openNumberingSession();
@@ -165,7 +162,7 @@ describe('OpenSpec traceability: paragraph numbering formatting', () => {
     },
   );
 
-  test.openspec('Match source must have complete direct numbering')(
+  test(
     'rejects an unnumbered match source',
     async () => {
       const opened = await openNumberingSession();
@@ -179,7 +176,7 @@ describe('OpenSpec traceability: paragraph numbering formatting', () => {
     },
   );
 
-  test.openspec('Dangling numbering references are rejected before mutation')(
+  test(
     'rejects missing instances and levels transactionally',
     async () => {
       const opened = await openNumberingSession();
@@ -211,7 +208,7 @@ describe('OpenSpec traceability: paragraph numbering formatting', () => {
     assertFailure(result, 'PARAGRAPH_NOT_FOUND');
   });
 
-  test.openspec('Removing absent direct numbering is explicit')(
+  test(
     'returns a warning without changing style-inherited state',
     async () => {
       const opened = await openNumberingSession();
@@ -226,7 +223,7 @@ describe('OpenSpec traceability: paragraph numbering formatting', () => {
     },
   );
 
-  test.openspec('Unsupported providers are rejected')(
+  test(
     'uses provider chokepoints for ODT and Google Docs',
     async () => {
       const manager = createTestSessionManager();
@@ -251,7 +248,7 @@ describe('OpenSpec traceability: paragraph numbering formatting', () => {
     },
   );
 
-  test.openspec('Effective numbering change emits prior properties')(
+  test(
     'emits one pPrChange with session metadata and old numPr',
     async () => {
       const opened = await openNumberingSession();
@@ -271,7 +268,7 @@ describe('OpenSpec traceability: paragraph numbering formatting', () => {
     },
   );
 
-  test.openspec('Clean and tracked saves represent the same numbering edit')(
+  test(
     'persists current numbering cleanly and keeps tracked review markup',
     async () => {
       const opened = await openNumberingSession();
@@ -296,7 +293,7 @@ describe('OpenSpec traceability: paragraph numbering formatting', () => {
     },
   );
 
-  test.openspec('Standard accept and reject semantics cover numbering changes')(
+  test(
     'keeps current numbering on accept and restores old numbering on reject',
     async () => {
       const accepted = await openNumberingSession();
@@ -325,7 +322,7 @@ describe('OpenSpec traceability: paragraph numbering formatting', () => {
     },
   );
 
-  test.openspec('Text and paragraph anchors remain stable')(
+  test(
     'preserves paragraph count, text, and every anchor',
     async () => {
       const opened = await openNumberingSession();
@@ -346,7 +343,7 @@ describe('OpenSpec traceability: paragraph numbering formatting', () => {
     },
   );
 
-  test.openspec('Non-target package content remains unchanged')(
+  test(
     'preserves numbering definitions and an unrelated package part',
     async () => {
       const opened = await openNumberingSession();

@@ -7,6 +7,7 @@
  */
 
 import { OOXML, W } from './namespaces.js';
+import { getAttributeSafe } from './xml-helpers.js';
 
 export type SimplifyRedlinesResult = {
   wrappersConsolidated: number;
@@ -47,7 +48,7 @@ function isIgnorableWhitespace(node: Node): boolean {
  * same-author tracked-change wrappers (possibly separated by whitespace
  * text nodes) and merge them.
  */
-function simplifyContainer(container: Element): number {
+function simplifyContainer(container: Element, preserveRevisionIds: boolean): number {
   let consolidated = 0;
   let child = container.firstChild;
 
@@ -62,6 +63,7 @@ function simplifyContainer(container: Element): number {
     const anchor = child as Element;
     const anchorLocal = anchor.localName;
     const anchorAuthor = getAuthor(anchor);
+    const anchorId = getAttributeSafe(anchor, OOXML.W_NS, 'id', 'w');
 
     let scan = anchor.nextSibling;
     while (scan) {
@@ -75,7 +77,8 @@ function simplifyContainer(container: Element): number {
       if (
         isTcWrapper(scan) &&
         (scan as Element).localName === anchorLocal &&
-        getAuthor(scan as Element) === anchorAuthor
+        getAuthor(scan as Element) === anchorAuthor &&
+        (!preserveRevisionIds || getAttributeSafe(scan, OOXML.W_NS, 'id', 'w') === anchorId)
       ) {
         const toMerge = scan as Element;
         scan = toMerge.nextSibling;
@@ -105,10 +108,11 @@ function simplifyContainer(container: Element): number {
  * Simplify tracked-change wrappers across all paragraphs in the document
  * body by merging adjacent same-type, same-author wrappers.
  *
- * This reduces visual clutter in redline documents without altering
- * semantics (every run's tracked-change attribution is preserved).
+ * Automatic normalization preserves distinct IDs so a reviewer can still
+ * select either change and the allocator sees every existing ID.
+ * @see https://github.com/UseJunior/safe-docx/issues/1853
  */
-export function simplifyRedlines(doc: Document): SimplifyRedlinesResult {
+export function simplifyRedlines(doc: Document, options: { preserveRevisionIds?: boolean } = {}): SimplifyRedlinesResult {
   const body = doc.getElementsByTagNameNS(OOXML.W_NS, W.body).item(0);
   if (!body) return { wrappersConsolidated: 0 };
 
@@ -119,7 +123,7 @@ export function simplifyRedlines(doc: Document): SimplifyRedlinesResult {
     body.getElementsByTagNameNS(OOXML.W_NS, W.p),
   );
   for (const p of paragraphs) {
-    total += simplifyContainer(p);
+    total += simplifyContainer(p, options.preserveRevisionIds === true);
   }
 
   return { wrappersConsolidated: total };

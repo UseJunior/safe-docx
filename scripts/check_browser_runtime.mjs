@@ -6,10 +6,74 @@ import { createHash as nodeHash } from 'node:crypto';
 import nodePath from 'node:path';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { hashPortable as hash, createHash } from '../packages/docx-core/dist/runtime/hash.js';
-import { posix } from '../packages/docx-core/dist/runtime/posix.js';
-import * as nodeCore from '@usejunior/docx-core';
-import { compareDocuments as nodeCompare } from '@usejunior/docx-compare';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+// This check deliberately runs the BUILT packages (what ships), not src/. A fresh
+// worktree has no dist/, and static imports of it would fail at link time with a
+// bare ERR_MODULE_NOT_FOUND that reads like a real failure. Check first, then load.
+const repoRoot = fileURLToPath(new URL('..', import.meta.url));
+const requiredBuildOutputs = [
+  'packages/docx-core/dist/index.js',
+  'packages/docx-core/dist/node.js',
+  'packages/docx-core/dist/runtime/hash.js',
+  'packages/docx-core/dist/runtime/posix.js',
+  'packages/docx-compare/dist/index.js',
+  'packages/docx-compare/dist/node.js',
+  'packages/docx-compare/dist/tagged/relationshipIdCollision.js',
+];
+const missingBuildOutputs = requiredBuildOutputs.filter(path => !existsSync(nodePath.join(repoRoot, path)));
+if (missingBuildOutputs.length > 0) {
+  console.error([
+    'check_browser_runtime: built package output is missing. This check tests the built packages, not src/.',
+    ...missingBuildOutputs.map(path => `  missing: ${path}`),
+    'Build them first (also needed once in every fresh worktree):',
+    '  npm run build -w @usejunior/docx-core -w @usejunior/docx-compare',
+  ].join('\n'));
+  process.exit(1);
+}
+
+// Present is not enough: in a long-lived worktree, dist/ may predate your src/ edits
+// (or a branch switch), and this check would then pass on code you are not running.
+// Compare the oldest required output with the newest compiled input, where "compiled
+// input" follows each package's own tsconfig.build.json include/exclude, so editing a
+// test or src/testing/ fixture does not demand a rebuild. Node 20 has no fs.globSync,
+// hence the small glob matcher (enough for the `**/` and `*` patterns used there).
+const globToRegExp = glob => new RegExp('^' + glob.split('/').map(part =>
+  part === '**' ? '\u0000' : part.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*'),
+).join('/').replace(/\u0000\//g, '(?:.*/)?').replace(/\/\u0000$/, '(?:/.*)?') + '$');
+const listFiles = dir => readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
+  const path = nodePath.join(dir, entry.name);
+  return entry.isDirectory() ? listFiles(path) : [path];
+});
+const newestBuildInput = { path: null, mtimeMs: 0 };
+for (const pkg of ['packages/docx-core', 'packages/docx-compare']) {
+  const config = JSON.parse(readFileSync(nodePath.join(repoRoot, pkg, 'tsconfig.build.json'), 'utf8'));
+  const include = (config.include ?? ['src/**/*']).map(globToRegExp);
+  const exclude = (config.exclude ?? []).map(globToRegExp);
+  for (const file of listFiles(nodePath.join(repoRoot, pkg, 'src'))) {
+    const relative = nodePath.relative(nodePath.join(repoRoot, pkg), file).split(nodePath.sep).join('/');
+    if (!/\.(?:ts|tsx|mts|cts)$/.test(relative)) continue;
+    if (!include.some(re => re.test(relative)) || exclude.some(re => re.test(relative))) continue;
+    const { mtimeMs } = statSync(file);
+    if (mtimeMs > newestBuildInput.mtimeMs) Object.assign(newestBuildInput, { path: `${pkg}/${relative}`, mtimeMs });
+  }
+}
+const oldestBuildOutputMs = Math.min(...requiredBuildOutputs.map(path => statSync(nodePath.join(repoRoot, path)).mtimeMs));
+if (newestBuildInput.mtimeMs > oldestBuildOutputMs) {
+  console.error([
+    'check_browser_runtime: built package output is older than its source, so this check would test stale code.',
+    `  newer source: ${newestBuildInput.path}`,
+    'Rebuild (a branch switch also makes this necessary):',
+    '  npm run build -w @usejunior/docx-core -w @usejunior/docx-compare',
+  ].join('\n'));
+  process.exit(1);
+}
+
+const { hashPortable: hash, createHash } = await import('../packages/docx-core/dist/runtime/hash.js');
+const { posix } = await import('../packages/docx-core/dist/runtime/posix.js');
+const nodeCore = await import('@usejunior/docx-core');
+const { compareDocuments: nodeCompare } = await import('@usejunior/docx-compare');
 
 // Differential checks include both padding boundaries, multi-block data, UTF-8,
 // unpaired surrogates, binary subarrays and incremental updates.

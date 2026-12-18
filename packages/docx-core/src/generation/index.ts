@@ -17,12 +17,13 @@ export {
   isWordBookmarkName,
   type BookmarkNameErrorCode,
 } from './bookmark-names.js';
-export { CROSS_REFERENCE_NUMBERS, CROSS_REFERENCE_SHOWS } from './types.js';
-export { tableOfContentsEntryInstruction, tableOfContentsInstruction } from './emit/run.js';
+export { CROSS_REFERENCE_NUMBERS, CROSS_REFERENCE_SHOWS, FOOTNOTE_NUMBER_SEPARATORS } from './types.js';
+export { pageReferenceInstruction, tableOfContentsEntryInstruction, tableOfContentsInstruction } from './emit/run.js';
 export type {
   BlockSpec,
   BorderSpec,
   BreakSpec,
+  CommentRangeSpec,
   CrossReferenceNumber,
   CrossReferenceShow,
   CrossReferenceSpec,
@@ -32,6 +33,7 @@ export type {
   DocumentSpec,
   DraftingNoteSpec,
   FieldSpec,
+  FootnoteNumberSeparator,
   FootnoteSpec,
   HeaderFooterSet,
   HeaderFooterSpec,
@@ -49,6 +51,7 @@ export type {
   StyleSpec,
   TableBorders,
   TableCellSpec,
+  PageReferenceSpec,
   TableOfContentsEntrySpec,
   TableOfContentsFieldSpec,
   TableRowSpec,

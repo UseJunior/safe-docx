@@ -1,13 +1,9 @@
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
-import { acceptAllChanges, compareDocumentsAtomizer as compareDocuments, rejectAllChanges } from '@usejunior/docx-compare';
+import { describe, expect, test } from 'vitest';
+import { acceptAllChanges, compareDocuments, rejectAllChanges } from '@usejunior/docx-compare';
 import { parseXml } from '../primitives/xml.js';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: 'Issue #456 proofErr-only paragraph matching' });
 
 type ReconstructionMode = 'rebuild' | 'inplace';
 
@@ -59,122 +55,84 @@ const withoutMiddleFixture = paragraph('alpha') + paragraph('omega');
 
 describe('Issue #456 — proofErr-only paragraph atomization', () => {
   for (const mode of ['inplace'] as const) {
-    test(`${mode} identity comparison preserves the proofErr-only paragraph without changes`, async ({
-      given,
-      when,
-      then,
-      and,
-    }: AllureBddContext) => {
+    test(`${mode} identity comparison preserves the proofErr-only paragraph without changes`, async () => {
       let result: Awaited<ReturnType<typeof compareDocuments>>;
       let xml: string;
 
-      await given('identical documents with a proofErr-only middle paragraph', async () => {});
 
-      await when(`compared in ${mode} mode`, async () => {
-        ({ result, xml } = await compareBodyXml(proofErrFixture, proofErrFixture, mode));
-      });
+      ({ result, xml } = await compareBodyXml(proofErrFixture, proofErrFixture, mode));
 
-      await then('the public result reports no semantic changes', () => {
-        expect(result.stats.insertions).toBe(0);
-        expect(result.stats.deletions).toBe(0);
-        expect(result.stats.modifications).toBe(0);
-      });
+      expect(result.stats.insertions).toBe(0);
+      expect(result.stats.deletions).toBe(0);
+      expect(result.stats.modifications).toBe(0);
 
-      await and('accept and reject both reproduce the identical source behavior', () => {
+      {
         for (const projected of [acceptAllChanges(xml), rejectAllChanges(xml)]) {
           expect(documentParagraphCount(projected)).toBe(3);
           expect(countTag(projected, 'w:proofErr')).toBe(2);
         }
-      });
+      }
     });
 
-    test(`${mode} comparison against a stripped counterpart does not report phantom changes`, async ({
-      given,
-      when,
-      then,
-      and,
-    }: AllureBddContext) => {
+    test(`${mode} comparison against a stripped counterpart does not report phantom changes`, async () => {
       let xml: string;
 
-      await given('a proofErr-only paragraph and the same paragraph with proofErr stripped', async () => {});
 
-      await when(`compared in ${mode} mode`, async () => {
-        ({ xml } = await compareBodyXml(proofErrFixture, strippedFixture, mode));
-      });
+      ({ xml } = await compareBodyXml(proofErrFixture, strippedFixture, mode));
 
-      await then('accept reproduces the stripped revised side', () => {
+      {
         const accepted = acceptAllChanges(xml);
         expect(documentParagraphCount(accepted)).toBe(3);
         expect(countTag(accepted, 'w:proofErr')).toBe(0);
-      });
+      }
 
-      await and('reject reproduces the proofErr-bearing original side', () => {
+      {
         const rejected = rejectAllChanges(xml);
         expect(documentParagraphCount(rejected)).toBe(3);
         expect(countTag(rejected, 'w:proofErr')).toBe(2);
-      });
+      }
     });
 
-    test(`${mode} comparison reports a deleted proofErr-only paragraph`, async ({
-      given,
-      when,
-      then,
-      and,
-    }: AllureBddContext) => {
+    test(`${mode} comparison reports a deleted proofErr-only paragraph`, async () => {
       let result: Awaited<ReturnType<typeof compareDocuments>>;
       let xml: string;
 
-      await given('an original proofErr-only paragraph removed from the revised document', async () => {});
 
-      await when(`compared in ${mode} mode`, async () => {
-        ({ result, xml } = await compareBodyXml(proofErrFixture, withoutMiddleFixture, mode));
-      });
+      ({ result, xml } = await compareBodyXml(proofErrFixture, withoutMiddleFixture, mode));
 
-      await then('the deletion is reported through the public stats', () => {
-        expect(result.stats.insertions).toBe(0);
-        expect(result.stats.deletions).toBe(2);
-        expect(countTag(xml, 'w:del')).toBe(2);
-      });
+      expect(result.stats.insertions).toBe(0);
+      expect(result.stats.deletions).toBe(1);
+      expect(countTag(xml, 'w:del')).toBe(2);
 
-      await and('accept and reject reproduce the revised and original sides', () => {
+      {
         const accepted = acceptAllChanges(xml);
         const rejected = rejectAllChanges(xml);
         expect(documentParagraphCount(accepted)).toBe(2);
         expect(countTag(accepted, 'w:proofErr')).toBe(0);
         expect(documentParagraphCount(rejected)).toBe(3);
         expect(countTag(rejected, 'w:proofErr')).toBe(2);
-      });
+      }
     });
 
-    test(`${mode} comparison reports an inserted proofErr-only paragraph`, async ({
-      given,
-      when,
-      then,
-      and,
-    }: AllureBddContext) => {
+    test(`${mode} comparison reports an inserted proofErr-only paragraph`, async () => {
       let result: Awaited<ReturnType<typeof compareDocuments>>;
       let xml: string;
 
-      await given('a revised proofErr-only paragraph inserted between unchanged paragraphs', async () => {});
 
-      await when(`compared in ${mode} mode`, async () => {
-        ({ result, xml } = await compareBodyXml(withoutMiddleFixture, proofErrFixture, mode));
-      });
+      ({ result, xml } = await compareBodyXml(withoutMiddleFixture, proofErrFixture, mode));
 
-      await then('the insertion is reported through the public stats', () => {
-        expect(result.stats.insertions).toBe(2);
-        expect(result.stats.deletions).toBe(0);
-        expect(countTag(xml, 'w:ins')).toBe(2);
-      });
+      expect(result.stats.insertions).toBe(1);
+      expect(result.stats.deletions).toBe(0);
+      expect(countTag(xml, 'w:ins')).toBe(2);
 
-      await and('accept and reject reproduce the revised and original sides', () => {
+      {
         const accepted = acceptAllChanges(xml);
         const rejected = rejectAllChanges(xml);
         expect(documentParagraphCount(accepted)).toBe(3);
         expect(countTag(accepted, 'w:proofErr')).toBe(2);
         expect(documentParagraphCount(rejected)).toBe(2);
         expect(countTag(rejected, 'w:proofErr')).toBe(0);
-      });
+      }
     });
   }
 });

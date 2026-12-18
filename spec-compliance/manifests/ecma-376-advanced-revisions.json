@@ -22,13 +22,13 @@
       "word/footnotes.xml",
       "word/endnotes.xml",
       "word/comments.xml",
-      "word/glossary/document.xml"
+      "word/glossary/document.xml",
+      "word/styles.xml",
+      "word/numbering.xml (w:pPrChange / w:rPrChange under a numbering level only)",
+      "header and footer parts a section selects through w:headerReference/w:footerReference"
     ],
     "preservationOnly": [
-      "word/header*.xml",
-      "word/footer*.xml",
-      "word/styles.xml",
-      "word/numbering.xml"
+      "header and footer parts no section selects"
     ]
   },
   "records": [
@@ -951,6 +951,83 @@
       "notes": "Metadata and the XSD-declared numPr/fldChar parents are validated; semantic resolution and emission are absent."
     },
     {
+      "id": "advanced-revision.numbering-level-properties",
+      "elements": [
+        "numbering level pPrChange",
+        "numbering level rPrChange"
+      ],
+      "normativeSections": {
+        "numbering level pPrChange": [
+          "ECMA-PART1-17-9-22",
+          "ECMA-PART1-17-13-5-29"
+        ],
+        "numbering level rPrChange": [
+          "ECMA-PART1-17-9-6",
+          "ECMA-PART1-17-13-5-31"
+        ]
+      },
+      "classification": "implemented",
+      "operations": {
+        "emit": "non-goal",
+        "accept": "implemented",
+        "reject": "implemented",
+        "comparison": {
+          "inplace": "implemented",
+          "rebuild": "non-goal"
+        },
+        "reconstruction": {
+          "inplace": "non-goal",
+          "rebuild": "non-goal"
+        }
+      },
+      "evidence": [
+        {
+          "id": "ADV-NUMBERING-LEVEL-01",
+          "sources": [
+            "packages/docx-core/src/primitives/numbering_revisions.ts",
+            "packages/docx-core/src/primitives/document.ts",
+            "packages/docx-compare/src/tagged/numberingDefinitionRevisions.ts"
+          ],
+          "test": {
+            "path": "packages/docx-core/src/integration/advanced-revision-classification.test.ts"
+          },
+          "claims": [
+            {
+              "element": "numbering level pPrChange",
+              "operation": "accept",
+              "story": "numbering"
+            },
+            {
+              "element": "numbering level pPrChange",
+              "operation": "reject",
+              "story": "numbering"
+            },
+            {
+              "element": "numbering level pPrChange",
+              "operation": "comparison.inplace",
+              "story": "numbering"
+            },
+            {
+              "element": "numbering level rPrChange",
+              "operation": "accept",
+              "story": "numbering"
+            },
+            {
+              "element": "numbering level rPrChange",
+              "operation": "reject",
+              "story": "numbering"
+            },
+            {
+              "element": "numbering level rPrChange",
+              "operation": "comparison.inplace",
+              "story": "numbering"
+            }
+          ]
+        }
+      ],
+      "notes": "Covers w:pPrChange / w:rPrChange in the w:pPr (CT_PPrGeneral) and w:rPr (CT_RPr) of a w:lvl under w:abstractNum or w:num/w:lvlOverride in the numbering part. Package-wide and selective accept and reject resolve them in their own selection scope (#1644). Comparison records a paired level's paragraph and number-text run property change; the rest of a level (w:lvlText, w:numFmt, w:start, w:lvlRestart, w:pStyle, w:isLgl, w:suff, w:lvlJc), the w:num binding and level overrides have no revision record and are reported in unrepresentedChanges with scope numbering, while the redline carries the revised value. The paragraph-level numberingChange record is classified separately by advanced-revision.numbering-properties."
+    },
+    {
       "id": "advanced-revision.table-grid-and-exceptions",
       "elements": [
         "tblPrExChange",
@@ -1704,14 +1781,74 @@
       "notes": "w14 conflict records are Microsoft extensions, not ECMA-376 Part 1 denominator entries. The sampled mode difference is recorded without a semantic claim."
     },
     {
-      "id": "advanced-revision.header-footer-stories",
+      "id": "advanced-revision.selected-header-footer-stories",
       "elements": [
-        "header story revisions",
-        "footer story revisions"
+        "selected header story revisions",
+        "selected footer story revisions"
       ],
       "normativeSections": {
-        "header story revisions": [],
-        "footer story revisions": []
+        "selected header story revisions": [],
+        "selected footer story revisions": []
+      },
+      "classification": "implemented",
+      "operations": {
+        "emit": "non-goal",
+        "accept": "implemented",
+        "reject": "implemented",
+        "comparison": {
+          "inplace": "non-goal",
+          "rebuild": "non-goal"
+        },
+        "reconstruction": {
+          "inplace": "non-goal",
+          "rebuild": "non-goal"
+        }
+      },
+      "evidence": [
+        {
+          "id": "ADV-STORY-SELECTED-01",
+          "sources": [
+            "packages/docx-core/src/primitives/document.ts",
+            "packages/docx-core/src/primitives/revision-parts.ts"
+          ],
+          "test": {
+            "path": "packages/docx-core/src/integration/advanced-revision-classification.test.ts"
+          },
+          "claims": [
+            {
+              "element": "selected header story revisions",
+              "operation": "accept",
+              "story": "header"
+            },
+            {
+              "element": "selected header story revisions",
+              "operation": "reject",
+              "story": "header"
+            },
+            {
+              "element": "selected footer story revisions",
+              "operation": "accept",
+              "story": "footer"
+            },
+            {
+              "element": "selected footer story revisions",
+              "operation": "reject",
+              "story": "footer"
+            }
+          ]
+        }
+      ],
+      "notes": "Package-wide accept and reject visit every header and footer part a section selects through its relationships (#1005). Evidence uses an insertion; the story-level record types are those classified by the other records. Comparison and reconstruction of header/footer stories are not claimed here."
+    },
+    {
+      "id": "advanced-revision.header-footer-stories",
+      "elements": [
+        "unselected header story revisions",
+        "unselected footer story revisions"
+      ],
+      "normativeSections": {
+        "unselected header story revisions": [],
+        "unselected footer story revisions": []
       },
       "classification": "preservation-only",
       "operations": {
@@ -1739,39 +1876,39 @@
           },
           "claims": [
             {
-              "element": "header story revisions",
+              "element": "unselected header story revisions",
               "operation": "accept",
               "story": "header"
             },
             {
-              "element": "header story revisions",
+              "element": "unselected header story revisions",
               "operation": "reject",
               "story": "header"
             },
             {
-              "element": "header story revisions",
+              "element": "unselected header story revisions",
               "operation": "preserve",
               "story": "header"
             },
             {
-              "element": "footer story revisions",
+              "element": "unselected footer story revisions",
               "operation": "accept",
               "story": "footer"
             },
             {
-              "element": "footer story revisions",
+              "element": "unselected footer story revisions",
               "operation": "reject",
               "story": "footer"
             },
             {
-              "element": "footer story revisions",
+              "element": "unselected footer story revisions",
               "operation": "preserve",
               "story": "footer"
             }
           ]
         }
       ],
-      "notes": "Comparison mode behavior is not claimed here."
+      "notes": "Covers header and footer parts that no section references, which Word never displays; package-wide accept and reject leave them byte-unchanged. Parts a section selects are classified by advanced-revision.selected-header-footer-stories. Comparison mode behavior is not claimed here."
     }
   ]
 }

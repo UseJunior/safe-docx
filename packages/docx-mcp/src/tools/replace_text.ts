@@ -295,12 +295,13 @@ function planReplaceText(
   if (params.font_name !== undefined) explicitAddProps.fontName = params.font_name;
   if (params.color !== undefined) explicitAddProps.color = params.color;
 
-  const hasMarkup = hasAnyMarkupTags(newStr);
+  const explicit = params.formatting_mode === 'explicit';
+  const hasMarkup = hasAnyMarkupTags(newStr) || (explicit && /<\/?strike[\s>]/.test(newStr));
   let parsedSegments: ReturnType<typeof splitTaggedText> | null = null;
 
   if (hasMarkup) {
     try {
-      parsedSegments = splitTaggedText(newStr);
+      parsedSegments = splitTaggedText(newStr, explicit);
     } catch (e: unknown) {
       return failed(errorMessage(e), `Tag parse error in new_string: ${errorMessage(e)}`);
     }
@@ -336,6 +337,12 @@ function planReplaceText(
     // A w:sym symbol character is part of the paragraph text the caller
     // matched (issue #1046), so a range that removes one needs no warning.
     const paragraphIsNumbered = doc.isParagraphNumbered(pEl);
+    const rangeOptions = {
+      paragraphIsNumbered,
+      removeBookmarkedNumberedParagraph: emptyNumberedPolicy === 'remove_paragraph',
+      formattingMode: params.formatting_mode,
+      preserveReferences: params.preserve_references,
+    };
     const localBookmarksBefore = collectLocalUserBookmarks(pEl);
     const hiddenBefore = collectLiveHiddenConstructs(pEl);
     // Scoped to the touched paragraph: only an edit that empties a
@@ -378,8 +385,9 @@ function planReplaceText(
     const { templateRun: contextTemplateRun, allOverlappedRunsHighlighted } = chooseContextTemplateRun(paraRuns, matchStart, matchEnd);
     const localShouldClearHighlight = params.clear_highlight || (allOverlappedRunsHighlighted && !hasHighlightTags(newStr) && isLikelyFieldPlaceholder(oldStr));
 
-    if (hasMarkup) {
-      const segs = parsedSegments ?? splitTaggedText(newStr);
+    // Explicit mode applies even to unchanged prefixes and untagged text.
+    if (hasMarkup || explicit) {
+      const segs = parsedSegments ?? splitTaggedText(newStr, explicit);
       const headerAddProps = segs.some((s) => s.header) ? findHeaderRoleModelAddRunProps(doc, pid) : null;
       const parts: ReplacementPart[] = [];
       for (const s of segs) {
@@ -398,13 +406,13 @@ function planReplaceText(
             pEl,
             matchStart,
             matchEnd,
-            parts.map((part) => ({ length: part.text.length, addRunProps: part.addRunProps, clearHighlight: part.clearHighlight })),
+            parts.map((part) => ({ length: part.text.length, formattingMode: params.formatting_mode, addRunProps: part.addRunProps, clearHighlight: part.clearHighlight })),
             activeCtx,
           );
-        if (!formattedInPlace) replaceParagraphTextRange(pEl, matchStart, matchEnd, parts, activeCtx, { paragraphIsNumbered, removeBookmarkedNumberedParagraph: emptyNumberedPolicy === 'remove_paragraph' });
+        if (!formattedInPlace) replaceParagraphTextRange(pEl, matchStart, matchEnd, parts, activeCtx, rangeOptions);
         invalidateDocumentCaches(doc);
       } else {
-        replaceParagraphTextRange(pEl, matchStart, matchEnd, parts, undefined, { paragraphIsNumbered, removeBookmarkedNumberedParagraph: emptyNumberedPolicy === 'remove_paragraph' });
+        replaceParagraphTextRange(pEl, matchStart, matchEnd, parts, undefined, rangeOptions);
         invalidateDocumentCaches(doc);
       }
       verifyPostCondition();
@@ -437,13 +445,8 @@ function planReplaceText(
       trimmedReplace = trimmedNewStr;
     }
 
-    if (activeCtx) {
-      replaceParagraphTextRange(pEl, trimmedStart, trimmedEnd, trimmedReplace, activeCtx, { paragraphIsNumbered, removeBookmarkedNumberedParagraph: emptyNumberedPolicy === 'remove_paragraph' });
-      invalidateDocumentCaches(doc);
-    } else {
-      replaceParagraphTextRange(pEl, trimmedStart, trimmedEnd, trimmedReplace, undefined, { paragraphIsNumbered, removeBookmarkedNumberedParagraph: emptyNumberedPolicy === 'remove_paragraph' });
-      invalidateDocumentCaches(doc);
-    }
+    replaceParagraphTextRange(pEl, trimmedStart, trimmedEnd, trimmedReplace, activeCtx, rangeOptions);
+    invalidateDocumentCaches(doc);
     doc.mergeRunsOnly({ preserveRsidIdentity: true });
     verifyPostCondition();
     applyEmptyNumberedPolicy();
@@ -461,7 +464,7 @@ function planReplaceText(
  */
 export function applyReplaceTextToDocument(
   doc: DocxDocument,
-  params: Pick<ReplaceTextParams, 'target_paragraph_id' | 'old_string' | 'new_string' | 'instruction' | 'normalize_first'>,
+  params: Pick<ReplaceTextParams, 'target_paragraph_id' | 'old_string' | 'new_string' | 'instruction' | 'normalize_first' | 'formatting_mode' | 'preserve_references'>,
   ctx: RevisionContext | undefined,
 ): void {
   const plan = planReplaceText(doc, params as ReplaceTextParams, 'ignore');
@@ -481,6 +484,8 @@ export async function replaceText(
     new_string: string;
     instruction: string;
     normalize_first?: boolean;
+    formatting_mode?: 'inherit' | 'explicit';
+    preserve_references?: boolean;
     clean_match?: boolean;
     clear_highlight?: boolean;
     bold?: boolean;
@@ -506,6 +511,12 @@ export async function replaceText(
   ctx?: RevisionContext,
 ): Promise<ToolResponse> {
   try {
+    if (params.formatting_mode !== undefined && params.formatting_mode !== 'inherit' && params.formatting_mode !== 'explicit') {
+      return err('INVALID_PARAMS', 'formatting_mode must be inherit or explicit.');
+    }
+    if (params.preserve_references !== undefined && typeof params.preserve_references !== 'boolean') {
+      return err('INVALID_PARAMS', 'preserve_references must be boolean.');
+    }
     const emptyNumberedPolicy = parseEmptyNumberedParagraphPolicy(params.on_empty_numbered_paragraph);
     if (!emptyNumberedPolicy) {
       return err('INVALID_PARAMS', invalidEmptyNumberedParagraphPolicyMessage(params.on_empty_numbered_paragraph));
@@ -519,6 +530,9 @@ export async function replaceText(
       // A header/footer paragraph id routes to the story edit (#1051).
       const storyPart = await findHeaderFooterPartForParagraph(session.doc, session.sessionId, params.target_paragraph_id);
       if (storyPart) {
+        if (params.formatting_mode === 'explicit' || params.preserve_references) {
+          return err('UNSUPPORTED_EDIT', 'Replacement controls require a DOCX body paragraph.');
+        }
         const storyPreflight = params.skip_ai_revision_preflight
           ? null
           : await preflightAiRevisionMutation(session, revisionCtx, async (previewDoc, previewCtx) => {
@@ -549,11 +563,11 @@ export async function replaceText(
         : await preflightAiRevisionMutation(session, revisionCtx, mutate, undefined, {
             // Formatting markup is not part of the construct match, so the gate
             // reads the plain text this edit inserts (issue #687).
-            insertedText: stripAllInlineTags(newStr),
+            insertedText: stripAllInlineTags(params.formatting_mode === 'explicit' ? newStr.replace(/<\/?strike>/g, '') : newStr),
           });
       if (revisionPreflight?.blocked) return revisionPreflight.blocked;
       const preflightWarnings = revisionPreflight?.warnings ?? [];
-      const unknownTagWarnings = collectUnknownMarkupTagWarnings(newStr);
+      const unknownTagWarnings = collectUnknownMarkupTagWarnings(newStr, params.formatting_mode === 'explicit');
 
       mutate(session.doc, revisionCtx);
       manager.markEdited(session);

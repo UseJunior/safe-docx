@@ -4,8 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
-import { itAllure } from '../../docx-core/src/testing/allure-test.js';
+import { describe, expect, it } from 'vitest';
 import { buildSyntheticDocx } from '@usejunior/docx-core';
 import { verifyRelease } from './verifier.js';
 import type { ReleaseManifest } from './types.js';
@@ -37,7 +36,7 @@ async function fixture(): Promise<{ directory: string; manifest: ReleaseManifest
 }
 
 describe('independent release verifier', () => {
-  itAllure('verifies one surgical edit against the public OpenAgreements Letter of Intent', async () => {
+  it('verifies one surgical edit against the public OpenAgreements Letter of Intent', async () => {
     const fixturePath = fileURLToPath(new URL('../../../tests/test_documents/open-agreements/letter-of-intent.docx', import.meta.url));
     const original = await readFile(fixturePath);
     const imported = await importDocxToMarkdoc(original);
@@ -72,7 +71,7 @@ describe('independent release verifier', () => {
     expect(await readFile(fixturePath)).toEqual(original);
   }, 30_000);
 
-  itAllure('projects namespace-aware visible OOXML without indentation or run-fragmentation noise', async () => {
+  it('projects namespace-aware visible OOXML without indentation or run-fragmentation noise', async () => {
     const { manifest } = await fixture();
     await writeDocx(manifest.originalPath, `
       <w:p>
@@ -113,7 +112,7 @@ describe('independent release verifier', () => {
     expect(result.gates.minimality.status).toBe('pass');
   });
 
-  itAllure('does not fragment minimality tokens at empty or property-only revision wrappers', async () => {
+  it('does not fragment minimality tokens at empty or property-only revision wrappers', async () => {
     const { manifest } = await fixture();
     await writeDocx(manifest.originalPath, '<w:p><w:r><w:t>fragmented</w:t></w:r></w:p>');
     await writeDocx(manifest.intendedCleanPath, '<w:p><w:r><w:t>fragmented</w:t></w:r></w:p>');
@@ -132,7 +131,7 @@ describe('independent release verifier', () => {
     expect(result.gates.minimality).toMatchObject({ status: 'pass', details: { evidence: { lostTokens: 0 } } });
   });
 
-  itAllure('does not apply Word revision semantics to foreign namespace name collisions', async () => {
+  it('does not apply Word revision semantics to foreign namespace name collisions', async () => {
     const { manifest } = await fixture();
     const visible = '<w:p xmlns:x="urn:foreign"><x:del><w:r><w:t>VISIBLE</w:t></w:r></x:del><x:ins><w:r><w:t>ADD</w:t></w:r></x:ins></w:p>';
     await writeDocx(manifest.originalPath, visible);
@@ -152,7 +151,7 @@ describe('independent release verifier', () => {
     expect(result.gates.semantic.status).toBe('pass');
   });
 
-  itAllure('projects host and nested text-box paragraphs once each in document order', async () => {
+  it('projects host and nested text-box paragraphs once each in document order', async () => {
     const { manifest } = await fixture();
     const drawing = '<w:p xmlns:wp="urn:wp" xmlns:a="urn:a" xmlns:wps="urn:wps"><w:r><w:t>Body</w:t></w:r><w:r><w:drawing><wp:inline><a:graphic><wps:txbx><w:txbxContent><w:p><w:r><w:t>Box</w:t></w:r></w:p></w:txbxContent></wps:txbx></a:graphic></wp:inline></w:drawing></w:r></w:p>';
     await writeDocx(manifest.originalPath, drawing);
@@ -174,7 +173,7 @@ describe('independent release verifier', () => {
     expect(result.gates.minimality).toMatchObject({ status: 'pass', details: { evidence: { lostTokens: 0 } } });
   });
 
-  itAllure('accepts a release whose tracked artifact merges paragraphs through a deleted paragraph mark', async () => {
+  it('accepts a release whose tracked artifact merges paragraphs through a deleted paragraph mark', async () => {
     const { manifest } = await fixture();
     await writeDocx(manifest.originalPath, '<w:p><w:r><w:t>intro</w:t></w:r></w:p><w:p><w:r><w:t xml:space="preserve">alpha </w:t></w:r></w:p><w:p><w:r><w:t>beta</w:t></w:r></w:p><w:p><w:r><w:t>outro</w:t></w:r></w:p>');
     await writeDocx(manifest.intendedCleanPath, '<w:p><w:r><w:t>intro</w:t></w:r></w:p><w:p><w:r><w:t xml:space="preserve">alpha beta</w:t></w:r></w:p><w:p><w:r><w:t>outro</w:t></w:r></w:p>');
@@ -195,7 +194,7 @@ describe('independent release verifier', () => {
     expect(result.exitCode).toBe(0);
   });
 
-  itAllure('derives exact accept/reject projections and proves mutation sensitivity without changing inputs', async () => {
+  it('derives exact accept/reject projections and proves mutation sensitivity without changing inputs', async () => {
     const { manifest } = await fixture();
     const before = await readFile(manifest.trackedPath);
     const result = await verifyRelease(manifest);
@@ -206,7 +205,7 @@ describe('independent release verifier', () => {
     expect(await readFile(manifest.trackedPath)).toEqual(before);
   });
 
-  itAllure('fails exact replay when an expected projection is changed', async () => {
+  it('fails exact replay when an expected projection is changed', async () => {
     const { manifest } = await fixture();
     await writeDocx(manifest.intendedCleanPath, '<w:p><w:r><w:t>Hello changed</w:t></w:r></w:p>');
     const result = await verifyRelease(manifest);
@@ -214,7 +213,7 @@ describe('independent release verifier', () => {
     expect(result.exitCode).toBe(1);
   });
 
-  itAllure('binds separate renderer evidence to the exact tracked bytes', async () => {
+  it('binds separate renderer evidence to the exact tracked bytes', async () => {
     const { directory, manifest } = await fixture();
     const evidencePath = join(directory, 'renderer.json');
     const trackedSha256 = createHash('sha256').update(await readFile(manifest.trackedPath)).digest('hex');
@@ -228,7 +227,7 @@ describe('independent release verifier', () => {
     expect(failed.exitCode).toBe(1);
   });
 
-  itAllure('fails native comment integrity when OOXML comment IDs disagree', async () => {
+  it('fails native comment integrity when OOXML comment IDs disagree', async () => {
     const { manifest } = await fixture();
     await writeDocx(manifest.trackedPath,
       '<w:p><w:commentRangeStart w:id="1"/><w:r><w:t xml:space="preserve">Hello </w:t></w:r><w:del w:id="1"><w:r><w:delText>old</w:delText></w:r></w:del><w:ins w:id="2"><w:r><w:t>new</w:t></w:r></w:ins><w:commentRangeEnd w:id="2"/><w:r><w:commentReference w:id="1"/></w:r></w:p>',
@@ -239,7 +238,7 @@ describe('independent release verifier', () => {
     expect(result.exitCode).toBe(1);
   });
 
-  itAllure('fails closed when native comments are required but the tracked DOCX has zero comments', async () => {
+  it('fails closed when native comments are required but the tracked DOCX has zero comments', async () => {
     const { manifest } = await fixture();
     const result = await verifyRelease({ ...manifest, requireNativeComments: true });
     expect(result.gates.comments.status).toBe('fail');
@@ -249,7 +248,7 @@ describe('independent release verifier', () => {
     expect(result.exitCode).toBe(1);
   });
 
-  itAllure('[SDX-MDOC-45][SDX-MDOC-46] verifies materialized rationale comments and rejects unselected output', async () => {
+  it('[SDX-MDOC-45][SDX-MDOC-46] verifies materialized rationale comments and rejects unselected output', async () => {
     const original = await buildSyntheticDocx({ paragraphs: ['Synthetic old value.'] });
     const imported = await importDocxToMarkdoc(original);
     const paragraph = requireMarkdoc(imported.markdoc).scaffold[0]!;
@@ -296,7 +295,7 @@ describe('independent release verifier', () => {
     expect(negative.gates.comments.status).toBe('fail');
   });
 
-  itAllure('leaves the zero-comment gate not_run when native comments are not required', async () => {
+  it('leaves the zero-comment gate not_run when native comments are not required', async () => {
     const { manifest } = await fixture();
     const omitted = await verifyRelease(manifest);
     expect(omitted.gates.comments).toMatchObject({ status: 'not_run', required: false });
@@ -306,7 +305,7 @@ describe('independent release verifier', () => {
     expect(disabled.exitCode).toBe(0);
   });
 
-  itAllure('accepts one structurally valid native comment and turns red when that final comment is removed', async () => {
+  it('accepts one structurally valid native comment and turns red when that final comment is removed', async () => {
     const { manifest } = await fixture();
     const trackedRevision = '<w:r><w:t xml:space="preserve">Hello </w:t></w:r><w:del w:id="1"><w:r><w:delText>old</w:delText></w:r></w:del><w:ins w:id="2"><w:r><w:t>new</w:t></w:r></w:ins>';
     await writeDocx(manifest.trackedPath,
@@ -323,7 +322,7 @@ describe('independent release verifier', () => {
     expect(stripped.exitCode).toBe(1);
   });
 
-  itAllure('fails dangling references, duplicate definitions, and malformed ranges independently of the nonempty check', async () => {
+  it('fails dangling references, duplicate definitions, and malformed ranges independently of the nonempty check', async () => {
     const { manifest } = await fixture();
     const revision = '<w:r><w:t xml:space="preserve">Hello </w:t></w:r><w:del w:id="1"><w:r><w:delText>old</w:delText></w:r></w:del><w:ins w:id="2"><w:r><w:t>new</w:t></w:r></w:ins>';
     const commentsXml = `<w:comments xmlns:w="${W}"><w:comment w:id="1"/></w:comments>`;
@@ -349,7 +348,7 @@ describe('independent release verifier', () => {
     expect(malformed.exitCode).toBe(1);
   });
 
-  itAllure('fails comment IDs duplicated identically across starts, ends, references, and records', async () => {
+  it('fails comment IDs duplicated identically across starts, ends, references, and records', async () => {
     const { manifest } = await fixture();
     const revision = '<w:r><w:t xml:space="preserve">Hello </w:t></w:r><w:del w:id="1"><w:r><w:delText>old</w:delText></w:r></w:del><w:ins w:id="2"><w:r><w:t>new</w:t></w:r></w:ins>';
     // Symmetric duplication: every collection is ['1', '1'], so a set-style
@@ -383,7 +382,7 @@ describe('independent release verifier', () => {
     expect(reordered.exitCode).toBe(0);
   });
 
-  itAllure('leaves the expectations gate not_run when no expectations are declared', async () => {
+  it('leaves the expectations gate not_run when no expectations are declared', async () => {
     const { manifest } = await fixture();
     const base = { version: 1 as const, originalPath: manifest.originalPath, intendedCleanPath: manifest.intendedCleanPath, trackedPath: manifest.trackedPath };
     // Omitted entirely: the caller requested no expectation checks, so the gate
@@ -402,7 +401,7 @@ describe('independent release verifier', () => {
     }
   });
 
-  itAllure('keeps any nonempty expectation collection required and failing on unmet checks', async () => {
+  it('keeps any nonempty expectation collection required and failing on unmet checks', async () => {
     const { manifest } = await fixture();
     // Nonempty passing set (the fixture declares all three collections): stays a required pass.
     const passing = await verifyRelease(manifest);
@@ -418,7 +417,7 @@ describe('independent release verifier', () => {
     expect(failing.exitCode).toBe(1);
   });
 
-  itAllure('fails corrupt packages independently of semantic text', async () => {
+  it('fails corrupt packages independently of semantic text', async () => {
     const { manifest } = await fixture();
     await writeFile(manifest.trackedPath, 'not a zip');
     const result = await verifyRelease(manifest);

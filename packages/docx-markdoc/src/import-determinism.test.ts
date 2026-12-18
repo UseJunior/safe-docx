@@ -1,8 +1,7 @@
 import JSZip from 'jszip';
-import { afterEach, describe, expect, vi } from 'vitest';
-import { OOXML, ZIP_EPOCH } from '@usejunior/docx-core';
+import { afterEach, describe, expect, vi, test } from 'vitest';
+import { buildSyntheticDocx, DocxDocument, OOXML, ZIP_EPOCH } from '@usejunior/docx-core';
 import { buildDocxWithAncillaryParts } from '../../docx-core/src/testing/ooxml-fixtures.js';
-import { testAllure } from '../../docx-core/src/testing/allure-test.js';
 import { compileMarkdoc } from './compile.js';
 import { importDocxToMarkdoc } from './import.js';
 import { requireMarkdoc } from './markdoc.js';
@@ -10,13 +9,6 @@ import { requireMarkdoc } from './markdoc.js';
 const W_NS = OOXML.W_NS;
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/header';
 const HEADER_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml';
-
-const TEST_FEATURE = 'Deterministic Markdoc import';
-const determinismTest = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Issue 1110 import output depends only on input bytes',
-  severity: 'critical',
-}).openspec('make-markdoc-import-deterministic');
 
 // A body plus a selected header, so both serializations on the import path
 // (DocxDocument.toBuffer for the body anchors, anchorSelectedStories for the
@@ -43,7 +35,17 @@ describe('deterministic Markdoc import', () => {
     vi.useRealTimers();
   });
 
-  determinismTest('[SDX-MDOC-154] importing the same DOCX across a ZIP timestamp tick is byte-identical and still compiles', async () => {
+  test('import resolves the whole body with one canonical index', async () => {
+    const source = await buildSyntheticDocx({ paragraphs: ['First', 'Second', 'Third'] });
+    const build = vi.spyOn(DocxDocument.prototype, 'buildParagraphBookmarkIndex');
+    const lookup = vi.spyOn(DocxDocument.prototype, 'getParagraphElementById');
+    const imported = await importDocxToMarkdoc(source);
+    expect(requireMarkdoc(imported.markdoc).scaffold.map(p => p.originalText)).toEqual(['First', 'Second', 'Third']);
+    expect(build).toHaveBeenCalledTimes(1);
+    expect(lookup).not.toHaveBeenCalled();
+  });
+
+  test('[SDX-MDOC-154] importing the same DOCX across a ZIP timestamp tick is byte-identical and still compiles', async () => {
     const source = await bodyWithHeader();
     // ZIP entry times have 2-second resolution; 10 seconds guarantees the two
     // imports land on different ticks. Only Date is faked so JSZip's

@@ -17,24 +17,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxArchive, DocxDocument, parseXml, serializeXml, validateBookmarkIntegrity } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { testAllure } from '../testing/allure-test.js';
 import { duplicateRevisionIdsInPackage } from '../testing/revisionIdUniqueness.js';
 import { compareDocuments } from '../index.js';
 import { acceptAllChanges, extractTextWithParagraphs, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import { bodyTableFootprint } from './tableTopologyGuard.js';
 import { REAL_CORPUS_ENV } from '../integration/real-corpus-fixtures.js';
-
-const TEST_FEATURE = 'Table Topology Row Replacement';
-const test = testAllure.epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.12' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.17' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.4.17' },
-  );
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const schemaScript = fileURLToPath(new URL('../../../../scripts/check_emitted_document_schema.mjs', import.meta.url));
@@ -142,7 +132,10 @@ async function compareChecked(originalBody: string, revisedBody: string) {
 
 describe('matched rows whose cell skeleton changes', () => {
   for (const [name, originalRow, revisedRow] of CASES) {
-    test.openspec('[SDX-COMPTABLE-03] individual-cell topology emits a native row replacement')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+    // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+    test(
       `redlines a ${name} as the old row deleted then the new row inserted`, async () => {
         const { result, xml } = await compareChecked(
           body([originalRow, secondRow]),
@@ -162,7 +155,10 @@ describe('matched rows whose cell skeleton changes', () => {
     );
   }
 
-  test.openspec('[SDX-COMPTABLE-03] individual-cell topology emits a native row replacement')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+  test(
     'replaces only the changed row in the middle of a longer table', async () => {
       const first = plain(['Name', 'Title', 'Address']);
       const { xml } = await compareChecked(
@@ -174,7 +170,10 @@ describe('matched rows whose cell skeleton changes', () => {
     },
   );
 
-  test.openspec('[SDX-COMPTABLE-03] individual-cell topology emits a native row replacement')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+  test(
     'publishes a paragraph moved into a replaced row as a plain deletion and insertion, never a move', async () => {
       const moved = 'Notices to the Company shall be sent to its registered office by certified mail.';
       const { result, xml } = await compareChecked(
@@ -190,7 +189,10 @@ describe('matched rows whose cell skeleton changes', () => {
     },
   );
 
-  test.openspec('[SDX-COMPTABLE-03] individual-cell topology emits a native row replacement')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+  test(
     'keeps a bookmark that crosses out of a replaced or whole-row-revised row balanced in both projections', async () => {
       const start = '<w:bookmarkStart w:id="7" w:name="CrossRow"/>';
       const end = '<w:bookmarkEnd w:id="7"/>';
@@ -359,7 +361,10 @@ describe('matched rows whose cell skeleton changes', () => {
     // 3 x 3 row-revision mixes x 7 start wrappers = 63 tests, each over 7 end wrappers: 441 comparisons.
     for (const originalRowKind of rowKinds) for (const revisedRowKind of rowKinds) for (const inner of wrappers) {
       const mix = `row=${originalRowKind || '-'}/${revisedRowKind || '-'} start=${wrapperLabel(inner)}`;
-      test.openspec('[SDX-COMPTABLE-03] individual-cell topology emits a native row replacement')(
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+      // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+      test(
         `${mix} under every end wrapper`, async () => {
           const failures: string[] = [];
           for (const outer of wrappers) {
@@ -377,7 +382,10 @@ describe('matched rows whose cell skeleton changes', () => {
     for (const mark of ['ins', 'del', 'moveFrom', 'moveTo']) for (const at of ['inside', 'outside']) {
       for (const rowKind of rowKinds) for (const inner of wrappers) {
         const mix = `mark=${mark}@${at} row=${rowKind || '-'} start=${wrapperLabel(inner)}`;
-        test.openspec('[SDX-COMPTABLE-03] individual-cell topology emits a native row replacement')(
+        // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+        // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+        // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+        test(
           `${mix} under the plain, ins and del end wrappers`, async () => {
             const failures: string[] = [];
             for (const outer of wrappers.slice(0, 3)) {
@@ -392,7 +400,10 @@ describe('matched rows whose cell skeleton changes', () => {
     }
   });
 
-  test.openspec('[SDX-COMPTABLE-03] individual-cell topology emits a native row replacement')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+  test(
     'never gives a replaced row a second marker of the kind its trPr already carries', async () => {
       const earlier = (kind: 'ins' | 'del') =>
         `<w:${kind} w:id="90" w:author="Earlier" w:date="2026-01-01T00:00:00Z"/>`;
@@ -452,7 +463,10 @@ function odtParagraphs(content: string): string[] {
 // unusable LibreOffice or a missing corpus.
 const reader = process.env.SAFE_DOCX_TABLE_TOPOLOGY_READER_REQUIRED === '1' ? describe : describe.skip;
 reader('LibreOffice reads row replacements as the source tables', () => {
-  test.openspec('[SDX-COMPTABLE-03] individual-cell topology emits a native row replacement')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+  test(
     'accepts and rejects every synthetic row replacement to the revised and original tables', async () => {
       const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
       // LibreOffice drops the row marker of any row holding legacy `w:hMerge`
@@ -479,7 +493,10 @@ reader('LibreOffice reads row replacements as the source tables', () => {
     600000,
   );
 
-  test.openspec('[SDX-COMPTABLE-03] individual-cell topology emits a native row replacement')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+  test(
     'replaces a merged row in the NVCA investors rights agreement governance table beside a body edit', async () => {
       const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
       const corpus = process.env[REAL_CORPUS_ENV];

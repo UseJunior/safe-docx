@@ -1,5 +1,4 @@
-import { describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { getParagraphBookmarkId, insertParagraphBookmarks } from './bookmarks.js';
 import { getDirectChildrenByName } from './dom-helpers.js';
 import {
@@ -12,14 +11,6 @@ import { createRevisionContext, createRevisionIdState, type RevisionContext } fr
 import { parseXml } from './xml.js';
 
 const W_NS = OOXML.W_NS;
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Paragraph Property Layout Primitives' });
-const conformanceTest = test.conformance(
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.1.13' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.1.14' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.1.15' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.1.23' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.29' },
-);
 
 function indexed(bodyXml: string): { doc: Document; ids: string[] } {
   const doc = parseXml(
@@ -55,7 +46,12 @@ function val(el: Element | undefined): string | null {
 }
 
 describe('setParagraphProperties', () => {
-  conformanceTest('creates pPr, inserts in CT_PPrBase order and snapshots an empty prior pPr', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.13
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.23
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  test('creates pPr, inserts in CT_PPrBase order and snapshots an empty prior pPr', () => {
     const { doc, ids } = indexed('<w:p><w:r><w:t>Plain</w:t></w:r></w:p>');
     const result = setParagraphProperties(doc, {
       paragraphIds: [ids[0]!],

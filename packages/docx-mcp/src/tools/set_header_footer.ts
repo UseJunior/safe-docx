@@ -127,17 +127,20 @@ export async function setHeaderFooterTool(
         const created = result.partsCreated.length > 0
           ? `created ${result.partsCreated.join(', ')} with document relationships and content-type overrides; `
           : '';
-        const rewritten = result.packagePartsChanged.filter((p) => p.startsWith('word/') && !result.partsCreated.includes(p) && !p.includes('_rels'));
+        // Header/footer parts sit wherever the main document's relationships
+        // point, so rewritten parts are told apart from the relationship and
+        // content-types registration by kind, not by a word/ prefix (#1704).
+        const rewritten = result.packagePartsChanged.filter((p) => !result.partsCreated.includes(p) && !p.endsWith('.rels') && p !== '[Content_Types].xml');
         manager.recordNonRevisionChange(session, {
           tool: 'set_header_footer',
-          parts: ['word/document.xml', ...result.packagePartsChanged],
+          parts: [session.doc.getPartPaths().document, ...result.packagePartsChanged],
           description: `Section ${sectionIndex} ${kind} (${type}) reference set to ${result.relationshipId ?? 'the previous section'}${result.pinnedSections.length > 0 ? ` and section ${result.pinnedSections.map((p) => p.sectionIndex).join(', ')} pinned to its previous ${kind}` : ''}: ${created}${rewritten.length > 0 ? `rewrote ${rewritten.join(', ')}; ` : ''}header/footer references and part content are untracked${ctx ? ' (other section properties are tracked as w:sectPrChange, but rejecting it does not restore the references)' : ''}.`,
         });
       }
       manager.touch(session);
       const warnings: string[] = [...preflight.warnings];
       if (type === 'even' && !result.evenAndOddHeaders) {
-        warnings.push('The even-page header/footer is shown only when w:evenAndOddHeaders is on in word/settings.xml, and it is off in this document; Word and LibreOffice show the default one on every page.');
+        warnings.push(`The even-page header/footer is shown only when w:evenAndOddHeaders is on in ${session.doc.getPartPaths().settings}, and it is off in this document; Word and LibreOffice show the default one on every page.`);
       }
       if (source.kind !== 'content' && result.pinnedSections.some((p) => p.partCreated)) {
         warnings.push('A following section had no header/footer of this type; it was given an empty part so it stays blank.');

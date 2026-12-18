@@ -1,20 +1,12 @@
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { parseXml, type ParagraphSpec } from '@usejunior/docx-core';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { defaultPreset } from '../markdocx/default-theme.js';
 import type { InlineStyle, Theme } from '../markdocx/engine.js';
 import { renderMarkdocxToDocumentSpec } from '../markdocx/render.js';
 import { createDocumentFromMarkdoc } from './create.js';
 import { lowerCreationMarkdoc } from './lower.js';
 import { projectSourceText } from './oracle.js';
-
-const TEST_FEATURE = 'add-markdoc-create-inline-underline';
-const test = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Issue 1238 inline underline in created documents',
-  severity: 'critical',
-});
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -54,7 +46,7 @@ async function failure(source: string): Promise<{ code?: string; message: string
 }
 
 describe('Traceability: inline underline in created documents', () => {
-  test.openspec('[SDX-MDOC-UNDERLINE-01] defined terms, run-in headings and operator words underline only the tagged text')(
+  test(
     'Scenario: defined terms, run-in headings and operator words underline only the tagged text',
     async () => {
       const source = [
@@ -86,7 +78,7 @@ describe('Traceability: inline underline in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-UNDERLINE-02] underline nests with other inline formatting and passes the round trip')(
+  test(
     'Scenario: underline nests with other inline formatting and passes the round trip',
     async () => {
       const source = [
@@ -174,7 +166,7 @@ describe('Traceability: inline underline in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-UNDERLINE-03] malformed underline fails closed')(
+  test(
     'Scenario: malformed underline fails closed',
     async () => {
       expect(await failure('Pay the {% u %}{% /u %} now.')).toMatchObject({ code: 'INVALID_UNDERLINE', message: expect.stringMatching(/\{% u %\}.*line 1/) });
@@ -192,7 +184,7 @@ describe('Traceability: inline underline in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-UNDERLINE-04] the generic engine passes underline to the theme and the default preset underlines')(
+  test(
     'Scenario: the generic engine passes underline to the theme and the default preset underlines',
     () => {
       const spec = renderMarkdocxToDocumentSpec('Pay {% u %}**the**\n`Price`{% /u %} now.');

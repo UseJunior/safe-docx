@@ -1,4 +1,4 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
@@ -6,7 +6,6 @@ import { openDocument } from './open_document.js';
 import { readFile } from './read_file.js';
 import { getFileStatus } from './get_file_status.js';
 import { extractParaIdsFromToon, makeDocxWithDocumentXml } from '../testing/docx_test_utils.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import {
   assertSuccess,
   registerCleanup,
@@ -14,7 +13,6 @@ import {
   createTrackedTempDir,
 } from '../testing/session-test-utils.js';
 
-const TEST_FEATURE = 'add-auto-normalization-on-open';
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
 type NormalizationSummary = {
@@ -64,81 +62,73 @@ async function writeTestDocx(tmpDir: string, xml: string, filename = 'input.docx
 }
 
 describe('Traceability: Auto-Normalization on Open', () => {
-  const test = testAllure.epic('Document Editing').withLabels({ feature: TEST_FEATURE });
-  const humanReadableTest = test.allure({
-    tags: ['human-readable'],
-    parameters: { audience: 'non-technical' },
-  });
-  registerCleanup();
+      registerCleanup();
 
   // ── ADDED: Automatic Document Normalization ─────────────────────────
 
-  humanReadableTest.openspec('document is normalized on open by default')('Scenario: document is normalized on open by default', async ({ when, then, attachPrettyJson }: AllureBddContext) => {
+  test('Scenario: document is normalized on open by default', async () => {
     const mgr = createTestSessionManager();
-    const tmpDir = await createTrackedTempDir('norm-allure-default-');
+    const tmpDir = await createTrackedTempDir('normalize-default-');
     const inputPath = await writeTestDocx(tmpDir, MERGEABLE_XML);
 
-    const opened = await when('a document is opened via open_document without skip_normalization', async () => {
+    const opened = await (async () => {
       const r = await openDocument(mgr, { file_path: inputPath });
       assertSuccess(r, 'open_document');
-      await attachPrettyJson('open_document response', r);
-      return r;
-    });
+            return r;
+    })();
 
-    await then('normalization SHALL have merged runs', () => {
+    {
       const norm = normalizationSummary(opened);
       expect(norm.runs_merged).toBeGreaterThanOrEqual(1);
       expect(norm.normalization_skipped).toBe(false);
-    });
+    }
   });
 
-  humanReadableTest.openspec('skip_normalization bypasses preprocessing')('Scenario: skip_normalization bypasses preprocessing', async ({ when, then, attachPrettyJson }: AllureBddContext) => {
+  test('Scenario: skip_normalization bypasses preprocessing', async () => {
     const mgr = createTestSessionManager();
-    const tmpDir = await createTrackedTempDir('norm-allure-skip-');
+    const tmpDir = await createTrackedTempDir('normalize-skip-');
     const inputPath = await writeTestDocx(tmpDir, MERGEABLE_XML);
 
-    const opened = await when('a document is opened with skip_normalization=true', async () => {
+    const opened = await (async () => {
       const r = await openDocument(mgr, { file_path: inputPath, skip_normalization: true });
       assertSuccess(r, 'open_document');
-      await attachPrettyJson('open_document response', r);
-      return r;
-    });
+            return r;
+    })();
 
-    await then('session metadata SHALL report normalization_skipped=true', () => {
+    {
       const norm = normalizationSummary(opened);
       expect(norm.normalization_skipped).toBe(true);
-    });
+    }
   });
 
-  humanReadableTest.openspec('normalization stats in session metadata')('Scenario: normalization stats in session metadata', async ({ given, when, then, attachPrettyJson }: AllureBddContext) => {
+  test('Scenario: normalization stats in session metadata', async () => {
     const mgr = createTestSessionManager();
-    const tmpDir = await createTrackedTempDir('norm-allure-stats-');
+    const tmpDir = await createTrackedTempDir('normalize-stats-');
     const inputPath = await writeTestDocx(tmpDir, MERGEABLE_XML);
 
-    const opened = await given('a document that has been normalized on open', async () => {
+    const opened = await (async () => {
       const r = await openDocument(mgr, { file_path: inputPath });
       assertSuccess(r, 'open_document');
       return r;
-    });
+    })();
 
-    const status = await when('get_file_status is called', async () => {
+    const status = await (async () => {
       const r = await getFileStatus(mgr, { file_path: inputPath });
       assertSuccess(r, 'get_file_status');
-      await attachPrettyJson('get_file_status response', r);
-      return r;
-    });
+            return r;
+    })();
 
-    await then('the response SHALL include runs_merged, redlines_simplified, and normalization_skipped fields', () => {
+    {
       const norm = normalizationSummary(status);
       expect(norm).toBeTruthy();
       expect(typeof norm.runs_merged).toBe('number');
       expect(typeof norm.redlines_simplified).toBe('number');
       expect(typeof norm.normalization_skipped).toBe('boolean');
       expect(norm.normalization_skipped).toBe(false);
-    });
+    }
   });
 
-  humanReadableTest.openspec('_bk_* IDs stable across normalization')('Scenario: _bk_* IDs stable across normalization', async ({ given, and, then, attachPrettyJson }: AllureBddContext) => {
+  test('Scenario: _bk_* IDs stable across normalization', async () => {
     const xml =
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
       `<w:document xmlns:w="${W_NS}">` +
@@ -148,107 +138,100 @@ describe('Traceability: Auto-Normalization on Open', () => {
       `<w:p><w:r><w:rPr><w:i/></w:rPr><w:t>Third </w:t></w:r><w:r><w:rPr><w:i/></w:rPr><w:t>italic</w:t></w:r></w:p>` +
       `</w:body></w:document>`;
 
-    const normalizedIds = await given('a document opened with normalization enabled', async () => {
+    const normalizedIds = await (async () => {
       const mgr1 = createTestSessionManager();
-      const tmpDir1 = await createTrackedTempDir('norm-allure-ids-on-');
+      const tmpDir1 = await createTrackedTempDir('normalize-ids-on-');
       const inputPath1 = await writeTestDocx(tmpDir1, xml);
       const opened1 = await openDocument(mgr1, { file_path: inputPath1 });
       assertSuccess(opened1, 'open with normalization');
       const read1 = await readFile(mgr1, { file_path: inputPath1 });
       assertSuccess(read1, 'read with normalization');
       return extractParaIdsFromToon(String(read1.content));
-    });
+    })();
 
-    const skippedIds = await and('the same document opened with normalization disabled', async () => {
+    const skippedIds = await (async () => {
       const mgr2 = createTestSessionManager();
-      const tmpDir2 = await createTrackedTempDir('norm-allure-ids-off-');
+      const tmpDir2 = await createTrackedTempDir('normalize-ids-off-');
       const inputPath2 = await writeTestDocx(tmpDir2, xml);
       const opened2 = await openDocument(mgr2, { file_path: inputPath2, skip_normalization: true });
       assertSuccess(opened2, 'open without normalization');
       const read2 = await readFile(mgr2, { file_path: inputPath2 });
       assertSuccess(read2, 'read without normalization');
       return extractParaIdsFromToon(String(read2.content));
-    });
+    })();
 
-    await then('unchanged paragraphs SHALL receive the same _bk_* identifiers', async () => {
-      await attachPrettyJson('normalized IDs', normalizedIds);
-      await attachPrettyJson('skipped IDs', skippedIds);
-      expect(normalizedIds.length).toBe(3);
-      expect(skippedIds.length).toBe(3);
-      expect(normalizedIds).toEqual(skippedIds);
-    });
+    expect(normalizedIds.length).toBe(3);
+expect(skippedIds.length).toBe(3);
+expect(normalizedIds).toEqual(skippedIds);
   });
 
   // ── MODIFIED: Tool Session Entry ────────────────────────────────────
 
-  humanReadableTest.openspec('document tools accept file-first entry without pre-open')('Scenario: document tools accept file-first entry without pre-open', async ({ when, then, attachPrettyJson }: AllureBddContext) => {
+  test('Scenario: document tools accept file-first entry without pre-open', async () => {
     const mgr = createTestSessionManager();
-    const tmpDir = await createTrackedTempDir('norm-allure-filefirst-');
+    const tmpDir = await createTrackedTempDir('normalize-filefirst-');
     const inputPath = await writeTestDocx(tmpDir, MERGEABLE_XML);
 
-    const result = await when('readFile is called with file_path only', async () => {
+    const result = await (async () => {
       const r = await readFile(mgr, { file_path: inputPath });
       assertSuccess(r, 'readFile file-first');
-      await attachPrettyJson('readFile response', r);
-      return r;
-    });
+            return r;
+    })();
 
-    await then('the server SHALL resolve a session and return session_resolution metadata', () => {
+    {
       const meta = sessionMetadata(result);
       expect(meta.session_resolution).toBe('opened');
       expect(meta.resolved_file_path).toBeTruthy();
-    });
+    }
   });
 
-  humanReadableTest.openspec('reuse policy selects most-recently-used session')('Scenario: reuse policy selects most-recently-used session', async ({ given, when, then, attachPrettyJson }: AllureBddContext) => {
+  test('Scenario: reuse policy selects most-recently-used session', async () => {
     const mgr = createTestSessionManager();
-    const tmpDir = await createTrackedTempDir('norm-allure-reuse-');
+    const tmpDir = await createTrackedTempDir('normalize-reuse-');
     const inputPath = await writeTestDocx(tmpDir, MERGEABLE_XML);
 
-    const first = await given('a document is opened via file_path', async () => {
+    const first = await (async () => {
       const r = await readFile(mgr, { file_path: inputPath });
       assertSuccess(r, 'first read');
       return r;
-    });
+    })();
 
-    const second = await when('the same tool is called again with the same file_path', async () => {
+    const second = await (async () => {
       const r = await readFile(mgr, { file_path: inputPath });
       assertSuccess(r, 'second read');
-      await attachPrettyJson('second readFile response', r);
-      return r;
-    });
+            return r;
+    })();
 
-    await then('the second call SHALL reuse the existing session', () => {
+    {
       const firstMeta = sessionMetadata(first);
       const secondMeta = sessionMetadata(second);
       expect(secondMeta.resolved_file_path).toBe(firstMeta.resolved_file_path);
       expect(secondMeta.session_resolution).toBe('reused');
-    });
+    }
   });
 
-  humanReadableTest.openspec('existing session reuse is non-blocking and warns via metadata')('Scenario: existing session reuse is non-blocking and warns via metadata', async ({ given, when, then, and, attachPrettyJson }: AllureBddContext) => {
+  test('Scenario: existing session reuse is non-blocking and warns via metadata', async () => {
     const mgr = createTestSessionManager();
-    const tmpDir = await createTrackedTempDir('norm-allure-warn-');
+    const tmpDir = await createTrackedTempDir('normalize-warn-');
     const inputPath = await writeTestDocx(tmpDir, MERGEABLE_XML);
 
-    await given('an active editing session already exists for a file', async () => {
+    {
       const r = await readFile(mgr, { file_path: inputPath });
       assertSuccess(r, 'initial open');
-    });
+    }
 
-    const reused = await when('a document tool is called with that file_path', async () => {
+    const reused = await (async () => {
       const r = await readFile(mgr, { file_path: inputPath });
       assertSuccess(r, 'reuse read');
-      await attachPrettyJson('reuse response', r);
-      return r;
-    });
+            return r;
+    })();
 
-    await then('the server SHALL return metadata indicating session reuse', () => {
+    {
       const meta = sessionMetadata(reused);
       expect(meta.session_resolution).toBe('reused');
-    });
+    }
 
-    await and('SHALL include reuse context in the response', () => {
+    {
       const ctx = sessionMetadata(reused).reused_session_context;
       expect(ctx).toBeTruthy();
       if (!ctx) throw new Error('expected reused_session_context');
@@ -256,44 +239,41 @@ describe('Traceability: Auto-Normalization on Open', () => {
       expect(typeof ctx.edit_count).toBe('number');
       expect(ctx.created_at).toBeTruthy();
       expect(ctx.last_used_at).toBeTruthy();
-    });
+    }
   });
 
-  humanReadableTest.openspec('missing file_path is rejected')('Scenario: missing file_path is rejected', async ({ when, then }: AllureBddContext) => {
+  test('Scenario: missing file_path is rejected', async () => {
     const mgr = createTestSessionManager();
-    const result = await when('readFile is called without file_path', () => readFile(mgr, {} as any));
-    await then('the server returns MISSING_FILE_PATH error', () => {
-      expect(result.success).toBe(false);
-      expect((result as any).error?.code).toBe('MISSING_FILE_PATH');
-    });
+    const result = await readFile(mgr, {} as any);
+    expect(result.success).toBe(false);
+    expect((result as any).error?.code).toBe('MISSING_FILE_PATH');
   });
 
-  humanReadableTest.openspec('new session creation includes normalization')('Scenario: new session creation includes normalization', async ({ when, and, then, attachPrettyJson }: AllureBddContext) => {
+  test('Scenario: new session creation includes normalization', async () => {
     const mgr = createTestSessionManager();
-    const tmpDir = await createTrackedTempDir('norm-allure-newsession-');
+    const tmpDir = await createTrackedTempDir('normalize-newsession-');
     const inputPath = await writeTestDocx(tmpDir, MERGEABLE_XML);
 
-    const read = await when('readFile is called with file_path on a doc with mergeable runs', async () => {
+    const read = await (async () => {
       const r = await readFile(mgr, { file_path: inputPath });
       assertSuccess(r, 'readFile file-first');
       return r;
-    });
+    })();
 
-    const status = await and('get_file_status is called for the resolved file', async () => {
+    const status = await (async () => {
       const resolvedFilePath = sessionMetadata(read).resolved_file_path;
       expect(resolvedFilePath).toBeTruthy();
       const r = await getFileStatus(mgr, { file_path: resolvedFilePath as string });
       assertSuccess(r, 'get_file_status');
-      await attachPrettyJson('file status', r);
-      return r;
-    });
+            return r;
+    })();
 
-    await then('normalization stats SHALL be present and not skipped', () => {
+    {
       const norm = normalizationSummary(status);
       expect(norm).toBeTruthy();
       expect(norm.normalization_skipped).toBe(false);
       expect(norm.runs_merged).toBeGreaterThanOrEqual(1);
       expect(typeof norm.redlines_simplified).toBe('number');
-    });
+    }
   });
 });

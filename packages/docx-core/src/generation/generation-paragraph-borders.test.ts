@@ -1,5 +1,4 @@
-import { describe, expect } from 'vitest';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { DocxDocument } from '../primitives/document.js';
 import { getDirectChildrenByName } from '../primitives/dom-helpers.js';
 import { readZipText } from '../primitives/zip.js';
@@ -7,9 +6,6 @@ import { parseXml } from '../primitives/xml.js';
 import { generateDocx } from './compile.js';
 import { checkGeneratedPackage } from './structural-checks.js';
 import type { DocumentSpec } from './types.js';
-
-const TEST_FEATURE = 'add-paragraph-borders';
-const test = testAllure.epic('Document Generation').withLabels({ feature: TEST_FEATURE });
 
 function borderedHeaderSpec(): DocumentSpec {
   return {
@@ -73,24 +69,21 @@ async function readBodyPBdr(buffer: Buffer): Promise<Element> {
 }
 
 describe('Paragraph border generation', () => {
-  test
-    .openspec('[SDX-GEN-044] a paragraph border survives document workflows')
-    .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.1.24' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.24
+  test(
     'Scenario: a paragraph border survives document workflows',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let generated!: Buffer;
-      await given('a generated header containing a bottom-bordered paragraph', async () => {
-        generated = await generateDocx(borderedHeaderSpec());
-        expect((await checkGeneratedPackage(generated)).ok).toBe(true);
-      });
+      generated = await generateDocx(borderedHeaderSpec());
+      expect((await checkGeneratedPackage(generated)).ok).toBe(true);
 
       let saved!: Buffer;
-      await when('the document is loaded and saved', async () => {
+      {
         const loaded = await DocxDocument.load(generated);
         saved = (await loaded.toBuffer()).buffer;
-      });
+      }
 
-      await then('the border remains present with the authored attributes', async () => {
+      {
         for (const buffer of [generated, saved]) {
           const bottom = await readBottomBorder(buffer);
           expect(bottom.getAttribute('w:val')).toBe('single');
@@ -98,28 +91,23 @@ describe('Paragraph border generation', () => {
           expect(bottom.getAttribute('w:space')).toBe('0');
           expect(bottom.getAttribute('w:color')).toBe('2F75B5');
         }
-      });
+      }
     },
   );
 
-  test
-    .openspec('[SDX-GEN-045] all paragraph border edges emit in schema order with defaults')
-    .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.1.24' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.24
+  test(
     'Scenario: all paragraph border edges emit in schema order with defaults',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let pBdr!: Element;
-      await given('a generated body paragraph declaring all supported edges', async () => {
+      {
         const generated = await generateDocx(bodyAllEdgesSpec());
         expect((await checkGeneratedPackage(generated)).ok).toBe(true);
         pBdr = await readBodyPBdr(generated);
-      });
+      }
 
-      await when('the emitted document.xml pBdr is inspected', () => {
-        // no-op: reading happened in `given`; the schema-corpus capture validates
-        // this document.xml when the suite runs under SDX_SCHEMA_CORPUS_DIR.
-      });
 
-      await then('the edges appear in CT_PBdr order with the default-derived attributes', () => {
+      {
         const edgeElements = Array.from(pBdr.children) as Element[];
         const edges = edgeElements.map((el) => el.localName ?? el.nodeName.replace(/^w:/, ''));
         expect(edges).toEqual(['top', 'left', 'bottom', 'right', 'between']);
@@ -142,7 +130,7 @@ describe('Paragraph border generation', () => {
         for (const edge of edgeElements) {
           expect(edge.getAttribute('w:space')).toBe('0');
         }
-      });
+      }
     },
   );
 });

@@ -3,14 +3,14 @@ import Markdoc from '@markdoc/markdoc';
 import { mkdtemp, open, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { parseXml, type ParagraphSpec } from '@usejunior/docx-core';
-import { itAllure as it } from '../../../docx-core/src/testing/allure-test.js';
 import { defaultPreset } from '../markdocx/default-theme.js';
 import { createMarkdocxRenderer } from '../markdocx/engine.js';
 import { parseCreateCliArgs, runCreateCommand } from './cli-create.js';
 import { createDocumentFromMarkdoc } from './create.js';
 import { resolveCreationProfile } from './profile.js';
+import { parseCreationFrontmatter } from './validate.js';
 import { paragraphReadbackText, readCreatedDocx } from './readback.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -31,16 +31,26 @@ describe('creation edge cases', () => {
     expect(styles).toContain('w:eastAsia="Garamond"');
   });
 
-  it('rejects malformed frontmatter, section attributes and page-break placement', async () => {
+  it('parses frontmatter lines in linear time and keeps the line-terminator rule', () => {
+    // CodeQL js/polynomial-redos (alert #41): `:\s*(.*)$` backtracked quadratically over a long
+    // whitespace run followed by an interior line terminator. 100,000 tabs took seconds before.
+    const hostile = `-:${'\t'.repeat(100_000)}\rx\ry`;
+    const started = performance.now();
+    expect(() => parseCreationFrontmatter(hostile)).toThrow(expect.objectContaining({ code: 'UNSUPPORTED_CREATION_FRONTMATTER' }));
+    expect(() => parseCreationFrontmatter(`title:${'\t'.repeat(100_000)}\rx\ry`)).toThrow(expect.objectContaining({ code: 'UNSUPPORTED_CREATION_FRONTMATTER' }));
+    expect(performance.now() - started).toBeLessThan(1000);
+    // Leading whitespace, including a line terminator, is still skipped before the value.
+    expect(parseCreationFrontmatter(`title:\t\r  "Master Agreement"`)).toMatchObject({ title: 'Master Agreement' });
+    expect(parseCreationFrontmatter('title:   Plain')).toMatchObject({ title: 'Plain' });
+  });
+
+  it('rejects malformed frontmatter and block attributes', async () => {
     for (const [source, expected] of [
       ['---\npage-numbers: maybe\n---\n\nBody', 'UNSUPPORTED_CREATION_FRONTMATTER'],
       ['---\ndate: 2026-13-45\n---\n\nBody', 'UNSUPPORTED_CREATION_FRONTMATTER'],
       ['---\ntitle:\n---\n\nBody', 'UNSUPPORTED_CREATION_FRONTMATTER'],
       ['A\n\n{% section footer="" /%}\n\nB', 'INVALID_SECTION'],
       ['A\n\n{% section page-numbers="yes" /%}\n\nB', 'INVALID_SECTION'],
-      ['A\n\n{% page-break /%}\n\n{% table %}\n* x\n{% /table %}', 'PAGE_BREAK_BEFORE_TABLE'],
-      ['A\n\n{% page-break /%}\n\n{% page-break /%}\n\nB', 'DUPLICATE_PAGE_BREAK'],
-      ['A\n\n{% page-break /%}\n\n{% section /%}\n\nB', 'PAGE_BREAK_BEFORE_SECTION'],
       ['{% signer name="" /%}', 'INVALID_SIGNER'],
       ['{% signer name="A" date="" /%}', 'INVALID_SIGNER'],
       ['{% signer name="A" %}B{% /signer %}', 'INVALID_SIGNER'],
@@ -60,7 +70,11 @@ describe('creation edge cases', () => {
   });
 
   it('parses CLI arguments strictly and rejects a malformed profile file', async () => {
-    expect(parseCreateCliArgs(['a.mdoc', 'out', '--style-profile', 'p.json', '--replace'])).toMatchObject({ profilePath: 'p.json', replace: true, pdf: true });
+    expect(parseCreateCliArgs(['a.mdoc', 'out', '--style-profile', 'p.json', '--replace'])).toMatchObject({ profilePath: 'p.json', replace: true, pdf: false });
+    expect(parseCreateCliArgs(['a.mdoc', 'out', '--pdf'])).toMatchObject({ pdf: true, requirePdf: false });
+    expect(parseCreateCliArgs(['a.mdoc', 'out', '--require-pdf'])).toMatchObject({ pdf: true, requirePdf: true });
+    expect(() => parseCreateCliArgs(['a.mdoc', 'out', '--pdf', '--no-pdf'])).toThrow(/mutually exclusive/);
+    expect(() => parseCreateCliArgs(['a.mdoc', 'out', '--no-pdf', '--pdf'])).toThrow(/mutually exclusive/);
     for (const args of [['a.mdoc'], ['a.mdoc', 'out', 'extra'], ['a.mdoc', 'out', '--bogus'], ['a.mdoc', 'out', '--style-profile'], ['a.mdoc', 'out', '--style-profile', 'p', '--style-profile', 'q']]) {
       expect(() => parseCreateCliArgs(args), args.join(' ')).toThrow();
     }
@@ -134,7 +148,8 @@ describe('creation edge cases', () => {
         });
       }) as unknown as typeof open;
       await expect(runCreateCommand([source, out, '--no-pdf'], { fileOps: { open: failingClose } })).rejects.toThrow('close failed');
-      expect(await readdir(out)).toEqual([]);
+      // The lock is gone, and so is the output directory this run created for it (#1627).
+      expect(await readdir(dir)).toEqual(['doc.mdoc']);
       await runCreateCommand([source, out, '--no-pdf']);
       expect((await readdir(out)).sort()).toEqual(['doc.docx', 'doc.txt', 'doc.verification.json']);
     } finally {

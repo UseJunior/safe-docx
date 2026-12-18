@@ -1,15 +1,11 @@
-import { afterEach, describe, expect, vi } from 'vitest';
+import { afterEach, describe, expect, vi, test } from 'vitest';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { DocxZip } from '@usejunior/docx-core';
-import { testAllure } from '../testing/allure-test.js';
 import { assertFailure, assertSuccess, createTestSessionManager, openSession, registerCleanup } from '../testing/session-test-utils.js';
 import { isDocxSession, type SaveCacheEntry } from '../session/manager.js';
 import { replaceText } from './replace_text.js';
 import { save } from './save.js';
-
-const TEST_FEATURE = 'discriminate-save-artifacts';
-const test = testAllure.epic('Document Editing').withLabels({ feature: TEST_FEATURE });
 
 async function fixture() {
   const opened = await openSession(['Hello World'], { mgr: createTestSessionManager({ defaultAiAuthor: 'SafeDocX' }) });
@@ -37,7 +33,7 @@ describe('save artifact contracts', () => {
   afterEach(() => vi.restoreAllMocks());
 
   for (const format of ['clean', 'tracked', 'both'] as const) {
-    test.openspec('Format compatibility and cache reuse')(`${format} writes every requested artifact and reuses identical cached bytes`, async () => {
+    test(`${format} writes every requested artifact and reuses identical cached bytes`, async () => {
       const { mgr, inputPath, tmpDir } = await fixture();
       const params = { file_path: inputPath, save_format: format };
       const first = await save(mgr, { ...params, save_to_local_path: path.join(tmpDir, 'first.docx') });
@@ -75,7 +71,7 @@ describe('save artifact contracts', () => {
     { params: { save_format: 'tracked' as const, track_changes: false }, format: 'tracked', source: 'save_format' },
   ];
   for (const [index, selection] of selections.entries()) {
-    test.openspec('Format compatibility and cache reuse')(`format precedence and aliases case ${index}`, async () => {
+    test(`format precedence and aliases case ${index}`, async () => {
       const { mgr, inputPath, tmpDir } = await fixture();
       const result = await save(mgr, {
         file_path: inputPath, save_to_local_path: path.join(tmpDir, 'output.docx'),
@@ -91,7 +87,7 @@ describe('save artifact contracts', () => {
 
   for (const format of ['tracked', 'both'] as const) {
     for (const missing of ['revisedBuffer', 'trackedBuffer', 'trackedStats', 'format'] as const) {
-      test.openspec('Requested cached artifact is missing')(`${format} rejects corrupted cache ${missing} before writing any file`, async () => {
+      test(`${format} rejects corrupted cache ${missing} before writing any file`, async () => {
         const { mgr, session, inputPath, tmpDir } = await fixture();
         assertSuccess(await save(mgr, {
           file_path: inputPath, save_to_local_path: path.join(tmpDir, 'first.docx'), save_format: format,
@@ -136,7 +132,7 @@ describe('save artifact contracts', () => {
 
   for (const format of ['clean', 'tracked', 'both'] as const) {
     for (const cacheHit of [false, true]) {
-      test.openspec('Mutation overlaps artifact generation')(`${format} ${cacheHit ? 'cached' : 'fresh'} save retains one generation during a concurrent edit`, async () => {
+      test(`${format} ${cacheHit ? 'cached' : 'fresh'} save retains one generation during a concurrent edit`, async () => {
         const { mgr, session, inputPath, tmpDir, firstParaId } = await fixture();
         const revision = session.editRevision;
         const editCount = session.editCount;

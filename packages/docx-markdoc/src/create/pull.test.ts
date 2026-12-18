@@ -3,23 +3,15 @@ import { mkdtemp, readdir, readFile, realpath, rename, rm, writeFile } from 'nod
 import os from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { COMPLETE_PAGE_FIELD } from '../../../docx-core/src/testing/ooxml-fixtures.js';
 import { runCli } from '../cli-run.js';
 import type { PdfRenderTools } from '../pdf/tools.js';
 import { runCreateCommand } from './cli-create.js';
 import { createDocumentFromMarkdoc } from './create.js';
-import { pullCreationEdits, type PullChange, type PullResult } from './pull.js';
-import { readPullDocx, type PullStory } from './pull-docx.js';
+import { pullCreationEdits, slideCuts, wordDiff, type PullChange, type PullResult } from './pull.js';
+import { readPullDocx, type PullParagraph, type PullStory } from './pull-docx.js';
 import { readCreatedDocx } from './readback.js';
-
-const TEST_FEATURE = 'add-markdoc-create-pull';
-const test = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Issue 1223 pull Word edits on a create output back into its creation source',
-  severity: 'critical',
-});
 
 const noPdf: PdfRenderTools = { resolve: () => null, run: async () => ({ code: 1, stdout: '', stderr: '' }) };
 const sha256 = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
@@ -155,7 +147,6 @@ type Mutation = {
   diagnostics: string[];
 };
 
-const FIRST_SECTION_PARAGRAPH = '<w:p><w:pPr><w:pStyle w:val="Quote"/><w:sectPr>';
 
 const MUTATIONS: Mutation[] = [
   {
@@ -545,7 +536,7 @@ async function cli(argv: string[]): Promise<CliRun> {
 }
 
 describe('Traceability: pull brings Word edits on a create output back into its creation source', () => {
-  test.openspec('[SDX-MDOC-PULL-01] each known edit is reported at its source line and nothing is dropped silently')(
+  test(
     'Scenario: each known edit is reported at its source line and nothing is dropped silently',
     async () => {
       const base = await build();
@@ -595,7 +586,80 @@ describe('Traceability: pull brings Word edits on a create output back into its 
     60_000,
   );
 
-  test.openspec('[SDX-MDOC-PULL-02] pull --apply writes a new .mdoc that keeps the creation markup and rebuilds to the edited body')(
+  test(
+    'Scenario: a Word equation, inline or on its own line, is refused with the paragraph that holds it (issue 1827)',
+    async () => {
+      const base = await build();
+      // Word's markup for an equation typed into a sentence (m:oMath in the paragraph) and for one on its own line (m:oMathPara).
+      const M = 'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"';
+      const mathRun = (text: string) => `<m:r><w:rPr><w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/></w:rPr><m:t>${text}</m:t></m:r>`;
+      const inline = `<m:oMath ${M}>${mathRun('x=2')}</m:oMath>`;
+      const display = `<w:p><w:pPr><w:pStyle w:val="BodyText"/></w:pPr><m:oMathPara ${M}><m:oMathParaPr><m:jc m:val="centerGroup"/></m:oMathParaPr><m:oMath><m:sSup><m:e>${mathRun('E')}</m:e><m:sup>${mathRun('2')}</m:sup></m:sSup></m:oMath></m:oMathPara></w:p>`;
+      const cases: Array<{ name: string; surgery: Surgery; names: string[] }> = [
+        { name: 'an inline equation', surgery: { document: (xml) => once(xml, '>Dear Client:</w:t></w:r>', `>Dear Client:</w:t></w:r>${inline}`) }, names: ['"x=2"', '"Dear Client:"'] },
+        { name: 'an equation at block level, between paragraphs', surgery: { document: (xml) => once(xml, paragraphHolding(xml, 'Dear Client:'), `${paragraphHolding(xml, 'Dear Client:')}<m:oMathPara ${M}><m:oMath>${mathRun('y')}</m:oMath></m:oMathPara>`) }, names: ['"y" outside any paragraph after "Dear Client:"'] },
+        { name: 'a display equation', surgery: { document: (xml) => once(xml, paragraphHolding(xml, 'Dear Client:'), `${paragraphHolding(xml, 'Dear Client:')}${display}`) }, names: ['"E2"', 'after "Dear Client:"'] },
+      ];
+      for (const { name, surgery, names } of cases) {
+        const result = await pullCreationEdits({ source: LETTER, base, edited: await edit(base.docx, surgery) });
+        // The document-level diagnostic names every equation; an added paragraph holding one is also refused on its own.
+        const refused = result.diagnostics.filter((diagnostic) => diagnostic.code === 'PULL_UNSUPPORTED_CONTENT' && diagnostic.message.includes('equation(s)'));
+        expect(refused, name).toHaveLength(1);
+        for (const expected of names) expect(refused[0]!.message, name).toContain(expected);
+        expect(result.complete, name).toBe(false);
+      }
+      // A first-page header without w:titlePg is not shown or read, but Word keeps it: its equation is still named.
+      const firstPageHeader: Surgery = {
+        document: (xml) => xml.replace('<w:sectPr>', '<w:sectPr><w:headerReference w:type="first" r:id="rIdPullFirst"/>'),
+        add: { 'word/headerFirstPull.xml': `<w:hdr ${W_NS}><w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr><w:r><w:t>Cover</w:t></w:r>${inline}</w:p></w:hdr>` },
+        relationships: [['rIdPullFirst', 'header', 'headerFirstPull.xml']],
+      };
+      const hidden = await pullCreationEdits({ source: LETTER, base, edited: await edit(base.docx, firstPageHeader) });
+      expect(hidden.diagnostics.find((diagnostic) => diagnostic.code === 'PULL_UNSUPPORTED_CONTENT')?.message).toContain('"x=2" in the paragraph "Cover"');
+      expect(hidden.complete).toBe(false);
+      // A paragraph that gained an equation is held as it was, even when its wording changed too; other edits still apply.
+      const reworded: Surgery = { document: (xml) => once(once(xml, '>Dear Client:</w:t></w:r>', `>Dear Customer:</w:t></w:r>${inline}`), 'the fees we charge for the work', 'the charges we bill for the work') };
+      const held = await pullCreationEdits({ source: LETTER, base, edited: await edit(base.docx, reworded) });
+      expect(held.diagnostics.some((diagnostic) => diagnostic.code === 'PULL_UNSUPPORTED_CONTENT' && diagnostic.line === lineOf(LETTER, 'Dear Client:'))).toBe(true);
+      expect(held.complete).toBe(false);
+      expect(held.pulledSource).toContain('Dear Client:');
+      expect(held.pulledSource).not.toContain('Dear Customer:');
+      expect(held.pulledSource).toContain('the charges we bill for the work');
+      // A paragraph inside a text box is named on its own, not as part of the paragraph that holds the text box.
+      const boxed: Surgery = { document: (xml) => once(xml, '>Dear Client:</w:t></w:r>', `>Dear Client:</w:t></w:r><w:r><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml"><v:textbox><w:txbxContent><w:p><w:r><w:t>Boxed</w:t></w:r>${inline}</w:p></w:txbxContent></v:textbox></v:shape></w:pict></w:r>`) };
+      // The text box's equation holds no edit in the paragraph around it: that wording change still applies.
+      const boxedReworded = await pullCreationEdits({ source: LETTER, base, edited: await edit(base.docx, all(boxed, { document: (xml) => once(xml, '>Dear Client:<', '>Dear Customer:<') })) });
+      expect(boxedReworded.complete).toBe(false);
+      expect(boxedReworded.diagnostics.filter((diagnostic) => diagnostic.line === lineOf(LETTER, 'Dear Client:')).map((diagnostic) => diagnostic.code)).not.toContain('PULL_UNSUPPORTED_CONTENT');
+      const boxedMessage = (await pullCreationEdits({ source: LETTER, base, edited: await edit(base.docx, boxed) })).diagnostics.find((diagnostic) => diagnostic.message.includes('equation'))?.message;
+      expect(boxedMessage).toContain('"x=2" in the paragraph "Boxed"');
+      // The unedited build holds no equation and pulls clean.
+      expect(await pullCreationEdits({ source: LETTER, base, edited: base.docx })).toMatchObject({ changes: [], diagnostics: [], complete: true });
+    },
+    60_000,
+  );
+
+  test('pulls edits beside a fixed e-signature anchor while preserving its source markup', async () => {
+    const marker = '{{sig:Alice}}';
+    const source = `Signature: {% esign-anchor %}${marker}{% /esign-anchor %}______________________`;
+    const base = await createDocumentFromMarkdoc(source);
+
+    const edited = await edit(base.docx, { document: (xml) => once(xml, 'Signature: ', 'Signed by: ') });
+    const result = await pullCreationEdits({ source, base, edited });
+    expect(result).toMatchObject({
+      complete: true,
+      diagnostics: [],
+      pulledSource: source.replace('Signature:', 'Signed by:'),
+    });
+
+    const changedMarker = await edit(base.docx, { document: (xml) => once(xml, marker, '{{sig:Jane}}') });
+    const blocked = await pullCreationEdits({ source, base, edited: changedMarker });
+    expect(blocked.complete).toBe(false);
+    expect(blocked.pulledSource).toBeUndefined();
+    expect(blocked.diagnostics).not.toHaveLength(0);
+  });
+
+  test(
     'Scenario: pull --apply writes a new .mdoc that keeps the creation markup and rebuilds to the edited body',
     async () => {
       const dir = await scratch('sdx-pull-apply-');
@@ -641,7 +705,7 @@ describe('Traceability: pull brings Word edits on a create output back into its 
     60_000,
   );
 
-  test.openspec('[SDX-MDOC-PULL-03] an edit across markup is split or diagnosed, never written into the markup')(
+  test(
     'Scenario: an edit across markup is split or diagnosed, never written into the markup',
     async () => {
       const source = ['Plain **bold words** tail and {% fill %}Name{% /fill %} here.', ''].join('\n');
@@ -677,7 +741,176 @@ describe('Traceability: pull brings Word edits on a create output back into its 
     60_000,
   );
 
-  test.openspec('[SDX-MDOC-PULL-04] tracked changes and a mismatched certificate or source are refused with exit code 1')(
+  test(
+    'Scenario: text typed or deleted at either end of a formatted span is placed by its own formatting',
+    async () => {
+      // Word extends a run's formatting to text typed at its end, space included: " New" is underlined after "Middle".
+      // The word diff cuts that insertion as "New " after the plain space instead, so placement must not trust the cut (issue 1623).
+      for (const [open, close] of [['{% u %}', '{% /u %}'], ['{% smallcaps %}', '{% /smallcaps %}'], ['**', '**'], ['*', '*']]) {
+        const source = `Before ${open}Middle${close} after.\n\nEnd.\n`;
+        const base = await build(source);
+        const run = async (document: (xml: string) => string) => pullCreationEdits({ source, base, edited: await edit(base.docx, { document }) });
+        const appended = await run((xml) => once(xml, '>Middle<', '>Middle New<'));
+        expect(appended.diagnostics, open).toEqual([]);
+        expect(appended.complete, open).toBe(true);
+        expect(appended.pulledSource, open).toBe(`Before ${open}Middle New${close} after.\n\nEnd.\n`);
+        // Typed at the span's start: inside it, as before.
+        const prepended = await run((xml) => once(xml, '>Middle<', '>New Middle<'));
+        expect(prepended.diagnostics, open).toEqual([]);
+        expect(prepended.pulledSource, open).toBe(`Before ${open}New Middle${close} after.\n\nEnd.\n`);
+        // Typed in plain text right after the span, alone or as its own run: outside it.
+        const plainAfter = await run((xml) => once(xml, '> after.<', '> New after.<'));
+        expect(plainAfter.diagnostics, open).toEqual([]);
+        expect(plainAfter.complete, open).toBe(true);
+        expect(plainAfter.pulledSource, open).toBe(`Before ${open}Middle${close} New after.\n\nEnd.\n`);
+        const plainRun = await run((xml) => once(xml, '>Middle</w:t></w:r>', '>Middle</w:t></w:r><w:r><w:t xml:space="preserve"> New</w:t></w:r>'));
+        expect(plainRun.diagnostics, open).toEqual([]);
+        expect(plainRun.pulledSource, open).toBe(`Before ${open}Middle${close} New after.\n\nEnd.\n`);
+        // The same holds for deleting the span's last word, and for deleting plain words right after it.
+        const longer = `Before ${open}Middle New${close} after.\n\nEnd.\n`;
+        const longerBase = await build(longer);
+        const truncated = await pullCreationEdits({ source: longer, base: longerBase, edited: await edit(longerBase.docx, { document: (xml) => once(xml, '>Middle New<', '>Middle<') }) });
+        expect(truncated.diagnostics, open).toEqual([]);
+        expect(truncated.pulledSource, open).toBe(source);
+        const trailing = `Before ${open}Middle${close} New after.\n\nEnd.\n`;
+        const trailingBase = await build(trailing);
+        const unsaid = await pullCreationEdits({ source: trailing, base: trailingBase, edited: await edit(trailingBase.docx, { document: (xml) => once(xml, '> New after.<', '> after.<') }) });
+        expect(unsaid.diagnostics, open).toEqual([]);
+        expect(unsaid.pulledSource, open).toBe(source);
+      }
+      // New text whose formatting matches neither side (struck through, after an underlined span) is still diagnosed.
+      const source = 'Before {% u %}Middle{% /u %} after.\n\nEnd.\n';
+      const base = await build(source);
+      const struck = await pullCreationEdits({ source, base, edited: await edit(base.docx, { document: (xml) => once(xml, '>Middle</w:t></w:r>', '>Middle</w:t></w:r><w:r><w:rPr><w:strike/></w:rPr><w:t xml:space="preserve"> New</w:t></w:r>') }) });
+      expect(struck.complete).toBe(false);
+      expect(struck.diagnostics.map((diagnostic) => diagnostic.code)).toContain('PULL_DIRECT_FORMATTING');
+      expect(struck.diagnostics.map((diagnostic) => diagnostic.message).join('\n')).toMatch(/"New" is struck through in the edited DOCX but goes into plain text/u);
+    },
+    60_000,
+  );
+
+  test(
+    'Scenario: words typed at the end of one formatted span and the start of the next, one plain space apart, go inside each span',
+    async () => {
+      // The word diff aligns "Left New" + " " + "New Right" as one insertion "New New " after the kept space, which no slide can place (issue 1638).
+      const spans: Array<[string, string]> = [['**', '**'], ['*', '*'], ['{% u %}', '{% /u %}'], ['{% smallcaps %}', '{% /smallcaps %}']];
+      const pairs: Array<[[string, string], [string, string]]> = [...spans.map((span): [[string, string], [string, string]] => [span, span]), [spans[0]!, spans[2]!], [spans[2]!, spans[0]!], [spans[1]!, spans[3]!]];
+      for (const [[open1, close1], [open2, close2]] of pairs) {
+        const label = `${open1} then ${open2}`;
+        const source = `Start ${open1}Left${close1} ${open2}Right${close2} end.\n\nEnd.\n`;
+        const longer = `Start ${open1}Left New${close1} ${open2}New Right${close2} end.\n\nEnd.\n`;
+        const base = await build(source);
+        const typed = await pullCreationEdits({ source, base, edited: await edit(base.docx, { document: (xml) => once(once(xml, '>Left<', '>Left New<'), '>Right<', '>New Right<') }) });
+        expect(typed.diagnostics, label).toEqual([]);
+        expect(typed.complete, label).toBe(true);
+        expect(typed.pulledSource, label).toBe(longer);
+        const typedChange = typed.changes[0];
+        expect(typedChange?.kind === 'changed' ? typedChange.edits.map((edit) => edit.inserted) : [], label).toEqual([' New', 'New ']);
+        // Deleting both words again is written from inside each span the same way.
+        const longerBase = await build(longer);
+        const deleted = await pullCreationEdits({ source: longer, base: longerBase, edited: await edit(longerBase.docx, { document: (xml) => once(once(xml, '>Left New<', '>Left<'), '>New Right<', '>Right<') }) });
+        expect(deleted.diagnostics, label).toEqual([]);
+        expect(deleted.complete, label).toBe(true);
+        expect(deleted.pulledSource, label).toBe(source);
+      }
+    },
+    120_000,
+  );
+
+  test(
+    'Scenario: one insertion between two formatted spans stays one edit placed by its own formatting',
+    async () => {
+      const source = 'Start **Left** {% u %}Right{% /u %} end.\n\nEnd.\n';
+      const base = await build(source);
+      const run = async (document: (xml: string) => string) => pullCreationEdits({ source, base, edited: await edit(base.docx, { document }) });
+      const editsOf = (result: PullResult) => result.changes.flatMap((change) => (change.kind === 'changed' ? change.edits.map((edit) => edit.inserted) : []));
+      // Both words typed at the start of the underlined span: one edit inside it.
+      const prepended = await run((xml) => once(xml, '>Right<', '>New New Right<'));
+      expect(prepended.diagnostics).toEqual([]);
+      expect(prepended.complete).toBe(true);
+      expect(prepended.pulledSource).toBe('Start **Left** {% u %}New New Right{% /u %} end.\n\nEnd.\n');
+      expect(editsOf(prepended)).toHaveLength(1);
+      // Both words typed at the end of the bold span: one edit inside it.
+      const appended = await run((xml) => once(xml, '>Left<', '>Left New New<'));
+      expect(appended.diagnostics).toEqual([]);
+      expect(appended.complete).toBe(true);
+      expect(appended.pulledSource).toBe('Start **Left New New** {% u %}Right{% /u %} end.\n\nEnd.\n');
+      expect(editsOf(appended)).toHaveLength(1);
+      // Both words typed plain between the spans: one edit in the plain text.
+      const plain = await run((xml) => once(xml, '>Left</w:t></w:r>', '>Left</w:t></w:r><w:r><w:t xml:space="preserve"> New New</w:t></w:r>'));
+      expect(plain.diagnostics).toEqual([]);
+      expect(plain.complete).toBe(true);
+      expect(plain.pulledSource).toBe('Start **Left** New New {% u %}Right{% /u %} end.\n\nEnd.\n');
+      expect(editsOf(plain)).toHaveLength(1);
+      // Struck-through words between the spans match neither: still diagnosed.
+      const struck = await run((xml) => once(xml, '>Left</w:t></w:r>', '>Left</w:t></w:r><w:r><w:rPr><w:strike/></w:rPr><w:t xml:space="preserve"> New New</w:t></w:r>'));
+      expect(struck.complete).toBe(false);
+      expect(struck.diagnostics.map((diagnostic) => diagnostic.code)).toContain('PULL_DIRECT_FORMATTING');
+    },
+    60_000,
+  );
+
+  test(
+    'Scenario: slid and split word hunks keep equal text between them and never change more formatting',
+    () => {
+      // A seeded generator over a tiny alphabet, so kept characters repeat inside the edits as often as possible.
+      let seed = 1638;
+      const random = (n: number) => {
+        seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+        return Math.floor((seed / 2_147_483_648) * n);
+      };
+      const chars = (length: number) => Array.from({ length }, () => ['a', 'b', ' '][random(3)]!);
+      const marks = (length: number) => Array.from({ length }, () => ['', 'B'][random(2)]!);
+      const paragraph = (text: string[], formats: string[]) => ({ text: text.join(''), formats }) as unknown as PullParagraph;
+      const cost = (before: PullParagraph, after: PullParagraph, equal: ReadonlyArray<{ o: number; e: number; length: number }>) =>
+        equal.reduce((sum, range) => sum + Array.from({ length: range.length }, (_, k) => (before.formats[range.o + k] === after.formats[range.e + k] ? 0 : 1)).reduce((a, b) => a + b, 0), 0);
+      let splits = 0;
+      for (let trial = 0; trial < 3000; trial += 1) {
+        const text = chars(3 + random(10));
+        const formats = marks(text.length);
+        const edited = [...text];
+        const editedFormats = [...formats];
+        for (let count = 1 + random(3); count > 0; count -= 1) {
+          const at = random(edited.length + 1);
+          if (random(2) === 0) {
+            const length = 1 + random(5);
+            edited.splice(at, 0, ...chars(length));
+            editedFormats.splice(at, 0, ...marks(length));
+          } else {
+            const length = 1 + random(3);
+            edited.splice(at, length);
+            editedFormats.splice(at, length);
+          }
+        }
+        const before = paragraph(text, formats);
+        const after = paragraph(edited, editedFormats);
+        const diff = wordDiff(before.text, after.text);
+        const result = slideCuts(before, after, diff.hunks);
+        if (result.hunks.length > diff.hunks.length) splits += 1;
+        const where = JSON.stringify({ before: before.text, after: after.text });
+        let o = 0;
+        let e = 0;
+        const gaps: Array<{ o: number; e: number; length: number }> = [];
+        for (const hunk of [...result.hunks, { oStart: before.text.length, oEnd: before.text.length, eStart: after.text.length, eEnd: after.text.length }]) {
+          // In order, without overlap, and the same length of kept text on both sides of each gap.
+          expect(hunk.oStart - o, where).toBeGreaterThanOrEqual(0);
+          expect(hunk.eStart - e, where).toBe(hunk.oStart - o);
+          expect(before.text.slice(o, hunk.oStart), where).toBe(after.text.slice(e, hunk.eStart));
+          if (hunk.oStart > o) gaps.push({ o, e, length: hunk.oStart - o });
+          o = hunk.oEnd;
+          e = hunk.eEnd;
+        }
+        for (const hunk of result.hunks) expect(hunk.oStart < hunk.oEnd || hunk.eStart < hunk.eEnd, where).toBe(true);
+        // The equal ranges handed to formattingChanges are exactly those gaps, and keep no more formatting changes than the diff's own cut.
+        expect(result.equal, where).toEqual(gaps);
+        expect(cost(before, after, result.equal), where).toBeLessThanOrEqual(cost(before, after, diff.equal));
+      }
+      // The generator does reach the split.
+      expect(splits).toBeGreaterThan(0);
+    },
+  );
+
+  test(
     'Scenario: tracked changes and a mismatched certificate or source are refused with exit code 1',
     async () => {
       const dir = await scratch('sdx-pull-refuse-');
@@ -784,7 +1017,7 @@ describe('Traceability: pull brings Word edits on a create output back into its 
     60_000,
   );
 
-  test.openspec('[SDX-MDOC-PULL-05] create --replace accepts the edited DOCX only after a complete pull of exactly the source it builds')(
+  test(
     'Scenario: create --replace accepts the edited DOCX only after a complete pull of exactly the source it builds',
     async () => {
       const dir = await scratch('sdx-pull-replace-');
@@ -842,7 +1075,7 @@ describe('Traceability: pull brings Word edits on a create output back into its 
     90_000,
   );
 
-  test.openspec('[SDX-MDOC-PULL-06] numbering, table structure, even-page running text and kept markup are never lost silently')(
+  test(
     'Scenario: numbering, table structure, even-page running text and kept markup are never lost silently',
     async () => {
       const base = await build();

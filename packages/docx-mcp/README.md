@@ -42,3 +42,16 @@ and comparison safety checks remain enabled.
 The default applies to tracked MCP sessions. Legacy TypeScript tool helpers
 that supply their own revision context without a session author retain their
 existing behavior.
+
+### Document size
+
+Comparison memory grows with document size, so `compare_documents` refuses a
+document with more than 5,000 paragraphs with `DOCUMENT_TOO_LARGE`, carrying
+both documents' `paragraphs` and the `limit`, rather than letting the server
+run out of heap. The count is a heuristic measured on long contracts:
+unusually dense paragraphs can still exhaust a small heap below it. To compare
+larger documents, start the server with
+`SAFE_DOCX_COMPARE_MAX_PARAGRAPHS=<n>` and a heap to match,
+`NODE_OPTIONS=--max-old-space-size=<MB>` (about 0.4 MB per paragraph; see the
+docx-compare README, "Document size and memory"). `safe-docx compare` reads
+the same variable, and `--max-paragraphs <n>` overrides it.

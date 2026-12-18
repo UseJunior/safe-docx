@@ -23,26 +23,13 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxArchive, DocxDocument, OOXML, parseXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { formatUnrepresentedChangeWarnings } from '../unrepresented-change-warnings.js';
 import { canonicalNode } from './opaquePassthrough.js';
 import { compareDocumentsAtomizer } from './pipeline.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
-
-const TEST_FEATURE = 'Text-Box Drawing Shape Changes';
-
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE, severity: 'critical' })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5' },
-    { spec: 'ECMA-376', edition: 5, part: 4, section: '14.9.1.1' },
-    { spec: 'ECMA-376', edition: 5, part: 4, section: '19.1.2.22' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '20.4.2.38' },
-  );
 
 const W_NS = OOXML.W_NS;
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -304,58 +291,50 @@ function drawingsUntracked(xml: string): boolean {
 }
 
 describe('text-box drawing shape changes (#1382)', { timeout: LOAD_SENSITIVE_TIMEOUT_MS }, () => {
-  test('tracks the text of a resized VML box and lists its drawing once', async ({
-    given, when, then, and,
-  }: AllureBddContext) => {
-    const original = await given('a VML box 200pt wide reading "Notice to: Old address"', () =>
-      bodyPackage(vmlBox('Notice to: Old address')));
-    const revised = await given('the box widened to 260pt with the address edited', () =>
-      bodyPackage(vmlBox('Notice to: New address', { width: '260pt' })));
-    const result = await when('the documents are compared', () =>
-      compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.22
+  // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+  test('tracks the text of a resized VML box and lists its drawing once', async () => {
+    const original = await bodyPackage(vmlBox('Notice to: Old address'));
+    const revised = await bodyPackage(vmlBox('Notice to: New address', { width: '260pt' }));
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
     const output = await partXml(result.document, 'word/document.xml');
 
-    await then('the address edit is tracked inside the box, which carries the revised shape', () => {
-      expect(trackedBoxText(output)).toEqual([{ deleted: 'Old', inserted: 'New' }]);
-      expect(drawingsUntracked(output)).toBe(true);
-      expect(readerView(output).drawings).toEqual(
-        readerView(acceptAllChanges(output)).drawings,
-      );
-    });
-    await and('exactly one drawing entry names the box', () => {
-      expect(result.unrepresentedChanges).toEqual([{
-        scope: 'drawing',
-        kind: 'changed',
-        sectionIndex: 0,
-        drawing: { story: 'body', partPath: 'word/document.xml', index: 0, element: 'pict', name: 'box1' },
-      }]);
-      expect(formatUnrepresentedChangeWarnings(result.unrepresentedChanges)).toEqual([
-        'Unrepresented change: changed drawing (text box or picture size, position or wrap) "box1" ' +
-          '(w:pict, text box #1) in the main story in section 1 (sectionIndex 0) has no tracked-change ' +
-          'markup in the redline; the redline shows the revised shape, which Reject All keeps. ' +
-          'Review that part manually.',
-      ]);
-    });
-    await and('Accept All is the revised document and Reject All the original text in the revised shape', () =>
-      assertDocumentedProjections(original, revised, result.document, 'word/document.xml'));
+    expect(trackedBoxText(output)).toEqual([{ deleted: 'Old', inserted: 'New' }]);
+    expect(drawingsUntracked(output)).toBe(true);
+    expect(readerView(output).drawings).toEqual(
+      readerView(acceptAllChanges(output)).drawings,
+    );
+    expect(result.unrepresentedChanges).toEqual([{
+      scope: 'drawing',
+      kind: 'changed',
+      sectionIndex: 0,
+      drawing: { story: 'body', partPath: 'word/document.xml', index: 0, element: 'pict', name: 'box1' },
+    }]);
+    expect(formatUnrepresentedChangeWarnings(result.unrepresentedChanges)).toEqual([
+      'Unrepresented change: changed drawing (text box or picture size, position or wrap) "box1" ' +
+        '(w:pict, text box #1) in the main story in section 1 (sectionIndex 0) has no tracked-change ' +
+        'markup in the redline; the redline shows the revised shape, which Reject All keeps. ' +
+        'Review that part manually.',
+    ]);
+    await assertDocumentedProjections(original, revised, result.document, 'word/document.xml');
   });
 
-  test('tracks the text of a VML box whose position and wrap change', async ({
-    given, when, then,
-  }: AllureBddContext) => {
-    const original = await given('a VML box', () => bodyPackage(vmlBox('Notice to: Old address')));
-    const revised = await given('the box moved, rewrapped and edited, with a body edit', () =>
-      bodyPackage(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.22
+  // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+  test('tracks the text of a VML box whose position and wrap change', async () => {
+    const original = await bodyPackage(vmlBox('Notice to: Old address'));
+    const revised = await bodyPackage(
         vmlBox('Notice to: New address', { left: '90pt', wrap: 'tight' }),
         'The parties hereby agree as follows.',
-      ));
-    const result = await when('the documents are compared', () =>
-      compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+      );
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
-    await then('both edits are tracked and the drawing is listed once', async () => {
-      expect(result.unrepresentedChanges?.map((change) => change.scope)).toEqual(['drawing']);
-      await assertDocumentedProjections(original, revised, result.document, 'word/document.xml');
-    });
+    expect(result.unrepresentedChanges?.map((change) => change.scope)).toEqual(['drawing']);
+    await assertDocumentedProjections(original, revised, result.document, 'word/document.xml');
   });
 
   for (const [label, drawing, placement] of [
@@ -364,40 +343,36 @@ describe('text-box drawing shape changes (#1382)', { timeout: LOAD_SENSITIVE_TIM
     ['wrap', { wrap: 'wrapTopAndBottom' }, 'anchor'],
     ['inline extent', { width: '3302000' }, 'inline'],
   ] as const) {
-    test(`tracks the text of a Word text box whose DrawingML ${label} changes`, async ({
-      given, when, then, and,
-    }: AllureBddContext) => {
-      const original = await given('a Word text box (DrawingML with a VML fallback)', () =>
-        bodyPackage(twinBox('Notice to: Old address', {}, {}, placement)));
-      const revised = await given(`the same box with its ${label} changed and its text edited`, () =>
-        bodyPackage(twinBox('Notice to: New address', drawing, { width: '260pt' }, placement)));
-      const result = await when('the documents are compared', () =>
-        compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+    // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+    // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.22
+    // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+    test(`tracks the text of a Word text box whose DrawingML ${label} changes`, async () => {
+      const original = await bodyPackage(twinBox('Notice to: Old address', {}, {}, placement));
+      const revised = await bodyPackage(twinBox('Notice to: New address', drawing, { width: '260pt' }, placement));
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
       const output = await partXml(result.document, 'word/document.xml');
 
-      await then('the edit is tracked in both stored copies, and the drawings are not', () => {
-        expect(trackedBoxText(output)).toEqual([
-          { deleted: 'Old', inserted: 'New' },
-          { deleted: 'Old', inserted: 'New' },
-        ]);
-        expect(drawingsUntracked(output)).toBe(true);
-      });
-      await and('the one visual box is listed once, by its DrawingML name', () => {
-        expect(result.unrepresentedChanges).toEqual([{
-          scope: 'drawing',
-          kind: 'changed',
-          sectionIndex: 0,
-          drawing: { story: 'body', partPath: 'word/document.xml', index: 0, element: 'drawing', name: 'Text Box 1' },
-        }]);
-      });
-      await and('the projections are the documented ones', () =>
-        assertDocumentedProjections(original, revised, result.document, 'word/document.xml'));
+      expect(trackedBoxText(output)).toEqual([
+        { deleted: 'Old', inserted: 'New' },
+        { deleted: 'Old', inserted: 'New' },
+      ]);
+      expect(drawingsUntracked(output)).toBe(true);
+      expect(result.unrepresentedChanges).toEqual([{
+        scope: 'drawing',
+        kind: 'changed',
+        sectionIndex: 0,
+        drawing: { story: 'body', partPath: 'word/document.xml', index: 0, element: 'drawing', name: 'Text Box 1' },
+      }]);
+      await assertDocumentedProjections(original, revised, result.document, 'word/document.xml');
     });
   }
 
-  test('tracks the text of a box whose drawing differs only in editing-session ids, listing nothing', async ({
-    given, when, then,
-  }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.22
+  // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+  test('tracks the text of a box whose drawing differs only in editing-session ids, listing nothing', async () => {
     // Word rewrites wp14:anchorId/wp14:editId and o:spid without changing
     // what a reader sees. The revised drawing is carried so the text is still
     // tracked inside the box, but there is no shape change to list.
@@ -410,15 +385,12 @@ describe('text-box drawing shape changes (#1382)', { timeout: LOAD_SENSITIVE_TIM
       [],
       { namespaces, ignorablePrefixes: ['wps', 'wp14'] },
     );
-    const original = await given('a Word text box', () =>
-      build(withSessionIds(twinBox('Notice to: Old address'), '1A2B3C4D', '_x0000_s1026')));
-    const revised = await given('the box edited, with new editing-session ids', () =>
-      build(withSessionIds(twinBox('Notice to: New address'), '5E6F7A8B', '_x0000_s1040')));
-    const result = await when('the documents are compared', () =>
-      compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+    const original = await build(withSessionIds(twinBox('Notice to: Old address'), '1A2B3C4D', '_x0000_s1026'));
+    const revised = await build(withSessionIds(twinBox('Notice to: New address'), '5E6F7A8B', '_x0000_s1040'));
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
     const output = await partXml(result.document, 'word/document.xml');
 
-    await then('the edit is tracked inside the box and nothing is listed', async () => {
+    {
       expect(trackedBoxText(output)).toEqual([
         { deleted: 'Old', inserted: 'New' },
         { deleted: 'Old', inserted: 'New' },
@@ -430,12 +402,14 @@ describe('text-box drawing shape changes (#1382)', { timeout: LOAD_SENSITIVE_TIM
       expect(readerView(acceptAllChanges(output))).toEqual(revisedView);
       expect(readerView(rejectAllChanges(output))).toEqual({ ...originalView, drawings: revisedView.drawings });
       await assertSchema(result.document);
-    });
+    }
   });
 
-  test('control: a resized body box with unchanged text keeps its native redline', async ({
-    given, when, then,
-  }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.22
+  // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+  test('control: a resized body box with unchanged text keeps its native redline', async () => {
     // No text to track inside the box: the outer comparison tracks the old
     // drawing as deleted and the new one as inserted, so Reject All restores
     // the original shape and nothing is listed. Pictures resize the same way.
@@ -443,11 +417,10 @@ describe('text-box drawing shape changes (#1382)', { timeout: LOAD_SENSITIVE_TIM
       [vmlBox('Notice to: Old address'), vmlBox('Notice to: Old address', { width: '260pt' })],
       [twinBox('Notice to: Old address'), twinBox('Notice to: Old address', { width: '3302000' }, { width: '260pt' })],
     ]) {
-      const originalPackage = await given('a body text box', () => bodyPackage(original!));
-      const revisedPackage = await given('the same box resized only', () => bodyPackage(revised!));
-      const result = await when('the documents are compared', () =>
-        compareDocumentsAtomizer(originalPackage, revisedPackage, COMPARE_OPTIONS));
-      await then('the replaced box is redlined exactly and nothing is listed', async () => {
+      const originalPackage = await bodyPackage(original!);
+      const revisedPackage = await bodyPackage(revised!);
+      const result = await compareDocumentsAtomizer(originalPackage, revisedPackage, COMPARE_OPTIONS);
+      {
         const output = await partXml(result.document, 'word/document.xml');
         expect(result.unrepresentedChanges).toBeUndefined();
         expect(drawingsUntracked(output)).toBe(false);
@@ -458,18 +431,20 @@ describe('text-box drawing shape changes (#1382)', { timeout: LOAD_SENSITIVE_TIM
         expect(readerView(await docxCorePart(result.document, 'accept', 'word/document.xml'))).toEqual(revisedView);
         expect(readerView(await docxCorePart(result.document, 'reject', 'word/document.xml'))).toEqual(originalView);
         await assertSchema(result.document);
-      });
+      }
     }
   });
 
-  test('control: a drawing naming a relationship the original lacks stays a native replacement', async ({
-    given, when, then,
-  }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.22
+  // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+  test('control: a drawing naming a relationship the original lacks stays a native replacement', async () => {
     // The original side cannot carry a drawing whose relationship id it does
     // not declare, so the box is not aligned: the outer comparison replaces
     // the whole box natively, and the drawing is not listed.
-    const original = await given('a VML box', () => bodyPackage(vmlBox('Notice to: Old address')));
-    const revised = await given('the box resized, edited and filled from a new relationship', async () => {
+    const original = await bodyPackage(vmlBox('Notice to: Old address'));
+    const revised = await (async () => {
       const archive = await DocxArchive.load(await bodyPackage(
         vmlBox('Notice to: New address', { width: '260pt' })
           .replace('<w10:wrap', '<v:fill r:id="rIdFill" type="frame"/><w10:wrap'),
@@ -480,11 +455,10 @@ describe('text-box drawing shape changes (#1382)', { timeout: LOAD_SENSITIVE_TIM
           ` Type="${R_NS}/image" Target="https://example.com/fill.png" TargetMode="External"/></Relationships>`,
       );
       return archive.save();
-    });
-    const result = await when('the documents are compared', () =>
-      compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+    })();
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
-    await then('the box is tracked as replaced and nothing is listed', async () => {
+    {
       const output = await partXml(result.document, 'word/document.xml');
       expect(result.unrepresentedChanges).toBeUndefined();
       expect(drawingsUntracked(output)).toBe(false);
@@ -493,12 +467,14 @@ describe('text-box drawing shape changes (#1382)', { timeout: LOAD_SENSITIVE_TIM
       expect(readerView(rejectAllChanges(output)).drawings).toEqual(
         readerView(await partXml(original, 'word/document.xml')).drawings,
       );
-    });
+    }
   });
 
-  test('control: a grouped box keeps its native replacement, so a sibling resize is not hidden', async ({
-    given, when, then,
-  }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.22
+  // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+  test('control: a grouped box keeps its native replacement, so a sibling resize is not hidden', async () => {
     // A VML group draws several boxes in one w:pict. Carrying the revised
     // group around box A would also carry box B's resize, which a note naming
     // A would not disclose; the group stays a native replacement instead.
@@ -515,12 +491,11 @@ describe('text-box drawing shape changes (#1382)', { timeout: LOAD_SENSITIVE_TIM
       [group(member('a', 'Old A', '200pt'), rectangle('100pt')),
         group(member('a', 'New A', '200pt'), rectangle('180pt'))],
     ]) {
-      const original = await given('a group holding a box and another shape', () => bodyPackage(originalGroup!));
-      const revised = await given('the box edited and the other shape resized', () => bodyPackage(revisedGroup!));
-      const result = await when('the documents are compared', () =>
-        compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+      const original = await bodyPackage(originalGroup!);
+      const revised = await bodyPackage(revisedGroup!);
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
-      await then('the group is tracked as replaced and Reject All restores every shape', async () => {
+      {
         const output = await partXml(result.document, 'word/document.xml');
         expect(result.unrepresentedChanges).toBeUndefined();
         expect(drawingsUntracked(output)).toBe(false);
@@ -530,46 +505,44 @@ describe('text-box drawing shape changes (#1382)', { timeout: LOAD_SENSITIVE_TIM
         expect(readerView(rejectAllChanges(output))).toEqual(originalView);
         expect(readerView(await docxCorePart(result.document, 'reject', 'word/document.xml'))).toEqual(originalView);
         await assertSchema(result.document);
-      });
+      }
     }
   });
 
-  test('control: a DrawingML drawing with a second anchored shape keeps its native replacement', async ({
-    given, when, then,
-  }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.22
+  // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+  test('control: a DrawingML drawing with a second anchored shape keeps its native replacement', async () => {
     // Only the rectangle in the drawing's second wp:anchor is resized.
     // Carrying the revised drawing would hide that resize behind a note
     // naming the box.
-    const original = await given('a drawing with a text box and a rectangle', () =>
-      bodyPackage(twoAnchors('Notice to: Old address', '1270000')));
-    const revised = await given('the box edited and the rectangle resized', () =>
-      bodyPackage(twoAnchors('Notice to: New address', '2540000')));
-    const result = await when('the documents are compared', () =>
-      compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+    const original = await bodyPackage(twoAnchors('Notice to: Old address', '1270000'));
+    const revised = await bodyPackage(twoAnchors('Notice to: New address', '2540000'));
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
-    await then('the drawing is tracked as replaced and Reject All restores the rectangle', async () => {
+    {
       const output = await partXml(result.document, 'word/document.xml');
       expect(result.unrepresentedChanges).toBeUndefined();
       const originalView = readerView(await partXml(original, 'word/document.xml'));
       expect(readerView(rejectAllChanges(output))).toEqual(originalView);
       expect(readerView(await docxCorePart(result.document, 'reject', 'word/document.xml'))).toEqual(originalView);
       expect(readerView(acceptAllChanges(output))).toEqual(readerView(await partXml(revised, 'word/document.xml')));
-    });
+    }
   });
 
-  test('control: a changed shape template another box shares keeps its native replacement', async ({
-    given, when, then,
-  }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.22
+  // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+  test('control: a changed shape template another box shares keeps its native replacement', async () => {
     // The template in the edited box's drawing also shapes the second box.
     // Carrying it would reshape that box behind a note naming the first.
-    const original = await given('two boxes sharing a rectangle template', () =>
-      bodyPackage(sharedTemplateBoxes('Notice to: Old address', RECTANGLE_PATH)));
-    const revised = await given('the first box edited and the template made a triangle', () =>
-      bodyPackage(sharedTemplateBoxes('Notice to: New address', TRIANGLE_PATH)));
-    const result = await when('the documents are compared', () =>
-      compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+    const original = await bodyPackage(sharedTemplateBoxes('Notice to: Old address', RECTANGLE_PATH));
+    const revised = await bodyPackage(sharedTemplateBoxes('Notice to: New address', TRIANGLE_PATH));
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
-    await then('the drawing is tracked as replaced and Reject All restores the template', async () => {
+    {
       const output = await partXml(result.document, 'word/document.xml');
       expect(result.unrepresentedChanges).toBeUndefined();
       const templatePaths = (xml: string): string[] =>
@@ -579,34 +552,31 @@ describe('text-box drawing shape changes (#1382)', { timeout: LOAD_SENSITIVE_TIM
       expect(templatePaths(await docxCorePart(result.document, 'reject', 'word/document.xml')))
         .toEqual([RECTANGLE_PATH]);
       expect(templatePaths(acceptAllChanges(output))).toEqual([TRIANGLE_PATH]);
-    });
+    }
   });
 
-  test('tracks a nested box whose drawing and text change inside an edited box', async ({
-    given, when, then,
-  }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.22
+  // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+  test('tracks a nested box whose drawing and text change inside an edited box', async () => {
     const outer = (outerText: string, inner: string): string =>
       `<w:r><w:pict><v:shape id="outer1" o:spid="_x0000_s1030" style="width:300pt;height:120pt">` +
       `<v:textbox><w:txbxContent><w:p><w:r><w:t xml:space="preserve">${outerText}</w:t></w:r>${inner}</w:p>` +
       `</w:txbxContent></v:textbox></v:shape></w:pict></w:r>`;
-    const original = await given('a box holding a nested box', () =>
-      bodyPackage(outer('Outer old', vmlBox('Inner old'))));
-    const revised = await given('both texts edited and the nested box resized', () =>
-      bodyPackage(outer('Outer new', vmlBox('Inner new', { width: '150pt' }))));
-    const result = await when('the documents are compared', () =>
-      compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+    const original = await bodyPackage(outer('Outer old', vmlBox('Inner old')));
+    const revised = await bodyPackage(outer('Outer new', vmlBox('Inner new', { width: '150pt' })));
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
     const output = await partXml(result.document, 'word/document.xml');
 
-    await then('both stories are tracked and only the nested drawing is listed', () => {
-      expect(trackedBoxText(output)[1]).toEqual({ deleted: 'old', inserted: 'new' });
-      expect(drawingsUntracked(output)).toBe(true);
-      expect(result.unrepresentedChanges).toEqual([expect.objectContaining({
-        scope: 'drawing',
-        drawing: expect.objectContaining({ index: 1, element: 'pict', name: 'box1' }),
-      })]);
-      expect(readerView(acceptAllChanges(output)).boxes).toEqual(['Outer newInner new', 'Inner new']);
-      expect(readerView(rejectAllChanges(output)).boxes).toEqual(['Outer oldInner old', 'Inner old']);
-    });
+    expect(trackedBoxText(output)[1]).toEqual({ deleted: 'old', inserted: 'new' });
+    expect(drawingsUntracked(output)).toBe(true);
+    expect(result.unrepresentedChanges).toEqual([expect.objectContaining({
+      scope: 'drawing',
+      drawing: expect.objectContaining({ index: 1, element: 'pict', name: 'box1' }),
+    })]);
+    expect(readerView(acceptAllChanges(output)).boxes).toEqual(['Outer newInner new', 'Inner new']);
+    expect(readerView(rejectAllChanges(output)).boxes).toEqual(['Outer oldInner old', 'Inner old']);
   });
 
   for (const [label, original, revised] of [
@@ -617,41 +587,41 @@ describe('text-box drawing shape changes (#1382)', { timeout: LOAD_SENSITIVE_TIM
       twinBox('Footer notice: New', { width: '3302000', wrap: 'wrapTopAndBottom' }, { width: '260pt' }),
     ],
   ] as const) {
-    test(`tracks the text of a resized ${label} footer box and lists the drawing, not the footer`, async ({
-      given, when, then, and,
-    }: AllureBddContext) => {
-      const originalPackage = await given(`a ${label} footer text box`, () => footerPackage(original));
-      const revisedPackage = await given('the footer box resized and edited, plus a body edit', () =>
-        footerPackage(revised, 'The parties hereby agree as follows.'));
-      const result = await when('the documents are compared', () =>
-        compareDocumentsAtomizer(originalPackage, revisedPackage, COMPARE_OPTIONS));
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+    // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+    // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.22
+    // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+    test(`tracks the text of a resized ${label} footer box and lists the drawing, not the footer`, async () => {
+      const originalPackage = await footerPackage(original);
+      const revisedPackage = await footerPackage(revised, 'The parties hereby agree as follows.');
+      const result = await compareDocumentsAtomizer(originalPackage, revisedPackage, COMPARE_OPTIONS);
       const footer = await partXml(result.document, 'word/footer1.xml');
 
-      await then('the footer edit is tracked inside the box and the drawing is untracked', () => {
+      {
         for (const box of trackedBoxText(footer)) expect(box).toEqual({ deleted: 'Old', inserted: 'New' });
         expect(drawingsUntracked(footer)).toBe(true);
-      });
-      await and('one drawing entry replaces the footer entry', () => {
-        expect(result.unrepresentedChanges).toEqual([expect.objectContaining({
-          scope: 'drawing',
-          kind: 'changed',
-          sectionIndex: 0,
-          role: 'default',
-          drawing: expect.objectContaining({ story: 'footer', partPath: 'word/footer1.xml', index: 0 }),
-        })]);
-      });
-      await and('the footer and body projections are the documented ones', async () => {
+      }
+      expect(result.unrepresentedChanges).toEqual([expect.objectContaining({
+        scope: 'drawing',
+        kind: 'changed',
+        sectionIndex: 0,
+        role: 'default',
+        drawing: expect.objectContaining({ story: 'footer', partPath: 'word/footer1.xml', index: 0 }),
+      })]);
+      {
         await assertDocumentedProjections(originalPackage, revisedPackage, result.document, 'word/footer1.xml');
         const body = await partXml(result.document, 'word/document.xml');
         expect(readerView(acceptAllChanges(body)).text).toBe('The parties hereby agree as follows.Notice block');
         expect(readerView(rejectAllChanges(body)).text).toBe('The parties agree as follows.Notice block');
-      });
+      }
     });
   }
 
-  test('lists a footer drawing-only change beside an unrelated header change without refusing', async ({
-    given, when, then,
-  }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.22
+  // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+  test('lists a footer drawing-only change beside an unrelated header change without refusing', async () => {
     // The header holds a plain VML rectangle (no text box) that is resized:
     // a header change the redline does not carry, listed as before. The
     // footer drawing entry must not pull the whole-package projection check
@@ -678,51 +648,45 @@ describe('text-box drawing shape changes (#1382)', { timeout: LOAD_SENSITIVE_TIM
       ));
       return archive.save();
     };
-    const original = await given('a footer box and a header rectangle', () =>
-      withHeader(vmlBox('Footer notice'), '100pt'));
-    const revised = await given('the footer box and the header rectangle both resized', () =>
-      withHeader(vmlBox('Footer notice', { width: '260pt' }), '150pt'));
-    const result = await when('the documents are compared', () =>
-      compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+    const original = await withHeader(vmlBox('Footer notice'), '100pt');
+    const revised = await withHeader(vmlBox('Footer notice', { width: '260pt' }), '150pt');
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
-    await then('the footer drawing and the header are each listed once', () => {
-      expect(result.unrepresentedChanges).toEqual(expect.arrayContaining([
-        expect.objectContaining({ scope: 'header', kind: 'changed', sectionIndex: 0, role: 'default' }),
-        expect.objectContaining({
-          scope: 'drawing',
-          drawing: expect.objectContaining({ story: 'footer', partPath: 'word/footer1.xml' }),
-        }),
-      ]));
-      expect(result.unrepresentedChanges).toHaveLength(2);
-    });
+    expect(result.unrepresentedChanges).toEqual(expect.arrayContaining([
+      expect.objectContaining({ scope: 'header', kind: 'changed', sectionIndex: 0, role: 'default' }),
+      expect.objectContaining({
+        scope: 'drawing',
+        drawing: expect.objectContaining({ story: 'footer', partPath: 'word/footer1.xml' }),
+      }),
+    ]));
+    expect(result.unrepresentedChanges).toHaveLength(2);
   });
 
-  test('keeps the footer entry when a footer group resizes a shape beside its edited box', async ({
-    given, when, then,
-  }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.22
+  // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+  test('keeps the footer entry when a footer group resizes a shape beside its edited box', async () => {
     // The drawing entry names the box; the resized rectangle beside it is
     // geometry that entry does not describe, so the footer stays listed too.
     const group = (text: string, rectWidth: string): string =>
       `<w:r><w:pict><v:group id="group1" style="width:400pt;height:100pt" coordsize="400,100">` +
       `<v:shape id="a" style="width:200pt;height:50pt"><v:textbox>${story(text)}</v:textbox></v:shape>` +
       `<v:rect id="b" style="width:${rectWidth};height:50pt"/></v:group></w:pict></w:r>`;
-    const original = await given('a footer group of a box and a rectangle', () =>
-      footerPackage(group('Footer notice: Old', '100pt')));
-    const revised = await given('the box edited and the rectangle resized', () =>
-      footerPackage(group('Footer notice: New', '180pt')));
-    const result = await when('the documents are compared', () =>
-      compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+    const original = await footerPackage(group('Footer notice: Old', '100pt'));
+    const revised = await footerPackage(group('Footer notice: New', '180pt'));
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
-    await then('the drawing and the footer are both listed, and the edit is tracked', async () => {
-      expect(result.unrepresentedChanges?.map((change) => change.scope).sort()).toEqual(['drawing', 'footer']);
-      expect(trackedBoxText(await partXml(result.document, 'word/footer1.xml')))
-        .toEqual([{ deleted: 'Old', inserted: 'New' }]);
-    });
+    expect(result.unrepresentedChanges?.map((change) => change.scope).sort()).toEqual(['drawing', 'footer']);
+    expect(trackedBoxText(await partXml(result.document, 'word/footer1.xml')))
+      .toEqual([{ deleted: 'Old', inserted: 'New' }]);
   });
 
-  test('tracks an ordinary footer edit beside a group that resizes a shape, keeping the footer entry', async ({
-    given, when, then,
-  }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.22
+  // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+  test('tracks an ordinary footer edit beside a group that resizes a shape, keeping the footer entry', async () => {
     // The ordinary text is compared against the original with the group's
     // drawing aligned (#1448); the resized rectangle is still geometry the
     // drawing entry does not describe, so the footer stays listed.
@@ -731,77 +695,64 @@ describe('text-box drawing shape changes (#1382)', { timeout: LOAD_SENSITIVE_TIM
       `<v:shape id="a" style="width:200pt;height:50pt"><v:textbox>${story(`Footer notice: ${prefix}`)}</v:textbox></v:shape>` +
       `<v:rect id="b" style="width:${rectWidth};height:50pt"/></v:group></w:pict></w:r>` +
       `<w:r><w:t xml:space="preserve">${prefix} ordinary</w:t></w:r>`;
-    const original = await given('a footer group of a box and a rectangle, and ordinary text', () =>
-      footerPackage(footer('Old', '100pt')));
-    const revised = await given('the box and the ordinary text edited, the rectangle resized', () =>
-      footerPackage(footer('New', '180pt')));
-    const result = await when('the documents are compared', () =>
-      compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+    const original = await footerPackage(footer('Old', '100pt'));
+    const revised = await footerPackage(footer('New', '180pt'));
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
-    await then('both edits are tracked, and the drawing and the footer are listed', async () => {
-      expect(result.unrepresentedChanges?.map((change) => change.scope).sort()).toEqual(['drawing', 'footer']);
-      expect(trackedBoxText(await partXml(result.document, 'word/footer1.xml')))
-        .toEqual([{ deleted: 'Old', inserted: 'New' }]);
-      await assertDocumentedProjections(original, revised, result.document, 'word/footer1.xml');
-    });
+    expect(result.unrepresentedChanges?.map((change) => change.scope).sort()).toEqual(['drawing', 'footer']);
+    expect(trackedBoxText(await partXml(result.document, 'word/footer1.xml')))
+      .toEqual([{ deleted: 'Old', inserted: 'New' }]);
+    await assertDocumentedProjections(original, revised, result.document, 'word/footer1.xml');
   });
 
-  test('keeps the footer entry when a footer drawing resizes a second anchored shape', async ({
-    given, when, then,
-  }: AllureBddContext) => {
-    const original = await given('a footer drawing with a text box and a rectangle', () =>
-      footerPackage(twoAnchors('Footer notice: Old', '1270000')));
-    const revised = await given('the box edited and the rectangle resized', () =>
-      footerPackage(twoAnchors('Footer notice: New', '2540000')));
-    const result = await when('the documents are compared', () =>
-      compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.22
+  // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+  test('keeps the footer entry when a footer drawing resizes a second anchored shape', async () => {
+    const original = await footerPackage(twoAnchors('Footer notice: Old', '1270000'));
+    const revised = await footerPackage(twoAnchors('Footer notice: New', '2540000'));
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
-    await then('the footer stays listed', () => {
-      expect(result.unrepresentedChanges?.map((change) => change.scope)).toContain('footer');
-    });
+    expect(result.unrepresentedChanges?.map((change) => change.scope)).toContain('footer');
   });
 
-  test('keeps the footer entry when a footer box changes a shape template another box shares', async ({
-    given, when, then,
-  }: AllureBddContext) => {
-    const original = await given('two footer boxes sharing a rectangle template', () =>
-      footerPackage(sharedTemplateBoxes('Footer notice: Old', RECTANGLE_PATH)));
-    const revised = await given('the first box edited and the template made a triangle', () =>
-      footerPackage(sharedTemplateBoxes('Footer notice: New', TRIANGLE_PATH)));
-    const result = await when('the documents are compared', () =>
-      compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.22
+  // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+  test('keeps the footer entry when a footer box changes a shape template another box shares', async () => {
+    const original = await footerPackage(sharedTemplateBoxes('Footer notice: Old', RECTANGLE_PATH));
+    const revised = await footerPackage(sharedTemplateBoxes('Footer notice: New', TRIANGLE_PATH));
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
-    await then('the footer stays listed', () => {
-      expect(result.unrepresentedChanges?.map((change) => change.scope)).toContain('footer');
-    });
+    expect(result.unrepresentedChanges?.map((change) => change.scope)).toContain('footer');
   });
 
-  test('lists a footer box whose drawing alone changes', async ({
-    given, when, then,
-  }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.22
+  // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+  test('lists a footer box whose drawing alone changes', async () => {
     // A footer story is spliced into the revised footer, which cannot track a
     // replaced drawing; the drawing entry names the box instead of the
     // generic footer entry.
-    const original = await given('a VML footer box', () => footerPackage(vmlBox('Footer notice')));
-    const revised = await given('the footer box resized only', () =>
-      footerPackage(vmlBox('Footer notice', { width: '260pt', wrap: 'none' })));
-    const result = await when('the documents are compared', () =>
-      compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+    const original = await footerPackage(vmlBox('Footer notice'));
+    const revised = await footerPackage(vmlBox('Footer notice', { width: '260pt', wrap: 'none' }));
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
-    await then('exactly one drawing entry is reported and the footer reads as revised', async () => {
-      expect(result.unrepresentedChanges).toEqual([{
-        scope: 'drawing',
-        kind: 'changed',
-        sectionIndex: 0,
-        role: 'default',
-        drawing: { story: 'footer', partPath: 'word/footer1.xml', index: 0, element: 'pict', name: 'box1' },
-      }]);
-      expect(formatUnrepresentedChangeWarnings(result.unrepresentedChanges)[0]).toContain(
-        'changed drawing (text box or picture size, position or wrap) "box1" (w:pict, text box #1) ' +
-          'in the default footer (word/footer1.xml)',
-      );
-      await assertDocumentedProjections(original, revised, result.document, 'word/footer1.xml');
-    });
+    expect(result.unrepresentedChanges).toEqual([{
+      scope: 'drawing',
+      kind: 'changed',
+      sectionIndex: 0,
+      role: 'default',
+      drawing: { story: 'footer', partPath: 'word/footer1.xml', index: 0, element: 'pict', name: 'box1' },
+    }]);
+    expect(formatUnrepresentedChangeWarnings(result.unrepresentedChanges)[0]).toContain(
+      'changed drawing (text box or picture size, position or wrap) "box1" (w:pict, text box #1) ' +
+        'in the default footer (word/footer1.xml)',
+    );
+    await assertDocumentedProjections(original, revised, result.document, 'word/footer1.xml');
   });
 });
 
@@ -828,6 +779,10 @@ async function odtFrames(odt: Buffer): Promise<Array<{ width: string; text: stri
 // unusable LibreOffice.
 const reader = process.env.SAFE_DOCX_TEXT_BOX_DRAWING_READER_REQUIRED === '1' ? describe : describe.skip;
 reader('LibreOffice reads a resized, edited text box as documented (#1382)', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.22
+  // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
   test('accepts to the revised text and shape, rejects to the original text in the revised shape', async () => {
     const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
     const cases: Array<{ original: Buffer; revised: Buffer; compared: Buffer }> = [];

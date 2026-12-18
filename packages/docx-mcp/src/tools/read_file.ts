@@ -427,13 +427,17 @@ export async function readFile(
       filtered = nodes.slice(startIdx, endIdx);
     }
 
-    // Build a single paragraph-element index up front. All downstream enrichment
-    // passes (comment inline markers, content_fingerprint) consult this map
-    // instead of calling getParagraphElementById() per node, which would be
-    // a linear scan and turn the read into O(N^2) on large documents.
+    // Capture fingerprint targets from the same document as the view, before
+    // awaiting comments. One index avoids a full search per requested node.
+    const fingerprinted = format === 'json' && params.include_fingerprint;
+    const document = session.doc;
+    const shared = fingerprinted && commentRendering === 'inline_markers'
+      ? { version: document.getMutationVersion(), paragraphs: document.getParagraphs() }
+      : null;
     const paragraphElementsById = (() => {
+      if (!fingerprinted) return null;
       const map = new Map<string, Element>();
-      for (const p of session.doc.getParagraphs()) {
+      for (const p of shared?.paragraphs ?? document.getParagraphs()) {
         const id = getParagraphBookmarkId(p);
         if (id) map.set(id, p);
       }
@@ -468,14 +472,18 @@ export async function readFile(
       try {
         const comments = await session.doc.getComments();
         unanchoredOrphanComments = collectUnanchoredOrphanComments(comments);
-        // Inline-marker rendering also needs paragraph elements for comment anchor
-        // paragraphs that may not appear in `enriched` (e.g., when a comment range
-        // spans into a paragraph outside the visible window). The shared index covers
-        // those because we built it from the full document above.
+        // Inline markers need run lengths even for anchors outside the visible window.
+        let paragraphRunLengthsById: Map<string, number[]> | undefined;
+        if (commentRendering === 'inline_markers') {
+          // A writer can publish a fork or mutate the current document while comments load.
+          const paragraphs = shared && session.doc === document && document.getMutationVersion() === shared.version
+            ? shared.paragraphs
+            : session.doc.getParagraphs();
+          paragraphRunLengthsById = buildParagraphRunLengths(paragraphs);
+        }
         enriched = attachParagraphComments(enriched, comments, {
           includeInlineMarkers: commentRendering === 'inline_markers',
-          paragraphRunLengthsById: commentRendering === 'inline_markers'
-            ? buildParagraphRunLengths(session.doc.getParagraphs()) : undefined,
+          paragraphRunLengthsById,
         });
       } catch (e: unknown) {
         commentLoadError = errorMessage(e);
@@ -486,7 +494,7 @@ export async function readFile(
     // (the same surface used by the _bk_* fallback seed), NOT from node.clean_text
     // which has list labels stripped and footnote markers appended above.
     let jsonNodes: readonly Record<string, unknown>[] = enriched;
-    if (params.include_fingerprint && format === 'json') {
+    if (paragraphElementsById) {
       // Opt-in duplicate-disambiguation metadata (#205). When
       // include_fingerprint_ordinal is also set, compute document-order ordinals
       // and counts per fingerprint over the FULL document (not the returned

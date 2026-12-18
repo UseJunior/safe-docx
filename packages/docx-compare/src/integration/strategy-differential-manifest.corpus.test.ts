@@ -11,8 +11,7 @@
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import {
   REAL_CORPUS_ENV,
   resolveRealCorpusAvailability,
@@ -28,7 +27,6 @@ import {
   type StrategyEvidence,
 } from './strategy-differential-harness.js';
 
-const TEST_FEATURE = 'Refactor Tagged Tree Spine';
 const REQUIRED_ENV = 'SAFE_DOCX_STRATEGY_DIFFERENTIAL_REQUIRED';
 const INTEGRATION_DIR = dirname(fileURLToPath(import.meta.url));
 const MANIFEST_PATH = join(INTEGRATION_DIR, 'strategy-differential-manifest.json');
@@ -52,22 +50,13 @@ interface CharacterizationManifest {
 }
 
 const manifest = JSON.parse(await readFile(MANIFEST_PATH, 'utf8')) as CharacterizationManifest;
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({
-    feature: TEST_FEATURE,
-    story: 'Strategy Differential Manifest',
-    severity: 'critical',
-  })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.6.1' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.6.2' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.18' },
-  );
 
 describe('strategy differential manifest contract', () => {
-  test.openspec('Missing corpus evidence fails loudly')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  test(
     'names the missing required corpus instead of silently reporting success',
     () => {
       const missing = resolveRealCorpusAvailability('');
@@ -80,7 +69,11 @@ describe('strategy differential manifest contract', () => {
     },
   );
 
-  test.openspec('A behavior fix closes an explicit divergence')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  test(
     'keeps active and resolved divergence IDs explicit and unique',
     () => {
       expect(manifest.schemaVersion).toBe(1);
@@ -100,6 +93,10 @@ describe('strategy differential manifest contract', () => {
 });
 
 describe('strategy differential committed rows', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
   test(
     'matches the reviewed manifest for every required fixture',
     async () => {

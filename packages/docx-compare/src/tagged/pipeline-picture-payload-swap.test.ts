@@ -27,31 +27,14 @@ import { tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import JSZip from 'jszip';
 import { DocxArchive, DocxDocument, OOXML, parseXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { formatUnrepresentedChangeWarnings } from '../unrepresented-change-warnings.js';
 import { compareDocumentsAtomizer } from './pipeline.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({
-    feature: 'In-Place Reconstruction',
-    story: 'Picture Payload Swaps',
-    severity: 'critical',
-  })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 2, section: '6.5.3.4' },
-    { spec: 'ECMA-376', edition: 5, part: 4, section: '19.1.2.11' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.14' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.18' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.3' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.11.10' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.11.23' },
-  );
 
 const W_NS = OOXML.W_NS;
 const VML_NS = 'urn:schemas-microsoft-com:vml';
@@ -332,27 +315,37 @@ describe('Pictures and objects whose payload changes under the same markup (#143
     ['a VML picture named through o:relid whose image bytes were replaced', vmlPicture({ relid: true }), { image: OTHER_PNG }, 'pict'],
     ['an embedded object whose binary part was replaced', EMBEDDED_OBJECT, { embedding: Buffer.from('other ole') }, 'object'],
   ] as const) {
-    test(`redlines ${label} in the main story`, async ({ given, when, then, and }: AllureBddContext) => {
+    // @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
+    // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.11
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+    // @conformance ECMA-376 edition 5, Part 1 § 17.11.10
+    // @conformance ECMA-376 edition 5, Part 1 § 17.11.23
+    test(`redlines ${label} in the main story`, async () => {
       const body = `<w:p>${run('Intro')}</w:p><w:p>${leaf}</w:p>`;
-      const fixture = await given('two documents whose picture markup is identical but whose payload differs', () => ({
+      const fixture = await ({
         original: { body },
         revised: { body, payloads: revisedPayloads },
-      }));
-      const { original, revised, result } = await when('the documents are compared', () =>
-        compare(fixture.original, fixture.revised));
+      });
+      const { original, revised, result } = await compare(fixture.original, fixture.revised);
 
-      await then('the old leaf is a tracked deletion and the new one a tracked insertion', async () => {
+      {
         expect(await picturePlacement(result.document)).toEqual([`${placement}:del`, `${placement}:ins`]);
         expect(result.unrepresentedChanges ?? []).toEqual([]);
-      });
-      await and('accept and reject reproduce each side, payload bytes included', () =>
-        assertFaithfulRedline(original, revised, result.document));
+      }
+      await assertFaithfulRedline(original, revised, result.document);
     });
   }
 
-  test('redlines a chart whose embedded workbook was replaced below an unchanged chart part', async ({
-    given, when, then, and,
-  }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.11
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.10
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.23
+  test('redlines a chart whose embedded workbook was replaced below an unchanged chart part', async () => {
     const chart =
       `<w:r><w:drawing><wp:inline><wp:extent cx="100000" cy="100000"/><wp:docPr id="8" name="Chart 8"/>` +
       `<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">` +
@@ -370,23 +363,19 @@ describe('Pictures and objects whose payload changes under the same markup (#143
           `<c:externalData r:id="rIdWorkbook"/></c:chartSpace>`,
       );
       archive.setFile(
-        'word/charts/_rels/chart1.xml.rels',
+        'word/charts/_rels/CHART1.XML.rels',
         relationships([['rIdWorkbook', 'package', '../embeddings/workbook.xlsx']]),
       );
       archive.setFile('word/embeddings/workbook.xlsx', Buffer.from(workbook));
       return archive.save();
     };
-    const original = await given('a chart and its embedded workbook', () => withChart('Intro old', 'workbook one'));
-    const revised = await given('a body edit, and the workbook bytes replaced under the same chart', () =>
-      withChart('Intro new', 'workbook two'));
-    const result = await when('the documents are compared', () =>
-      compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+    const original = await withChart('Intro old', 'workbook one');
+    const revised = await withChart('Intro new', 'workbook two');
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
-    await then('the chart is a tracked deletion and insertion, with nothing listed', async () => {
-      expect(await picturePlacement(result.document)).toEqual(['drawing:del', 'drawing:ins']);
-      expect(result.unrepresentedChanges ?? []).toEqual([]);
-    });
-    await and('Reject All reaches the original workbook through a copy of the chart', async () => {
+    expect(await picturePlacement(result.document)).toEqual(['drawing:del', 'drawing:ins']);
+    expect(result.unrepresentedChanges ?? []).toEqual([]);
+    {
       const archive = await DocxArchive.load(result.document);
       const rejected = parseXml(rejectAllChanges(await archive.getDocumentXml()));
       const chartId = rejected.getElementsByTagNameNS('http://schemas.openxmlformats.org/drawingml/2006/chart', 'chart')
@@ -401,12 +390,17 @@ describe('Pictures and objects whose payload changes under the same markup (#143
       const workbook = await archive.getFileBuffer(posix.normalize(posix.join(posix.dirname(chartPath), workbookTarget)));
       expect(workbook?.toString()).toBe('workbook one');
       await assertSchema(result.document);
-    });
+    }
   });
 
-  test('redlines a picture whose URI-encoded target names a replaced image', async ({
-    given, when, then, and,
-  }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.11
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.10
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.23
+  test('redlines a picture whose URI-encoded target names a replaced image', async () => {
     // `media/image%201.png` names the part `word/media/image 1.png`; reading
     // the literal name would hash two missing parts as equal (round-1 review).
     const body = `<w:p>${run('Intro')}</w:p><w:p>${drawingPicture()}</w:p>`;
@@ -416,16 +410,13 @@ describe('Pictures and objects whose payload changes under the same markup (#143
       archive.setFile('word/media/image 1.png', image);
       return archive.save();
     };
-    const original = await given('a picture whose relationship target is URI-encoded', () => withImage(PNG));
-    const revised = await given('the same markup and target, with the image bytes replaced', () => withImage(OTHER_PNG));
-    const result = await when('the documents are compared', () =>
-      compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+    const original = await withImage(PNG);
+    const revised = await withImage(OTHER_PNG);
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
-    await then('the swap is a tracked deletion and insertion', async () => {
-      expect(await picturePlacement(result.document)).toEqual(['drawing:del', 'drawing:ins']);
-      expect(result.unrepresentedChanges ?? []).toEqual([]);
-    });
-    await and('the original image survives Reject All', async () => {
+    expect(await picturePlacement(result.document)).toEqual(['drawing:del', 'drawing:ins']);
+    expect(result.unrepresentedChanges ?? []).toEqual([]);
+    {
       const archive = await DocxArchive.load(result.document);
       const rejected = parseXml(rejectAllChanges(await archive.getDocumentXml()));
       const id = rejected.getElementsByTagNameNS(NAMESPACES.a, 'blip').item(0)!.getAttributeNS(R_NS, 'embed');
@@ -435,12 +426,17 @@ describe('Pictures and objects whose payload changes under the same markup (#143
       const bytes = await archive.getFileBuffer(posix.join('word', decodeURIComponent(target)));
       expect(bytes && Array.from(bytes)).toEqual(Array.from(PNG));
       await assertSchema(result.document);
-    });
+    }
   });
 
-  test('redlines a chart whose payload changed only by which part of a cycle is its root', async ({
-    given, when, then,
-  }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.11
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.10
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.23
+  test('redlines a chart whose payload changed only by which part of a cycle is its root', async () => {
     // Two charts relate to each other through the same relationship. Swapping
     // their bytes keeps the set of reachable parts identical; only which one
     // the picture reaches first changes (round-1 review).
@@ -461,22 +457,22 @@ describe('Pictures and objects whose payload changes under the same markup (#143
       archive.setFile('word/charts/_rels/b.xml.rels', relationships([['rIdPeer', 'chart', 'a.xml']]));
       return archive.save();
     };
-    const original = await given('a chart that relates to a peer chart, titled RED then BLUE', () =>
-      withCycle('Intro old', 'RED', 'BLUE'));
-    const revised = await given('the two charts with their bytes exchanged, beside a body edit', () =>
-      withCycle('Intro new', 'BLUE', 'RED'));
-    const result = await when('the documents are compared', () =>
-      compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+    const original = await withCycle('Intro old', 'RED', 'BLUE');
+    const revised = await withCycle('Intro new', 'BLUE', 'RED');
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
-    await then('the chart is a tracked deletion and insertion, with nothing listed', async () => {
-      expect(await picturePlacement(result.document)).toEqual(['drawing:del', 'drawing:ins']);
-      expect(result.unrepresentedChanges ?? []).toEqual([]);
-    });
+    expect(await picturePlacement(result.document)).toEqual(['drawing:del', 'drawing:ins']);
+    expect(result.unrepresentedChanges ?? []).toEqual([]);
   });
 
-  test('keeps an imported chart cycle bound to the imported chart', async ({
-    given, when, then,
-  }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.11
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.10
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.23
+  test('keeps an imported chart cycle bound to the imported chart', async () => {
     // The chart bytes are equal on both sides; its workbook differs and
     // relates back to the chart. The import must copy the chart aside before
     // writing the workbook's back-edge, or the back-edge lands on the revised
@@ -499,12 +495,11 @@ describe('Pictures and objects whose payload changes under the same markup (#143
       archive.setFile('word/embeddings/workbook.xlsx', Buffer.from(workbook));
       return archive.save();
     };
-    const original = await given('a chart whose workbook relates back to it', () => withCycle('Intro old', 'workbook one'));
-    const revised = await given('the workbook bytes replaced, beside a body edit', () => withCycle('Intro new', 'workbook two'));
-    const result = await when('the documents are compared', () =>
-      compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+    const original = await withCycle('Intro old', 'workbook one');
+    const revised = await withCycle('Intro new', 'workbook two');
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
-    await then('Reject All reaches a copied chart whose workbook relates back to that copy', async () => {
+    {
       expect(await picturePlacement(result.document)).toEqual(['drawing:del', 'drawing:ins']);
       expect(result.unrepresentedChanges ?? []).toEqual([]);
       const archive = await DocxArchive.load(result.document);
@@ -522,76 +517,86 @@ describe('Pictures and objects whose payload changes under the same markup (#143
       expect(root).not.toBe('word/charts/chart1.xml');
       expect((await archive.getFileBuffer(workbook))?.toString()).toBe('workbook one');
       expect(await targetOf(workbook)).toBe(root);
-    });
+    }
   });
 
-  test('redlines a picture swapped inside an unchanged text box in the main story', async ({
-    given, when, then, and,
-  }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.11
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.10
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.23
+  test('redlines a picture swapped inside an unchanged text box in the main story', async () => {
     const body = (text: string): string =>
       `<w:p>${run(text)}</w:p><w:p>${vmlTextBox(run('Box') + drawingPicture())}</w:p>`;
-    const fixture = await given('an unchanged text box whose picture bytes change, beside a body edit', () => ({
+    const fixture = await ({
       original: { body: body('Intro old') },
       revised: { body: body('Intro new'), payloads: { image: OTHER_PNG } },
-    }));
-    const { original, revised, result } = await when('the documents are compared', () =>
-      compare(fixture.original, fixture.revised));
-
-    await then('the swap is redlined rather than carried silently', async () => {
-      expect((await picturePlacement(result.document)).some((placement) => placement.endsWith(':del'))).toBe(true);
-      expect(result.unrepresentedChanges ?? []).toEqual([]);
     });
-    await and('accept and reject reproduce each side, payload bytes included', () =>
-      assertFaithfulRedline(original, revised, result.document));
+    const { original, revised, result } = await compare(fixture.original, fixture.revised);
+
+    expect((await picturePlacement(result.document)).some((placement) => placement.endsWith(':del'))).toBe(true);
+    expect(result.unrepresentedChanges ?? []).toEqual([]);
+    await assertFaithfulRedline(original, revised, result.document);
   });
 
-  test('keeps an unchanged picture untracked and unreported', async ({ given, when, then, and }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.11
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.10
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.23
+  test('keeps an unchanged picture untracked and unreported', async () => {
     const body = (text: string): string => `<w:p>${run(text)}</w:p><w:p>${drawingPicture()}</w:p>`;
-    const fixture = await given('a picture with the same markup and the same payload, beside a body edit', () => ({
+    const fixture = await ({
       original: { body: body('Intro old') },
       revised: { body: body('Intro new') },
-    }));
-    const { original, revised, result } = await when('the documents are compared', () =>
-      compare(fixture.original, fixture.revised));
-
-    await then('the picture is neither tracked nor listed', async () => {
-      expect(await picturePlacement(result.document)).toEqual(['drawing:kept']);
-      expect(result.unrepresentedChanges ?? []).toEqual([]);
     });
-    await and('accept and reject reproduce each side', () =>
-      assertFaithfulRedline(original, revised, result.document));
+    const { original, revised, result } = await compare(fixture.original, fixture.revised);
+
+    expect(await picturePlacement(result.document)).toEqual(['drawing:kept']);
+    expect(result.unrepresentedChanges ?? []).toEqual([]);
+    await assertFaithfulRedline(original, revised, result.document);
   });
 
-  test('still redlines a resized picture whose payload is unchanged', async ({ given, when, then, and }: AllureBddContext) => {
-    const fixture = await given('a DrawingML picture resized with its payload unchanged', () => ({
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.11
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.10
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.23
+  test('still redlines a resized picture whose payload is unchanged', async () => {
+    const fixture = await ({
       original: { body: `<w:p>${drawingPicture()}</w:p>` },
       revised: { body: `<w:p>${drawingPicture({ cx: '200000' })}</w:p>` },
-    }));
-    const { original, revised, result } = await when('the documents are compared', () =>
-      compare(fixture.original, fixture.revised));
-
-    await then('the resize stays a tracked deletion and insertion, with nothing listed', async () => {
-      expect(await picturePlacement(result.document)).toEqual(['drawing:del', 'drawing:ins']);
-      expect(result.unrepresentedChanges ?? []).toEqual([]);
     });
-    await and('accept and reject reproduce each side', () =>
-      assertFaithfulRedline(original, revised, result.document));
+    const { original, revised, result } = await compare(fixture.original, fixture.revised);
+
+    expect(await picturePlacement(result.document)).toEqual(['drawing:del', 'drawing:ins']);
+    expect(result.unrepresentedChanges ?? []).toEqual([]);
+    await assertFaithfulRedline(original, revised, result.document);
   });
 
-  test('redlines a resized picture whose payload was also replaced', async ({ given, when, then, and }: AllureBddContext) => {
-    const fixture = await given('a DrawingML picture resized and its bytes replaced at the same path', () => ({
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.11
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.10
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.23
+  test('redlines a resized picture whose payload was also replaced', async () => {
+    const fixture = await ({
       original: { body: `<w:p>${drawingPicture()}</w:p>` },
       revised: { body: `<w:p>${drawingPicture({ cx: '200000' })}</w:p>`, payloads: { image: OTHER_PNG } },
-    }));
-    const { original, revised, result } = await when('the documents are compared', () =>
-      compare(fixture.original, fixture.revised));
-
-    await then('the old picture keeps its old payload under the deletion', async () => {
-      expect(await picturePlacement(result.document)).toEqual(['drawing:del', 'drawing:ins']);
-      expect(result.unrepresentedChanges ?? []).toEqual([]);
     });
-    await and('accept and reject reproduce each side, payload bytes included', () =>
-      assertFaithfulRedline(original, revised, result.document));
+    const { original, revised, result } = await compare(fixture.original, fixture.revised);
+
+    expect(await picturePlacement(result.document)).toEqual(['drawing:del', 'drawing:ins']);
+    expect(result.unrepresentedChanges ?? []).toEqual([]);
+    await assertFaithfulRedline(original, revised, result.document);
   });
 
   for (const [label, footerLeaf, footerEdit] of [
@@ -601,20 +606,26 @@ describe('Pictures and objects whose payload changes under the same markup (#143
     ['a DrawingML footer picture swapped with no other footer edit', drawingPicture(), false],
     ['a picture swapped in an unchanged footer text box', vmlTextBox(run('Box') + vmlPicture()), true],
   ] as const) {
-    test(`lists ${label}`, async ({ given, when, then, and }: AllureBddContext) => {
+    // @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
+    // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.11
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+    // @conformance ECMA-376 edition 5, Part 1 § 17.11.10
+    // @conformance ECMA-376 edition 5, Part 1 § 17.11.23
+    test(`lists ${label}`, async () => {
       const footer = (text: string): string => `<w:p>${run(text)}${footerLeaf}</w:p>`;
-      const fixture = await given('a footer whose picture markup is unchanged but whose image bytes differ', () => ({
+      const fixture = await ({
         original: { body: `<w:p>${run('Body old')}</w:p>`, footer: footer('Footer old') },
         revised: {
           body: `<w:p>${run('Body new')}</w:p>`,
           footer: footer(footerEdit ? 'Footer new' : 'Footer old'),
           storyPayloads: { image: OTHER_PNG },
         },
-      }));
-      const { result } = await when('the documents are compared', () =>
-        compare(fixture.original, fixture.revised));
+      });
+      const { result } = await compare(fixture.original, fixture.revised);
 
-      await then('the footer picture is named in unrepresentedChanges', () => {
+      {
         const pictures = (result.unrepresentedChanges ?? []).filter((change) => change.scope === 'picture');
         expect(pictures).toHaveLength(1);
         expect(pictures[0]).toMatchObject({
@@ -623,37 +634,50 @@ describe('Pictures and objects whose payload changes under the same markup (#143
           role: 'default',
           picture: { story: 'footer', partPath: 'word/footer1.xml', relationshipId: 'rIdImage' },
         });
-      });
-      await and('the caller-facing warning names the footer and the picture', () => {
+      }
+      {
         const warnings = formatUnrepresentedChangeWarnings(result.unrepresentedChanges);
         expect(warnings.some((warning) => warning.includes('picture') && warning.includes('word/footer1.xml'))).toBe(true);
-      });
+      }
     });
   }
 
-  test('lists a picture swapped in a footnote', async ({ given, when, then }: AllureBddContext) => {
-    const fixture = await given('a footnote holding a picture whose image bytes differ, beside a body edit', () => ({
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.11
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.10
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.23
+  test('lists a picture swapped in a footnote', async () => {
+    const fixture = await ({
       original: { body: `<w:p>${run('Body old')}</w:p>`, footnote: `${run(' Note')}${drawingPicture()}` },
       revised: {
         body: `<w:p>${run('Body new')}</w:p>`,
         footnote: `${run(' Note')}${drawingPicture()}`,
         storyPayloads: { image: OTHER_PNG },
       },
-    }));
-    const { result } = await when('the documents are compared', () =>
-      compare(fixture.original, fixture.revised));
+    });
+    const { result } = await compare(fixture.original, fixture.revised);
 
-    await then('the footnote picture is named in unrepresentedChanges', () => {
+    {
       const pictures = (result.unrepresentedChanges ?? []).filter((change) => change.scope === 'picture');
       expect(pictures).toHaveLength(1);
       expect(pictures[0]).toMatchObject({
         kind: 'changed',
         picture: { story: 'footnote', partPath: 'word/footnotes.xml', relationshipId: 'rIdImage', name: 'Logo' },
       });
-    });
+    }
   });
 
-  test('lists a picture swapped in the footnote separator', async ({ given, when, then }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.11
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.10
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.23
+  test('lists a picture swapped in the footnote separator', async () => {
     // The separator has no body reference; Word selects it by its type. Its
     // picture must still be audited (round-2 review).
     const withSeparatorPicture = async (text: string, image: Buffer): Promise<Buffer> => {
@@ -669,19 +693,17 @@ describe('Pictures and objects whose payload changes under the same markup (#143
       ));
       return archive.save();
     };
-    const original = await given('a footnote separator holding a picture', () => withSeparatorPicture('Body old', PNG));
-    const revised = await given('the separator picture bytes replaced, beside a body edit', () =>
-      withSeparatorPicture('Body new', OTHER_PNG));
-    const result = await when('the documents are compared', () =>
-      compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
+    const original = await withSeparatorPicture('Body old', PNG);
+    const revised = await withSeparatorPicture('Body new', OTHER_PNG);
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
-    await then('the separator picture is named in unrepresentedChanges', () => {
+    {
       const pictures = (result.unrepresentedChanges ?? []).filter((change) => change.scope === 'picture');
       expect(pictures).toHaveLength(1);
       expect(pictures[0]).toMatchObject({
         picture: { story: 'footnote', partPath: 'word/footnotes.xml', relationshipId: 'rIdImage', name: 'Logo' },
       });
-    });
+    }
   });
 });
 
@@ -708,6 +730,13 @@ async function odtImages(odt: Buffer): Promise<string[]> {
 // unusable LibreOffice.
 const reader = process.env.SAFE_DOCX_PICTURE_PAYLOAD_READER_REQUIRED === '1' ? describe : describe.skip;
 reader('LibreOffice reads a redlined picture swap as the source pictures (#1430)', () => {
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
+  // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.11
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.10
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.23
   test('accepts and rejects a swapped DrawingML picture to the revised and original images', async () => {
     const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
     // DrawingML only: LibreOffice imports a VML picture as a drawing shape

@@ -9,21 +9,23 @@
  */
 
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import {
   DocxArchive,
   removeRepeatedNamespaceDeclarations,
   XmlNamespaceRedeclarationError,
   XmlPartParseError,
 } from '@usejunior/docx-core';
-import { testAllure } from '../testing/allure-test.js';
 import { buildDocxWithDefaultFooter } from '../testing/footer-story-fixture.js';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { compareDocuments, type CompareResult } from '../index.js';
+import { compareDocuments as compareDocumentsRedacted, type CompareResult } from '../index.js';
 
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: 'XML part repeated namespace declaration tolerance' });
+// These tests read refusal details, which the default errorDetail
+// ('redacted') removes; ask for them explicitly.
+const compareDocuments: typeof compareDocumentsRedacted = (original, revised, options = {}) =>
+  compareDocumentsRedacted(original, revised, { errorDetail: 'full', ...options });
+
+
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const OTHER_NS = 'urn:example:not-wordprocessingml';

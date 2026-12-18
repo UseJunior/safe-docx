@@ -1,5 +1,4 @@
-import { describe, expect } from 'vitest';
-import { itAllure } from '../../docx-core/src/testing/allure-test.js';
+import { describe, expect, it } from 'vitest';
 import { buildSyntheticDocx, DocxDocument } from '@usejunior/docx-core';
 import { importDocxToMarkdoc } from './import.js';
 import { parseMarkdoc, requireMarkdoc } from './markdoc.js';
@@ -14,7 +13,7 @@ async function fixture() {
 }
 
 describe('Markdoc phase boundaries', () => {
-  itAllure('rejects unresolved adjacent revisions on either side', async () => {
+  it('rejects unresolved adjacent revisions on either side', async () => {
     const { ir } = await fixture();
     const unresolved = structuredClone(ir);
     unresolved.scaffold[0]!.originalTextFromSource = true;
@@ -23,7 +22,7 @@ describe('Markdoc phase boundaries', () => {
     expect(exportAdjacentRevisionPairs(ir, ir)).toEqual([]);
   });
 
-  itAllure('emits reply dependencies independently of declaration order and rejects impossible graphs', async () => {
+  it('emits reply dependencies independently of declaration order and rejects impossible graphs', async () => {
     const { imported, ir } = await fixture();
     const point = { paragraphId: ir.scaffold[0]!.id, offset: 0 };
     const annotation = (id: string, replyParentId?: string): CanonicalAnnotation => ({
@@ -49,7 +48,7 @@ describe('Markdoc phase boundaries', () => {
     }
   });
 
-  itAllure('rejects cyclic reply declarations during parsing', async () => {
+  it('rejects cyclic reply declarations during parsing', async () => {
     const { imported, ir } = await fixture();
     const id = ir.scaffold[0]!.id;
     const annotation = (name: string, parent: string) => `{% annotation id="${name}" reply-parent="${parent}" audience="unspecified" role="note" source-presentation="comment" source-kind="point" source-paragraph="${id}" source-offset=0 anchor-kind="point" paragraph="${id}" offset=0 %}\nNote\n{% /annotation %}`;
@@ -58,7 +57,7 @@ describe('Markdoc phase boundaries', () => {
     }
   });
 
-  itAllure('reads insertion formatting before edits change the donor text', async () => {
+  it('reads insertion formatting before edits change the donor text', async () => {
     const { imported, ir } = await fixture();
     const p = ir.scaffold[0]!;
     const replacement = imported.markdoc.replace(/\{% para[^]*?\{% \/para %\}/u,
@@ -70,14 +69,14 @@ describe('Markdoc phase boundaries', () => {
     expect(document.getParagraphs().map((p) => p.textContent).join(' ')).toContain('Inserted.');
   });
 
-  itAllure('rejects formatted multiline insertions before mutation', async () => {
+  it('rejects formatted multiline insertions before mutation', async () => {
     const { imported, ir } = await fixture();
     const insertion = `\n{% insert-after anchor="${ir.scaffold[0]!.id}" edit="insert" underline="single" %}\n{% after %}\nOne.\n\nTwo.\n{% /after %}\n{% /insert-after %}`;
     await expect(compileMarkdoc(imported.anchoredSource, imported.markdoc + insertion))
       .rejects.toMatchObject({ code: 'INVALID_MARKDOC', issues: expect.arrayContaining([expect.objectContaining({ code: 'AMBIGUOUS_RUN_FORMAT_SCOPE' })]) });
   });
 
-  itAllure('rejects deleted anchors regardless of insertion order', async () => {
+  it('rejects deleted anchors regardless of insertion order', async () => {
     const { imported, ir } = await fixture();
     const p = ir.scaffold[0]!;
     const deleted = imported.markdoc.replace(/\{% para[^]*?\{% \/para %\}/u,

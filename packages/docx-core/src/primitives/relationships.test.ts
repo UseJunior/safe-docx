@@ -1,5 +1,4 @@
-import { describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { parseXml } from './xml.js';
 import { createZipBuffer, DocxZip } from './zip.js';
 import {
@@ -11,7 +10,6 @@ import {
   listRelationshipIds,
 } from './relationships.js';
 
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Relationships Parsing' });
 
 const REL_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const HYPERLINK = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink';
@@ -79,9 +77,9 @@ describe('document.xml.rels parsing (issue #376 helpers)', () => {
     expect(parseDocumentRels(prefixed).get('rId7')).toBe('https://alpha.example.com');
   });
 
-  test
-    .conformance({ spec: 'ECMA-376', edition: 5, part: 2, section: '6.5.2.3' })
-    .conformance({ spec: 'ECMA-376', edition: 5, part: 2, section: '6.5.3.4' })(
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.2.3
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
+  test(
       '[SDX-CONF-16] allocates annotation-part hyperlink relationships against every existing ID',
       async () => {
         const zip = await DocxZip.load(await createZipBuffer({

@@ -11,6 +11,10 @@ const MANIFEST_PATH = join(
   PROJECT_ROOT,
   'packages/docx-compare/src/integration/real-corpus-manifest.json',
 );
+const PAIRS_MANIFEST_PATH = join(
+  PROJECT_ROOT,
+  'packages/docx-compare/src/integration/real-corpus-pairs-manifest.json',
+);
 const destinationRoot = process.argv[2];
 
 if (!destinationRoot) {
@@ -21,6 +25,7 @@ if (!destinationRoot) {
 }
 
 const manifest = JSON.parse(readFileSync(MANIFEST_PATH, 'utf8'));
+const pairsManifest = JSON.parse(readFileSync(PAIRS_MANIFEST_PATH, 'utf8'));
 
 function sha256(buffer) {
   return createHash('sha256').update(buffer).digest('hex');
@@ -69,4 +74,51 @@ for (const entry of manifest) {
   mkdirSync(dirname(destination), { recursive: true });
   writeFileSync(destination, downloaded);
   console.log(`[real-comparison-corpus] cached verified ${entry.id}`);
+}
+
+// Authored before/after pairs (production-hardening plan item 0.3). Files are
+// fetched one at a time: the Internet Archive refuses parallel downloads and
+// was intermittently unavailable while the pins were taken, so each file
+// tries every listed mirror with backoff before the run fails.
+const sleep = (ms) => new Promise((resolveSleep) => setTimeout(resolveSleep, ms));
+
+async function downloadFromMirrors(label, urls, expectedSha256) {
+  const failures = [];
+  for (const url of urls) {
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      try {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`HTTP ${response.status} ${response.statusText}`);
+        const bytes = Buffer.from(await response.arrayBuffer());
+        const actual = sha256(bytes);
+        // A wrong hash from one mirror is not retried there: try the next.
+        if (actual !== expectedSha256) {
+          failures.push(`${url}: SHA-256 ${actual}`);
+          break;
+        }
+        return bytes;
+      } catch (error) {
+        failures.push(`${url} attempt ${attempt}/3: ${error}`);
+        console.warn(`[real-comparison-corpus] ${label} ${url} attempt ${attempt}/3 failed: ${error}`);
+        if (attempt < 3) await sleep(2000 * attempt);
+      }
+    }
+  }
+  throw new Error(`${label}: no mirror served SHA-256 ${expectedSha256}:\n  ${failures.join('\n  ')}`);
+}
+
+for (const pair of pairsManifest) {
+  for (const side of ['original', 'revised']) {
+    const label = `pairs/${pair.id}/${side}`;
+    const destination = join(destinationRoot, 'pairs', pair.id, `${side}.docx`);
+    if (existsSync(destination) && sha256(readFileSync(destination)) === pair[side].sha256) {
+      console.log(`[real-comparison-corpus] verified cached ${label}`);
+      continue;
+    }
+    console.log(`[real-comparison-corpus] downloading ${label}`);
+    const downloaded = await downloadFromMirrors(label, pair[side].urls, pair[side].sha256);
+    mkdirSync(dirname(destination), { recursive: true });
+    writeFileSync(destination, downloaded);
+    console.log(`[real-comparison-corpus] cached verified ${label}`);
+  }
 }

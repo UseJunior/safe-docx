@@ -1,12 +1,10 @@
-import { describe, expect, afterEach } from 'vitest';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
+import { describe, expect, afterEach, test } from 'vitest';
 import { SessionManager, getRevisionContextForSession } from './manager.js';
 import { makeDocxWithDocumentXml, makeMinimalDocx } from '../testing/docx_test_utils.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 
-const test = testAllure.epic('Document Editing').withLabels({ feature: 'Session Manager' });
 
 // ── Helpers ─────────────────────────────────────────────────────────
 

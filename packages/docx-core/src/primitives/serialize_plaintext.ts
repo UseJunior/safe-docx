@@ -165,10 +165,19 @@ export function serializeToPlainText(
   // would eat a leading/trailing tab that is a meaningful empty TSV field when the document
   // starts or ends with a table whose boundary cell is empty (e.g. a row `\tZ`), breaking the
   // "every row keeps the same column count" contract.
-  const rendered = blocks
-    .join('\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .replace(/^\n+/, '')
-    .replace(/\n+$/, '');
+  const rendered = trimBoundaryNewlines(blocks.join('\n').replace(/\n{3,}/g, '\n\n'));
   return `${rendered}\n`;
+}
+
+/**
+ * Drop leading and trailing `\n` characters only. A scan, not `/\n+$/`: that
+ * pattern restarts at every newline of a run that does not reach the end, so
+ * it is quadratic in the run's length.
+ */
+function trimBoundaryNewlines(text: string): string {
+  let start = 0;
+  let end = text.length;
+  while (start < end && text.charCodeAt(start) === 10) start++;
+  while (end > start && text.charCodeAt(end - 1) === 10) end--;
+  return text.slice(start, end);
 }

@@ -2,6 +2,7 @@ import { childElements } from '@usejunior/docx-core';
 import type { UnrepresentedChange } from '../compare-types.js';
 import type { BothNode, OriginalNode, RevisedNode, TaggedNode } from './taggedTree.js';
 import { rowShape } from './tableTopologyGuard.js';
+import { appendAll } from '@usejunior/docx-core';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -241,24 +242,24 @@ function replaceVerticalMergeBands(table: BothNode): void {
   for (const [low, high] of bands) {
     const members = children.slice(low, high + 1);
     const sides = members.map(rowSides);
-    replaced.push(...children.slice(next, low));
+    appendAll(replaced, children.slice(next, low));
     // A matched non-row child between the rows (a table-level bookmark or
     // comment boundary present in both documents) keeps its order ahead of
     // the band. A side-only one stays among its own side's rows.
-    replaced.push(...members.filter((member, index) => member.tag === 'both' && sides[index] === null));
-    replaced.push(...members.flatMap((member, index): TaggedNode[] => {
+    appendAll(replaced, members.filter((member, index) => member.tag === 'both' && sides[index] === null));
+    appendAll(replaced, members.flatMap((member, index): TaggedNode[] => {
       if (member.tag === 'original') return [member];
       if (member.tag !== 'both' || sides[index] === null) return [];
       return [{ tag: 'original', node: member.original, children: [], opaque: true }];
     }));
-    replaced.push(...members.flatMap((member, index): TaggedNode[] => {
+    appendAll(replaced, members.flatMap((member, index): TaggedNode[] => {
       if (member.tag === 'revised') return [member];
       if (member.tag !== 'both' || sides[index] === null) return [];
       return [{ tag: 'revised', node: member.revised, children: [], opaque: true }];
     }));
     next = high + 1;
   }
-  replaced.push(...children.slice(next));
+  appendAll(replaced, children.slice(next));
   table.children = replaced;
 }
 

@@ -77,11 +77,11 @@ function currentInterfaceFields(interfaceName) {
     .sort();
 }
 
-function adjudicateFields(currentFields, policyFields) {
+function adjudicateFields(currentFields, policyFields, interfaceName = 'CompareResult') {
   const dispositions = new Map();
   for (const [disposition, fields] of Object.entries(policyFields)) {
     for (const field of fields) {
-      if (dispositions.has(field)) fail(`duplicate CompareResult policy entry for ${field}`);
+      if (dispositions.has(field)) fail(`duplicate ${interfaceName} policy entry for ${field}`);
       dispositions.set(field, disposition);
     }
   }
@@ -93,14 +93,14 @@ function adjudicateFields(currentFields, policyFields) {
   }));
   for (const row of rows) {
     if (row.present && row.disposition === 'breaking removal') {
-      fail(`CompareResult.${row.field} is marked removed but remains present`);
+      fail(`${interfaceName}.${row.field} is marked removed but remains present`);
     }
     if (!row.present && row.disposition !== 'breaking removal') {
-      fail(`CompareResult.${row.field} is marked ${row.disposition} but is absent`);
+      fail(`${interfaceName}.${row.field} is marked ${row.disposition} but is absent`);
     }
   }
   for (const field of current) {
-    if (!dispositions.has(field)) fail(`missing CompareResult field disposition for ${field}`);
+    if (!dispositions.has(field)) fail(`missing ${interfaceName} field disposition for ${field}`);
   }
   rows.sort((left, right) => left.field.localeCompare(right.field));
   return rows;
@@ -174,6 +174,13 @@ const publicResultFields = adjudicateFields(
   currentInterfaceFields('CompareResult'),
   policy.publicResultFields,
 );
+// Every CompareOptions field needs a disposition, and a field marked removed
+// must be absent (plan 3.4: revisionFidelity was missing from the policy).
+const optionsByDisposition = {};
+for (const [field, disposition] of Object.entries(policy.publicOptions)) {
+  (optionsByDisposition[disposition] ??= []).push(field);
+}
+adjudicateFields(currentInterfaceFields('CompareOptions'), optionsByDisposition, 'CompareOptions');
 const output = render(rows, policy.publicOptions, publicResultFields);
 if (mode === '--write') {
   await writeFile(inventoryPath, output, 'utf8');

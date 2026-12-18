@@ -1,6 +1,7 @@
 import { collectInlineCommentMarkers, countVisibleTextCharacters, injectToonCommentMarkers } from './document_view-comments.js';
 import { computeFingerprintToken } from './document_view-styles.js';
 import type { DocumentViewComment, DocumentViewNode, ToonCommentMarkerMap } from './document_view-types.js';
+import { appendAll } from './bounded_spread.js';
 
 function headerStripFromText(params: { header: string; text: string }): string {
   // Mirrors Python TOONRenderer header stripping.
@@ -239,7 +240,7 @@ export function renderToon(nodes: DocumentViewNode[], options: { compact?: boole
     }
 
     lines.push(formatToonDataLine(n, lineOptions));
-    lines.push(...formatToonCommentLines(n));
+    appendAll(lines, formatToonCommentLines(n));
   }
 
   // Close any open table at end
@@ -281,7 +282,7 @@ export function renderToonWithCommentEndnotes(
     lines.push('#END_TABLE');
   }
 
-  lines.push(...formatToonCommentsEndnotesBlock(nodes));
+  appendAll(lines, formatToonCommentsEndnotesBlock(nodes));
 
   return lines.join('\n');
 }

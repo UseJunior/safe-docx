@@ -1,14 +1,9 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { OOXML } from '../primitives/namespaces.js';
 import { parseXml } from '../primitives/xml.js';
 import { DocxArchive } from '../shared/docx/DocxArchive.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { buildSyntheticDocx } from './synthetic-docx-fixture.js';
 
-const test = testAllure.epic('Document Generation').withLabels({
-  feature: 'Synthetic DOCX Fixture',
-  severity: 'critical',
-});
 
 function elements(doc: Document, namespace: string, localName: string): Element[] {
   return Array.from(doc.getElementsByTagNameNS(namespace, localName));
@@ -17,26 +12,24 @@ function elements(doc: Document, namespace: string, localName: string): Element[
 describe('synthetic DOCX fixture escaping', () => {
   test(
     'semantic text inputs remain text in every generated story',
-    async ({ when, then }: AllureBddContext) => {
+    async () => {
       const text = 'safe & <w:r><w:t>injected</w:t></w:r> "quoted"';
       let archive: DocxArchive | undefined;
 
-      await when('the same adversarial text is used across document stories', async () => {
-        archive = await DocxArchive.load(
-          await buildSyntheticDocx({
-            paragraphs: [text],
-            footnoteOnParagraph: 0,
-            footnoteText: text,
-            endnoteOnParagraph: 0,
-            endnoteText: text,
-            commentOnParagraph: 0,
-            commentText: text,
-            replyText: text,
-          }),
-        );
-      });
+      archive = await DocxArchive.load(
+        await buildSyntheticDocx({
+          paragraphs: [text],
+          footnoteOnParagraph: 0,
+          footnoteText: text,
+          endnoteOnParagraph: 0,
+          endnoteText: text,
+          commentOnParagraph: 0,
+          commentText: text,
+          replyText: text,
+        }),
+      );
 
-      await then('each story contains the exact text and no injected run', async () => {
+      {
         if (!archive) throw new Error('missing synthetic archive');
         const partPaths = [
           'word/document.xml',
@@ -51,33 +44,31 @@ describe('synthetic DOCX fixture escaping', () => {
           expect(elements(doc, OOXML.W_NS, 't').some((node) => node.textContent === text)).toBe(true);
           expect(elements(doc, OOXML.W_NS, 't').some((node) => node.textContent === 'injected')).toBe(false);
         }
-      });
+      }
     },
   );
 
   test(
     'semantic attribute inputs remain in their original OOXML attributes',
-    async ({ when, then }: AllureBddContext) => {
+    async () => {
       const value = 'safe" injected="yes & < >';
       let archive: DocxArchive | undefined;
 
-      await when('move, bookmark, and comment metadata contain attribute delimiters', async () => {
-        archive = await DocxArchive.load(
-          await buildSyntheticDocx({
-            paragraphs: ['from', 'to', 'bookmark', 'comment'],
-            trackedMove: { from: 0, to: 1, name: value, author: value },
-            bookmarkOnParagraph: { paragraph: 2, name: value },
-            siblingBookmarkBefore: { index: 2, name: value },
-            commentOnParagraph: 3,
-            commentAuthor: value,
-            replyText: 'reply',
-            replyAuthor: value,
-            commentAncillaryParts: true,
-          }),
-        );
-      });
+      archive = await DocxArchive.load(
+        await buildSyntheticDocx({
+          paragraphs: ['from', 'to', 'bookmark', 'comment'],
+          trackedMove: { from: 0, to: 1, name: value, author: value },
+          bookmarkOnParagraph: { paragraph: 2, name: value },
+          siblingBookmarkBefore: { index: 2, name: value },
+          commentOnParagraph: 3,
+          commentAuthor: value,
+          replyText: 'reply',
+          replyAuthor: value,
+          commentAncillaryParts: true,
+        }),
+      );
 
-      await then('all metadata round-trips without injected attributes', async () => {
+      {
         if (!archive) throw new Error('missing synthetic archive');
         const documentXml = await archive.getDocumentXml();
         const document = parseXml(documentXml);
@@ -107,7 +98,7 @@ describe('synthetic DOCX fixture escaping', () => {
           expect(presence.getAttributeNS(OOXML.W15_NS, 'userId')).toBe(`${value}@example.com`);
           expect(presence.hasAttribute('injected')).toBe(false);
         }
-      });
+      }
     },
   );
 });

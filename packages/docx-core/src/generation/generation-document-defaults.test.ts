@@ -1,4 +1,4 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -6,17 +6,10 @@ import { resolve } from 'node:path';
 import { childElements, getDirectChildrenByName } from '../primitives/dom-helpers.js';
 import { parseXml } from '../primitives/xml.js';
 import { readZipText } from '../primitives/zip.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { generateDocx } from './compile.js';
 import { GenerationSpecError } from './errors.js';
 import { checkGeneratedPackage } from './structural-checks.js';
 import type { DocumentSpec } from './types.js';
-
-const TEST_FEATURE = 'add-generation-document-defaults';
-const test = testAllure.epic('Document Generation').withLabels({ feature: TEST_FEATURE });
-const conforming = test
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.7.5.1' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.2.26' });
 
 const BASELINE_DOC_DEFAULTS =
   '<w:docDefaults><w:rPrDefault><w:rPr>' +
@@ -68,60 +61,58 @@ function attr(element: Element, name: string): string | null {
 }
 
 describe('Traceability: document defaults and four-channel fonts', () => {
-  conforming.openspec('[SDX-GEN-110] declared document defaults set the house font, size, and spacing once')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.7.5.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.26
+  test(
     'Scenario: declared document defaults set the house font, size, and spacing once',
-    async ({ given, when, then, attachPrettyJson, attachPrettyXml }: AllureBddContext) => {
+    async () => {
       let spec!: DocumentSpec;
-      await given('a spec declaring run and paragraph defaults, a direct run font, and a numbering-level font', async () => {
-        spec = houseStyleSpec();
-        await attachPrettyJson('spec', spec);
-      });
+      spec = houseStyleSpec();
 
       let stylesXml!: string;
       let documentXml!: string;
       let numberingXml!: string;
       let fontTableXml!: string;
-      await when('the document is generated and its parts are read back', async () => {
+      {
         const buffer = await generateDocx(spec);
         expect((await checkGeneratedPackage(buffer)).issues).toEqual([]);
         stylesXml = (await readZipText(buffer, 'word/styles.xml'))!;
         documentXml = (await readZipText(buffer, 'word/document.xml'))!;
         numberingXml = (await readZipText(buffer, 'word/numbering.xml'))!;
         fontTableXml = (await readZipText(buffer, 'word/fontTable.xml'))!;
-        await attachPrettyXml('word/styles.xml', stylesXml);
-      });
+              }
 
-      await then('w:rPrDefault pins all four rFonts channels and the declared size', async () => {
+      {
         const styles = parseXml(stylesXml);
         const rPrDefault = styles.getElementsByTagName('w:rPrDefault').item(0)!;
         const rFonts = rPrDefault.getElementsByTagName('w:rFonts').item(0)!;
         for (const slot of ['ascii', 'hAnsi', 'eastAsia', 'cs']) expect(attr(rFonts, slot), slot).toBe('Times New Roman');
         expect(attr(rPrDefault.getElementsByTagName('w:sz').item(0)!, 'val')).toBe('22');
         expect(attr(rPrDefault.getElementsByTagName('w:szCs').item(0)!, 'val')).toBe('22');
-      });
+      }
 
-      await then('w:pPrDefault carries the declared spacing', async () => {
+      {
         const styles = parseXml(stylesXml);
         const pPrDefault = styles.getElementsByTagName('w:pPrDefault').item(0)!;
         const pPr = getDirectChildrenByName(pPrDefault, 'pPr')[0]!;
         const spacing = getDirectChildrenByName(pPr, 'spacing')[0]!;
         expect([attr(spacing, 'after'), attr(spacing, 'line'), attr(spacing, 'lineRule')]).toEqual(['160', '276', 'auto']);
-      });
+      }
 
-      await then('body paragraphs carry no direct font or spacing; they inherit', async () => {
+      {
         const document = parseXml(documentXml);
         const paragraphs = Array.from(document.getElementsByTagName('w:p'));
         // The first paragraph has no direct formatting; the second exercises overrides.
         expect(paragraphs[0]!.getElementsByTagName('w:rPr')).toHaveLength(0);
         expect(paragraphs[0]!.getElementsByTagName('w:pPr')).toHaveLength(0);
-      });
+      }
 
-      await then('the font table lists the house default first and drops the unused Calibri baseline', async () => {
+      {
         const names = Array.from(parseXml(fontTableXml).getElementsByTagName('w:font')).map((font) => attr(font, 'name'));
         expect(names).toEqual(['Times New Roman', 'Arial', 'Garamond', 'Georgia']);
-      });
+      }
 
-      await then('direct run, style and numbering-level fonts pin the same four channels', async () => {
+      {
         const styleFonts = Array.from(parseXml(stylesXml).getElementsByTagName('w:style'))
           .find((style) => attr(style, 'styleId') === 'Caption')!.getElementsByTagName('w:rFonts').item(0)!;
         expect(Array.from(styleFonts.attributes).map((a) => a.name)).toEqual(FOUR_CHANNELS);
@@ -132,15 +123,13 @@ describe('Traceability: document defaults and four-channel fonts', () => {
         const level = parseXml(numberingXml).getElementsByTagName('w:rFonts').item(0)!;
         expect(Array.from(level.attributes).map((a) => a.name)).toEqual(FOUR_CHANNELS);
         expect(new Set(FOUR_CHANNELS.map((name) => level.getAttribute(name)))).toEqual(new Set(['Arial']));
-      });
+      }
 
-      await then('the styles, numbering and document parts validate against the transitional WML schema', async () => {
-        validateAgainstSchema({ 'styles.xml': stylesXml, 'numbering.xml': numberingXml, 'document.xml': documentXml });
-      });
+      validateAgainstSchema({ 'styles.xml': stylesXml, 'numbering.xml': numberingXml, 'document.xml': documentXml });
     },
   );
 
-  test.openspec('[SDX-GEN-110] omitting defaults keeps the Calibri 11pt baseline')(
+  test(
     'Scenario: omitting defaults keeps the Calibri 11pt baseline',
     async () => {
       const stylesXml = (await readZipText(await generateDocx({ sections: body('Plain.') }), 'word/styles.xml'))!;
@@ -160,7 +149,7 @@ describe('Traceability: document defaults and four-channel fonts', () => {
     },
   );
 
-  test.openspec('[SDX-GEN-110] invalid defaults are rejected before emission')(
+  test(
     'Scenario: invalid defaults are rejected before emission',
     async () => {
       const invalid: Array<[DocumentSpec['defaults'], string]> = [
@@ -177,7 +166,7 @@ describe('Traceability: document defaults and four-channel fonts', () => {
     },
   );
 
-  test.openspec('[SDX-GEN-110] an explicit false overrides a true paragraph default')(
+  test(
     'Scenario: an explicit false overrides a true paragraph default',
     async () => {
       const buffer = await generateDocx({

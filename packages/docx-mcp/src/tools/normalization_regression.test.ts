@@ -1,5 +1,4 @@
-import { describe, expect, afterEach } from 'vitest';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,7 +14,6 @@ import { openDocument } from './open_document.js';
 import { readFile } from './read_file.js';
 import { replaceText } from './replace_text.js';
 
-const test = testAllure.epic('Document Editing').withLabels({ feature: 'Normalization Regression' });
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -215,11 +213,11 @@ describe('normalization regression tests', () => {
     const FIXTURES = [
       {
         label: 'simple-word-change/original.docx',
-        path: path.resolve(testDir, '../../../docx-core/src/testing/fixtures/simple-word-change/original.docx'),
+        path: path.resolve(testDir, '../../../docx-compare/src/testing/fixtures/simple-word-change/original.docx'),
       },
       {
         label: 'split-run-boundary-change/revised.docx',
-        path: path.resolve(testDir, '../../../docx-core/src/testing/fixtures/split-run-boundary-change/revised.docx'),
+        path: path.resolve(testDir, '../../../docx-compare/src/testing/fixtures/split-run-boundary-change/revised.docx'),
       },
     ];
 

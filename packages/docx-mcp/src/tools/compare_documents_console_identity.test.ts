@@ -21,12 +21,11 @@
  * Per-call handling that never mutates the process-global console identities
  * (e.g. AsyncLocalStorage scoping) is intentionally outside this regression.
  */
-import { describe, expect, vi, afterEach } from 'vitest';
+import { describe, expect, vi, afterEach, test } from 'vitest';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { CompareResult } from '@usejunior/docx-compare';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import {
   assertSuccess,
   createTestSessionManager,
@@ -45,9 +44,6 @@ vi.mock('@usejunior/docx-compare', async (importOriginal) => ({
 import { compareDocuments } from '@usejunior/docx-compare';
 import { compareDocuments_tool } from './compare_documents.js';
 
-const test = testAllure.epic('Document Comparison').withLabels({
-  feature: 'Compare Documents Console Identity',
-});
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -91,6 +87,8 @@ function mockCompareResult(): CompareResult {
       movedParagraphs: 0,
       moveFromRanges: 0,
       moveToRanges: 0,
+      styleDefinitionChanges: 0,
+      numberingLevelChanges: 0,
     },
   };
 }
@@ -104,7 +102,7 @@ describe('compare_documents leaves the process-global console untouched (#809)',
 
   test(
     'two overlapping tool calls preserve strict console.log identity throughout',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       const initialConsoleLog = console.log;
       const initialConsoleWarn = console.warn;
       const initialConsoleError = console.error;
@@ -132,7 +130,7 @@ describe('compare_documents leaves the process-global console untouched (#809)',
         entryIdentities.push({ log: console.log, warn: console.warn, error: console.error });
       };
 
-      await given('a comparison dependency that pauses inside each call', () => {
+      {
         vi.mocked(compareDocuments)
           .mockImplementationOnce(() => {
             recordEntryIdentities();
@@ -144,29 +142,27 @@ describe('compare_documents leaves the process-global console untouched (#809)',
             enteredB.resolve();
             return gateB.promise;
           });
-      });
+      }
 
       try {
         let responseA!: Promise<Awaited<ReturnType<typeof compareDocuments_tool>>>;
         let responseB!: Promise<Awaited<ReturnType<typeof compareDocuments_tool>>>;
 
-        await when('call B enters the comparison while call A is still inside it', async () => {
-          responseA = compareDocuments_tool(manager, {
-            original_file_path: REAL_DOCUMENT,
-            revised_file_path: REAL_DOCUMENT,
-            save_to_local_path: outputA,
-          });
-          await enteredA.promise;
-
-          responseB = compareDocuments_tool(manager, {
-            original_file_path: REAL_DOCUMENT,
-            revised_file_path: REAL_DOCUMENT,
-            save_to_local_path: outputB,
-          });
-          await enteredB.promise;
+        responseA = compareDocuments_tool(manager, {
+          original_file_path: REAL_DOCUMENT,
+          revised_file_path: REAL_DOCUMENT,
+          save_to_local_path: outputA,
         });
+        await enteredA.promise;
 
-        await then('the console was untouched at entry to each comparison call', () => {
+        responseB = compareDocuments_tool(manager, {
+          original_file_path: REAL_DOCUMENT,
+          revised_file_path: REAL_DOCUMENT,
+          save_to_local_path: outputB,
+        });
+        await enteredB.promise;
+
+        {
           // Fails for a synchronous swap-and-restore around the dependency
           // call, which the outside-the-call assertions below cannot see.
           expect(entryIdentities).toHaveLength(2);
@@ -175,31 +171,24 @@ describe('compare_documents leaves the process-global console untouched (#809)',
             expect(identities.warn).toBe(initialConsoleWarn);
             expect(identities.error).toBe(initialConsoleError);
           }
-        });
+        }
 
-        await then('console.log is untouched while both comparisons are in flight', () => {
-          // The old wrapper fails here: call A already swapped in a no-op.
-          expect(console.log).toBe(initialConsoleLog);
-        });
+        expect(console.log).toBe(initialConsoleLog);
 
-        await then('console.log is untouched after A finishes, then after B finishes', async () => {
-          gateA.resolve(mockCompareResult());
-          assertSuccess(await responseA, 'compare_documents call A');
-          expect(console.log).toBe(initialConsoleLog);
+        gateA.resolve(mockCompareResult());
+        assertSuccess(await responseA, 'compare_documents call A');
+        expect(console.log).toBe(initialConsoleLog);
 
-          gateB.resolve(mockCompareResult());
-          assertSuccess(await responseB, 'compare_documents call B');
-          // The old wrapper's race ends here: B "restores" the no-op it
-          // captured from A, permanently silencing console.log (#809).
-          expect(console.log).toBe(initialConsoleLog);
-          expect(console.warn).toBe(initialConsoleWarn);
-          expect(console.error).toBe(initialConsoleError);
-        });
+        gateB.resolve(mockCompareResult());
+        assertSuccess(await responseB, 'compare_documents call B');
+        // The old wrapper's race ends here: B "restores" the no-op it
+        // captured from A, permanently silencing console.log (#809).
+        expect(console.log).toBe(initialConsoleLog);
+        expect(console.warn).toBe(initialConsoleWarn);
+        expect(console.error).toBe(initialConsoleError);
 
-        await then('both redlines were written', async () => {
-          await fs.access(outputA);
-          await fs.access(outputB);
-        });
+        await fs.access(outputA);
+        await fs.access(outputB);
       } finally {
         // Never leave the gates pending if an assertion throws mid-flight.
         gateA.resolve(mockCompareResult());

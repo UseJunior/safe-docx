@@ -14,23 +14,12 @@
  * @see https://github.com/UseJunior/safe-docx/issues/1395
  */
 
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxArchive } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { testAllure } from '../testing/allure-test.js';
 import { compareDocuments } from '../index.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import { bodyTableFootprint, findTableFootprintMismatch } from './tableTopologyGuard.js';
-
-const TEST_FEATURE = 'Table Topology Comparison';
-const test = testAllure.epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE, story: 'Table Projection Footprint' })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.4.48' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.4.17' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.4.84' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.33' },
-  );
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const paragraph = (text: string) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`;
@@ -52,6 +41,10 @@ const base = table(grid(1000, 1000, 1000), [
 ]);
 
 describe('bodyTableFootprint', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.48
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.84
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.33
   test('describes the grid, row offsets, cell intervals and merge states', () => {
     const body = table(grid(1000, 2000, 3000), [
       row([cell('A', '<w:vMerge w:val="restart"/>'), cell('B', span(2))]),
@@ -77,6 +70,10 @@ describe('bodyTableFootprint', () => {
     });
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.48
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.84
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.33
   test('distinguishes topologies that share row counts and nesting', () => {
     const changes: Array<[string, string]> = [
       ['grid column count', table(grid(1000, 1000, 1000, 1000), [
@@ -100,6 +97,10 @@ describe('bodyTableFootprint', () => {
     }
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.48
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.84
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.33
   test('compares equal for identical projections, including unusual and malformed tables', () => {
     const unusual = table(grid(1000, 1000), [
       `<w:sdt><w:sdtPr/><w:sdtContent>${row([cell('A'), cell('B')])}</w:sdtContent></w:sdt>`,
@@ -111,6 +112,10 @@ describe('bodyTableFootprint', () => {
       .toEqual([[[0, 1], [1, 2]], [[0, 1], [1, 2]], [[0, 5]]]);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.48
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.84
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.33
   test('omitted and explicit merge continuation values share one state', () => {
     const omitted = table(grid(1000), [row([cell('A', '<w:vMerge w:val="restart"/>')]), row([cell('B', '<w:vMerge/>')])]);
     const explicit = omitted.replace('<w:vMerge/>', '<w:vMerge w:val="continue"/>');
@@ -119,6 +124,10 @@ describe('bodyTableFootprint', () => {
 });
 
 describe('findTableFootprintMismatch', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.48
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.84
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.33
   test('locates each kind of topology difference for reporting', () => {
     const wrapped = (count: number) => table(grid(1000), [
       `<w:sdt><w:sdtPr/><w:sdtContent>${Array(count).fill(row([cell('W')])).join('')}</w:sdtContent></w:sdt>`,
@@ -152,6 +161,10 @@ describe('findTableFootprintMismatch', () => {
     expect(mismatch(base, base.replace('>A<', '>Changed<'))).toBeNull();
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.48
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.84
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.33
   test('sees a tracked grid revision through the comparison acceptor projections', () => {
     const tracked = base.replace(grid(1000, 1000, 1000), grid(1000, 1000, 1000).replace('</w:tblGrid>',
       '<w:tblGridChange w:id="5"><w:tblGrid><w:gridCol w:w="1500"/><w:gridCol w:w="1500"/></w:tblGrid></w:tblGridChange></w:tblGrid>'));
@@ -165,6 +178,10 @@ describe('findTableFootprintMismatch', () => {
 });
 
 describe('comparison projection check with table-level revisions', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.48
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.84
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.33
   test('publishes a text redline beside a preserved grid and table-property revision', async () => {
     const trackedTable = table(grid(1000, 1000, 1000), [row([cell('A'), cell('B'), cell('C')])])
       .replace('<w:tblPr/>', '<w:tblPr><w:tblW w:w="3000" w:type="dxa"/><w:tblPrChange w:id="6" w:author="Prior"><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr></w:tblPrChange></w:tblPr>')

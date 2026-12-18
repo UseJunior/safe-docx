@@ -5,9 +5,13 @@
  * in `@usejunior/docx-core`; comparison depends on core, never the reverse.
  */
 
-import { compareDocumentsAtomizer } from './tagged/pipeline.js';
+import { atComparisonBoundary } from './boundary.js';
+import { comparisonOptionError } from './errors.js';
+import { compareAdmittedDocuments } from './tagged/pipeline.js';
+import { admitComparisonInputs } from './admission.js';
+import { COMPARISON_ERROR_DETAILS } from './redaction.js';
+import { alignEvenAndOddHeaders } from './tagged/evenAndOddHeadersAlignment.js';
 import { assertComparisonRevisionFidelity } from './tagged/revisionFidelity.js';
-import { choosePlaceholderRevisionDate, omitPlaceholderRevisionDates } from './revisionDateOmission.js';
 import { COMPARE_REVISION_GROUPINGS, DEFAULT_COMPARE_REVISION_GROUPING, type CompareOptions, type CompareResult } from './compare-types.js';
 export { UnsupportedTableTopologyComparisonError } from './tagged/tableTopologyGuard.js';
 
@@ -26,12 +30,15 @@ export {
 } from './compare-types.js';
 
 export type {
+  ComparisonLimits,
+  ComparisonDegradation,
+  ComparisonDegradationKind,
+  ComparisonDiagnostics,
   CompareOptions,
   CompareRevisionGrouping,
   CompareResult,
   CompareStats,
   AncillaryBindingLocator,
-  AncillaryFallbackDiagnostics,
   AncillaryFieldEvidence,
   AncillaryFieldInstructionKind,
   AncillaryFieldLocator,
@@ -44,17 +51,6 @@ export type {
   AncillaryStorySafetyCategory,
   AncillaryStorySafetyIssue,
   AncillaryStorySummary,
-  ComparisonStrategy,
-  ComparisonStrategyFallbackReason,
-  ReconstructionAttemptDiagnostics,
-  ReconstructionBookmarkMismatchDetails,
-  ReconstructionBookmarkMismatchSummary,
-  ReconstructionFallbackDiagnostics,
-  ReconstructionFallbackReason,
-  ReconstructionIdDelta,
-  ReconstructionIdDeltaSummary,
-  ReconstructionInplaceSuccessDiagnostics,
-  ReconstructionMode,
   ParagraphTopologyMismatchDetails,
   ParagraphPropertyMismatchDetails,
   UnrepresentedChange,
@@ -64,14 +60,9 @@ export type {
   UnrepresentedDrawingChange,
   UnrepresentedPictureChange,
   UnrepresentedTableChange,
-  ReconstructionRebuildSafetyDiagnostics,
-  ReconstructionSafetyCheckName,
-  ReconstructionSafetyChecks,
-  ReconstructionSafetyFailureDetails,
-  ReconstructionSafetyFailureSummary,
-  ReconstructionTextMismatchDetails,
-  ReconstructionTextMismatchSummary,
-  TaggedTreeFallbackDiagnostics,
+  UnrepresentedNumberingChange,
+  UnrepresentedStyleChange,
+  UnrepresentedSettingChange,
   TaggedPublicationSafetyCheckName,
   TaggedPublicationSafetyChecks,
 } from './compare-types.js';
@@ -89,15 +80,24 @@ export async function compareDocuments(
   revised: Uint8Array,
   options: CompareOptions = {},
 ): Promise<CompareResult> {
+  return atComparisonBoundary(() => runCompareDocuments(original, revised, options), options);
+}
+
+async function runCompareDocuments(
+  original: Uint8Array,
+  revised: Uint8Array,
+  options: CompareOptions,
+): Promise<CompareResult> {
   for (const option of REMOVED_COMPARISON_OPTIONS) {
     if (Object.hasOwn(options, option)) {
-      throw new TypeError(
+      throw comparisonOptionError(
         `Unsupported comparison option: ${option}. ` +
         'Comparison now always publishes the revised-based tagged result.',
       );
     }
   }
   const {
+    limits,
     author,
     revisionFidelity,
     date,
@@ -105,28 +105,29 @@ export async function compareDocuments(
     detectMoves,
     revisionGrouping = DEFAULT_COMPARE_REVISION_GROUPING,
   } = options;
+  if (options.errorDetail !== undefined && !COMPARISON_ERROR_DETAILS.includes(options.errorDetail)) {
+    throw comparisonOptionError(
+      `Unsupported errorDetail: ${String(options.errorDetail)}. Expected one of: ${COMPARISON_ERROR_DETAILS.join(', ')}.`,
+    );
+  }
   if (!COMPARE_REVISION_GROUPINGS.includes(revisionGrouping)) {
-    throw new TypeError(
+    throw comparisonOptionError(
       `Unsupported revisionGrouping: ${String(revisionGrouping)}. ` +
       `Expected one of: ${COMPARE_REVISION_GROUPINGS.join(', ')}.`,
     );
   }
 
   if (date !== undefined && date !== null && !(date instanceof Date && !Number.isNaN(date.getTime()))) {
-    throw new TypeError('Unsupported date: expected a valid Date, null (omit w:date) or undefined (now).');
+    throw comparisonOptionError('Unsupported date: expected a valid Date, null (omit w:date) or undefined (now).');
   }
-  // `null`: run with a placeholder timestamp absent from both inputs, then
-  // strip exactly that value, so pre-existing revisions keep their dates.
-  const placeholderDate = date === null
-    ? await choosePlaceholderRevisionDate([original as Buffer, revised as Buffer])
-    : undefined;
+  const admitted = await admitComparisonInputs(original, revised, limits);
   const originalBookmarkNames = revisionFidelity === true ? new Map<string, string>() : undefined;
-  const tagged = await compareDocumentsAtomizer(original as Buffer, revised as Buffer, {
+  const tagged = await compareAdmittedDocuments(original as Buffer, revised as Buffer, {
     author,
     onOriginalBookmarkRenames: originalBookmarkNames && (renames => {
       for (const [source, generated] of renames) originalBookmarkNames.set(generated, source);
     }),
-    date: placeholderDate ?? date ?? undefined,
+    date: date ?? undefined,
     formatDetection:
       ignoreFormatting === undefined
         ? undefined
@@ -136,13 +137,14 @@ export async function compareDocuments(
         ? undefined
         : { detectMoves },
     revisionGrouping,
-  });
+  }, date === null, admitted);
 
-  const document = placeholderDate === undefined
-    ? tagged.document
-    : await omitPlaceholderRevisionDates(tagged.document, placeholderDate);
+  const document = tagged.document;
   if (originalBookmarkNames) {
-    await assertComparisonRevisionFidelity(original, revised, document, originalBookmarkNames);
+    // The redline carries `w:evenAndOddHeaders` on when either input has it
+    // on (#1665), so fidelity is read with both inputs under that switch.
+    const aligned = await alignEvenAndOddHeaders(original as Buffer, revised as Buffer);
+    await assertComparisonRevisionFidelity(aligned.original, aligned.revised, document, originalBookmarkNames);
   }
   return {
     document,
@@ -154,9 +156,25 @@ export async function compareDocuments(
     ...(tagged.ancillaryFieldEvidence === undefined
       ? {}
       : { ancillaryFieldEvidence: tagged.ancillaryFieldEvidence }),
+    ...(tagged.diagnostics === undefined ? {} : { diagnostics: tagged.diagnostics }),
   };
 }
 
+export {
+  ComparisonError,
+  ComparisonInputError,
+  ComparisonInternalError,
+  ComparisonTimeoutError,
+  DocumentTooLargeError,
+  COMPARISON_ERROR_FAMILIES,
+  comparisonErrorInfo,
+  type ComparisonErrorFamily,
+  type ComparisonErrorOptions,
+  type ComparisonParagraphCounts,
+} from './errors.js';
+export { NoteDefinitionComparisonDeclinedError } from './tagged/ancillaryNoteComparison.js';
+export { DEFAULT_COMPARISON_LIMITS } from './admission.js';
+export { COMPARISON_ERROR_DETAILS, type ComparisonErrorDetail } from './redaction.js';
 export * from './move-detection.js';
 export {
   areRunPropertiesEqual,
@@ -170,7 +188,18 @@ export {
   formatUnrepresentedChangeWarnings,
   summarizeUnrepresentedChanges,
 } from './unrepresented-change-warnings.js';
-export * from './tagged/formattingFidelity.js';
+export {
+  canonicalizeParagraphPropertiesForIdentity,
+  compareFormattingFidelity,
+  compareProjectedFormattingFidelity,
+  compareSourceProjectedFormattingFidelity,
+  type FormattingScope,
+  type FormattingDivergenceKind,
+  type FormattingDivergence,
+  type FormattingDimensionTally,
+  type FormattingFidelityReport,
+  type ProjectedFormattingFidelity,
+} from './tagged/formattingFidelity.js';
 export {
   acceptAllChanges,
   rejectAllChanges,
@@ -180,11 +209,8 @@ export {
 } from './tagged/trackChangesAcceptorAst.js';
 export {
   validateFieldStructure,
-  compareDocumentsAtomizer,
   TaggedPublicationSafetyError,
 } from './tagged/pipeline.js';
-/** @deprecated fldChar inside w:del is valid; see the docx-core definition. */
-export { hasFldCharInsideDel } from '@usejunior/docx-core';
 export { parseDocumentXml } from './tagged/xmlToWmlElement.js';
 export { UnsupportedBlockContainerRevisionError } from './tagged/taggedTreeSerializer.js';
 export {

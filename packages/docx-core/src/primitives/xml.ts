@@ -100,31 +100,179 @@ export async function attributeXmlParseError(
   return (await findUnparseableXmlPart(buffer, source)) ?? error;
 }
 
+/** Severity of an xmldom diagnostic. A `fatalError` still throws after it is reported. */
+export type XmlDiagnosticLevel = 'warning' | 'error' | 'fatalError';
+
+/** Receives xmldom's diagnostics instead of the console. */
+export type XmlDiagnosticSink = (level: XmlDiagnosticLevel, message: string) => void;
+
 export interface ParseXmlOptions {
   /**
    * Package path of the part being parsed (for example `word/styles.xml`).
    * When given, a parse failure throws {@link XmlPartParseError} naming it.
    */
   partName?: string;
+  /**
+   * Where this parse's diagnostics go. Without it, the sink of the enclosing
+   * {@link withXmlDiagnosticSink} scope is used, and without one of those
+   * the console (`console.error`), as before.
+   */
+  onDiagnostic?: XmlDiagnosticSink;
+  /**
+   * Refusals for untrusted input. Without it, those of the enclosing
+   * {@link withXmlParseHardening} scope apply, and without one of those none,
+   * as before.
+   */
+  hardening?: XmlParseHardening;
 }
+
+/** Refusals a caller handling untrusted XML can turn on. */
+export interface XmlParseHardening {
+  /**
+   * Refuse a part with a document type declaration. xmldom does not expand
+   * the entities a DTD declares (it reports "entity not found" and keeps the
+   * reference as text), so the parsed text would differ from what a reader
+   * that expands them shows.
+   */
+  refuseDoctype?: boolean;
+  /** Refuse a part whose elements nest deeper than this (the root is depth 1). */
+  maxElementDepth?: number;
+}
+
+/** A part refused by {@link XmlParseHardening}. */
+export class XmlParseLimitError extends Error {
+  readonly reason: 'doctype' | 'elementDepth';
+  /** The depth limit that was exceeded, for `elementDepth`. */
+  readonly limit: number | undefined;
+  /** Package path of the part, when the parse was given one. */
+  readonly partName: string | undefined;
+
+  constructor(reason: 'doctype' | 'elementDepth', partName?: string, limit?: number) {
+    const part = partName === undefined ? 'An XML part' : `XML part ${partName}`;
+    super(reason === 'doctype'
+      ? `${part} has a document type declaration, which is refused`
+      : `${part} nests elements deeper than ${limit} levels`);
+    this.name = 'XmlParseLimitError';
+    this.reason = reason;
+    this.limit = limit;
+    this.partName = partName;
+  }
+}
+
+interface ParseScopeState {
+  sink?: XmlDiagnosticSink;
+  hardening?: XmlParseHardening;
+}
+
+interface ParseScope {
+  run<T>(patch: ParseScopeState, fn: () => T): T;
+  current(): ParseScopeState | undefined;
+}
+
+/**
+ * An async-context scope on Node (AsyncLocalStorage, looked up at run time so
+ * the browser build imports no Node module); `undefined` where there is none.
+ * A nested scope keeps what it does not override.
+ */
+const parseScope: ParseScope | undefined = (() => {
+  const getBuiltinModule = (globalThis as {
+    process?: { getBuiltinModule?: (id: string) => unknown };
+  }).process?.getBuiltinModule;
+  if (typeof getBuiltinModule !== 'function') return undefined;
+  const hooks = getBuiltinModule('node:async_hooks') as {
+    AsyncLocalStorage?: new <S>() => { run<T>(store: S, fn: () => T): T; getStore(): S | undefined };
+  } | undefined;
+  if (!hooks?.AsyncLocalStorage) return undefined;
+  const storage = new hooks.AsyncLocalStorage<ParseScopeState>();
+  return {
+    run: (patch, fn) => storage.run({ ...storage.getStore(), ...patch }, fn),
+    current: () => storage.getStore(),
+  };
+})();
+
+/**
+ * Run `fn` with every {@link parseXml} inside it, including in awaited work
+ * it starts, reporting diagnostics to `sink` instead of the console. A
+ * library entry point uses it to stay quiet on malformed input without
+ * threading an option through every parse. Where no async context exists
+ * (a browser), `fn` runs unchanged and diagnostics keep going to the console.
+ */
+export function withXmlDiagnosticSink<T>(sink: XmlDiagnosticSink, fn: () => T): T {
+  return parseScope ? parseScope.run({ sink }, fn) : fn();
+}
+
+/**
+ * Run `fn` with every {@link parseXml} inside it, including in awaited work
+ * it starts, applying `hardening`. Where no async context exists (a
+ * browser), `fn` runs without it; a caller that must refuse there passes
+ * {@link ParseXmlOptions.hardening} itself.
+ */
+export function withXmlParseHardening<T>(hardening: XmlParseHardening, fn: () => T): T {
+  return parseScope ? parseScope.run({ hardening }, fn) : fn();
+}
+
+/** A sink that drops every diagnostic. */
+export const IGNORE_XML_DIAGNOSTICS: XmlDiagnosticSink = () => {};
 
 export function parseXml(xml: string, options?: ParseXmlOptions): XmlDoc {
   const text = stripXmlLeadingNoise(xml);
+  let doc: XmlDoc;
   try {
     try {
-      return parseXmlText(text);
+      doc = parseXmlText(text, options?.onDiagnostic);
     } catch (error) {
       // Only on this specific failure: drop exact repeats of a namespace
       // declaration and parse again, so the hot path never scans (#1032).
       if (!isRedefinedNamespaceDeclarationError(error)) throw error;
       const repaired = removeRepeatedNamespaceDeclarations(text);
       if (repaired === null) throw error;
-      return parseXmlText(repaired);
+      doc = parseXmlText(repaired, options?.onDiagnostic);
     }
   } catch (error) {
     if (options?.partName !== undefined) throw new XmlPartParseError(options.partName, error);
     throw error;
   }
+  const hardening = options?.hardening ?? parseScope?.current()?.hardening;
+  if (hardening) applyParseHardening(doc, hardening, options?.partName);
+  return doc;
+}
+
+function applyParseHardening(doc: XmlDoc, hardening: XmlParseHardening, partName: string | undefined): void {
+  if (hardening.refuseDoctype && doc.doctype) throw new XmlParseLimitError('doctype', partName);
+  const limit = hardening.maxElementDepth;
+  if (limit !== undefined && elementDepthExceeds(doc.documentElement, limit)) {
+    throw new XmlParseLimitError('elementDepth', partName, limit);
+  }
+}
+
+/** Whether any element under `root` (depth 1) is deeper than `limit`. Iterative, so depth cannot overflow it. */
+function elementDepthExceeds(root: Element | null, limit: number): boolean {
+  const firstElement = (node: Node | null): Element | null => {
+    for (let at = node; at; at = at.nextSibling) if (at.nodeType === 1) return at as Element;
+    return null;
+  };
+  let node: Element | null = root;
+  let depth = 1;
+  while (node) {
+    if (depth > limit) return true;
+    const child = firstElement(node.firstChild);
+    if (child) {
+      node = child;
+      depth += 1;
+      continue;
+    }
+    while (node) {
+      const sibling: Element | null = firstElement(node.nextSibling);
+      if (sibling) {
+        node = sibling;
+        break;
+      }
+      if (node === root) return false;
+      node = node.parentNode as Element | null;
+      depth -= 1;
+    }
+  }
+  return false;
 }
 
 /**
@@ -134,18 +282,30 @@ export function parseXml(xml: string, options?: ParseXmlOptions): XmlDoc {
  * logging it as fatal would be noise. Returning normally keeps xmldom's
  * behaviour; a `fatalError` still throws `ParseError` after reporting.
  */
-function reportXmlDiagnostic(level: string, message: string, context: unknown): void {
+function reportXmlDiagnostic(
+  sink: XmlDiagnosticSink | undefined,
+  level: string,
+  message: string,
+  context: unknown,
+): void {
   if (level === 'fatalError' && REDEFINED_NAMESPACE_DECLARATION.test(message)) return;
+  const target = sink ?? parseScope?.current()?.sink;
+  if (target) {
+    target(level as XmlDiagnosticLevel, message);
+    return;
+  }
   const locator = (context as { locator?: { lineNumber?: number; columnNumber?: number } } | undefined)?.locator;
   const where = locator ? `\n@#[line:${locator.lineNumber},col:${locator.columnNumber}]` : '';
   console.error(`[xmldom ${level}]\t${message}`, where);
 }
 
-function parseXmlText(text: string): XmlDoc {
+function parseXmlText(text: string, sink?: XmlDiagnosticSink): XmlDoc {
   // application/xml ensures XML parsing rules (vs HTML-ish parsing).
   // xmldom 0.9.x returns its own module-scoped Document type; cast to global
   // Document to avoid type conflicts with the DOM lib.
-  const doc = new DOMParser({ onError: reportXmlDiagnostic }).parseFromString(
+  const onError = (level: string, message: string, context: unknown) =>
+    reportXmlDiagnostic(sink, level, message, context);
+  const doc = new DOMParser({ onError }).parseFromString(
     text,
     'application/xml',
   ) as unknown as Document;

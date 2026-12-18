@@ -1,12 +1,29 @@
+import { markdownFootnotes } from './markdown-footnotes.js';
+import { signatureBlockDocument } from './signature-boundaries.js';
+import { expandSignatureBlocks, restoreSignatureBlocks } from './signature-block.js';
 import Markdoc, { type Node as MarkdocNode } from '@markdoc/markdoc';
+import { resolveLiteralHeadingNumbers } from './heading-literals.js';
+import { removeIgnorableTags } from './ignorable-tags.js';
 import { DocxMarkdocError } from '../errors.js';
 import { createDocumentFromMarkdoc, type CreatedDocument } from './create.js';
-import { lowerCreationMarkdoc, NUMPAGES_FIELD_TOKEN, PAGE_FIELD_TOKEN, type CreationProjection } from './lower.js';
-import { CREATION_STYLE } from './profile.js';
+import { autoCrossReferenceEdits, lowerCreationMarkdoc, NUMPAGES_FIELD_TOKEN, PAGE_FIELD_TOKEN, type CreationProjection } from './lower.js';
+import { CREATION_STYLE, paragraphStyleId } from './profile.js';
 import { keptWithNextBeforeStyle } from './keep-next-rules.js';
 import { readPullDocx, type PullDocx, type PullParagraph, type PullStory } from './pull-docx.js';
+import { readCreatedDocx } from './readback.js';
+import { sourceHasNotes } from './notes.js';
+import { curlQuote, isQuoteLiteral, keptStraight, literalStraightQuotes, shownBefore, smartQuotesOn, straightQuoteOf, straightenTypedQuotes } from './smart-quotes.js';
 import { buildSourceMap, lineStartsOf, type SourceHolder, type SourceMap, type SourceParagraph, type SourcePiece } from './pull-source.js';
-import { PARAGRAPH_LAYOUT_HANGING_INDENTS, PARAGRAPH_LAYOUT_LEFT_INDENTS, RUNNING_TEXT_KEYS } from './validate.js';
+import {
+  PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS,
+  PARAGRAPH_LAYOUT_HANGING_INDENTS,
+  PARAGRAPH_LAYOUT_LEFT_INDENTS,
+  PARAGRAPH_LAYOUT_TAB_LEADERS,
+  PARAGRAPH_LAYOUT_TAB_POSITIONS,
+  RUNNING_TEXT_KEYS,
+  formatParagraphLayoutTabs,
+  type ParagraphLayoutTabStop,
+} from './validate.js';
 
 /**
  * Something in the edited DOCX that `pull` reports but does not write into
@@ -38,6 +55,19 @@ export type PullResult = {
   /** The source with every applied change; absent when no change applies. */
   pulledSource?: string;
   /**
+   * How many ignorable `x-` tags (#1800) the source holds that `pulledSource` does not: pull plans on the source as
+   * create reads it, without them. 0 when no pulled source is written. A notice, not a diagnostic: the tags never
+   * reach the document, so `complete` does not depend on them.
+   */
+  ignorableTagsDropped: number;
+  markdownFootnotesConverted?: boolean;
+  /**
+   * Under smart quotes (#1801), how many straight quotes typed in Word the pulled source gains in `{% literal %}` tags
+   * of their own, which keep them straight (the build would curl them). 0 when no pulled source is written. A notice, not a diagnostic: the
+   * rebuild shows the quotes as typed, so `complete` does not depend on it.
+   */
+  straightQuotesKept: number;
+  /**
    * True when every change applied, no diagnostic was raised, and the
    * pulled source builds (every `create` check passing) to a DOCX whose body
    * paragraphs, their run formatting, and each section's visible header and
@@ -57,8 +87,13 @@ export type PullInput = {
   edited: Buffer;
 };
 
-/** A source edit; `block` is the Markdown of whole paragraphs it inserts, when it inserts only that. */
-type Splice = { start: number; end: number; text: string; block?: string };
+/**
+ * A source edit; `block` is the Markdown of whole paragraphs it inserts, when it inserts only that. `lineSources`, when
+ * given, names for each line `text` ends with a break the line of the replaced text it rewrites (by index), or
+ * undefined for a new line, so the rewritten line keeps that line's ending (see {@link spliceLineEndings}).
+ */
+/** `kept`: under smart quotes (#1801), how many straight quotes typed in Word `text` keeps in `{% literal %}` tags. */
+type Splice = { start: number; end: number; text: string; block?: string; lineSources?: ReadonlyArray<number | undefined>; kept?: number };
 
 /** The paragraphs a pulled source must read back as: each build paragraph (or null once deleted) with what was added after it. */
 /** Paragraphs added after a slot, each with its index in the edited document: they read back in that order. */
@@ -182,6 +217,120 @@ function trimHunk(before: PullParagraph, after: PullParagraph, hunk: Hunk): Hunk
   return { oStart, oEnd, eStart, eEnd };
 }
 
+/**
+ * Word hunks with each pure insertion or deletion slid to where the text
+ * around it keeps its formatting, and the equal ranges between them. Where the
+ * inserted (or deleted) text repeats the characters beside it, the diff could
+ * cut it on either side of them: " New" typed at the end of underlined
+ * "Middle" before " after." is cut as "New " after the plain space, which
+ * would place underlined text in the plain text after the span. Of the cuts
+ * the text allows, the one whose kept characters change formatting least is
+ * the edit Word made (the underlined space is new, the plain one kept), so the
+ * text is placed by its own formatting; a tie keeps the diff's cut. A hunk
+ * that no slide can place, because it joins two edits around one kept
+ * character, is split there instead (splitAroundKept).
+ */
+function slideCuts(before: PullParagraph, after: PullParagraph, hunks: readonly Hunk[]): { hunks: Hunk[]; equal: Array<{ o: number; e: number; length: number }> } {
+  const differs = (o: number, e: number) => ((before.formats[o] ?? '') === (after.formats[e] ?? '') ? 0 : 1);
+  const slid: Hunk[] = [];
+  for (const [index, hunk] of hunks.entries()) {
+    const { oStart, oEnd, eStart, eEnd } = hunk;
+    const insertion = oStart === oEnd && eStart < eEnd;
+    const deletion = eStart === eEnd && oStart < oEnd;
+    if (!insertion && !deletion) {
+      slid.push(hunk);
+      continue;
+    }
+    // Moved by k, the cut keeps aligning equal characters; one kept character pairs with another partner per step.
+    // An insertion moves within the edited text, a deletion within the build; neither crosses its neighbouring hunks.
+    const text = insertion ? after.text : before.text;
+    const [from, to] = insertion ? [eStart, eEnd] : [oStart, oEnd];
+    const room = { left: oStart - (slid.at(-1)?.oEnd ?? 0), right: (hunks[index + 1]?.oStart ?? before.text.length) - oEnd };
+    // The kept character a step passes over, as [build, edited] index pairs before and after the step.
+    const step = (k: number): [number, number, number, number] => {
+      if (k < 0) return insertion ? [oStart + k, eStart + k, oStart + k, eEnd + k] : [oStart + k, eStart + k, oEnd + k, eStart + k];
+      return insertion ? [oStart + k - 1, eEnd + k - 1, oStart + k - 1, eStart + k - 1] : [oEnd + k - 1, eStart + k - 1, oStart + k - 1, eStart + k - 1];
+    };
+    let best = 0;
+    let bestCost = 0;
+    for (let k = 1, cost = 0; k <= room.left && text[to - k] === text[from - k]; k += 1) {
+      const [o0, e0, o1, e1] = step(-k);
+      cost += differs(o1, e1) - differs(o0, e0);
+      if (cost < bestCost) [best, bestCost] = [-k, cost];
+    }
+    for (let k = 1, cost = 0; k <= room.right && text[from + k - 1] === text[to + k - 1]; k += 1) {
+      const [o0, e0, o1, e1] = step(k);
+      cost += differs(o1, e1) - differs(o0, e0);
+      if (cost < bestCost || (cost === bestCost && cost < 0 && k < -best)) [best, bestCost] = [k, cost];
+    }
+    const split = splitAroundKept(insertion, text, from, to, insertion ? oStart : eStart, room, differs, bestCost);
+    if (split) slid.push(...split);
+    else slid.push({ oStart: oStart + best, oEnd: oEnd + best, eStart: eStart + best, eEnd: eEnd + best });
+  }
+  // The equal ranges are what lies between the hunks.
+  const equal: Array<{ o: number; e: number; length: number }> = [];
+  let o = 0;
+  let e = 0;
+  for (const hunk of [...slid, { oStart: before.text.length, oEnd: before.text.length, eStart: after.text.length, eEnd: after.text.length }]) {
+    if (hunk.oStart > o) equal.push({ o, e, length: hunk.oStart - o });
+    o = hunk.oEnd;
+    e = hunk.eEnd;
+  }
+  return { hunks: slid, equal };
+}
+
+/**
+ * A pure insertion or deletion re-expressed as two edits around the kept
+ * character beside it, when that kept character's formatting matches better
+ * than `threshold` (the best a slide reached). Words typed at the end of
+ * "**Left**" and at the start of "**Right**", one plain space apart, diff as a
+ * single insertion "New New " after the kept space, which pairs that plain
+ * space with the bold one typed after "Left". Pairing it with the plain space
+ * between the two new words instead gives two edits, " New" and "New ", each
+ * at its own span's edge, where the formatting of the text places it. A slide
+ * cannot find that cut: it moves the whole hunk, so both words stay together.
+ *
+ * `text` holds the hunk, as `[from, to)`; `at` is the hunk's position in the
+ * other text; `room` is the equal text on either side of it.
+ */
+function splitAroundKept(
+  insertion: boolean,
+  text: string,
+  from: number,
+  to: number,
+  at: number,
+  room: { left: number; right: number },
+  differs: (o: number, e: number) => number,
+  threshold: number,
+): [Hunk, Hunk] | undefined {
+  // Indices of `text` are edited indices for an insertion and build indices for a deletion; `at` counts in the other one.
+  const cost = (index: number, other: number) => (insertion ? differs(other, index) : differs(index, other));
+  const piece = (start: number, end: number, other: number): Hunk =>
+    insertion ? { oStart: other, oEnd: other, eStart: start, eEnd: end } : { oStart: start, oEnd: end, eStart: other, eEnd: other };
+  let best: [Hunk, Hunk] | undefined;
+  let bestCost = threshold;
+  // The kept character before the hunk, text[from - 1], pairs instead with an equal character inside it, text[p].
+  // p = to - 1 would be a slide by one, which slideCuts already weighed.
+  if (room.left >= 1) {
+    const kept = cost(from - 1, at - 1);
+    for (let p = from; p <= to - 2; p += 1) {
+      if (text[p] !== text[from - 1]) continue;
+      const change = cost(p, at - 1) - kept;
+      if (change < bestCost) [best, bestCost] = [[piece(from - 1, p, at - 1), piece(p + 1, to, at)], change];
+    }
+  }
+  // Likewise the kept character after it, text[to]; p = from would be a slide by one.
+  if (room.right >= 1) {
+    const kept = cost(to, at);
+    for (let p = from + 1; p <= to - 1; p += 1) {
+      if (text[p] !== text[to]) continue;
+      const change = cost(p, at) - kept;
+      if (change < bestCost) [best, bestCost] = [[piece(from, p, at), piece(p + 1, to + 1, at + 1)], change];
+    }
+  }
+  return best;
+}
+
 /** Dice similarity of two paragraphs' words. */
 function similarity(a: string, b: string): number {
   const words = (text: string) => (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
@@ -284,6 +433,30 @@ export function escapeInline(text: string, atLineStart: boolean): string {
   return lines.join('\\\n');
 }
 
+/**
+ * Escaped new text for a `{% paragraph-layout %}` paragraph with each TAB that
+ * would start or end a source line written as `&#9;`, which Markdoc reads as
+ * a TAB: Markdown strips a raw TAB there, and create refuses one. The text
+ * goes between `at` and `end` in `source`; a TAB after one of its own line
+ * breaks starts a line too. A TAB right inside an emphasis delimiter
+ * (`**Beta<TAB>**`) is written as `&#9;` as well: whitespace there would stop
+ * the delimiter closing, and an entity does not.
+ */
+function tabsAtLineEdges(escaped: string, source: string, at: number, end: number): string {
+  const lineStart = source.lastIndexOf('\n', at - 1) + 1;
+  const lineEnd = source.indexOf('\n', end);
+  const startsLine = /^[ \t]*$/u.test(source.slice(lineStart, at)) || /[*_]$/u.test(source.slice(lineStart, at));
+  const endsLine = /^[ \t]*\r?$/u.test(source.slice(end, lineEnd === -1 ? source.length : lineEnd)) || /^[*_]/u.test(source.slice(end));
+  let out = escaped.replace(/(\\\n)(\t+)/gu, (_, br: string, tabs: string) => br + '&#9;'.repeat(tabs.length));
+  if (startsLine) out = out.replace(/^\t+/u, (tabs) => '&#9;'.repeat(tabs.length));
+  if (endsLine) {
+    let trail = out.length;
+    while (trail > 0 && out[trail - 1] === '\t') trail -= 1;
+    out = out.slice(0, trail) + '&#9;'.repeat(out.length - trail);
+  }
+  return out;
+}
+
 /** Text as a Markdoc attribute string's content. */
 function escapeAttribute(text: string): string {
   return text.replace(/[\\"]/gu, (char) => `\\${char}`);
@@ -307,23 +480,37 @@ function describeFormat(signature: string): string {
   return signature.split(',').map((part) => (part.endsWith('=off') ? `explicitly not ${names[part.slice(0, -4)] ?? part.slice(0, -4)}` : names[part] ?? part)).join(', ');
 }
 
-/** The run formatting `pull` can write as markup: bold, italic and single underline. */
-function markupFor(signature: string): { open: string; close: string } | undefined {
+/**
+ * How new bold and italic text is written: as `{% b %}` and `{% i %}` where the style profile's `emphasisFormats`
+ * (#1801) change what `**` and `*` set, so the text keeps the formatting it has in Word; else as `**` and `*`. Where it
+ * sets `strongEmphasis`, bold and italic text is written `{% b %}*…*{% /b %}`, not `***…***`, which that would format.
+ */
+type EmphasisTags = { bold: boolean; italic: boolean; strongEmphasis?: boolean };
+const NO_EMPHASIS_TAGS: EmphasisTags = { bold: false, italic: false };
+
+/** The run formatting `pull` can write as markup: bold, italic, single underline and small caps. */
+function markupFor(signature: string, tags: EmphasisTags = NO_EMPHASIS_TAGS): { open: string; close: string } | undefined {
   const parts = signature ? signature.split(',') : [];
-  if (parts.some((part) => part !== 'b' && part !== 'i' && part !== 'u=single')) return undefined;
+  if (parts.some((part) => part !== 'b' && part !== 'i' && part !== 'u=single' && part !== 'smallCaps')) return undefined;
   let open = '';
   let close = '';
   if (parts.includes('u=single')) {
     open += '{% u %}';
     close = `{% /u %}${close}`;
   }
+  if (parts.includes('smallCaps')) {
+    open += '{% smallcaps %}';
+    close = `{% /smallcaps %}${close}`;
+  }
+  // Bold and italic text written `***…***` would take `strongEmphasis` (#1801) where the profile sets it: bold is then `{% b %}`.
+  const boldTag = tags.bold || (tags.strongEmphasis === true && parts.includes('i'));
   if (parts.includes('b')) {
-    open += '**';
-    close = `**${close}`;
+    open += boldTag ? '{% b %}' : '**';
+    close = `${boldTag ? '{% /b %}' : '**'}${close}`;
   }
   if (parts.includes('i')) {
-    open += '*';
-    close = `*${close}`;
+    open += tags.italic ? '{% i %}' : '*';
+    close = `${tags.italic ? '{% /i %}' : '*'}${close}`;
   }
   return { open, close };
 }
@@ -567,13 +754,22 @@ function sectionAttribute(key: string, value: string | boolean): string {
   return typeof value === 'boolean' ? `${key}=${value}` : `${key}="${escapeAttribute(value)}"`;
 }
 
-/** Frontmatter extent: [start, end) of the lines between the fences, or undefined without frontmatter. */
+/**
+ * Frontmatter extent, found the way Markdoc's tokenizer finds it: the first
+ * line trimmed is `---`, and the block closes at the first later line that
+ * trimmed is `---`. `bodyStart` and `bodyEnd` bound the lines between the
+ * fences; undefined without frontmatter. Takes the LF text pull plans on
+ * (see {@link readLineEndings}), so a CRLF fence is found too.
+ */
 function frontmatterRange(source: string): { open: number; bodyStart: number; bodyEnd: number; close: number } | undefined {
-  const match = /^---[ \t]*\n([\s\S]*?\n)?---[ \t]*(?:\n|$)/u.exec(source);
-  if (!match) return undefined;
-  const bodyStart = source.indexOf('\n') + 1;
-  const bodyEnd = bodyStart + (match[1]?.length ?? 0);
-  return { open: 0, bodyStart, bodyEnd, close: match[0].length };
+  const starts = lineStartsOf(source);
+  const lineAt = (line: number) => source.slice(starts[line], starts[line + 1]).replace(/\n$/u, '');
+  const count = starts.length - 1;
+  if (count < 2 || lineAt(0).trim() !== '---') return undefined;
+  for (let line = 1; line < count; line += 1) {
+    if (lineAt(line).trim() === '---') return { open: 0, bodyStart: starts[1]!, bodyEnd: starts[line]!, close: starts[line + 1]! };
+  }
+  return undefined;
 }
 
 /** The splice that sets section 0's running-text keys in the frontmatter, keeping every other line. */
@@ -585,19 +781,32 @@ function frontmatterSplice(source: string, keys: RunningKeys): Splice {
     return { start: 0, end: 0, text: added.length ? `---\n${added.join('\n')}\n---\n\n` : '' };
   }
   const lines = source.slice(range.bodyStart, range.bodyEnd).split('\n').slice(0, -1);
+  const keyOf = (line: string) => /^([a-z-]+):/u.exec(line.trim())?.[1];
+  // A running-text key written again rewrites its own line, wherever the keys are gathered: the last declaration of a
+  // key, the one that sets it.
+  const own = new Map(lines.map((line, index) => [keyOf(line), index] as const).filter(([key]) => key !== undefined && running.has(key)));
+  const addedSources = Object.keys(keys).map((key) => own.get(key));
   const out: string[] = [];
+  const sources: Array<number | undefined> = [];
   let placed = false;
-  for (const line of lines) {
-    const key = /^([a-z-]+):/u.exec(line.trim())?.[1];
+  for (const [index, line] of lines.entries()) {
+    const key = keyOf(line);
     if (key && running.has(key)) {
-      if (!placed) out.push(...added);
+      if (!placed) {
+        out.push(...added);
+        sources.push(...addedSources);
+      }
       placed = true;
       continue;
     }
     out.push(line);
+    sources.push(index);
   }
-  if (!placed) out.push(...added);
-  return { start: range.bodyStart, end: range.bodyEnd, text: out.length ? `${out.join('\n')}\n` : '' };
+  if (!placed) {
+    out.push(...added);
+    sources.push(...addedSources);
+  }
+  return { start: range.bodyStart, end: range.bodyEnd, text: out.length ? `${out.join('\n')}\n` : '', lineSources: sources };
 }
 
 // ---------------------------------------------------------------------------
@@ -624,14 +833,18 @@ function planHunk(
   edited: PullParagraph,
   hunk: Hunk,
   notes: PullDiagnostic[],
+  smartQuotes = false,
 ): { splices: Splice[]; crossReferences: number; removesMarkup?: true } | PlanProblem {
   const pieces = paragraph.pieces!;
   const holders = paragraph.holders!;
   const { oStart: a, oEnd: b } = hunk;
   const inserted = edited.text.slice(hunk.eStart, hunk.eEnd);
+  // Under smart quotes (#1801) new text goes into curled text with each quote the rule would curl there written straight.
+  const straightened = smartQuotes ? straightenTypedQuotes(edited.text, hunk.eStart, inserted, fieldEnds(edited)) : inserted;
   const insertedFormats = edited.formats.slice(hunk.eStart, hunk.eEnd);
   const wanted = inserted ? leadingFormat(insertedFormats, inserted) : undefined;
-  if (inserted.includes('\t')) return new PlanProblem('PULL_UNEXPRESSIBLE_TEXT', 'the new text holds a tab, which creation Markdoc cannot write');
+  // A `{% paragraph-layout %}` paragraph writes a TAB as typed (it lowers to a tab run); no other paragraph can.
+  if (inserted.includes('\t') && paragraph.kind !== 'laid-out') return new PlanProblem('PULL_UNEXPRESSIBLE_TEXT', 'the new text holds a tab, which creation Markdoc writes only in a {% paragraph-layout %} paragraph');
   const mixed = () => {
     if (new Set(insertedFormats.filter((_, index) => inserted[index]!.trim())).size > 1) {
       notes.push({ code: 'PULL_DIRECT_FORMATTING', message: `the new text "${inserted}" mixes formatting (${[...new Set(insertedFormats)].map(describeFormat).join('; ')}); it is written with the formatting of the text around it` });
@@ -644,7 +857,17 @@ function planHunk(
     return out;
   };
   const depth = (id: number) => chain(id).length;
-  const escape = (holder: number, at: number, text: string) => (holderById.get(holder)?.kind === 'attribute' ? escapeAttribute(text) : escapeInline(text, atLineStart(source, at)));
+  // The source text for inserted[from, to) in `holder`, written at `at` (to `end`): a {% literal %} and an attribute
+  // value are written as typed, since create does not curl them; elsewhere, under smart quotes, a straight quote typed
+  // in Word is kept straight in a {% literal %} of its own, since the build would curl it.
+  const put = (holder: number, at: number, from = 0, to = inserted.length, end = at): { text: string; kept?: number } => {
+    if (holderById.get(holder)?.kind === 'attribute') return { text: escapeAttribute(inserted.slice(from, to)) };
+    const verbatim = chain(holder).some((candidate) => candidate.kind === 'literal');
+    const { text, standIns } = !smartQuotes || verbatim ? { text: inserted.slice(from, to) } : keptStraight(inserted.slice(from, to), straightened.slice(from, to));
+    const escaped = escapeInline(text, atLineStart(source, at));
+    const laidOut = paragraph.kind === 'laid-out' ? tabsAtLineEdges(escaped, source, at, end) : escaped;
+    return standIns ? { text: literalStraightQuotes(laidOut, standIns), kept: countStraightQuotes(inserted.slice(from, to)) } : { text: laidOut };
+  };
   const notFormatted = (holder: number) => {
     const format = holderFormat(paragraph, built, holder);
     if (wanted !== undefined && format !== undefined && format !== wanted) {
@@ -660,7 +883,7 @@ function planHunk(
       const at = inside.raw![a - inside.start]!;
       mixed();
       notFormatted(inside.holder);
-      return { splices: [{ start: at, end: at, text: escape(inside.holder, at, inserted) }], crossReferences: 0 };
+      return { splices: [{ start: at, end: at, ...put(inside.holder, at) }], crossReferences: 0 };
     }
     const left = [...pieces].reverse().find((piece) => piece.end === a && piece.end > piece.start && piece.kind !== 'fixed');
     const right = pieces.find((piece) => piece.start === a && piece.end > piece.start && piece.kind !== 'fixed');
@@ -685,8 +908,8 @@ function planHunk(
         const rightAt = right.raw![0]!;
         return {
           splices: [
-            { start: leftAt, end: leftAt, text: escape(left.holder, leftAt, inserted.slice(0, cut)) },
-            { start: rightAt, end: rightAt, text: escape(right.holder, rightAt, inserted.slice(cut)) },
+            { start: leftAt, end: leftAt, ...put(left.holder, leftAt, 0, cut) },
+            { start: rightAt, end: rightAt, ...put(right.holder, rightAt, cut) },
           ],
           crossReferences: 0,
         };
@@ -696,7 +919,7 @@ function planHunk(
     const target = ranked[0]!;
     const at = target === left ? target.raw!.at(-1)! : target.raw![0]!;
     notFormatted(target.holder);
-    return { splices: [{ start: at, end: at, text: escape(target.holder, at, inserted) }], crossReferences: 0 };
+    return { splices: [{ start: at, end: at, ...put(target.holder, at) }], crossReferences: 0 };
   }
 
   mixed();
@@ -719,12 +942,16 @@ function planHunk(
       continue;
     }
     if (piece.kind === 'fixed') {
-      if (piece.what === 'generated' && touched[index + 1]?.what === 'cross-reference' && piece.text === 'Section ') continue;
+      if (piece.crossReferenceLead && touched[index + 1]?.what === 'cross-reference') continue;
+      if (piece.crossReferenceTrail && touched[index - 1]?.what === 'cross-reference') continue;
       if (piece.what === 'cross-reference' && a <= piece.start && piece.end <= b) {
         const prefix = touched[index - 1];
-        const start = prefix?.what === 'generated' && prefix.text === 'Section ' && prefix.end === piece.start ? prefix.start : piece.start;
-        if (start < a) return new PlanProblem('PULL_EDIT_IN_CROSS_REFERENCE', `the edit changes part of a cross-reference ("${built.text.slice(start, piece.end)}")`);
-        units.push({ parent: piece.holder, rawStart: piece.rawStart!, rawEnd: piece.rawEnd!, start, end: piece.end, crossReference: true });
+        const start = prefix?.crossReferenceLead && prefix.end === piece.start ? prefix.start : piece.start;
+        // A suffix after the field (#1824) goes with it, touched or not: the tag writes both.
+        const suffix = pieces[pieces.indexOf(piece) + 1];
+        const end = suffix?.crossReferenceTrail && suffix.start === piece.end ? suffix.end : piece.end;
+        if (start < a || end > b) return new PlanProblem('PULL_EDIT_IN_CROSS_REFERENCE', `the edit changes part of a cross-reference ("${built.text.slice(start, end)}")`);
+        units.push({ parent: piece.holder, rawStart: piece.rawStart!, rawEnd: piece.rawEnd!, start, end, crossReference: true });
         continue;
       }
       if (piece.what === 'cross-reference') return new PlanProblem('PULL_EDIT_IN_CROSS_REFERENCE', `the edit changes part of a cross-reference ("${piece.text}")`);
@@ -763,24 +990,57 @@ function planHunk(
   const splices = groups.map((group) => {
     const start = group[0]!.rawStart;
     const end = group.at(-1)!.rawEnd;
-    return { start, end, text: group === target ? escape(group[0]!.parent, start, inserted) : '' };
+    return group === target ? { start, end, ...put(group[0]!.parent, start, 0, inserted.length, end) } : { start, end, text: '' };
   });
   // Replacing a whole container or cross-reference removes its markup on purpose; the skeleton check then does not apply.
   const removesMarkup = units.some((unit) => unit.holder !== undefined || unit.crossReference);
   return { splices, crossReferences: units.filter((unit) => unit.crossReference).length, ...(removesMarkup ? { removesMarkup: true as const } : {}) };
 }
 
-/** Inline creation markup for an added paragraph, from its runs: bold, italic and underline as markup, other formatting reported. */
-function addedInline(paragraph: PullParagraph, notes: PullDiagnostic[], where: string): string {
+/** Where each cross-reference's field text ends in a paragraph, where smart quotes read the character before as a word. */
+function fieldEnds(paragraph: PullParagraph): Set<number> {
+  return new Set(paragraph.crossReferences.map((reference) => reference.offset + reference.text.length));
+}
+
+/**
+ * Under smart quotes (#1801), the source edits that keep each quote right after an edit as the edited DOCX shows
+ * it: a curly quote both sides show, after the edit, that the rule would now curl the other way from the straight
+ * quote typed in the source, is written curly in its place (an escape or entity included). A quote the author typed
+ * curly, one in `{% literal %}` or an attribute (never curled) and generated text are left alone.
+ */
+function requotedAfterEdits(source: string, paragraph: SourceParagraph, before: PullParagraph, after: PullParagraph, hunks: readonly Hunk[]): Splice[] {
+  const splices: Splice[] = [];
+  const ends = fieldEnds(after);
+  hunks.forEach((hunk, index) => {
+    const next = hunks[index + 1];
+    if (next && next.oStart <= hunk.oEnd) return;
+    const char = after.text[hunk.eEnd];
+    if (char === undefined || before.text[hunk.oEnd] !== char) return;
+    const straight = straightQuoteOf(char);
+    if (straight === undefined || curlQuote(straight, shownBefore(after.text, hunk.eEnd, ends)) === char) return;
+    const piece = paragraph.pieces?.find((candidate) => candidate.kind === 'text' && candidate.start <= hunk.oEnd && hunk.oEnd < candidate.end);
+    if (!piece?.raw) return;
+    const from = piece.raw[hunk.oEnd - piece.start]!;
+    const to = piece.raw[hunk.oEnd - piece.start + 1]!;
+    if (source.slice(from, to) === char) return;
+    splices.push({ start: from, end: to, text: char });
+  });
+  return splices;
+}
+
+/** Inline creation markup for an added paragraph, from its runs: bold, italic, underline and small caps as markup, other formatting reported. */
+function addedInline(paragraph: PullParagraph, notes: PullDiagnostic[], where: string, smartQuotes = false, tags: EmphasisTags = NO_EMPHASIS_TAGS): string {
   let out = '';
   let index = 0;
-  const text = paragraph.text;
+  // Under smart quotes (#1801) each quote the rule would curl where it stands is written straight, as for new text in
+  // a paragraph; a straight quote typed in Word is kept straight in a {% literal %}, since the build would curl it.
+  const { text, standIns } = smartQuotes ? keptStraight(paragraph.text, straightenTypedQuotes(paragraph.text, 0, paragraph.text, fieldEnds(paragraph))) : { text: paragraph.text };
   while (index < text.length) {
     const format = paragraph.formats[index] ?? '';
     let end = index + 1;
     while (end < text.length && (paragraph.formats[end] ?? '') === format) end += 1;
     const segment = text.slice(index, end);
-    let markup = markupFor(format);
+    let markup = markupFor(format, tags);
     if (!markup) {
       notes.push({ code: 'PULL_DIRECT_FORMATTING', message: `${where}: "${segment.trim()}" is ${describeFormat(format)}, which create does not express; it is written as plain text` });
       markup = { open: '', close: '' };
@@ -794,7 +1054,7 @@ function addedInline(paragraph: PullParagraph, notes: PullDiagnostic[], where: s
     out += escapeInline(trailing, false);
     index = end;
   }
-  return out;
+  return standIns ? literalStraightQuotes(out, standIns) : out;
 }
 
 /**
@@ -805,8 +1065,40 @@ function addedInline(paragraph: PullParagraph, notes: PullDiagnostic[], where: s
 const LAYOUT_ALIGN: Record<string, string> = { left: 'left', start: 'left', center: 'center', right: 'right', end: 'right', both: 'justify' };
 
 /**
+ * `w:tab w:val` values a `tabs` alignment writes. `start` and `end` are left
+ * out: they depend on the paragraph's direction and would rebuild as `left`
+ * and `right`, which the formatting check reads as a change, so a paragraph
+ * with one is left to that check.
+ */
+const LAYOUT_TAB_ALIGN: Record<string, ParagraphLayoutTabStop['align']> = { left: 'left', center: 'center', right: 'right', decimal: 'decimal' };
+
+/**
+ * A paragraph's own tab stops as a `tabs` value, from the properties
+ * signature's `tabs(tab(leader=… pos=… val=…) …)`; undefined when it has none
+ * or has one the tag cannot write (a bar, clear, start or end stop, another
+ * leader, a position off the tag's list, or stops out of order).
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.37
+ */
+function paragraphLayoutTabs(tabs: string): string | undefined {
+  const stops: ParagraphLayoutTabStop[] = [];
+  for (const [, inner = ''] of tabs.matchAll(/tab\(([^()]*)\)/gu)) {
+    const attributes = new Map(inner.split(' ').filter(Boolean).map((pair) => pair.split('=') as [string, string]));
+    const position = String(Number(attributes.get('pos') ?? '') / 1440);
+    const align = LAYOUT_TAB_ALIGN[attributes.get('val') ?? ''];
+    const leader = attributes.get('leader') ?? 'none';
+    if (!/^\d+$/u.test(attributes.get('pos') ?? '') || !PARAGRAPH_LAYOUT_TAB_POSITIONS.includes(position) || !align) return undefined;
+    if (!(PARAGRAPH_LAYOUT_TAB_LEADERS as readonly string[]).includes(leader)) return undefined;
+    if ([...attributes.keys()].some((name) => !['pos', 'val', 'leader'].includes(name))) return undefined;
+    if (stops.length > 0 && Number(stops.at(-1)!.position) >= Number(position)) return undefined;
+    stops.push({ position, align, leader: leader as ParagraphLayoutTabStop['leader'] });
+  }
+  return stops.length > 0 ? formatParagraphLayoutTabs(stops) : undefined;
+}
+
+/**
  * The `{% paragraph-layout %}` attributes that write a body paragraph's own
- * alignment, left/hanging indent and keep-with-next/keep-lines, or undefined when it sets none or sets a
+ * alignment, left/first-line/hanging indent, tab stops and keep-with-next/keep-lines, or undefined when it sets none or sets a
  * value the tag's closed vocabulary cannot write (left to the formatting check).
  */
 function paragraphLayoutAttributes(paragraph: PullParagraph, generatedKeep = false): string | undefined {
@@ -814,10 +1106,13 @@ function paragraphLayoutAttributes(paragraph: PullParagraph, generatedKeep = fal
   // The raw value: the signature reads `distribute` as `both`, which the tag would rebuild as plain justification.
   const jc = paragraph.alignmentValue;
   const ind = parts.find((part) => part.startsWith('ind(') && part.endsWith(')'))?.slice(4, -1);
+  const tabsPart = parts.find((part) => part.startsWith('tabs(') && part.endsWith(')'))?.slice(5, -1);
+  const tabs = tabsPart === undefined ? undefined : paragraphLayoutTabs(tabsPart);
+  if (tabsPart !== undefined && tabs === undefined) return undefined;
   // Before a legend or a signature block create sets keep-with-next itself; the tag would only repeat it.
   const keepNext = parts.includes('keepNext=true') && !generatedKeep;
   const keepLines = parts.includes('keepLines=true');
-  if (jc === undefined && ind === undefined && !keepNext && !keepLines) return undefined;
+  if (jc === undefined && ind === undefined && tabs === undefined && !keepNext && !keepLines) return undefined;
   const attributes: string[] = [];
   if (jc !== undefined) {
     if (!LAYOUT_ALIGN[jc]) return undefined;
@@ -826,17 +1121,23 @@ function paragraphLayoutAttributes(paragraph: PullParagraph, generatedKeep = fal
   if (ind !== undefined) {
     const inches = (twips: string) => String(Number(twips) / 1440);
     let left: string | undefined;
+    let firstLine: string | undefined;
     let hanging: string | undefined;
     for (const pair of ind.split(' ').filter(Boolean)) {
       const [name, value = ''] = pair.split('=');
       if (!/^\d+$/u.test(value)) return undefined;
       if (name === 'left' && (PARAGRAPH_LAYOUT_LEFT_INDENTS as readonly string[]).includes(inches(value))) left = inches(value);
+      else if (name === 'firstLine' && (PARAGRAPH_LAYOUT_FIRST_LINE_INDENTS as readonly string[]).includes(inches(value))) firstLine = inches(value);
       else if (name === 'hanging' && (PARAGRAPH_LAYOUT_HANGING_INDENTS as readonly string[]).includes(inches(value))) hanging = inches(value);
       else return undefined;
     }
+    // The tag cannot write both (create rejects the pair); ECMA-376 § 17.3.1.12 ignores firstLine when both are set.
+    if (firstLine !== undefined && hanging !== undefined) return undefined;
     if (left !== undefined) attributes.push(`indent-left="${left}"`);
+    if (firstLine !== undefined) attributes.push(`indent-first="${firstLine}"`);
     if (hanging !== undefined) attributes.push(`indent-hanging="${hanging}"`);
   }
+  if (tabs !== undefined) attributes.push(`tabs="${tabs}"`);
   if (keepNext) attributes.push('keep-with-next=true');
   if (keepLines) attributes.push('keep-lines=true');
   return attributes.length > 0 ? attributes.join(' ') : undefined;
@@ -844,18 +1145,29 @@ function paragraphLayoutAttributes(paragraph: PullParagraph, generatedKeep = fal
 
 type AddedBlock = { kind: 'plain' | 'list' | 'quote'; markdown: string };
 
-/** The creation markup for one added paragraph, by its paragraph style. */
-function addedBlock(paragraph: PullParagraph, notes: PullDiagnostic[], where: string, next?: PullParagraph): AddedBlock | PlanProblem {
+/**
+ * The creation markup for one added paragraph, by its paragraph style.
+ * `profileStyles` maps each style ID of the style profile's named paragraph
+ * styles to its name: a paragraph in one is written in a
+ * `{% paragraph-layout style="…" %}` tag, with its own layout as overrides.
+ */
+function addedBlock(paragraph: PullParagraph, notes: PullDiagnostic[], where: string, next: PullParagraph | undefined, profileStyles: ReadonlyMap<string, string>, smartQuotes = false, tags: EmphasisTags = NO_EMPHASIS_TAGS): AddedBlock | PlanProblem {
+  if (paragraph.equations) return new PlanProblem('PULL_UNSUPPORTED_CONTENT', 'the paragraph holds an equation, which create does not write');
   if (!paragraph.text.trim()) return new PlanProblem('PULL_UNMAPPED_INSERTION', 'an empty paragraph cannot be written in creation Markdoc');
-  if (paragraph.text.includes('\t')) return new PlanProblem('PULL_UNEXPRESSIBLE_TEXT', 'the paragraph holds a tab, which creation Markdoc cannot write');
-  if (paragraph.text !== paragraph.text.trim()) return new PlanProblem('PULL_UNEXPRESSIBLE_TEXT', 'the paragraph starts or ends with spaces, which creation Markdoc cannot write');
+  // A TAB may start or end it: the one-line `{% paragraph-layout %}` it is written in keeps it (checked below).
+  const core = paragraph.text.replace(/^\t+|\t+$/gu, '');
+  if (core !== core.trim()) return new PlanProblem('PULL_UNEXPRESSIBLE_TEXT', 'the paragraph starts or ends with spaces, which creation Markdoc cannot write');
   if (paragraph.fields.length > 0 || paragraph.crossReferences.length > 0) return new PlanProblem('PULL_FIELD_CHANGED', `the paragraph holds fields (${[...paragraph.fields, ...paragraph.crossReferences.map(() => 'REF')].join(', ')}), which pull does not write`);
   if (paragraph.footnoteReferences.length > 0) return new PlanProblem('PULL_FOOTNOTES_CHANGED', 'the paragraph holds a footnote reference, which pull does not write');
-  const inline = addedInline(paragraph, notes, where);
+  const inline = addedInline(paragraph, notes, where, smartQuotes, tags);
   const style = paragraph.style;
+  const tabOutsideLayout = () => new PlanProblem('PULL_UNEXPRESSIBLE_TEXT', 'the paragraph holds a tab, which creation Markdoc writes only in a {% paragraph-layout %} paragraph (a body paragraph with its own layout or tab stops, or one in a profile style)');
+  if (paragraph.text.includes('\t') && (paragraph.numbered || (style !== undefined && style !== CREATION_STYLE.body && !profileStyles.has(style)))) return tabOutsideLayout();
   if (paragraph.numbered || style === CREATION_STYLE.list) return { kind: 'list', markdown: inline };
   switch (style) {
+    // A paragraph added in Unnumbered Heading (#1796) is a later `#` heading, as one in Title is.
     case CREATION_STYLE.title:
+    case CREATION_STYLE.unnumberedHeading:
       return paragraph.text.includes('\n') ? new PlanProblem('PULL_UNEXPRESSIBLE_TEXT', 'a heading cannot hold a line break') : { kind: 'plain', markdown: `# ${inline}` };
     case CREATION_STYLE.heading1:
       return paragraph.text.includes('\n') ? new PlanProblem('PULL_UNEXPRESSIBLE_TEXT', 'a heading cannot hold a line break') : { kind: 'plain', markdown: `## ${inline}` };
@@ -871,11 +1183,21 @@ function addedBlock(paragraph: PullParagraph, notes: PullDiagnostic[], where: st
     case CREATION_STYLE.body: {
       // A body paragraph with its own alignment or indent, as a retyped `{% paragraph-layout %}` paragraph keeps.
       const layout = paragraphLayoutAttributes(paragraph, keptWithNextBeforeStyle(next?.style));
+      // A TAB is written as typed only inside a `{% paragraph-layout %}`, where it lowers to a tab run.
+      if (!layout && paragraph.text.includes('\t')) return tabOutsideLayout();
       return { kind: 'plain', markdown: layout ? `{% paragraph-layout ${layout} %}${inline}{% /paragraph-layout %}` : inline };
     }
-    default:
+    default: {
+      const name = profileStyles.get(style);
+      if (name !== undefined) {
+        // A paragraph in a named profile style (#1712), such as one a reader adds after a definition in Word.
+        const layout = paragraphLayoutAttributes(paragraph, keptWithNextBeforeStyle(next?.style));
+        return { kind: 'plain', markdown: `{% paragraph-layout style=${JSON.stringify(name)}${layout ? ` ${layout}` : ''} %}${inline}{% /paragraph-layout %}` };
+      }
+      if (paragraph.text.includes('\t')) return tabOutsideLayout();
       notes.push({ code: 'PULL_ADDED_PARAGRAPH_STYLE', message: `${where} has paragraph style '${style}', which create does not express; it is written as a body paragraph` });
       return { kind: 'plain', markdown: inline };
+    }
   }
 }
 
@@ -905,10 +1227,24 @@ function lineDeletion(source: string, starts: readonly number[], [first, end]: [
   return { start: starts[first]!, end: starts[Math.min(stop, lineCount)]!, text: '' };
 }
 
+/** How many `{% literal %}` tags of a source hold only straight quotes (see {@link isQuoteLiteral}). */
+function quoteLiterals(source: string): number {
+  let tags = 0;
+  for (const node of Markdoc.parse(source).walk()) if (isQuoteLiteral(node)) tags += 1;
+  return tags;
+}
+
+/** How many straight quotes `text` holds. */
+function countStraightQuotes(text: string): number {
+  return [...text].filter((char) => char === '"' || char === "'").length;
+}
+
 /** Markup skeleton of a source: every node's type, tag and attributes, with adjacent text merged. */
-function skeleton(source: string): string {
+function skeleton(source: string, quoteLiteralsAsText = false): string {
   const walk = (node: MarkdocNode): string => {
     if (node.type === 'text' || node.type === 'softbreak') return 'T';
+    // Under smart quotes (#1801) pull keeps a straight quote typed in Word in a {% literal %} of its own: text, not markup.
+    if (quoteLiteralsAsText && isQuoteLiteral(node)) return 'T';
     // A signer's name and date are text pull edits in place; their values are not markup.
     const attributes = Object.entries(node.attributes)
       .filter(([key]) => key !== 'content')
@@ -921,10 +1257,229 @@ function skeleton(source: string): string {
   return `${String(ast.attributes.frontmatter ?? '')}\n${walk(ast)}`;
 }
 
+/** A source's lines as Markdoc reads them, LF only, with each line's own ending. */
+type LineEndings = { text: string; endings: string[] };
+
+/**
+ * The source as Markdoc reads it: markdown-it turns every CRLF and lone CR
+ * into LF before it numbers lines, so pull plans on that LF text, where its
+ * offsets, line numbers and fences agree with the parse. `endings[k]` is the
+ * ending line `k` had (`\r\n`, `\r` or `\n`); the last line, ending the file
+ * without a break, has none.
+ */
+function readLineEndings(source: string): LineEndings {
+  const endings = source.match(/\r\n|\r|\n/gu) ?? [];
+  return { text: endings.some((ending) => ending !== '\n') ? source.replace(/\r\n?/gu, '\n') : source, endings };
+}
+
+/**
+ * Where the text pull is writing came from: in order, runs of the original
+ * (LF) source, `[from, to)`, and text splices wrote. A written piece may name,
+ * for each line it ends with a break, the original newline it rewrites (from
+ * a splice's `lineSources`).
+ */
+type Piece = { from: number; to: number } | { text: string; sources?: ReadonlyArray<number | undefined> };
+
+const pieceLength = (piece: Piece) => ('text' in piece ? piece.text.length : piece.to - piece.from);
+
+/** The pieces once `splices`, in the current text's offsets as {@link applySplices} takes them, are applied. */
+function splicePieces(pieces: readonly Piece[], splices: readonly Splice[], newlines: readonly number[]): Piece[] {
+  let out = [...pieces];
+  for (const splice of [...splices].sort((x, y) => y.start - x.start || y.end - x.end)) {
+    const before: Piece[] = [];
+    const covered: Piece[] = [];
+    const after: Piece[] = [];
+    let at = 0;
+    for (const piece of out) {
+      const length = pieceLength(piece);
+      if (at + length <= splice.start) before.push(piece);
+      else if (at >= splice.end) after.push(piece);
+      else {
+        // A piece the splice cuts: the parts either side keep their text or original run.
+        const cut = (from: number, to: number): Piece | undefined => {
+          if (to <= from) return undefined;
+          return 'text' in piece ? { text: piece.text.slice(from, to) } : { from: piece.from + from, to: piece.from + to };
+        };
+        const head = cut(0, Math.max(0, splice.start - at));
+        const middle = cut(Math.max(0, splice.start - at), Math.min(length, splice.end - at));
+        const tail = cut(Math.min(length, Math.max(0, splice.end - at)), length);
+        if (head) before.push(head);
+        if (middle) covered.push(middle);
+        if (tail) after.push(tail);
+      }
+      at += length;
+    }
+    // A splice that rewrites only original lines carries its line sources as original newline indexes.
+    let sources: Array<number | undefined> | undefined;
+    if (splice.lineSources && covered.every((piece) => !('text' in piece))) {
+      const from = covered.length > 0 ? (covered[0] as { from: number }).from : undefined;
+      const contiguous = covered.every((piece, k) => k === 0 || (piece as { from: number }).from === (covered[k - 1] as { to: number }).to);
+      if (from !== undefined && contiguous) {
+        const first = newlinesBefore(newlines, from);
+        sources = splice.lineSources.map((line) => (line === undefined ? undefined : first + line));
+      }
+    }
+    out = [...before, ...(splice.text ? [sources ? { text: splice.text, sources } : { text: splice.text }] : []), ...after];
+  }
+  return out;
+}
+
+/** How many of the sorted `newlines` offsets lie before `offset`. */
+function newlinesBefore(newlines: readonly number[], offset: number): number {
+  let low = 0;
+  let high = newlines.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (newlines[middle]! < offset) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
+/**
+ * The ending of each newline of the text `pieces` spell, given the original
+ * (LF text and endings). A newline copied from the original keeps its
+ * ending, however far it is from the edits. Each changed region (the
+ * original text between two copied runs, and what was written there, over
+ * every batch of splices) is aligned on its lines of text: a line of text
+ * written unchanged keeps its ending; between two such lines, written lines
+ * of text take the endings of the removed lines of text in order, and blank
+ * lines those of the removed blank lines in order; any other written line
+ * takes the ending of the newline before it (the file's first ending, at the
+ * top). The alignment is {@link align}'s, so in a region where the removed
+ * and written lines left after trimming the unchanged lines at both ends
+ * multiply past 4,000,000, only those end lines anchor it, and the lines
+ * between pair by class in order. A written piece that names its
+ * sources (the frontmatter rewrite, which gathers the running-text keys) says
+ * instead which original line each written line rewrites.
+ */
+function pieceLineEndings(pieces: readonly Piece[], original: LineEndings, newlines: readonly number[]): string[] {
+  const out: string[] = [];
+  let previous: string | undefined;
+  const push = (ending: string | undefined) => {
+    previous = ending ?? previous ?? original.endings[0] ?? '\n';
+    out.push(previous);
+  };
+  let copiedTo = 0;
+  let written: Piece[] = [];
+  // The text written so far since its last newline: the start of the line a region begins on, as written.
+  let writtenLine = '';
+  const extend = (text: string) => {
+    const end = text.lastIndexOf('\n');
+    writtenLine = end < 0 ? writtenLine + text : text.slice(end + 1);
+  };
+  const region = (removedTo: number) => {
+    const removedFrom = copiedTo;
+    const firstRemoved = newlinesBefore(newlines, removedFrom);
+    const removedEndings = original.endings.slice(firstRemoved, newlinesBefore(newlines, removedTo));
+    const texts = written.map((piece) => (piece as { text: string }).text);
+    const only = written.length === 1 ? (written[0] as { sources?: ReadonlyArray<number | undefined> }).sources : undefined;
+    if (only) {
+      for (const source of only) push(source === undefined ? undefined : original.endings[source]);
+    } else if (texts.some((text) => text.includes('\n'))) {
+      // Lines are compared whole: a region starting mid-line gets the start of that line, as the source has it on the
+      // removed side and as written so far on the written side (an earlier region may have changed it).
+      const lineStart = original.text.lastIndexOf('\n', removedFrom - 1) + 1;
+      const before = (original.text.slice(lineStart, removedFrom) + original.text.slice(removedFrom, removedTo)).split('\n');
+      const after = (writtenLine + texts.join('')).split('\n');
+      const assigned: Array<string | undefined> = new Array(after.length - 1);
+      let deleted: number[] = [];
+      let inserted: number[] = [];
+      // A run of replaced lines between two unchanged lines of text: written lines of text take, in order, the endings
+      // of the removed lines of text, and blank lines (the separators pull writes around a block) those of the removed
+      // blank lines. Blank lines never anchor the alignment, so a separator kept between two retyped paragraphs does not
+      // split the run.
+      const flush = () => {
+        for (const blank of [false, true]) {
+          const removed = deleted.filter((line) => (before[line]!.trim() === '') === blank);
+          inserted.filter((line) => (after[line]!.trim() === '') === blank).forEach((line, k) => {
+            if (k < removed.length) assigned[line] = removedEndings[removed[k]!];
+          });
+        }
+        deleted = [];
+        inserted = [];
+      };
+      // Only lines that end inside the region carry an ending; the fragment after its last newline (empty when the
+      // region ends at one) is left out, so it cannot stop the common-suffix scan short of an unchanged trailing line.
+      for (const op of align(before.slice(0, -1), after.slice(0, -1), (x, y) => x === y && x.trim() !== '')) {
+        for (let k = 0; k < op.count; k += 1) {
+          if (op.kind === 'equal') {
+            flush();
+            assigned[op.b + k] = removedEndings[op.a + k];
+          } else if (op.kind === 'delete') deleted.push(op.a + k);
+          else inserted.push(op.b + k);
+        }
+      }
+      flush();
+      for (let line = 0; line < after.length - 1; line += 1) push(assigned[line]);
+    }
+    extend(texts.join(''));
+    written = [];
+  };
+  for (const piece of pieces) {
+    if ('text' in piece) {
+      written.push(piece);
+      continue;
+    }
+    region(piece.from);
+    const first = newlinesBefore(newlines, piece.from);
+    const last = newlinesBefore(newlines, piece.to);
+    for (let index = first; index < last; index += 1) push(original.endings[index]);
+    const end = original.text.lastIndexOf('\n', piece.to - 1);
+    writtenLine = end >= piece.from ? original.text.slice(end + 1, piece.to) : writtenLine + original.text.slice(piece.from, piece.to);
+    copiedTo = piece.to;
+  }
+  region(original.text.length);
+  return out;
+}
+
+/**
+ * The line endings `source`'s newlines have once each batch of `batches` (in
+ * turn, each in the offsets of the text before it, as {@link applySplices}
+ * takes them) is applied, given `endings`, one per newline of `source`. See
+ * {@link pieceLineEndings} for the rules.
+ */
+function spliceLineEndings(source: string, endings: readonly string[], batches: ReadonlyArray<readonly Splice[]>): string[] {
+  const newlines = [...source.matchAll(/\n/gu)].map((match) => match.index);
+  let pieces: Piece[] = [{ from: 0, to: source.length }];
+  for (const batch of batches) pieces = splicePieces(pieces, batch, newlines);
+  return pieceLineEndings(pieces, { text: source, endings: [...endings] }, newlines);
+}
+
+/**
+ * The pulled LF text with `endings[k]` on its k-th newline (see
+ * {@link spliceLineEndings}). A lone CR before an empty line ending in LF
+ * would read as one CRLF break, so that empty line is written with CRLF
+ * instead. The result always reads back as exactly the pulled text.
+ */
+function writeLineEndings(pulled: string, endings: readonly string[]): string {
+  const lines = pulled.split('\n');
+  const kinds = new Set(endings);
+  if (kinds.size === 1 && kinds.has('\n') && lines.length - 1 === endings.length) return pulled;
+  const out = [...endings];
+  for (let line = 1; line < out.length; line += 1) {
+    if (out[line - 1] === '\r' && lines[line] === '' && out[line] === '\n') out[line] = '\r\n';
+  }
+  const written = lines.map((line, k) => line + (k < lines.length - 1 ? out[k] ?? '\n' : '')).join('');
+  if (lines.length - 1 !== endings.length || readLineEndings(written).text !== pulled) {
+    throw new DocxMarkdocError('PULL_LINE_ENDINGS', 'The pulled source could not be written in the source\'s own line endings without changing its lines; nothing was written. Convert the source to one kind of line ending and pull again.');
+  }
+  return written;
+}
+
 function applySplices(source: string, splices: readonly Splice[]): string {
   let out = source;
   for (const splice of [...splices].sort((x, y) => y.start - x.start || y.end - x.end)) out = out.slice(0, splice.start) + splice.text + out.slice(splice.end);
   return out;
+}
+
+/**
+ * A paragraph's text as `create` projects and reads it back: with the line
+ * break `create` writes after a label that has no suffix (`headingFormats`
+ * `labelBreak: "line"`, #1783), which pull reads as the label's.
+ */
+function projectedText(paragraph: PullParagraph): string {
+  return paragraph.labelBreak ? `\n${paragraph.text}` : paragraph.text;
 }
 
 function expectedParagraphs(slots: Slots): string[] {
@@ -947,12 +1502,59 @@ const quote = (text: string, limit = 80) => JSON.stringify(text.length > limit ?
  * built in full with `create`'s checks and read back against the edited
  * DOCX.
  *
+ * The source may end its lines with CRLF, CR or LF, or a mix: pull plans on
+ * the LF text Markdoc parses and writes the pulled source back with each
+ * line's own ending, so a CRLF file stays CRLF.
+ *
  * Tracked changes are refused: `pull` reads neither the accepted nor the
  * rejected view, since either would write a choice the reviewer has not
  * made. Accept or reject them in Word first.
  */
+/**
+ * The page numbers a page-numbered table of contents (#1781) is compared and rebuilt with: the edited DOCX's own,
+ * when its table lists as many entries as the build's (Word may have updated them, and page numbers are not source
+ * text, so a changed number is not an edit), else the build's. Undefined without a page-numbered table.
+ */
+async function pullTableOfContentsPages(base: CreatedDocument, edited: Buffer): Promise<string[] | undefined> {
+  const cached = base.lowering.tableOfContentsPages;
+  if (!cached) return undefined;
+  const entries = (await readCreatedDocx(edited)).tableOfContents?.entries ?? [];
+  const pages = entries.map((entry) => entry.pageReference?.result);
+  if (pages.length === cached.entries && pages.every((page): page is string => page !== undefined && /^[0-9A-Za-z]*$/u.test(page))) return pages;
+  return cached.cached ?? undefined;
+}
+
 export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
-  const { source, profile } = input;
+  const { profile } = input;
+  // Smart quotes (#1801): the build curled the source's straight quotes, which the source keeps.
+  const smartQuotes = smartQuotesOn(input.base.lowering.profile);
+  // emphasisFormats (#1801): new bold or italic text is written in {% b %} or {% i %} where `**` or `*` sets otherwise.
+  const emphasisFormats = input.base.lowering.profile.emphasisFormats;
+  const emphasisTags: EmphasisTags = { bold: emphasisFormats?.strong !== undefined, italic: emphasisFormats?.emphasis !== undefined, strongEmphasis: emphasisFormats?.strongEmphasis !== undefined };
+  const expanded = markdownFootnotes(input.source, true).source;
+  const lineEndings = readLineEndings(expanded);
+  // Pull plans on the source as create reads it: literal heading numbers (#1798) checked and removed, and the ids
+  // they give written out, each on its own line, so line endings and source lines stay in step. A pulled source
+  // therefore writes its headings without the numbers, which builds the same document. Ignorable x- tags (#1800) are
+  // removed before that, as create removes them, and are not written back: the result counts them.
+  const ignorable = removeIgnorableTags(lineEndings.text);
+  const signatures = expandSignatureBlocks(resolveLiteralHeadingNumbers(ignorable.source), profile);
+  const source = signatures.source;
+  assertPullableSource(source);
+  // A page-numbered table of contents is compared with the edited DOCX's page numbers: the build is redone with them.
+  const tocPages = await pullTableOfContentsPages(input.base, input.edited);
+  const sameCachedPages = JSON.stringify(tocPages ?? null) === JSON.stringify(input.base.lowering.tableOfContentsPages?.cached ?? null);
+  input = sameCachedPages ? input : { ...input, base: await createDocumentFromMarkdoc(input.source, { ...(profile === undefined ? {} : { profile }), ...(tocPages ? { tableOfContentsPages: tocPages } : {}) }) };
+  // The page numbers go with a source whose table lists as many entries; another count builds without them.
+  const withPages = (text: string): { tableOfContentsPages?: string[] } => {
+    if (!tocPages) return {};
+    return lowerCreationMarkdoc(text, profile).tableOfContentsPages?.entries === tocPages.length ? { tableOfContentsPages: tocPages } : {};
+  };
+  // The named paragraph styles of the profile the build used, by style ID.
+  const profileStyles = new Map(Object.keys(input.base.lowering.profile.paragraphStyles ?? {}).map((name) => [paragraphStyleId(name), name]));
+  // Profile styles with their own spacing before, which create leaves to the style after a table too.
+  const spacedProfileStyles = new Set(Object.entries(input.base.lowering.profile.paragraphStyles ?? {})
+    .filter(([, style]) => style.spacingBeforePt !== undefined).map(([name]) => paragraphStyleId(name)));
   const built = await readPullDocx(input.base.docx);
   const edited = await readPullDocx(input.edited);
   const tracked = Object.entries(edited.trackedChanges);
@@ -962,10 +1564,11 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
       `The edited DOCX holds tracked changes (${tracked.map(([name, count]) => `${count} w:${name}`).join(', ')}). Accept or reject them in Word, save, and pull again; pull does not choose between the two views.`,
     );
   }
-  if (JSON.stringify(built.paragraphs.map((paragraph) => paragraph.text)) !== JSON.stringify(input.base.readback.paragraphs)) {
+  if (JSON.stringify(built.paragraphs.map(projectedText)) !== JSON.stringify(input.base.readback.paragraphs)) {
     throw new Error('pull read the build differently from create\'s read-back');
   }
-  const map = buildSourceMap(source, input.base.lowering.paragraphEntries, built.paragraphs);
+  // With auto-xref (#1799) the build holds a field where the source types a reference: the source keeps the text.
+  const map = buildSourceMap(source, input.base.lowering.paragraphEntries, built.paragraphs, autoCrossReferenceEdits(lineEndings.text, profile), smartQuotes);
   const starts = lineStartsOf(source);
   const diagnostics: PullDiagnostic[] = [];
   const changes: PullChange[] = [];
@@ -990,7 +1593,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
       const changed = [...new Set([...was, ...now])].filter((part) => !(was.has(part) && now.has(part))).map((part) => part.split(/[=(]/u)[0]);
       diagnostics.push({ code: 'PULL_PARAGRAPH_FORMATTING', message: `${where}: its paragraph formatting changed (${[...new Set(changed)].join(', ')}), which create does not express`, line: sp.line, paragraph: pair.o + 1 });
     }
-    const { hunks, equal } = wordDiff(before.text, after.text);
+    const { hunks, equal } = slideCuts(before, after, wordDiff(before.text, after.text).hunks);
     for (const change of formattingChanges(before, after, equal).slice(0, 5)) {
       diagnostics.push({ code: 'PULL_DIRECT_FORMATTING', message: `${where}: "${change.text.trim()}" changed from ${describeFormat(change.from)} to ${describeFormat(change.to)}, which pull does not write`, line: sp.line, paragraph: pair.o + 1 });
     }
@@ -1005,6 +1608,10 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
     const fail = (code: string, reason: string) => diagnostics.push({ code, message: `${where}: ${reason}; the paragraph is left as it was`, line: change.line, paragraph: change.paragraph });
     if (sp.problem || !sp.pieces) {
       fail('PULL_PARAGRAPH_NOT_MAPPED', `its source could not be mapped (${sp.problem ?? 'unknown'})`);
+      continue;
+    }
+    if ((after.equations ?? 0) > (before.equations ?? 0)) {
+      fail('PULL_UNSUPPORTED_CONTENT', 'it holds an equation, which create does not write');
       continue;
     }
     if (JSON.stringify(before.fields) !== JSON.stringify(after.fields)) {
@@ -1023,22 +1630,27 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
     let removedReferences = 0;
     let removesMarkup = false;
     let problem: PlanProblem | undefined;
+    // The hunks as planned: a word hunk, or the narrower one planned in its place.
+    const plannedHunks: Hunk[] = [];
     for (const hunk of hunks) {
       // A word hunk that crosses markup may still be expressible once the characters it keeps are trimmed
       // ("Plain **bold**" to "Plai**ld**" deletes from each side): plan that narrower edit when the word one fails.
       const wordNotes: PullDiagnostic[] = [];
-      let planned = planHunk(source, sp, before, after, hunk, wordNotes);
+      let planned = planHunk(source, sp, before, after, hunk, wordNotes, smartQuotes);
+      let plannedHunk = hunk;
       const narrow = trimHunk(before, after, hunk);
       // A word plan that removes markup is also retried narrowly: "foo{% literal %}bar" to "quxbar" edits "foo" only.
       const removes = !(planned instanceof PlanProblem) && planned.removesMarkup === true;
       if ((planned instanceof PlanProblem || wordNotes.length > 0 || removes) && narrow) {
         const narrowNotes: PullDiagnostic[] = [];
-        const retry = planHunk(source, sp, before, after, narrow, narrowNotes);
+        const retry = planHunk(source, sp, before, after, narrow, narrowNotes, smartQuotes);
         if (!(retry instanceof PlanProblem) && narrowNotes.length === 0) {
           planned = retry;
           wordNotes.length = 0;
+          plannedHunk = narrow;
         }
       }
+      plannedHunks.push(plannedHunk);
       notes.push(...wordNotes);
       if (planned instanceof PlanProblem) {
         problem = planned;
@@ -1048,6 +1660,10 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
       removedReferences += planned.crossReferences;
       if (planned.removesMarkup) removesMarkup = true;
     }
+    // Smart quotes (#1801): an edit just before a quote it keeps can change how the rule reads that quote ("said “Hi”"
+    // to "said“Hi”" would rebuild as "said”Hi”"). The quote keeps the character the edited DOCX shows: where the
+    // source's straight quote would now curl the other way, the curly one is written in its place.
+    if (smartQuotes && !problem) splices.push(...requotedAfterEdits(source, sp, before, after, plannedHunks));
     if (!problem && removedReferences !== before.crossReferences.length - after.crossReferences.length) {
       problem = new PlanProblem('PULL_EDIT_IN_CROSS_REFERENCE', 'the text of a cross-reference changed while its field stayed');
     }
@@ -1057,7 +1673,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
     }
     for (const note of notes) diagnostics.push({ ...note, message: `${where}: ${note.message}`, line: change.line, paragraph: pair.o + 1 });
     const index = pair.o;
-    const text = after.text;
+    const text = projectedText(after);
     plans.push({ changes: [change], splices, apply: (slots) => { slots.items[index]!.text = text; }, keepsSkeleton: !removesMarkup, where: { line: change.line, paragraph: index + 1 } });
   }
 
@@ -1308,7 +1924,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
     const blocks: AddedBlock[] = [];
     let problem: PlanProblem | undefined;
     for (const index of run.paragraphs) {
-      const block = addedBlock(E[index]!, notes, `the added paragraph ${quote(E[index]!.text, 40)}`, E[index + 1]);
+      const block = addedBlock(E[index]!, notes, `the added paragraph ${quote(E[index]!.text, 40)}`, E[index + 1], profileStyles, smartQuotes, emphasisTags);
       if (block instanceof PlanProblem) {
         problem = block;
         break;
@@ -1387,7 +2003,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
       }
     }
     for (const note of notes) diagnostics.push({ ...note, message: `paragraph added after paragraph ${run.after + 1}: ${note.message}`, line: report.afterLine || undefined });
-    const texts = run.paragraphs.map((index) => E[index]!.text);
+    const texts = run.paragraphs.map((index) => projectedText(E[index]!));
     // The slot of the list item it replaces, when a deleted bridge or list lies between them.
     const after = listAfter;
     const order = run.paragraphs[0]!;
@@ -1396,7 +2012,9 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
       const at = into.findIndex((added) => added.order > order);
       into.splice(at === -1 ? into.length : at, 0, ...texts.map((text, k) => ({ text, order: order + k })));
     };
-    plans.push({ changes: [report], splices: [splice], apply, keepsSkeleton: false, where: { line: report.afterLine }, order });
+    // Under smart quotes each straight quote typed in an added paragraph is kept in a {% literal %} (see addedInline).
+    const kept = smartQuotes ? run.paragraphs.reduce((sum, index) => sum + (keptStraight(E[index]!.text, E[index]!.text).standIns ? countStraightQuotes(E[index]!.text) : 0), 0) : 0;
+    plans.push({ changes: [report], splices: [kept > 0 ? { ...splice, kept } : splice], apply, keepsSkeleton: false, where: { line: report.afterLine }, order });
   }
 
   // An insertion where a deleted block was goes where the block started, so the deletion cannot swallow it.
@@ -1436,6 +2054,9 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
     const was = built.unsupported[element] ?? 0;
     if (count > was) diagnostics.push({ code: 'PULL_UNSUPPORTED_CONTENT', message: `the edited DOCX has ${count - was} w:${element} element(s) create does not write; their content is not carried` });
   }
+  if (edited.equations.length > built.equations.length) {
+    diagnostics.push({ code: 'PULL_UNSUPPORTED_CONTENT', message: `the edited DOCX has ${edited.equations.length - built.equations.length} equation(s) create does not write; they are not carried: ${edited.equations.join('; ')}` });
+  }
   if (edited.evenPageStories !== built.evenPageStories || edited.evenAndOddHeaders !== built.evenAndOddHeaders) {
     diagnostics.push({ code: 'PULL_HEADER_UNMAPPED', message: `the edited DOCX has ${edited.evenPageStories} even-page header or footer reference(s)${edited.evenAndOddHeaders ? ' and different odd and even pages' : ''}; create writes no even-page running text, so they are not carried` });
   }
@@ -1443,7 +2064,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
     diagnostics.push({ code: 'PULL_DOCUMENT_SETTINGS', message: `the document's layout settings changed (${built.settings || 'defaults'} to ${edited.settings || 'defaults'}); create does not write them, so they are not carried` });
   }
   if (edited.properties !== built.properties) {
-    diagnostics.push({ code: 'PULL_DOCUMENT_PROPERTIES', message: `the document properties changed (${built.properties} to ${edited.properties}); create writes the title and author from the frontmatter, so edit them there` });
+    diagnostics.push({ code: 'PULL_DOCUMENT_PROPERTIES', message: `the document properties changed (${built.properties} to ${edited.properties}); edit title, author, subject, description, keywords or category in the frontmatter` });
   }
   if (edited.pageSetup.length !== built.pageSetup.length) {
     diagnostics.push({ code: 'PULL_SECTION_STRUCTURE', message: `the edited DOCX has ${edited.pageSetup.length} section(s), the build ${built.pageSetup.length}; pull does not add or remove {% section %} tags` });
@@ -1452,8 +2073,11 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
     const was = built.pageSetup[section];
     if (was !== undefined && was !== setup) diagnostics.push({ code: 'PULL_PAGE_SETUP', message: `section ${section + 1}: its page setup changed (${was} to ${setup}); create sets page size and margins from the style profile`, section: section + 1 });
   });
+  if (built.documentDefaults !== null && edited.documentDefaults !== built.documentDefaults) {
+    diagnostics.push({ code: 'PULL_STYLE_CHANGED', message: `the document defaults changed (${built.documentDefaults} to ${edited.documentDefaults ?? 'none'}); create sets them from the style profile` });
+  }
   for (const [style, signature] of Object.entries(built.styles)) {
-    const now = edited.styles[style];
+    const now = Object.hasOwn(edited.styles, style) ? edited.styles[style] : undefined;
     if (now === undefined) diagnostics.push({ code: 'PULL_STYLE_CHANGED', message: `style ${style} was deleted; create sets its styles from the style profile, so a rebuild would restore it` });
     else if (now !== signature) diagnostics.push({ code: 'PULL_STYLE_CHANGED', message: `style ${style} changed (${signature} to ${now}); create sets its styles from the style profile` });
   }
@@ -1463,12 +2087,16 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
 
   // Apply and verify each body plan, last in the source first.
   let current = source;
-  let slots: Slots = { before: [], items: O.map((paragraph) => ({ text: paragraph.text, after: [] })) };
+  let verifiedSource = source;
+  // Where each part of `current` came from, carried through every splice written to it, for its line endings.
+  const newlines = [...source.matchAll(/\n/gu)].map((match) => match.index);
+  let pieces: Piece[] = [{ from: 0, to: source.length }];
+  let slots: Slots = { before: [], items: O.map((paragraph) => ({ text: projectedText(paragraph), after: [] })) };
   const builtStories = docStories(built);
   const editedStories = docStories(edited);
   const projectedNow = (text: string): { projection: CreationProjection } | { error: string } => {
     try {
-      return { projection: lowerCreationMarkdoc(text, profile).projection };
+      return { projection: lowerCreationMarkdoc(text, profile, {}, withPages(text)).projection };
     } catch (error) {
       return { error: error instanceof Error ? error.message : String(error) };
     }
@@ -1485,31 +2113,58 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
       return `the source would read back ${quote(got[at] ?? '(nothing)')} where ${quote(want[at] ?? '(nothing)')} is expected`;
     }
     if (JSON.stringify(projectedStories(lowered.projection)) !== JSON.stringify(stories)) return 'the running text would change';
-    if (plan?.keepsSkeleton && skeleton(candidate) !== skeleton(current)) return 'the edit would change the markup around it';
+    // Quote-only literals pull writes are text; one the source holds is not removed.
+    if (plan?.keepsSkeleton && (skeleton(candidate, smartQuotes) !== skeleton(verifiedSource, smartQuotes) || (smartQuotes && quoteLiterals(candidate) < quoteLiterals(verifiedSource)))) return 'the edit would change the markup around it';
     return undefined;
   };
   // Each plan's splices are in the original source's offsets: they are moved past the splices already applied, and a
   // plan that would edit inside one is not written.
   const applied: Splice[] = [];
+  let straightQuotesKept = 0;
   const moved = (offset: number) => offset + applied.reduce((sum, splice) => sum + (splice.start < splice.end && splice.end <= offset ? splice.text.length - (splice.end - splice.start) : splice.start === splice.end && splice.start < offset ? splice.text.length : 0), 0);
   const lastStart = (plan: Plan) => Math.max(...plan.splices.map((s) => s.start));
   for (const plan of [...plans].sort((x, y) => lastStart(y) - lastStart(x) || (x.order !== undefined && y.order !== undefined ? y.order - x.order : 0))) {
+    // A party label and its tabs are generated from the opening tag. Moving an edit
+    // through those spans could turn a label edit into a change to the entity name.
+    const generated = plan.splices.some(edit => signatures.replacements.some(span => !span.editable && (
+      edit.start < span.end && edit.end > span.start ||
+      edit.start === edit.end && edit.start === span.start && !span.original.trim() && source[span.start] !== '\\')));
+    if (generated) {
+      diagnostics.push({ code: 'PULL_EDIT_NOT_VERIFIED', message: 'Edit the party label or signature layout in the source.', line: plan.where.line });
+      continue;
+    }
     const overlapping = plan.splices.some((splice) => applied.some((done) => done.start < done.end && ((splice.start > done.start && splice.start < done.end) || (splice.end > done.start && splice.end < done.end) || (splice.start <= done.start && splice.end >= done.end && splice.start < splice.end))));
     if (overlapping) {
       diagnostics.push({ code: 'PULL_EDIT_NOT_VERIFIED', message: `${plan.where.paragraph ? `paragraph ${plan.where.paragraph}` : 'an added paragraph'}: it overlaps another edit written to the same source lines; the change is not written`, line: plan.where.line || undefined, ...(plan.where.paragraph ? { paragraph: plan.where.paragraph } : {}) });
       continue;
     }
-    const candidate = applySplices(current, plan.splices.map((splice) => ({ ...splice, start: moved(splice.start), end: moved(splice.end) })));
+    const placed = plan.splices.map((splice) => ({ ...splice, start: moved(splice.start), end: moved(splice.end) }));
+    const candidate = applySplices(current, placed);
     const expected = cloneSlots(slots);
     plan.apply(expected);
-    const problem = verify(candidate, expected, storiesExpected, plan);
+    // Re-expand edited literal markers before parsing so a new number cannot open a list.
+    const candidatePieces = splicePieces(pieces, placed, newlines);
+    let check = candidate;
+    if (signatures.replacements.length) {
+      try {
+        check = expandSignatureBlocks(restoreSignatureBlocks(candidate, candidatePieces, signatures.replacements), profile).source;
+      } catch (error) {
+        if (!(error instanceof DocxMarkdocError)) throw error;
+        diagnostics.push({ code: 'PULL_EDIT_NOT_VERIFIED', message: error.message, line: plan.where.line });
+        continue;
+      }
+    }
+    const problem = verify(check, expected, storiesExpected, plan);
     if (problem) {
       diagnostics.push({ code: 'PULL_EDIT_NOT_VERIFIED', message: `${plan.where.paragraph ? `paragraph ${plan.where.paragraph}` : 'an added paragraph'}: ${problem}; the change is not written`, line: plan.where.line || undefined, ...(plan.where.paragraph ? { paragraph: plan.where.paragraph } : {}) });
       continue;
     }
+    verifiedSource = check;
+    pieces = candidatePieces;
     current = candidate;
     slots = expected;
     applied.push(...plan.splices);
+    straightQuotesKept += plan.splices.reduce((sum, splice) => sum + (splice.kept ?? 0), 0);
     for (const change of plan.changes) change.applied = true;
   }
 
@@ -1579,6 +2234,7 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
       failed('the keys that express it do not reproduce it');
       continue;
     }
+    pieces = splicePieces(pieces, [splice], newlines);
     current = candidate;
     storiesExpected = nextStories;
     for (const report of reports) report.applied = true;
@@ -1650,13 +2306,20 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   const appliedAny = changes.some((change) => change.applied);
   if (!appliedAny) {
     if (changes.length === 0) diagnostics.push(...structureDiagnostics(built));
-    return { changes, diagnostics, complete: changes.length === 0 && diagnostics.length === 0 };
+    return { changes, diagnostics, complete: changes.length === 0 && diagnostics.length === 0, ignorableTagsDropped: 0, straightQuotesKept: 0 };
   }
 
-  // The pulled source must build with every create check, and read back as the edited DOCX.
+  // The pulled source, in the source's own line endings, must build with every create check, and read back as the
+  // edited DOCX.
+  const uniform = lineEndings.endings.every((ending) => ending === '\n');
+  if (!uniform && pieces.map((piece) => ('text' in piece ? piece.text : source.slice(piece.from, piece.to))).join('') !== current) {
+    throw new DocxMarkdocError('PULL_LINE_ENDINGS', 'The pulled source lost track of which lines it rewrote, so it could not be written in the source\'s own line endings; nothing was written. Convert the source to one kind of line ending and pull again.');
+  }
+  const authored = restoreSignatureBlocks(current, pieces, signatures.replacements);
+  const pulledSource = uniform ? authored : writeLineEndings(authored, pieceLineEndings(pieces, lineEndings, newlines));
   let rebuilt: CreatedDocument;
   try {
-    rebuilt = await createDocumentFromMarkdoc(current, profile === undefined ? {} : { profile });
+    rebuilt = await createDocumentFromMarkdoc(pulledSource, { ...(profile === undefined ? {} : { profile }), ...withPages(pulledSource) });
   } catch (error) {
     throw new DocxMarkdocError('PULL_REBUILD_FAILED', `The pulled source does not pass create's checks: ${error instanceof Error ? error.message : String(error)}`, error instanceof DocxMarkdocError ? error.details : undefined);
   }
@@ -1705,7 +2368,10 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
       if (editedPart === undefined || without(editedListed[k]!, editedPart) !== rebuiltListed[k]) return false;
       const built = builtOf.get(k);
       if (built !== undefined) return afterTable(O, built) && O[built]!.properties.split(';').includes(editedPart);
-      // An added paragraph Word split from one that has it (Enter at its end) carries it too.
+      // An added paragraph Word split from one that has it (Enter at its end) carries it too, unless its style sets its
+      // own spacing before: create then writes none after a table, so the direct spacing is the reader's and a rebuild
+      // would lose it.
+      if (E[k]!.style !== undefined && spacedProfileStyles.has(E[k]!.style)) return false;
       const neighbourHas = [E[k - 1], E[k + 1]].some((neighbour) => neighbour?.properties.split(';').includes(editedPart));
       return neighbourHas && generatedSpacing.has(editedPart);
     };
@@ -1720,7 +2386,26 @@ export async function pullCreationEdits(input: PullInput): Promise<PullResult> {
   }
   if (!differs) diagnostics.push(...structureDiagnostics(rebuiltDoc));
   if (differs && allApplied && diagnostics.length === 0) diagnostics.push({ code: 'PULL_REBUILD_DIFFERS', message: `${differs}; create --replace will not accept the rebuild over the edited DOCX` });
-  return { changes, diagnostics, pulledSource: current, complete: allApplied && diagnostics.length === 0 && differs === undefined };
+  return { changes, diagnostics, pulledSource, complete: allApplied && diagnostics.length === 0 && differs === undefined, ignorableTagsDropped: ignorable.removed, ...(expanded !== input.source ? { markdownFootnotesConverted: true } : {}), straightQuotesKept: pulledSource === undefined ? 0 : straightQuotesKept };
 }
 
-export { pairParagraphs, wordDiff };
+export { pairParagraphs, readLineEndings, slideCuts, spliceLineEndings, wordDiff, writeLineEndings };
+
+/**
+ * Pull does not carry notes to draft (#1708): an edited comment or footnote
+ * that came from a `{% rationale %}` has no place in the source pull writes,
+ * and comments mode builds differ with the options a build was run with. A
+ * source holding `{% ntd %}` or `{% rationale %}` is refused before the
+ * certificate or the edited DOCX is read and before anything is written, so
+ * the notes in it are never lost or rewritten.
+ */
+export function assertPullableSource(source: string): void {
+  // The CLI runs this check before it has a profile to expand layout with.
+  const ast = source.includes('signature-block') ? signatureBlockDocument(source.split(/\r\n?|\n/u)) : Markdoc.parse(source);
+  if (sourceHasNotes(ast)) {
+    throw new DocxMarkdocError(
+      'PULL_NOTES_UNSUPPORTED',
+      'The source holds notes to draft ({% ntd %} or {% rationale %}); pull does not carry edits back into a source with notes, so neither the certificate nor the edited DOCX was read and nothing was written. Make the edits in the .mdoc and build again.',
+    );
+  }
+}
