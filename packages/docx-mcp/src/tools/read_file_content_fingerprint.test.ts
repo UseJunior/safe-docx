@@ -15,6 +15,28 @@ describe('document-paragraph-id-stability-and-fingerprint — Optional Content F
 
   registerCleanup();
 
+  test('only fingerprint-enabled JSON reads collect paragraph elements for fingerprints', async () => {
+    const { mgr, filePath } = await openSession(['Repeated clause', 'Repeated clause']);
+    const session = await mgr.getSessionByFilePath(filePath);
+    const getParagraphs = vi.spyOn(session!.doc, 'getParagraphs');
+    const page = { file_path: filePath, offset: 2, limit: 1, comment_rendering: 'none' };
+
+    for (const format of ['simple', 'toon', 'json']) {
+      const result = await readFile(mgr, { ...page, format, include_fingerprint: format !== 'json' });
+      assertSuccess(result, format);
+    }
+    expect(getParagraphs).not.toHaveBeenCalled();
+
+    const result = await readFile(mgr, {
+      ...page, format: 'json', include_fingerprint: true, include_fingerprint_ordinal: true,
+    });
+    assertSuccess(result, 'fingerprinted JSON');
+    expect(getParagraphs).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(result.content))).toMatchObject([
+      { content_fingerprint_ordinal: 2, content_fingerprint_count_in_document: 2 },
+    ]);
+  });
+
   test(
     'opt-in fingerprint adds field on JSON output',
     async () => {
