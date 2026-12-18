@@ -15,9 +15,8 @@
  */
 import path from 'node:path';
 import fs from 'node:fs/promises';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxArchive, acceptChanges, parseXml, rejectChanges } from '@usejunior/docx-core';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import {
   openSession,
   assertSuccess,
@@ -27,7 +26,6 @@ import {
 import { replaceText } from './replace_text.js';
 import { save } from './save.js';
 
-const test = testAllure.epic('Document Editing').withLabels({ feature: 'Tracked Change Emission' });
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -113,18 +111,16 @@ describe('replace_text — a range spanning a result-less complex field (#1082)'
   registerCleanup();
 
   for (const c of CASES) {
-    test(`tracked save (${c.name}): the field is inside w:del, reject-all restores it, accept-all gives the target text`, async ({ given, when, then }: AllureBddContext) => {
+    test(`tracked save (${c.name}): the field is inside w:del, reject-all restores it, accept-all gives the target text`, async () => {
       const mgr = createTestSessionManager({ defaultAiAuthor: 'SafeDocX' });
       const original = `Alpha ⟨begin⟩⟨instr:${c.instruction}⟩⟨end⟩ Bravo`;
 
-      const session = await given('a paragraph with a result-less field between "Alpha " and " Bravo"', () =>
-        openSession([], { mgr, xml: wrapDoc(c.paragraph) }),
-      );
+      const session = await openSession([], { mgr, xml: wrapDoc(c.paragraph) });
       const paraId = session.paraIds[1]!;
       expect(session.content).toContain('Alpha  Bravo');
 
       const trackedPath = path.join(session.tmpDir, 'out-tracked.docx');
-      await when('replace_text replaces "a  B" (which spans the field) with "X" and the session is saved tracked', async () => {
+      {
         const replaced = await replaceText(mgr, {
           file_path: session.inputPath,
           target_paragraph_id: paraId,
@@ -135,55 +131,51 @@ describe('replace_text — a range spanning a result-less complex field (#1082)'
         assertSuccess(replaced, 'replace_text');
         expect(replaced.after_text).toBe('AlphXravo');
         assertSuccess(await save(mgr, { file_path: session.inputPath, save_to_local_path: trackedPath, save_format: 'tracked' }), 'save tracked');
-      });
+      }
 
-      await then('all three field markers are in the tracked save, each inside w:del', async () => {
+      {
         const { paragraph } = await loadBodyParagraph(trackedPath);
         const markers = fieldMarkers(paragraph());
         expect(markers.map((m) => m.localName)).toEqual(['fldChar', 'delInstrText', 'fldChar']);
         for (const marker of markers) expect(insideDeletion(marker)).toBe(true);
-      });
+      }
 
-      await then('reject-all equals the original paragraph, field included', async () => {
+      {
         const { doc, paragraph } = await loadBodyParagraph(trackedPath);
         rejectChanges(doc);
         expect(signature(paragraph())).toBe(original);
-      });
+      }
 
-      await then('accept-all equals the target text with no field left', async () => {
+      {
         const { doc, paragraph } = await loadBodyParagraph(trackedPath);
         acceptChanges(doc);
         expect(signature(paragraph())).toBe('AlphXravo');
         expect(fieldMarkers(paragraph())).toHaveLength(0);
-      });
+      }
     });
   }
 
-  test('control: a range that ends before the field leaves the field live', async ({ given, when, then }: AllureBddContext) => {
+  test('control: a range that ends before the field leaves the field live', async () => {
     const mgr = createTestSessionManager({ defaultAiAuthor: 'SafeDocX' });
-    const session = await given('a paragraph with an XE field in its own runs', () =>
-      openSession([], { mgr, xml: wrapDoc(separateRuns(' XE "Alpha" ')) }),
-    );
+    const session = await openSession([], { mgr, xml: wrapDoc(separateRuns(' XE "Alpha" ')) });
     const trackedPath = path.join(session.tmpDir, 'out-tracked.docx');
 
-    await when('replace_text replaces "pha " (ending where the field starts) with "X" and saves tracked', async () => {
-      assertSuccess(await replaceText(mgr, {
-        file_path: session.inputPath,
-        target_paragraph_id: session.paraIds[1]!,
-        old_string: 'pha ',
-        new_string: 'X',
-        instruction: 'edit before the entry',
-      }), 'replace_text');
-      assertSuccess(await save(mgr, { file_path: session.inputPath, save_to_local_path: trackedPath, save_format: 'tracked' }), 'save tracked');
-    });
+    assertSuccess(await replaceText(mgr, {
+      file_path: session.inputPath,
+      target_paragraph_id: session.paraIds[1]!,
+      old_string: 'pha ',
+      new_string: 'X',
+      instruction: 'edit before the entry',
+    }), 'replace_text');
+    assertSuccess(await save(mgr, { file_path: session.inputPath, save_to_local_path: trackedPath, save_format: 'tracked' }), 'save tracked');
 
-    await then('the field markers are live and follow the tracked replacement', async () => {
+    {
       const { doc, paragraph } = await loadBodyParagraph(trackedPath);
       const markers = fieldMarkers(paragraph());
       expect(markers.map((m) => m.localName)).toEqual(['fldChar', 'instrText', 'fldChar']);
       for (const marker of markers) expect(insideDeletion(marker)).toBe(false);
       acceptChanges(doc);
       expect(signature(paragraph())).toBe('AlX⟨begin⟩⟨instr: XE "Alpha" ⟩⟨end⟩ Bravo');
-    });
+    }
   });
 });

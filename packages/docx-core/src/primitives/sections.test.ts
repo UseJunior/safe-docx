@@ -1,5 +1,4 @@
-import { describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { getParagraphBookmarkId, insertParagraphBookmarks } from './bookmarks.js';
 import { getDirectChildrenByName } from './dom-helpers.js';
 import { acceptChanges } from './accept_changes.js';
@@ -16,24 +15,6 @@ import { OOXML, W } from './namespaces.js';
 
 const W_NS = OOXML.W_NS;
 const R_NS = OOXML.R_NS;
-const TEST_FEATURE = 'add-section-page-numbering-formatting';
-const test = testAllure.epic('Document Comparison').withLabels({
-  feature: TEST_FEATURE,
-});
-const conformanceTest = test.conformance(
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.6.12' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.6.18' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.32' },
-);
-const pageSetupTest = testAllure.epic('Document Comparison').withLabels({
-  feature: 'Add Section Page Setup Formatting',
-});
-const pageSetupConformanceTest = pageSetupTest.conformance(
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.6.13' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.6.11' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.32' },
-);
-
 function makeDocument(bodyXml: string): Document {
   const doc = parseXml(
     `<w:document xmlns:w="${W_NS}" xmlns:r="${R_NS}"><w:body>${bodyXml}</w:body></w:document>`,
@@ -62,7 +43,7 @@ function liveSectPr(doc: Document, index: number): Element {
 }
 
 describe('OpenSpec traceability: section page numbering', () => {
-  test.openspec('Paragraph boundaries precede the final body section')(
+  test(
     'enumerates canonical live sections in document order',
     () => {
       const doc = makeDocument(
@@ -85,7 +66,7 @@ describe('OpenSpec traceability: section page numbering', () => {
     },
   );
 
-  test.openspec('Section inventory projects existing settings')(
+  test(
     'projects page setup and references without mutating XML',
     () => {
       const doc = makeDocument(
@@ -120,7 +101,7 @@ describe('OpenSpec traceability: section page numbering', () => {
     },
   );
 
-  test.openspec('Revision snapshots are not live sections')(
+  test(
     'excludes nested prior-properties snapshots from the inventory',
     () => {
       const doc = makeDocument(
@@ -136,7 +117,10 @@ describe('OpenSpec traceability: section page numbering', () => {
     },
   );
 
-  conformanceTest.openspec('Missing page numbering settings are created in schema order')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'creates pgNumType between margins and later section properties',
     () => {
       const doc = makeDocument(
@@ -166,7 +150,10 @@ describe('OpenSpec traceability: section page numbering', () => {
     },
   );
 
-  conformanceTest.openspec('Existing page numbering attributes are preserved')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'updates only start and preserves unrelated section XML',
     () => {
       const doc = makeDocument(
@@ -207,7 +194,10 @@ describe('OpenSpec traceability: section page numbering', () => {
     },
   );
 
-  conformanceTest.openspec('Unrelated section properties are preserved')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'keeps page setup, columns, references, topology, and text unchanged',
     () => {
       const doc = makeDocument(
@@ -247,7 +237,10 @@ describe('OpenSpec traceability: section page numbering', () => {
     },
   );
 
-  conformanceTest.openspec('Prior section properties are captured')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'emits a single prior snapshot and supports accept/reject projections',
     () => {
       const doc = makeDocument(
@@ -279,7 +272,10 @@ describe('OpenSpec traceability: section page numbering', () => {
     },
   );
 
-  conformanceTest.openspec('Accept and reject preserve section semantics')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'keeps the new restart on accept and restores prior properties on reject',
     () => {
       const doc = makeDocument(
@@ -313,7 +309,7 @@ describe('OpenSpec traceability: section page numbering', () => {
     },
   );
 
-  test.openspec('Identical page number restart is a deterministic no-op')(
+  test(
     'does not serialize or allocate a revision for an identical request',
     () => {
       const doc = makeDocument(
@@ -336,7 +332,7 @@ describe('OpenSpec traceability: section page numbering', () => {
     },
   );
 
-  test.openspec('Invalid input is transactional')(
+  test(
     'rejects invalid selectors and values before mutation',
     () => {
       const doc = makeDocument(
@@ -359,7 +355,10 @@ describe('OpenSpec traceability: section page numbering', () => {
 });
 
 describe('OpenSpec traceability: section page setup', () => {
-  pageSetupConformanceTest.openspec('Existing page size receives a partial update')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.13
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.11
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'changes requested page-size attributes and preserves paper code',
     () => {
       const doc = makeDocument(
@@ -383,7 +382,10 @@ describe('OpenSpec traceability: section page setup', () => {
     },
   );
 
-  pageSetupConformanceTest.openspec('Missing page size is created with explicit dimensions')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.13
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.11
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'creates a complete page size in schema order and rejects incomplete creation',
     () => {
       const doc = makeDocument(
@@ -414,7 +416,10 @@ describe('OpenSpec traceability: section page setup', () => {
     },
   );
 
-  pageSetupConformanceTest.openspec('Existing margins receive a partial update')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.13
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.11
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'changes selected signed and unsigned margins only',
     () => {
       const doc = makeDocument(
@@ -439,7 +444,10 @@ describe('OpenSpec traceability: section page setup', () => {
     },
   );
 
-  pageSetupConformanceTest.openspec('Missing margins require the complete attribute set')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.13
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.11
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'creates all required margin attributes in schema order and rejects omissions',
     () => {
       const fullMargins = {
@@ -476,7 +484,7 @@ describe('OpenSpec traceability: section page setup', () => {
     },
   );
 
-  pageSetupTest.openspec('Page setup values follow their OOXML domains')(
+  test(
     'rejects invalid dimensions, orientations, and unsigned margins transactionally',
     () => {
       const doc = makeDocument(
@@ -504,7 +512,10 @@ describe('OpenSpec traceability: section page setup', () => {
     },
   );
 
-  pageSetupConformanceTest.openspec('Mixed page setup changes are atomic')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.13
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.11
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'applies all requested values with one prior-state snapshot',
     () => {
       const doc = makeDocument(
@@ -549,7 +560,7 @@ describe('OpenSpec traceability: section page setup', () => {
     },
   );
 
-  pageSetupTest.openspec('Identical page setup is a deterministic no-op')(
+  test(
     'does not serialize or allocate a revision for an identical mixed request',
     () => {
       const doc = makeDocument(
@@ -573,7 +584,10 @@ describe('OpenSpec traceability: section page setup', () => {
     },
   );
 
-  pageSetupConformanceTest.openspec('Untargeted section properties survive page setup editing')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.13
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.11
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'preserves references, numbering format, break type, columns, borders, and topology',
     () => {
       const doc = makeDocument(
@@ -622,7 +636,10 @@ describe('OpenSpec traceability: section page setup', () => {
     },
   );
 
-  pageSetupConformanceTest.openspec('Accept and reject preserve page setup semantics')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.13
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.11
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'keeps the atomic page setup on accept and restores all prior values on reject',
     () => {
       const doc = makeDocument(

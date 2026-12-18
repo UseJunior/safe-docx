@@ -1,8 +1,7 @@
 import { chmod, mkdir, mkdtemp, open, readdir, realpath, rename, rm, rmdir, stat, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect } from 'vitest';
-import { itAllure as it } from '../../../docx-core/src/testing/allure-test.js';
+import { describe, expect, it } from 'vitest';
 import type { PdfRenderTools } from '../pdf/tools.js';
 import { runCreateCommand } from './cli-create.js';
 

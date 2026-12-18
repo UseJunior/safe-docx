@@ -1,16 +1,12 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import JSZip from 'jszip';
 import { DocxDocument, getParagraphRuns } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../../docx-core/src/testing/ooxml-fixtures.js';
-import { testAllure } from '../../docx-core/src/testing/allure-test.js';
 import { compileMarkdoc } from './compile.js';
 import { verifyRevisionPreservation } from './revision-preservation.js';
 import { importDocxToMarkdoc } from './import.js';
 import { requireMarkdoc } from './markdoc.js';
 
-const test = testAllure.epic('DOCX Markdoc')
-  .withLabels({ feature: 'Canonical annotations with existing revisions' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.20' });
 
 const INSERTION = '<w:ins w:id="41" w:author="Prior Author" w:date="2026-08-01T12:00:00Z"><w:r><w:t>Inserted </w:t></w:r></w:ins>';
 const DELETION = '<w:del w:id="42" w:author="Prior Author" w:date="2026-08-02T12:00:00Z"><w:r><w:delText>Deleted </w:delText></w:r></w:del>';
@@ -110,6 +106,7 @@ function rewriteFirstParagraph(markdoc: string): string {
 }
 
 describe('annotation-only projection preserves existing revisions', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
   test('[SDX-MDOC-92] edits a ranged comment without changing an existing insertion', async () => {
     const imported = await importDocxToMarkdoc(await revisedSource('ins', 'comment'));
     const before = await revisionXml(imported.anchoredSource);
@@ -130,6 +127,7 @@ describe('annotation-only projection preserves existing revisions', () => {
     expect(physicalText(rejected)).not.toContain('Inserted ');
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
   test('[SDX-MDOC-93] edits a point comment without changing an existing deletion', async () => {
     const imported = await importDocxToMarkdoc(await revisedSource('del', 'comment'));
     const before = await revisionXml(imported.anchoredSource);
@@ -150,6 +148,7 @@ describe('annotation-only projection preserves existing revisions', () => {
     expect(physicalText(rejected)).toContain('Deleted Alpha beta gamma.');
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
   test('[SDX-MDOC-94] edits and re-presents a footnote while preserving revisions', async () => {
     const imported = await importDocxToMarkdoc(await revisedSource('ins', 'footnote'));
     const before = await revisionXml(imported.anchoredSource);
@@ -168,6 +167,7 @@ describe('annotation-only projection preserves existing revisions', () => {
     expect((await (await DocxDocument.load(commentResult.tracked)).getComments())[0]?.text).toContain('Edited footnote');
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
   test('[SDX-MDOC-96] preserves reply topology beside an existing revision', async () => {
     const imported = await importDocxToMarkdoc(await revisedSource('ins', 'comment', true));
     const before = await revisionXml(imported.anchoredSource);
@@ -183,6 +183,7 @@ describe('annotation-only projection preserves existing revisions', () => {
   });
 
   for (const presentation of ['omit', 'footnote'] as const) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
     test(`[SDX-MDOC-96] removes a reply comment when an in-place root keeps the reply as ${presentation}`, async () => {
       const imported = await importDocxToMarkdoc(await revisedSource('ins', 'comment', true));
       const markdoc = imported.markdoc
@@ -199,6 +200,7 @@ describe('annotation-only projection preserves existing revisions', () => {
     });
   }
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
   test('[SDX-MDOC-96] re-emits a moved root and its unchanged reply as one thread', async () => {
     const imported = await importDocxToMarkdoc(await revisedSource('ins', 'comment', true));
     const markdoc = imported.markdoc
@@ -213,6 +215,7 @@ describe('annotation-only projection preserves existing revisions', () => {
     expect(result.certificate.existingRevisionsPreserved).toBe(true);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
   test('[SDX-MDOC-96] re-emits changed comment metadata instead of silently retaining source authorship', async () => {
     const imported = await importDocxToMarkdoc(await revisedSource('ins', 'comment'));
     const markdoc = imported.markdoc
@@ -226,6 +229,7 @@ describe('annotation-only projection preserves existing revisions', () => {
     expect(result.certificate.existingRevisionsPreserved).toBe(true);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
   test('[SDX-MDOC-96] re-emits an entire three-level thread when an intermediate reply changes metadata', async () => {
     const imported = await importDocxToMarkdoc(await revisedSource('ins', 'comment', 'nested'));
     const markdoc = imported.markdoc
@@ -238,6 +242,7 @@ describe('annotation-only projection preserves existing revisions', () => {
     expect(comments[0]?.replies[0]?.replies[0]).toMatchObject({ author: 'Leaf', text: 'Original leaf' });
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
   test('[SDX-MDOC-96] rejects reply re-parenting to a missing canonical comment instead of retaining the old parent', async () => {
     const imported = await importDocxToMarkdoc(await revisedSource('ins', 'comment', true));
     const markdoc = imported.markdoc
@@ -250,6 +255,7 @@ describe('annotation-only projection preserves existing revisions', () => {
     });
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
   test('[SDX-MDOC-99] re-emits a source comment with changed initials untracked so reject-all keeps it', async () => {
     // Issue #961 reproduction: body text and initials change together, which
     // takes the delete-and-re-add path rather than the in-place body update.
@@ -277,6 +283,7 @@ describe('annotation-only projection preserves existing revisions', () => {
     expect(rejected.comments[0]).toMatchObject({ initials: 'RX', text: 'Edited note', startTextOffset: 6, endTextOffset: 10 });
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
   test('[SDX-MDOC-99] re-emits a moved source comment with a new date untracked and stamps the date on the definition', async () => {
     const imported = await importDocxToMarkdoc(await revisedSource('ins', 'comment'));
     const markdoc = imported.markdoc
@@ -295,6 +302,7 @@ describe('annotation-only projection preserves existing revisions', () => {
     expect(rejected.comments[0]).toMatchObject({ date: '2026-08-05T09:00:00Z', startTextOffset: 7, endTextOffset: 11 });
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
   test('[SDX-MDOC-99] re-emits a whole thread whose root changed metadata untracked so reject-all keeps every source comment', async () => {
     // A root that is no longer eligible for in-place update takes its replies
     // with it through the delete-and-re-add path; none of them may be tracked.
@@ -315,6 +323,7 @@ describe('annotation-only projection preserves existing revisions', () => {
     expect(rejected.comments[0]?.replies[0]?.replies[0]).toMatchObject({ author: 'Leaf', text: 'Original leaf' });
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
   test('[SDX-MDOC-99] still emits a genuinely new dated comment as a tracked insertion that reject-all removes', async () => {
     const imported = await importDocxToMarkdoc(await revisedSource('ins', 'comment'));
     const paragraphId = requireMarkdoc(imported.markdoc).scaffold[0]!.id;
@@ -336,6 +345,7 @@ describe('annotation-only projection preserves existing revisions', () => {
     expect(rejected.referenceIds).toEqual([String(projected[0]!.id)]);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
   test('[SDX-MDOC-99] emits a genuinely new undated comment untracked', async () => {
     const imported = await importDocxToMarkdoc(await revisedSource('ins', 'comment'));
     const paragraphId = requireMarkdoc(imported.markdoc).scaffold[0]!.id;
@@ -352,6 +362,7 @@ describe('annotation-only projection preserves existing revisions', () => {
     expect(rejected.comments.map((comment) => comment.text)).toEqual(['Original note', 'Fresh note']);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
   test('[SDX-MDOC-159] re-emits an undated source comment and its replies with no w:date', async () => {
     // Issue #1103 reproduction: a source comment that never carried w:date was
     // stamped with the compile time once an author change forced re-emission.
@@ -376,6 +387,7 @@ describe('annotation-only projection preserves existing revisions', () => {
     expect(projected[0]?.replies[0]?.replies[0]).toMatchObject({ author: 'Leaf', text: 'Original leaf', date: '' });
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
   test('[SDX-MDOC-159] keeps a dated source comment\'s date on re-emission and still dates a new undated authored comment', async () => {
     // Control for #1103: the omission is limited to source comments that had
     // no date. A dated source comment keeps its own date through the same
@@ -402,6 +414,7 @@ describe('annotation-only projection preserves existing revisions', () => {
     expect(projected[1]!.date).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/u);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
   test('[SDX-MDOC-99] revision preservation requires per-part equality of pre-existing revisions', () => {
     const first = { part: 'word/document.xml', xml: INSERTION };
     const second = { part: 'word/document.xml', xml: DELETION };
@@ -427,6 +440,7 @@ describe('annotation-only projection preserves existing revisions', () => {
     });
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
   test('[SDX-MDOC-95] fails atomically when existing revisions are combined with operative edits', async () => {
     const imported = await importDocxToMarkdoc(await revisedSource('ins', 'comment'));
     const edited = rewriteFirstParagraph(imported.markdoc)
@@ -445,6 +459,7 @@ describe('annotation-only projection preserves existing revisions', () => {
     { label: 'ending at the insertion start', start: 0, end: 6 },
     { label: 'as a point at the insertion start', start: 6, end: 6 },
   ]) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
     test(`[SDX-MDOC-97] edits a comment ${scenario.label} without moving revision-contained anchors`, async () => {
       const base = await buildDocxFromBodyXml(
         '<w:p><w:r><w:t>Alpha </w:t></w:r><w:del w:id="43" w:author="Prior Author" w:date="2026-08-02T12:00:00Z"><w:r><w:delText>Deleted text</w:delText></w:r></w:del><w:ins w:id="44" w:author="Prior Author" w:date="2026-08-03T12:00:00Z"><w:r><w:t>Inserted text</w:t></w:r></w:ins><w:r><w:t> gamma.</w:t></w:r></w:p>',
@@ -476,6 +491,7 @@ describe('annotation-only projection preserves existing revisions', () => {
     });
   }
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
   test('[SDX-MDOC-98] rejects operative edits when the only existing revision is a property change', async () => {
     const base = await buildDocxFromBodyXml(
       '<w:p><w:pPr><w:jc w:val="center"/><w:pPrChange w:id="45" w:author="Prior Author" w:date="2026-08-04T12:00:00Z"><w:pPr/></w:pPrChange></w:pPr><w:r><w:t>Alpha beta gamma.</w:t></w:r></w:p>',

@@ -9,8 +9,7 @@
  * @see https://github.com/UseJunior/safe-docx/issues/363
  */
 
-import { describe, expect } from 'vitest';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import { DocxArchive } from '@usejunior/docx-core';
 import { compareDocumentsAtomizer } from './pipeline.js';
@@ -21,13 +20,6 @@ import {
 } from './formattingFidelity.js';
 import { acceptAllChanges } from './trackChangesAcceptorAst.js';
 
-const TEST_FEATURE = 'add-formatting-fidelity-comparison-check';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: TEST_FEATURE });
-const humanReadableTest = test.allure({
-  tags: ['human-readable'],
-  parameters: { audience: 'developers' },
-});
-
 function docXml(bodyXml: string): string {
   return (
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
@@ -37,9 +29,9 @@ function docXml(bodyXml: string): string {
 }
 
 describe('Formatting-fidelity comparison check', () => {
-  humanReadableTest.openspec('format-neutral empty body placeholders preserve fidelity')(
+  test(
     'Scenario: a format-neutral empty body placeholder scores perfect fidelity',
-    (_: AllureBddContext) => {
+    () => {
       const withoutParagraph = docXml('<w:sectPr/>');
       const withPlaceholder = docXml('<w:p/><w:sectPr/>');
 
@@ -52,9 +44,9 @@ describe('Formatting-fidelity comparison check', () => {
     },
   );
 
-  humanReadableTest.openspec('identical document views score perfect formatting fidelity')(
+  test(
     'Scenario: identical document views score perfect formatting fidelity',
-    (_: AllureBddContext) => {
+    () => {
       const view = docXml(
         `<w:p><w:pPr><w:jc w:val="center"/></w:pPr>` +
           `<w:r><w:rPr><w:b/></w:rPr><w:t>Bold heading</w:t></w:r></w:p>` +
@@ -73,9 +65,9 @@ describe('Formatting-fidelity comparison check', () => {
     },
   );
 
-  humanReadableTest.openspec('dropped run bold is reported as a char-weighted run divergence')(
+  test(
     'Scenario: dropped run bold is reported as a char-weighted run divergence',
-    (_: AllureBddContext) => {
+    () => {
       const expected = docXml(
         `<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>Bold text</w:t></w:r>` +
           `<w:r><w:t> stays plain</w:t></w:r></w:p>`,
@@ -99,9 +91,9 @@ describe('Formatting-fidelity comparison check', () => {
     },
   );
 
-  humanReadableTest.openspec('differing run splits with identical formatting do not reduce fidelity')(
+  test(
     'Scenario: differing run splits with identical formatting do not reduce fidelity',
-    (_: AllureBddContext) => {
+    () => {
       const expected = docXml(
         `<w:p><w:r><w:rPr><w:i/></w:rPr><w:t>Hello world</w:t></w:r></w:p>`,
       );
@@ -120,9 +112,9 @@ describe('Formatting-fidelity comparison check', () => {
     },
   );
 
-  humanReadableTest.openspec('dropped paragraph alignment is reported as a paragraph divergence')(
+  test(
     'Scenario: dropped paragraph alignment is reported as a paragraph divergence',
-    (_: AllureBddContext) => {
+    () => {
       const expected = docXml(
         `<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:t>Centered</w:t></w:r></w:p>`,
       );
@@ -137,9 +129,9 @@ describe('Formatting-fidelity comparison check', () => {
     },
   );
 
-  humanReadableTest.openspec('dropped table cell shading is reported as a table divergence')(
+  test(
     'Scenario: dropped table cell shading is reported as a table divergence',
-    (_: AllureBddContext) => {
+    () => {
       const table = (tcPr: string): string =>
         `<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/></w:tblPr>` +
         `<w:tr><w:tc>${tcPr}<w:p><w:r><w:t>cell text</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`;
@@ -156,9 +148,9 @@ describe('Formatting-fidelity comparison check', () => {
     },
   );
 
-  humanReadableTest.openspec('changed page size is reported as a section divergence')(
+  test(
     'Scenario: changed page size is reported as a section divergence',
-    (_: AllureBddContext) => {
+    () => {
       const body = (pgSz: string): string =>
         `<w:p><w:r><w:t>content</w:t></w:r></w:p><w:sectPr>${pgSz}</w:sectPr>`;
       const expected = docXml(body(`<w:pgSz w:w="11906" w:h="16838"/>`));
@@ -173,7 +165,8 @@ describe('Formatting-fidelity comparison check', () => {
     },
   );
 
-  humanReadableTest.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.6.13' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.13
+  test(
     'implicit portrait equals explicit portrait while landscape and dimension changes remain divergent',
     () => {
       const section = (attributes: string) => docXml(`<w:p><w:r><w:t>content</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="12240" w:h="15840" ${attributes}/></w:sectPr>`);
@@ -185,9 +178,9 @@ describe('Formatting-fidelity comparison check', () => {
     },
   );
 
-  humanReadableTest.openspec('namespace declaration placement does not register as formatting divergence')(
+  test(
     'Scenario: namespace declaration placement does not register as formatting divergence',
-    (_: AllureBddContext) => {
+    () => {
       const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
       // inplace-style: r: bound once on the root, inherited by w:headerReference.
       const expected =
@@ -212,9 +205,9 @@ describe('Formatting-fidelity comparison check', () => {
     },
   );
 
-  humanReadableTest.openspec('unaligned paragraph content lowers alignment coverage not formatting tallies')(
+  test(
     'Scenario: unaligned paragraph content lowers alignment coverage not formatting tallies',
-    (_: AllureBddContext) => {
+    () => {
       const expected = docXml(
         `<w:p><w:r><w:t>Alpha</w:t></w:r></w:p><w:p><w:r><w:t>Beta</w:t></w:r></w:p>`,
       );
@@ -236,9 +229,9 @@ describe('Formatting-fidelity comparison check', () => {
     },
   );
 
-  humanReadableTest.openspec('projected fidelity ignores revision markup granularity differences')(
+  test(
     'Scenario: projected fidelity ignores revision markup granularity differences',
-    (_: AllureBddContext) => {
+    () => {
       // The same tracked insertion, encoded as one w:ins wrapper …
       const coarse = docXml(
         `<w:p><w:r><w:t>Existing </w:t></w:r>` +
@@ -277,11 +270,10 @@ describe('Formatting-fidelity comparison check', () => {
     expect(result.score).toBe(1);
   });
 
-  humanReadableTest
-    .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.32' })
-    .openspec('accepting a tracked section-break removal does not leave a ghost section')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
       'Scenario: accepting a tracked section-break removal does not leave a ghost section',
-      (_: AllureBddContext) => {
+      () => {
         const original = docXml(
           `<w:p><w:pPr><w:sectPr><w:pgSz w:w="12000" w:h="16000"/></w:sectPr></w:pPr>` +
             `<w:r><w:t>Invented first section</w:t></w:r></w:p>` +
@@ -347,9 +339,9 @@ describe('Formatting-fidelity comparison check', () => {
     expect(accepted).toMatch(/<\/w:p><w:sectPr\/><\/w:body>/);
   });
 
-  humanReadableTest.openspec('pipeline inplace and rebuild candidates are measurable end-to-end')(
+  test(
     'Scenario: pipeline inplace and rebuild candidates are measurable end-to-end',
-    async (_: AllureBddContext) => {
+    async () => {
       const original = await buildDocxFromBodyXml(
         `<w:p><w:pPr><w:jc w:val="center"/></w:pPr>` +
           `<w:r><w:rPr><w:b/></w:rPr><w:t>Heading stays put</w:t></w:r></w:p>` +
@@ -394,11 +386,7 @@ describe('Formatting-fidelity comparison check', () => {
  * @see https://github.com/UseJunior/safe-docx/issues/1203
  */
 describe('Section header/footer references compare by what each section shows', () => {
-  const referenceTest = test.conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.5' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.2' },
-  );
-  const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+    const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
   const withR = (bodyXml: string): string =>
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
     `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="${R_NS}">` +
@@ -413,7 +401,9 @@ describe('Section header/footer references compare by what each section shows', 
   const sectionDivergences = (expected: string, actual: string) =>
     compareFormattingFidelity(withR(expected), withR(actual)).divergences.filter((d) => d.scope === 'section');
 
-  referenceTest('an explicit reference naming the part the section inherits is not a divergence', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  test('an explicit reference naming the part the section inherits is not a divergence', () => {
     // The original's final section inherits the previous section's header and
     // footer; the other view names the same relationships explicitly, as Word
     // writes when it deletes a section break before a section with none (#1203).
@@ -427,7 +417,9 @@ describe('Section header/footer references compare by what each section shows', 
     expect(report.score).toBe(1);
   });
 
-  referenceTest('inheritance runs through sections with no references back to the last explicit one', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  test('inheritance runs through sections with no references back to the last explicit one', () => {
     const expected =
       breakAfter('One', header('rIdA', 'first') + header('rIdB')) + breakAfter('Two', '') + finalSection('Three', '');
     const actual =
@@ -437,7 +429,9 @@ describe('Section header/footer references compare by what each section shows', 
     expect(sectionDivergences(expected, actual)).toEqual([]);
   });
 
-  referenceTest('an explicit reference to a different part than the inherited one is still a divergence', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  test('an explicit reference to a different part than the inherited one is still a divergence', () => {
     const expected = breakAfter('One', header('rIdA') + footer('rIdB')) + finalSection('Two', '');
     const actual = breakAfter('One', header('rIdA') + footer('rIdB')) + finalSection('Two', header('rIdC') + footer('rIdB'));
 
@@ -448,7 +442,9 @@ describe('Section header/footer references compare by what each section shows', 
     ]);
   });
 
-  referenceTest('a reference where the expected view inherits nothing is a divergence', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  test('a reference where the expected view inherits nothing is a divergence', () => {
     // The first section with no header shows a blank one, so an explicit
     // header there changes what its pages show.
     const expected = breakAfter('One', '') + finalSection('Two', '');
@@ -459,7 +455,9 @@ describe('Section header/footer references compare by what each section shows', 
     ]);
   });
 
-  referenceTest('a reference of a type the section does not display still has to match', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  test('a reference of a type the section does not display still has to match', () => {
     // No w:titlePg here, but a later section that turns it on would inherit
     // this first-page header, so the slot is compared all the same.
     const expected = breakAfter('One', header('rIdA')) + finalSection('Two', '');
@@ -470,7 +468,9 @@ describe('Section header/footer references compare by what each section shows', 
     ]);
   });
 
-  referenceTest('dropping a reference a later section inherits is reported where it was dropped', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  test('dropping a reference a later section inherits is reported where it was dropped', () => {
     const expected = breakAfter('One', header('rIdA')) + breakAfter('Two', header('rIdB')) + finalSection('Three', '');
     const actual = breakAfter('One', header('rIdA')) + breakAfter('Two', '') + finalSection('Three', '');
 
@@ -479,7 +479,9 @@ describe('Section header/footer references compare by what each section shows', 
     ]);
   });
 
-  referenceTest('references Word cannot place fall back to the literal comparison', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  test('references Word cannot place fall back to the literal comparison', () => {
     // A reference without w:type has no slot to inherit into or from.
     const expected = breakAfter('One', '<w:headerReference r:id="rIdA"/>') + finalSection('Two', '');
     const actual =
@@ -490,7 +492,9 @@ describe('Section header/footer references compare by what each section shows', 
     ]);
   });
 
-  referenceTest('a section only one view has still diverges on its references', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  test('a section only one view has still diverges on its references', () => {
     const expected = breakAfter('One', header('rIdA')) + finalSection('Two', '');
     const actual = finalSection('One Two', header('rIdA'));
 

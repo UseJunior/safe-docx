@@ -3,20 +3,12 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
-import { afterEach, describe, expect } from 'vitest';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
+import { afterEach, describe, expect, test } from 'vitest';
 import { runCli } from '../cli-run.js';
 import type { PdfRenderTools } from '../pdf/tools.js';
 import { runCreateCommand } from './cli-create.js';
 import { createDocumentFromMarkdoc } from './create.js';
 import { pullCreationEdits, readLineEndings, spliceLineEndings, writeLineEndings, type PullResult } from './pull.js';
-
-const TEST_FEATURE = 'update-markdoc-pull-line-endings';
-const test = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Issue 1742 pull keeps header and footer edits and the line endings of a CRLF or mixed source',
-  severity: 'critical',
-});
 
 const noPdf: PdfRenderTools = { resolve: () => null, run: async () => ({ code: 1, stdout: '', stderr: '' }) };
 const sha256 = (value: Buffer | string) => createHash('sha256').update(value).digest('hex');
@@ -107,7 +99,7 @@ async function cli(argv: string[]): Promise<{ code: number; stdout: string; stde
 }
 
 describe('Traceability: pull keeps header and footer edits and the source line endings', () => {
-  test.openspec('[SDX-MDOC-PULLEOL-01] a CRLF source takes its header and footer edits and stays CRLF')(
+  test(
     'Scenario: a CRLF source takes its header and footer edits and stays CRLF',
     async () => {
       const pulled = expectComplete(await pullEdits(CRLF, HEADER_FOOTER));
@@ -132,7 +124,7 @@ describe('Traceability: pull keeps header and footer edits and the source line e
     120_000,
   );
 
-  test.openspec('[SDX-MDOC-PULLEOL-02] an LF source pulls exactly as before')(
+  test(
     'Scenario: an LF source pulls exactly as before',
     async () => {
       const pulled = expectComplete(await pullEdits(LF, HEADER_FOOTER));
@@ -144,7 +136,7 @@ describe('Traceability: pull keeps header and footer edits and the source line e
     120_000,
   );
 
-  test.openspec('[SDX-MDOC-PULLEOL-03] a mixed source keeps each line its own ending')(
+  test(
     'Scenario: a mixed source keeps each line its own ending',
     async () => {
       // Alternating endings, the opening fence first in CRLF and then in LF.
@@ -195,7 +187,7 @@ describe('Traceability: pull keeps header and footer edits and the source line e
     180_000,
   );
 
-  test.openspec('[SDX-MDOC-PULLEOL-07] untouched lines keep their endings however far apart the edits are')(
+  test(
     'Scenario: untouched lines keep their endings however far apart the edits are',
     async () => {
       type Edit = { start: number; end: number; text: string };
@@ -372,7 +364,7 @@ describe('Traceability: pull keeps header and footer edits and the source line e
     120_000,
   );
 
-  test.openspec('[SDX-MDOC-PULLEOL-04] a CRLF source with no frontmatter gains one CRLF frontmatter block')(
+  test(
     'Scenario: a CRLF source with no frontmatter gains one CRLF frontmatter block',
     async () => {
       const source = joined(LINES.slice(8), () => '\r\n');
@@ -392,7 +384,7 @@ describe('Traceability: pull keeps header and footer edits and the source line e
     120_000,
   );
 
-  test.openspec('[SDX-MDOC-PULLEOL-05] frontmatter is found where Markdoc finds it, so no second block is written')(
+  test(
     'Scenario: frontmatter is found where Markdoc finds it, so no second block is written',
     async () => {
       // A byte-order mark before the opening fence, and fences with whitespace around them, are frontmatter to Markdoc.
@@ -404,7 +396,7 @@ describe('Traceability: pull keeps header and footer edits and the source line e
     120_000,
   );
 
-  test.openspec('[SDX-MDOC-PULLEOL-06] pull --apply writes the CRLF file the pull record names and create builds it unchanged')(
+  test(
     'Scenario: pull --apply writes the CRLF file the pull record names and create builds it unchanged',
     async () => {
       const dir = await mkdtemp(path.join(os.tmpdir(), 'mdoc-pull-eol-'));

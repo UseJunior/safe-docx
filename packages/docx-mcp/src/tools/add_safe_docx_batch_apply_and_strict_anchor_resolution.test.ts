@@ -1,19 +1,16 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 
 import { MCP_TOOLS, dispatchToolCall } from '../server.js';
 import { batchEdit } from './batch_edit.js';
 import { readFile } from './read_file.js';
-import { testAllure } from '../testing/allure-test.js';
 import {
   createTestSessionManager,
   createTrackedTempDir,
   registerCleanup,
 } from '../testing/session-test-utils.js';
 import { makeMinimalDocx } from '../testing/docx_test_utils.js';
-
-const TEST_FEATURE = 'add-safe-docx-batch-apply-and-strict-anchor-resolution';
 
 async function writeDocx(paragraphs: string[], filename = 'input.docx'): Promise<string> {
   const dir = await createTrackedTempDir('safe-docx-surface-');
@@ -24,13 +21,8 @@ async function writeDocx(paragraphs: string[], filename = 'input.docx'): Promise
 
 describe('Traceability: Batch Apply and Strict Anchor Resolution', () => {
   registerCleanup();
-  const test = testAllure.epic('Document Editing').withLabels({ feature: TEST_FEATURE });
-  const humanReadableTest = test.allure({
-    tags: ['human-readable'],
-    parameters: { audience: 'non-technical' },
-  });
 
-  humanReadableTest.openspec('canonical names are advertised')(
+  test(
     'Scenario: canonical names are advertised',
     async () => {
       const toolNames = new Set<string>(MCP_TOOLS.map((tool) => tool.name));
@@ -39,7 +31,7 @@ describe('Traceability: Batch Apply and Strict Anchor Resolution', () => {
     },
   );
 
-  humanReadableTest.openspec('legacy aliases are unavailable')(
+  test(
     'Scenario: legacy aliases are unavailable',
     async () => {
       const toolNames = new Set<string>(MCP_TOOLS.map((tool) => tool.name));
@@ -48,7 +40,7 @@ describe('Traceability: Batch Apply and Strict Anchor Resolution', () => {
     },
   );
 
-  humanReadableTest.openspec('legacy aliases are rejected inside plan operations')(
+  test(
     'Scenario: legacy aliases are rejected inside plan operations',
     async () => {
       const manager = createTestSessionManager();
@@ -82,7 +74,7 @@ describe('Traceability: Batch Apply and Strict Anchor Resolution', () => {
     },
   );
 
-  humanReadableTest.openspec('MCP catalog omits open_document')(
+  test(
     'Scenario: MCP catalog omits open_document',
     async () => {
       const toolNames = new Set<string>(MCP_TOOLS.map((tool) => tool.name));
@@ -92,7 +84,7 @@ describe('Traceability: Batch Apply and Strict Anchor Resolution', () => {
     },
   );
 
-  humanReadableTest.openspec('open_document call is rejected as unsupported')(
+  test(
     'Scenario: open_document call is rejected as unsupported',
     async () => {
       const manager = createTestSessionManager();
@@ -105,7 +97,7 @@ describe('Traceability: Batch Apply and Strict Anchor Resolution', () => {
     },
   );
 
-  humanReadableTest.openspec('document tools accept file-first entry without pre-open')(
+  test(
     'Scenario: document tools accept file-first entry without pre-open',
     async () => {
       const manager = createTestSessionManager();

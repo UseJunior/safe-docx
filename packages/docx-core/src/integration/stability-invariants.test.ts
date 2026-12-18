@@ -7,8 +7,7 @@
  * 3) No-op behavior when comparing a document to itself.
  */
 
-import { describe, expect } from 'vitest';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { readFile } from 'fs/promises';
 import { join, dirname } from 'path';
 import { compareDocuments } from '@usejunior/docx-compare';
@@ -20,7 +19,6 @@ import {
   rejectAllChanges,
 } from '@usejunior/docx-compare';
 
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Stability Invariants' });
 
 interface SemanticView {
   raw: string;
@@ -37,7 +35,7 @@ const PUBLICATION_PATHS = ['tagged-tree'] as const;
 const FIXTURES = ['simple-word-change', 'split-run-boundary-change'] as const;
 
 const integrationDir = dirname(import.meta.url.replace('file://', ''));
-const fixturesPath = join(integrationDir, '../testing/fixtures');
+const fixturesPath = join(integrationDir, '../../../docx-compare/src/testing/fixtures');
 const projectRoot = join(integrationDir, '../../../..');
 
 const SYNTHETIC_INPLACE_ORIGINAL_DOC = join(
@@ -103,7 +101,7 @@ async function runAndSnapshot(
 describe('Stability invariants', () => {
   for (const fixtureName of FIXTURES) {
     for (const mode of PUBLICATION_PATHS) {
-      test(`${fixtureName}/${mode}: accept/reject transforms are idempotent`, async ({ given, when, then }: AllureBddContext) => {
+      test(`${fixtureName}/${mode}: accept/reject transforms are idempotent`, async () => {
         let original: Buffer;
         let revised: Buffer;
         let resultXml: string;
@@ -112,11 +110,9 @@ describe('Stability invariants', () => {
         let rejectOnce: string;
         let rejectTwice: string;
 
-        await given(`${fixtureName} original and revised documents are loaded`, async () => {
-          ({ original, revised } = await loadFixturePair(fixtureName));
-        });
+        ({ original, revised } = await loadFixturePair(fixtureName));
 
-        await when(`documents are compared in ${mode} mode and transforms are applied`, async () => {
+        {
           const result = await compareDocuments(original, revised, {
           });
 
@@ -125,37 +121,33 @@ describe('Stability invariants', () => {
           acceptTwice = extractTextWithParagraphs(acceptAllChanges(acceptAllChanges(resultXml)));
           rejectOnce = extractTextWithParagraphs(rejectAllChanges(resultXml));
           rejectTwice = extractTextWithParagraphs(rejectAllChanges(rejectAllChanges(resultXml)));
-        });
+        }
 
-        await then('accept transform is idempotent', async () => {
+        {
           assertNormalizedEqual(acceptOnce, acceptTwice, `${fixtureName}/${mode}/accept-idempotence`);
-        });
+        }
 
-        await then('reject transform is idempotent', async () => {
+        {
           assertNormalizedEqual(rejectOnce, rejectTwice, `${fixtureName}/${mode}/reject-idempotence`);
-        });
+        }
       });
     }
   }
 
-  test('determinism: same small fixture inputs produce same semantic output across runs', async ({ given, when, then }: AllureBddContext) => {
+  test('determinism: same small fixture inputs produce same semantic output across runs', async () => {
     let original: Buffer;
     let revised: Buffer;
     let runs: RunSnapshot[];
 
-    await given('split-run-boundary-change documents are loaded', async () => {
-      ({ original, revised } = await loadFixturePair('split-run-boundary-change'));
-    });
+    ({ original, revised } = await loadFixturePair('split-run-boundary-change'));
 
-    await when('documents are compared in inplace mode three times concurrently', async () => {
-      runs = await Promise.all([
-        runAndSnapshot(original, revised),
-        runAndSnapshot(original, revised),
-        runAndSnapshot(original, revised),
-      ]);
-    });
+    runs = await Promise.all([
+      runAndSnapshot(original, revised),
+      runAndSnapshot(original, revised),
+      runAndSnapshot(original, revised),
+    ]);
 
-    await then('all runs produce identical semantic output', async () => {
+    {
       const first = runs[0]!;
       const rest = runs.slice(1);
       for (const [index, current] of rest.entries()) {
@@ -173,31 +165,27 @@ describe('Stability invariants', () => {
 
         expect(current.engine).toBe(first.engine);
       }
-    });
+    }
   });
 
   test(
     'determinism: synthetic core corpus stays inplace without fallback',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let original: Buffer;
       let revised: Buffer;
       let runs: RunSnapshot[];
 
-      await given('synthetic split-run-boundary-change documents are loaded', async () => {
-        [original, revised] = await Promise.all([
-          readFile(SYNTHETIC_INPLACE_ORIGINAL_DOC),
-          readFile(SYNTHETIC_INPLACE_REVISED_DOC),
-        ]);
-      });
+      [original, revised] = await Promise.all([
+        readFile(SYNTHETIC_INPLACE_ORIGINAL_DOC),
+        readFile(SYNTHETIC_INPLACE_REVISED_DOC),
+      ]);
 
-      await when('documents are compared in inplace mode twice concurrently', async () => {
-        runs = await Promise.all([
-          runAndSnapshot(original, revised),
-          runAndSnapshot(original, revised),
-        ]);
-      });
+      runs = await Promise.all([
+        runAndSnapshot(original, revised),
+        runAndSnapshot(original, revised),
+      ]);
 
-      await then('both runs produce identical semantic output in inplace mode without fallback', async () => {
+      {
         const first = runs[0]!;
         const second = runs[1]!;
         assertNormalizedEqual(first.semantic.raw, second.semantic.raw, 'determinism/synthetic/raw');
@@ -206,33 +194,29 @@ describe('Stability invariants', () => {
 
         expect(first.engine).toBe('tagged-tree');
         expect(second.engine).toBe('tagged-tree');
-      });
+      }
     },
     180000
   );
 
   test(
     'determinism: ILPA corpus inplace results are stable across runs',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       let original: Buffer;
       let revised: Buffer;
       let runs: RunSnapshot[];
 
-      await given('ILPA original and revised documents are loaded', async () => {
-        [original, revised] = await Promise.all([
-          readFile(ILPA_ORIGINAL_DOC),
-          readFile(ILPA_REVISED_DOC),
-        ]);
-      });
+      [original, revised] = await Promise.all([
+        readFile(ILPA_ORIGINAL_DOC),
+        readFile(ILPA_REVISED_DOC),
+      ]);
 
-      await when('documents are compared in inplace mode twice concurrently', async () => {
-        runs = await Promise.all([
-          runAndSnapshot(original, revised),
-          runAndSnapshot(original, revised),
-        ]);
-      });
+      runs = await Promise.all([
+        runAndSnapshot(original, revised),
+        runAndSnapshot(original, revised),
+      ]);
 
-      await then('both runs produce identical semantic output in inplace mode without fallback', async () => {
+      {
         const first = runs[0]!;
         const second = runs[1]!;
         assertNormalizedEqual(first.semantic.raw, second.semantic.raw, 'determinism/ilpa/raw');
@@ -241,7 +225,7 @@ describe('Stability invariants', () => {
 
         expect(first.engine).toBe('tagged-tree');
         expect(second.engine).toBe('tagged-tree');
-      });
+      }
     },
     // V8 coverage plus bookmark-collision repair compounds across these two
     // intentionally independent ILPA comparisons. Keep the determinism
@@ -250,17 +234,15 @@ describe('Stability invariants', () => {
   );
 
   for (const mode of PUBLICATION_PATHS) {
-    test(`no-op/${mode}: compare(original, original) yields zero semantic change`, async ({ given, when, then }: AllureBddContext) => {
+    test(`no-op/${mode}: compare(original, original) yields zero semantic change`, async () => {
       let original: Buffer;
       let result: Awaited<ReturnType<typeof compareDocuments>>;
       let originalReadText: string;
       let resultSemantic: SemanticView;
 
-      await given('simple-word-change original document is loaded', async () => {
-        ({ original } = await loadFixturePair('simple-word-change'));
-      });
+      ({ original } = await loadFixturePair('simple-word-change'));
 
-      await when(`original document is compared against itself in ${mode} mode`, async () => {
+      {
         result = await compareDocuments(original, original, {
         });
 
@@ -269,9 +251,9 @@ describe('Stability invariants', () => {
 
         originalReadText = extractTextWithParagraphs(originalXml);
         resultSemantic = semanticViewFromXml(resultXml);
-      });
+      }
 
-      await then('zero changes are detected and all semantic views match original', async () => {
+      {
         expect(result.stats.insertions).toBe(0);
         expect(result.stats.deletions).toBe(0);
         expect(result.stats.modifications).toBe(0);
@@ -280,7 +262,7 @@ describe('Stability invariants', () => {
         assertNormalizedEqual(originalReadText, resultSemantic.raw, `no-op/${mode}/raw`);
         assertNormalizedEqual(originalReadText, resultSemantic.accepted, `no-op/${mode}/accept`);
         assertNormalizedEqual(originalReadText, resultSemantic.rejected, `no-op/${mode}/reject`);
-      });
+      }
     });
   }
 });

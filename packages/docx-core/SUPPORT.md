@@ -180,7 +180,6 @@ These files are intentionally outside the revisionable-surface contract. Some pe
 - `get_comments.ts` — read-only comment tree retrieval.
 - `get_file_status.ts` — session/document metadata only.
 - `get_footnotes.ts` — read-only footnote retrieval.
-- `get_session_status.ts` — session metadata and open-document state only.
 - `grep.ts` — read/search tool with no mutation behavior.
 - `has_tracked_changes.ts` — tracked-change presence detector over existing OOXML.
 - `open_document.ts` — session/bootstrap entrypoint that opens a document and reports available tools.
@@ -275,7 +274,6 @@ This appendix is deliberately mechanical. It makes it easy to audit that every n
 - `get_comments.ts` — Internal / non-contract utilities
 - `get_file_status.ts` — Internal / non-contract utilities
 - `get_footnotes.ts` — Internal / non-contract utilities
-- `get_session_status.ts` — Internal / non-contract utilities
 - `grep.ts` — Internal / non-contract utilities
 - `has_tracked_changes.ts` — Internal / non-contract utilities
 - `insert_paragraph.ts` — Table A

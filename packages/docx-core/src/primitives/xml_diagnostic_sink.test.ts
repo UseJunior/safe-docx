@@ -7,8 +7,7 @@
  * the default is unchanged.
  */
 
-import { afterEach, describe, expect, vi } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { afterEach, describe, expect, vi, test } from 'vitest';
 import {
   IGNORE_XML_DIAGNOSTICS,
   parseXml,
@@ -16,9 +15,6 @@ import {
   type XmlDiagnosticLevel,
 } from './xml.js';
 
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: 'XML parse diagnostic sink' });
 
 const UNDEFINED_ENTITY = '<a>&nbsp;</a>';
 const UNQUOTED_ATTRIBUTE = '<a x=1/>';

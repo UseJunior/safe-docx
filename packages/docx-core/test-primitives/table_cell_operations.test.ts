@@ -1,4 +1,4 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxDocument } from '../src/primitives/document.js';
 import { DocxZip } from '../src/primitives/zip.js';
 import { getParagraphBookmarkId } from '../src/primitives/bookmarks.js';
@@ -9,18 +9,8 @@ import { getDirectChildrenByName } from '../src/primitives/dom-helpers.js';
 import { SafeDocxError } from '../src/primitives/errors.js';
 import { serializeXml } from '../src/primitives/xml.js';
 import { buildDocxFromBodyXml } from '../src/testing/ooxml-fixtures.js';
-import { testAllure } from './helpers/allure-test.js';
 
-const TEST_FEATURE = 'add-structural-table-cell-operations';
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-const test = testAllure.epic('DOCX Primitives')
-  .withLabels({ feature: TEST_FEATURE })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.4.16' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.4.17' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.4.48' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.4.71' },
-  );
 
 const BODY = `<w:tbl><w:tblPr><w:tblW w:w="600" w:type="dxa"/></w:tblPr>
   <w:tblGrid><w:gridCol w:w="100"/><w:gridCol w:w="200"/><w:gridCol w:w="300"/></w:tblGrid>
@@ -66,7 +56,11 @@ function errorDetail(fn: () => unknown): Record<string, unknown> {
 }
 
 describe('clean horizontal table-cell operations', () => {
-  test.openspec('[SDX-TABLECELL-01] split a horizontal span into two physical cells')('splits either side of an interior grid boundary', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.16
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.48
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.71
+  test('splits either side of an interior grid boundary', async () => {
     for (const existingSide of ['left', 'right'] as const) {
       const { doc, ids } = await loaded();
       const sourceParagraph = doc.getParagraphs()[0]!;
@@ -90,7 +84,11 @@ describe('clean horizontal table-cell operations', () => {
     }
   });
 
-  test.openspec('[SDX-TABLECELL-02] delete one cell and absorb its interval')('absorbs either neighbor without changing other rows', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.16
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.48
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.71
+  test('absorbs either neighbor without changing other rows', async () => {
     for (const [target, side, expected, widths] of [
       [2, 'left', [2, 3], ['300', '300']],
       [2, 'right', [1, 3], ['100', '500']],
@@ -109,7 +107,11 @@ describe('clean horizontal table-cell operations', () => {
     }
   });
 
-  test.openspec('[SDX-TABLECELL-03] split and absorb preferred widths')('rejects ambiguous percentages and mismatched split widths transactionally', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.16
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.48
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.71
+  test('rejects ambiguous percentages and mismatched split widths transactionally', async () => {
     const cases = [
       { body: BODY.replace('w:w="600" w:type="dxa"/><w:gridSpan', 'w:w="5000" w:type="pct"/><w:gridSpan'), operation: 'split' },
       { body: BODY.replace('w:w="600" w:type="dxa"/><w:gridSpan', 'w:w="599" w:type="dxa"/><w:gridSpan'), operation: 'split' },
@@ -127,7 +129,11 @@ describe('clean horizontal table-cell operations', () => {
     }
   });
 
-  test.openspec('[SDX-TABLECELL-04] unsupported or invalid cell edit leaves no trace')('rejects topology, pending content, final cell and tracked contexts', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.16
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.48
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.71
+  test('rejects topology, pending content, final cell and tracked contexts', async () => {
     const pendingRow = BODY.replace('<w:tr><w:tc><w:tcPr><w:tcW w:w="600"', '<w:tr><w:trPr><w:del w:id="8" w:author="Tester" w:date="2026-09-24T00:00:00Z"/></w:trPr><w:tc><w:tcPr><w:tcW w:w="600"');
     const pendingContent = BODY.replace('<w:r><w:t>Middle</w:t></w:r>', '<w:ins w:id="8" w:author="Tester" w:date="2026-09-24T00:00:00Z"><w:r><w:t>Middle</w:t></w:r></w:ins>');
     const nested = BODY.replace('<w:p><w:r><w:t>Right</w:t></w:r></w:p>', '<w:p><w:r><w:t>Right</w:t></w:r></w:p><w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="300"/></w:tblGrid><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl><w:p/>');
@@ -159,7 +165,11 @@ describe('clean horizontal table-cell operations', () => {
     expect(await xml(illegal)).toBe(illegalBefore);
   });
 
-  test.openspec('[SDX-TABLECELL-05] unaffected cell content and identities survive')('preserves neighboring XML and repairs a range cut by absorption', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.16
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.48
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.71
+  test('preserves neighboring XML and repairs a range cut by absorption', async () => {
     const { doc, ids } = await loaded();
     const middle = doc.getParagraphs()[2]!;
     const right = doc.getParagraphs()[3]!;
@@ -185,6 +195,10 @@ describe('clean horizontal table-cell operations', () => {
     expect(await xml(cross)).not.toContain('w:name="cut"');
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.16
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.48
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.71
   test('keeps exported core functions transactional on malformed widths', async () => {
     const { doc, ids } = await loaded(BODY.replace('<w:gridCol w:w="200"/>', '<w:gridCol w:w="bad"/>'));
     const source = doc.getDocumentXmlClone();

@@ -1,5 +1,4 @@
-import { describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { parseXml } from './xml.js';
 import { acceptChanges } from './accept_changes.js';
 import { rejectChanges } from './reject_changes.js';
@@ -7,17 +6,6 @@ import { rejectChanges } from './reject_changes.js';
 // #1485: Accept All / Reject All resolve custom XML markup revision ranges
 // around block w:customXml and w:sdt containers.
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Custom XML markup revision ranges' })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.4' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.5' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.6' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.7' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.8' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.9' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.10' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.11' },
-  );
 const META = 'w:author="A" w:date="2026-01-01T00:00:00Z"';
 const para = (t: string) => `<w:p><w:r><w:t>${t}</w:t></w:r></w:p>`;
 const customXml = (inner: string) =>
@@ -51,6 +39,14 @@ describe('custom XML markup revision ranges (#1485)', () => {
     for (const c of containers) {
       for (const op of ['accept', 'reject'] as const) {
         const removes = op === removedOn;
+        // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.4
+        // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.5
+        // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.6
+        // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.7
+        // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.8
+        // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.9
+        // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.10
+        // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.11
         test(`${op} of a ${kind} range around a ${c.name} ${removes ? 'unwraps' : 'keeps'} the container`, () => {
           const doc = document(para('before') + ranged(kind, c.wrap(para('inside'))) + para('after'));
           (op === 'accept' ? acceptChanges : rejectChanges)(doc);
@@ -65,6 +61,14 @@ describe('custom XML markup revision ranges (#1485)', () => {
     }
   }
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.4
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.6
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.7
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.8
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.9
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.10
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.11
   test('a range that encloses no container keeps its markers', () => {
     for (const op of [acceptChanges, rejectChanges]) {
       const doc = document(ranged('Del', para('plain')) + ranged('Ins', '', 4));
@@ -73,6 +77,14 @@ describe('custom XML markup revision ranges (#1485)', () => {
     }
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.4
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.6
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.7
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.8
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.9
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.10
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.11
   test('a cross-structure range holding only one tag of a container is left unresolved', () => {
     // Spec example shape (§17.13.5.5): the range ends inside the outer container.
     const xml = `<w:customXmlDelRangeStart w:id="3" ${META}/>` +
@@ -85,6 +97,14 @@ describe('custom XML markup revision ranges (#1485)', () => {
     }
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.4
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.6
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.7
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.8
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.9
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.10
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.11
   test('accept counts the resolved ranges', () => {
     const doc = document(ranged('Del', customXml(para('a'))) + ranged('Ins', sdt(para('b')), 4) + ranged('MoveTo', sdt(para('c')), 5));
     const result = acceptChanges(doc);
@@ -94,6 +114,14 @@ describe('custom XML markup revision ranges (#1485)', () => {
     expect(count(doc, 'customXml')).toBe(0);
     expect(count(doc, 'sdt')).toBe(2);
   });
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.4
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.6
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.7
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.8
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.9
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.10
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.11
   test('a body range does not reach containers inside a text box story', () => {
     const box = `<w:p><w:r><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml"><v:textbox><w:txbxContent>${sdt(para('boxed'))}</w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>`;
     const doc = document(ranged('Del', customXml(box)));
@@ -103,6 +131,14 @@ describe('custom XML markup revision ranges (#1485)', () => {
     expect(count(doc, 'sdt')).toBe(1);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.4
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.6
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.7
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.8
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.9
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.10
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.11
   test('selective accept and reject leave every range untouched', () => {
     for (const op of [acceptChanges, rejectChanges]) {
       const doc = document(ranged('Del', customXml(para('a'))) + ranged('Ins', sdt(para('b')), 4));

@@ -1,10 +1,8 @@
-import { afterEach, describe, expect, vi } from 'vitest';
+import { afterEach, describe, expect, vi, test } from 'vitest';
 import path from 'node:path';
 import fs from 'node:fs/promises';
-import { testAllure } from './testing/allure-test.js';
 import { assertFailure, openSession, registerCleanup } from './testing/session-test-utils.js';
 
-const test = testAllure.epic('Document Editing').withLabels({ feature: 'Provider loading' });
 
 const providers = [
   {

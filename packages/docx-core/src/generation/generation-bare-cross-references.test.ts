@@ -1,18 +1,11 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { parseNumberingXml, resolveReferenceNumber } from '../primitives/numbering.js';
 import { parseXml } from '../primitives/xml.js';
 import { readZipText } from '../primitives/zip.js';
-import { testAllure } from '../testing/allure-test.js';
 import { generateDocx } from './compile.js';
 import { GenerationSpecError } from './errors.js';
 import { checkGeneratedPackage } from './structural-checks.js';
 import type { BlockSpec, DocumentSpec, InlineSpec, NumberingSpec, ParagraphSpec, StyleSpec } from './types.js';
-
-const TEST_FEATURE = 'add-created-bare-cross-reference-numbers';
-const test = testAllure.epic('Document Generation').withLabels({ feature: TEST_FEATURE });
-const refConforming = test
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.5.51' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.18' });
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const text = (value: string): InlineSpec => ({ kind: 'text', text: value });
@@ -92,7 +85,9 @@ function probe(references: InlineSpec[]): DocumentSpec {
 }
 
 describe('Traceability: generated bare cross-references', () => {
-  refConforming.openspec('[SDX-GEN-138] bare cross-references emit REF fields with the bare-number switch whose cached results drop the label words')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  test(
     'Scenario: bare cross-references emit REF fields with the bare-number switch whose cached results drop the label words',
     async () => {
       const spec = probe([
@@ -114,7 +109,9 @@ describe('Traceability: generated bare cross-references', () => {
     },
   );
 
-  refConforming.openspec('[SDX-GEN-139] a bare number keeps delimiters and number values and refuses text it cannot classify')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  test(
     'Scenario: a bare number keeps delimiters and number values and refuses text it cannot classify',
     async () => {
       // A level text without words: the bare number is the full one, its trailing period dropped.

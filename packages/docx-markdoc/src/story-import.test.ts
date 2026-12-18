@@ -1,8 +1,7 @@
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { OOXML, readZipText, parseXml } from '@usejunior/docx-core';
 import { COMPLETE_PAGE_FIELD, buildDocxFromBodyXml, buildDocxWithAncillaryParts } from '../../docx-core/src/testing/ooxml-fixtures.js';
-import { testAllure } from '../../docx-core/src/testing/allure-test.js';
 import { importDocxToMarkdoc } from './import.js';
 import { compileMarkdoc } from './compile.js';
 import { DocxMarkdocError } from './errors.js';
@@ -14,13 +13,6 @@ import { selectedStories } from './story-inventory.js';
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/header';
 const HEADER_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml';
 const W_NS = OOXML.W_NS;
-const TEST_FEATURE = 'Selected header and footer Markdoc authoring';
-const storyTest = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Issue 1034 selected running-story authoring',
-  severity: 'critical',
-}).openspec('add-markdoc-header-footer-authoring');
-
 async function sharedHeader(): Promise<Buffer> {
   return buildDocxWithAncillaryParts({
     bodyXml: '<w:p><w:pPr><w:sectPr><w:headerReference w:type="default" r:id="rIdHeader"/></w:sectPr></w:pPr><w:r><w:t>Body</w:t></w:r></w:p>',
@@ -46,7 +38,7 @@ async function singleHeader(headerContent: string): Promise<Buffer> {
 }
 
 describe('selected header/footer Markdoc import', () => {
-  storyTest('[SDX-MDOC-120] shared header is projected once with complete bindings', async () => {
+  test('[SDX-MDOC-120] shared header is projected once with complete bindings', async () => {
     const imported = await importDocxToMarkdoc(await sharedHeader());
     const ir = requireMarkdoc(imported.markdoc);
     expect(ir.source.paragraphs).toBe(1);
@@ -62,7 +54,7 @@ describe('selected header/footer Markdoc import', () => {
     expect(imported.markdoc.match(/\{% story /gu)).toHaveLength(1);
   });
 
-  storyTest('[SDX-MDOC-121] story anchors are globally unique and leave the caller source untouched', async () => {
+  test('[SDX-MDOC-121] story anchors are globally unique and leave the caller source untouched', async () => {
     const original = await sharedHeader();
     const preserved = Buffer.from(original);
     const imported = await importDocxToMarkdoc(original);
@@ -80,7 +72,7 @@ describe('selected header/footer Markdoc import', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  storyTest('[SDX-MDOC-122][SDX-MDOC-128] punctuation-adjacent header date edit projects to native revisions', async () => {
+  test('[SDX-MDOC-122][SDX-MDOC-128] punctuation-adjacent header date edit projects to native revisions', async () => {
     const imported = await importDocxToMarkdoc(await sharedHeader());
     const paragraph = requireMarkdoc(imported.markdoc).storyScaffold?.[0];
     if (!paragraph?.story) throw new Error('Expected an admitted header paragraph');
@@ -113,7 +105,7 @@ describe('selected header/footer Markdoc import', () => {
     expect(parseXml(cleanHeader!).documentElement.textContent).toContain('September 2, 2026');
   });
 
-  storyTest('[SDX-MDOC-123] a body anchor cannot be used through a declared story', async () => {
+  test('[SDX-MDOC-123] a body anchor cannot be used through a declared story', async () => {
     const imported = await importDocxToMarkdoc(await singleHeader('<w:p><w:r><w:t>Header text</w:t></w:r></w:p>'));
     const ir = requireMarkdoc(imported.markdoc);
     const markdoc = imported.markdoc + [
@@ -123,7 +115,7 @@ describe('selected header/footer Markdoc import', () => {
     await expect(compileMarkdoc(imported.anchoredSource, markdoc)).rejects.toMatchObject({ code: 'STORY_ANCHOR_MISMATCH' });
   });
 
-  storyTest('[SDX-MDOC-125] drawing-bearing story paragraph is read-only and has no operative anchor', async () => {
+  test('[SDX-MDOC-125] drawing-bearing story paragraph is read-only and has no operative anchor', async () => {
     const imported = await importDocxToMarkdoc(await singleHeader(
       '<w:p><w:r><w:t>Protected</w:t><w:drawing/></w:r></w:p>'
       + '<w:p><w:r><w:t>Editable</w:t></w:r></w:p>',
@@ -154,7 +146,7 @@ describe('selected header/footer Markdoc import', () => {
       .rejects.toMatchObject({ code: 'INVALID_MARKDOC' });
   });
 
-  storyTest('[SDX-MDOC-127] field-bearing paragraph deletion is rejected before replay', async () => {
+  test('[SDX-MDOC-127] field-bearing paragraph deletion is rejected before replay', async () => {
     for (const field of [COMPLETE_PAGE_FIELD, '<w:fldSimple w:instr="PAGE"><w:r><w:t>1</w:t></w:r></w:fldSimple>']) {
       const imported = await importDocxToMarkdoc(await singleHeader(
         `<w:p><w:r><w:t>Page </w:t></w:r>${field}</w:p><w:p><w:r><w:t>Keep</w:t></w:r></w:p>`,
@@ -169,7 +161,7 @@ describe('selected header/footer Markdoc import', () => {
     }
   });
 
-  storyTest('[SDX-MDOC-127] deleting the sole header paragraph is rejected in preflight', async () => {
+  test('[SDX-MDOC-127] deleting the sole header paragraph is rejected in preflight', async () => {
     const imported = await importDocxToMarkdoc(await singleHeader('<w:p><w:r><w:t>Only</w:t></w:r></w:p>'));
     const paragraph = requireMarkdoc(imported.markdoc).storyScaffold![0]!;
     const block = [`{% para story="${paragraph.story}" id="${paragraph.id}" fingerprint="${paragraph.fingerprint}" style="${paragraph.style}" %}`,
@@ -180,7 +172,7 @@ describe('selected header/footer Markdoc import', () => {
       .rejects.toMatchObject({ code: 'STORY_REQUIRES_PARAGRAPH' });
   });
 
-  storyTest('[SDX-MDOC-124] cumulative cell deletions fail with a typed preflight diagnostic', async () => {
+  test('[SDX-MDOC-124] cumulative cell deletions fail with a typed preflight diagnostic', async () => {
     const imported = await importDocxToMarkdoc(await singleHeader(
       '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2400"/></w:tblGrid><w:tr><w:tc><w:tcPr/>'
       + '<w:p><w:r><w:t>First</w:t></w:r></w:p><w:p><w:r><w:t>Last</w:t></w:r></w:p>'
@@ -198,7 +190,7 @@ describe('selected header/footer Markdoc import', () => {
       .rejects.toMatchObject({ code: 'UNSUPPORTED_STORY_EDIT' });
   });
 
-  storyTest('[SDX-MDOC-127] a header root cannot lose its final direct paragraph after a table', async () => {
+  test('[SDX-MDOC-127] a header root cannot lose its final direct paragraph after a table', async () => {
     const imported = await importDocxToMarkdoc(await singleHeader(
       '<w:p><w:r><w:t>Intro</w:t></w:r></w:p>'
       + '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2400"/></w:tblGrid><w:tr><w:tc><w:tcPr/><w:p><w:r><w:t>Cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl>'
@@ -213,7 +205,7 @@ describe('selected header/footer Markdoc import', () => {
       .rejects.toMatchObject({ code: 'STORY_REQUIRES_PARAGRAPH' });
   });
 
-  storyTest('[SDX-MDOC-127] deleting a hyperlink-bearing story paragraph is explicitly unsupported', async () => {
+  test('[SDX-MDOC-127] deleting a hyperlink-bearing story paragraph is explicitly unsupported', async () => {
     const imported = await importDocxToMarkdoc(await singleHeader(
       '<w:p><w:hyperlink w:anchor="destination"><w:r><w:t>Link</w:t></w:r></w:hyperlink></w:p>'
       + '<w:p><w:r><w:t>Keep</w:t></w:r></w:p>',
@@ -227,7 +219,7 @@ describe('selected header/footer Markdoc import', () => {
       .rejects.toMatchObject({ code: 'UNSUPPORTED_STORY_HYPERLINK_EDIT' });
   });
 
-  storyTest('[SDX-MDOC-125][SDX-MDOC-128] text box is read-only while adjacent ordinary text remains editable', async () => {
+  test('[SDX-MDOC-125][SDX-MDOC-128] text box is read-only while adjacent ordinary text remains editable', async () => {
     const box = '<w:p><w:r><w:drawing xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"'
       + ' xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"'
       + ' xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">'
@@ -246,7 +238,7 @@ describe('selected header/footer Markdoc import', () => {
     expect(result.certificate.storyProjections?.[0]?.passed).toBe(true);
   });
 
-  storyTest('[SDX-MDOC-125] AlternateContent fallback does not duplicate a logical text box', async () => {
+  test('[SDX-MDOC-125] AlternateContent fallback does not duplicate a logical text box', async () => {
     const box = '<w:p><w:r><mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">'
       + '<mc:Choice Requires="wps"><w:drawing><w:txbxContent><w:p><w:r><w:t>Box text</w:t></w:r></w:p></w:txbxContent></w:drawing></mc:Choice>'
       + '<mc:Fallback><w:pict><w:txbxContent><w:p><w:r><w:t>Box text</w:t></w:r></w:p></w:txbxContent></w:pict></mc:Fallback>'
@@ -257,7 +249,7 @@ describe('selected header/footer Markdoc import', () => {
     expect(ir.storyReadOnly?.map((paragraph) => paragraph.ordinal)).toEqual([0, 1]);
   });
 
-  storyTest('[SDX-MDOC-125] a table cell inside a text box is read-only, not a physical story cell', async () => {
+  test('[SDX-MDOC-125] a table cell inside a text box is read-only, not a physical story cell', async () => {
     const box = '<w:p><w:r><w:drawing><w:txbxContent><w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2400"/></w:tblGrid>'
       + '<w:tr><w:tc><w:tcPr/><w:p><w:bookmarkStart w:id="80" w:name="_bk_nested"/>'
       + '<w:r><w:t>Nested cell</w:t></w:r><w:bookmarkEnd w:id="80"/></w:p></w:tc></w:tr>'
@@ -274,7 +266,7 @@ describe('selected header/footer Markdoc import', () => {
       .rejects.toMatchObject({ code: 'UNSUPPORTED_STORY_CONTENT', message: expect.stringContaining('read-only nested content') });
   });
 
-  storyTest('[SDX-MDOC-125] horizontal-merge continuation cell stays read-only', async () => {
+  test('[SDX-MDOC-125] horizontal-merge continuation cell stays read-only', async () => {
     const source = await singleHeader(
       '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="1200"/><w:gridCol w:w="1200"/></w:tblGrid>'
       + '<w:tr><w:tc><w:tcPr><w:hMerge w:val="restart"/></w:tcPr><w:p><w:r><w:t>Visible</w:t></w:r></w:p></w:tc>'
@@ -287,7 +279,7 @@ describe('selected header/footer Markdoc import', () => {
     expect(ir.storyReadOnly?.map((paragraph) => paragraph.reason)).toEqual(['hMerge']);
   });
 
-  storyTest('[SDX-MDOC-124] existing header cell admits replacement, insertion, and safe deletion', async () => {
+  test('[SDX-MDOC-124] existing header cell admits replacement, insertion, and safe deletion', async () => {
     const source = await singleHeader(
       '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2400"/></w:tblGrid>'
       + '<w:tr><w:tc><w:tcPr/><w:p><w:r><w:t>Cell A</w:t></w:r></w:p>'
@@ -327,13 +319,13 @@ describe('selected header/footer Markdoc import', () => {
     }
   });
 
-  storyTest('[SDX-MDOC-126] partial alias closure is rejected before mutation', async () => {
+  test('[SDX-MDOC-126] partial alias closure is rejected before mutation', async () => {
     const imported = await importDocxToMarkdoc(await sharedHeader());
     const shortened = imported.markdoc.replace('bindings="0:default,1:default"', 'bindings="0:default"');
     await expect(compileMarkdoc(imported.anchoredSource, shortened)).rejects.toMatchObject({ code: 'STORY_TOPOLOGY_DRIFT' });
   });
 
-  storyTest('[SDX-MDOC-127] side-story rationale cannot materialize an external Word comment', async () => {
+  test('[SDX-MDOC-127] side-story rationale cannot materialize an external Word comment', async () => {
     const imported = await importDocxToMarkdoc(await singleHeader('<w:p><w:r><w:t>Header text</w:t></w:r></w:p>'));
     const ir = requireMarkdoc(imported.markdoc);
     const markdoc = imported.markdoc + [
@@ -344,7 +336,7 @@ describe('selected header/footer Markdoc import', () => {
     await expect(compileMarkdoc(imported.anchoredSource, markdoc)).rejects.toMatchObject({ code: 'STORY_COMMENT_UNSUPPORTED' });
   });
 
-  storyTest('[SDX-MDOC-129] body-only canonical import remains story-free', async () => {
+  test('[SDX-MDOC-129] body-only canonical import remains story-free', async () => {
     const imported = await importDocxToMarkdoc(await buildDocxFromBodyXml('<w:p><w:r><w:t>Body only</w:t></w:r></w:p>'));
     expect(imported.markdoc).not.toContain('{% story ');
     const ir = requireMarkdoc(imported.markdoc);
@@ -353,7 +345,7 @@ describe('selected header/footer Markdoc import', () => {
     expect((await compileMarkdoc(imported.anchoredSource, imported.markdoc)).certificate.passed).toBe(true);
   });
 
-  storyTest('[SDX-MDOC-120] first, even, default and orphan bindings are inventoried without filenames', async () => {
+  test('[SDX-MDOC-120] first, even, default and orphan bindings are inventoried without filenames', async () => {
     const source = await buildDocxWithAncillaryParts({
       bodyXml: '<w:p><w:r><w:t>Body</w:t></w:r></w:p>',
       sectPrXml: '<w:sectPr><w:headerReference w:type="default" r:id="rIdHeader"/>'
@@ -373,7 +365,7 @@ describe('selected header/footer Markdoc import', () => {
     expect(imported.markdoc).not.toContain('Orphan');
   });
 
-  storyTest('[SDX-MDOC-120][SDX-MDOC-128] title-page first and even selectors remain separate physical stories', async () => {
+  test('[SDX-MDOC-120][SDX-MDOC-128] title-page first and even selectors remain separate physical stories', async () => {
     const selectors = ['default', 'first', 'even'] as const;
     const source = await buildDocxWithAncillaryParts({
       bodyXml: '<w:p><w:r><w:t>Body</w:t></w:r></w:p>',
@@ -402,7 +394,7 @@ describe('selected header/footer Markdoc import', () => {
     expect(parseXml((await readZipText(result.clean, 'word/header3.xml'))!).documentElement.textContent).toContain('even text');
   });
 
-  storyTest('[SDX-MDOC-127] existing section-property revisions reject operative story edits', async () => {
+  test('[SDX-MDOC-127] existing section-property revisions reject operative story edits', async () => {
     const source = await buildDocxWithAncillaryParts({
       bodyXml: '<w:p><w:r><w:t>Body</w:t></w:r></w:p>',
       sectPrXml: '<w:sectPr><w:headerReference w:type="default" r:id="rIdHeader"/>'
@@ -424,7 +416,7 @@ describe('selected header/footer Markdoc import', () => {
       .rejects.toMatchObject({ code: 'EXISTING_REVISIONS_WITH_OPERATIVE_EDITS_UNSUPPORTED' });
   });
 
-  storyTest('[SDX-MDOC-123][SDX-MDOC-127] selector changes invalidate the pinned source', async () => {
+  test('[SDX-MDOC-123][SDX-MDOC-127] selector changes invalidate the pinned source', async () => {
     const imported = await importDocxToMarkdoc(await singleHeader('<w:p><w:r><w:t>Header</w:t></w:r></w:p>'));
     const zip = await JSZip.loadAsync(imported.anchoredSource);
     const documentXml = await zip.file('word/document.xml')!.async('string');
@@ -444,7 +436,7 @@ describe('selected header/footer Markdoc import', () => {
     await expect(compileMarkdoc(changed, rehashedMarkdoc)).rejects.toMatchObject({ code: 'STORY_TOPOLOGY_DRIFT' });
   });
 
-  storyTest('[SDX-MDOC-127] even-odd settings changes invalidate the pinned source', async () => {
+  test('[SDX-MDOC-127] even-odd settings changes invalidate the pinned source', async () => {
     const source = await buildDocxWithAncillaryParts({
       bodyXml: '<w:p><w:r><w:t>Body</w:t></w:r></w:p>',
       sectPrXml: '<w:sectPr><w:headerReference w:type="even" r:id="rIdHeader"/></w:sectPr>',
@@ -470,7 +462,7 @@ describe('selected header/footer Markdoc import', () => {
     await expect(compileMarkdoc(changed, imported.markdoc)).rejects.toMatchObject({ code: 'SOURCE_HASH_DRIFT' });
   });
 
-  storyTest('[SDX-MDOC-122] ordinary text beside a PAGE field can change without changing the field', async () => {
+  test('[SDX-MDOC-122] ordinary text beside a PAGE field can change without changing the field', async () => {
     const original = await singleHeader(`<w:p><w:r><w:t>Draft 17 September — page </w:t></w:r>${COMPLETE_PAGE_FIELD}<w:r><w:t>.</w:t></w:r></w:p>`);
     const imported = await importDocxToMarkdoc(original);
     const paragraph = requireMarkdoc(imported.markdoc).storyScaffold?.[0];
@@ -489,7 +481,7 @@ describe('selected header/footer Markdoc import', () => {
     expect(tracked).toContain('w:ins');
   });
 
-  storyTest('[SDX-MDOC-128] retained header text can lose placeholder highlighting without text replacement', async () => {
+  test('[SDX-MDOC-128] retained header text can lose placeholder highlighting without text replacement', async () => {
     const imported = await importDocxToMarkdoc(await singleHeader(
       '<w:p><w:r><w:rPr><w:highlight w:val="yellow"/></w:rPr><w:t>Placeholder</w:t></w:r></w:p>',
     ));
@@ -509,7 +501,7 @@ describe('selected header/footer Markdoc import', () => {
     expect(tracked).not.toContain('<w:ins');
   });
 
-  storyTest('[SDX-MDOC-127] edit intersecting a preserved PAGE result fails before publication', async () => {
+  test('[SDX-MDOC-127] edit intersecting a preserved PAGE result fails before publication', async () => {
     const imported = await importDocxToMarkdoc(await singleHeader(
       `<w:p><w:r><w:t>Page </w:t></w:r>${COMPLETE_PAGE_FIELD}<w:r><w:t>.</w:t></w:r></w:p>`,
     ));

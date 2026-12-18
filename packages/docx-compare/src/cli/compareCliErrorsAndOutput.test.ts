@@ -3,10 +3,9 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterAll, describe, expect } from 'vitest';
+import { afterAll, describe, expect, test } from 'vitest';
 import type { CompareResult } from '../compare-types.js';
 import { ComparisonError, ComparisonInputError, ComparisonTimeoutError, comparisonOptionError } from '../errors.js';
-import { testAllure } from '../testing/allure-test.js';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import {
   COMPARE_CLI_EXIT_CODES,
@@ -15,7 +14,6 @@ import {
   runCompareCli,
 } from './compare-two.js';
 
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'CLI Errors And Output Safety' });
 
 const CLI_SOURCE_PATH = join(dirname(fileURLToPath(import.meta.url)), 'index.ts');
 const PACKAGE_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', '..');

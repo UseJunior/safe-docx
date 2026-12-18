@@ -1,11 +1,9 @@
-import { describe, expect } from 'vitest';
-import { testAllure, type AllureBddContext } from './helpers/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import JSZip from 'jszip';
 import { DocxDocument } from '../src/primitives/document.js';
 import { DocxZip } from '../src/primitives/zip.js';
 import { getParagraphBookmarkId } from '../src/primitives/bookmarks.js';
 
-const test = testAllure.epic('DOCX Primitives').withLabels({ feature: 'Document' });
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -33,18 +31,18 @@ async function getDocumentXmlFromBuffer(buffer: Buffer): Promise<string> {
 }
 
 describe('document branch coverage', () => {
-  test('replaceText throws explicit errors for missing paragraph, no match, and multiple matches', async ({ given, when, then, and }: AllureBddContext) => {
+  test('replaceText throws explicit errors for missing paragraph, no match, and multiple matches', async () => {
     let doc!: DocxDocument;
     let paraId!: string;
 
-    await given('a document with a paragraph containing "foo foo"', async () => {
+    {
       const buffer = await makeDocxBuffer(`<w:p><w:r><w:t>foo foo</w:t></w:r></w:p>`);
       doc = await DocxDocument.load(buffer);
       doc.insertParagraphBookmarks('mcp_replace_errors');
       paraId = doc.readParagraphs().paragraphs[0]!.id;
-    });
+    }
 
-    await then('replaceText with a missing paragraph ID throws "Paragraph not found"', () => {
+    {
       expect(() => {
         doc.replaceText({
           targetParagraphId: '_bk_missing',
@@ -52,9 +50,9 @@ describe('document branch coverage', () => {
           replaceText: 'bar',
         });
       }).toThrow('Paragraph not found');
-    });
+    }
 
-    await and('replaceText with text not in the paragraph throws "Text not found"', () => {
+    {
       expect(() => {
         doc.replaceText({
           targetParagraphId: paraId,
@@ -62,9 +60,9 @@ describe('document branch coverage', () => {
           replaceText: 'bar',
         });
       }).toThrow('Text not found');
-    });
+    }
 
-    await and('replaceText with ambiguous match throws "Multiple matches"', () => {
+    {
       expect(() => {
         doc.replaceText({
           targetParagraphId: paraId,
@@ -72,22 +70,22 @@ describe('document branch coverage', () => {
           replaceText: 'bar',
         });
       }).toThrow('Multiple matches');
-    });
+    }
   });
 
-  test('insertParagraph preserves spacing and emits tab/line-break run elements', async ({ given, when, then }: AllureBddContext) => {
+  test('insertParagraph preserves spacing and emits tab/line-break run elements', async () => {
     let doc!: DocxDocument;
     let anchorId!: string;
     let xml!: string;
 
-    await given('a document with a single Anchor paragraph', async () => {
+    {
       const buffer = await makeDocxBuffer(`<w:p><w:r><w:t>Anchor</w:t></w:r></w:p>`);
       doc = await DocxDocument.load(buffer);
       doc.insertParagraphBookmarks('mcp_insert_spacing');
       anchorId = doc.readParagraphs().paragraphs[0]!.id;
-    });
+    }
 
-    await when('a paragraph with leading space, tab, line-break, and trailing space is inserted', async () => {
+    {
       doc.insertParagraph({
         positionalAnchorNodeId: anchorId,
         relativePosition: 'AFTER',
@@ -96,22 +94,20 @@ describe('document branch coverage', () => {
 
       const saved = await doc.toBuffer({ cleanBookmarks: false });
       xml = await getDocumentXmlFromBuffer(saved.buffer);
-    });
+    }
 
-    await then('the serialized XML preserves space, tab, and line-break elements', () => {
-      expect(xml).toContain('xml:space="preserve"');
-      expect(xml).toContain('<w:tab');
-      expect(xml).toContain('<w:br');
-    });
+    expect(xml).toContain('xml:space="preserve"');
+    expect(xml).toContain('<w:tab');
+    expect(xml).toContain('<w:br');
   });
 
-  test('insertParagraph handles anchors without visible text runs and without any runs', async ({ given, when, then, and }: AllureBddContext) => {
+  test('insertParagraph handles anchors without visible text runs and without any runs', async () => {
     let fieldOnlyDoc!: DocxDocument;
     let fieldAnchor!: string | undefined;
     let noRunDoc!: DocxDocument;
     let noRunAnchor!: string | undefined;
 
-    await given('a document whose only paragraph contains only field chars', async () => {
+    {
       const fieldOnlyBuffer = await makeDocxBuffer(
         `<w:p>` +
           `<w:r><w:fldChar w:fldCharType="begin"/></w:r>` +
@@ -122,41 +118,41 @@ describe('document branch coverage', () => {
       fieldOnlyDoc.insertParagraphBookmarks('mcp_field_only');
       fieldAnchor = getParagraphBookmarkId(fieldOnlyDoc.getParagraphs()[0]!);
       expect(fieldAnchor).toBeTruthy();
-    });
+    }
 
-    await when('insertParagraph AFTER a field-only anchor', () => {
+    {
       const insertedField = fieldOnlyDoc.insertParagraph({
         positionalAnchorNodeId: fieldAnchor!,
         relativePosition: 'AFTER',
         newText: 'Inserted from field-only anchor',
       });
       expect(insertedField.newParagraphIds).toHaveLength(1);
-    });
+    }
 
-    await given('a document whose only paragraph has no runs at all', async () => {
+    {
       const noRunBuffer = await makeDocxBuffer(`<w:p></w:p>`);
       noRunDoc = await DocxDocument.load(noRunBuffer);
       noRunDoc.insertParagraphBookmarks('mcp_no_runs');
       noRunAnchor = getParagraphBookmarkId(noRunDoc.getParagraphs()[0]!);
       expect(noRunAnchor).toBeTruthy();
-    });
+    }
 
-    await when('insertParagraph AFTER a no-run anchor', () => {
+    {
       const insertedNoRun = noRunDoc.insertParagraph({
         positionalAnchorNodeId: noRunAnchor!,
         relativePosition: 'AFTER',
         newText: 'Inserted from no-run anchor',
       });
       expect(insertedNoRun.newParagraphIds).toHaveLength(1);
-    });
+    }
   });
 
-  test('load parses optional parts and buildDocumentView cache respects option keying', async ({ given, when, then, and }: AllureBddContext) => {
+  test('load parses optional parts and buildDocumentView cache respects option keying', async () => {
     let doc!: DocxDocument;
     let fmtOff!: ReturnType<DocxDocument['buildDocumentView']>;
     let fmtOn!: ReturnType<DocxDocument['buildDocumentView']>;
 
-    await given('a document with a hyperlink, footnote reference, and optional part files', async () => {
+    {
       const buffer = await makeDocxBuffer(
         `<w:p>` +
           `<w:hyperlink r:id="rId1"><w:r><w:t>Link</w:t></w:r></w:hyperlink>` +
@@ -186,23 +182,19 @@ describe('document branch coverage', () => {
 
       doc = await DocxDocument.load(buffer);
       doc.insertParagraphBookmarks('mcp_optional_parts');
-    });
+    }
 
-    await when('buildDocumentView is called with different option combinations', () => {
-      fmtOff = doc.buildDocumentView({ includeSemanticTags: false, showFormatting: false });
-      fmtOn = doc.buildDocumentView({ includeSemanticTags: true, showFormatting: true });
-    });
+    fmtOff = doc.buildDocumentView({ includeSemanticTags: false, showFormatting: false });
+    fmtOn = doc.buildDocumentView({ includeSemanticTags: true, showFormatting: true });
 
-    await then('different options produce different cached entries', () => {
+    {
       const fmtOnCached = doc.buildDocumentView({ includeSemanticTags: true, showFormatting: true });
       expect(fmtOn.nodes).not.toBe(fmtOff.nodes);
       expect(fmtOnCached.nodes).toBe(fmtOn.nodes);
-    });
+    }
 
-    await and('semantic view includes hyperlink URL, link text, and footnote marker', () => {
-      expect(fmtOn.nodes[0]!.tagged_text).toContain('https://example.com');
-      expect(fmtOn.nodes[0]!.tagged_text).toContain('Link');
-      expect(fmtOn.nodes[0]!.tagged_text).toContain('[^1]');
-    });
+    expect(fmtOn.nodes[0]!.tagged_text).toContain('https://example.com');
+    expect(fmtOn.nodes[0]!.tagged_text).toContain('Link');
+    expect(fmtOn.nodes[0]!.tagged_text).toContain('[^1]');
   });
 });

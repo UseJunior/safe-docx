@@ -6,7 +6,7 @@ below maps a stable serial ID to a section identifier, a vendored schema
 declaration, and the prose summary that appears in `CONFORMANCE.md`.
 
 The format is independent of any change-management tool so the registry can
-outlive a future migration off OpenSpec. Entries are parsed by
+keep normative citations independent of design history. Entries are parsed by
 `scripts/check_conformance_citations.mjs` and rendered into
 `spec-compliance/CONFORMANCE.md` by `scripts/generate_conformance_doc.mjs`.
 

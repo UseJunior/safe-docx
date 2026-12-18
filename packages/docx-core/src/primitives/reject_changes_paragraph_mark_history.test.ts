@@ -8,9 +8,8 @@
  * author's formatting history restores the snapshot and leaves the other
  * author's break revision byte-untouched, in schema order.
  */
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { XMLSerializer } from '@xmldom/xmldom';
-import { testAllure } from '../testing/allure-test.js';
 import { parseXml, serializeXml } from './xml.js';
 import { acceptChanges } from './accept_changes.js';
 import { rejectChanges } from './reject_changes.js';
@@ -19,8 +18,6 @@ import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import { DocxArchive } from '../shared/docx/DocxArchive.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Paragraph-mark history preservation' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.30' });
 
 const MARKS = ['ins', 'del', 'moveFrom', 'moveTo'] as const;
 type Mark = typeof MARKS[number];
@@ -49,6 +46,7 @@ const firstByName = (doc: Document, name: string) => doc.getElementsByTagNameNS(
 
 describe('selective reject of a paragraph-mark rPrChange beside a foreign break marker (#991)', () => {
   for (const kind of MARKS) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.30
     test(`rejecting AI leaves the Human ${kind} mark byte-identical and restores the snapshot in schema order`, () => {
       const doc = parseXml(fixture(kind));
       const before = subtree(firstByName(doc, kind)!);
@@ -64,6 +62,7 @@ describe('selective reject of a paragraph-mark rPrChange beside a foreign break 
       expect(doc.getElementsByTagNameNS(W, 'b')).toHaveLength(0);
     });
 
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.30
     test(`rejecting Human resolves the ${kind} mark and leaves the AI history byte-identical`, () => {
       const doc = parseXml(fixture(kind));
       const before = subtree(firstByName(doc, 'rPrChange')!);
@@ -77,6 +76,7 @@ describe('selective reject of a paragraph-mark rPrChange beside a foreign break 
       expect(texts(doc)).toEqual(kind === 'ins' || kind === 'moveTo' ? ['AB'] : ['A', 'B']);
     });
 
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.30
     test(`a filter matching neither author leaves the ${kind} fixture byte-identical`, () => {
       const doc = parseXml(fixture(kind));
       const before = serializeXml(doc);
@@ -85,6 +85,7 @@ describe('selective reject of a paragraph-mark rPrChange beside a foreign break 
       expect(serializeXml(doc)).toBe(before);
     });
 
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.30
     test(`a filter matching both authors consumes the ${kind} mark and the history like Reject All`, () => {
       const input = wrap(marked(marker(kind, 'AI') + '<w:b/>' + history()) + following);
       const selective = parseXml(input);
@@ -96,6 +97,7 @@ describe('selective reject of a paragraph-mark rPrChange beside a foreign break 
       expect(texts(selective)).toEqual(kind === 'ins' || kind === 'moveTo' ? ['AB'] : ['A', 'B']);
     });
 
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.30
     test(`the surviving Human ${kind} mark can be rejected after the AI history was rejected`, () => {
       const doc = parseXml(fixture(kind));
       rejectChanges(doc, { filter: byAuthor('AI') });
@@ -106,6 +108,7 @@ describe('selective reject of a paragraph-mark rPrChange beside a foreign break 
       if (kind === 'del' || kind === 'moveFrom') expect(childNames(markRPr(paragraphs(doc)[0]!))).toEqual(['i']);
     });
 
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.30
     test(`the surviving Human ${kind} mark can be accepted after the AI history was rejected`, () => {
       const doc = parseXml(fixture(kind));
       rejectChanges(doc, { filter: byAuthor('AI') });
@@ -118,6 +121,7 @@ describe('selective reject of a paragraph-mark rPrChange beside a foreign break 
     });
   }
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.30
   test('nested rollback: pPrChange and rPrChange by AI both revert while the Human ins mark survives', () => {
     const pPrChange = `<w:jc w:val="center"/><w:pPrChange w:id="3" w:author="AI" ${DT}><w:pPr><w:jc w:val="right"/></w:pPr></w:pPrChange>`;
     const doc = parseXml(wrap(marked(marker('ins') + '<w:b/>' + history('AI', '<w:rPr><w:i/><w:color w:val="FF0000"/></w:rPr>'), pPrChange) + following));
@@ -134,6 +138,7 @@ describe('selective reject of a paragraph-mark rPrChange beside a foreign break 
     for (const name of ['pPrChange', 'rPrChange', 'b']) expect(doc.getElementsByTagNameNS(W, name)).toHaveLength(0);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.30
   test('a snapshot that repeats the live marker yields exactly one marker, the live one', () => {
     const stale = marker('ins').replace(DT, 'w:date="2020-01-01T00:00:00Z"');
     const doc = parseXml(wrap(marked(marker('ins') + '<w:b/>' + history('AI', `<w:rPr>${stale}<w:i/></w:rPr>`)) + following));
@@ -146,6 +151,7 @@ describe('selective reject of a paragraph-mark rPrChange beside a foreign break 
     expect(childNames(markRPr(paragraphs(doc)[0]!))).toEqual(['ins', 'i']);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.30
   test('a snapshot-less rPrChange still keeps the foreign marker instead of dropping the whole rPr', () => {
     const doc = parseXml(wrap(marked(marker('del') + '<w:b/>' + `<w:rPrChange w:id="1" w:author="AI" ${DT}/>`) + following));
     const before = subtree(firstByName(doc, 'del')!);
@@ -157,6 +163,7 @@ describe('selective reject of a paragraph-mark rPrChange beside a foreign break 
     expect(doc.getElementsByTagNameNS(W, 'rPrChange')).toHaveLength(0);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.30
   test('a run-level rPrChange is unaffected: the run rPr is still replaced by its snapshot', () => {
     const doc = parseXml(wrap(`<w:p><w:r><w:rPr><w:b/>${history()}</w:rPr><w:t>A</w:t></w:r></w:p>`));
     rejectChanges(doc, { filter: byAuthor('AI') });
@@ -164,6 +171,7 @@ describe('selective reject of a paragraph-mark rPrChange beside a foreign break 
   });
 
   for (const kind of MARKS) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.30
     test(`package round trip: rejectAIEdits by author keeps the Human ${kind} mark in document.xml`, async () => {
       const buffer = await buildDocxFromBodyXml(marked(marker(kind) + '<w:b/>' + history()) + following);
       const doc = await DocxDocument.load(buffer);

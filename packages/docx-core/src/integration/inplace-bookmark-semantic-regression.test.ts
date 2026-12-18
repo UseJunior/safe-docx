@@ -1,5 +1,4 @@
-import { beforeAll, describe, expect } from 'vitest';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
+import { beforeAll, describe, expect, test } from 'vitest';
 import { readFile } from 'fs/promises';
 import { dirname, join } from 'path';
 import { compareDocuments } from '@usejunior/docx-compare';
@@ -40,11 +39,11 @@ const projectRoot = join(integrationDir, '../../../..');
 
 const SYNTHETIC_INPLACE_ORIGINAL_DOC = join(
   integrationDir,
-  '../testing/fixtures/split-run-boundary-change/original.docx'
+  '../../../docx-compare/src/testing/fixtures/split-run-boundary-change/original.docx'
 );
 const SYNTHETIC_INPLACE_REVISED_DOC = join(
   integrationDir,
-  '../testing/fixtures/split-run-boundary-change/revised.docx'
+  '../../../docx-compare/src/testing/fixtures/split-run-boundary-change/revised.docx'
 );
 const ILPA_ORIGINAL_DOC = join(
   projectRoot,
@@ -188,12 +187,8 @@ async function runInplaceComparison(originalPath: string, revisedPath: string): 
   };
 }
 
-const test = testAllure.epic('Document Comparison').withLabels({
-  feature: 'Bookmark Semantic Regression',
-  severity: 'critical',
-});
 
-describe('Inplace bookmark semantic regression coverage (Allure)', () => {
+describe('Inplace bookmark semantic regression coverage', () => {
   let synthetic: InplaceRun;
   let ilpa: InplaceRun;
 
@@ -206,84 +201,53 @@ describe('Inplace bookmark semantic regression coverage (Allure)', () => {
 
   test(
     'Synthetic/inplace keeps read_text parity without fallback',
-    async ({ given, when, then, attachPrettyJson }: AllureBddContext) => {
-      await given('synthetic output from inplace reconstruction', async () => {
-        await attachPrettyJson('synthetic-reconstruction-metadata.json', {
-          engine: synthetic.engine,
-        });
-      });
+    async () => {
 
-      await when('the output is projected through Accept All and Reject All', () => {
-        assertReadTextParity(synthetic.revisedXml, synthetic.acceptedXml, 'Synthetic/inplace/accept-all');
-        assertReadTextParity(synthetic.originalXml, synthetic.rejectedXml, 'Synthetic/inplace/reject-all');
-      });
+      assertReadTextParity(synthetic.revisedXml, synthetic.acceptedXml, 'Synthetic/inplace/accept-all');
+      assertReadTextParity(synthetic.originalXml, synthetic.rejectedXml, 'Synthetic/inplace/reject-all');
 
-      await then('tagged publication is retained', () => {
-        expect(synthetic.engine).toBe('tagged-tree');
-      });
+      expect(synthetic.engine).toBe('tagged-tree');
     },
     180000
   );
 
   test(
     'Synthetic/inplace preserves semantic bookmark parity',
-    async ({ given, when, then, attachPrettyJson }: AllureBddContext) => {
+    async () => {
       let acceptedExpected: BookmarkSemanticDiagnostics;
       let acceptedActual: BookmarkSemanticDiagnostics;
       let rejectedExpected: BookmarkSemanticDiagnostics;
       let rejectedActual: BookmarkSemanticDiagnostics;
 
-      await given('semantic bookmark diagnostics for synthetic baselines and projections', async () => {
-        acceptedExpected = bookmarkDiagnostics(synthetic.revisedXml);
-        acceptedActual = bookmarkDiagnostics(synthetic.acceptedXml);
-        rejectedExpected = bookmarkDiagnostics(synthetic.originalXml);
-        rejectedActual = bookmarkDiagnostics(synthetic.rejectedXml);
+      acceptedExpected = bookmarkDiagnostics(synthetic.revisedXml);
+      acceptedActual = bookmarkDiagnostics(synthetic.acceptedXml);
+      rejectedExpected = bookmarkDiagnostics(synthetic.originalXml);
+      rejectedActual = bookmarkDiagnostics(synthetic.rejectedXml);
 
-        await attachPrettyJson('synthetic-bookmark-diagnostics.json', {
-          acceptExpected: acceptedExpected,
-          acceptActual: acceptedActual,
-          rejectExpected: rejectedExpected,
-          rejectActual: rejectedActual,
-        });
-      });
+      assertSemanticBookmarkParity(
+        acceptedExpected!,
+        acceptedActual!,
+        'Synthetic/inplace/accept-all/semantic-bookmarks'
+      );
+      assertSemanticBookmarkParity(
+        rejectedExpected!,
+        rejectedActual!,
+        'Synthetic/inplace/reject-all/semantic-bookmarks'
+      );
 
-      await when('parity checks ignore strict bookmark ID identity', () => {
-        assertSemanticBookmarkParity(
-          acceptedExpected!,
-          acceptedActual!,
-          'Synthetic/inplace/accept-all/semantic-bookmarks'
-        );
-        assertSemanticBookmarkParity(
-          rejectedExpected!,
-          rejectedActual!,
-          'Synthetic/inplace/reject-all/semantic-bookmarks'
-        );
-      });
-
-      await then('semantic bookmark parity holds for both projections', () => {
-        expect(acceptedActual!.unresolvedReferenceNames).toEqual(acceptedExpected!.unresolvedReferenceNames);
-        expect(rejectedActual!.unresolvedReferenceNames).toEqual(rejectedExpected!.unresolvedReferenceNames);
-      });
+      expect(acceptedActual!.unresolvedReferenceNames).toEqual(acceptedExpected!.unresolvedReferenceNames);
+      expect(rejectedActual!.unresolvedReferenceNames).toEqual(rejectedExpected!.unresolvedReferenceNames);
     },
     180000
   );
 
   test(
     'ILPA/inplace keeps read_text parity (v0.3: improved matching allows inplace)',
-    async ({ given, then, and, attachPrettyJson }: AllureBddContext) => {
-      await given('ILPA output from requested inplace reconstruction', async () => {
-        await attachPrettyJson('ilpa-reconstruction-metadata.json', {
-          engine: ilpa.engine,
-        });
-      });
+    async () => {
 
-      await then('comparison succeeds through tagged publication', () => {
-        expect(ilpa.engine).toBe('tagged-tree');
-      });
+      expect(ilpa.engine).toBe('tagged-tree');
 
-      await and('read_text parity holds after accept all', () => {
-        assertReadTextParity(ilpa.revisedXml, ilpa.acceptedXml, 'ILPA/inplace/accept-all');
-      });
+      assertReadTextParity(ilpa.revisedXml, ilpa.acceptedXml, 'ILPA/inplace/accept-all');
     },
     180000
   );

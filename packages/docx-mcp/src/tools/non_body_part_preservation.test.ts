@@ -1,5 +1,4 @@
-import { describe, expect } from 'vitest';
-import { testAllure as test, type AllureBddContext } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import fs from 'node:fs/promises';
 import { DocxZip } from '@usejunior/docx-core';
 
@@ -24,7 +23,7 @@ async function readZipTextParts(filePath: string, parts: string[]): Promise<Reco
 describe('format_layout: non-body part preservation', () => {
   registerCleanup();
 
-  test('editing layout in document.xml does not mutate non-body package parts', async ({ given, when, then, and }: AllureBddContext) => {
+  test('editing layout in document.xml does not mutate non-body package parts', async () => {
     const documentXml =
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
       `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">` +
@@ -79,15 +78,13 @@ describe('format_layout: non-body part preservation', () => {
     let formatted: Awaited<ReturnType<typeof formatLayout>>;
     let saved: Awaited<ReturnType<typeof save>>;
 
-    await given('a document with header, footer, footnotes, comments, customXml, and core.xml parts', async () => {
-      opened = await openSession([], {
-        xml: documentXml,
-        extraFiles,
-        prefix: 'safe-docx-non-body-preservation-',
-      });
+    opened = await openSession([], {
+      xml: documentXml,
+      extraFiles,
+      prefix: 'safe-docx-non-body-preservation-',
     });
 
-    await when('formatLayout mutates table row height and cell padding, then saves clean', async () => {
+    {
       formatted = await formatLayout(opened.mgr, {
         file_path: opened.filePath,
         row_height: {
@@ -121,9 +118,9 @@ describe('format_layout: non-body part preservation', () => {
         clean_bookmarks: true,
       });
       assertSuccess(saved, 'save');
-    });
+    }
 
-    await then('all non-body package parts are byte-identical to the input', async () => {
+    {
       const nonBodyParts = [
         'word/header1.xml',
         'word/footer1.xml',
@@ -137,12 +134,12 @@ describe('format_layout: non-body part preservation', () => {
       for (const part of nonBodyParts) {
         expect(after[part]).toBe(before[part]);
       }
-    });
-    await and('document.xml contains the layout mutations', async () => {
+    }
+    {
       const outZip = await DocxZip.load(await fs.readFile(outputPath) as Buffer);
       const outDocumentXml = await outZip.readText('word/document.xml');
       expect(outDocumentXml.includes('w:trHeight')).toBe(true);
       expect(outDocumentXml.includes('w:tcMar')).toBe(true);
-    });
+    }
   });
 });

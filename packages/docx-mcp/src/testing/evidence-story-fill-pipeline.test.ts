@@ -6,21 +6,9 @@
  *   2. Replace placeholders with real values from a JSON payload
  *   3. Download the filled document
  *   4. Verify the output DOCX contains the expected content
- *
- * Allure artifacts attached:
- *   - JSON fill payload (syntax-highlighted)
- *   - Output DOCX file (binary attachment)
- *   - Before/after document content (text)
  */
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import fs from 'node:fs/promises';
-import {
-  itAllure as it,
-  allureStep,
-  allureAttachment,
-  allureJsonAttachment,
-  type AllureBddContext,
-} from './allure-test.js';
 import { replaceText } from '../tools/replace_text.js';
 import { readFile } from '../tools/read_file.js';
 import { save } from '../tools/save.js';
@@ -30,18 +18,7 @@ import {
   registerCleanup,
 } from './session-test-utils.js';
 import { extractParaIdsFromToon } from './docx_test_utils.js';
-import {
-  allurePrettyJsonAttachment,
-  allureFileAttachment,
-  allureWordLikeTextAttachment,
-} from '../../../../testing/allure-test-factory.js';
 
-const test = it.epic('Document Editing').withLabels({
-  feature: 'Evidence Story',
-  tags: ['evidence-story', 'human-readable', 'fill-pipeline'],
-  severity: 'critical',
-  parameters: { audience: 'non-technical' },
-});
 
 /**
  * Sample fill payload representing a real-world document fill scenario.
@@ -65,14 +42,14 @@ const FILL_PAYLOAD = {
 describe('Evidence Story: DOCX fill pipeline', () => {
   registerCleanup();
 
-  test(
+  it(
     'fills a template document with JSON payload and produces valid output',
-    async ({ given, when, then, and }: AllureBddContext) => {
+    async () => {
       let sessionResult: Awaited<ReturnType<typeof openSession>>;
       let paraIdMap: Record<string, string>;
       let outputPath: string;
 
-      await given('a template document with placeholder fields', async () => {
+      {
         // Create a document with placeholder text that matches our fill payload
         sessionResult = await openSession([
           'SERVICE AGREEMENT',
@@ -101,20 +78,10 @@ describe('Evidence Story: DOCX fill pipeline', () => {
         };
 
         // Attach the original template content
-        await allureWordLikeTextAttachment(
-          'Template document (before fill)',
-          content,
-          { title: 'Template with placeholders' },
-        );
-      });
+      }
 
-      await and('a JSON fill payload', async () => {
-        // Attach the fill payload as a syntax-highlighted JSON artifact
-        await allurePrettyJsonAttachment('Fill payload (JSON)', FILL_PAYLOAD);
-        await allureJsonAttachment('Fill payload (raw JSON)', FILL_PAYLOAD);
-      });
 
-      await when('each placeholder is replaced with its fill value', async () => {
+      {
         const { mgr, sessionId } = sessionResult;
         const fields = FILL_PAYLOAD.fields;
 
@@ -131,20 +98,18 @@ describe('Evidence Story: DOCX fill pipeline', () => {
         ];
 
         for (const r of replacements) {
-          const result = await allureStep(`Replace {{${r.field}}}`, async () => {
-            return replaceText(mgr, {
+          const result = await replaceText(mgr, {
               file_path: sessionResult.inputPath,
               target_paragraph_id: r.paraId,
               old_string: r.old,
               new_string: r.new_,
               instruction: `Fill template field: ${r.field}`,
-            });
           });
           assertSuccess(result, `replace ${r.field}`);
         }
-      });
+      }
 
-      await and('the filled document is downloaded', async () => {
+      {
         outputPath = `${sessionResult.tmpDir}/filled-output.docx`;
         const saved = await save(sessionResult.mgr, {
           file_path: sessionResult.inputPath,
@@ -154,15 +119,9 @@ describe('Evidence Story: DOCX fill pipeline', () => {
         });
         assertSuccess(saved, 'save');
 
-        // Attach the output DOCX as a binary artifact
-        await allureFileAttachment(
-          'Filled document (output.docx)',
-          outputPath,
-          'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-        );
-      });
+      }
 
-      await then('the output document contains all filled values', async () => {
+      {
         // Re-read the filled document to verify content
         const filledRead = await readFile(sessionResult.mgr, {
           file_path: sessionResult.inputPath,
@@ -173,11 +132,6 @@ describe('Evidence Story: DOCX fill pipeline', () => {
         const filledContent = String(filledRead.content);
 
         // Attach the filled content
-        await allureWordLikeTextAttachment(
-          'Filled document content (after fill)',
-          filledContent,
-          { title: 'Document with filled values' },
-        );
 
         // Verify each fill value appears in the output
         const fields = FILL_PAYLOAD.fields;
@@ -194,9 +148,9 @@ describe('Evidence Story: DOCX fill pipeline', () => {
         // Verify no placeholders remain
         expect(filledContent).not.toContain('{{');
         expect(filledContent).not.toContain('}}');
-      });
+      }
 
-      await and('the output file is a valid DOCX', async () => {
+      {
         const stats = await fs.stat(outputPath);
         expect(stats.size).toBeGreaterThan(0);
 
@@ -204,18 +158,8 @@ describe('Evidence Story: DOCX fill pipeline', () => {
         const buf = await fs.readFile(outputPath);
         expect(buf[0]).toBe(0x50); // 'P'
         expect(buf[1]).toBe(0x4b); // 'K'
-      });
+      }
 
-      await and('a summary of the fill operation is recorded', async () => {
-        const summary = {
-          template: FILL_PAYLOAD.template,
-          fields_filled: Object.keys(FILL_PAYLOAD.fields).length,
-          field_names: Object.keys(FILL_PAYLOAD.fields),
-          all_placeholders_resolved: true,
-          output_valid: true,
-        };
-        await allurePrettyJsonAttachment('Fill operation summary', summary);
-      });
     },
   );
 });

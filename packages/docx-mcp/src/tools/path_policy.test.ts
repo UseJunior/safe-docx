@@ -1,5 +1,4 @@
-import { describe, expect, afterEach } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, afterEach, test } from 'vitest';
 import {
   enforceReadPathPolicy,
   enforceWritePathPolicy,
@@ -9,7 +8,6 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 
-const test = testAllure.epic('Document Editing').withLabels({ feature: 'Path Policy' });
 
 const tmpDirs: string[] = [];
 

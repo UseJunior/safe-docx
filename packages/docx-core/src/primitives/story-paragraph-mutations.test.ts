@@ -1,6 +1,5 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { buildDocxWithAncillaryParts, paragraphWithText } from '../testing/ooxml-fixtures.js';
-import { testAllure } from '../testing/allure-test.js';
 import { getParagraphBookmarkId } from './bookmarks.js';
 import { DocxDocument } from './document.js';
 import { OOXML, W } from './namespaces.js';
@@ -13,8 +12,6 @@ const HEADER_CONTENT_TYPE =
   'application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml';
 const FOOTER_CONTENT_TYPE =
   'application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml';
-const TEST_FEATURE = 'add-markdoc-header-footer-authoring';
-
 const paragraph = (text: string): string => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`;
 const table =
   '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2400"/></w:tblGrid>'
@@ -89,13 +86,11 @@ function bookmarkKeys(xml: string | null): { names: string[]; numericIds: string
 }
 
 describe('relationship-selected story paragraph primitives', () => {
-  const test = testAllure.epic('Document Comparison')
-    .withLabels({ feature: TEST_FEATURE })
-    .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.6.2' })
-    .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.4.66' })
-    .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.4.84' });
 
-  test.openspec('[SDX-PRIM-STORY-02] Story paragraph mutations stay local and table-safe')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.66
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.84
+  test(
     'allocates package-wide anchors and applies local table-safe mutations',
     async () => {
       const source = await fixture();
@@ -188,7 +183,10 @@ describe('relationship-selected story paragraph primitives', () => {
     },
   );
 
-  test.openspec('[SDX-PRIM-STORY-02] Story paragraph mutations stay local and table-safe')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.66
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.84
+  test(
     'rejects deletion of the final direct table-cell paragraph before mutation',
     async () => {
       const document = await DocxDocument.load(await fixture());
@@ -203,7 +201,10 @@ describe('relationship-selected story paragraph primitives', () => {
     },
   );
 
-  test.openspec('[SDX-PRIM-STORY-02] Story paragraph mutations stay local and table-safe')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.66
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.84
+  test(
     'rejects nested-table edits and repairs foreign ranges cut by deletion',
     async () => {
       const nested =

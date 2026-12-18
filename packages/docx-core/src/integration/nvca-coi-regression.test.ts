@@ -8,7 +8,7 @@
 
 import path from 'path';
 import fs from 'fs';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import {
   compareDocuments,
 } from '@usejunior/docx-compare';
@@ -18,12 +18,6 @@ import {
   replaceParagraphTextRange,
 } from '../primitives/text.js';
 import { OOXML } from '../primitives/namespaces.js';
-import { testAllure } from '../testing/allure-test.js';
-
-const TEST_FEATURE = 'verify-ancillary-field-stories';
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE });
 
 const sourcePath = path.resolve(
   __dirname,
@@ -46,15 +40,14 @@ async function deriveMinimallyEditedRevision(source: Buffer): Promise<Buffer> {
 }
 
 describe('NVCA COI ancillary field evidence', () => {
-  test
-      .openspec('[SDX-ANC-BOUNDARY-01] NVCA COI source-derived pair supplies non-vacuous tagged evidence')(
+  test(
       '[SDX-ANC-NVCA-TAGGED] real source-derived pair preserves footer PAGE and footnote REF',
       async () => {
-        testAllure.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.5' });
-        testAllure.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.2' });
-        testAllure.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.18' });
-        testAllure.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.5.44' });
-        testAllure.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.5.51' });
+        // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+        // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+        // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+        // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.44
+        // @conformance ECMA-376 edition 5, Part 1 § 17.16.5.51
 
         if (!fs.existsSync(sourcePath)) {
           throw new Error(`NVCA COI source fixture not found: ${sourcePath}`);

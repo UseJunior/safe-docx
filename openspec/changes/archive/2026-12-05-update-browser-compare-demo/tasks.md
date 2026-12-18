@@ -1,1 +1,0 @@
-- [x] Add the browser smoke to required CI and production deployment verification.

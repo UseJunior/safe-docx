@@ -1,6 +1,5 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import JSZip from 'jszip';
-import { testAllure } from '../testing/allure-test.js';
 import { DocxDocument } from './document.js';
 import { DocxZip } from './zip.js';
 import { parseXml } from './xml.js';
@@ -20,12 +19,6 @@ import {
 // other parts at fixed ZIP paths while comparison found them through
 // relationships, so in a package with other part names accept/reject never
 // saw the comparison's definition records.
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Relationship-resolved package parts' })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '11.3.10' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '11.3.11' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '11.3.12' },
-  );
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const PKG_REL = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -147,6 +140,9 @@ function firstParagraphId(doc: DocxDocument): string {
 }
 
 describe('resolveDocxPartPaths', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.10
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.11
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.12
   test('resolves a conventional package to the conventional names', async () => {
     const zip = await DocxZip.load(await buildPackage({
       main: 'word/document.xml',
@@ -155,6 +151,9 @@ describe('resolveDocxPartPaths', () => {
     expect(await resolveDocxPartPaths(zip)).toEqual(CONVENTIONAL_DOCX_PART_PATHS);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.10
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.11
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.12
   test('follows the main document and definition relationships to non-default names', async () => {
     const zip = await DocxZip.load(await buildPackage({
       main: 'custom/main.xml',
@@ -172,11 +171,17 @@ describe('resolveDocxPartPaths', () => {
     expect(paths.theme).toBe('custom/theme/theme1.xml');
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.10
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.11
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.12
   test('accepts the Strict officeDocument relationship type', async () => {
     const zip = await DocxZip.load(await buildPackage({ main: 'word/main.xml', mainRelType: `${STRICT_REL}/officeDocument` }));
     expect((await resolveDocxPartPaths(zip)).document).toBe('word/main.xml');
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.10
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.11
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.12
   test('falls back when the package relationships are missing, malformed or name no existing part', async () => {
     const missing = await JSZip.loadAsync(await relocatedDefinitions());
     missing.remove('_rels/.rels');
@@ -198,6 +203,9 @@ describe('resolveDocxPartPaths', () => {
     expect((await resolveDocxPartPaths(dangling)).document).toBe('word/document.xml');
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.10
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.11
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.12
   test('skips a relationship whose target is declared as another kind of part', async () => {
     const zip = await DocxZip.load(await buildPackage({
       main: 'word/document.xml',
@@ -220,6 +228,9 @@ describe('resolveDocxPartPaths', () => {
     expect((await resolveDocxPartPaths(undeclaredZip)).document).toBe('word/main.xml');
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.10
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.11
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.12
   test('skips external, unsafe and untyped relationships', () => {
     const relationships =
       `<Relationships xmlns="${PKG_REL}">` +
@@ -235,6 +246,9 @@ describe('resolveDocxPartPaths', () => {
     expect(findRelatedPartPathInRelationships(null, 'word/document.xml', [`${REL}/styles`], has)).toBeUndefined();
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.10
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.11
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.12
   test('places fallback parts and relationship targets for a root-level main document', () => {
     expect(siblingPartPath('document.xml', 'styles.xml')).toBe('styles.xml');
     expect(siblingPartPath('word/document.xml', 'theme/theme1.xml')).toBe('word/theme/theme1.xml');
@@ -243,6 +257,9 @@ describe('resolveDocxPartPaths', () => {
     expect(relationshipTargetFrom('custom/main.xml', 'word/lists.xml')).toBe('../word/lists.xml');
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.10
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.11
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.12
   test('resolves held part text synchronously the same way', async () => {
     const buffer = await buildPackage({ main: 'word/main.xml', related: [stylesAt('word/custom/styles-alt.xml')] });
     const zip = await DocxZip.load(buffer);
@@ -251,6 +268,9 @@ describe('resolveDocxPartPaths', () => {
     expect(resolveDocxPartPathsSync((path) => texts.get(path))).toEqual(await resolveDocxPartPaths(zip));
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.10
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.11
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.12
   test('DocxArchive reads definitions through the main document relationships', async () => {
     const archive = await DocxArchive.load(await relocatedDefinitions());
     expect(await archive.getStylesXml()).toBe(STYLES_XML);
@@ -260,6 +280,9 @@ describe('resolveDocxPartPaths', () => {
 });
 
 describe('DocxDocument on a package whose main document part is at the package root', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.10
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.11
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.12
   test('resolves relative targets against the package root and resolves records there', async () => {
     const buffer = await buildPackage({
       main: 'document.xml',
@@ -281,6 +304,9 @@ describe('DocxDocument on a package whose main document part is at the package r
     expect(count(await partText(out, 'defs/lists.xml'), 'pPrChange')).toBe(0);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.10
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.11
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.12
   test('selects a header created beside a root-level main document, so accept/reject reach it', async () => {
     const doc = await DocxDocument.load(await buildPackage({ main: 'document.xml' }));
     const result = await doc.setHeaderFooter({
@@ -296,6 +322,9 @@ describe('DocxDocument on a package whose main document part is at the package r
 });
 
 describe('DocxDocument on a package with relocated definition parts', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.10
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.11
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.12
   test('reads styles and list definitions from the related parts', async () => {
     const doc = await DocxDocument.load(await relocatedDefinitions());
     expect(doc.getStylesModel().byId.has('Strong')).toBe(true);
@@ -303,6 +332,9 @@ describe('DocxDocument on a package with relocated definition parts', () => {
   });
 
   for (const mode of ['accept', 'reject'] as const) {
+    // @conformance ECMA-376 edition 5, Part 1 § 11.3.10
+    // @conformance ECMA-376 edition 5, Part 1 § 11.3.11
+    // @conformance ECMA-376 edition 5, Part 1 § 11.3.12
     test(`${mode}Changes resolves the records in the related parts and writes them back there`, async () => {
       const doc = await DocxDocument.load(await relocatedDefinitions());
       const result = mode === 'accept' ? await doc.acceptChanges() : await doc.rejectChanges();
@@ -320,6 +352,9 @@ describe('DocxDocument on a package with relocated definition parts', () => {
       expect(await partText(out, 'word/numbering.xml')).toBeNull();
     });
 
+    // @conformance ECMA-376 edition 5, Part 1 § 11.3.10
+    // @conformance ECMA-376 edition 5, Part 1 § 11.3.11
+    // @conformance ECMA-376 edition 5, Part 1 § 11.3.12
     test(`${mode}AIEdits resolves selected records in the related parts`, async () => {
       const doc = await DocxDocument.load(await relocatedDefinitions());
       const { selectedIds } = mode === 'accept'
@@ -335,6 +370,9 @@ describe('DocxDocument on a package with relocated definition parts', () => {
     });
   }
 
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.10
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.11
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.12
   test('seeds revision ids from the related definition parts', async () => {
     const doc = await DocxDocument.load(await relocatedDefinitions());
     const seeds = await doc.getRevisionSeedDocuments();
@@ -345,6 +383,9 @@ describe('DocxDocument on a package with relocated definition parts', () => {
 });
 
 describe('DocxDocument on a package whose main document part has another name', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.10
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.11
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.12
   test('loads, edits and saves the main document at its related name', async () => {
     const doc = await DocxDocument.load(await buildPackage({
       main: 'word/main.xml',
@@ -365,6 +406,9 @@ describe('DocxDocument on a package whose main document part has another name', 
     expect(await snapshot.file('word/main.xml')!.async('string')).toContain('Edited item');
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.10
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.11
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.12
   test('checks revision fidelity against the related main document part', async () => {
     const doc = await DocxDocument.load(await buildPackage({ main: 'word/main.xml' }));
     const id = firstParagraphId(doc);
@@ -384,6 +428,9 @@ describe('DocxDocument on a package whose main document part has another name', 
     expect(Object.keys(collected)).toContain('word/main.xml');
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.10
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.11
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.12
   test('checks revision fidelity on a related XML main part whose name does not end in .xml', async () => {
     const doc = await DocxDocument.load(await buildPackage({ main: 'custom/main.data' }));
     const id = firstParagraphId(doc);
@@ -395,12 +442,18 @@ describe('DocxDocument on a package whose main document part has another name', 
     expect(() => assertRevisionFidelity({ source, intended: source, output })).toThrow(/Revision fidelity failed/);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.10
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.11
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.12
   test('refuses fidelity when the main document part is missing', () => {
     const noMain = { '_rels/.rels': `<Relationships xmlns="${PKG_REL}"/>` };
     expect(() => assertRevisionFidelity({ source: noMain, intended: noMain, output: noMain }))
       .toThrow(/projection/);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.10
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.11
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.12
   test('creates a missing comments or footnotes part at the name its existing relationship targets', async () => {
     const zip = await JSZip.loadAsync(await buildPackage({ main: 'word/document.xml' }));
     zip.file('word/_rels/document.xml.rels',
@@ -432,6 +485,9 @@ describe('DocxDocument on a package whose main document part has another name', 
     });
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.10
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.11
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.12
   test('getPartPaths reports the conventional names for a conventional package and the related names otherwise', async () => {
     const conventional = await DocxDocument.load(await buildPackage({ main: 'word/document.xml' }));
     expect(conventional.getPartPaths()).toEqual(CONVENTIONAL_DOCX_PART_PATHS);
@@ -446,6 +502,9 @@ describe('DocxDocument on a package whose main document part has another name', 
   });
 
   for (const mode of ['acceptChanges', 'rejectChanges', 'acceptAIEdits', 'rejectAIEdits'] as const) {
+    // @conformance ECMA-376 edition 5, Part 1 § 11.3.10
+    // @conformance ECMA-376 edition 5, Part 1 § 11.3.11
+    // @conformance ECMA-376 edition 5, Part 1 § 11.3.12
     test(`${mode} resolves a tracked footnote created at a dangling relationship's target in the same session`, async () => {
       const zip = await JSZip.loadAsync(await buildPackage({ main: 'word/document.xml' }));
       zip.file('word/_rels/document.xml.rels',
@@ -465,6 +524,9 @@ describe('DocxDocument on a package whose main document part has another name', 
     });
   }
 
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.10
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.11
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.12
   test('reads related comments and footnotes, and adds comments to the related part', async () => {
     const doc = await DocxDocument.load(await buildPackage({
       main: 'word/main.xml',
@@ -482,6 +544,9 @@ describe('DocxDocument on a package whose main document part has another name', 
     expect((await doc.getFootnotesXmlClone())!.getElementsByTagNameNS(W, 'footnote').length).toBe(3);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.10
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.11
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.12
   test('creates new comment and footnote parts beside the main document part', async () => {
     const doc = await DocxDocument.load(await buildPackage({ main: 'custom/main.xml' }));
     const id = firstParagraphId(doc);
@@ -510,6 +575,9 @@ describe('DocxDocument on a package whose main document part has another name', 
     return DocxDocument.load(await zip.generateAsync({ type: 'nodebuffer' }));
   };
 
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.10
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.11
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.12
   test('never creates a comments or footnotes part where a dangling officeDocument relationship points, so the main document stays put', async () => {
     const doc = await withDanglingOfficeDocument('word/comments.xml');
     const id = firstParagraphId(doc);
@@ -528,6 +596,9 @@ describe('DocxDocument on a package whose main document part has another name', 
     expect((await reloaded.getComments()).map((c) => c.text)).toEqual(['Kept apart']);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.10
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.11
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.12
   test('never creates a header part where a dangling officeDocument relationship points', async () => {
     const doc = await withDanglingOfficeDocument('word/header1.xml');
     const result = await doc.setHeaderFooter({
@@ -540,6 +611,9 @@ describe('DocxDocument on a package whose main document part has another name', 
     expect(await partText(out, 'word/document.xml')).toContain('<w:document');
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.10
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.11
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.12
   test('connects a new part with its own relationship when the dangling one points at a name another relationship holds', async () => {
     const zip = await JSZip.loadAsync(await buildPackage({ main: 'word/document.xml' }));
     zip.file('word/_rels/document.xml.rels',
@@ -562,6 +636,9 @@ describe('DocxDocument on a package whose main document part has another name', 
     expect(await reloaded.getFootnotesXmlClone()).not.toBeNull();
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.10
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.11
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.12
   test('does not create a part at the name another kind of part resolves to', async () => {
     // The comments relationship dangles at footnotes.xml, the footnotes part's conventional name.
     const zip = await JSZip.loadAsync(await buildPackage({ main: 'word/document.xml' }));
@@ -585,6 +662,9 @@ describe('DocxDocument on a package whose main document part has another name', 
     expect(reloadedFootnotes?.documentElement?.localName).toBe('footnotes');
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.10
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.11
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.12
   test('keeps the main document when a created relationships part is where a dangling officeDocument relationship points', async () => {
     const doc = await withDanglingOfficeDocument('word/_rels/comments.xml.rels');
     const id = firstParagraphId(doc);
@@ -602,6 +682,9 @@ describe('DocxDocument on a package whose main document part has another name', 
     expect((await resolveDocxPartPaths(await DocxZip.load(out))).document).toBe('word/document.xml');
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.10
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.11
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.12
   test('labels revision story and definition clones with the related part names', async () => {
     const doc = await DocxDocument.load(await buildPackage({
       main: 'custom/main.xml',
@@ -613,6 +696,9 @@ describe('DocxDocument on a package whose main document part has another name', 
     expect(definitions.numbering?.part).toBe('word/lists.xml');
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.10
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.11
+  // @conformance ECMA-376 edition 5, Part 1 § 11.3.12
   test('adds a header part beside the main document part', async () => {
     const doc = await DocxDocument.load(await buildPackage({ main: 'custom/main.xml' }));
     const result = await doc.setHeaderFooter({

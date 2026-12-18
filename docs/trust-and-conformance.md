@@ -81,8 +81,6 @@ Safe Docx makes document mutations inspectable and repeatable. It does not repla
 |---|---|
 | [Full conformance report](../spec-compliance/CONFORMANCE.md) | Targeted ECMA-376 sections and non-goals |
 | [Conformance workflow](../spec-compliance/README.md) | Registry and generation mechanics |
-| [Invariant registry](../verification/INVARIANTS.md) | Verification claims, caveats, and falsifiers |
-| [Invariant registry](../verification/INVARIANTS.md) | Empirical and conventional evidence boundaries |
 | [Testing and evidence](testing-and-evidence.md) | Behavioral specifications, automated tests, and verification layers |
 | [Revision identifier policy](revision-id-policy.md) | Scoped logical revision IDs and consumer-oracle evidence |
 | [Core support contract](../packages/docx-core/SUPPORT.md) | AI-attributable edit behavior |

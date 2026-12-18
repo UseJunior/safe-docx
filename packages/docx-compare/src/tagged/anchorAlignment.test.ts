@@ -5,11 +5,9 @@
  * implementation, unchanged apart from the cell counter and budget.
  */
 
-import { describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { anchorLcsPairs, internKeys, preferenceIsUniform, uniqueKeyPairs } from './anchorAlignment.js';
 
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'DOCX Comparison' });
 
 function referenceAnchorPairs(
   originalLength: number,

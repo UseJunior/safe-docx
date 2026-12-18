@@ -6,7 +6,7 @@ their conformance documentation. Built against issue #227.
 This is not part of CI and never will be. The script is invoked by hand on
 a developer machine; its output lives under `out/` (gitignored). Treat
 the code as exploratory — if the PoC graduates, the follow-up work is
-tracked in issue #227 and will land via an OpenSpec change.
+tracked in issue #227.
 
 ## Canonical source: [MS-OE376], not raw ECMA-376
 
@@ -137,9 +137,5 @@ empirical signal about the document's coverage.)
   field.
 - Any CI integration.
 - Tests.
-- An OpenSpec change. If this PoC clears its verification checklist,
-  the follow-up OpenSpec proposal will live at
-  `openspec/changes/add-msoe376-traceability/` and will decide the
-  `.docx` vendoring story (the file is under Microsoft's
-  open-specifications license and can be redistributed for the purpose
-  of documenting implementations).
+- A decision about vendoring the Microsoft document. Track that follow-up
+  in issue #227.

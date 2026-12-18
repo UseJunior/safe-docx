@@ -1,5 +1,4 @@
-import { describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import { DocxArchive, parseXml } from '@usejunior/docx-core';
 import { compareForProof, finalPackageProofFailures } from '../testing/finalPackageProof.js';
@@ -10,8 +9,6 @@ import { emptyRevisionWrapperIds } from '../testing/revisionWrapperShape.js';
 // in a kept one came back from Reject All under a generated name, breaking
 // REF fields to it.
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Bookmark At Deleted Paragraph Opening' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.6.2' });
 
 const NAME = '_Ref_Companion_1';
 const names = (xml: string) => Array.from(parseXml(xml).getElementsByTagNameNS(W, 'bookmarkStart'))
@@ -43,6 +40,7 @@ const REVISED =
   `<w:p><w:bookmarkStart w:id="3" w:name="${NAME}"/><w:r><w:t>Kept clause text.</w:t></w:r><w:bookmarkEnd w:id="3"/></w:p>` + refParagraph;
 
 describe('a bookmark that starts at the opening of a deleted paragraph', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
   test('keeps its source name in Reject All and matches the revised range in Accept All', async () => {
     const originalBytes = await buildDocxFromBodyXml(ORIGINAL);
     const revisedBytes = await buildDocxFromBodyXml(REVISED);
@@ -60,6 +58,7 @@ describe('a bookmark that starts at the opening of a deleted paragraph', () => {
     expect(await finalPackageProofFailures(originalBytes, revisedBytes, result.document, { bookmarkRenames })).toEqual([]);
   }, 30000);
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
   test('a bookmark wholly inside the deleted paragraph is restored by Reject All and gone after Accept All', async () => {
     const inner = '<w:p><w:r><w:t>Kept introduction.</w:t></w:r></w:p>'
       + `<w:p><w:bookmarkStart w:id="7" w:name="${NAME}"/><w:r><w:t>This paragraph is deleted.</w:t></w:r><w:bookmarkEnd w:id="7"/></w:p>`

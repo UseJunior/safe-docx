@@ -1,16 +1,14 @@
-import { expect } from 'vitest';
+import { expect, test } from 'vitest';
 import { DocxDocument, OOXML, parseXml } from '@usejunior/docx-core';
 const { buildDocxFromBodyXml, completeField, paragraphWithText } = await import(new URL('../../../docx-core/src/testing/ooxml-fixtures.ts', import.meta.url).href);
-import { testAllure, allureJsonAttachment, type AllureBddContext } from '../testing/allure-test.js';
 import { collectLocalUserBookmarks, collectTargetingRefFields } from './bookmark_references.js';
 
-const test = testAllure.epic('Document Editing').withLabels({ feature: 'Paragraph Deletion' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.6.2' });
 const W = OOXML.W_NS;
 
-test('local user bookmarks exclude spanning, incomplete, internal and duplicate names', async ({ given, when, then }: AllureBddContext) => {
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+test('local user bookmarks exclude spanning, incomplete, internal and duplicate names', async () => {
   let p!: Element; let names!: string[];
-  await given('local, spanning and malformed bookmark endpoints in one imported paragraph', () => {
+  {
     // Missing-id/name endpoints are deliberately malformed input, the subject of the filter.
     p = parseXml(`<w:p xmlns:w="${W}">
       <w:bookmarkStart w:id="1" w:name="Target"/><w:bookmarkEnd w:id="1"/>
@@ -27,17 +25,15 @@ test('local user bookmarks exclude spanning, incomplete, internal and duplicate 
     start.setAttribute('w:id', '8'); start.setAttribute('w:name', 'Legacy');
     const end = p.ownerDocument!.createElementNS(W, 'w:bookmarkEnd'); end.setAttribute('w:id', '8');
     p.appendChild(start); p.appendChild(end);
-  });
-  await when('local user targets are collected', () => { names = collectLocalUserBookmarks(p); });
-  await then('only unique complete user bookmarks are retained in document order', async () => {
-    expect(names).toEqual(['Target', 'Second', 'Legacy']);
-    await allureJsonAttachment('Retained targets', names);
-  });
+  }
+  names = collectLocalUserBookmarks(p);
+  expect(names).toEqual(['Target', 'Second', 'Legacy']);
 });
 
-test('reference reporting includes live complex and simple targets and excludes deleted or unrelated fields', async ({ given, when, then }: AllureBddContext) => {
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+test('reference reporting includes live complex and simple targets and excludes deleted or unrelated fields', async () => {
   let doc!: DocxDocument; let target!: Element; let instructions!: string[];
-  await given('a target beside live, deleted, moved and unrelated reference fields', async () => {
+  {
     doc = await DocxDocument.load(await buildDocxFromBodyXml(
       `<w:p><w:bookmarkStart w:id="1" w:name="Target"/><w:r><w:t>target</w:t></w:r>${completeField(' REF Target ', 'self')}<w:bookmarkEnd w:id="1"/></w:p>`
       + `<w:p>${completeField(' REF &quot;Target&quot; \\h ', 'one')}${completeField(' PAGEREF Target ', 'two')}${completeField(' NOTEREF Other ', 'not targeted')}</w:p>`
@@ -55,15 +51,12 @@ test('reference reporting includes live complex and simple targets and excludes 
       + paragraphWithText('unrelated'),
     ));
     target = doc.getParagraphs()[0]!;
-  });
-  await when('fields referencing the removed target are collected', () => {
+  }
+  {
     const fields = collectTargetingRefFields(doc, target, ['Target']);
     expect(fields.every(field => field.bookmark === 'Target' && field.paragraph_id === null)).toBe(true);
     instructions = fields.map(field => field.instruction);
-  });
-  await then('live reference forms are reported once, with trimmed instructions', async () => {
-    expect(instructions).toEqual(['REF "Target" \\h', 'PAGEREF Target', 'NOTEREF "Target"', 'Target \\h', '"Target"', 'REF Target']);
-    expect(collectTargetingRefFields(doc, target, [])).toEqual([]);
-    await allureJsonAttachment('Affected live instructions', instructions);
-  });
+  }
+  expect(instructions).toEqual(['REF "Target" \\h', 'PAGEREF Target', 'NOTEREF "Target"', 'Target \\h', '"Target"', 'REF Target']);
+  expect(collectTargetingRefFields(doc, target, [])).toEqual([]);
 });

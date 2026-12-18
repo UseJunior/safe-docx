@@ -1,5 +1,4 @@
-import { describe, expect } from 'vitest';
-import { itAllure as it } from '../../docx-core/src/testing/allure-test.js';
+import { describe, expect, it } from 'vitest';
 import { buildSyntheticDocx } from '@usejunior/docx-core';
 import { importDocxToMarkdoc } from './import.js';
 import { requireMarkdoc } from './markdoc.js';
