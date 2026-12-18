@@ -35,7 +35,7 @@ const PUBLICATION_PATHS = ['tagged-tree'] as const;
 const FIXTURES = ['simple-word-change', 'split-run-boundary-change'] as const;
 
 const integrationDir = dirname(import.meta.url.replace('file://', ''));
-const fixturesPath = join(integrationDir, '../testing/fixtures');
+const fixturesPath = join(integrationDir, '../../../docx-compare/src/testing/fixtures');
 const projectRoot = join(integrationDir, '../../../..');
 
 const SYNTHETIC_INPLACE_ORIGINAL_DOC = join(

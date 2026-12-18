@@ -59,12 +59,12 @@ export async function inspectMarkdocSource(
     formattingMode: 'full',
   });
   const requested = options.paragraphIds ? new Set(options.paragraphIds) : null;
-  const records = nodes
-    .filter((node) => !requested || requested.has(node.id))
-    .map((node) => {
-      const paragraph = document.getParagraphElementById(node.id);
-      if (!paragraph) throw new DocxMarkdocError('UNKNOWN_INSPECTION_ANCHOR', `Unknown paragraph ID: ${node.id}`);
-      return {
+  const selected = requested ? nodes.filter(node => requested.has(node.id)) : nodes;
+  const index = selected.length > 1 ? document.buildParagraphBookmarkIndex() : null;
+  const records = selected.map((node) => {
+    const paragraph = index ? index.get(node.id) : document.getParagraphElementById(node.id);
+    if (!paragraph) throw new DocxMarkdocError('UNKNOWN_INSPECTION_ANCHOR', `Unknown paragraph ID: ${node.id}`);
+    return {
       id: node.id,
       fingerprint: computeContentFingerprint(node.raw_text ?? node.text),
       text: node.raw_text ?? node.text,
@@ -76,8 +76,8 @@ export async function inspectMarkdocSource(
       normalizedRuns: normalizedRuns(paragraph),
       tableContext: node.table_context,
       footnoteRefs: node.footnote_refs,
-      };
-    });
+    };
+  });
   if (requested && records.length !== requested.size) {
     const found = new Set(records.map((record) => record.id));
     const missing = [...requested].filter((id) => !found.has(id));

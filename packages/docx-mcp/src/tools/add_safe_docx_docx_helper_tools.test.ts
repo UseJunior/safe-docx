@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { readZipText } from '@usejunior/docx-core';
 
 import { addComment as addCommentTool } from './add_comment.js';
 import { replaceText } from './replace_text.js';
@@ -26,13 +25,6 @@ async function writeTestDocx(dir: string, name: string, bodyXml: string): Promis
   const p = path.join(dir, name);
   await fs.writeFile(p, new Uint8Array(buf));
   return p;
-}
-
-async function readZipPart(docxPath: string, partPath: string): Promise<string> {
-  const buf = await fs.readFile(docxPath);
-  const text = await readZipText(buf, partPath);
-  if (text === null) throw new Error(`Part not found: ${partPath}`);
-  return text;
 }
 
 // ── Tests ───────────────────────────────────────────────────────────

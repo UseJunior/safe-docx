@@ -11,6 +11,7 @@ import {
   findParagraphByBookmarkId,
   getParagraphBookmarkId,
   getParagraphRuns,
+  getParagraphText,
   parseXml,
   relationshipPartPath,
   runContentVisibleText,
@@ -680,7 +681,7 @@ function directRunPropertySignature(run: Element): string {
  * @conformance ECMA-376 edition 5, Part 1 § 17.5.2.31
  * @see https://github.com/UseJunior/safe-docx/issues/1748
  */
-function assertAdmittedStructure(document: DocxDocument, id: string, use: 'edit' | 'format-source' = 'edit'): Element {
+function assertAdmittedStructure(document: ParagraphLookup, id: string, use: 'edit' | 'format-source' = 'edit'): Element {
   const paragraph = document.getParagraphElementById(id);
   if (!paragraph) throw new DocxMarkdocError('MISSING_ANCHOR', `Paragraph ${id} was not found.`);
   // A simple field closes the paragraph to edits but, as before #1828, may still lend its formatting to an insertion.
@@ -936,11 +937,10 @@ function uniqueSourceTemplate(spans: RunSpan[], sourceText: string, needle: stri
   return touched[0]!.run;
 }
 
-function insertionFormatSource(document: DocxDocument, operation: InsertOperation): string | undefined {
+function insertionFormatSource(document: ParagraphLookup, operation: InsertOperation): string | undefined {
   const sourceId = operation.styleSourceId ?? operation.anchorId;
   const paragraph = assertAdmittedStructure(document, sourceId, 'format-source');
-  const sourceText = document.getParagraphTextById(sourceId);
-  if (sourceText === null) throw new DocxMarkdocError('MISSING_ANCHOR', `Insertion formatting source ${sourceId} was not found.`);
+  const sourceText = getParagraphText(paragraph);
   const spans = runSpans(paragraph);
   const withControls = hasContentControl(paragraph);
   // A content control's runs never lend their formatting to new text (#1748).
@@ -1688,7 +1688,7 @@ function sameSpans(left: readonly CrossReferenceSpan[], right: readonly CrossRef
  * @see https://github.com/UseJunior/safe-docx/issues/1260
  */
 function validateParagraphCrossReferences(
-  source: DocxDocument,
+  source: ParagraphLookup,
   id: string,
   projected: SourceParagraph,
   operation: EditOperation | undefined,
@@ -1977,7 +1977,9 @@ async function verifyCrossReferenceOutput(
   }
 }
 
-function validateAgainstSource(ir: MarkdocEditIR, source: DocxDocument): { unsupported: string[]; structuralDiagnostics: StructuralDiagnostic[] } {
+type ParagraphLookup = Pick<DocxDocument, 'getParagraphElementById'>;
+
+function validateAgainstSource(ir: MarkdocEditIR, document: DocxDocument): { unsupported: string[]; structuralDiagnostics: StructuralDiagnostic[] } {
   const bodyOperations = ir.operations.filter((operation) => !('story' in operation && operation.story));
   // Formatting donors are source-state dependencies; reject conflicts rather
   // than letting authored operation order choose the formatting snapshot.
@@ -1991,15 +1993,23 @@ function validateAgainstSource(ir: MarkdocEditIR, source: DocxDocument): { unsup
       && (candidate.id === operation.anchorId || candidate.id === donor));
     if (conflict) throw new DocxMarkdocError('CONFLICTING_INSERT_DEPENDENCY', `Insertion ${operation.operationId} depends on paragraph modified by ${conflict.operationId}.`);
   }
-  const { nodes } = source.buildDocumentView({ includeSemanticTags: false, showFormatting: true });
+  const { nodes } = document.buildDocumentView({ includeSemanticTags: false, showFormatting: true });
   if (nodes.length !== ir.source.paragraphs || ir.scaffold.length !== nodes.length) {
     throw new DocxMarkdocError('SCAFFOLD_DRIFT', `Expected ${nodes.length} source paragraphs, found ${ir.scaffold.length}.`);
   }
+  // All checks below read the same source tree. Keep table and cell identity
+  // local to this validation pass, separate from the mutable trial document.
+  const paragraphs = document.buildParagraphBookmarkIndex();
+  const source: ParagraphLookup = {
+    getParagraphElementById(id) {
+      return id.startsWith('_bk_') ? paragraphs.get(id) ?? null : document.getParagraphElementById(id);
+    },
+  };
   const editById = indexSourceEdits(bodyOperations);
   const unsupported = new Set<string>();
   const nodeById = new Map(nodes.map((node) => [node.id, node]));
   const cellForId = (id: string): Element | undefined => nearestTableCell(source.getParagraphElementById(id));
-  const bookmarks = documentBookmarkTargets(source.getDocumentXmlClone());
+  const bookmarks = documentBookmarkTargets(document.getDocumentXmlClone());
   nodes.forEach((node, index) => {
     const projected = ir.scaffold[index];
     if (!projected || projected.id !== node.id) {
@@ -2159,7 +2169,7 @@ function validateAgainstSource(ir: MarkdocEditIR, source: DocxDocument): { unsup
     position: operation.kind === 'insert-before' ? 'BEFORE' : 'AFTER',
     anchorId: operation.anchorId,
     styleSourceId: operation.styleSourceId,
-  })), { runInHeadingIds: collectRunInHeadingIds(source.getParagraphs()) });
+  })), { runInHeadingIds: collectRunInHeadingIds(document.getParagraphs()) });
   return { unsupported: [...unsupported].sort(), structuralDiagnostics };
 }
 
@@ -2171,7 +2181,7 @@ function validateAgainstSource(ir: MarkdocEditIR, source: DocxDocument): { unsup
  * @conformance ECMA-376 edition 5, Part 1 § 17.5.2.31
  * @see https://github.com/UseJunior/safe-docx/issues/1748
  */
-function assertContentControlEdits(operations: readonly EditOperation[], source: DocxDocument): void {
+function assertContentControlEdits(operations: readonly EditOperation[], source: ParagraphLookup): void {
   for (const operation of operations) {
     if (isTableOperation(operation)) continue;
     if (isInsertOperation(operation)) {
@@ -2193,7 +2203,7 @@ function assertContentControlEdits(operations: readonly EditOperation[], source:
     const { controls } = paragraphContentControls(paragraph);
     if (controls.length === 0) continue;
     if (operation.kind === 'delete-source') throw contentControlError('delete-paragraph', operation.operationId, operation.id, controls[0]!);
-    const original = source.getParagraphTextById(operation.id) ?? '';
+    const original = getParagraphText(paragraph);
     const hunks = bodyTextHunks(original, operation.revisedText, paragraph, declaresFormatting(bodyFormatDeclaration(operation)));
     assertContentControlHunks(operation.operationId, operation.id, hunks, controls);
     for (const span of operation.retainedFormatSpans ?? []) {
