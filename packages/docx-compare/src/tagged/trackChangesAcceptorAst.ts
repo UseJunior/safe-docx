@@ -5,8 +5,10 @@
  * Replaces the regex-based implementation for better reliability with nested structures.
  */
 
+import { cachedProjection } from '../projectionCache.js';
 import { parseDocumentXml, serializeToXml } from './xmlToWmlElement.js';
 import {
+  countOperation,
   removeAllByTagName,
   unwrapAllByTagName,
   findAllByTagName,
@@ -23,6 +25,7 @@ import {
   resolveCustomXmlRangeRevisions,
   resolveTableCellRevisions,
 } from '@usejunior/docx-core';
+import { checkTimeBudget } from '../timeBudget.js';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -275,6 +278,28 @@ export function findFollowingSiblingParagraph(p: Element): Element | undefined {
     return undefined;
   }
   return undefined;
+}
+
+/**
+ * What follows a paragraph in its parent once block-level range/annotation
+ * markers are skipped, as {@link findFollowingSiblingParagraph} skips them:
+ * another paragraph, a table, a block content control, some other block
+ * (`w:customXml`, ...), or nothing but the section properties, so the
+ * paragraph's mark is its story's last (#1664).
+ */
+export function followingBlockKind(p: Element): 'paragraph' | 'table' | 'contentControl' | 'other' | 'end' {
+  const parent = parentElement(p);
+  if (!parent) return 'end';
+  const siblings = childElements(parent);
+  for (let i = siblings.indexOf(p) + 1; i > 0 && i < siblings.length; i++) {
+    const sibling = siblings[i]!;
+    if (sibling.tagName === 'w:p') return 'paragraph';
+    if (RANGE_MARKUP_BLOCK_SIBLING_TAGS.has(sibling.tagName) || sibling.tagName === 'w:sectPr') continue;
+    if (sibling.tagName === 'w:tbl') return 'table';
+    if (sibling.tagName === 'w:sdt') return 'contentControl';
+    return 'other';
+  }
+  return 'end';
 }
 
 /** True iff the paragraph still holds content beyond w:pPr and bare annotation markers. */
@@ -736,6 +761,12 @@ function preserveCrossParagraphBookmarksForReject(
  * @returns Document XML with all changes accepted
  */
 export function acceptAllChanges(documentXml: string): string {
+  return cachedProjection('accept', documentXml, projectAccepted);
+}
+
+function projectAccepted(documentXml: string): string {
+  countOperation('projection.accept');
+  checkTimeBudget('projection.accept');
   const root = parseDocumentXml(documentXml);
 
   // Custom XML markup revision ranges first, as docx-core does: unwrapping a
@@ -873,6 +904,12 @@ export function acceptAllChanges(documentXml: string): string {
  * @returns Document XML with all changes rejected
  */
 export function rejectAllChanges(documentXml: string): string {
+  return cachedProjection('reject', documentXml, projectRejected);
+}
+
+function projectRejected(documentXml: string): string {
+  countOperation('projection.reject');
+  checkTimeBudget('projection.reject');
   const root = parseDocumentXml(documentXml);
 
   // Custom XML markup revision ranges first, as docx-core does (#1471).
@@ -1174,10 +1211,11 @@ function restoreSectionPropertiesFromChanges(root: Element): void {
 }
 
 /**
- * Elements whose `w:pPr` may carry a `w:pPrChange`: a paragraph, and (in a
- * styles part) a style definition or the paragraph defaults (#1578).
+ * Elements whose `w:pPr` may carry a `w:pPrChange`: a paragraph, (in a
+ * styles part) a style definition or the paragraph defaults (#1578), and (in
+ * a numbering part) a numbering level (#1644).
  */
-const PARAGRAPH_PROPERTY_HOSTS = new Set(['w:p', 'w:style', 'w:pPrDefault']);
+const PARAGRAPH_PROPERTY_HOSTS = new Set(['w:p', 'w:style', 'w:pPrDefault', 'w:lvl']);
 
 /**
  * Restore the original paragraph-property snapshot carried by `w:pPrChange`.

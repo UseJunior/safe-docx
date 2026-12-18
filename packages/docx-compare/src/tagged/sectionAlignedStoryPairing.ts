@@ -22,11 +22,10 @@
  * projections: every page of the original that shows a paired story must be
  * reproduced by Reject All, and every page Accept All shows from a paired part
  * must be what the revised document shows there. Where a page cannot come out
- * right (the settings part, which carries `w:evenAndOddHeaders`, has no
- * revision markup and keeps the revised value, so for example turning
- * different even pages off leaves Reject All showing the default story on the
- * original's even pages), the stories involved are not paired and stay in
- * `unrepresentedChanges`.
+ * right, the stories involved are not paired and stay in
+ * `unrepresentedChanges`. `w:evenAndOddHeaders` is the same in both inputs by
+ * the time stories pair: where the documents differ, the comparison turns it
+ * on in both first and reports the switch (`alignEvenAndOddHeaders`, #1665).
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.10.5
  * @conformance ECMA-376 edition 5, Part 1 § 17.10.2
@@ -43,6 +42,7 @@ import {
   type EffectiveStoryBindings,
   type StoryKind,
 } from './effectiveStoryBindings.js';
+import { compareCodeUnits } from '@usejunior/docx-core';
 
 /** Identity of a blank or absent story. */
 export const BLANK_STORY_IDENTITY = '∅';
@@ -145,7 +145,7 @@ export function pairStoriesThroughSectionAlignment(
     if (!identities.has(identity)) identities.set(identity, key.input);
     shownOriginals.set(key.compared, identities);
   }
-  for (const [comparedPath, identities] of [...shownOriginals].sort(([left], [right]) => left.localeCompare(right))) {
+  for (const [comparedPath, identities] of [...shownOriginals].sort(([left], [right]) => compareCodeUnits(left, right))) {
     if (identities.size !== 1) continue;
     const [identity, originalPath] = [...identities][0]!;
     if (identity === BLANK_STORY_IDENTITY || originalPath === undefined) continue;

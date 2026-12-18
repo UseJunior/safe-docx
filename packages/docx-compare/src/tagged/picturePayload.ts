@@ -40,7 +40,9 @@ import { posix } from '@usejunior/docx-core';
 import { auditSectPr, normalizeOpcRelationshipTarget, OOXML, parseXml } from '@usejunior/docx-core';
 import type { DocxArchive } from '@usejunior/docx-core';
 import type { UnrepresentedChange, UnrepresentedPictureChange } from '../compare-types.js';
+import { storedEntry } from './storedPartPath.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
+import { appendAll } from '@usejunior/docx-core';
 
 const W_NS = OOXML.W_NS;
 const PACKAGE_RELATIONSHIPS_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -148,7 +150,8 @@ export class PayloadFingerprints {
   relationshipsOf(partPath: string): Promise<Map<string, Relationship>> {
     let pending = this.relationshipTables.get(partPath);
     if (!pending) {
-      pending = this.archive.getFile(relationshipsPartPath(partPath)).then(readRelationships);
+      const sidecar = relationshipsPartPath(partPath);
+      pending = this.archive.getFile(storedEntry(this.archive, sidecar) ?? sidecar).then(readRelationships);
       this.relationshipTables.set(partPath, pending);
     }
     return pending;
@@ -171,7 +174,8 @@ export class PayloadFingerprints {
       pending = (async () => {
         const ordinals = new Map<string, number>();
         const lines: string[] = [];
-        const visit = async (current: string): Promise<number> => {
+        const visit = async (target: string): Promise<number> => {
+          const current = storedEntry(this.archive, target) ?? target;
           const known = ordinals.get(current);
           if (known !== undefined) return known;
           const ordinal = ordinals.size;
@@ -611,7 +615,7 @@ export async function auditPicturePayloads(
         if (container) change.sectionIndex = sectionIndexOf(container);
       }
     }
-    changes.push(...mainChanges);
+    appendAll(changes, mainChanges);
 
     // Header and footer slots, paired by section, kind and role.
     const [sourceRelationshipsXml, outputRelationshipsXml] = await Promise.all([
@@ -641,7 +645,7 @@ export async function auditPicturePayloads(
         output.projected(binding.targetPath, projection),
       ]);
       if (sourceStoryXml === null || outputStoryXml === null) continue;
-      changes.push(...await payloadDivergences(
+      appendAll(changes, await payloadDivergences(
         { partPath: sourcePath, roots: [parseXml(sourceStoryXml).documentElement!], fingerprints: source.fingerprints },
         { partPath: binding.targetPath, roots: [parseXml(outputStoryXml).documentElement!], fingerprints: output.fingerprints },
         projection,
@@ -673,7 +677,7 @@ export async function auditPicturePayloads(
         const noteIndex = picture ? outputNotes.story.roots.indexOf(picture.root) : -1;
         if (noteIndex >= 0) change.sectionIndex = outputNotes.sectionIndexes[noteIndex] ?? 0;
       }
-      changes.push(...noteChanges);
+      appendAll(changes, noteChanges);
     }
   }
 

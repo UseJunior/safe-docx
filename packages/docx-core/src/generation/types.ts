@@ -62,6 +62,10 @@ export type DocumentMetaSpec = {
   title?: string;
   /** Written as `dc:creator`. */
   author?: string;
+  subject?: string;
+  description?: string;
+  keywords?: string;
+  category?: string;
   /**
    * W3CDTF (ISO 8601) timestamp written as `dcterms:created`, and as
    * `dcterms:modified` unless `modifiedIso` is set. Generation never reads the clock.
@@ -207,29 +211,75 @@ export type ParagraphSpec = {
    * writes a table of contents. See {@link TableOfContentsFieldSpec}.
    */
   tableOfContents?: { opens?: TableOfContentsFieldSpec; closes?: true };
+  /**
+   * A hidden bookmark that a page-numbered table of contents' page reference
+   * ({@link PageReferenceSpec}) names: `_Toc` followed by one to nine digits,
+   * the name Word gives the bookmarks of its own tables of contents. It
+   * encloses the same extent as `bookmark` (every run but the TC entries)
+   * and sits outside it, so the page it gives is the page where the
+   * paragraph starts. Names are unique in the document, compared without
+   * regard to case, among both kinds of bookmark. Body story only, table
+   * cells included; not on a table-of-contents paragraph.
+   */
+  tableOfContentsBookmark?: string;
   runs: InlineSpec[];
   /** Drafting-note annotation anchored to this paragraph (separable layer). */
   note?: DraftingNoteSpec;
 };
 
-export type InlineSpec = RunSpec | FieldSpec | TabSpec | BreakSpec | FootnoteSpec | CrossReferenceSpec | TableOfContentsEntrySpec;
+export type InlineSpec = RunSpec | FieldSpec | TabSpec | BreakSpec | FootnoteSpec | CrossReferenceSpec | TableOfContentsEntrySpec | PageReferenceSpec | CommentRangeSpec;
+
+/**
+ * One edge of a span-level drafting note: a comment whose range is the
+ * inlines between a `start` and the `end` with the same `key`, in the same
+ * body paragraph (table cells included). The start carries the notes: each
+ * becomes one comment over that range, its `w:commentRangeStart` written at
+ * the start, its `w:commentRangeEnd` and its `w:commentReference` run at the
+ * end. Comment ids come from the same sequence as paragraph-level drafting
+ * notes and bookmarks. With drafting notes disabled both edges write nothing.
+ * Either edge shows no text.
+ */
+export type CommentRangeSpec = {
+  kind: 'commentRange';
+  edge: 'start' | 'end';
+  /** Pairs a start with its end; unique among the paragraph's ranges. */
+  key: string;
+  /** On the start edge only: the notes over the range, at least one. */
+  notes?: DraftingNoteSpec[];
+};
 
 /**
  * A table of contents: a TOC field built from TC entries
  * ({@link TableOfContentsEntrySpec}) of levels `levels.from` to
- * `levels.to`, without page numbers, written as
- * `TOC \f \l "from-to" \n`. The field's cached result is the text of the
- * paragraphs it spans, which the caller writes as the entries Word lists
- * when it updates the field: one paragraph per TC entry in document order,
- * its text the entry's text, in the `TOC n` style of its level. Without
- * page numbers the result depends on no page layout, so the cached result
- * can equal what Word shows after a field update.
+ * `levels.to`, written as `TOC \f \l "from-to" \n` (no page numbers) or,
+ * with `pageNumbers`, as `TOC \f \l "from-to"`. The field's cached result
+ * is the text of the paragraphs it spans, which the caller writes as the
+ * entries Word lists when it updates the field: one paragraph per TC entry
+ * in document order, its text the entry's text, in the `TOC n` style of its
+ * level. Without page numbers the result depends on no page layout, so the
+ * cached result can equal what Word shows after a field update. With page
+ * numbers each entry paragraph ends in a tab and a page reference
+ * ({@link PageReferenceSpec}) whose cached result the caller measures from
+ * a rendered layout (or leaves empty for the reader to update).
  *
  * The paragraphs of a table of contents are consecutive top-level body
- * paragraphs of one section, carry text runs and tabs only, and have no
- * bookmark, list or drafting note.
+ * paragraphs of one section, carry text runs and tabs only (and page
+ * references, with `pageNumbers`), and have no bookmark, list or drafting
+ * note.
  */
-export type TableOfContentsFieldSpec = { levels: { from: number; to: number } };
+export type TableOfContentsFieldSpec = { levels: { from: number; to: number }; pageNumbers?: true };
+
+/**
+ * The page number of a paragraph's `tableOfContentsBookmark`: a PAGEREF
+ * field (`PAGEREF <bookmark> \h`), whose cached result is `cachedResult`.
+ * Generation cannot lay out pages, so the caller supplies the number a
+ * reader shows (the page number in the numerals of the section the
+ * bookmark falls in), or the empty string, which leaves the result empty
+ * until the reader updates fields. Allowed only in a table of contents
+ * opened with `pageNumbers`. The cached result holds letters and digits
+ * only.
+ */
+export type PageReferenceSpec = { kind: 'pageReference'; bookmark: string; cachedResult: string };
 
 /**
  * A table-of-contents entry: a TC field (`TC "text" \l level`) that shows
@@ -292,7 +342,12 @@ export type RunProps = {
   smallCaps?: boolean;
 };
 
-export type RunSpec = { kind: 'text'; text: string } & RunProps;
+/**
+ * A text run. `characterStyleId` names a declared character style
+ * (`StyleSpec.type: 'character'`), written as the run's `w:rStyle`, beneath
+ * its direct formatting.
+ */
+export type RunSpec = { kind: 'text'; text: string; characterStyleId?: string } & RunProps;
 
 export type FieldSpec = {
   kind: 'field';
@@ -327,7 +382,15 @@ export type FieldSpec = {
  *   Article's next clause. A relative reference in a footnote is refused
  *   when a footnote paragraph is numbered by its target's list: Word then
  *   counts from the footnotes' own paragraphs of that list, which is not
- *   modelled.
+ *   modelled. `bare` (`\w \t`) gives the full-context number without the
+ *   words of its level texts ("1.01" for "Section 1.01", "1.02(b)(iii)" for
+ *   "Section 1.02(b)(iii)", "II" for "ARTICLE II"), so a writer can put one
+ *   word before several numbers ("Sections 1.01 and 1.02"); a level text with
+ *   other literal characters, or a number in a word or ordinal format, is
+ *   refused. This cached result follows § 17.16.5.51's definition of `\t`
+ *   ("suppress non-delimiter and non-numerical text"); Word's after-update
+ *   result is not yet measured. LibreOffice ignores `\t` and shows the
+ *   full-context number.
  * - `show: 'text'`: the target's bookmarked text, as `REF <bookmark> \h`
  *   with no number switch, the instruction Word's Insert > Cross-reference
  *   writes for "Bookmark text". The cached result is a copy of the target
@@ -348,25 +411,41 @@ export type CrossReferenceSpec = {
   bookmark: string;
   /** Defaults to 'number'. */
   show?: CrossReferenceShow;
-  /** For `show: 'number'`: defaults to 'fullContext' (`\w`); 'paragraph' is `\n`, 'relative' is `\r`. */
+  /** For `show: 'number'`: defaults to 'fullContext' (`\w`); 'paragraph' is `\n`, 'relative' is `\r`, 'bare' is `\w \t`. */
   number?: CrossReferenceNumber;
+  /**
+   * For `show: 'number'`: a declared character style, written as `w:rStyle`
+   * on every run of the field (begin, instruction, separator, result, end),
+   * like its direct formatting. A reader that rebuilds the result on a field
+   * update takes its formatting from the field's own runs, so the style stays
+   * on the new result (LibreOffice anchors the field at its begin run).
+   * A text reference takes none, as it takes no run formatting.
+   */
+  characterStyleId?: string;
 } & RunProps;
 
 /**
  * What a cross-reference shows; see {@link CrossReferenceSpec}. Each value is
  * one REF instruction shape, so a reader can tell them apart: a number switch
- * (`\w`, `\n`, `\r`) for 'number', none for 'text'.
+ * (`\w`, `\n`, `\r`, `\w \t`) for 'number', none for 'text'.
  */
 export const CROSS_REFERENCE_SHOWS = ['number', 'text'] as const;
 
 export type CrossReferenceShow = (typeof CROSS_REFERENCE_SHOWS)[number];
 
 /** The number a number cross-reference shows; see {@link CrossReferenceSpec}. */
-export const CROSS_REFERENCE_NUMBERS = ['fullContext', 'paragraph', 'relative'] as const;
+export const CROSS_REFERENCE_NUMBERS = ['fullContext', 'paragraph', 'relative', 'bare'] as const;
 
 export type CrossReferenceNumber = (typeof CROSS_REFERENCE_NUMBERS)[number];
 
-export type TabSpec = { kind: 'tab' };
+/**
+ * A tab run (`w:r/w:tab`), with the run formatting and character style of the
+ * text it sits in, as Word writes a TAB typed in bold or underlined text: an
+ * underline then runs across the tab's gap.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.3.32
+ */
+export type TabSpec = { kind: 'tab'; characterStyleId?: string } & RunProps;
 
 export type BreakSpec = { kind: 'break'; breakType?: 'line' | 'page' };
 
@@ -386,7 +465,23 @@ export type FootnoteSpec = {
   kind: 'footnote';
   /** The note's paragraphs, at least one. */
   blocks: ParagraphSpec[];
+  /**
+   * What follows the note's number at the start of its first paragraph
+   * ({@link FOOTNOTE_NUMBER_SEPARATORS}): a single-space run (`'space'`, the
+   * default, the shape Word and `add_footnote` write), a run holding one
+   * `w:tab` (`'tab'`), or nothing (`'none'`).
+   */
+  numberSeparator?: FootnoteNumberSeparator;
 };
+
+/**
+ * What a footnote's first paragraph holds between its `w:footnoteRef` mark and
+ * its text. Single source of truth: the {@link FootnoteNumberSeparator} union
+ * is derived from this array, and validation reuses it as a runtime whitelist.
+ */
+export const FOOTNOTE_NUMBER_SEPARATORS = ['space', 'tab', 'none'] as const;
+
+export type FootnoteNumberSeparator = (typeof FOOTNOTE_NUMBER_SEPARATORS)[number];
 
 export type TableSpec = {
   kind: 'table';
@@ -486,11 +581,17 @@ export const NUMBERING_LEVEL_FORMATS = [
 
 export type NumberingLevelFormat = (typeof NUMBERING_LEVEL_FORMATS)[number];
 
-/** A tab stop, as authored on a paragraph, a style, or a numbering level. */
+/**
+ * A tab stop, as authored on a paragraph, a style, or a numbering level:
+ * `w:tab` with its position, alignment (a subset of ST_TabJc) and leader (a
+ * subset of ST_TabTlc).
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.37
+ */
 export type TabStopSpec = {
   posTwips: number;
-  align: 'left' | 'center' | 'right';
-  leader?: 'none' | 'dot' | 'underscore';
+  align: 'left' | 'center' | 'right' | 'decimal';
+  leader?: 'none' | 'dot' | 'hyphen' | 'underscore';
 };
 
 /** One level (`w:lvl`) of an abstract numbering definition. */

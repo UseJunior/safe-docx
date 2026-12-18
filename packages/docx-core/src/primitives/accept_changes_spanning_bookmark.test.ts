@@ -1,5 +1,4 @@
-import { describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { parseXml } from './xml.js';
 import { acceptChanges } from './accept_changes.js';
 import { rejectChanges } from './reject_changes.js';
@@ -9,11 +8,6 @@ import { rejectChanges } from './reject_changes.js';
 // of these shapes is UNVERIFIED; the expectations below mirror Reject of the
 // w:ins case, not measured Word output.
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Native spanning bookmark acceptance' })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.15' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.20' },
-  );
 const DATE = 'w:author="A" w:date="2026-01-01T00:00:00Z"';
 const mark = (kind: 'del' | 'ins' | 'moveFrom', id: number) =>
   `<w:pPr><w:rPr><w:${kind} w:id="${id}" ${DATE}/></w:rPr></w:pPr>`;
@@ -34,6 +28,8 @@ const shape = (doc: Document) => Array.from(doc.getElementsByTagNameNS(W, 'p')).
   }));
 
 describe('native Accept keeps bookmarks spanning out of a deleted paragraph (#1019)', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
   test('a start in a deleted paragraph relocates into the following kept content', () => {
     const doc = document(
       `<w:p>${mark('del', 1)}<w:bookmarkStart w:id="77" w:name="Span"/>${deleted('GONE')}</w:p>` +
@@ -44,6 +40,8 @@ describe('native Accept keeps bookmarks spanning out of a deleted paragraph (#10
     expect(Array.from(doc.getElementsByTagNameNS(W, 'bookmarkStart')).map(n => n.getAttributeNS(W, 'name'))).toEqual(['Span']);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
   test('an end in a deleted paragraph stays balanced with its kept start', () => {
     const doc = document(
       '<w:p><w:bookmarkStart w:id="78" w:name="Back"/><w:r><w:t>KEEP</w:t></w:r></w:p>' +
@@ -55,6 +53,8 @@ describe('native Accept keeps bookmarks spanning out of a deleted paragraph (#10
     expect(ids(doc, 'bookmarkEnd')).toEqual(['78']);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
   test('a start in a whole moved-from paragraph relocates into the following kept content', () => {
     const doc = document(
       `<w:moveFromRangeStart w:id="10" w:name="move1" ${DATE}/>` +
@@ -66,6 +66,8 @@ describe('native Accept keeps bookmarks spanning out of a deleted paragraph (#10
     expect(shape(doc)).toEqual([['bs:77', 't:STABLE', 'be:77']]);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
   test('an end in a terminal deleted paragraph is rescued into the previous kept paragraph', () => {
     const doc = document(
       '<w:p><w:bookmarkStart w:id="78" w:name="Back"/><w:r><w:t>KEEP</w:t></w:r></w:p>' +
@@ -74,6 +76,8 @@ describe('native Accept keeps bookmarks spanning out of a deleted paragraph (#10
     expect(shape(doc)).toEqual([['bs:78', 't:KEEP', 'be:78']]);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
   test('a start in a deleted paragraph before a table is rescued into the nearest following paragraph', () => {
     const doc = document(
       `<w:p>${mark('del', 1)}<w:bookmarkStart w:id="77" w:name="Span"/>${deleted('GONE')}</w:p>` +
@@ -83,6 +87,8 @@ describe('native Accept keeps bookmarks spanning out of a deleted paragraph (#10
     expect(shape(doc)).toEqual([['bs:77', 't:CELL'], ['t:AFTER', 'be:77']]);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
   test('an end in a terminal deleted table-cell paragraph is rescued within the cell', () => {
     const doc = document(
       '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="6000"/></w:tblGrid><w:tr><w:tc>' +
@@ -94,6 +100,8 @@ describe('native Accept keeps bookmarks spanning out of a deleted paragraph (#10
   });
 
   for (const terminal of [false, true]) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
     test(`a range across two ${terminal ? 'terminal ' : ''}deleted paragraphs collapses into the survivor`, () => {
       const doc = document(
         '<w:p><w:r><w:t>KEEP</w:t></w:r></w:p>' +
@@ -107,6 +115,8 @@ describe('native Accept keeps bookmarks spanning out of a deleted paragraph (#10
     });
   }
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
   test('a start in a deleted paragraph before a terminal table is rescued into the cell', () => {
     const doc = document(
       `<w:p>${mark('del', 1)}<w:bookmarkStart w:id="92" w:name="IntoTable"/>${deleted('GONE')}</w:p>` +
@@ -116,6 +126,8 @@ describe('native Accept keeps bookmarks spanning out of a deleted paragraph (#10
     expect(shape(doc)).toEqual([['bs:92', 't:CELL', 'be:92']]);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
   test('an end in a terminal deleted paragraph after a content control is rescued into it', () => {
     const doc = document(
       '<w:sdt><w:sdtPr/><w:sdtContent><w:p><w:bookmarkStart w:id="93" w:name="Sdt"/><w:r><w:t>SDT</w:t></w:r></w:p>' +
@@ -125,6 +137,8 @@ describe('native Accept keeps bookmarks spanning out of a deleted paragraph (#10
     expect(shape(doc)).toEqual([['bs:93', 't:SDT', 'be:93']]);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
   test('selective Accept rescues the selected endpoint and leaves a foreign revision', () => {
     const doc = document(
       '<w:p><w:bookmarkStart w:id="70" w:name="Sel"/><w:r><w:t>KEEP</w:t></w:r>' +
@@ -137,6 +151,8 @@ describe('native Accept keeps bookmarks spanning out of a deleted paragraph (#10
     expect(Array.from(doc.getElementsByTagNameNS(W, 'ins')).map(n => n.getAttributeNS(W, 'author'))).toEqual(['Human']);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
   test('a rescue never crosses into a text-box story', () => {
     const doc = document(
       '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="6000"/></w:tblGrid><w:tr><w:tc><w:p>' +
@@ -151,6 +167,8 @@ describe('native Accept keeps bookmarks spanning out of a deleted paragraph (#10
     expect(ids(doc, 'bookmarkStart')).toEqual(['105']);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
   test('a rescue into a previous block takes its last same-story paragraph', () => {
     const doc = document(
       '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="6000"/></w:tblGrid><w:tr><w:tc>' +
@@ -163,6 +181,8 @@ describe('native Accept keeps bookmarks spanning out of a deleted paragraph (#10
     expect(shape(doc)).toEqual([['bs:104', 't:OUTER'], ['t:INNER-LAST'], ['be:104'], ['t:AFTER']]);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
   test('a boundary rescued into a mark-deleted descendant rides its merge', () => {
     const doc = document(
       `<w:p>${mark('del', 1)}<w:bookmarkStart w:id="101" w:name="Chain"/>${deleted('GONE')}</w:p>` +
@@ -173,6 +193,8 @@ describe('native Accept keeps bookmarks spanning out of a deleted paragraph (#10
     expect(shape(doc)).toEqual([['bs:101', 't:CELL2', 'be:101']]);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
   test('a lone end in a terminal deleted paragraph is not rescued', () => {
     const doc = document(
       '<w:p><w:r><w:t>KEEP</w:t></w:r></w:p>' +
@@ -181,6 +203,8 @@ describe('native Accept keeps bookmarks spanning out of a deleted paragraph (#10
     expect(shape(doc)).toEqual([['t:KEEP']]);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
   test('a lone start in a terminal deleted paragraph is not rescued', () => {
     const doc = document(
       '<w:p><w:r><w:t>KEEP</w:t></w:r></w:p>' +
@@ -189,6 +213,8 @@ describe('native Accept keeps bookmarks spanning out of a deleted paragraph (#10
     expect(shape(doc)).toEqual([['t:KEEP']]);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
   test('a duplicate end in a terminal deleted paragraph leaves the kept pair intact', () => {
     const doc = document(
       '<w:p><w:bookmarkStart w:id="96" w:name="Dup"/><w:r><w:t>KEEP</w:t></w:r><w:bookmarkEnd w:id="96"/></w:p>' +
@@ -197,6 +223,8 @@ describe('native Accept keeps bookmarks spanning out of a deleted paragraph (#10
     expect(shape(doc)).toEqual([['bs:96', 't:KEEP', 'be:96']]);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
   test('duplicate ends inside a terminal deleted paragraph are dropped with their start', () => {
     const doc = document(
       '<w:p><w:bookmarkStart w:id="97" w:name="TwoEnds"/><w:r><w:t>KEEP</w:t></w:r></w:p>' +
@@ -205,6 +233,8 @@ describe('native Accept keeps bookmarks spanning out of a deleted paragraph (#10
     expect(shape(doc)).toEqual([['t:KEEP']]);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
   test('an end whose only start is in a text-box story is dropped with it', () => {
     const doc = document(
       '<w:p><w:r><w:t>HOST</w:t></w:r><w:r><w:pict><v:shape><v:textbox><w:txbxContent>' +
@@ -215,6 +245,8 @@ describe('native Accept keeps bookmarks spanning out of a deleted paragraph (#10
     expect(shape(doc)).toEqual([['t:HOST', 't:BOX'], ['t:BOX']]);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
   test('a local pair inside a wholly deleted paragraph is still consumed', () => {
     const doc = document(
       `<w:p>${mark('del', 1)}<w:bookmarkStart w:id="79" w:name="Local"/>${deleted('GONE')}<w:bookmarkEnd w:id="79"/></w:p>` +
@@ -223,6 +255,8 @@ describe('native Accept keeps bookmarks spanning out of a deleted paragraph (#10
     expect(shape(doc)).toEqual([['t:STABLE']]);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
   test('a local pair around mixed surviving content keeps its current behaviour', () => {
     const doc = document(
       `<w:p>${mark('del', 1)}<w:bookmarkStart w:id="80" w:name="Mixed"/>${deleted('GONE')}` +
@@ -232,6 +266,8 @@ describe('native Accept keeps bookmarks spanning out of a deleted paragraph (#10
     expect(shape(doc)).toEqual([['bs:80', 't:KEPT', 'be:80', 't:STABLE']]);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
   test('Reject of the inserted mirror keeps both endpoints (unchanged)', () => {
     const doc = document(
       `<w:p>${mark('ins', 1)}<w:bookmarkStart w:id="77" w:name="Span"/>` +

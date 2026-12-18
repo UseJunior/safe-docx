@@ -1,6 +1,7 @@
 import type { DocumentViewNode } from './document_view-types.js';
 import { getParagraphBookmarkId } from './bookmarks.js';
 import { getDirectChildrenByName } from './dom-helpers.js';
+import { appendAll } from './bounded_spread.js';
 
 export type StructuralDiagnosticSeverity = 'warning' | 'error';
 
@@ -184,7 +185,7 @@ export function validateStructuralInsertions(
   options: StructuralValidationOptions = {},
 ): StructuralDiagnostic[] {
   const diagnostics = contexts.flatMap((context) => validateStructuralInsertion(nodes, context));
-  diagnostics.push(...validateBondedPairs(nodes, contexts, options));
+  appendAll(diagnostics, validateBondedPairs(nodes, contexts, options));
   return diagnostics;
 }
 

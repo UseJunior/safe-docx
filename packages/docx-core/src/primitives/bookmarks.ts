@@ -46,15 +46,31 @@ export function getW14ParaId(p: Element): string | null {
   return null;
 }
 
+/**
+ * Text of the paragraphs immediately before and after the target, in document
+ * order (`''` at either end). Only the fallback seed uses it.
+ */
+type NeighborTexts = { prevText: string; nextText: string };
+
+/**
+ * Seed for a paragraph's deterministic `_bk_` name.
+ *
+ * A paragraph with Word's `w14:paraId` is named from that id alone. Otherwise
+ * the seed falls back to the paragraph's own text, its neighbours' text and its
+ * ancestor path. `readNeighborTexts` is called only on that fallback path, so
+ * paragraphs with an intrinsic id never pay for neighbour text extraction.
+ *
+ * @see #1617
+ */
 function buildParagraphSeed(params: {
   paragraph: Element;
-  prevText: string;
-  nextText: string;
+  readNeighborTexts: () => NeighborTexts;
 }): string {
-  const { paragraph, prevText, nextText } = params;
+  const { paragraph, readNeighborTexts } = params;
   const intrinsic = getW14ParaId(paragraph);
   if (intrinsic) return `intrinsic:w14:${intrinsic}`;
 
+  const { prevText, nextText } = readNeighborTexts();
   const text = normalizeText(getParagraphText(paragraph));
   const prev = normalizeText(prevText);
   const next = normalizeText(nextText);
@@ -64,14 +80,12 @@ function buildParagraphSeed(params: {
 
 function deriveDeterministicJrParaName(params: {
   paragraph: Element;
-  prevText: string;
-  nextText: string;
+  readNeighborTexts: () => NeighborTexts;
   usedNames: Set<string>;
 }): string {
   const seed = buildParagraphSeed({
     paragraph: params.paragraph,
-    prevText: params.prevText,
-    nextText: params.nextText,
+    readNeighborTexts: params.readNeighborTexts,
   });
   let attempt = 0;
   while (attempt < 10_000) {
@@ -363,12 +377,12 @@ export function insertParagraphBookmarks(
       : maxNumeric + 1;
     maxNumeric = numericId;
     if (reservation) reservation.nextNumericId = numericId + 1;
-    const prevText = i > 0 ? getParagraphText(paragraphs[i - 1]!) : '';
-    const nextText = i + 1 < paragraphs.length ? getParagraphText(paragraphs[i + 1]!) : '';
     const name = deriveDeterministicJrParaName({
       paragraph: p,
-      prevText,
-      nextText,
+      readNeighborTexts: () => ({
+        prevText: i > 0 ? getParagraphText(paragraphs[i - 1]!) : '',
+        nextText: i + 1 < paragraphs.length ? getParagraphText(paragraphs[i + 1]!) : '',
+      }),
       usedNames,
     });
 
@@ -393,10 +407,6 @@ export function insertSingleParagraphBookmark(
 ): string {
   const parent = p.parentNode;
   if (!parent) throw new Error('Paragraph has no parent');
-  const paragraphs = Array.from(doc.getElementsByTagNameNS(OOXML.W_NS, W.p));
-  const idx = paragraphs.indexOf(p);
-  const prevText = idx > 0 ? getParagraphText(paragraphs[idx - 1]!) : '';
-  const nextText = idx >= 0 && idx + 1 < paragraphs.length ? getParagraphText(paragraphs[idx + 1]!) : '';
   const usedNames = reservation?.usedNames ?? collectUsedJrParaNames(doc);
 
   let maxNumeric = 0;
@@ -411,10 +421,18 @@ export function insertSingleParagraphBookmark(
     ? Math.max(reservation.nextNumericId, maxNumeric + 1)
     : maxNumeric + 1;
   if (reservation) reservation.nextNumericId = numericId + 1;
+  // The document is not mutated before the bookmark is inserted below, so
+  // resolving the neighbours lazily sees the same paragraph list as an eager read.
   const name = deriveDeterministicJrParaName({
     paragraph: p,
-    prevText,
-    nextText,
+    readNeighborTexts: () => {
+      const paragraphs = Array.from(doc.getElementsByTagNameNS(OOXML.W_NS, W.p));
+      const idx = paragraphs.indexOf(p);
+      return {
+        prevText: idx > 0 ? getParagraphText(paragraphs[idx - 1]!) : '',
+        nextText: idx >= 0 && idx + 1 < paragraphs.length ? getParagraphText(paragraphs[idx + 1]!) : '',
+      };
+    },
     usedNames,
   });
 
@@ -436,11 +454,9 @@ export function insertSingleParagraphBookmark(
  *
  * Two strictly separated paths:
  *
- * 1. **Canonical `_bk_*`** — unchanged from before foreign anchors existed:
- *    the first paragraph whose reported id equals `bookmarkId`. A `_bk_*` anchor
- *    NEVER falls through to the foreign path, so widening cannot move an
- *    existing lookup (a paragraph can carry several `_bk_*` names; only the
- *    reported one may resolve it).
+ * 1. **Canonical `_bk_*`** — return the first paragraph whose reported id
+ *    equals `bookmarkId`. A paragraph can carry several names, but only its
+ *    reported canonical name can resolve it through this path.
  *
  * 2. **Foreign name** (a host application's own stable paragraph bookmark, or a
  *    Word `_Toc*`/`_Ref*`) — accepted ONLY when the `w:id`-paired bookmark range
@@ -455,16 +471,18 @@ export function insertSingleParagraphBookmark(
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
  */
 export function findParagraphByBookmarkId(doc: Document, bookmarkId: string): Element | null {
-  const paragraphs = Array.from(doc.getElementsByTagNameNS(OOXML.W_NS, W.p));
+  if (!bookmarkId.startsWith('_bk_')) {
+    // The name identifies the start marker. Its numeric w:id pairs it with the end.
+    const covered = paragraphsCoveredByBookmarkName(doc, bookmarkId);
+    return covered.length === 1 ? covered[0]! : null;
+  }
 
-  // 1) Canonical path — byte-for-byte the pre-existing behavior.
-  for (const p of paragraphs) {
-    if (!isParagraph(p)) continue;
+  // This search is read-only, so the live collection stays in document order.
+  const paragraphs = doc.getElementsByTagNameNS(OOXML.W_NS, W.p);
+  for (let i = 0; i < paragraphs.length; i++) {
+    const p = paragraphs.item(i);
+    if (!p || !isParagraph(p)) continue;
     if (getParagraphBookmarkId(p) === bookmarkId) return p;
   }
-  if (bookmarkId.startsWith('_bk_')) return null;
-
-  // 2) Foreign path — qualified by the real, id-paired range.
-  const covered = paragraphsCoveredByBookmarkName(doc, bookmarkId);
-  return covered.length === 1 ? (covered[0] ?? null) : null;
+  return null;
 }

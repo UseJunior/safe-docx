@@ -1,9 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { parseXml, readZipText } from '@usejunior/docx-core';
 import { SessionManager } from '../session/manager.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { openSession, assertSuccess, registerCleanup } from '../testing/session-test-utils.js';
 import { replaceText } from '../tools/replace_text.js';
 import { insertParagraph } from '../tools/insert_paragraph.js';
@@ -20,9 +19,6 @@ import { createTrackedTempDir } from '../testing/session-test-utils.js';
 // citations live in the triage doc and (when the conformance registry covers
 // these elements) in follow-up .conformance(...) calls.
 
-const test = testAllure.epic('Document Editing').withLabels({
-  feature: 'OOXML Preservation Invariants',
-});
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -87,15 +83,11 @@ describe('OOXML preservation invariants: brownfield mutations preserve what the 
   // Locks in that text mutation inside a cell never rewrites <w:tblGrid> or its
   // <w:gridCol w:w="..."/> widths. There is no active rebuild path that would
   // synthesize this, but no explicit invariant test either — cheap insurance.
-  test('tblGrid and gridCol widths survive replace_text in a cell', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('tblGrid and gridCol widths survive replace_text in a cell', async () => {
     let opened: Awaited<ReturnType<typeof openSession>>;
     let documentXml: string;
 
-    await given('a 2x2 table with explicit gridCol widths', async () => {
+    {
       const bodyXml =
         `<w:p><w:r><w:t>Anchor.</w:t></w:r></w:p>` +
         `<w:tbl>` +
@@ -112,9 +104,9 @@ describe('OOXML preservation invariants: brownfield mutations preserve what the 
         `</w:tbl>` +
         `<w:sectPr/>`;
       opened = await openSession([], { mgr: createManager(), xml: makeDocXml(bodyXml) });
-    });
+    }
 
-    await when('replace_text edits the text inside cell (0,0)', async () => {
+    {
       // paraIds order: anchor para, then the four table-cell paragraphs.
       const cellParaId = opened.paraIds[1]!;
       const replaced = await replaceText(opened.mgr, {
@@ -130,9 +122,9 @@ describe('OOXML preservation invariants: brownfield mutations preserve what the 
         opened.inputPath,
         path.join(opened.tmpDir, 'tblgrid-preserve.docx'),
       );
-    });
+    }
 
-    await then('tblGrid is intact with both gridCol widths unchanged', () => {
+    {
       const doc = parseXml(documentXml);
       const tbls = doc.getElementsByTagNameNS(W_NS, 'tbl');
       expect(tbls.length).toBe(1);
@@ -141,28 +133,24 @@ describe('OOXML preservation invariants: brownfield mutations preserve what the 
       const gridCols = directChildren(grids.item(0) as Element, 'gridCol');
       expect(gridCols.length).toBe(2);
       expect(gridCols.map((g) => wAttr(g, 'w'))).toEqual(['2500', '2500']);
-    });
+    }
   });
 
   // B.1 Body-level <w:sectPr> stays as the last element child of <w:body>.
   // insert_paragraph must not insert paragraphs after the final body sectPr.
-  test('body-level final sectPr remains the last element child of w:body after insert_paragraph', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('body-level final sectPr remains the last element child of w:body after insert_paragraph', async () => {
     let opened: Awaited<ReturnType<typeof openSession>>;
     let documentXml: string;
 
-    await given('a document whose body ends with a sectPr sibling', async () => {
+    {
       const bodyXml =
         `<w:p><w:r><w:t>First.</w:t></w:r></w:p>` +
         `<w:p><w:r><w:t>Second.</w:t></w:r></w:p>` +
         `<w:sectPr/>`;
       opened = await openSession([], { mgr: createManager(), xml: makeDocXml(bodyXml) });
-    });
+    }
 
-    await when('insert_paragraph appends a paragraph after the last anchor', async () => {
+    {
       const inserted = await insertParagraph(opened.mgr, {
         file_path: opened.inputPath,
         positional_anchor_node_id: opened.paraIds[opened.paraIds.length - 1]!,
@@ -176,9 +164,9 @@ describe('OOXML preservation invariants: brownfield mutations preserve what the 
         opened.inputPath,
         path.join(opened.tmpDir, 'body-sectpr-preserve.docx'),
       );
-    });
+    }
 
-    await then('the body still ends with sectPr as its last element child', () => {
+    {
       const doc = parseXml(documentXml);
       const body = doc.getElementsByTagNameNS(W_NS, 'body').item(0) as Element;
       const children = elementChildren(body);
@@ -187,23 +175,19 @@ describe('OOXML preservation invariants: brownfield mutations preserve what the 
       expect(last.localName).toBe('sectPr');
       // Exactly one body-level sectPr — no clones.
       expect(directChildren(body, 'sectPr').length).toBe(1);
-    });
+    }
   });
 
   // B.2 Mid-document section break: inserting AFTER a paragraph that carries
   // <w:sectPr> in its <w:pPr> must NOT clone the sectPr into the new paragraph.
   // sectPr is a section terminator, so propagating it would fragment the
   // document's section model.
-  test('inserting after a sectPr-carrying paragraph does not clone the section break onto the new paragraph', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('inserting after a sectPr-carrying paragraph does not clone the section break onto the new paragraph', async () => {
     let opened: Awaited<ReturnType<typeof openSession>>;
     let documentXml: string;
     let anchorParaId: string;
 
-    await given('a paragraph that carries an inline sectPr as a section break', async () => {
+    {
       const bodyXml =
         `<w:p>` +
         `<w:pPr><w:sectPr><w:type w:val="nextPage"/></w:sectPr></w:pPr>` +
@@ -213,9 +197,9 @@ describe('OOXML preservation invariants: brownfield mutations preserve what the 
         `<w:sectPr/>`;
       opened = await openSession([], { mgr: createManager(), xml: makeDocXml(bodyXml) });
       anchorParaId = opened.paraIds[0]!;
-    });
+    }
 
-    await when('insert_paragraph inserts a new paragraph AFTER the section-break paragraph', async () => {
+    {
       const inserted = await insertParagraph(opened.mgr, {
         file_path: opened.inputPath,
         positional_anchor_node_id: anchorParaId,
@@ -229,9 +213,9 @@ describe('OOXML preservation invariants: brownfield mutations preserve what the 
         opened.inputPath,
         path.join(opened.tmpDir, 'mid-sectpr-preserve.docx'),
       );
-    });
+    }
 
-    await then('only the original paragraph carries sectPr; the new paragraph does not', () => {
+    {
       const doc = parseXml(documentXml);
       const body = doc.getElementsByTagNameNS(W_NS, 'body').item(0) as Element;
       const paragraphs = directChildren(body, 'p');
@@ -260,7 +244,7 @@ describe('OOXML preservation invariants: brownfield mutations preserve what the 
       if (insertedPPr) {
         expect(directChildren(insertedPPr, 'sectPr').length).toBe(0);
       }
-    });
+    }
   });
 
   // D. Empty paragraphs (<w:p/> and <w:p><w:pPr/></w:p>) survive a save.
@@ -268,15 +252,11 @@ describe('OOXML preservation invariants: brownfield mutations preserve what the 
   // walk the DOM directly for the assertion. The extract_revisions filter at
   // extract_revisions.ts:355 is extract-only and does not mutate the DOM —
   // future maintainers should not conflate the two.
-  test('pre-existing empty paragraphs (bare and pPr-only) survive replace_text + save', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('pre-existing empty paragraphs (bare and pPr-only) survive replace_text + save', async () => {
     let opened: Awaited<ReturnType<typeof openSession>>;
     let documentXml: string;
 
-    await given('a document with bare <w:p/> and <w:p><w:pPr/></w:p> between content paragraphs', async () => {
+    {
       const bodyXml =
         `<w:p><w:r><w:t>Top.</w:t></w:r></w:p>` +
         `<w:p/>` +
@@ -284,9 +264,9 @@ describe('OOXML preservation invariants: brownfield mutations preserve what the 
         `<w:p><w:r><w:t>Bottom.</w:t></w:r></w:p>` +
         `<w:sectPr/>`;
       opened = await openSession([], { mgr: createManager(), xml: makeDocXml(bodyXml) });
-    });
+    }
 
-    await when('replace_text edits a non-empty paragraph elsewhere', async () => {
+    {
       // Empty paragraphs are invisible to readParagraphs (document.ts:574-585)
       // so opened.paraIds only lists the two non-empty ones.
       expect(opened.paraIds.length).toBe(2);
@@ -303,9 +283,9 @@ describe('OOXML preservation invariants: brownfield mutations preserve what the 
         opened.inputPath,
         path.join(opened.tmpDir, 'empty-para-preserve.docx'),
       );
-    });
+    }
 
-    await then('both empty paragraphs are still present and still empty', () => {
+    {
       const doc = parseXml(documentXml);
       const body = doc.getElementsByTagNameNS(W_NS, 'body').item(0) as Element;
       const paragraphs = directChildren(body, 'p');
@@ -318,7 +298,7 @@ describe('OOXML preservation invariants: brownfield mutations preserve what the 
       // safe-docx is allowed to inject bookmarks around content, but it should
       // not invent runs inside empty paragraphs.
       expect(emptyParagraphs.length).toBeGreaterThanOrEqual(2);
-    });
+    }
   });
 
   // E. pBdr sibling preservation under format_layout.
@@ -327,15 +307,11 @@ describe('OOXML preservation invariants: brownfield mutations preserve what the 
   // Codex empirically observed the post-state below; this test locks it in:
   //   <w:pPr><w:pBdr><w:between w:val="nil" w:sz="8" w:space="1"/></w:pBdr>
   //          <w:spacing w:after="240"/></w:pPr>
-  test('format_layout preserves <w:pBdr> as a sibling when it sets <w:spacing>', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('format_layout preserves <w:pBdr> as a sibling when it sets <w:spacing>', async () => {
     let opened: Awaited<ReturnType<typeof openSession>>;
     let documentXml: string;
 
-    await given('a paragraph carrying <w:pBdr><w:between .../></w:pBdr> in its pPr', async () => {
+    {
       const bodyXml =
         `<w:p>` +
         `<w:pPr><w:pBdr><w:between w:val="nil" w:sz="8" w:space="1"/></w:pBdr></w:pPr>` +
@@ -343,9 +319,9 @@ describe('OOXML preservation invariants: brownfield mutations preserve what the 
         `</w:p>` +
         `<w:sectPr/>`;
       opened = await openSession([], { mgr: createManager(), xml: makeDocXml(bodyXml) });
-    });
+    }
 
-    await when('format_layout sets paragraph_spacing.after_twips on that paragraph', async () => {
+    {
       const formatted = await formatLayout(opened.mgr, {
         file_path: opened.inputPath,
         paragraph_spacing: {
@@ -359,9 +335,9 @@ describe('OOXML preservation invariants: brownfield mutations preserve what the 
         opened.inputPath,
         path.join(opened.tmpDir, 'pbdr-sibling-preserve.docx'),
       );
-    });
+    }
 
-    await then('pBdr is intact and a w:spacing sibling with w:after="240" was added', () => {
+    {
       const doc = parseXml(documentXml);
       const paragraphs = doc.getElementsByTagNameNS(W_NS, 'p');
       // Pick the paragraph that has visible text "Border paragraph." — that is
@@ -392,7 +368,7 @@ describe('OOXML preservation invariants: brownfield mutations preserve what the 
       const spacings = directChildren(pPr!, 'spacing');
       expect(spacings.length).toBe(1);
       expect(wAttr(spacings[0]!, 'after')).toBe('240');
-    });
+    }
   });
 
   // F. rsid round-trip preservation under replace_text.
@@ -408,18 +384,14 @@ describe('OOXML preservation invariants: brownfield mutations preserve what the 
   // no longer merges runs whose rsid attributes differ. Untouched flanking
   // runs keep their rsid; paragraph-level rsids on <w:p> are likewise
   // preserved.
-  test('replace_text on one run preserves rsid attribute values on untouched runs and the paragraph (skip_normalization) (#286)', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('replace_text on one run preserves rsid attribute values on untouched runs and the paragraph (skip_normalization) (#286)', async () => {
     let mgr: SessionManager;
     let tmpDir: string;
     let inputPath: string;
     let paraId: string;
     let documentXml: string;
 
-    await given('a paragraph with rsid attributes on <w:p> and three runs, opened without normalization', async () => {
+    {
       const bodyXml =
         `<w:p w:rsidR="00112233" w:rsidRDefault="00445566" w:rsidP="00778899">` +
         `<w:r w:rsidR="AAAAAAAA"><w:t xml:space="preserve">alpha </w:t></w:r>` +
@@ -440,9 +412,9 @@ describe('OOXML preservation invariants: brownfield mutations preserve what the 
       assertSuccess(read, 'read');
       const ids = extractParaIdsFromToon(String(read.content));
       paraId = ids[0]!;
-    });
+    }
 
-    await when('replace_text mutates the middle run text only', async () => {
+    {
       const replaced = await replaceText(mgr, {
         file_path: inputPath,
         target_paragraph_id: paraId,
@@ -456,9 +428,9 @@ describe('OOXML preservation invariants: brownfield mutations preserve what the 
         inputPath,
         path.join(tmpDir, 'rsid-preserve.docx'),
       );
-    });
+    }
 
-    await then('paragraph-level rsid values survive and untouched runs keep their rsidR', () => {
+    {
       const doc = parseXml(documentXml);
       const paragraphs = doc.getElementsByTagNameNS(W_NS, 'p');
       // Find the paragraph that still contains visible text from this scenario.
@@ -490,6 +462,6 @@ describe('OOXML preservation invariants: brownfield mutations preserve what the 
       expect(gammaRun).toBeTruthy();
       expect(wAttr(alphaRun!, 'rsidR')).toBe('AAAAAAAA');
       expect(wAttr(gammaRun!, 'rsidR')).toBe('CCCCCCCC');
-    });
+    }
   });
 });

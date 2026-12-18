@@ -15,14 +15,11 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxArchive, DocxDocument, parseXml } from '@usejunior/docx-core';
-import { testAllure } from '../testing/allure-test.js';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import { compareDocuments, acceptAllChanges, rejectAllChanges } from '../index.js';
 
-const TEST_FEATURE = 'Prior table and section property record in a comparison input';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: TEST_FEATURE });
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const SCHEMA_SCRIPT = fileURLToPath(new URL('../../../../scripts/check_emitted_document_schema.mjs', import.meta.url));
 const DATE = 'w:date="2026-01-01T00:00:00Z"';
@@ -117,27 +114,31 @@ const PRIOR_AUTHOR = ['Reviewer@2026-01-01T00:00:00Z'];
 const cmpOnly = [expect.stringMatching(/^cmp@/)];
 
 describe('a prior cell property record in a comparison input (#1572)', () => {
-  const tcPrChange = test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.36' });
 
-  tcPrChange('keeps the prior tcPrChange as the one record when its snapshot is the clean original', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.36
+  test('keeps the prior tcPrChange as the one record when its snapshot is the clean original', async () => {
     expect(records(await compareAndCheck(CLEAN, PRIOR), 'tcPrChange')).toEqual(PRIOR_AUTHOR);
   });
 
-  tcPrChange('keeps the prior tcPrChange beside a text edit in the same cell', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.36
+  test('keeps the prior tcPrChange beside a text edit in the same cell', async () => {
     const revised = table(cell('A more', tcPr(SHADE, '')) + cell('B'));
     expect(records(await compareAndCheck(CLEAN, revised), 'tcPrChange')).toEqual(PRIOR_AUTHOR);
   });
 
-  tcPrChange('emits one comparison tcPrChange when the prior snapshot is not the original properties', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.36
+  test('emits one comparison tcPrChange when the prior snapshot is not the original properties', async () => {
     const original = table(cell('A', tcPr(VALIGN)) + cell('B'));
     expect(records(await compareAndCheck(original, PRIOR), 'tcPrChange')).toEqual(cmpOnly);
   });
 
-  tcPrChange('keeps the original prior tcPrChange in the reverse direction', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.36
+  test('keeps the original prior tcPrChange in the reverse direction', async () => {
     expect(records(await compareAndCheck(PRIOR, CLEAN), 'tcPrChange').length).toBeLessThanOrEqual(1);
   });
 
-  tcPrChange('keeps one tcPrChange for redline to redline, with and without a further cell change', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.36
+  test('keeps one tcPrChange for redline to redline, with and without a further cell change', async () => {
     expect(records(await compareAndCheck(PRIOR, PRIOR), 'tcPrChange')).toEqual(PRIOR_AUTHOR);
     const further = table(cell('A', tcPr(SHADE + VALIGN, '')) + cell('B'));
     expect(records(await compareAndCheck(PRIOR, further), 'tcPrChange')).toHaveLength(1);
@@ -145,17 +146,18 @@ describe('a prior cell property record in a comparison input (#1572)', () => {
 });
 
 describe('a prior table property record in a comparison input (#1572)', () => {
-  const tblPrChange = test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.34' });
-  const tblPr = (live: string, old?: string) =>
+    const tblPr = (live: string, old?: string) =>
     `<w:tblPr><w:tblW w:w="0" w:type="auto"/>${live}${old === undefined ? '' : `<w:tblPrChange w:id="9" w:author="Reviewer" ${DATE}><w:tblPr><w:tblW w:w="0" w:type="auto"/>${old}</w:tblPr></w:tblPrChange>`}</w:tblPr>`;
   const JC = '<w:jc w:val="center"/>';
 
-  tblPrChange('keeps the prior tblPrChange when its snapshot is the clean original', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.34
+  test('keeps the prior tblPrChange when its snapshot is the clean original', async () => {
     const revised = table(cell('A') + cell('B'), tblPr(JC, ''));
     expect(records(await compareAndCheck(CLEAN, revised), 'tblPrChange')).toEqual(PRIOR_AUTHOR);
   });
 
-  tblPrChange('emits one comparison tblPrChange when the prior snapshot is not the original properties', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.34
+  test('emits one comparison tblPrChange when the prior snapshot is not the original properties', async () => {
     const original = table(cell('A') + cell('B'), tblPr('<w:jc w:val="right"/>'));
     const revised = table(cell('A') + cell('B'), tblPr(JC, ''));
     expect(records(await compareAndCheck(original, revised), 'tblPrChange')).toEqual(cmpOnly);
@@ -163,17 +165,18 @@ describe('a prior table property record in a comparison input (#1572)', () => {
 });
 
 describe('a prior section property record in a comparison input (#1572)', () => {
-  const sectPrChange = test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.32' });
-  const PORTRAIT = '<w:pgSz w:w="12240" w:h="15840"/>';
+    const PORTRAIT = '<w:pgSz w:w="12240" w:h="15840"/>';
   const section = (size: string, old?: string) =>
     `<w:p>${t('Body')}</w:p><w:sectPr>${size}<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/>${old === undefined ? '' : `<w:sectPrChange w:id="10" w:author="Reviewer" ${DATE}><w:sectPr>${old}<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:sectPrChange>`}</w:sectPr>`;
 
-  sectPrChange('keeps the prior sectPrChange when its snapshot is the clean original', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test('keeps the prior sectPrChange when its snapshot is the clean original', async () => {
     const xml = await compareAndCheck(section(PORTRAIT), section('<w:pgSz w:w="12240" w:h="20160"/>', PORTRAIT));
     expect(records(xml, 'sectPrChange')).toEqual(PRIOR_AUTHOR);
   });
 
-  sectPrChange('emits one comparison sectPrChange when a landscape prior snapshot omits the old portrait orientation', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test('emits one comparison sectPrChange when a landscape prior snapshot omits the old portrait orientation', async () => {
     const landscape = '<w:pgSz w:w="15840" w:h="12240" w:orient="landscape"/>';
     const xml = await compareAndCheck(section(PORTRAIT), section(landscape, PORTRAIT));
     expect(records(xml, 'sectPrChange')).toEqual(cmpOnly);
@@ -181,39 +184,41 @@ describe('a prior section property record in a comparison input (#1572)', () => 
 });
 
 describe('different prior row, cell and table records under unchanged live properties (#1574)', () => {
-  const trPrChange = test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.37' });
-  const tcPrChange = test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.36' });
-  const tblPrChange = test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.34' });
-  const HEIGHT = '<w:trHeight w:val="400"/>';
+        const HEIGHT = '<w:trHeight w:val="400"/>';
   const rowTable = (trPr: string) =>
     `<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="4000"/></w:tblGrid><w:tr>${trPr}${cell('A')}${cell('B')}</w:tr></w:tbl><w:p/>`;
   const trPr = (old?: string, author = 'Reviewer') =>
     `<w:trPr>${HEIGHT}${old === undefined ? '' : `<w:trPrChange w:id="7" w:author="${author}" ${DATE}><w:trPr>${old}</w:trPr></w:trPrChange>`}</w:trPr>`;
   const rowRecords = async (original: string, revised: string) => records(await compareAndCheck(original, revised), 'trPrChange');
 
-  trPrChange('completes with one trPrChange when the two inputs carry different prior row records', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.37
+  test('completes with one trPrChange when the two inputs carry different prior row records', async () => {
     const found = await rowRecords(rowTable(trPr('<w:cantSplit/>')), rowTable(trPr('<w:tblHeader/>')));
     expect(found).toHaveLength(1);
   });
 
-  trPrChange('completes when only the original or only the revised row has a prior record', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.37
+  test('completes when only the original or only the revised row has a prior record', async () => {
     expect(await rowRecords(rowTable(trPr('<w:cantSplit/>')), rowTable(trPr()))).toHaveLength(1);
     // The original's reject projection is its live row, which the revised row already equals.
     expect(await rowRecords(rowTable(trPr()), rowTable(trPr('<w:cantSplit/>')))).toEqual([]);
   });
 
-  trPrChange('keeps a single record when the prior row records differ only in author', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.37
+  test('keeps a single record when the prior row records differ only in author', async () => {
     const found = await rowRecords(rowTable(trPr('<w:cantSplit/>')), rowTable(trPr('<w:cantSplit/>', 'Other')));
     expect(found).toHaveLength(1);
   });
 
-  tcPrChange('completes with one tcPrChange when the two inputs carry different prior cell records', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.36
+  test('completes with one tcPrChange when the two inputs carry different prior cell records', async () => {
     const original = table(cell('A', tcPr(SHADE, VALIGN)) + cell('B'));
     const revised = table(cell('A', tcPr(SHADE, '')) + cell('B'));
     expect(records(await compareAndCheck(original, revised), 'tcPrChange')).toHaveLength(1);
   });
 
-  tblPrChange('completes with one tblPrChange when the two inputs carry different prior table records', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.34
+  test('completes with one tblPrChange when the two inputs carry different prior table records', async () => {
     const tblPr = (old: string) =>
       `<w:tblPr><w:tblW w:w="0" w:type="auto"/><w:jc w:val="center"/><w:tblPrChange w:id="9" w:author="Reviewer" ${DATE}><w:tblPr><w:tblW w:w="0" w:type="auto"/>${old}</w:tblPr></w:tblPrChange></w:tblPr>`;
     const original = table(cell('A') + cell('B'), tblPr('<w:jc w:val="right"/>'));

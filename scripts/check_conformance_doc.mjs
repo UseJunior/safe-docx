@@ -6,7 +6,7 @@
 // match the committed working tree. Fails if
 // `spec-compliance/CONFORMANCE.md` differs from generator output.
 // Mirrors the package-script pattern used by `check:tool-docs` and
-// `check:trust-metrics`.
+// the conformance registry.
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import path from 'node:path';

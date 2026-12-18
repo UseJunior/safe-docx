@@ -30,10 +30,19 @@ import {
   markWholeTrackedContainers,
 } from './emptiedBlockContainers.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
-import { childElements, findChildByTagName } from '@usejunior/docx-core';
+import { childElements, findChildByTagName, projectSymbolRun } from '@usejunior/docx-core';
 import { RUN_PROPERTY_FRIENDLY_NAMES } from '@usejunior/docx-core';
 import { PARAGRAPH_PROPERTY_FRIENDLY_NAMES } from '../propertyNaming.js';
-import { normalizeVolatilePagerefCachesForComparison } from '../fieldComparisonSemantics.js';
+import {
+  extractRoundTripParagraphTopology,
+  normalizeVolatilePagerefCachesForComparison,
+} from '../fieldComparisonSemantics.js';
+import {
+  finalParagraphMarkResolvesAway,
+  isMarkedFinalMarkMerge,
+  isMarkedTerminalResidue,
+  projectWithSurvivingMarkProperties,
+} from './paragraphPropertyParity.js';
 import {
   inheritStoryReferences,
   STORY_ROLES,
@@ -288,17 +297,22 @@ interface TableChainLevel {
 interface ParagraphUnit {
   /** Document-order index of this paragraph within its view. */
   index: number;
-  /** Visible text: concatenated w:t + w:delText character content. */
+  /**
+   * Visible text: concatenated w:t + w:delText character content, with each
+   * w:sym resolved to the codepoint it stands for (as the text gate does).
+   */
   text: string;
-  /** Canonical w:rPr key per character of `text`. */
+  /** Canonical formatting key per character of `text`. */
   charRPrKeys: string[];
-  /** The w:rPr element each character's key was derived from (for divergence detail). */
-  charRPrElements: (Element | null)[];
+  /** The property map each character's key was derived from (for divergence detail). */
+  charRPrElements: Map<string, string>[];
   pPrProps: Map<string, string>;
   pPrKey: string;
   /** Enclosing table property chain, outermost table first; empty outside tables. */
   tableChain: TableChainLevel[];
   tableKey: string;
+  /** Tagged as part of a merge into its story's last paragraph mark (see `isMarkedFinalMarkMerge`). */
+  finalMarkMerge: boolean;
 }
 
 function tableLevelKey(level: TableChainLevel): string {
@@ -309,31 +323,115 @@ function tableLevelKey(level: TableChainLevel): string {
   ].join('§');
 }
 
+/** Synthetic property naming the font a symbol glyph is drawn from. */
+const SYMBOL_FONT_PROPERTY = 'symbolFont';
+/** Synthetic property holding a symbol run's `w:rFonts` other than the glyph font. */
+const SYMBOL_RESIDUAL_FONTS_PROPERTY = 'symbolResidualFonts';
+
+/**
+ * The private-use block a symbol font's glyphs are addressed in: Word writes
+ * `w:sym/@w:char` there (F020-F0FF), and the literal spelling of the same
+ * glyph puts that codepoint in `w:t` under the symbol font.
+ */
+const SYMBOL_FONT_CODEPOINT = /[\uF000-\uF0FF]/u;
+
+function isSymbolFontCodepoint(char: string): boolean {
+  const code = char.charCodeAt(0);
+  return code >= 0xf000 && code <= 0xf0ff;
+}
+
+/**
+ * The formatting identity of a symbol glyph (#799): the run's properties with
+ * `w:rFonts` replaced by the font the glyph is drawn from. For `w:sym` that is
+ * `@w:font`; for the literal spelling it is the run's `w:rFonts` (`w:ascii`,
+ * then `w:hAnsi`), so the two legal spellings of one glyph agree and a
+ * changed symbol font is a formatting divergence. The text identity stays
+ * the bare codepoint, font-blind, as the round-trip gate needs (#793).
+ *
+ * The rest of `w:rFonts` is kept as a residual: every attribute whose value
+ * is not the glyph font itself (a `w:hAnsi` repeating `w:ascii` drops out, so
+ * the two spellings still agree), so a change to, say, `w:hAnsiTheme` on the
+ * same run is still a divergence.
+ */
+function symbolProperties(runProps: Map<string, string>, rPr: Element | null, font: string | null): Map<string, string> {
+  const props = new Map(runProps);
+  props.delete('w:rFonts');
+  props.set(SYMBOL_FONT_PROPERTY, font ?? '');
+  const rFonts = rPr ? findChildByTagName(rPr, 'w:rFonts') : null;
+  const residual = rFonts
+    ? Array.from(rFonts.attributes)
+      .filter((attribute) => attribute.value !== font)
+      .map((attribute) => `${attribute.name}=${attribute.value}`)
+      .sort()
+    : [];
+  if (residual.length > 0) props.set(SYMBOL_RESIDUAL_FONTS_PROPERTY, residual.join(';'));
+  return props;
+}
+
+function literalSymbolFont(rPr: Element | null): string | null {
+  const rFonts = rPr ? findChildByTagName(rPr, 'w:rFonts') : null;
+  if (!rFonts) return null;
+  return rFonts.getAttribute('w:ascii') || rFonts.getAttribute('w:hAnsi') || null;
+}
+
+interface RunFormatting {
+  rPr: Element | null;
+  props: Map<string, string>;
+  key: string;
+  /** Lazily built identity for symbol-font characters of a literal run. */
+  literalSymbol?: { props: Map<string, string>; key: string };
+}
+
+const NO_RUN_FORMATTING: RunFormatting = { rPr: null, props: new Map(), key: '' };
+
+function pushCharacters(unit: ParagraphUnit, text: string, props: Map<string, string>, key: string): void {
+  unit.text += text;
+  for (let i = 0; i < text.length; i++) {
+    unit.charRPrKeys.push(key);
+    unit.charRPrElements.push(props);
+  }
+}
+
 function collectRunText(
   el: Element,
-  currentRPrKey: string,
-  currentRPr: Element | null,
+  run: RunFormatting,
   unit: ParagraphUnit,
 ): void {
   for (const child of childElements(el)) {
     if (child.tagName === 'w:pPr') continue;
     if (child.tagName === 'w:r') {
       const rPr = findChildByTagName(child, 'w:rPr');
-      const key = containerKey(propertyMap(rPr, REVISION_PROPERTY_TAGS));
-      collectRunText(child, key, rPr, unit);
+      const props = propertyMap(rPr, REVISION_PROPERTY_TAGS);
+      collectRunText(child, { rPr, props, key: containerKey(props) }, unit);
       continue;
     }
     if (child.tagName === 'w:t' || child.tagName === 'w:delText') {
       const text = child.textContent ?? '';
-      unit.text += text;
-      for (let i = 0; i < text.length; i++) {
-        unit.charRPrKeys.push(currentRPrKey);
-        unit.charRPrElements.push(currentRPr);
+      if (!SYMBOL_FONT_CODEPOINT.test(text)) {
+        pushCharacters(unit, text, run.props, run.key);
+        continue;
+      }
+      for (const char of text) {
+        if (isSymbolFontCodepoint(char)) {
+          run.literalSymbol ??= (() => {
+            const props = symbolProperties(run.props, run.rPr, literalSymbolFont(run.rPr));
+            return { props, key: containerKey(props) };
+          })();
+          pushCharacters(unit, char, run.literalSymbol.props, run.literalSymbol.key);
+        } else {
+          pushCharacters(unit, char, run.props, run.key);
+        }
       }
       continue;
     }
+    const symbol = projectSymbolRun(child);
+    if (symbol !== undefined) {
+      const props = symbolProperties(run.props, run.rPr, child.getAttribute('w:font') || null);
+      pushCharacters(unit, symbol, props, containerKey(props));
+      continue;
+    }
     // Recurse through revision wrappers, hyperlinks, smart tags, sdt, ...
-    collectRunText(child, currentRPrKey, currentRPr, unit);
+    collectRunText(child, run, unit);
   }
 }
 
@@ -353,17 +451,43 @@ function buildParagraphUnit(
     pPrKey: containerKey(pPrProps),
     tableChain: chain,
     tableKey: chain.map(tableLevelKey).join('|'),
+    finalMarkMerge: isMarkedFinalMarkMerge(paragraph),
   };
-  collectRunText(paragraph, '', null, unit);
+  collectRunText(paragraph, NO_RUN_FORMATTING, unit);
   return unit;
+}
+
+/** Map the measurement's filtered paragraphs back to the original story, including blank lines. */
+export function formattingLocations(xml: string) {
+  const root = parseDocumentXml(normalizeVolatilePagerefCachesForComparison(xml));
+  const measured: Element[] = [];
+  collectParagraphUnits(root, [], [], undefined, measured, true);
+  const locations = new Map<Element, { paragraphIndex: number; sectionIndex: number }>();
+  const topology = [];
+  let sectionIndex = 0;
+  for (const paragraph of Array.from(root.getElementsByTagName('w:p'))) {
+    let parent = paragraph.parentNode;
+    while (parent && parent !== root && parent.nodeName !== 'w:txbxContent') parent = parent.parentNode;
+    if (parent !== root) continue;
+    const location = { paragraphIndex: locations.size, sectionIndex };
+    locations.set(paragraph, location);
+    if (!isEmptiedContainerPlaceholder(paragraph) || paragraph.textContent?.trim()) topology.push(location);
+    const properties = findChildByTagName(paragraph, 'w:pPr');
+    if (properties && findChildByTagName(properties, 'w:sectPr')) sectionIndex++;
+  }
+  return { measured: measured.map((paragraph) => locations.get(paragraph)), topology };
 }
 
 function collectParagraphUnits(
   container: Element,
   chain: TableChainLevel[],
   out: ParagraphUnit[],
+  skip?: Element,
+  locations?: Element[],
+  includeEmpty = false,
 ): void {
   for (const child of childElements(container)) {
+    if (child === skip) continue;
     if (child.tagName === 'w:p') {
       const unit = buildParagraphUnit(child, chain, out.length);
       // A serializer may materialize a placeholder paragraph for an otherwise
@@ -377,9 +501,10 @@ function collectParagraphUnits(
       const placeholder = unit.text.length === 0 && isEmptiedContainerPlaceholder(child);
       if (
         !placeholder &&
-        (unit.text.length > 0 || unit.pPrProps.size > 0 || unit.tableChain.length > 0)
+        (includeEmpty || unit.text.length > 0 || unit.pPrProps.size > 0 || unit.tableChain.length > 0)
       ) {
         out.push(unit);
+        locations?.push(child);
       }
       continue;
     }
@@ -391,13 +516,13 @@ function collectParagraphUnits(
         for (const cell of childElements(row)) {
           if (cell.tagName !== 'w:tc') continue;
           const tcPr = findChildByTagName(cell, 'w:tcPr');
-          collectParagraphUnits(cell, [...chain, { tblPr, trPr, tcPr }], out);
+          collectParagraphUnits(cell, [...chain, { tblPr, trPr, tcPr }], out, skip, locations, includeEmpty);
         }
       }
       continue;
     }
     // Recurse through sdt/customXml/revision wrappers that can hold blocks.
-    collectParagraphUnits(child, chain, out);
+    collectParagraphUnits(child, chain, out, skip, locations, includeEmpty);
   }
 }
 
@@ -495,8 +620,8 @@ function compareRunFormatting(
     const flushRange = (end: number): void => {
       if (rangeStart < 0) return;
       const diffs = diffPropertyMaps(
-        propertyMap(expected.charRPrElements[rangeStart] ?? null, REVISION_PROPERTY_TAGS),
-        propertyMap(actual.charRPrElements[rangeStart] ?? null, REVISION_PROPERTY_TAGS),
+        expected.charRPrElements[rangeStart] ?? NO_RUN_FORMATTING.props,
+        actual.charRPrElements[rangeStart] ?? NO_RUN_FORMATTING.props,
         RUN_PROPERTY_FRIENDLY_NAMES,
       );
       const textSample = sampleText(expected.text.slice(rangeStart, end));
@@ -534,14 +659,26 @@ function compareRunFormatting(
 function compareParagraphFormatting(
   pairs: Array<[ParagraphUnit, ParagraphUnit]>,
   divergences: FormattingDivergence[],
+  excuseFinalMarkMerges = false,
 ): FormattingDimensionTally {
   let divergent = 0;
+  // A paragraph merged into its story's last paragraph mark takes that mark's
+  // run properties, which Word gives no way to track (#1664): only its
+  // paragraph-mark w:rPr is excused; w:pPr and run formatting still count.
+  const withoutMarkRunProperties = (properties: Map<string, string>): Map<string, string> => {
+    const kept = new Map(properties);
+    kept.delete('w:rPr');
+    return kept;
+  };
   for (const [expected, actual] of pairs) {
-    if (expected.pPrKey === actual.pPrKey) continue;
+    const excused = excuseFinalMarkMerges && actual.finalMarkMerge;
+    const expectedProperties = excused ? withoutMarkRunProperties(expected.pPrProps) : expected.pPrProps;
+    const actualProperties = excused ? withoutMarkRunProperties(actual.pPrProps) : actual.pPrProps;
+    if (containerKey(expectedProperties) === containerKey(actualProperties)) continue;
     divergent++;
     for (const diff of diffPropertyMaps(
-      expected.pPrProps,
-      actual.pPrProps,
+      expectedProperties,
+      actualProperties,
       PARAGRAPH_PROPERTY_FRIENDLY_NAMES,
     )) {
       divergences.push({
@@ -712,6 +849,33 @@ function compareSectionFormatting(
 }
 
 /**
+ * The actual view's final body paragraph when it is terminal paragraph-mark
+ * residue: an empty last block that is the one paragraph the actual view
+ * has beyond the expected view's paragraph topology.
+ */
+function terminalResidueParagraph(
+  expectedDocumentXml: string,
+  actualDocumentXml: string,
+  actualRoot: Element,
+): Element | undefined {
+  const body = childElements(actualRoot).find((child) => child.tagName === 'w:body') ??
+    (actualRoot.tagName === 'w:body' ? actualRoot : undefined);
+  if (!body) return undefined;
+  const blocks = childElements(body).filter((child) => child.tagName !== 'w:sectPr');
+  const last = blocks[blocks.length - 1];
+  if (!last || last.tagName !== 'w:p') return undefined;
+  const pPr = findChildByTagName(last, 'w:pPr');
+  if (pPr && findChildByTagName(pPr, 'w:sectPr')) return undefined;
+  const isEmpty = (text: string): boolean => text.replace(/ +/gu, '') === '';
+  const expected = extractRoundTripParagraphTopology(expectedDocumentXml);
+  const actual = extractRoundTripParagraphTopology(actualDocumentXml);
+  if (actual.length !== Math.max(expected.length, 1) + 1 || !isEmpty(actual[actual.length - 1]!)) return undefined;
+  // Only the paragraph that carried the removed final mark is its residue;
+  // another paragraph the projection happens to leave last still counts.
+  return isMarkedTerminalResidue(last) ? last : undefined;
+}
+
+/**
  * Compare the formatting carried by two word/document.xml views.
  *
  * The views are expected to hold comparable content (e.g. two reconstruction
@@ -723,6 +887,30 @@ export function compareFormattingFidelity(
   expectedDocumentXml: string,
   actualDocumentXml: string,
 ): FormattingFidelityReport {
+  return measureFormattingFidelity(expectedDocumentXml, actualDocumentXml, {});
+}
+
+/** Bound stories retain empty paragraphs so moving spacing to another line is observable. */
+export function boundStoryFormattingMatches(expectedXml: string, actualXml: string): boolean {
+  return measureFormattingFidelity(expectedXml, actualXml, { includeEmpty: true, preserveBlankPositions: true }).score === 1;
+}
+
+/**
+ * {@link compareFormattingFidelity}, optionally leaving out terminal
+ * paragraph-mark residue: when `skipTerminalResidue` is set and the actual
+ * view is a projection whose final paragraph mark resolved away (see
+ * `finalParagraphMarkResolvesAway`), the one empty final paragraph that mark
+ * leaves is not counted, as the paragraph topology check does not count it
+ * (#1027, #1664). The paragraph must carry the residue marker
+ * `projectWithSurvivingMarkProperties` stamps with `markTerminalResidue`.
+ * With `excuseFinalMarkMerges`, a paragraph that projection tagged with
+ * `markFinalMarkMerges` is not held to its paragraph-mark run properties.
+ */
+function measureFormattingFidelity(
+  expectedDocumentXml: string,
+  actualDocumentXml: string,
+  options: { readonly skipTerminalResidue?: boolean; readonly excuseFinalMarkMerges?: boolean; readonly includeEmpty?: boolean; readonly preserveBlankPositions?: boolean },
+): FormattingFidelityReport {
   const expectedRoot = parseDocumentXml(
     normalizeVolatilePagerefCachesForComparison(expectedDocumentXml),
   );
@@ -732,14 +920,32 @@ export function compareFormattingFidelity(
 
   const expectedUnits: ParagraphUnit[] = [];
   const actualUnits: ParagraphUnit[] = [];
-  collectParagraphUnits(expectedRoot, [], expectedUnits);
-  collectParagraphUnits(actualRoot, [], actualUnits);
+  collectParagraphUnits(expectedRoot, [], expectedUnits, undefined, undefined, options.includeEmpty);
+  collectParagraphUnits(
+    actualRoot,
+    [],
+    actualUnits,
+    options.skipTerminalResidue
+      ? terminalResidueParagraph(expectedDocumentXml, actualDocumentXml, actualRoot)
+      : undefined,
+    undefined, options.includeEmpty,
+  );
 
+  // Pair blank lines by position when both projections have the same topology.
+  // Otherwise retain the placeholder convention, keeping original ordinals.
+  if (options.includeEmpty && !options.preserveBlankPositions && expectedUnits.length !== actualUnits.length) {
+    for (const units of [expectedUnits, actualUnits]) {
+      for (let index = units.length - 1; index >= 0; index--) {
+        const unit = units[index]!;
+        if (!unit.text && !unit.pPrProps.size && !unit.tableChain.length) units.splice(index, 1);
+      }
+    }
+  }
   const pairs = alignParagraphsByText(expectedUnits, actualUnits);
 
   const divergences: FormattingDivergence[] = [];
   const runFormatting = compareRunFormatting(pairs, divergences);
-  const paragraphFormatting = compareParagraphFormatting(pairs, divergences);
+  const paragraphFormatting = compareParagraphFormatting(pairs, divergences, options.excuseFinalMarkMerges);
   const tableFormatting = compareTableFormatting(pairs, divergences);
   const sectionFormatting = compareSectionFormatting(expectedRoot, actualRoot, divergences);
 
@@ -800,19 +1006,37 @@ export function compareProjectedFormattingFidelity(
   return { accept, reject, score: Math.min(accept.score, reject.score) };
 }
 
-/** Measure one tracked candidate against the authoritative source sides. */
+/**
+ * Measure one tracked candidate against the authoritative source sides.
+ *
+ * Each projection is read with the surviving mark's properties
+ * (`projectWithSurvivingMarkProperties`), the same reading the paragraph
+ * property check uses (#1493), and a final empty paragraph left by a final
+ * paragraph mark the projection removes is not counted against the candidate,
+ * as the paragraph topology check does not count it (#1027). Before #1664 the
+ * Reject side was read with the acceptor's LibreOffice merge rule, which
+ * refused redlines whose only difference was on an empty paragraph that a
+ * rejected inserted paragraph runs into.
+ *
+ * @see https://github.com/UseJunior/safe-docx/issues/1664
+ */
 export function compareSourceProjectedFormattingFidelity(
   originalXml: string,
   revisedXml: string,
   candidateXml: string,
 ): ProjectedFormattingFidelity {
-  const accept = compareFormattingFidelity(
-    revisedXml,
-    acceptAllChanges(markWholeTrackedContainers(candidateXml, 'w:del')),
-  );
-  const reject = compareFormattingFidelity(
-    originalXml,
-    rejectAllChanges(markWholeTrackedContainers(candidateXml, 'w:ins')),
-  );
+  const measure = (expectedXml: string, revision: 'w:ins' | 'w:del', projection: 'accept' | 'reject') => {
+    const residue = finalParagraphMarkResolvesAway(candidateXml, projection);
+    return measureFormattingFidelity(
+      expectedXml,
+      projectWithSurvivingMarkProperties(markWholeTrackedContainers(candidateXml, revision), projection, {
+        markTerminalResidue: residue,
+        markFinalMarkMerges: true,
+      }),
+      { skipTerminalResidue: residue, excuseFinalMarkMerges: true, includeEmpty: projection === 'reject' },
+    );
+  };
+  const accept = measure(revisedXml, 'w:del', 'accept');
+  const reject = measure(originalXml, 'w:ins', 'reject');
   return { accept, reject, score: Math.min(accept.score, reject.score) };
 }

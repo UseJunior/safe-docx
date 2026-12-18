@@ -48,7 +48,50 @@ function describeScope(change: UnrepresentedChange): string {
     const source = change.kind === 'added' ? 'revised' : 'original';
     return `table with no rows${change.table ? ` (w:tbl #${change.table.index + 1} of the ${source} document)` : ''}`;
   }
+  if (change.scope === 'numbering') {
+    const numbering = change.numbering;
+    if (!numbering) return 'list definition';
+    const definition = numbering.definition === 'abstractNum'
+      ? `abstract list definition ${numbering.abstractNumId ?? ''}`.trim()
+      : `list instance ${numbering.numId ?? ''}`.trim();
+    const level = numbering.ilvl !== undefined ? `, level ${numbering.ilvl}` : '';
+    return `${definition}${level} (${numbering.elements.join(', ')}) in ${numbering.partPath}`;
+  }
+  if (change.scope === 'style') {
+    const style = change.style;
+    if (!style) return 'style definition';
+    const detail = change.kind === 'changed' ? ` (${style.elements.join(', ')})` : '';
+    return `${style.type} style ${style.styleId}${detail} in ${style.partPath}`;
+  }
   return change.role ? `${change.role} ${change.scope}` : change.scope;
+}
+
+/**
+ * The warning for a setting no revision can carry (`settings` scope). For
+ * `w:evenAndOddHeaders` the redline keeps the switch on, so one projection's
+ * even pages differ from its source document (#1665).
+ */
+function settingWarning(change: UnrepresentedChange): string {
+  const name = change.setting?.name ?? 'a setting';
+  const partPath = change.setting?.partPath ?? 'word/settings.xml';
+  const projection = change.setting?.projection === undefined
+    ? undefined
+    : change.setting.projection === 'reject' ? 'Reject All' : 'Accept All';
+  if (name === 'w:evenAndOddHeaders') {
+    const source = projection === 'Accept All' ? 'revised' : 'original';
+    return `Unrepresented change: different even-page headers and footers (${name} in ${partPath}) ` +
+      `turned ${change.kind === 'added' ? 'on' : 'off'} by the revised document. The settings part takes no ` +
+      'revision, so the redline keeps the setting on, as Word\'s comparison does' +
+      (projection
+        ? `, and ${projection} keeps it on too: its even pages show the even header and footer, which may be ` +
+          `empty, where the ${source} document shows the default ones.`
+        : '.') +
+      ' Review that part manually.';
+  }
+  return `Unrepresented change: ${change.kind} setting ${name} in ${partPath}: the settings part takes no revision, ` +
+    'so the output carries the revised value without one' +
+    (projection ? `, and ${projection} displays differently from its source document` : '') +
+    '. Review that part manually.';
 }
 
 function isWholeContainer(change: UnrepresentedChange): boolean {
@@ -70,15 +113,27 @@ export function formatUnrepresentedChangeWarnings(
   changes: readonly UnrepresentedChange[] | undefined,
 ): string[] {
   if (!changes || changes.length === 0) return [];
-  return changes.map((change) => isWholeContainer(change)
+  return changes.map((change) => change.scope === 'formatting' && change.formatting
+    ? `Reject All may leave different formatting in ${change.formatting.partPath}` +
+      (change.formatting.textBoxIndex === undefined ? '' : `, text box ${change.formatting.textBoxIndex + 1}`) +
+      `, original paragraph ${change.formatting.paragraphIndex + 1} (${change.formatting.properties.join(', ')}). Review this paragraph.`
+    : change.scope === 'settings'
+    ? settingWarning(change)
+    : isWholeContainer(change)
     ? `Unrepresented change: ${change.kind} ${describeScope(change)} in section ${change.sectionIndex + 1} ` +
       `(sectionIndex ${change.sectionIndex}): the redline tracks its content, but the container itself takes no ` +
       `revision, so ${change.kind === 'added' ? 'Reject All' : 'Accept All'} leaves it empty. Review that part manually.`
     :
-    `Unrepresented change: ${change.kind} ${describeScope(change)} in section ${change.sectionIndex + 1} ` +
-    `(sectionIndex ${change.sectionIndex}) has no tracked-change markup in the redline; ` +
+    `Unrepresented change: ${change.kind} ${describeScope(change)}` +
+    // A style applies wherever it is referenced, not in one section.
+    (change.scope === 'style' ? ' ' : ` in section ${change.sectionIndex + 1} (sectionIndex ${change.sectionIndex}) `) +
+    'has no tracked-change markup in the redline; ' +
     (change.scope === 'drawing'
       ? 'the redline shows the revised shape, which Reject All keeps. Review that part manually.'
+      : change.scope === 'numbering'
+        ? 'the redline carries the revised list definition for it, which Reject All keeps. Review that part manually.'
+      : change.scope === 'style'
+        ? 'the redline carries the revised styles for it, which Reject All keeps. Review that part manually.'
       : change.scope === 'table'
         ? `no revision can mark a table without rows, so the redline leaves it out and ` +
           `${change.kind === 'added' ? 'Accept All' : 'Reject All'} lacks it. It holds no text. Review that part manually.`

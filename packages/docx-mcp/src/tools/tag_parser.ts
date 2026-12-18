@@ -19,6 +19,7 @@ export type ParsedSegmentState = {
   bold: boolean;
   italic: boolean;
   underline: boolean;
+  strike?: boolean;
   highlighting: boolean;
   header: boolean;
   color: string | null;
@@ -60,7 +61,7 @@ export function hasInlineStyleTags(text: string): boolean {
 
 // Known tag names for counter-based balance checking.
 // Maps opening tag patterns to { key, errCode, closePattern }.
-type CounterKey = 'header' | 'highlighting' | 'bold' | 'italic' | 'underline' | 'font';
+type CounterKey = 'header' | 'highlighting' | 'bold' | 'italic' | 'underline' | 'strike' | 'font';
 
 interface TagPattern {
   open: string;
@@ -77,24 +78,27 @@ const TAG_PATTERNS: TagPattern[] = [
   { open: '<highlighting>', close: '</highlighting>', key: 'highlighting', errOpen: 'UNBALANCED_HIGHLIGHT_TAGS', errClose: 'UNBALANCED_HIGHLIGHT_TAGS' },
   { open: '<b>', close: '</b>', key: 'bold', errOpen: 'UNBALANCED_BOLD_TAGS', errClose: 'UNBALANCED_BOLD_TAGS' },
   { open: '<i>', close: '</i>', key: 'italic', errOpen: 'UNBALANCED_ITALIC_TAGS', errClose: 'UNBALANCED_ITALIC_TAGS' },
+  { open: '<strike>', close: '</strike>', key: 'strike', errOpen: 'UNBALANCED_STRIKE_TAGS', errClose: 'UNBALANCED_STRIKE_TAGS' },
   { open: '<u>', close: '</u>', key: 'underline', errOpen: 'UNBALANCED_UNDERLINE_TAGS', errClose: 'UNBALANCED_UNDERLINE_TAGS' },
 ];
 
 // Font tags need special handling because they have attributes: <font ...>
 // We detect them separately.
 
-function preValidateCounters(text: string): void {
+function preValidateCounters(text: string, allowStrike = false): void {
   const counters: Record<CounterKey, number> = {
     header: 0,
     highlighting: 0,
     bold: 0,
     italic: 0,
     underline: 0,
+    strike: 0,
     font: 0,
   };
 
   // Simple tag patterns (no attributes)
   for (const tp of TAG_PATTERNS) {
+    if (tp.key === 'strike' && !allowStrike) continue;
     let idx = 0;
     while ((idx = text.indexOf(tp.open, idx)) !== -1) {
       counters[tp.key]++;
@@ -127,6 +131,7 @@ function preValidateCounters(text: string): void {
   if (counters.highlighting > 0) throw new Error('UNBALANCED_HIGHLIGHT_TAGS');
   if (counters.bold > 0) throw new Error('UNBALANCED_BOLD_TAGS');
   if (counters.italic > 0) throw new Error('UNBALANCED_ITALIC_TAGS');
+  if (counters.strike > 0) throw new Error('UNBALANCED_STRIKE_TAGS');
   if (counters.underline > 0) throw new Error('UNBALANCED_UNDERLINE_TAGS');
   if (counters.font > 0) throw new Error('UNBALANCED_FONT_TAGS');
 }
@@ -142,14 +147,14 @@ const KNOWN_TAG_NAMES = new Set([
  * values that may contain `>` or `&`. Returns the XML-escaped text wrapped
  * in `<root>...</root>` ready for DOM parsing.
  */
-function prepareForDomParsing(text: string): string {
+function prepareForDomParsing(text: string, allowStrike = false): string {
   const parts: string[] = [];
   let i = 0;
 
   while (i < text.length) {
     if (text[i] === '<') {
       // Try to match a known tag boundary
-      const tagResult = tryMatchKnownTag(text, i);
+      const tagResult = tryMatchKnownTag(text, i, allowStrike);
       if (tagResult) {
         parts.push(tagResult.tagText);
         i = tagResult.end;
@@ -185,7 +190,7 @@ function getTagName(tagText: string): string {
   return match![1];
 }
 
-function tryMatchKnownTag(text: string, start: number): TagMatch | null {
+function tryMatchKnownTag(text: string, start: number, allowStrike: boolean): TagMatch | null {
   const isClose = text[start + 1] === '/';
   const nameStart = isClose ? start + 2 : start + 1;
 
@@ -195,7 +200,7 @@ function tryMatchKnownTag(text: string, start: number): TagMatch | null {
     nameEnd++;
   }
   const tagName = text.slice(nameStart, nameEnd);
-  if (!KNOWN_TAG_NAMES.has(tagName)) return null;
+  if (!KNOWN_TAG_NAMES.has(tagName) && !(allowStrike && tagName === 'strike')) return null;
 
   // For close tags: expect `>`
   if (isClose) {
@@ -265,7 +270,7 @@ function tryMatchKnownTag(text: string, start: number): TagMatch | null {
   return { tagText: attrParts.join(''), end: j };
 }
 
-function repairKnownTagNesting(text: string): string {
+function repairKnownTagNesting(text: string, allowStrike = false): string {
   const parts: string[] = [];
   const stack: OpenTag[] = [];
   let i = 0;
@@ -277,7 +282,7 @@ function repairKnownTagNesting(text: string): string {
       continue;
     }
 
-    const tagResult = tryMatchKnownTag(text, i);
+    const tagResult = tryMatchKnownTag(text, i, allowStrike);
     if (!tagResult) {
       parts.push(text[i]!);
       i++;
@@ -344,6 +349,7 @@ function statesEqual(a: ParsedSegmentState, b: ParsedSegmentState): boolean {
     a.bold === b.bold &&
     a.italic === b.italic &&
     a.underline === b.underline &&
+    a.strike === b.strike &&
     a.highlighting === b.highlighting &&
     a.header === b.header &&
     a.color === b.color &&
@@ -366,6 +372,7 @@ const TAG_NAME_TO_STATE_KEY: Record<string, keyof ParsedSegmentState | 'font'> =
   b: 'bold',
   i: 'italic',
   u: 'underline',
+  strike: 'strike',
   highlight: 'highlighting',
   highlighting: 'highlighting',
   header: 'header',
@@ -431,12 +438,12 @@ function walkNode(
 
 // ── Main parser entry point ─────────────────────────────────────────
 
-export function splitTaggedText(text: string): ParsedReplacementSegment[] {
+export function splitTaggedText(text: string, allowStrike = false): ParsedReplacementSegment[] {
   // Step 1: Counter-based pre-validation (primary error gate)
-  preValidateCounters(text);
+  preValidateCounters(text, allowStrike);
 
   // Step 2: Prepare XML-safe string for DOM parsing
-  const xmlText = prepareForDomParsing(text);
+  const xmlText = prepareForDomParsing(text, allowStrike);
   const parser = new DOMParser({ onError: () => {} });
 
   // Step 3: Parse with xmldom, retrying once with repaired tag nesting for
@@ -445,8 +452,8 @@ export function splitTaggedText(text: string): ParsedReplacementSegment[] {
   try {
     doc = parser.parseFromString(xmlText, 'text/xml');
   } catch {
-    const repairedText = repairKnownTagNesting(text);
-    doc = parser.parseFromString(prepareForDomParsing(repairedText), 'text/xml');
+    const repairedText = repairKnownTagNesting(text, allowStrike);
+    doc = parser.parseFromString(prepareForDomParsing(repairedText, allowStrike), 'text/xml');
   }
   const root = doc.documentElement as XmlDomElement;
 
@@ -464,6 +471,7 @@ export function segmentAddRunProps(seg: ParsedReplacementSegment): NonNullable<R
   const add: NonNullable<ReplacementPart['addRunProps']> = {};
   if (seg.bold) add.bold = true;
   if (seg.italic) add.italic = true;
+  if (seg.strike) add.strike = true;
   if (seg.underline) add.underline = true;
   if (seg.highlighting) add.highlight = true;
   if (seg.color) add.color = seg.color;
@@ -533,7 +541,7 @@ function tryMatchCandidateUnknownTag(text: string, start: number): CandidateUnkn
   return { name: tagName, isClose: false, selfClosing, hasAttribute: true, end: j + 1 };
 }
 
-export function findUnknownMarkupTags(text: string): string[] {
+export function findUnknownMarkupTags(text: string, allowStrike = false): string[] {
   const candidates: CandidateUnknownTag[] = [];
   const closedTagNames = new Set<string>();
   let i = 0;
@@ -543,7 +551,7 @@ export function findUnknownMarkupTags(text: string): string[] {
       i++;
       continue;
     }
-    const known = tryMatchKnownTag(text, i);
+    const known = tryMatchKnownTag(text, i, allowStrike);
     if (known) {
       i = known.end;
       continue;
@@ -578,6 +586,6 @@ export function formatUnknownMarkupTagWarning(tag: string): string {
   );
 }
 
-export function collectUnknownMarkupTagWarnings(text: string): string[] {
-  return findUnknownMarkupTags(text).map(formatUnknownMarkupTagWarning);
+export function collectUnknownMarkupTagWarnings(text: string, allowStrike = false): string[] {
+  return findUnknownMarkupTags(text, allowStrike).map(formatUnknownMarkupTagWarning);
 }

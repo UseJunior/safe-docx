@@ -1,6 +1,6 @@
 {
   "name": "@usejunior/safe-docx",
-  "version": "0.26.1",
+  "version": "0.29.0",
   "description": "Edit Word (.docx) and OpenDocument (.odt) files with tracked changes, redlines, and formatting preservation. Built for AI coding agents. Apache-2.0 licensed, 100% local processing.",
   "mcpName": "io.github.UseJunior/safe-docx",
   "type": "module",
@@ -17,7 +17,8 @@
     "build": "node -e \"console.log('safe-docx wrapper package: no build step required')\"",
     "lint": "node -e \"process.exit(0)\"",
     "test": "npm run test:run",
-    "test:run": "npm run build -w @usejunior/docx-mcp && node ./bin/safe-docx.js --help > /dev/null",
+    "test:run": "npm run build -w @usejunior/docx-mcp && npm run test:built --",
+    "test:built": "node ./bin/safe-docx.js --help > /dev/null",
     "prepack": "npm run test:run"
   },
   "bin": {
@@ -25,7 +26,7 @@
     "safedocx": "./bin/safe-docx.js"
   },
   "dependencies": {
-    "@usejunior/docx-mcp": "^0.26.1"
+    "@usejunior/docx-mcp": "^0.29.0"
   },
   "engines": {
     "node": ">=18.0.0"

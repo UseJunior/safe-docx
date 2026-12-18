@@ -1,12 +1,13 @@
 {
   "name": "@usejunior/safedocx-mcpb",
-  "version": "0.26.1",
+  "version": "0.29.0",
   "private": true,
   "description": "Claude Desktop MCP Bundle (.mcpb) wrapper for @usejunior/safe-docx",
   "type": "module",
   "main": "dist/index.js",
   "scripts": {
-    "build": "npm run build -w @usejunior/docx-core && npm run build -w @usejunior/docx-mcp && node esbuild.config.mjs",
+    "build": "npm run build -w @usejunior/docx-core && npm run build -w @usejunior/docx-mcp && npm run build:workspace",
+    "build:workspace": "node esbuild.config.mjs",
     "pack:mcpb": "npm run build && npx -y @anthropic-ai/mcpb@2.1.2 validate . && npx -y @anthropic-ai/mcpb@2.1.2 pack . safe-docx.mcpb",
     "check:manifest-contract": "vitest run src/manifest.test.ts",
     "test": "vitest",
@@ -14,12 +15,10 @@
     "lint": "tsc --noEmit"
   },
   "dependencies": {
-    "@usejunior/safe-docx": "^0.26.1"
+    "@usejunior/safe-docx": "^0.29.0"
   },
   "devDependencies": {
-    "@vitest/runner": "^4.1.8",
     "@types/node": "^22.10.0",
-    "allure-vitest": "^3.9.0",
     "esbuild": "^0.28.1",
     "typescript": "^5.7.2",
     "vitest": "^4.1.11"

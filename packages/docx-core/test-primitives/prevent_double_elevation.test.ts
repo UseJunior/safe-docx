@@ -1,22 +1,9 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { OOXML } from '../src/primitives/namespaces.js';
 import { parseXml, serializeXml } from '../src/primitives/xml.js';
 import { preventDoubleElevation } from '../src/primitives/prevent_double_elevation.js';
-import {
-  type AllureBddContext,
-  allureJsonAttachment,
-  allureStep,
-  testAllure,
-} from './helpers/allure-test.js';
 
 const W_NS = OOXML.W_NS;
-const TEST_FEATURE = 'prevent-footnote-double-elevation';
-const test = testAllure.epic('DOCX Primitives').withLabels({ feature: TEST_FEATURE });
-const humanReadableTest = test.allure({
-  tags: ['human-readable'],
-  parameters: { audience: 'non-technical' },
-});
-
 function makeStylesDoc(innerXml: string): Document {
   return parseXml(
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
@@ -74,17 +61,9 @@ function getRPrChildVal(stylesDoc: Document, styleId: string, localName: string)
 
 describe('prevent_double_elevation', () => {
   describe('core scenarios', () => {
-    test
-      .allure({
-        title: 'Remove redundant position when vertAlign superscript is present on same style',
-        description:
-          'When a FootnoteReference style has both w:vertAlign="superscript" and a positive ' +
-          'w:position, the position is redundant and causes double-elevation on non-Windows ' +
-          'renderers. preventDoubleElevation removes the position while preserving vertAlign.',
-      })
-      .openspec('[SDX-DE-001] remove position when vertAlign superscript is present on same style')(
+    test(
       '[SDX-DE-001] remove position when vertAlign superscript is present on same style',
-      async ({ given, when, then, and, attachPrettyXml, attachJsonLastStep }: AllureBddContext) => {
+      async () => {
         const scenarioId = 'SDX-DE-001';
         const fixture = {
           styleId: 'FootnoteReference',
@@ -105,7 +84,7 @@ describe('prevent_double_elevation', () => {
         let doc: Document;
         let result: ReturnType<typeof preventDoubleElevation>;
 
-        try {
+        {
           const styleXml =
             `<w:style w:type="character" w:styleId="${fixture.styleId}">` +
             `<w:name w:val="footnote reference"/>` +
@@ -114,64 +93,23 @@ describe('prevent_double_elevation', () => {
           doc = makeStylesDoc(styleXml);
           const xmlBefore = serializeXml(doc);
 
-          await given(
-            'a FootnoteReference style with vertAlign=superscript and position=6',
-            async () => {
-              await attachPrettyXml('01 Styles XML before normalization', xmlBefore);
-            },
-            { style_id: fixture.styleId, vertAlign: fixture.vertAlign, position: fixture.position },
-          );
 
-          result = await when(
-            'preventDoubleElevation is called',
-            async () => preventDoubleElevation(doc),
-          );
+          result = await preventDoubleElevation(doc);
 
           const xmlAfter = serializeXml(doc);
 
-          await then(
-            'the double elevation is fixed and position is removed',
-            async () => {
-              expect(result.doubleElevationsFixed).toBe(1);
-              expect(rPrHasChild(doc, 'FootnoteReference', 'position')).toBe(false);
-              expect(rPrHasChild(doc, 'FootnoteReference', 'vertAlign')).toBe(true);
-            },
-            {
-              expected_fixes: 1,
-              actual_fixes: result.doubleElevationsFixed,
-              expected_has_position: false,
-              actual_has_position: rPrHasChild(doc, 'FootnoteReference', 'position'),
-              expected_has_vertAlign: true,
-              actual_has_vertAlign: rPrHasChild(doc, 'FootnoteReference', 'vertAlign'),
-            },
-          );
+          expect(result.doubleElevationsFixed).toBe(1);
+          expect(rPrHasChild(doc, 'FootnoteReference', 'position')).toBe(false);
+          expect(rPrHasChild(doc, 'FootnoteReference', 'vertAlign')).toBe(true);
 
-          await and(
-            'the styles XML was modified',
-            async () => {
-              expect(xmlAfter).not.toBe(xmlBefore);
-              await attachPrettyXml('02 Styles XML after normalization', xmlAfter);
-            },
-          );
-        } finally {
-          await attachJsonLastStep({
-            context: debugContext,
-            result: result!,
-          });
+          expect(xmlAfter).not.toBe(xmlBefore);
         }
       },
     );
 
-    test
-      .allure({
-        title: 'No-op when only vertAlign is present without position',
-        description:
-          'When a FootnoteReference style has w:vertAlign="superscript" but no w:position, ' +
-          'there is no double-elevation defect. preventDoubleElevation leaves the style unchanged.',
-      })
-      .openspec('[SDX-DE-002] no-op when only vertAlign is present')(
+    test(
       '[SDX-DE-002] no-op when only vertAlign is present',
-      async ({ given, when, then, and, attachPrettyXml, attachJsonLastStep }: AllureBddContext) => {
+      async () => {
         const scenarioId = 'SDX-DE-002';
         const fixture = {
           styleId: 'FootnoteReference',
@@ -191,7 +129,7 @@ describe('prevent_double_elevation', () => {
         let xmlBefore: string;
         let result: ReturnType<typeof preventDoubleElevation>;
 
-        try {
+        {
           const styleXml =
             `<w:style w:type="character" w:styleId="${fixture.styleId}">` +
             `<w:name w:val="footnote reference"/>` +
@@ -200,56 +138,24 @@ describe('prevent_double_elevation', () => {
           doc = makeStylesDoc(styleXml);
           xmlBefore = serializeXml(doc);
 
-          await given(
-            'a FootnoteReference style with only vertAlign=superscript',
-            async () => {
-              await attachPrettyXml('01 Styles XML before normalization', xmlBefore);
-            },
-            { style_id: fixture.styleId, vertAlign: fixture.vertAlign, position: 'none' },
-          );
 
-          result = await when(
-            'preventDoubleElevation is called',
-            async () => preventDoubleElevation(doc),
-          );
+          result = await preventDoubleElevation(doc);
 
           const xmlAfter = serializeXml(doc);
 
-          await then(
-            'no fixes are applied and the document is unchanged',
-            async () => {
-              expect(result.doubleElevationsFixed).toBe(0);
-              expect(xmlAfter).toBe(xmlBefore);
-            },
-            {
-              expected_fixes: 0,
-              actual_fixes: result.doubleElevationsFixed,
-              expected_xml_unchanged: true,
-              actual_xml_unchanged: xmlAfter === xmlBefore,
-            },
-          );
+          expect(result.doubleElevationsFixed).toBe(0);
+          expect(xmlAfter).toBe(xmlBefore);
 
-          await and(
-            'the styles XML is identical before and after',
-            async () => {
-              await attachPrettyXml('02 Styles XML after normalization (unchanged)', xmlAfter);
-            },
-          );
-        } finally {
-          await attachJsonLastStep({
-            context: debugContext,
-            result: result!,
-          });
         }
       },
     );
 
-    test.openspec('[SDX-DE-003] no-op when only position is present')(
+    test(
       '[SDX-DE-003] no-op when only position is present',
       async () => {
         let doc: Document;
         let before: string;
-        await allureStep('Given a FootnoteReference style with position=6 but no vertAlign', async () => {
+        {
           doc = makeStylesDoc(
             `<w:style w:type="character" w:styleId="FootnoteReference">` +
             `<w:name w:val="footnote reference"/>` +
@@ -257,30 +163,23 @@ describe('prevent_double_elevation', () => {
             `</w:style>`,
           );
           before = serializeXml(doc);
-        });
+        }
 
         let result: ReturnType<typeof preventDoubleElevation>;
-        await allureStep('When preventDoubleElevation is called', async () => {
-          result = preventDoubleElevation(doc!);
-        });
+        result = preventDoubleElevation(doc!);
 
-        await allureStep('Then doubleElevationsFixed is 0', async () => {
-          expect(result!.doubleElevationsFixed).toBe(0);
-        });
+        expect(result!.doubleElevationsFixed).toBe(0);
 
-        await allureStep('And the document is unchanged', async () => {
-          expect(serializeXml(doc!)).toBe(before!);
-        });
+        expect(serializeXml(doc!)).toBe(before!);
 
-        await allureJsonAttachment('result', result!);
-      },
+              },
     );
 
-    test.openspec('[SDX-DE-004] detect vertAlign through basedOn inheritance chain')(
+    test(
       '[SDX-DE-004] detect vertAlign through basedOn inheritance chain',
       async () => {
         let doc: Document;
-        await allureStep('Given a parent style with vertAlign=superscript and FootnoteReference with position=6 based on it', async () => {
+        {
           doc = makeStylesDoc(
             `<w:style w:type="character" w:styleId="ParentRef">` +
             `<w:name w:val="parent ref"/>` +
@@ -292,31 +191,24 @@ describe('prevent_double_elevation', () => {
             `<w:rPr><w:position w:val="6"/></w:rPr>` +
             `</w:style>`,
           );
-        });
+        }
 
         let result: ReturnType<typeof preventDoubleElevation>;
-        await allureStep('When preventDoubleElevation is called', async () => {
-          result = preventDoubleElevation(doc!);
-        });
+        result = preventDoubleElevation(doc!);
 
-        await allureStep('Then doubleElevationsFixed is 1', async () => {
-          expect(result!.doubleElevationsFixed).toBe(1);
-        });
+        expect(result!.doubleElevationsFixed).toBe(1);
 
-        await allureStep('And w:position is removed from the child style', async () => {
-          expect(rPrHasChild(doc!, 'FootnoteReference', 'position')).toBe(false);
-        });
+        expect(rPrHasChild(doc!, 'FootnoteReference', 'position')).toBe(false);
 
-        await allureJsonAttachment('result', result!);
-      },
+              },
     );
 
-    test.openspec('[SDX-DE-005] child baseline overrides ancestor superscript (no fix)')(
+    test(
       '[SDX-DE-005] child baseline overrides ancestor superscript (no fix)',
       async () => {
         let doc: Document;
         let before: string;
-        await allureStep('Given a parent with vertAlign=superscript and FootnoteReference with vertAlign=baseline and position=6', async () => {
+        {
           doc = makeStylesDoc(
             `<w:style w:type="character" w:styleId="ParentRef">` +
             `<w:name w:val="parent ref"/>` +
@@ -329,30 +221,23 @@ describe('prevent_double_elevation', () => {
             `</w:style>`,
           );
           before = serializeXml(doc);
-        });
+        }
 
         let result: ReturnType<typeof preventDoubleElevation>;
-        await allureStep('When preventDoubleElevation is called', async () => {
-          result = preventDoubleElevation(doc!);
-        });
+        result = preventDoubleElevation(doc!);
 
-        await allureStep('Then doubleElevationsFixed is 0', async () => {
-          expect(result!.doubleElevationsFixed).toBe(0);
-        });
+        expect(result!.doubleElevationsFixed).toBe(0);
 
-        await allureStep('And the document is unchanged', async () => {
-          expect(serializeXml(doc!)).toBe(before!);
-        });
+        expect(serializeXml(doc!)).toBe(before!);
 
-        await allureJsonAttachment('result', result!);
-      },
+              },
     );
 
-    test.openspec('[SDX-DE-006] inherited position neutralized locally')(
+    test(
       '[SDX-DE-006] inherited position neutralized locally',
       async () => {
         let doc: Document;
-        await allureStep('Given a parent style with position=6 and FootnoteReference with vertAlign=superscript based on it', async () => {
+        {
           doc = makeStylesDoc(
             `<w:style w:type="character" w:styleId="ParentRef">` +
             `<w:name w:val="parent ref"/>` +
@@ -364,34 +249,25 @@ describe('prevent_double_elevation', () => {
             `<w:rPr><w:vertAlign w:val="superscript"/></w:rPr>` +
             `</w:style>`,
           );
-        });
+        }
 
         let result: ReturnType<typeof preventDoubleElevation>;
-        await allureStep('When preventDoubleElevation is called', async () => {
-          result = preventDoubleElevation(doc!);
-        });
+        result = preventDoubleElevation(doc!);
 
-        await allureStep('Then doubleElevationsFixed is 1', async () => {
-          expect(result!.doubleElevationsFixed).toBe(1);
-        });
+        expect(result!.doubleElevationsFixed).toBe(1);
 
-        await allureStep('And FootnoteReference rPr has position=0', async () => {
-          expect(getRPrChildVal(doc!, 'FootnoteReference', 'position')).toBe('0');
-        });
+        expect(getRPrChildVal(doc!, 'FootnoteReference', 'position')).toBe('0');
 
-        await allureStep('And parent style position=6 is unchanged', async () => {
-          expect(getRPrChildVal(doc!, 'ParentRef', 'position')).toBe('6');
-        });
+        expect(getRPrChildVal(doc!, 'ParentRef', 'position')).toBe('6');
 
-        await allureJsonAttachment('result', result!);
-      },
+              },
     );
 
-    test.openspec('[SDX-DE-007] shared parent not mutated (sibling safety)')(
+    test(
       '[SDX-DE-007] shared parent not mutated (sibling safety)',
       async () => {
         let doc: Document;
-        await allureStep('Given a shared parent with position=6, FootnoteReference with superscript, and an unrelated SiblingStyle', async () => {
+        {
           doc = makeStylesDoc(
             `<w:style w:type="character" w:styleId="SharedParent">` +
             `<w:name w:val="shared parent"/>` +
@@ -407,38 +283,27 @@ describe('prevent_double_elevation', () => {
             `<w:basedOn w:val="SharedParent"/>` +
             `</w:style>`,
           );
-        });
+        }
 
         let result: ReturnType<typeof preventDoubleElevation>;
-        await allureStep('When preventDoubleElevation is called', async () => {
-          result = preventDoubleElevation(doc!);
-        });
+        result = preventDoubleElevation(doc!);
 
-        await allureStep('Then doubleElevationsFixed is 1', async () => {
-          expect(result!.doubleElevationsFixed).toBe(1);
-        });
+        expect(result!.doubleElevationsFixed).toBe(1);
 
-        await allureStep('And FootnoteReference rPr has position=0', async () => {
-          expect(getRPrChildVal(doc!, 'FootnoteReference', 'position')).toBe('0');
-        });
+        expect(getRPrChildVal(doc!, 'FootnoteReference', 'position')).toBe('0');
 
-        await allureStep('And parent position=6 is preserved', async () => {
-          expect(getRPrChildVal(doc!, 'SharedParent', 'position')).toBe('6');
-        });
+        expect(getRPrChildVal(doc!, 'SharedParent', 'position')).toBe('6');
 
-        await allureStep('And SiblingStyle has no position override', async () => {
-          expect(rPrHasChild(doc!, 'SiblingStyle', 'position')).toBe(false);
-        });
+        expect(rPrHasChild(doc!, 'SiblingStyle', 'position')).toBe(false);
 
-        await allureJsonAttachment('result', result!);
-      },
+              },
     );
 
-    test.openspec('[SDX-DE-008] idempotent on already-fixed styles')(
+    test(
       '[SDX-DE-008] idempotent on already-fixed styles',
       async () => {
         let doc: Document;
-        await allureStep('Given a FootnoteReference style with double elevation that has been fixed once', async () => {
+        {
           doc = makeStylesDoc(
             `<w:style w:type="character" w:styleId="FootnoteReference">` +
             `<w:name w:val="footnote reference"/>` +
@@ -447,29 +312,24 @@ describe('prevent_double_elevation', () => {
           );
           const first = preventDoubleElevation(doc);
           expect(first.doubleElevationsFixed).toBe(1);
-        });
+        }
 
         let result: ReturnType<typeof preventDoubleElevation>;
-        await allureStep('When preventDoubleElevation is called a second time', async () => {
-          result = preventDoubleElevation(doc!);
-        });
+        result = preventDoubleElevation(doc!);
 
-        await allureStep('Then doubleElevationsFixed is 0', async () => {
-          expect(result!.doubleElevationsFixed).toBe(0);
-        });
+        expect(result!.doubleElevationsFixed).toBe(0);
 
-        await allureJsonAttachment('result', result!);
-      },
+              },
     );
   });
 
   describe('edge cases', () => {
-    test.openspec('[SDX-DE-009] preserve subscript with position')(
+    test(
       '[SDX-DE-009] preserve subscript with position',
       async () => {
         let doc: Document;
         let before: string;
-        await allureStep('Given a FootnoteReference style with vertAlign=subscript and position=6', async () => {
+        {
           doc = makeStylesDoc(
             `<w:style w:type="character" w:styleId="FootnoteReference">` +
             `<w:name w:val="footnote reference"/>` +
@@ -477,31 +337,24 @@ describe('prevent_double_elevation', () => {
             `</w:style>`,
           );
           before = serializeXml(doc);
-        });
+        }
 
         let result: ReturnType<typeof preventDoubleElevation>;
-        await allureStep('When preventDoubleElevation is called', async () => {
-          result = preventDoubleElevation(doc!);
-        });
+        result = preventDoubleElevation(doc!);
 
-        await allureStep('Then doubleElevationsFixed is 0', async () => {
-          expect(result!.doubleElevationsFixed).toBe(0);
-        });
+        expect(result!.doubleElevationsFixed).toBe(0);
 
-        await allureStep('And the document is unchanged', async () => {
-          expect(serializeXml(doc!)).toBe(before!);
-        });
+        expect(serializeXml(doc!)).toBe(before!);
 
-        await allureJsonAttachment('result', result!);
-      },
+              },
     );
 
-    test.openspec('[SDX-DE-010] negative position preserved')(
+    test(
       '[SDX-DE-010] negative position preserved',
       async () => {
         let doc: Document;
         let before: string;
-        await allureStep('Given a FootnoteReference style with vertAlign=superscript and position=-4', async () => {
+        {
           doc = makeStylesDoc(
             `<w:style w:type="character" w:styleId="FootnoteReference">` +
             `<w:name w:val="footnote reference"/>` +
@@ -509,31 +362,24 @@ describe('prevent_double_elevation', () => {
             `</w:style>`,
           );
           before = serializeXml(doc);
-        });
+        }
 
         let result: ReturnType<typeof preventDoubleElevation>;
-        await allureStep('When preventDoubleElevation is called', async () => {
-          result = preventDoubleElevation(doc!);
-        });
+        result = preventDoubleElevation(doc!);
 
-        await allureStep('Then doubleElevationsFixed is 0', async () => {
-          expect(result!.doubleElevationsFixed).toBe(0);
-        });
+        expect(result!.doubleElevationsFixed).toBe(0);
 
-        await allureStep('And the document is unchanged', async () => {
-          expect(serializeXml(doc!)).toBe(before!);
-        });
+        expect(serializeXml(doc!)).toBe(before!);
 
-        await allureJsonAttachment('result', result!);
-      },
+              },
     );
 
-    test.openspec('[SDX-DE-011] non-target style is not modified')(
+    test(
       '[SDX-DE-011] non-target style is not modified',
       async () => {
         let doc: Document;
         let before: string;
-        await allureStep('Given a custom MyStyle with superscript and position that is not in the allowlist', async () => {
+        {
           doc = makeStylesDoc(
             `<w:style w:type="character" w:styleId="MyStyle">` +
             `<w:name w:val="my style"/>` +
@@ -541,30 +387,23 @@ describe('prevent_double_elevation', () => {
             `</w:style>`,
           );
           before = serializeXml(doc);
-        });
+        }
 
         let result: ReturnType<typeof preventDoubleElevation>;
-        await allureStep('When preventDoubleElevation is called with default options', async () => {
-          result = preventDoubleElevation(doc!);
-        });
+        result = preventDoubleElevation(doc!);
 
-        await allureStep('Then doubleElevationsFixed is 0', async () => {
-          expect(result!.doubleElevationsFixed).toBe(0);
-        });
+        expect(result!.doubleElevationsFixed).toBe(0);
 
-        await allureStep('And the document is unchanged', async () => {
-          expect(serializeXml(doc!)).toBe(before!);
-        });
+        expect(serializeXml(doc!)).toBe(before!);
 
-        await allureJsonAttachment('result', result!);
-      },
+              },
     );
 
-    test.openspec('[SDX-DE-012] handles both FootnoteReference and EndnoteReference')(
+    test(
       '[SDX-DE-012] handles both FootnoteReference and EndnoteReference',
       async () => {
         let doc: Document;
-        await allureStep('Given FootnoteReference and EndnoteReference both with superscript and position', async () => {
+        {
           doc = makeStylesDoc(
             `<w:style w:type="character" w:styleId="FootnoteReference">` +
             `<w:name w:val="footnote reference"/>` +
@@ -575,50 +414,37 @@ describe('prevent_double_elevation', () => {
             `<w:rPr><w:vertAlign w:val="superscript"/><w:position w:val="4"/></w:rPr>` +
             `</w:style>`,
           );
-        });
+        }
 
         let result: ReturnType<typeof preventDoubleElevation>;
-        await allureStep('When preventDoubleElevation is called', async () => {
-          result = preventDoubleElevation(doc!);
-        });
+        result = preventDoubleElevation(doc!);
 
-        await allureStep('Then doubleElevationsFixed is 2', async () => {
-          expect(result!.doubleElevationsFixed).toBe(2);
-        });
+        expect(result!.doubleElevationsFixed).toBe(2);
 
-        await allureStep('And FootnoteReference no longer has position', async () => {
-          expect(rPrHasChild(doc!, 'FootnoteReference', 'position')).toBe(false);
-        });
+        expect(rPrHasChild(doc!, 'FootnoteReference', 'position')).toBe(false);
 
-        await allureStep('And EndnoteReference no longer has position', async () => {
-          expect(rPrHasChild(doc!, 'EndnoteReference', 'position')).toBe(false);
-        });
+        expect(rPrHasChild(doc!, 'EndnoteReference', 'position')).toBe(false);
 
-        await allureJsonAttachment('result', result!);
-      },
+              },
     );
   });
 
   describe('human-readable', () => {
-    humanReadableTest('footnote numbers no longer float too high above the text line', async () => {
+    test('footnote numbers no longer float too high above the text line', async () => {
       let doc: Document;
-      await allureStep('Given a document where footnote numbers are styled to both rise and lift', async () => {
+      {
         doc = makeStylesDoc(
           `<w:style w:type="character" w:styleId="FootnoteReference">` +
           `<w:name w:val="footnote reference"/>` +
           `<w:rPr><w:vertAlign w:val="superscript"/><w:position w:val="6"/></w:rPr>` +
           `</w:style>`,
         );
-      });
+      }
 
       let result: ReturnType<typeof preventDoubleElevation>;
-      await allureStep('When the document is normalized', async () => {
-        result = preventDoubleElevation(doc!);
-      });
+      result = preventDoubleElevation(doc!);
 
-      await allureStep('Then the extra lift is removed and footnote numbers sit at normal superscript height', async () => {
-        expect(result!.doubleElevationsFixed).toBe(1);
-      });
+      expect(result!.doubleElevationsFixed).toBe(1);
     });
   });
 });

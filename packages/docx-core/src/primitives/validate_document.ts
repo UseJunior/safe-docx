@@ -7,6 +7,7 @@
  */
 
 import { OOXML, W } from './namespaces.js';
+import { isW } from './dom-helpers.js';
 
 export type ValidationWarning = {
   code: string;
@@ -102,6 +103,18 @@ function isParagraphMarkTrackedChange(el: Element): boolean {
   );
 }
 
+/**
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+ * @see https://github.com/UseJunior/safe-docx/issues/1855
+ */
+function isRowRevisionMarker(el: Element): boolean {
+  const properties = el.parentNode as Element | null;
+  return (el.localName === 'ins' || el.localName === 'del')
+    && isW(properties, W.trPr)
+    && isW(properties?.parentNode as Element | null, W.tr);
+}
+
 function checkTrackedChangeWrappers(body: Element): ValidationWarning[] {
   const warnings: ValidationWarning[] = [];
 
@@ -127,7 +140,7 @@ function checkTrackedChangeWrappers(body: Element): ValidationWarning[] {
         if (c.nodeType === 1) { hasChildElement = true; break; }
         c = c.nextSibling;
       }
-      if (!hasChildElement && !isParagraphMarkTrackedChange(el)) {
+      if (!hasChildElement && !isParagraphMarkTrackedChange(el) && !isRowRevisionMarker(el)) {
         const tcId = getWAttr(el, 'id') ?? '?';
         warnings.push({
           code: 'EMPTY_TRACKED_CHANGE',

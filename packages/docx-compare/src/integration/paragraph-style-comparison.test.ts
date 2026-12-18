@@ -6,10 +6,10 @@ import {
   insertParagraphBookmarks,
   parseXml,
 } from '@usejunior/docx-core';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
+import { compareDocuments as compareDocumentsPublic } from '../index.js';
 import { compareDocumentsAtomizer as compareDocuments } from '../tagged/pipeline.js';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import {
   acceptAllChanges,
   rejectAllChanges,
@@ -18,22 +18,6 @@ import { parseDocumentXml } from '../tagged/xmlToWmlElement.js';
 
 const AUTHOR = 'Paragraph Style Comparison';
 const DATE = new Date('2026-07-28T16:00:00Z');
-const TEST_FEATURE = 'docx-comparison';
-
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({
-    feature: TEST_FEATURE,
-    story: 'Direct w:pStyle Comparison',
-    severity: 'critical',
-  })
-  .conformance({
-    spec: 'ECMA-376',
-    edition: 5,
-    part: 1,
-    section: '17.13.5.29',
-  });
-
 function styledParagraph(style: string | null, runXml: string): string {
   const pPr = style === null ? '' : `<w:pPr><w:pStyle w:val="${style}"/></w:pPr>`;
   return `<w:p>${pPr}${runXml}</w:p>`;
@@ -50,15 +34,19 @@ async function documentXml(docx: Buffer): Promise<string> {
 async function compareBodies(
   originalBody: string,
   revisedBody: string,
-  ignoreFormatting = false,
+  options: { ignoreFormatting?: boolean } = {},
 ) {
   const original = await buildDocxFromBodyXml(originalBody);
   const revised = await buildDocxFromBodyXml(revisedBody);
-  const result = await compareDocuments(original, revised, {
-    formatDetection: { detectFormatChanges: !ignoreFormatting },
-    author: AUTHOR,
-    date: DATE,
-  });
+  // ignoreFormatting is an option of the public entry point, which maps it
+  // onto the pipeline's formatDetection.
+  const result = options.ignoreFormatting
+    ? await compareDocumentsPublic(original, revised, { ignoreFormatting: true, author: AUTHOR, date: DATE })
+    : await compareDocuments(original, revised, {
+      formatDetection: { detectFormatChanges: true },
+      author: AUTHOR,
+      date: DATE,
+    });
   return {
     result,
     xml: await documentXml(result.document),
@@ -91,6 +79,7 @@ function snapshotStyle(change: Element): string | null {
 }
 
 describe('direct paragraph style comparison', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
   test('tagged publication reports row and cell direct-property revisions in public stats', async () => {
     const table = (row: string, cell: string) =>
       `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="5000"/></w:tblGrid>` +
@@ -117,6 +106,7 @@ describe('direct paragraph style comparison', () => {
     expect(emittedPropertyRevisions).toHaveLength(result.stats.formatChanges);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
   test('counts every word-split atom in one direct-run formatting range', async () => {
     const original = await buildDocxFromBodyXml(
       '<w:p><w:r><w:rPr><w:i/></w:rPr><w:t>Alpha beta</w:t></w:r></w:p>',
@@ -133,107 +123,73 @@ describe('direct paragraph style comparison', () => {
     expect(result.stats.formatChangeAtoms).toBe(3);
   });
 
-  test.openspec('[SDX-CMP-PSTYLE-01] Non-empty paragraph style replacement is detected once')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  test(
     'tracks one paragraph change for fragmented non-empty text',
-    async ({ given, when, then, and }: AllureBddContext) => {
-      const original = await given('a Heading1 paragraph split across two runs', () =>
-        styledParagraph('Heading1', textRun('Same ') + textRun('text')),
-      );
-      const revised = await given('the same text with Normal style and different run splits', () =>
-        styledParagraph('Normal', textRun('Same text')),
-      );
+    async () => {
+      const original = await styledParagraph('Heading1', textRun('Same ') + textRun('text'));
+      const revised = await styledParagraph('Normal', textRun('Same text'));
 
-      const compared = await when('comparison runs', () =>
-        compareBodies(original, revised),
-      );
-        await then('one paragraph-level format change is reported', () => {
-          expect(compared.result.stats.formatChanges).toBe(1);
-          expect(compared.result.stats.formatChangeAtoms).toBe(1);
-        });
-        await and('serialized run-boundary revisions are reported exactly', () => {
-          expect(compared.result.stats.insertions).toBe(1);
-          expect(compared.result.stats.deletions).toBe(1);
-        });
+      const compared = await compareBodies(original, revised);
+        expect(compared.result.stats.formatChanges).toBe(1);
+        expect(compared.result.stats.formatChangeAtoms).toBe(1);
+        expect(compared.result.stats.insertions).toBe(1);
+        expect(compared.result.stats.deletions).toBe(1);
     },
   );
 
-  test.openspec('[SDX-CMP-PSTYLE-02] Empty paragraph style replacement uses the same classification')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  test(
     'tracks an empty paragraph style change without delete-insert markup',
-    async ({ given, when, then, and }: AllureBddContext) => {
-      const original = await given('an empty Heading1 paragraph', () =>
-        styledParagraph('Heading1', ''),
-      );
-      const revised = await given('the same empty paragraph with Normal style', () =>
-        styledParagraph('Normal', ''),
-      );
+    async () => {
+      const original = await styledParagraph('Heading1', '');
+      const revised = await styledParagraph('Normal', '');
 
-      const compared = await when('comparison runs', () =>
-        compareBodies(original, revised),
-      );
-        await then('the empty paragraph contributes one format change', () => {
-          expect(compared.result.stats.formatChanges).toBe(1);
-        });
-        await and('paragraph insertion and deletion remain zero', () => {
-          expect(compared.result.stats.insertions).toBe(0);
-          expect(compared.result.stats.deletions).toBe(0);
-          expect(compared.xml).not.toMatch(/<w:rPr><w:(?:ins|del)\b/);
-        });
+      const compared = await compareBodies(original, revised);
+        expect(compared.result.stats.formatChanges).toBe(1);
+        expect(compared.result.stats.insertions).toBe(0);
+        expect(compared.result.stats.deletions).toBe(0);
+        expect(compared.xml).not.toMatch(/<w:rPr><w:(?:ins|del)\b/);
     },
   );
 
-  test.openspec('[SDX-CMP-PSTYLE-03] Run fragmentation does not multiply paragraph changes')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  test(
     'deduplicates a direct style change across many text atoms',
-    async ({ given, when, then }: AllureBddContext) => {
-      const original = await given('a paragraph with five independently formatted runs', () =>
-        styledParagraph(
+    async () => {
+      const original = await styledParagraph(
           'Heading1',
           ['One', ' ', 'two', ' ', 'three'].map(textRun).join(''),
-        ),
-      );
-      const revised = await given('the same run sequence under a new style', () =>
-        styledParagraph(
+        );
+      const revised = await styledParagraph(
           'Normal',
           ['One', ' ', 'two', ' ', 'three'].map(textRun).join(''),
-        ),
-      );
+        );
 
-      const compared = await when('comparison runs', () =>
-        compareBodies(original, revised),
-      );
-      await then('one style revision is emitted and counted', () => {
-        expect(compared.result.stats.formatChanges).toBe(1);
-        expect(paragraphPropertyChanges(compared.xml)).toHaveLength(1);
-      });
+      const compared = await compareBodies(original, revised);
+      expect(compared.result.stats.formatChanges).toBe(1);
+      expect(paragraphPropertyChanges(compared.xml)).toHaveLength(1);
     },
   );
 
-  test.openspec('[SDX-CMP-PSTYLE-04] Style replacement emits a reversible pPrChange')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  test(
     'emits revised live style and an extractable original snapshot',
-    async ({ given, when, then, and }: AllureBddContext) => {
-      const original = await given('a Heading1 paragraph', () =>
-        styledParagraph('Heading1', textRun('Reversible')),
-      );
-      const revised = await given('the same paragraph with Normal style', () =>
-        styledParagraph('Normal', textRun('Reversible')),
-      );
+    async () => {
+      const original = await styledParagraph('Heading1', textRun('Reversible'));
+      const revised = await styledParagraph('Normal', textRun('Reversible'));
 
-      const compared = await when('comparison runs', () =>
-        compareBodies(original, revised),
-      );
+      const compared = await compareBodies(original, revised);
       const changes = paragraphPropertyChanges(compared.xml);
-        await then('the live and snapshotted styles use the correct sides', () => {
-          expect(liveStyle(compared.xml)).toBe('Normal');
-          expect(changes).toHaveLength(1);
-          expect(snapshotStyle(changes[0]!)).toBe('Heading1');
-          expect(changes[0]!.getAttribute('w:author')).toBe(AUTHOR);
-          expect(changes[0]!.getAttribute('w:date')).toBe('2026-07-28T16:00:00Z');
-          expect(changes[0]!.getAttribute('w:id')).not.toBe('');
-        });
-        await and('accept and reject recover revised and original styles', () => {
-          expect(liveStyle(acceptAllChanges(compared.xml))).toBe('Normal');
-          expect(liveStyle(rejectAllChanges(compared.xml))).toBe('Heading1');
-        });
-        await and('revision extraction reports the paragraph property change', () => {
+        expect(liveStyle(compared.xml)).toBe('Normal');
+        expect(changes).toHaveLength(1);
+        expect(snapshotStyle(changes[0]!)).toBe('Heading1');
+        expect(changes[0]!.getAttribute('w:author')).toBe(AUTHOR);
+        expect(changes[0]!.getAttribute('w:date')).toBe('2026-07-28T16:00:00Z');
+        expect(changes[0]!.getAttribute('w:id')).not.toBe('');
+        expect(liveStyle(acceptAllChanges(compared.xml))).toBe('Normal');
+        expect(liveStyle(rejectAllChanges(compared.xml))).toBe('Heading1');
+        {
           const doc = parseXml(compared.xml);
           insertParagraphBookmarks(doc, 'paragraph-style-test');
           const extracted = extractRevisions(doc, []);
@@ -244,108 +200,82 @@ describe('direct paragraph style comparison', () => {
               author: AUTHOR,
             }),
           ]);
-        });
+        }
     },
   );
 
-  test.openspec('[SDX-CMP-PSTYLE-05] Style addition and removal remain reversible')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  test(
     'tracks direct style addition and removal',
-    async ({ given, when, then }: AllureBddContext) => {
-      const cases = await given('paragraph pairs that add and remove a direct style', () => [
+    async () => {
+      const cases = await ([
         { original: null, revised: 'Normal' },
         { original: 'Heading1', revised: null },
       ] as const);
 
       for (const pair of cases) {
-        const compared = await when(`comparison maps ${pair.original} to ${pair.revised}`, () =>
-          compareBodies(
+        const compared = await compareBodies(
             styledParagraph(pair.original, textRun('Same')),
             styledParagraph(pair.revised, textRun('Same')),
-          ),
-        );
-          await then('accept and reject recover the corresponding style states', () => {
-            expect(liveStyle(acceptAllChanges(compared.xml))).toBe(pair.revised);
-            expect(liveStyle(rejectAllChanges(compared.xml))).toBe(pair.original);
-            expect(paragraphPropertyChanges(compared.xml)).toHaveLength(1);
-          });
+          );
+          expect(liveStyle(acceptAllChanges(compared.xml))).toBe(pair.revised);
+          expect(liveStyle(rejectAllChanges(compared.xml))).toBe(pair.original);
+          expect(parseDocumentXml(compared.xml).getElementsByTagName('w:pPrChange')).toHaveLength(1);
       }
     },
   );
 
-  test.openspec('[SDX-CMP-PSTYLE-06] ignoreFormatting suppresses paragraph style markup')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  test(
     'keeps the revised style untracked',
-    async ({ given, when, then, and }: AllureBddContext) => {
-      const original = await given('an empty Heading1 paragraph', () =>
-        styledParagraph('Heading1', ''),
-      );
-      const revised = await given('the same paragraph with Normal style', () =>
-        styledParagraph('Normal', ''),
-      );
+    async () => {
+      const original = await styledParagraph('Heading1', '');
+      const revised = await styledParagraph('Normal', '');
 
-      const compared = await when('comparison ignores formatting', () =>
-        compareBodies(original, revised, true),
-      );
-        await then('no format change or paragraph property markup is emitted', () => {
-          expect(compared.result.stats.formatChanges).toBe(0);
-          expect(paragraphPropertyChanges(compared.xml)).toHaveLength(0);
-        });
-        await and('both projections retain the revised style', () => {
-          expect(liveStyle(acceptAllChanges(compared.xml))).toBe('Normal');
-          expect(liveStyle(rejectAllChanges(compared.xml))).toBe('Normal');
-        });
+      const compared = await compareBodies(original, revised, { ignoreFormatting: true });
+        expect(compared.result.stats.formatChanges).toBe(0);
+        expect(paragraphPropertyChanges(compared.xml)).toHaveLength(0);
+        expect(liveStyle(acceptAllChanges(compared.xml))).toBe('Normal');
+        expect(liveStyle(rejectAllChanges(compared.xml))).toBe('Normal');
     },
   );
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
   test(
     'pairs consecutive empty paragraphs positionally and tracks only the changed style',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       const anchor = styledParagraph(null, textRun('Anchor'));
       const tail = styledParagraph(null, textRun('Tail'));
-      const original = await given('two consecutive styled empty paragraphs', () =>
-        anchor +
+      const original = await (anchor +
         styledParagraph('Heading1', '') +
         styledParagraph('Normal', '') +
-        tail,
-      );
-      const revised = await given('only the first empty paragraph changes style', () =>
-        anchor +
+        tail);
+      const revised = await (anchor +
         styledParagraph('Normal', '') +
         styledParagraph('Normal', '') +
-        tail,
-      );
+        tail);
 
-      const compared = await when('comparison runs', () =>
-        compareBodies(original, revised),
-      );
-      await then('exactly one paragraph style revision is emitted', () => {
-        expect(compared.result.stats.formatChanges).toBe(1);
-        expect(paragraphPropertyChanges(compared.xml)).toHaveLength(1);
-      });
+      const compared = await compareBodies(original, revised);
+      expect(compared.result.stats.formatChanges).toBe(1);
+      expect(paragraphPropertyChanges(compared.xml)).toHaveLength(1);
     },
   );
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
   test(
     'reports both text and direct-style changes in a divergent paragraph',
-    async ({ given, when, then }: AllureBddContext) => {
-      const original = await given('a Heading1 paragraph with original text', () =>
-        styledParagraph('Heading1', textRun('Original text')),
-      );
-      const revised = await given('a Normal paragraph with different text', () =>
-        styledParagraph('Normal', textRun('Revised text')),
-      );
+    async () => {
+      const original = await styledParagraph('Heading1', textRun('Original text'));
+      const revised = await styledParagraph('Normal', textRun('Revised text'));
 
-      const compared = await when('comparison runs', () =>
-        compareBodies(original, revised),
+      const compared = await compareBodies(original, revised);
+      expect(compared.result.stats.formatChanges).toBe(1);
+      expect(compared.result.stats.formatChangeAtoms).toBe(1);
+      expect(paragraphPropertyChanges(compared.xml)).toHaveLength(
+        compared.result.stats.formatChanges,
       );
-      await then('the published text replacement and property revision are both counted', () => {
-        expect(compared.result.stats.formatChanges).toBe(1);
-        expect(compared.result.stats.formatChangeAtoms).toBe(1);
-        expect(paragraphPropertyChanges(compared.xml)).toHaveLength(
-          compared.result.stats.formatChanges,
-        );
-        expect(compared.result.stats.insertions).toBe(1);
-        expect(compared.result.stats.deletions).toBe(1);
-      });
+      expect(compared.result.stats.insertions).toBe(1);
+      expect(compared.result.stats.deletions).toBe(1);
     },
   );
 });

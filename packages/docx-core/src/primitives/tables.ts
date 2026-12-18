@@ -10,6 +10,7 @@ import { OOXML, W } from './namespaces.js';
 import { isW, getDirectChildrenByName } from './dom-helpers.js';
 import { getAttributeSafe, getFirstChild } from './xml-helpers.js';
 import { runContentVisibleText } from './run_content_visible_text.js';
+import { appendAll } from './bounded_spread.js';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -173,7 +174,7 @@ export function extractTables(doc: Document, options?: ExtractTablesOptions): Ex
       }
     }
 
-    mergedCellDiagnostics.push(...tableMergeDiags);
+    appendAll(mergedCellDiagnostics, tableMergeDiags);
 
     if (hasMergedCells && rejectMergedCells) {
       continue; // Skip this table

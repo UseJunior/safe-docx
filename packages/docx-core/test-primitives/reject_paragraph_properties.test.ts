@@ -1,11 +1,8 @@
-import { describe, expect } from 'vitest';
-import { testAllure } from './helpers/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { parseXml, serializeXml } from '../src/primitives/xml.js';
 import { OOXML } from '../src/primitives/namespaces.js';
 import { rejectChanges } from '../src/primitives/reject_changes.js';
 
-const test = testAllure.epic('DOCX Primitives').withLabels({ feature: 'Reject Changes' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.29' });
 const W = OOXML.W_NS;
 const revision = 'w:id="9" w:author="AI" w:date="2026-09-17T00:00:00Z"';
 
@@ -25,6 +22,7 @@ describe('reject paragraph base-property snapshots without losing live extension
     ['both extensions', '<w:rPr><w:color w:val="FF0000"/></w:rPr><w:sectPr><w:pgSz w:w="10000" w:h="14000"/></w:sectPr>'],
   ]) {
     for (const empty of [false, true]) {
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
       test(`preserves ${name} with ${empty ? 'empty' : 'populated'} snapshot`, () => {
         const doc = documentWithProperties(live!, empty ? '' : '<w:jc w:val="both"/>');
         const beforeSections = Array.from(doc.getElementsByTagNameNS(W, 'sectPr')).map(serializeXml);
@@ -39,6 +37,7 @@ describe('reject paragraph base-property snapshots without losing live extension
     }
   }
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
   test('selective Reject preserves foreign mark history and section history byte-for-byte', () => {
     const live = '<w:rPr><w:color w:val="FF0000"/><w:rPrChange w:id="10" w:author="Human"><w:rPr><w:b/></w:rPr></w:rPrChange></w:rPr>' +
       '<w:sectPr><w:pgSz w:w="10000" w:h="14000"/><w:sectPrChange w:id="11" w:author="Human"><w:sectPr><w:pgSz w:w="9000" w:h="13000"/></w:sectPr></w:sectPrChange></w:sectPr>';
@@ -49,6 +48,7 @@ describe('reject paragraph base-property snapshots without losing live extension
     expect(doc.getElementsByTagNameNS(W, 'jc')[0]!.getAttributeNS(W, 'val')).toBe('both');
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
   test('selective Reject leaves a foreign paragraph property revision untouched', () => {
     const doc = documentWithProperties('<w:rPr><w:color w:val="FF0000"/></w:rPr>', '<w:jc w:val="both"/>');
     const before = serializeXml(doc);
@@ -57,6 +57,7 @@ describe('reject paragraph base-property snapshots without losing live extension
   });
 
   for (const populated of [false, true]) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
     test(`section-ending inserted mark retains restored ${populated ? 'explicit' : 'default'} alignment through merge`, () => {
       const doc = parseXml(`<w:document xmlns:w="${W}"><w:body><w:p><w:pPr><w:jc w:val="right"/>` +
         `<w:rPr><w:ins w:id="7" w:author="AI"/><w:color w:val="FF0000"/></w:rPr>` +

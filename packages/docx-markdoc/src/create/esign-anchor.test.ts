@@ -4,19 +4,10 @@ import os from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
 import { parseXml } from '@usejunior/docx-core';
-import { describe, expect } from 'vitest';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { defaultPdfRenderTools } from '../pdf/tools.js';
 import { runCreateCommand } from './cli-create.js';
 import { createDocumentFromMarkdoc } from './create.js';
-
-const TEST_FEATURE = 'add-esign-anchors';
-
-const test = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Issue 1607 e-signature field placement',
-  severity: 'critical',
-});
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const line = '______________________';
@@ -44,7 +35,8 @@ async function pdfWords(pdf: string, raw = false) {
 }
 
 describe('E-signature anchors in created documents', () => {
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.2.43' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.43
+  test(
     'emits a dedicated white, condensed one-point run and preserves keep-with-next and the signer block',
     async () => {
       const created = await createDocumentFromMarkdoc(signatureBlock(true));
@@ -85,7 +77,7 @@ describe('E-signature anchors in created documents', () => {
   });
 
   (pdfToolsAvailable ? describe : describe.skip)('LibreOffice and Poppler', () => {
-    test.openspec('[SDX-MDOC-ESIGN-01] a signature marker survives PDF conversion')(
+    test(
       'Scenario: a signature marker survives PDF conversion',
       async () => {
         const dir = await mkdtemp(path.join(os.tmpdir(), 'sdx-esign-'));

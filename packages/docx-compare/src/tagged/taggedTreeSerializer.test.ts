@@ -1,8 +1,8 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
+import { createRevisionIdState, wrapRunWithTrackChange } from './revisionMarkup.js';
 import fc from 'fast-check';
 import { XMLSerializer } from '@xmldom/xmldom';
 import { parseXml } from '@usejunior/docx-core';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import { project, type BothNode, type TaggedNode } from './taggedTree.js';
 import {
@@ -21,8 +21,6 @@ import { extractRoundTripComparisonText } from '../fieldComparisonSemantics.js';
 import { buildDocxFromBodyXml, completeField, fldChar, instrText, resultText } from '../testing/ooxml-fixtures.js';
 import { compareDocuments } from '../index.js';
 
-const TEST_FEATURE = 'refactor-tagged-tree-redline-construction';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: TEST_FEATURE });
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
 function documentBody(xml: string): Element {
@@ -39,7 +37,51 @@ function text(xml: string): string {
 }
 
 describe('tagged-tree shadow serializer', () => {
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.18' }).openspec('Partial field controls retain their existing boundary treatment')('retains the partial-field control path across a paragraph boundary', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
+  test('a deleted shape and its inner runs have independent deletion owners', () => {
+    const body = documentBody(
+      '<w:p><w:r><w:drawing xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" ' +
+      'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" ' +
+      'xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">' +
+      '<wp:inline><wp:extent cx="2000000" cy="500000"/><wp:docPr id="1" name="Box"/>' +
+      '<a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">' +
+      '<wps:wsp><wps:cNvSpPr txBox="1"/><wps:spPr/><wps:txbx><w:txbxContent>' +
+      `<w:p>${completeField(' REF Target ', 'Inside')}</w:p></w:txbxContent></wps:txbx><wps:bodyPr/></wps:wsp>` +
+      '</a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>',
+    );
+    const state = createRevisionIdState();
+    const remove = (run: Element) => wrapRunWithTrackChange({
+      run, state, author: 'T', dateStr: '2026-09-15T00:00:00Z', tagName: 'w:del', convertTextToDelText: true,
+    });
+    expect(remove(body.getElementsByTagNameNS(W_NS, 'r')[0]!)).toBe(true);
+    for (const [live, deleted] of [['instrText', 'delInstrText'], ['t', 'delText']] as const) {
+      const run = body.getElementsByTagNameNS(W_NS, live)[0]!.parentNode as Element;
+      expect(remove(run)).toBe(true);
+      expect(run.parentNode?.nodeName).toBe('w:del');
+      expect(run.getElementsByTagNameNS(W_NS, deleted)).toHaveLength(1);
+    }
+  });
+
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  test('keeps a deleted shape’s nested table text in its own story', () => {
+    const table = `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:p>${completeField(' REF Target ', 'Inside')}</w:p></w:tc></w:tr></w:tbl>`;
+    const shape = `<w:pict xmlns:v="urn:schemas-microsoft-com:vml"><v:shape><v:textbox><w:txbxContent>${table}</w:txbxContent></v:textbox></v:shape></w:pict>`;
+    const original = documentBody(`<w:p><w:r><w:t>Outside</w:t>${shape}</w:r></w:p>`);
+    const revised = documentBody('');
+    const tree: BothNode = { tag: 'both', original, revised, children: [
+      { tag: 'original', node: elementChildren(original)[0]!, children: [], opaque: true },
+    ] };
+    const output = serializeTaggedTree(tree, createPreservePlan(original, revised, tree, { author: 'T', date: '2026-09-15T00:00:00Z' }));
+    const xml = parseXml(output);
+    expect(xml.getElementsByTagNameNS(W_NS, 'pict')[0]?.parentNode?.parentNode?.nodeName).toBe('w:del');
+    expect(Array.from(xml.getElementsByTagNameNS(W_NS, 'delText'), node => node.textContent)).toEqual(['Outside']);
+    expect(xml.getElementsByTagNameNS(W_NS, 'delInstrText')).toHaveLength(0);
+    expect(xml.getElementsByTagNameNS(W_NS, 'instrText')[0]?.textContent).toContain('REF Target');
+    expect(xml.getElementsByTagNameNS(W_NS, 't')[0]?.textContent).toBe('Inside');
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  test('retains the partial-field control path across a paragraph boundary', () => {
     const first = `<w:p>${fldChar('begin')}${instrText(' REF Target ')}</w:p>`;
     const last = `<w:p>${fldChar('separate')}${resultText('RESULT')}${fldChar('end')}</w:p>`;
     const original = documentBody(first + last);
@@ -55,7 +97,8 @@ describe('tagged-tree shadow serializer', () => {
   for (const [label, fields] of [
     ['multiple', completeField(' REF Removed \\h ', '1') + completeField(' REF Removed \\h ', '1')],
     ['nested', fldChar('begin') + instrText(' IF ') + completeField(' PAGE ', '1') + instrText(' > 0 "YES" "NO" ') + fldChar('separate') + resultText('YES') + fldChar('end')],
-  ]) test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.18' }).openspec('Complete field deletion does not leave live controls')(`keeps ${label} complete fields inside a deleted paragraph revision`, () => {
+  ]) // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+  test(`keeps ${label} complete fields inside a deleted paragraph revision`, () => {
     const survivor = '<w:p><w:pPr><w:pStyle w:val="Comment"/><w:jc w:val="center"/></w:pPr><w:r><w:t>SURVIVOR</w:t></w:r></w:p>';
     const removed = `<w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr><w:bookmarkStart w:id="1" w:name="Removed"/>${fields}<w:bookmarkEnd w:id="1"/></w:p>`;
     const original = documentBody(removed + survivor);
@@ -68,9 +111,9 @@ describe('tagged-tree shadow serializer', () => {
     expect(accepted.getElementsByTagNameNS(W_NS, 'pStyle')[0]?.getAttributeNS(W_NS, 'val')).toBe('Comment');
     expect(parseXml(rejectAllChanges(output)).getElementsByTagNameNS(W_NS, 'fldChar')).toHaveLength(original.getElementsByTagNameNS(W_NS, 'fldChar').length);
   });
-  test.openspec('Allocated revision identifiers avoid input collisions')(
+  test(
     'builds a PreservePlan from both ordered provenance stacks',
-    async ({ given, when, then, and }: AllureBddContext) => {
+    async () => {
       const original = documentBody(
         '<w:ins w:id="1" w:author="Alice" w:date="2026-08-01T00:00:00Z"><w:r><w:t>old</w:t></w:r></w:ins>',
       );
@@ -87,27 +130,22 @@ describe('tagged-tree shadow serializer', () => {
       };
       let plan!: ReturnType<typeof createPreservePlan>;
 
-      await given('each input owns a prior revision with a distinct author and identifier', () => undefined);
-      await when('the pre-serializer preserve plan is created', () => {
-        plan = createPreservePlan(original, revised, tree, {
-          author: 'Comparator', date: '2026-08-14T12:00:00Z',
-        });
+      plan = createPreservePlan(original, revised, tree, {
+        author: 'Comparator', date: '2026-08-14T12:00:00Z',
       });
-      await then('the comparison identifier avoids both inputs', () => expect(plan.comparison.id).toBe(3));
-      await and('ordered prior attribution is retained before cloning', () => {
-        expect(preservedStack(plan, tree.children[0]!, 'original')).toEqual([
-          { kind: 'w:ins', id: '1', author: 'Alice', date: '2026-08-01T00:00:00Z' },
-        ]);
-        expect(preservedStack(plan, tree.children[1]!, 'revised')).toEqual([
-          { kind: 'w:ins', id: '2', author: 'Bob', date: '2026-08-02T00:00:00Z' },
-        ]);
-      });
+      await expect(plan.comparison.id).toBe(3);
+      expect(preservedStack(plan, tree.children[0]!, 'original')).toEqual([
+        { kind: 'w:ins', id: '1', author: 'Alice', date: '2026-08-01T00:00:00Z' },
+      ]);
+      expect(preservedStack(plan, tree.children[1]!, 'revised')).toEqual([
+        { kind: 'w:ins', id: '2', author: 'Bob', date: '2026-08-02T00:00:00Z' },
+      ]);
     },
   );
 
-  test.openspec('Provenance survives a boundary split')(
+  test(
     'copies the complete ordered multi-author stack onto every fragment',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       const root = documentBody(
         '<w:ins w:id="1" w:author="Alice" w:date="2026-08-01T00:00:00Z">' +
         '<w:del w:id="2" w:author="Bob" w:date="2026-08-02T00:00:00Z">' +
@@ -118,23 +156,20 @@ describe('tagged-tree shadow serializer', () => {
         .getElementsByTagNameNS(W_NS, 'r')[0]!;
       let fragments: Element[] = [];
 
-      await given('an alignment boundary inside nested prior revisions', () => undefined);
-      await when('the run is split at that boundary', () => {
-        fragments = splitWithPreservedProvenance(source, [fragment('con'), fragment('tract')]);
-      });
-      await then('each fragment retains both wrappers in the original order', () => {
+      fragments = splitWithPreservedProvenance(source, [fragment('con'), fragment('tract')]);
+      {
         expect(fragments).toHaveLength(2);
         for (const wrapped of fragments) {
           expect(wrapped.getAttributeNS(W_NS, 'author')).toBe('Alice');
           expect(wrapped.getElementsByTagNameNS(W_NS, 'del')[0]?.getAttributeNS(W_NS, 'author')).toBe('Bob');
         }
-      });
+      }
     },
   );
 
-  test.openspec('Serialized multi-author stacks preserve both projections')(
+  test(
     'emits ordered prior wrappers outside the comparison revision',
-    async ({ given, when, then, and }: AllureBddContext) => {
+    async () => {
       const original = documentBody(
         '<w:ins w:id="4" w:author="Alice" w:date="2026-08-01T00:00:00Z"><w:r><w:t>old</w:t></w:r></w:ins>',
       );
@@ -152,20 +187,15 @@ describe('tagged-tree shadow serializer', () => {
       });
       let serialized = '';
 
-      await given('ordered prior-author insertions containing a comparison replacement', () => undefined);
-      await when('the shadow-only serializer emits tracked markup', () => {
-        serialized = serializeTaggedTree(tree, plan);
-      });
-      await then('prior wrappers contain rather than trail the comparison wrappers', () => {
+      serialized = serializeTaggedTree(tree, plan);
+      {
         const output = parseXml(serialized);
         const alice = Array.from(output.getElementsByTagNameNS(W_NS, 'ins'))
           .find((element) => element.getAttributeNS(W_NS, 'author') === 'Alice')!;
         expect(alice.getElementsByTagNameNS(W_NS, 'del')).toHaveLength(1);
-      });
-      await and('accept and reject resolve to the revised and original projections', () => {
-        expect(text(acceptAllChanges(serialized))).toBe(text(acceptAllChanges(new XMLSerializer().serializeToString(revised))));
-        expect(text(rejectAllChanges(serialized))).toBe(text(rejectAllChanges(new XMLSerializer().serializeToString(original))));
-      });
+      }
+      expect(text(acceptAllChanges(serialized))).toBe(text(acceptAllChanges(new XMLSerializer().serializeToString(revised))));
+      expect(text(rejectAllChanges(serialized))).toBe(text(rejectAllChanges(new XMLSerializer().serializeToString(original))));
     },
   );
 
@@ -512,10 +542,11 @@ describe('tagged-tree shadow serializer', () => {
   });
 
   test('orders a relocated paragraph deletion before paragraph-mark formatting', () => {
+    // Both marks format alike: marks that differ never relocate (#1664).
     const markProperties = '<w:rPr><w:b/></w:rPr>';
     const original = documentBody(
       `<w:p><w:pPr>${markProperties}</w:pPr><w:r><w:t>Keep</w:t></w:r></w:p>` +
-      '<w:p><w:r><w:t>Delete</w:t></w:r></w:p>',
+      `<w:p><w:pPr>${markProperties}</w:pPr><w:r><w:t>Delete</w:t></w:r></w:p>`,
     );
     const revised = documentBody(`<w:p><w:pPr>${markProperties}</w:pPr><w:r><w:t>Keep</w:t></w:r></w:p>`);
     const constructed = constructTaggedTree(original, revised);
@@ -940,8 +971,8 @@ describe('tagged-tree shadow serializer', () => {
   });
 
   test('lifts changed field instructions to legal run-level revisions', () => {
-    testAllure.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.13' });
-    testAllure.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.14' });
+    // @conformance ECMA-376 edition 5, Part 1 § 17.16.13
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
     const original = documentBody(`<w:p>${completeField('REF _Ref1 \\r \\h ', 'clause')}</w:p>`);
     const revised = documentBody(`<w:p>${completeField(' REF _Ref1 \\r \\h ', 'clause')}</w:p>`);
     const constructed = constructTaggedTree(original, revised);
@@ -960,8 +991,8 @@ describe('tagged-tree shadow serializer', () => {
   });
 
   test('lifts aligned footnote references outside their containing runs', () => {
-    testAllure.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.11.14' });
-    testAllure.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.14' });
+    // @conformance ECMA-376 edition 5, Part 1 § 17.11.14
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
     const original = documentBody(
       '<w:p><w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr>' +
       '<w:footnoteReference w:id="24"/></w:r></w:p>',
@@ -990,7 +1021,7 @@ describe('tagged-tree shadow serializer', () => {
   });
 
   test('lifts changed DrawingML anchors to revision-wrapped runs', () => {
-    testAllure.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.14' });
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
     const drawing = (anchorId: string) =>
       '<w:r><w:drawing><wp:anchor xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" ' +
       `xmlns:wp14="http://schemas.microsoft.com/office/word/2010/wordprocessingDrawing" wp14:anchorId="${anchorId}"/>` +
@@ -1042,8 +1073,8 @@ describe('tagged-tree shadow serializer', () => {
   });
 
   test('coalesces only eligible U+0020 replacement chains in readable mode', () => {
-    testAllure.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.14' });
-    testAllure.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.18' });
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
     const serializeReplacement = (
       before: string,
       after: string,
@@ -1159,8 +1190,8 @@ describe('mixed-format run re-segmentation (#1142)', () => {
     );
 
   test('reports a one-word edit once when punctuation runs were re-segmented', async () => {
-    testAllure.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.14' });
-    testAllure.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.18' });
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
     for (const [originalXml, revisedXml] of [
       [segmented('Company'), merged('SMOKEWORD')],
       [merged('Company'), segmented('SMOKEWORD')],
@@ -1181,8 +1212,8 @@ describe('mixed-format run re-segmentation (#1142)', () => {
   });
 
   test('reports no insertion or deletion ranges or atoms for re-segmentation alone', async () => {
-    testAllure.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.14' });
-    testAllure.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.18' });
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
     const output = serialize(segmented('Company'), merged('Company'));
     expect(revisionTexts(output, 'del')).toEqual([]);
     expect(revisionTexts(output, 'ins')).toEqual([]);
@@ -1194,7 +1225,7 @@ describe('mixed-format run re-segmentation (#1142)', () => {
   });
 
   test('still reports a formatting change at a run boundary beside a text edit', async () => {
-    testAllure.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.31' });
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
     // `Fee` loses bold and `)` + `,` are merged while one word changes.
     const originalXml = `<w:p>${[
       run('The ', ''), run('Company', bold), run(' shall pay the ', ''),
@@ -1223,8 +1254,8 @@ describe('mixed-format run re-segmentation (#1142)', () => {
   });
 
   test('keeps a formatting boundary as a token boundary when text changes across it', () => {
-    testAllure.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.14' });
-    testAllure.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.18' });
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
     // `Comp` is bold and `any` plain in the original, so the word is two
     // differently formatted tokens and cannot align with the plain `Company`.
     const output = serialize(
@@ -1242,8 +1273,8 @@ describe('mixed-format run re-segmentation (#1142)', () => {
   });
 
   test('keeps readable whitespace bridges to gaps with one formatting signature', () => {
-    testAllure.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.14' });
-    testAllure.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.18' });
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
     const uniform = serialize(
       `<w:p>${run('The old red ', '')}${run('term', '')}${run('.', '')}</w:p>`,
       `<w:p>${run('The new blue term.', '')}</w:p>`,
@@ -1276,7 +1307,7 @@ describe('mixed-format run re-segmentation (#1142)', () => {
   });
 
   test('keeps adjacent runs from different attributed operations in separate revisions', () => {
-    testAllure.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.18' });
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
     const paragraph = (runs: string): string =>
       `<w:p><w:bookmarkStart w:id="0" w:name="_safe_docx_p_1"/>${runs}<w:bookmarkEnd w:id="0"/></w:p>`;
     const range = (operationId: string, start: number, end: number) => ({
@@ -1300,7 +1331,7 @@ describe('mixed-format run re-segmentation (#1142)', () => {
   });
 
   test('weighs atoms without the whitespace merged around removed or moved runs', () => {
-    testAllure.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.14' });
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
     const paragraph = (...texts: string[]): string => `<w:p>${texts.map((text) => run(text)).join('')}</w:p>`;
     // Deleting a word that sits in its own run leaves `prefix  suffix`.
     const deletion = publish(
@@ -1333,7 +1364,7 @@ describe('mixed-format run re-segmentation (#1142)', () => {
   });
 
   test('weighs whitespace edits independently of run segmentation', () => {
-    testAllure.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.14' });
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
     const paragraph = (...texts: string[]): string => `<w:p>${texts.map((text) => run(text)).join('')}</w:p>`;
     // Moving a long space run does not unalign the words around it: nine
     // spaces leave one gap and ten arrive at the end.

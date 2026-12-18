@@ -27,28 +27,22 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { XMLSerializer } from '@xmldom/xmldom';
 import JSZip from 'jszip';
-import { describe, expect, vi } from 'vitest';
+import { describe, expect, vi, test } from 'vitest';
 import { DocxArchive, DocxDocument, OOXML, parseXml, rejectChanges, serializeXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { extractRoundTripComparisonText } from '../fieldComparisonSemantics.js';
-import { compareDocumentsAtomizer, type TaggedCompareResult } from './pipeline.js';
+import { compareDocumentsAtomizer as compareDocumentsAtomizerRedacted, type TaggedCompareResult } from './pipeline.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import {
   assertAssembledBodyRoundTrip,
   UnsupportedTextBoxRevisionError,
 } from './textBoxRevisionSafety.js';
 
-const TEST_FEATURE = 'add-markdoc-header-footer-authoring';
+// These tests read refusal details, which the default errorDetail
+// ('redacted') removes; ask for them explicitly.
+const compareDocumentsAtomizer: typeof compareDocumentsAtomizerRedacted = (original, revised, options = {}) =>
+  compareDocumentsAtomizerRedacted(original, revised, { errorDetail: 'full', ...options });
 
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE, severity: 'critical' })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.18' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.14' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.5' },
-  );
 
 /**
  * Rewrites the assembled main story before the round-trip check reads it, so
@@ -283,13 +277,12 @@ async function assertSchema(buffer: Buffer, kind: Kind | undefined): Promise<voi
 }
 
 async function expectPreservingRedline(
-  { then }: Pick<AllureBddContext, 'then'>,
   kind: Kind | undefined,
   original: Buffer,
   revised: Buffer,
   result: TaggedCompareResult,
 ): Promise<void> {
-  await then('Accept All shows the revised document\'s Accept All and Reject All the original\'s Reject All, with both appliers', async () => {
+  {
     for (const applier of ['ast', 'core'] as const) {
       const expectedAccepted = await projectedView(revised, kind, 'accept', applier);
       const expectedRejected = await projectedView(original, kind, 'reject', applier);
@@ -297,8 +290,8 @@ async function expectPreservingRedline(
       expect(await projectedView(result.document, kind, 'accept', applier), `accept ${applier}`).toEqual(expectedAccepted);
       expect(await projectedView(result.document, kind, 'reject', applier), `reject ${applier}`).toEqual(expectedRejected);
     }
-  });
-  await then('rejecting only the comparison\'s revisions gives back the original, its pending records intact', async () => {
+  }
+  {
     expect(await comparisonRevisionCount(result.document, kind)).toBeGreaterThan(0);
     const restored = await comparisonRevisionsRejected(result.document, kind);
     expect(await comparisonRevisionCount(restored, kind)).toBe(0);
@@ -307,8 +300,8 @@ async function expectPreservingRedline(
       expect(await projectedView(restored, kind, projection, 'ast'), projection)
         .toEqual(await projectedView(original, kind, projection, 'ast'));
     }
-  });
-  await then('the compared package passes the emitted-document schema gate', () => assertSchema(result.document, kind));
+  }
+  await assertSchema(result.document, kind);
 }
 
 interface StoryChangeCase {
@@ -363,12 +356,14 @@ const STORY_CHANGE_CASES: readonly StoryChangeCase[] = (['header', 'footer'] as 
 describe('a pending body revision beside a header, footer or body text box change (#1486)', { timeout: LOAD_SENSITIVE_TIMEOUT_MS }, () => {
   for (const pending of ['w:ins', 'w:del', 'w:ins and w:del'] as const) {
     for (const storyCase of STORY_CHANGE_CASES) {
-      test(`keeps a pending body ${pending} and tracks ${storyCase.name}`, async ({ given, when, then }: AllureBddContext) => {
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+      // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+      test(`keeps a pending body ${pending} and tracks ${storyCase.name}`, async () => {
         const kind = storyCase.original.story?.kind;
-        const [original, revised] = await given(`both copies carry the same pending body ${pending}; the revision has ${storyCase.name}`, () =>
-          Promise.all([sidePackage(pending, storyCase.original), sidePackage(pending, storyCase.revised)]));
-        const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-        await then('the comparison completes, listing only a resized drawing', () => {
+        const [original, revised] = await Promise.all([sidePackage(pending, storyCase.original), sidePackage(pending, storyCase.revised)]);
+        const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+        {
           if (storyCase.listedDrawing === undefined) {
             expect(result.unrepresentedChanges).toBeUndefined();
           } else {
@@ -378,8 +373,8 @@ describe('a pending body revision beside a header, footer or body text box chang
               drawing: expect.objectContaining({ story: storyCase.listedDrawing, partPath: PART_PATH(storyCase.listedDrawing) }),
             })]);
           }
-        });
-        await expectPreservingRedline({ then }, kind, original, revised, result);
+        }
+        await expectPreservingRedline(kind, original, revised, result);
       });
     }
   }
@@ -415,10 +410,12 @@ describe('a wrongly assembled body is still refused (#1486)', { timeout: LOAD_SE
     },
   ];
   for (const corruption of corruptions) {
-    test(`refuses ${corruption.name}, naming the body story`, async ({ given, when, then }: AllureBddContext) => {
-      const [original, revised] = await given(`both copies carry the same pending body w:ins; the revision has ${corruption.storyCase.name}`, () =>
-        Promise.all([sidePackage('w:ins', corruption.storyCase.original), sidePackage('w:ins', corruption.storyCase.revised)]));
-      const outcome = await when(`the pair is compared through ${corruption.name}`, async () => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+    test(`refuses ${corruption.name}, naming the body story`, async () => {
+      const [original, revised] = await Promise.all([sidePackage('w:ins', corruption.storyCase.original), sidePackage('w:ins', corruption.storyCase.revised)]);
+      const outcome = await (async () => {
         assembly.corrupt = corruption.corrupt;
         try {
           return await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS).then(
@@ -428,11 +425,9 @@ describe('a wrongly assembled body is still refused (#1486)', { timeout: LOAD_SE
         } finally {
           assembly.corrupt = undefined;
         }
-      });
-      await then('the assembled round-trip check refuses it and names word/document.xml', () => {
-        expect(outcome).toBeInstanceOf(UnsupportedTextBoxRevisionError);
-        expect((outcome as Error).message.endsWith(corruption.location), (outcome as Error).message).toBe(true);
-      });
+      })();
+      expect(outcome).toBeInstanceOf(UnsupportedTextBoxRevisionError);
+      expect((outcome as Error).message.endsWith(corruption.location), (outcome as Error).message).toBe(true);
     });
   }
 });
@@ -455,17 +450,26 @@ describe('the assembled body round-trip check (#1486)', () => {
     }
   };
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
   test('accepts a body that keeps the pending record and projects to both sides', () => {
     const compared = body(paragraph(pending + text('Body ') + comparison('del', 'draft.') + comparison('ins', 'final.')));
     expect(refusal(compared)).toBeUndefined();
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
   test('refuses a body whose Reject All is not the original\'s Reject All', () => {
     // The comparison's insertion is written as plain text, so Reject All keeps it.
     const compared = body(paragraph(pending + text('Body ') + comparison('del', 'draft.') + text('final.')));
     expect(refusal(compared)).toBeInstanceOf(UnsupportedTextBoxRevisionError);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
   test('refuses a body whose Accept All is not the revised document\'s Accept All', () => {
     // The pending record is lost, so Accept All no longer shows the pending text.
     const compared = body(paragraph(text('Body ') + comparison('del', 'draft.') + comparison('ins', 'final.')));
@@ -481,6 +485,9 @@ describe('the assembled body round-trip check (#1486)', () => {
     }
   };
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
   test('names a box whose difference is confined to its mc:Fallback copy', () => {
     const VML = 'urn:schemas-microsoft-com:vml';
     const twinned = (choice: string, fallback: string): string => body(
@@ -497,6 +504,9 @@ describe('the assembled body round-trip check (#1486)', () => {
     });
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
   test('judges box text with the whole body\'s normalization when the failure lies outside the boxes', () => {
     // The box differs only by doubled whitespace, which the gate normalizes away; the body word is the real change.
     const withBox = (bodyWord: string, boxText: string): string =>
@@ -508,6 +518,9 @@ describe('the assembled body round-trip check (#1486)', () => {
     });
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
   test('names the text box whose text differs', () => {
     const withBoxes = (first: string, second: string): string =>
       body(paragraph(pending + text('Body.')) + textBox(first) + textBox(second));
@@ -552,6 +565,9 @@ async function odtView(odt: Buffer): Promise<{ body: string; header: string; foo
 const reader = process.env.SAFE_DOCX_PRESERVED_BODY_READER_REQUIRED === '1' ? describe : describe.skip;
 reader('LibreOffice reads a redline that keeps pending body revisions (#1486)', () => {
   for (const name of ['a footer text edit beside a text box', 'a body text box text edit']) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
     test(`accepts to the revised Accept All and rejects to the original Reject All for ${name}`, async () => {
       const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
       const storyCase = STORY_CHANGE_CASES.find((candidate) => candidate.name === name)!;

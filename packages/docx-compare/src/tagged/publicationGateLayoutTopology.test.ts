@@ -15,17 +15,16 @@
  * @see https://github.com/UseJunior/safe-docx/issues/1027
  */
 
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxArchive, OOXML, parseXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import {
   extractRoundTripComparisonText,
   extractRoundTripParagraphTopology,
   ROUND_TRIP_LAYOUT_CHARACTERS,
 } from '../fieldComparisonSemantics.js';
 import {
-  compareDocumentsAtomizer,
+  compareDocumentsAtomizer as compareDocumentsAtomizerRedacted,
   compareParagraphTopology,
   evaluateSafetyChecks,
   finalParagraphMarkResolvesAway,
@@ -38,23 +37,14 @@ import {
   rejectAllChanges,
 } from './trackChangesAcceptorAst.js';
 
-const TEST_FEATURE = 'add-publication-gate-layout-topology-checks';
+// These tests read refusal details, which the default errorDetail
+// ('redacted') removes; ask for them explicitly.
+const compareDocumentsAtomizer: typeof compareDocumentsAtomizerRedacted = (original, revised, options = {}) =>
+  compareDocumentsAtomizerRedacted(original, revised, { errorDetail: 'full', ...options });
+
+
 const OPTIONS = { author: 'Gate Fault Injection', date: new Date('2026-11-15T00:00:00Z') };
 
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({
-    feature: TEST_FEATURE,
-    story: 'Publication Gate Layout And Topology',
-    severity: 'critical',
-  })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.3.32' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.3.1' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.3.4' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.3.18' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.3.29' },
-  );
 
 const run = (inner: string): string => `<w:r>${inner}</w:r>`;
 const para = (...runs: string[]): string => `<w:p>${runs.join('')}</w:p>`;
@@ -139,47 +129,52 @@ function documentXml(body: string): string {
 
 describe('publication gate: run-content layout characters (#1026)', () => {
   for (const construct of LAYOUT_CONSTRUCTS) {
-    test.openspec('Dropping or adding a layout character fails the text check')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.32
+    // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.1
+    // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.4
+    // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.18
+    // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.29
+    test(
       `dropping ${construct.name} from the output fails acceptText and rejectText`,
-      async ({ given, when, then, and }: AllureBddContext) => {
+      async () => {
         const body = layoutBody(construct.element);
         let dropped!: GateOutcome;
         let untouched!: GateOutcome;
-        await given(`a document whose numbered heading carries ${construct.name}`, () => undefined);
-        await when('the comparison output loses that element before the gate reads it', async () => {
-          dropped = await gateOnTamperedOutput(body, body, dropFirst(construct.element));
-          untouched = await gateOnTamperedOutput(body, body, (xml) => xml);
-        });
-        await then('the gate throws naming the accept and reject text checks', () => {
-          expect(dropped.tampered).toBe(true);
-          expect(dropped.error).toBeInstanceOf(TaggedPublicationSafetyError);
-          expect(dropped.error!.failedChecks).toEqual(expect.arrayContaining(['acceptText', 'rejectText']));
-          expect(dropped.error!.checks.acceptText).toBe(false);
-          expect(dropped.error!.checks.rejectText).toBe(false);
-          expect(dropped.error!.message).toContain('acceptText');
-        });
-        await and('the same comparison left intact publishes', () => {
-          expect(untouched.error).toBeUndefined();
-        });
+
+        dropped = await gateOnTamperedOutput(body, body, dropFirst(construct.element));
+        untouched = await gateOnTamperedOutput(body, body, (xml) => xml);
+        expect(dropped.tampered).toBe(true);
+        expect(dropped.error).toBeInstanceOf(TaggedPublicationSafetyError);
+        expect(dropped.error!.failedChecks).toEqual(expect.arrayContaining(['acceptText', 'rejectText']));
+        expect(dropped.error!.checks.acceptText).toBe(false);
+        expect(dropped.error!.checks.rejectText).toBe(false);
+        expect(dropped.error!.message).toContain('acceptText');
+        expect(untouched.error).toBeUndefined();
       },
     );
 
-    test.openspec('Dropping or adding a layout character fails the text check')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.32
+    // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.1
+    // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.4
+    // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.18
+    // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.29
+    test(
       `adding ${construct.name} to the output fails acceptText and rejectText`,
-      async ({ given, when, then }: AllureBddContext) => {
+      async () => {
         const body = para(run(text('1.') + text('Term')));
         let added!: GateOutcome;
-        await given('a heading without any layout element', () => undefined);
-        await when(`the comparison output gains ${construct.name}`, async () => {
-          added = await gateOnTamperedOutput(body, body, insertBeforeFirst('<w:t xml:space="preserve">Term', construct.element));
-        });
-        await then('the gate throws naming the text checks', () => {
-          expect(added.tampered).toBe(true);
-          expect(added.error?.failedChecks).toEqual(expect.arrayContaining(['acceptText', 'rejectText']));
-        });
+
+        added = await gateOnTamperedOutput(body, body, insertBeforeFirst('<w:t xml:space="preserve">Term', construct.element));
+        expect(added.tampered).toBe(true);
+        expect(added.error?.failedChecks).toEqual(expect.arrayContaining(['acceptText', 'rejectText']));
       },
     );
 
+    // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.32
+    // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.1
+    // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.4
+    // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.18
+    // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.29
     test(`${construct.name} projects to its stable character, which the historical projection omitted`, async () => {
       const xml = documentXml(layoutBody(construct.element));
       expect(extractRoundTripComparisonText(xml, { layoutCharacters: true })).toBe(`1.${construct.character}Term`);
@@ -189,9 +184,14 @@ describe('publication gate: run-content layout characters (#1026)', () => {
     });
   }
 
-  test.openspec('Dropping or adding a layout character fails the text check')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.4
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.29
+  test(
     'losing one of two tabs, or a break that ends the story, still fails',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       const twoTabs = documentXml(para(run(text('Name:') + '<w:tab/><w:tab/>' + text('____'))));
       const oneTab = documentXml(para(run(text('Name:') + '<w:tab/>' + text('____'))));
       const tabBesideSpace = documentXml(para(run(text('Name: ') + '<w:tab/>' + text('____'))));
@@ -199,23 +199,24 @@ describe('publication gate: run-content layout characters (#1026)', () => {
       const endsInBreak = documentXml(para(run(text('Last line') + '<w:br w:type="page"/>')));
       const endsInText = documentXml(para(run(text('Last line'))));
       let results!: boolean[];
-      await given('tab and break losses the historical tab-to-space normalization hid', () => undefined);
-      await when('each pair is compared as the gate compares them', () => {
-        results = [
-          gateTextsMatch(twoTabs, oneTab),
-          gateTextsMatch(tabBesideSpace, spaceOnly),
-          gateTextsMatch(endsInBreak, endsInText),
-        ];
-      });
-      await then('every loss is a difference', () => {
-        expect(results).toEqual([false, false, false]);
-      });
+
+      results = [
+        gateTextsMatch(twoTabs, oneTab),
+        gateTextsMatch(tabBesideSpace, spaceOnly),
+        gateTextsMatch(endsInBreak, endsInText),
+      ];
+      expect(results).toEqual([false, false, false]);
     },
   );
 
-  test.openspec('Equivalent spellings of a layout character do not fail the text check')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.4
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.29
+  test(
     'element and literal spellings of one character project alike',
-    async ({ given, when, then, and }: AllureBddContext) => {
+    async () => {
       const pairs: Array<[string, string]> = [
         // A tab in its own run, and the literal character inside w:t.
         [para(run(text('1.')), run('<w:tab/>'), run(text('Term'))), para(run(text('1.\tTerm')))],
@@ -233,40 +234,35 @@ describe('publication gate: run-content layout characters (#1026)', () => {
       ];
       let respelled!: boolean[];
       let lineVersusPage!: boolean;
-      await given('pairs Word renders identically', () => undefined);
-      await when('each pair is compared as the gate compares them', () => {
-        respelled = pairs.map(([left, right]) => gateTextsMatch(documentXml(left), documentXml(right)));
-        lineVersusPage = gateTextsMatch(
-          documentXml(para(run(text('a') + '<w:br/>' + text('b')))),
-          documentXml(para(run(text('a') + '<w:br w:type="page"/>' + text('b')))),
-        );
-      });
-      await then('no re-spelling is a difference', () => {
-        expect(respelled).toEqual(pairs.map(() => true));
-      });
-      await and('a line break turned into a page break still is', () => {
-        expect(lineVersusPage).toBe(false);
-      });
+
+      respelled = pairs.map(([left, right]) => gateTextsMatch(documentXml(left), documentXml(right)));
+      lineVersusPage = gateTextsMatch(
+        documentXml(para(run(text('a') + '<w:br/>' + text('b')))),
+        documentXml(para(run(text('a') + '<w:br w:type="page"/>' + text('b')))),
+      );
+      expect(respelled).toEqual(pairs.map(() => true));
+      expect(lineVersusPage).toBe(false);
     },
   );
 
-  test.openspec('Drawings and objects stay outside the text check')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.4
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.29
+  test(
     'w:drawing, w:pict, w:object, w:ptab and w:pgNum contribute no characters',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       const outside = [
         '<w:drawing/>', '<w:pict/>', '<w:object/>',
         '<w:ptab w:relativeTo="margin" w:alignment="right" w:leader="none"/>', '<w:pgNum/>',
         '<w:lastRenderedPageBreak/>',
       ];
       let projections!: string[];
-      await given('run content the text check makes no claim about', () => undefined);
-      await when('each is projected', () => {
-        projections = outside.map((element) =>
-          extractRoundTripComparisonText(documentXml(para(run(text('a') + element + text('b')))), { layoutCharacters: true }));
-      });
-      await then('each projects as if absent', () => {
-        expect(projections).toEqual(outside.map(() => 'ab'));
-      });
+
+      projections = outside.map((element) =>
+        extractRoundTripComparisonText(documentXml(para(run(text('a') + element + text('b')))), { layoutCharacters: true }));
+      expect(projections).toEqual(outside.map(() => 'ab'));
     },
   );
 });
@@ -276,54 +272,59 @@ describe('publication gate: paragraph topology (#1027)', () => {
   const tail = para(run(text('Tail')));
   const TERMINAL_LINK = '<w:p><w:hyperlink w:anchor="target">' + run(text('Link text')) + '</w:hyperlink></w:p>';
 
-  test.openspec('Dropping or adding an empty paragraph fails the paragraph topology check')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.4
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.29
+  test(
     'dropping an empty paragraph from the output fails both topology checks but not the text checks',
-    async ({ given, when, then, and }: AllureBddContext) => {
+    async () => {
       const body = head + EMPTY_PARAGRAPH + tail;
       let dropped!: GateOutcome;
-      await given('a spacer paragraph between two clauses', () => undefined);
-      await when('the comparison output loses the spacer before the gate reads it', async () => {
-        dropped = await gateOnTamperedOutput(body, body, dropFirst(EMPTY_PARAGRAPH));
+
+      dropped = await gateOnTamperedOutput(body, body, dropFirst(EMPTY_PARAGRAPH));
+      expect(dropped.tampered).toBe(true);
+      expect(dropped.error).toBeInstanceOf(TaggedPublicationSafetyError);
+      expect(dropped.error!.failedChecks).toEqual(['acceptParagraphTopology', 'rejectParagraphTopology']);
+      expect(dropped.error!.checks.acceptParagraphTopology).toBe(false);
+      expect(dropped.error!.checks.rejectParagraphTopology).toBe(false);
+      expect(dropped.error!.checks.acceptText).toBe(true);
+      expect(dropped.error!.checks.rejectText).toBe(true);
+      expect(dropped.error!.failureDetails?.acceptParagraphTopology).toMatchObject({
+        expectedEmptyParagraphCount: 1,
+        actualEmptyParagraphCount: 0,
+        firstDifferingParagraphIndex: 1,
+        expectedParagraphEmpty: true,
+        actualParagraphEmpty: false,
+        precedingExpectedParagraph: 'Head',
       });
-      await then('the gate throws naming acceptParagraphTopology and rejectParagraphTopology', () => {
-        expect(dropped.tampered).toBe(true);
-        expect(dropped.error).toBeInstanceOf(TaggedPublicationSafetyError);
-        expect(dropped.error!.failedChecks).toEqual(['acceptParagraphTopology', 'rejectParagraphTopology']);
-        expect(dropped.error!.checks.acceptParagraphTopology).toBe(false);
-        expect(dropped.error!.checks.rejectParagraphTopology).toBe(false);
-      });
-      await and('the text checks still pass, so the topology checks are reported separately', () => {
-        expect(dropped.error!.checks.acceptText).toBe(true);
-        expect(dropped.error!.checks.rejectText).toBe(true);
-        expect(dropped.error!.failureDetails?.acceptParagraphTopology).toMatchObject({
-          expectedEmptyParagraphCount: 1,
-          actualEmptyParagraphCount: 0,
-          firstDifferingParagraphIndex: 1,
-          expectedParagraphEmpty: true,
-          actualParagraphEmpty: false,
-          precedingExpectedParagraph: 'Head',
-        });
-        expect(dropped.error!.firstDiffSummary?.rejectParagraphTopology?.precedingExpectedParagraph).toBe('Head');
-      });
+      expect(dropped.error!.firstDiffSummary?.rejectParagraphTopology?.precedingExpectedParagraph).toBe('Head');
     },
   );
 
-  test.openspec('Dropping or adding an empty paragraph fails the paragraph topology check')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.4
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.29
+  test(
     'adding an empty paragraph to the output fails both topology checks',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       const body = head + tail;
       let added!: GateOutcome;
-      await given('two adjacent clauses', () => undefined);
-      await when('the comparison output gains an empty paragraph between them', async () => {
-        added = await gateOnTamperedOutput(body, body, insertBeforeFirst('<w:p><w:r><w:t xml:space="preserve">Tail', EMPTY_PARAGRAPH));
-      });
-      await then('the gate throws naming both topology checks', () => {
-        expect(added.tampered).toBe(true);
-        expect(added.error?.failedChecks).toEqual(['acceptParagraphTopology', 'rejectParagraphTopology']);
-      });
+
+      added = await gateOnTamperedOutput(body, body, insertBeforeFirst('<w:p><w:r><w:t xml:space="preserve">Tail', EMPTY_PARAGRAPH));
+      expect(added.tampered).toBe(true);
+      expect(added.error?.failedChecks).toEqual(['acceptParagraphTopology', 'rejectParagraphTopology']);
     },
   );
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.4
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.29
   test('the topology projection skips text-box paragraphs and counts layout-only paragraphs as content', () => {
     const textBox = '<w:p><w:r><w:pict><w:txbxContent><w:p/><w:p/></w:txbxContent></w:pict></w:r></w:p>';
     expect(extractRoundTripParagraphTopology(documentXml(head + textBox + tail))).toEqual(['Head', '', 'Tail']);
@@ -337,9 +338,14 @@ describe('publication gate: paragraph topology (#1027)', () => {
     expect(compareParagraphTopology(['A', '  '], ['A', ''])).toBeUndefined();
   });
 
-  test.openspec('Legitimate empty paragraph edits and terminal paragraph cleanup pass the topology check')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.4
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.29
+  test(
     'real comparisons that add, remove or keep empty and terminal paragraphs publish',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       const pairs: Array<[string, string]> = [
         // An empty paragraph removed and one added.
         [head + EMPTY_PARAGRAPH + tail, head + tail],
@@ -362,8 +368,8 @@ describe('publication gate: paragraph topology (#1027)', () => {
         [para(run(text('1.') + '<w:tab/>' + text('Term'))), para(run(text('1.') + text('Term') + '<w:br w:type="page"/>'))],
       ];
       const outcomes: Array<{ accepted: string[]; rejected: string[]; acceptResidue: boolean; rejectResidue: boolean }> = [];
-      await given('legitimate revisions of empty, terminal and layout-bearing paragraphs', () => undefined);
-      await when('each pair is compared end to end', async () => {
+
+      {
         for (const [originalBody, revisedBody] of pairs) {
           const result = await compareDocumentsAtomizer(
             await buildDocxFromBodyXml(originalBody),
@@ -378,8 +384,8 @@ describe('publication gate: paragraph topology (#1027)', () => {
             rejectResidue: finalParagraphMarkResolvesAway(xml, 'reject'),
           });
         }
-      });
-      await then('none throws, and each projection keeps its source topology', () => {
+      }
+      {
         expect(outcomes).toHaveLength(pairs.length);
         pairs.forEach(([originalBody, revisedBody], index) => {
           expect(compareParagraphTopology(
@@ -389,24 +395,27 @@ describe('publication gate: paragraph topology (#1027)', () => {
             extractRoundTripParagraphTopology(documentXml(originalBody)), outcomes[index]!.rejected,
             outcomes[index]!.rejectResidue)).toBeUndefined();
         });
-      });
+      }
     },
   );
-  test.openspec('Legitimate empty paragraph edits and terminal paragraph cleanup pass the topology check')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.4
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.29
+  test(
     'one empty final paragraph is terminal residue only when the final mark resolves away',
-    async ({ given, when, then, and }: AllureBddContext) => {
+    async () => {
       const body = head + tail;
       const outcomes: Record<string, GateOutcome> = {};
-      await given('the residue allowance in isolation, and outputs that append untracked empty blocks', () => {
-        expect(compareParagraphTopology(['Head'], ['Head', ''], true)).toBeUndefined();
-        expect(compareParagraphTopology([], ['', ''], true)).toBeUndefined();
-        expect(compareParagraphTopology(['Head'], ['Head', ''])).toMatchObject({ firstDifferingParagraphIndex: 1, expectedParagraphEmpty: null });
-        expect(compareParagraphTopology(['Head'], ['Head', '', ''], true)).toBeDefined();
-        expect(compareParagraphTopology(['Head', 'Tail'], ['Head', '', 'Tail'], true)).toMatchObject({ firstDifferingParagraphIndex: 1 });
-        expect(compareParagraphTopology(['Head', ''], ['Head'], true)).toMatchObject({ actualParagraphEmpty: null });
-        expect(compareParagraphTopology(['Head', 'Tail'], ['Head', 'Tail', 'Extra'], true)).toBeDefined();
-      });
-      await when('the output gains one, then three, untracked empty final paragraphs, or a final table with an empty cell', async () => {
+      expect(compareParagraphTopology(['Head'], ['Head', ''], true)).toBeUndefined();
+      expect(compareParagraphTopology([], ['', ''], true)).toBeUndefined();
+      expect(compareParagraphTopology(['Head'], ['Head', ''])).toMatchObject({ firstDifferingParagraphIndex: 1, expectedParagraphEmpty: null });
+      expect(compareParagraphTopology(['Head'], ['Head', '', ''], true)).toBeDefined();
+      expect(compareParagraphTopology(['Head', 'Tail'], ['Head', '', 'Tail'], true)).toMatchObject({ firstDifferingParagraphIndex: 1 });
+      expect(compareParagraphTopology(['Head', ''], ['Head'], true)).toMatchObject({ actualParagraphEmpty: null });
+      expect(compareParagraphTopology(['Head', 'Tail'], ['Head', 'Tail', 'Extra'], true)).toBeDefined();
+      {
         const appendAtEnd = (inserted: string) => (xml: string) => {
           const at = xml.lastIndexOf('<w:sectPr');
           return xml.slice(0, at) + inserted + xml.slice(at);
@@ -414,24 +423,29 @@ describe('publication gate: paragraph topology (#1027)', () => {
         outcomes.one = await gateOnTamperedOutput(body, body, appendAtEnd(EMPTY_PARAGRAPH));
         outcomes.three = await gateOnTamperedOutput(body, body, appendAtEnd(EMPTY_PARAGRAPH.repeat(3)));
         outcomes.cell = await gateOnTamperedOutput(body, body, appendAtEnd('<w:tbl><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>'));
-      });
-      await then('each fails both topology checks: no final mark revision resolves away', () => {
+      }
+      {
         for (const outcome of Object.values(outcomes)) {
           expect(outcome.tampered).toBe(true);
           expect(outcome.error?.failedChecks).toEqual(expect.arrayContaining(['acceptParagraphTopology', 'rejectParagraphTopology']));
         }
-      });
-      await and('a final paragraph whose mark is a tracked deletion is recognised for Accept only', () => {
+      }
+      {
         const xml = documentXml(head + '<w:p><w:pPr><w:rPr><w:del w:id="1" w:author="A"/></w:rPr></w:pPr></w:p>');
         expect(finalParagraphMarkResolvesAway(xml, 'accept')).toBe(true);
         expect(finalParagraphMarkResolvesAway(xml, 'reject')).toBe(false);
         const snapshot = documentXml(head + '<w:p><w:pPr><w:rPr><w:rPrChange w:id="2" w:author="A"><w:rPr><w:ins w:id="3" w:author="S"/></w:rPr></w:rPrChange></w:rPr></w:pPr></w:p>');
         expect(finalParagraphMarkResolvesAway(snapshot, 'reject')).toBe(true);
         expect(finalParagraphMarkResolvesAway(documentXml(head + tail), 'accept')).toBe(false);
-      });
+      }
     },
   );
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.4
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.29
   test('characterization: a deleted terminal hyperlink paragraph leaves an empty final paragraph on Accept', async () => {
     // The #891 relocation does not move a terminal mark revision whose
     // paragraph content sits in a hyperlink, so the final paragraph survives
@@ -443,14 +457,19 @@ describe('publication gate: paragraph topology (#1027)', () => {
     expect(extractRoundTripParagraphTopology(acceptAllChanges(xml))).toEqual(['Head', '']);
   });
 
-  test.openspec('Legitimate empty paragraph edits and terminal paragraph cleanup pass the topology check')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.4
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.29
+  test(
     'the emptied shell of a whole inserted or deleted block container is not an extra paragraph',
-    async ({ given, when, then }: AllureBddContext) => {
+    async () => {
       const control = '<w:sdt><w:sdtPr><w:id w:val="7"/></w:sdtPr><w:sdtContent>'
         + para(run(text('Optional rider'))) + '</w:sdtContent></w:sdt>';
       const errors: unknown[] = [];
-      await given('a content control added or removed whole between two clauses', () => undefined);
-      await when('each direction is compared', async () => {
+
+      {
         for (const [originalBody, revisedBody] of [[head + tail, head + control + tail], [head + control + tail, head + tail]]) {
           try {
             await compareDocumentsAtomizer(
@@ -459,10 +478,8 @@ describe('publication gate: paragraph topology (#1027)', () => {
             errors.push(error);
           }
         }
-      });
-      await then('both publish: the shell no revision can wrap is reported, not counted', () => {
-        expect(errors).toEqual([]);
-      });
+      }
+      expect(errors).toEqual([]);
     },
   );
 });
@@ -487,7 +504,12 @@ describe('a tab added, removed or re-segmented at a run edge is redlined', () =>
       run(text('18.')) + run('<w:tab/>') + run(text('Term of the Fund'))],
   ];
   for (const [name, originalRuns, revisedRuns] of cases) {
-    test.openspec('A tab added or removed beside unchanged text is redlined')(`a tab ${name} publishes with both projections exact`, async () => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.32
+    // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.1
+    // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.4
+    // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.18
+    // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.29
+    test(`a tab ${name} publishes with both projections exact`, async () => {
       const result = await compareDocumentsAtomizer(
         await buildDocxFromBodyXml(para(originalRuns)),
         await buildDocxFromBodyXml(para(revisedRuns)),

@@ -1,4 +1,4 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -6,13 +6,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { XMLSerializer } from '@xmldom/xmldom';
 import { buildSyntheticDocx, DocxArchive, DocxDocument, parseXml } from '@usejunior/docx-core';
-import { testAllure } from '../testing/allure-test.js';
 import { compareDocuments, extractTextWithParagraphs } from '../index.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: 'Note lifecycle body marks' });
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const SCHEMA_GATE = fileURLToPath(new URL('../../../../scripts/check_emitted_document_schema.mjs', import.meta.url));
@@ -20,7 +16,6 @@ const AUTHOR = 'Note lifecycle';
 const DATE = new Date('2025-01-01T00:00:00Z');
 type NoteKind = 'footnote' | 'endnote';
 const serialize = (node: Node): string => new XMLSerializer().serializeToString(node);
-const sectionFor = (kind: NoteKind): string => (kind === 'footnote' ? '17.11.14' : '17.11.7');
 
 const BODY = ['The parties agree to the terms below.', 'Closing occurs on the agreed date.'];
 const NOTE_PARAGRAPHS: Record<'single' | 'multi', string[]> = {
@@ -126,6 +121,11 @@ function expectEntryMarked(entry: Element, marker: 'ins' | 'del'): void {
   const runs = Array.from(entry.getElementsByTagNameNS(W, 'r'));
   expect(runs.length).toBeGreaterThan(0);
   for (const run of runs) expect(hasAncestor(run, entry, marker), `run inside w:${marker}`).toBe(true);
+  for (const box of Array.from(entry.getElementsByTagNameNS(W, 'txbxContent'))) {
+    for (const run of Array.from(box.getElementsByTagNameNS(W, 'r'))) {
+      expect(hasAncestor(run, box, marker), `local w:${marker} in text box`).toBe(true);
+    }
+  }
   if (marker === 'del') expect(entry.getElementsByTagNameNS(W, 't')).toHaveLength(0);
 }
 
@@ -274,7 +274,9 @@ describe('added and removed note bodies carry tracked lifecycle marks', () => {
   for (const kind of ['footnote', 'endnote'] as const) {
     for (const size of ['single', 'multi'] as const) {
       for (const lifecycle of ['added', 'removed'] as const) {
-        test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: sectionFor(kind) })(
+        // @conformance ECMA-376 edition 5, Part 1 § 17.11.14
+        // @conformance ECMA-376 edition 5, Part 1 § 17.11.7
+        test(
           `marks the body of a ${size}-paragraph ${lifecycle} ${kind}`,
           async () => {
             const plain = await buildSyntheticDocx({ paragraphs: BODY });
@@ -298,7 +300,8 @@ describe('added and removed note bodies carry tracked lifecycle marks', () => {
     }
   }
 
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.11.14' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.14
+  test(
     'marks a replaced note per side and leaves an unchanged note and an ordinary body edit alone',
     async () => {
       const original = await mixedNoteDocx(false);
@@ -330,7 +333,8 @@ describe('added and removed note bodies carry tracked lifecycle marks', () => {
   for (const lifecycle of ['added', 'removed', 'unanchored'] as const) {
     // 'unanchored': the revised package keeps the definition but drops its
     // anchor, as when a paragraph holding a note is deleted.
-    test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.11.14' })(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.11.14
+    test(
       `marks a ${lifecycle} footnote whose body holds a cross-reference field`,
       async () => {
         const field = (kind: 'instrText' | 't', text: string): string => `<w:r><w:${kind} xml:space="preserve">${text}</w:${kind}></w:r>`;
@@ -370,7 +374,8 @@ describe('added and removed note bodies carry tracked lifecycle marks', () => {
     );
   }
 
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.11.14' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.14
+  test(
     'leaves the body of a footnote the revised source already tracks as inserted',
     async () => {
       const plain = await buildSyntheticDocx({ paragraphs: BODY });
@@ -422,7 +427,8 @@ describe('added and removed note bodies carry tracked lifecycle marks', () => {
 // must fail, never silently skip an unusable installed LibreOffice.
 const reader = process.env.SAFE_DOCX_NOTE_READER_REQUIRED === '1' ? describe : describe.skip;
 reader('LibreOffice binds added and removed note bodies on both projections', () => {
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.11.14' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.14
+  test(
     'accepts and rejects added and removed footnotes and endnotes with each anchor on its own body',
     async () => {
       const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
@@ -476,7 +482,9 @@ describe('a lifecycle-marked note leaves no run outside its lifecycle', () => {
   for (const kind of ['footnote', 'endnote'] as const) {
     for (const [label, { runs, text }] of Object.entries(SPECIAL_NOTE_RUNS)) {
       for (const lifecycle of ['added', 'removed'] as const) {
-        test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: lifecycle === 'added' ? '17.13.5.18' : '17.13.5.14' })(
+        // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+        // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+        test(
           `tracks ${label} in a ${lifecycle} ${kind}`,
           async () => {
             const plain = await buildSyntheticDocx({ paragraphs: BODY });
@@ -514,7 +522,8 @@ describe('note lifecycle ordering never turns a comparison into an abort', () =>
     return archive.save();
   }
 
-  test.conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.11.14' })(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.14
+  test(
     'marks added and removed notes when a reference outside the main story keeps note identifiers fixed',
     async () => {
       const original = await withGlossaryFootnoteReference(await mixedNoteDocx(false));
@@ -528,6 +537,9 @@ describe('note lifecycle ordering never turns a comparison into an abort', () =>
       expect(byText('Unchanged note B.').getElementsByTagNameNS(W, 'ins')).toHaveLength(0);
       expect(byText('Unchanged note B.').getElementsByTagNameNS(W, 'del')).toHaveLength(0);
       await expectProjectionsBind('footnote', original, revised, result.document);
+      expect(result.diagnostics?.degradations).toContainEqual(
+        expect.objectContaining({ kind: 'noteLifecycleRerun', story: 'word/footnotes.xml' }),
+      );
     },
   );
 });

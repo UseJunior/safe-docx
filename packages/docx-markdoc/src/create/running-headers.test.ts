@@ -4,25 +4,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { parseXml } from '@usejunior/docx-core';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { defaultPdfRenderTools } from '../pdf/tools.js';
 import { requiredPdfText, runCreateCommand } from './cli-create.js';
 import { createDocumentFromMarkdoc, type CreationCertificate } from './create.js';
 import { lowerCreationMarkdoc, type CreationLowering } from './lower.js';
 import { PAGE_COUNT_FIELD, PAGE_NUMBER_FIELD, comparePdfWords, compareParagraphs, projectSourceText } from './oracle.js';
 import { CREATION_BLOCK_TAGS, CREATION_FRONTMATTER_KEYS, RUNNING_TEXT_KEYS } from './validate.js';
-
-const TEST_FEATURE = 'add-created-running-headers';
-const test = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Issue 1223 running headers, footer layout and first pages in created documents',
-  severity: 'critical',
-});
-const conforming = test
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.5' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.6' });
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -119,7 +108,9 @@ function corrupt(edit: (json: string) => string): (lowering: CreationLowering) =
 }
 
 describe('Traceability: running headers in created documents', () => {
-  conforming.openspec('[SDX-MDOC-RUNHEAD-01] a running header is declared in the frontmatter or on a section and inherits like the footer')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.6
+  test(
     'Scenario: a running header is declared in the frontmatter or on a section and inherits like the footer',
     async () => {
       const source = [
@@ -169,7 +160,9 @@ describe('Traceability: running headers in created documents', () => {
     },
   );
 
-  conforming.openspec('[SDX-MDOC-RUNHEAD-02] footer text and page numbers take an alignment, a format, an upright choice and a one-line layout')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.6
+  test(
     'Scenario: footer text and page numbers take an alignment, a format, an upright choice and a one-line layout',
     async () => {
       const stacked = await createDocumentFromMarkdoc([
@@ -223,7 +216,9 @@ describe('Traceability: running headers in created documents', () => {
     },
   );
 
-  conforming.openspec('[SDX-MDOC-RUNHEAD-03] first-page header and footer variants are independent and the other first-page slot copies its default')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.6
+  test(
     'Scenario: first-page header and footer variants are independent and the other first-page slot copies its default',
     async () => {
       // header-first: none alone. The first-page footer is a copy of the default, so page 1 keeps its number.
@@ -300,7 +295,7 @@ describe('Traceability: running headers in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-RUNHEAD-04] verification catches a lost header, a lost first-page slot and wrong generated page words')(
+  test(
     'Scenario: verification catches a lost header, a lost first-page slot and wrong generated page words',
     async () => {
       // A header dropped from both the spec and the lowering's projection is still caught by the round trip from the source.
@@ -347,7 +342,7 @@ describe('Traceability: running headers in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-RUNHEAD-05] malformed running-text keys fail closed')(
+  test(
     'Scenario: malformed running-text keys fail closed',
     async () => {
       const frontmatter = async (lines: string[]) => failure(`---\n${lines.join('\n')}\n---\n\nBody.\n`);
@@ -398,7 +393,7 @@ describe('Traceability: running headers in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-RUNHEAD-06] a source without the new keys builds what it built before')(
+  test(
     'Scenario: a source without the new keys builds what it built before',
     async () => {
       const source = '---\ntitle: Consent\nfooter: Confidential\npage-numbers: true\n---\n\nBody.\n\n{% section footer="Signature Page" /%}\n\nSigned.\n';
@@ -430,7 +425,7 @@ const describeWithLibreOffice = realTools.resolve('soffice') && pdftotext ? desc
 const run = promisify(execFile);
 
 describeWithLibreOffice('Traceability: running headers in a real LibreOffice PDF', () => {
-  test.openspec('[SDX-MDOC-RUNHEAD-07] the synthetic letters build with create --require-pdf and every check passes')(
+  test(
     'Scenario: the synthetic letters build with create --require-pdf and every check passes',
     async () => {
       const dir = await mkdtemp(path.join(os.tmpdir(), 'sdx-create-runhead-'));

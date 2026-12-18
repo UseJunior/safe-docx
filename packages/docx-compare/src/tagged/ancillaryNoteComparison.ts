@@ -15,6 +15,8 @@ import {
   findBody,
   parseDocumentXml,
 } from './xmlToWmlElement.js';
+import { ComparisonError } from '../errors.js';
+import { appendAll } from '@usejunior/docx-core';
 
 const serializer = new XMLSerializer();
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -66,7 +68,7 @@ function prepareDefinition(entry: Element): string {
   const root = parseDocumentXml(wrapDefinition(entry));
   backfillParentReferences(root);
   const body = findBody(root);
-  if (!body) throw new Error('Could not create note comparison story');
+  if (!body) throw new NoteDefinitionComparisonDeclinedError('its story could not be built');
   premergeAdjacentRuns(body);
   return serializer.serializeToString(root);
 }
@@ -187,6 +189,22 @@ function blockPropertySignature(xml: string): string {
  * @see https://github.com/UseJunior/safe-docx/issues/763
  * @see https://github.com/UseJunior/safe-docx/issues/996
  */
+/**
+ * The in-place comparison of one note definition declined: it could not
+ * build the definition's story, its own Accept/Reject text check failed, or
+ * it emitted no story body. The caller keeps the separate-definition redline,
+ * which still tracks every change.
+ */
+export class NoteDefinitionComparisonDeclinedError extends ComparisonError {
+  constructor(reason: string) {
+    super(`Note definition comparison declined: ${reason}`, {
+      code: 'NOTE_DEFINITION_COMPARISON_DECLINED',
+      family: 'ComparisonProofFailure',
+    });
+    this.name = 'NoteDefinitionComparisonDeclinedError';
+  }
+}
+
 export function compareNoteDefinitions(
   originalEntry: Element,
   revisedEntry: Element,
@@ -201,7 +219,7 @@ export function compareNoteDefinitions(
     compareSourceProjectedFormattingFidelity(originalXml, revisedXml, revisedXml).reject.score === 1
   ) {
     const unchangedBody = parseXml(revisedXml).getElementsByTagName('w:body').item(0);
-    if (!unchangedBody) throw new Error('Note definition comparison emitted no story body');
+    if (!unchangedBody) throw new NoteDefinitionComparisonDeclinedError('it emitted no story body');
     return Array.from(unchangedBody.childNodes)
       .filter((node): node is Element => node.nodeType === 1);
   }
@@ -228,7 +246,7 @@ export function compareNoteDefinitions(
   const actualAccepted = extractRoundTripComparisonText(acceptAllChanges(comparedXml));
   const actualRejected = extractRoundTripComparisonText(rejectAllChanges(comparedXml));
   if (actualAccepted !== expectedAccepted || actualRejected !== expectedRejected) {
-    throw new Error('Note definition comparison failed accept/reject projection safety');
+    throw new NoteDefinitionComparisonDeclinedError('its Accept/Reject text differs from the inputs');
   }
   // A content-control property change has no revision markup (CT_SdtPr
   // admits none), so the redline carries the revised properties and the
@@ -237,7 +255,7 @@ export function compareNoteDefinitions(
     ...publication.unrepresentedChanges.filter((change) => change.scope === 'contentControl'),
   );
   const comparedBody = parseXml(comparedXml).getElementsByTagName('w:body').item(0);
-  if (!comparedBody) throw new Error('Note definition comparison emitted no story body');
+  if (!comparedBody) throw new NoteDefinitionComparisonDeclinedError('it emitted no story body');
   return Array.from(comparedBody.childNodes)
     .filter((node): node is Element => node.nodeType === 1);
 }
@@ -341,7 +359,7 @@ export function findCorrespondingNotePairs(
       }
       pairs.push({ originalId, revisedId, ordinal, originalSequence, revisedSequence });
     }
-    if (aligned) candidates.push(...pairs);
+    if (aligned) appendAll(candidates, pairs);
   }
   return candidates;
 }

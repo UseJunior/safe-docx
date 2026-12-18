@@ -1,12 +1,17 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { readFile } from 'node:fs/promises';
 import { XMLSerializer } from '@xmldom/xmldom';
 import { DocxArchive, OOXML, parseXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { testAllure } from '../testing/allure-test.js';
 import { extractRoundTripComparisonText } from '../fieldComparisonSemantics.js';
-import { compareDocumentsAtomizer, TaggedPublicationSafetyError } from './pipeline.js';
+import { compareDocumentsAtomizer as compareDocumentsAtomizerRedacted, TaggedPublicationSafetyError } from './pipeline.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
+
+// These tests read refusal details, which the default errorDetail
+// ('redacted') removes; ask for them explicitly.
+const compareDocumentsAtomizer: typeof compareDocumentsAtomizerRedacted = (original, revised, options = {}) =>
+  compareDocumentsAtomizerRedacted(original, revised, { errorDetail: 'full', ...options });
+
 
 const HEADER_RELATIONSHIP =
   'http://schemas.openxmlformats.org/officeDocument/2006/relationships/header';
@@ -14,8 +19,6 @@ const FOOTER_RELATIONSHIP =
   'http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer';
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const PACKAGE_REL_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
-const TEST_FEATURE = 'add-markdoc-header-footer-authoring';
-
 function paragraph(text: string): string {
   return `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`;
 }
@@ -80,12 +83,10 @@ function revisionCounts(xml: string): { insertions: number; deletions: number } 
 }
 
 describe('ordinary relationship-selected story comparison', () => {
-  const test = testAllure.epic('Document Comparison')
-    .withLabels({ feature: TEST_FEATURE })
-    .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.5' })
-    .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.3' });
 
-  test.openspec('[SDX-CMP-STORY-01] Ordinary selected header text receives native revisions')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  test(
     'splices native revisions into the selected header and clears represented slots',
     async () => {
       const original = await selectedHeaderFixture({ storyContent: paragraph('Draft 17 September') });
@@ -101,7 +102,9 @@ describe('ordinary relationship-selected story comparison', () => {
     },
   );
 
-  test.openspec('[SDX-CMP-STORY-01] Ordinary selected header text receives native revisions')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  test(
     'represents paragraph insertion beside package-unique internal story anchors',
     async () => {
       const first = '<w:bookmarkStart w:id="1" w:name="_bk_first"/>' + paragraph('First') + '<w:bookmarkEnd w:id="1"/>';
@@ -117,7 +120,9 @@ describe('ordinary relationship-selected story comparison', () => {
     },
   );
 
-  test.openspec('[SDX-CMP-STORY-01] Ordinary selected header text receives native revisions')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  test(
     'keeps a changed foreign bookmark outside the internal-anchor exemption',
     async () => {
       const original = await selectedHeaderFixture({ storyContent: '<w:bookmarkStart w:id="1" w:name="clientBookmark"/>' + paragraph('First') + '<w:bookmarkEnd w:id="1"/>' });
@@ -127,7 +132,9 @@ describe('ordinary relationship-selected story comparison', () => {
     },
   );
 
-  test.openspec('[SDX-CMP-STORY-01] Ordinary selected header text receives native revisions')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  test(
     'reserves revision IDs package-wide across body, ordinary header, and nested text-box edits',
     async () => {
       const original = await selectedHeaderFixture({
@@ -158,7 +165,9 @@ describe('ordinary relationship-selected story comparison', () => {
     },
   );
 
-  test.openspec('[SDX-CMP-STORY-01] Ordinary selected header text receives native revisions')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  test(
     'compares ordinary selected footer text through the same running-story pipeline',
     async () => {
       const original = await selectedHeaderFixture({
@@ -178,7 +187,9 @@ describe('ordinary relationship-selected story comparison', () => {
     },
   );
 
-  test.openspec('[SDX-CMP-STORY-01] Ordinary selected header text receives native revisions')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  test(
     'round-trips a selected footer edit in the real OpenAgreements Letter of Intent',
     async () => {
       const original = await readFile(new URL(
@@ -207,7 +218,9 @@ describe('ordinary relationship-selected story comparison', () => {
     30_000,
   );
 
-  test.openspec('[SDX-CMP-STORY-02] Semantic identity survives physical part renumbering')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  test(
     'pairs the same binding closure across different physical filenames',
     async () => {
       const original = await selectedHeaderFixture({
@@ -227,7 +240,9 @@ describe('ordinary relationship-selected story comparison', () => {
     },
   );
 
-  test.openspec('[SDX-CMP-STORY-03] Shared selected story compares once')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  test(
     'represents one physical story once and clears every selector alias',
     async () => {
       const firstSection = '<w:p><w:pPr><w:sectPr>'
@@ -257,7 +272,9 @@ describe('ordinary relationship-selected story comparison', () => {
     },
   );
 
-  test.openspec('[SDX-CMP-STORY-01] Ordinary selected header text receives native revisions')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  test(
     'compares ordinary text inside an existing physical table cell without changing topology',
     async () => {
       const table = (text: string): string => '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2400"/></w:tblGrid>'
@@ -276,7 +293,9 @@ describe('ordinary relationship-selected story comparison', () => {
     },
   );
 
-  test.openspec('[SDX-CMP-STORY-01] Ordinary selected header text receives native revisions')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  test(
     'ignores pretty-print indentation around an admitted table-cell paragraph',
     async () => {
       const indentedTable = (text: string): string => `
@@ -304,7 +323,9 @@ describe('ordinary relationship-selected story comparison', () => {
     },
   );
 
-  test.openspec('[SDX-CMP-STORY-05] Unsupported topology remains unrepresented')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  test(
     'keeps whitespace-only DrawingML leaf text semantically significant',
     async () => {
       const drawing = (text: string): string => '<w:p><w:r><w:drawing>'
@@ -326,7 +347,9 @@ describe('ordinary relationship-selected story comparison', () => {
     },
   );
 
-  test.openspec('[SDX-CMP-STORY-01] Ordinary selected header text receives native revisions')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  test(
     'tracks insertion and deletion in the admitted root paragraph sequence',
     async () => {
       const original = await selectedHeaderFixture({
@@ -345,7 +368,9 @@ describe('ordinary relationship-selected story comparison', () => {
     },
   );
 
-  test.openspec('[SDX-CMP-STORY-04] Field-bearing running text preserves field structure')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  test(
     'keeps a PAGE field intact while revising neighboring ordinary text',
     async () => {
       const field = '<w:r><w:fldChar w:fldCharType="begin"/></w:r>'
@@ -369,7 +394,9 @@ describe('ordinary relationship-selected story comparison', () => {
     },
   );
 
-  test.openspec('[SDX-CMP-STORY-04] Field-bearing running text preserves field structure')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  test(
     'keeps the pre-publication raw ancillary field audit fail-closed',
     async () => {
       const malformedField = '<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r>'
@@ -381,7 +408,9 @@ describe('ordinary relationship-selected story comparison', () => {
     },
   );
 
-  test.openspec('[SDX-CMP-STORY-04] Field-bearing running text preserves field structure')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  test(
     'validates accept and reject projections of relationship-selected stories',
     async () => {
       const projectionUnsafeField = '<w:p>'
@@ -398,7 +427,9 @@ describe('ordinary relationship-selected story comparison', () => {
     },
   );
 
-  test.openspec('[SDX-CMP-STORY-01] Ordinary selected header text receives native revisions')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  test(
     'keeps an unchanged selected story byte-identical during an ordinary body edit',
     async () => {
       const storyContent = paragraph('Unchanged running header');
@@ -416,7 +447,9 @@ describe('ordinary relationship-selected story comparison', () => {
     },
   );
 
-  test.openspec('[SDX-CMP-STORY-07] Header and footer table rows are tracked as whole-row revisions')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  test(
     'tracks a structural table-row insertion with a whole-row revision',
     async () => {
       const row = (text: string): string => `<w:tr><w:tc><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:tc></w:tr>`;
@@ -440,8 +473,9 @@ describe('ordinary relationship-selected story comparison', () => {
     },
   );
 
-  test.openspec('[SDX-COMPTABLE-07] selected story scaffold changes remain explicit')
-    .openspec('[SDX-CMP-STORY-05] Unsupported topology remains unrepresented')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  test(
     'does not claim a whole inserted table as ordinary story text',
     async () => {
       const table = '<w:tbl><w:tr><w:tc><w:p><w:r><w:t>One</w:t></w:r></w:p></w:tc></w:tr></w:tbl>';

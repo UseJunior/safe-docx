@@ -24,30 +24,13 @@ import { tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import JSZip from 'jszip';
 import { DocxArchive, DocxDocument, OOXML, parseXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { compareDocumentsAtomizer } from './pipeline.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({
-    feature: 'In-Place Reconstruction',
-    story: 'Text-Box Hyperlink Relationships',
-    severity: 'critical',
-  })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.22' },
-    { spec: 'ECMA-376', edition: 5, part: 4, section: '14.9.1.1' },
-    { spec: 'ECMA-376', edition: 5, part: 2, section: '6.5.3.4' },
-    { spec: 'ECMA-376', edition: 5, part: 2, section: '6.5.2.3' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.14' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.18' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.3' },
-  );
 
 const W_NS = OOXML.W_NS;
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -398,10 +381,17 @@ async function compareCase({ original, revised }: HyperlinkCase) {
 
 describe('Hyperlinks added or retargeted inside a text box (#1381)', { timeout: LOAD_SENSITIVE_TIMEOUT_MS }, () => {
   for (const hyperlinkCase of CASES) {
-    test(`tracks ${hyperlinkCase.label}`, async ({ given, when, then, and }: AllureBddContext) => {
-      const cases = await given('two documents whose text-box link closure differs', () => hyperlinkCase);
-      const compared = await when('the documents are compared', () => compareCase(cases));
-      await then('the link change is tracked inside the text box', async () => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.16.22
+    // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+    // @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
+    // @conformance ECMA-376 edition 5, Part 2 § 6.5.2.3
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+    test(`tracks ${hyperlinkCase.label}`, async () => {
+      const cases = await hyperlinkCase;
+      const compared = await compareCase(cases);
+      {
         const revisions = await textBoxRevisions(compared.result.document, hyperlinkCase.partPath);
         expect(revisions.ins + revisions.del).toBeGreaterThan(0);
         // A footer whose markup changed is still listed as a changed footer
@@ -409,22 +399,21 @@ describe('Hyperlinks added or retargeted inside a text box (#1381)', { timeout: 
         // listing to changes the redline does not carry.
         expect((compared.result.unrepresentedChanges ?? [])
           .filter((change) => change.scope !== 'footer')).toEqual([]);
-      });
-      await and('accept and reject reproduce the revised and original link targets', () =>
-        assertFaithfulRedline(
+      }
+      await assertFaithfulRedline(
           compared.original,
           compared.revised,
           compared.result.document,
           hyperlinkCase.partPath,
-        ));
+        );
       if (hyperlinkCase.partPath !== BODY) {
-        await and('the body relationship table gains no footer link', async () => {
+        {
           const rels = (await (await DocxArchive.load(compared.result.document))
             .getFile('word/_rels/document.xml.rels'))!;
           const types = Array.from(parseXml(rels).getElementsByTagNameNS(PKG_NS, 'Relationship'))
             .map((relationship) => relationship.getAttribute('Type'));
           expect(types).not.toContain(HYPERLINK_TYPE);
-        });
+        }
       }
     });
   }
@@ -441,34 +430,43 @@ describe('Hyperlinks added or retargeted inside a text box (#1381)', { timeout: 
       { body: `<w:p>${run('See ')}${link('rIdLink', 'terms')}</w:p>`, bodyLinks: [['rIdLink', 'https://example.com/terms']] },
     ],
   ] as Array<[string, PackageSpec, PackageSpec]>) {
-    test(`keeps the link container outside the revision for a hyperlink ${label} in body text`, async ({
-      given, when, then, and,
-    }: AllureBddContext) => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.16.22
+    // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+    // @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
+    // @conformance ECMA-376 edition 5, Part 2 § 6.5.2.3
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+    test(`keeps the link container outside the revision for a hyperlink ${label} in body text`, async () => {
       // The story comparison and the body share one serializer: a side-only
       // link is emitted as w:hyperlink > w:ins|w:del, never the reverse.
-      const bodyCase = await given('a body paragraph whose link is added or retargeted', () => ({
+      const bodyCase = await ({
         label, original, revised, partPath: BODY,
-      }));
-      const compared = await when('the documents are compared', () => compareCase(bodyCase));
-      await then('no revision wrapper holds a hyperlink', async () => {
+      });
+      const compared = await compareCase(bodyCase);
+      {
         const document = parseXml(await (await DocxArchive.load(compared.result.document)).getDocumentXml());
         const wrapped = Array.from(document.getElementsByTagNameNS(W_NS, 'hyperlink')).filter((hyperlink) =>
           hyperlink.parentNode?.nodeType === 1 &&
           ['ins', 'del'].includes((hyperlink.parentNode as Element).localName));
         expect(wrapped).toEqual([]);
         expect(document.getElementsByTagNameNS(W_NS, 'ins').length).toBeGreaterThan(0);
-      });
-      await and('accept and reject reproduce the revised and original link targets', () =>
-        assertFaithfulRedline(compared.original, compared.revised, compared.result.document, BODY));
+      }
+      await assertFaithfulRedline(compared.original, compared.revised, compared.result.document, BODY);
     });
   }
 
-  test('keeps each nested side-only hyperlink outside its revision wrapper', async ({
-    given, when, then, and,
-  }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.22
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.2.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  test('keeps each nested side-only hyperlink outside its revision wrapper', async () => {
     // CT_Hyperlink admits a hyperlink, so an inserted link may hold another
     // one; neither may sit inside w:ins (round-1 review).
-    const nestedCase = await given('a text-box link that holds another link, added in the revised document', () => ({
+    const nestedCase = await ({
       label: 'nested link added',
       original: { body: textBoxParagraph('Intro', run('See terms')) },
       revised: {
@@ -476,9 +474,9 @@ describe('Hyperlinks added or retargeted inside a text box (#1381)', { timeout: 
         bodyLinks: [['rIdOuter', 'https://example.com/outer'], ['rIdInner', 'https://example.com/inner']] as Links,
       },
       partPath: BODY,
-    }));
-    const compared = await when('the documents are compared', () => compareCase(nestedCase));
-    await then('no revision wrapper holds a hyperlink and revision ids stay unique', async () => {
+    });
+    const compared = await compareCase(nestedCase);
+    {
       const document = parseXml(await (await DocxArchive.load(compared.result.document)).getDocumentXml());
       const wrapped = Array.from(document.getElementsByTagNameNS(W_NS, 'hyperlink')).filter((hyperlink) =>
         hyperlink.parentNode?.nodeType === 1 &&
@@ -487,14 +485,18 @@ describe('Hyperlinks added or retargeted inside a text box (#1381)', { timeout: 
       const ids = ['ins', 'del'].flatMap((localName) => Array.from(document.getElementsByTagNameNS(W_NS, localName)))
         .map((revision) => revision.getAttributeNS(W_NS, 'id'));
       expect(new Set(ids).size).toBe(ids.length);
-    });
-    await and('accept and reject reproduce each side', () =>
-      assertFaithfulRedline(compared.original, compared.revised, compared.result.document, BODY));
+    }
+    await assertFaithfulRedline(compared.original, compared.revised, compared.result.document, BODY);
   });
 
-  test('binds a relocated box to its original image when the revised package reuses that image path for other bytes', async ({
-    given, when, then,
-  }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.22
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.2.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  test('binds a relocated box to its original image when the revised package reuses that image path for other bytes', async () => {
     // The relocated anchor is tracked as moved, so each copy receives its own
     // side's story; the original story's image target names a path the
     // revised package holds with different bytes (round-1 review).
@@ -519,28 +521,30 @@ describe('Hyperlinks added or retargeted inside a text box (#1381)', { timeout: 
         .replace('<Default Extension="xml"', '<Default Extension="png" ContentType="image/png"/><Default Extension="xml"'));
       return archive.save();
     };
-    const original = await given('the box first, its picture at media/logo1.png', () => make('old'));
-    const revised = await given('the box moved last, its link retargeted, media/logo1.png holding other bytes', () => make('new'));
-    const result = await when('the documents are compared', () =>
-      compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-    await then('Reject All shows the original image and link, Accept All the revised ones, with nothing listed', async () => {
-      expect((result.unrepresentedChanges ?? []).filter((change) => change.scope === 'picture')).toEqual([]);
-      expect(await storyView(result.document, BODY, rejectAllChanges)).toEqual(await storyView(original, BODY));
-      expect(await storyView(result.document, BODY, acceptAllChanges)).toEqual(await storyView(revised, BODY));
-      expect(await storyView(await docxCoreProjection(result.document, 'reject'), BODY)).toEqual(await storyView(original, BODY));
-      expect(await storyView(await docxCoreProjection(result.document, 'accept'), BODY)).toEqual(await storyView(revised, BODY));
-      await assertUniqueRelationshipIds(result.document, BODY);
-      await assertSchema(result.document);
-    });
+    const original = await make('old');
+    const revised = await make('new');
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+    expect((result.unrepresentedChanges ?? []).filter((change) => change.scope === 'picture')).toEqual([]);
+    expect(await storyView(result.document, BODY, rejectAllChanges)).toEqual(await storyView(original, BODY));
+    expect(await storyView(result.document, BODY, acceptAllChanges)).toEqual(await storyView(revised, BODY));
+    expect(await storyView(await docxCoreProjection(result.document, 'reject'), BODY)).toEqual(await storyView(original, BODY));
+    expect(await storyView(await docxCoreProjection(result.document, 'accept'), BODY)).toEqual(await storyView(revised, BODY));
+    await assertUniqueRelationshipIds(result.document, BODY);
+    await assertSchema(result.document);
   });
 
   for (const [label, revisedImage] of [
     ['an unchanged picture', { target: 'media/logo1.png', bytes: PNG }],
     ['a picture whose o:relid now names another image', { target: 'media/logo2.png', bytes: OTHER_PNG }],
   ] as const) {
-    test(`keeps ${label} bound in a footer stored outside the main document directory`, async ({
-      given, when, then,
-    }: AllureBddContext) => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.16.22
+    // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+    // @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
+    // @conformance ECMA-376 edition 5, Part 2 § 6.5.2.3
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+    test(`keeps ${label} bound in a footer stored outside the main document directory`, async () => {
       // The footer's targets are relative to word/headers/, so they are
       // rebased onto word/ when the story is promoted for comparison and back
       // onto the footer when it is spliced (round-2 and round-3 review).
@@ -558,12 +562,10 @@ describe('Hyperlinks added or retargeted inside a text box (#1381)', { timeout: 
         }
         return archive.save();
       };
-      const original = await given('a footer at word/headers/footer.xml whose box holds a picture', () =>
-        nestedFooter('Box old', { target: 'media/logo1.png', bytes: PNG }));
-      const revised = await given('the same footer with the box text edited', () => nestedFooter('Box new', revisedImage));
-      const result = await when('the documents are compared', () =>
-        compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-      await then('each projection binds the picture to its own image', async () => {
+      const original = await nestedFooter('Box old', { target: 'media/logo1.png', bytes: PNG });
+      const revised = await nestedFooter('Box new', revisedImage);
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      {
         const part = 'word/headers/footer.xml';
         expect((await storyView(original, part)).at(-1)).toMatch(/^image:[0-9a-f]{12}$/);
         expect(await storyView(result.document, part, acceptAllChanges)).toEqual(await storyView(revised, part));
@@ -572,24 +574,29 @@ describe('Hyperlinks added or retargeted inside a text box (#1381)', { timeout: 
         expect(await storyView(await docxCoreProjection(result.document, 'reject'), part)).toEqual(await storyView(original, part));
         expect((result.unrepresentedChanges ?? []).filter((change) => change.scope === 'picture')).toEqual([]);
         await assertUniqueRelationshipIds(result.document, part);
-      });
+      }
     });
   }
 
-  test('tracks a footer text-box picture whose o:relid now names another image, beside a box edit', async ({
-    given, when, then, and,
-  }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.22
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.2.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
+  test('tracks a footer text-box picture whose o:relid now names another image, beside a box edit', async () => {
     // The same import carries an internal target: the original image part is
     // copied in and bound through the footer's own relationship part.
     const footer = (text: string): string => textBoxParagraph('Page', run(text) + relidPicture('rIdImage'));
-    const pictureCase = await given('a footer box whose text changes and whose picture names another image part', () => ({
+    const pictureCase = await ({
       label: 'footer picture retarget',
       original: { body: plainBody, footer: footer('Box old'), footerImage: { target: 'media/logo1.png', bytes: PNG } },
       revised: { body: plainBody, footer: footer('Box new'), footerImage: { target: 'media/logo2.png', bytes: OTHER_PNG } },
       partPath: FOOTER,
-    }));
-    const compared = await when('the documents are compared', () => compareCase(pictureCase));
-    await then('the old picture is deleted and the new one inserted inside the box', async () => {
+    });
+    const compared = await compareCase(pictureCase);
+    {
       const xml = (await (await DocxArchive.load(compared.result.document)).getFile(FOOTER))!;
       const placement = Array.from(parseXml(xml).getElementsByTagNameNS(VML_NS, 'imagedata'))
         .map((image) => {
@@ -602,9 +609,8 @@ describe('Hyperlinks added or retargeted inside a text box (#1381)', { timeout: 
           return 'kept';
         });
       expect(placement).toEqual(['del', 'ins']);
-    });
-    await and('accept and reject reproduce each footer, image bytes included', () =>
-      assertFaithfulRedline(compared.original, compared.revised, compared.result.document, FOOTER));
+    }
+    await assertFaithfulRedline(compared.original, compared.revised, compared.result.document, FOOTER);
   });
 });
 
@@ -628,6 +634,13 @@ async function odtLinks(odt: Buffer): Promise<string[]> {
 // unusable LibreOffice.
 const reader = process.env.SAFE_DOCX_TEXT_BOX_HYPERLINK_READER_REQUIRED === '1' ? describe : describe.skip;
 reader('LibreOffice reads a redlined text-box hyperlink as the source links (#1381)', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.22
+  // @conformance ECMA-376 edition 5, Part 4 § 14.9.1.1
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.2.3
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
   test('accepts and rejects body and footer text-box link changes to the revised and original targets', async () => {
     const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
     const cases = await Promise.all(CASES.map(compareCase));

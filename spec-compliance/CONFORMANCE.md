@@ -4,9 +4,8 @@
 
 safe-docx targets a defined subset of **ECMA-376**.
 Each entry below carries a stable serial ID, the section it claims, and a
-binding into a vendored normative schema. Tests carry matching structured
-Allure labels via `testAllure.conformance({…})`; source code carries
-`@conformance` JSDoc tags. The citation-hygiene lint at
+binding into a vendored normative schema. Source and test citations use
+`@conformance` tags. The citation-hygiene lint at
 `scripts/check_conformance_citations.mjs` enforces both.
 
 ## Targeted sections
@@ -14,9 +13,9 @@ Allure labels via `testAllure.conformance({…})`; source code carries
 | ID | Title | Edition | Part | Section | Schema reference | Verified by |
 | --- | --- | --- | --- | --- | --- | --- |
 | `ECMA-PART1-17-2-2` | Main document body | 5 | 1 | 17.2.2 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:body` | packages/docx-markdoc/src/greenfield.ts; packages/docx-markdoc/src/greenfield.test.ts |
-| `ECMA-PART1-17-3-1-27` | Paragraph style reference | 5 | 1 | 17.3.1.27 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:pStyle` | packages/docx-markdoc/src/greenfield.ts; packages/docx-markdoc/src/greenfield.test.ts |
+| `ECMA-PART1-17-3-1-27` | Paragraph style reference | 5 | 1 | 17.3.1.27 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:pStyle` | packages/docx-markdoc/src/greenfield.ts; packages/docx-markdoc/src/greenfield.test.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/named-paragraph-styles.test.ts |
 | `ECMA-PART1-17-3-2-25` | w:r run content model excludes revision wrappers | 5 | 1 | 17.3.2.25 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_R` | packages/docx-compare/src/tagged/taggedTreeSerializer.ts; packages/docx-compare/src/tagged/sharedFieldMarkerRun.test.ts |
-| `ECMA-PART1-17-3-2-29` | Run style | 5 | 1 | 17.3.2.29 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:rStyle` | packages/docx-markdoc/src/import.ts; packages/docx-core/src/primitives/comments.ts; packages/docx-core/src/primitives/footnotes.ts; packages/docx-markdoc/src/annotation-roundtrip.test.ts |
+| `ECMA-PART1-17-3-2-29` | Run style | 5 | 1 | 17.3.2.29 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:rStyle` | packages/docx-markdoc/src/import.ts; packages/docx-core/src/primitives/comments.ts; packages/docx-core/src/primitives/footnotes.ts; packages/docx-markdoc/src/annotation-roundtrip.test.ts; packages/docx-core/src/generation/emit/properties.ts; packages/docx-core/src/generation/validate-spec.ts; packages/docx-core/src/generation/generation-cross-references.test.ts; packages/docx-markdoc/src/create/cross-reference-style.test.ts |
 | `ECMA-PART1-17-3-2-38` | Run font size | 5 | 1 | 17.3.2.38 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:sz` | packages/docx-markdoc/src/import.ts; packages/docx-core/src/primitives/comments.ts; packages/docx-core/src/primitives/footnotes.ts; packages/docx-markdoc/src/annotation-roundtrip.test.ts |
 | `ECMA-PART1-17-3-2-43` | Run character scale | 5 | 1 | 17.3.2.43 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_TextScale` | packages/docx-core/src/generation/emit/properties.ts; packages/docx-markdoc/src/create/esign-anchor.test.ts |
 | `ECMA-PART4-14-9-1-1` | VML rich text-box content (w:txbxContent) | 5 | 4 | 14.9.1.1 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:txbxContent` | packages/docx-compare/src/tagged/textBoxRevisionSafety.ts; packages/docx-compare/src/tagged/pipeline.ts; packages/docx-compare/src/tagged/pipeline-text-box-stories.test.ts; packages/docx-compare/src/tagged/pipeline-text-box-hyperlink.test.ts; packages/docx-compare/src/tagged/pipeline-text-box-drawing-shape.test.ts; packages/docx-compare/src/tagged/pipeline-text-box-storage-shape.test.ts; packages/docx-compare/src/tagged/pipeline-header-footer-text-box-lifecycle.test.ts |
@@ -44,6 +43,7 @@ Allure labels via `testAllure.conformance({…})`; source code carries
 | `ECMA-PART1-17-3-2-2` | w:bCs complex script bold in imported annotation bodies | 5 | 1 | 17.3.2.2 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:bCs` | packages/docx-markdoc/src/import.ts; packages/docx-markdoc/src/create/footnotes.test.ts |
 | `ECMA-PART1-17-3-2-17` | w:iCs complex script italics in imported annotation bodies | 5 | 1 | 17.3.2.17 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:iCs` | packages/docx-markdoc/src/import.ts; packages/docx-markdoc/src/create/footnotes.test.ts |
 | `ECMA-PART1-17-3-2-39` | w:szCs complex script font size in imported annotation bodies | 5 | 1 | 17.3.2.39 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:szCs` | packages/docx-markdoc/src/import.ts; packages/docx-markdoc/src/annotation-roundtrip.test.ts |
+| `ECMA-PART1-17-3-2-33` | w:smallCaps small caps in annotation bodies | 5 | 1 | 17.3.2.33 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:smallCaps` | packages/docx-core/src/primitives/comments.ts; packages/docx-core/src/primitives/footnotes.ts; packages/docx-markdoc/src/import.ts; packages/docx-markdoc/src/annotation-smallcaps.test.ts |
 | `ECMA-PART1-17-16-22` | w:hyperlink container preservation under tracked changes | 5 | 1 | 17.16.22 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:hyperlink` | packages/docx-compare/src/tagged/taggedTreeSerializer.ts; packages/docx-compare/src/tagged/trackChangesAcceptorAst.ts; packages/docx-compare/src/tagged/pipeline-text-box-hyperlink.test.ts; packages/docx-core/src/primitives/relationships.ts; packages/docx-core/src/primitives/comments.ts; packages/docx-core/src/primitives/footnotes.ts; packages/docx-core/src/primitives/text.ts; packages/docx-markdoc/src/import.ts |
 | `ECMA-PART2-6-5-2-3` | part Relationships part ownership and naming | 5 | 2 | 6.5.2.3 | `spec-compliance/ecma-376/schemas/opc/opc-relationships.xsd#element:Relationships` | packages/docx-core/src/primitives/relationships.ts; packages/docx-markdoc/src/import.ts |
 | `ECMA-PART2-6-5-3-4` | relationship identity, type, target, and target mode | 5 | 2 | 6.5.3.4 | `spec-compliance/ecma-376/schemas/opc/opc-relationships.xsd#type:CT_Relationship` | packages/docx-core/src/primitives/relationships.ts; packages/docx-core/src/primitives/comments.ts; packages/docx-core/src/primitives/footnotes.ts; packages/docx-markdoc/src/import.ts |
@@ -63,10 +63,12 @@ Allure labels via `testAllure.conformance({…})`; source code carries
 | `ECMA-PART1-17-6-11` | w:pgMar page margin emission | 5 | 1 | 17.6.11 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:pgMar` | packages/docx-core/src/primitives/sections.ts; packages/docx-core/src/generation/emit/section.ts |
 | `ECMA-PART1-17-3-1-24` | w:pBdr paragraph border collection | 5 | 1 | 17.3.1.24 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:pBdr` | packages/docx-core/src/generation/emit/borders.ts; packages/docx-core/src/generation/generation-paragraph-borders.test.ts |
 | `ECMA-PART1-17-3-1-26` | w:pPr child-element ordering | 5 | 1 | 17.3.1.26 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:pPr` | packages/docx-core/src/generation/ordering.ts; packages/docx-core/src/generation/emit/properties.ts; packages/docx-core/src/generation/ordering-schema.test.ts; packages/docx-core/src/generation/generation-styles-formatting.test.ts |
-| `ECMA-PART1-17-3-1-12` | w:ind paragraph indentation | 5 | 1 | 17.3.1.12 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:ind` | packages/docx-core/src/generation/emit/properties.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/paragraph-layout.test.ts |
+| `ECMA-PART1-17-3-1-12` | w:ind paragraph indentation | 5 | 1 | 17.3.1.12 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:ind` | packages/docx-core/src/generation/emit/properties.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/paragraph-layout.test.ts; packages/docx-markdoc/src/create/paragraph-first-line-indent.test.ts; packages/docx-markdoc/src/create/paragraph-tab-stops.test.ts; packages/docx-markdoc/src/create/profile.ts; packages/docx-markdoc/src/create/run-in-headings.test.ts |
 | `ECMA-PART1-17-3-1-13` | w:jc paragraph alignment | 5 | 1 | 17.3.1.13 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:jc` | packages/docx-core/src/primitives/layout.ts; packages/docx-mcp/src/tools/format_layout_paragraph_properties.test.ts |
 | `ECMA-PART1-17-3-1-14` | w:keepLines keep paragraph lines together | 5 | 1 | 17.3.1.14 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:keepLines` | packages/docx-core/src/primitives/layout.ts; packages/docx-mcp/src/tools/format_layout_paragraph_properties.test.ts |
 | `ECMA-PART1-17-3-1-15` | w:keepNext keep paragraph with next | 5 | 1 | 17.3.1.15 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:keepNext` | packages/docx-core/src/primitives/layout.ts; packages/docx-mcp/src/tools/format_layout_paragraph_properties.test.ts |
+| `ECMA-PART1-17-3-1-37` | w:tab custom tab stop | 5 | 1 | 17.3.1.37 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_TabStop` | packages/docx-core/src/generation/emit/properties.ts; packages/docx-core/src/generation/validate-spec.ts; packages/docx-markdoc/src/create/theme.ts; packages/docx-markdoc/src/create/profile.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/paragraph-tab-stops.test.ts |
+| `ECMA-PART1-17-3-1-38` | w:tabs set of custom tab stops | 5 | 1 | 17.3.1.38 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tabs` | packages/docx-core/src/generation/emit/properties.ts; packages/docx-core/src/generation/validate-spec.ts; packages/docx-markdoc/src/create/theme.ts; packages/docx-markdoc/src/create/profile.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/paragraph-tab-stops.test.ts |
 | `ECMA-PART1-17-3-1-23` | w:pageBreakBefore start paragraph on next page | 5 | 1 | 17.3.1.23 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:pageBreakBefore` | packages/docx-core/src/primitives/layout.ts; packages/docx-mcp/src/tools/format_layout_paragraph_properties.test.ts |
 | `ECMA-PART1-17-3-1-20` | w:outlineLvl paragraph outline level | 5 | 1 | 17.3.1.20 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:outlineLvl` | packages/docx-core/src/primitives/styles.ts; packages/docx-core/test-primitives/heading_provenance.traceability.test.ts |
 | `ECMA-PART1-17-3-2-28` | w:rPr direct-property uniqueness | 5 | 1 | 17.3.2.28 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:rPr` | packages/docx-core/src/generation/ordering.ts; packages/docx-core/src/generation/emit/properties.ts; packages/docx-core/src/primitives/text.ts; packages/docx-core/src/generation/ordering-schema.test.ts; packages/docx-core/src/generation/generation-styles-formatting.test.ts; packages/docx-core/test-primitives/text.test.ts; packages/docx-markdoc/src/retained-format.test.ts |
@@ -76,7 +78,7 @@ Allure labels via `testAllure.conformance({…})`; source code carries
 | `ECMA-PART1-17-3-2-26` | Run fonts and theme-font references | 5 | 1 | 17.3.2.26 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_Fonts` | packages/docx-core/src/primitives/styles.ts; packages/docx-core/src/primitives/styles-theme.test.ts; scripts/check_docx_formatting_loss.test.mjs |
 | `ECMA-PART1-17-3-2-6` | Run color and theme transforms | 5 | 1 | 17.3.2.6 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_Color` | packages/docx-core/src/primitives/styles.ts; packages/docx-core/src/primitives/styles-theme.test.ts; scripts/check_docx_formatting_loss.test.mjs |
 | `ECMA-PART1-17-7-4-18` | w:styles style-definitions part emission | 5 | 1 | 17.7.4.18 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:styles` | packages/docx-core/src/generation/emit/styles-part.ts |
-| `ECMA-PART1-17-7-4-17` | w:style style-definition emission | 5 | 1 | 17.7.4.17 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:style` | packages/docx-core/src/generation/schema-enum-domains.ts; packages/docx-core/src/generation/emit/styles-part.ts; packages/docx-core/src/generation/validate-spec.ts |
+| `ECMA-PART1-17-7-4-17` | w:style style-definition emission | 5 | 1 | 17.7.4.17 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:style` | packages/docx-core/src/generation/schema-enum-domains.ts; packages/docx-core/src/generation/emit/styles-part.ts; packages/docx-core/src/generation/validate-spec.ts; packages/docx-markdoc/src/create/named-paragraph-styles.test.ts; packages/docx-markdoc/src/create/cross-reference-style.test.ts |
 | `ECMA-PART1-17-7-5-1` | w:docDefaults document-default properties | 5 | 1 | 17.7.5.1 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:docDefaults` | packages/docx-core/src/generation/emit/styles-part.ts; packages/docx-core/src/primitives/styles.ts; packages/docx-core/src/primitives/styles-doc-defaults.test.ts; packages/docx-core/src/primitives/styles-unresolved.test.ts |
 | `ECMA-PART1-17-6-18` | w:sectPr paragraph-level section break emission | 5 | 1 | 17.6.18 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:sectPr` | packages/docx-core/src/generation/emit/document-part.ts; packages/docx-core/src/generation/generation-sections-fields.test.ts; packages/docx-core/src/generation/generation-section-break-placement.test.ts; packages/docx-core/src/primitives/sections.ts; packages/docx-core/src/primitives/sections_insert_break.test.ts; packages/docx-mcp/src/tools/insert_section_break.test.ts; packages/docx-markdoc/src/create/section-break-layout.test.ts |
 | `ECMA-PART1-17-6-22` | w:type section start kind | 5 | 1 | 17.6.22 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_SectType` | packages/docx-core/src/primitives/sections.ts; packages/docx-core/src/primitives/sections_insert_break.test.ts; packages/docx-mcp/src/tools/insert_section_break.test.ts |
@@ -87,21 +89,25 @@ Allure labels via `testAllure.conformance({…})`; source code carries
 | `ECMA-PART1-17-10-4` | w:hdr header part emission | 5 | 1 | 17.10.4 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:hdr` | packages/docx-compare/src/tagged/ancillaryFieldSafety.ts; packages/docx-compare/src/tagged/ancillaryFieldSafety.test.ts; packages/docx-core/src/integration/nvca-coi-regression.test.ts |
 | `ECMA-PART1-17-10-3` | w:ftr footer part emission | 5 | 1 | 17.10.3 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:ftr` | packages/docx-compare/src/tagged/ancillaryFieldSafety.ts; packages/docx-compare/src/tagged/ancillaryFieldSafety.test.ts; packages/docx-core/src/integration/nvca-coi-regression.test.ts |
 | `ECMA-PART1-11-3-3` | Document Settings part | 5 | 1 | 11.3.3 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:settings` | packages/docx-core/src/generation/emit/settings-part.ts; packages/docx-core/src/generation/generation-baseline-settings.test.ts; packages/docx-core/src/integration/cross-implementation-suite.test.ts |
+| `ECMA-PART1-11-3-10` | Main Document part located through the package relationship | 5 | 1 | 11.3.10 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:document` | packages/docx-core/src/primitives/part-paths.ts; packages/docx-core/src/primitives/part-paths.test.ts |
+| `ECMA-PART1-11-3-11` | Numbering Definitions part located through the main document | 5 | 1 | 11.3.11 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:numbering` | packages/docx-core/src/primitives/part-paths.ts; packages/docx-core/src/primitives/part-paths.test.ts; packages/docx-compare/src/tagged/relocatedDefinitionParts.test.ts |
+| `ECMA-PART1-11-3-12` | Style Definitions part located through the main document | 5 | 1 | 11.3.12 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:styles` | packages/docx-core/src/primitives/part-paths.ts; packages/docx-core/src/primitives/part-paths.test.ts; packages/docx-compare/src/tagged/relocatedDefinitionParts.test.ts |
 | `ECMA-PART1-17-15-3-4` | w:compatSetting custom compatibility setting | 5 | 1 | 17.15.3.4 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:compatSetting` | packages/docx-core/src/generation/emit/settings-part.ts; packages/docx-core/src/generation/generation-baseline-settings.test.ts; packages/docx-core/src/integration/cross-implementation-suite.test.ts |
 | `ECMA-PART1-17-15-3-5` | w:doNotExpandShiftReturn compatibility setting | 5 | 1 | 17.15.3.5 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:doNotExpandShiftReturn` | packages/docx-core/src/generation/emit/settings-part.ts; packages/docx-core/src/generation/generation-compatibility-settings.test.ts; packages/docx-markdoc/src/create/paragraph-layout.test.ts |
 | `ECMA-PART1-17-10-1` | w:evenAndOddHeaders setting | 5 | 1 | 17.10.1 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:evenAndOddHeaders` | packages/docx-core/src/generation/emit/settings-part.ts |
 | `ECMA-PART1-17-16-18` | w:fldChar five-part complex-field emission | 5 | 1 | 17.16.18 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:fldChar` | packages/docx-core/src/generation/emit/run.ts; packages/docx-core/src/generation/structural-checks.ts; packages/docx-core/src/shared/field-structure.ts; packages/docx-core/src/primitives/field_evaluation.ts; packages/docx-core/test-primitives/field_evaluation.test.ts; packages/docx-compare/src/tagged/taggedTreeSerializer.ts; packages/docx-compare/src/tagged/pipeline.field-validation.test.ts; packages/docx-compare/src/tagged/opaquePassthrough.ts; packages/docx-compare/src/tagged/ancillaryFieldSafety.ts; packages/docx-compare/src/tagged/ancillaryFieldSafety.test.ts; packages/docx-compare/src/tagged/taggedTreeSerializer.test.ts; packages/docx-core/src/generation/generation-sections-fields.test.ts; packages/docx-core/src/generation/generation-cross-references.test.ts; packages/docx-core/src/integration/nvca-coi-regression.test.ts; packages/docx-core/src/primitives/body_fields.ts; packages/docx-core/src/primitives/body_fields.test.ts |
 | `ECMA-PART1-17-16-5-44` | PAGE field instruction emission | 5 | 1 | 17.16.5.44 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:instrText` | packages/docx-core/src/generation/emit/run.ts; packages/docx-core/src/generation/generation-sections-fields.test.ts; packages/docx-core/src/primitives/field_evaluation.ts; packages/docx-core/test-primitives/field_evaluation.test.ts; packages/docx-compare/src/tagged/opaquePassthrough.ts; packages/docx-compare/src/tagged/ancillaryFieldSafety.ts; packages/docx-compare/src/tagged/ancillaryFieldSafety.test.ts; packages/docx-compare/src/tagged/taggedTreeSerializer.test.ts; packages/docx-core/src/integration/nvca-coi-regression.test.ts |
 | `ECMA-PART1-17-16-5-42` | NUMPAGES field instruction emission | 5 | 1 | 17.16.5.42 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:instrText` | packages/docx-core/src/generation/emit/run.ts; packages/docx-core/src/generation/generation-sections-fields.test.ts; packages/docx-core/src/primitives/field_evaluation.ts; packages/docx-core/test-primitives/field_evaluation.test.ts; packages/docx-compare/src/tagged/opaquePassthrough.ts; packages/docx-compare/src/tagged/ancillaryFieldSafety.ts; packages/docx-compare/src/tagged/ancillaryFieldSafety.test.ts; packages/docx-compare/src/tagged/taggedTreeSerializer.test.ts |
-| `ECMA-PART1-17-16-5-45` | PAGEREF field instruction classification and preservation | 5 | 1 | 17.16.5.45 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:instrText` | packages/docx-core/src/shared/field-semantics.ts; packages/docx-core/src/shared/field-semantics.test.ts; packages/docx-core/src/primitives/field_evaluation.ts; packages/docx-core/test-primitives/field_evaluation.test.ts; packages/docx-compare/src/fieldComparisonSemantics.ts; packages/docx-compare/src/fieldComparisonSemantics.test.ts; packages/docx-compare/src/tagged/opaquePassthrough.ts; packages/docx-compare/src/tagged/ancillaryFieldSafety.ts; packages/docx-compare/src/tagged/ancillaryFieldSafety.test.ts; packages/docx-compare/src/tagged/taggedTreeSerializer.test.ts |
+| `ECMA-PART1-17-16-5-45` | PAGEREF field instruction classification and preservation | 5 | 1 | 17.16.5.45 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:instrText` | packages/docx-core/src/shared/field-semantics.ts; packages/docx-core/src/shared/field-semantics.test.ts; packages/docx-core/src/primitives/field_evaluation.ts; packages/docx-core/test-primitives/field_evaluation.test.ts; packages/docx-compare/src/fieldComparisonSemantics.ts; packages/docx-compare/src/fieldComparisonSemantics.test.ts; packages/docx-compare/src/tagged/opaquePassthrough.ts; packages/docx-compare/src/tagged/ancillaryFieldSafety.ts; packages/docx-compare/src/tagged/ancillaryFieldSafety.test.ts; packages/docx-compare/src/tagged/taggedTreeSerializer.test.ts; packages/docx-core/src/generation/emit/run.ts; packages/docx-core/src/generation/validate-spec.ts; packages/docx-core/src/generation/generation-toc-page-numbers.test.ts; packages/docx-markdoc/src/create/toc-page-numbers.ts; packages/docx-markdoc/src/create/toc-page-numbers.test.ts |
 | `ECMA-PART1-17-16-5-63` | TC field emission for table-of-contents entries | 5 | 1 | 17.16.5.63 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:instrText` | packages/docx-core/src/generation/emit/run.ts; packages/docx-core/src/generation/generation-table-of-contents.test.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/table-of-contents.test.ts |
-| `ECMA-PART1-17-16-5-68` | TOC field emission with a cached result | 5 | 1 | 17.16.5.68 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:instrText` | packages/docx-core/src/generation/emit/run.ts; packages/docx-core/src/generation/emit/paragraph.ts; packages/docx-core/src/generation/validate-spec.ts; packages/docx-core/src/generation/generation-table-of-contents.test.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/table-of-contents.test.ts |
-| `ECMA-PART1-17-16-5-51` | REF field instruction classification and preservation | 5 | 1 | 17.16.5.51 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:instrText` | packages/docx-core/src/shared/field-semantics.ts; packages/docx-core/src/shared/field-semantics.test.ts; packages/docx-core/src/primitives/field_evaluation.ts; packages/docx-core/test-primitives/field_evaluation.test.ts; packages/docx-compare/src/fieldComparisonSemantics.ts; packages/docx-compare/src/fieldComparisonSemantics.test.ts; packages/docx-compare/src/tagged/opaquePassthrough.ts; packages/docx-compare/src/tagged/ancillaryFieldSafety.ts; packages/docx-compare/src/tagged/ancillaryFieldSafety.test.ts; packages/docx-compare/src/tagged/taggedTreeSerializer.test.ts; packages/docx-core/src/integration/nvca-coi-regression.test.ts; packages/docx-core/src/generation/emit/run.ts; packages/docx-core/src/primitives/numbering.ts; packages/docx-core/src/generation/generation-cross-references.test.ts; packages/docx-core/src/generation/generation-relative-cross-references.test.ts; packages/docx-markdoc/src/import.ts; packages/docx-markdoc/src/create/cross-references.test.ts; packages/docx-markdoc/src/create/relative-cross-references.test.ts |
+| `ECMA-PART1-17-16-5-68` | TOC field emission with a cached result | 5 | 1 | 17.16.5.68 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:instrText` | packages/docx-core/src/generation/emit/run.ts; packages/docx-core/src/generation/emit/paragraph.ts; packages/docx-core/src/generation/validate-spec.ts; packages/docx-core/src/generation/generation-table-of-contents.test.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/table-of-contents.test.ts; packages/docx-core/src/generation/generation-toc-page-numbers.test.ts; packages/docx-markdoc/src/create/toc-page-numbers.test.ts |
+| `ECMA-PART1-17-16-5-51` | REF field instruction classification and preservation | 5 | 1 | 17.16.5.51 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:instrText` | packages/docx-core/src/shared/field-semantics.ts; packages/docx-core/src/shared/field-semantics.test.ts; packages/docx-core/src/primitives/field_evaluation.ts; packages/docx-core/test-primitives/field_evaluation.test.ts; packages/docx-compare/src/fieldComparisonSemantics.ts; packages/docx-compare/src/fieldComparisonSemantics.test.ts; packages/docx-compare/src/tagged/opaquePassthrough.ts; packages/docx-compare/src/tagged/ancillaryFieldSafety.ts; packages/docx-compare/src/tagged/ancillaryFieldSafety.test.ts; packages/docx-compare/src/tagged/taggedTreeSerializer.test.ts; packages/docx-core/src/integration/nvca-coi-regression.test.ts; packages/docx-core/src/generation/emit/run.ts; packages/docx-core/src/primitives/numbering.ts; packages/docx-core/src/generation/generation-cross-references.test.ts; packages/docx-core/src/generation/generation-relative-cross-references.test.ts; packages/docx-markdoc/src/import.ts; packages/docx-markdoc/src/create/cross-references.test.ts; packages/docx-markdoc/src/create/relative-cross-references.test.ts; packages/docx-markdoc/src/create/cross-reference-style.test.ts |
 | `ECMA-PART1-17-4-37` | w:tbl table emission | 5 | 1 | 17.4.37 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tbl` | packages/docx-core/src/generation/emit/table.ts; packages/docx-core/src/generation/validate-spec.ts |
 | `ECMA-PART1-17-4-59` | w:tblPr table-properties emission | 5 | 1 | 17.4.59 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tblPr` | packages/docx-core/src/generation/emit/table.ts |
 | `ECMA-PART1-17-4-63` | w:tblW preferred-width consistency | 5 | 1 | 17.4.63 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tblW` | packages/docx-core/src/generation/emit/table.ts |
 | `ECMA-PART1-17-4-52` | w:tblLayout explicit layout algorithm | 5 | 1 | 17.4.52 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tblLayout` | packages/docx-core/src/generation/schema-enum-domains.ts; packages/docx-core/src/generation/emit/table.ts |
-| `ECMA-PART1-17-4-38` | w:tblBorders table border collection | 5 | 1 | 17.4.38 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tblBorders` | packages/docx-core/src/generation/emit/table.ts |
+| `ECMA-PART1-17-4-38` | w:tblBorders table border collection | 5 | 1 | 17.4.38 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tblBorders` | packages/docx-core/src/generation/emit/table.ts; packages/docx-markdoc/src/create/theme.ts; packages/docx-markdoc/src/create/table-borders.test.ts |
+| `ECMA-PART1-17-4-60` | w:tblPrEx table-level property exceptions | 5 | 1 | 17.4.60 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tblPrEx` | packages/docx-markdoc/src/create/pull-docx.ts; packages/docx-markdoc/src/create/table-borders.test.ts |
 | `ECMA-PART1-17-4-48` | w:tblGrid table grid emission | 5 | 1 | 17.4.48 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tblGrid` | packages/docx-core/src/generation/emit/table.ts; packages/docx-core/src/generation/validate-spec.ts |
 | `ECMA-PART1-17-4-16` | w:gridCol grid-column definition | 5 | 1 | 17.4.16 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:gridCol` | packages/docx-core/src/generation/emit/table.ts |
 | `ECMA-PART1-17-4-78` | w:tr table-row emission | 5 | 1 | 17.4.78 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tr` | packages/docx-core/src/generation/emit/table.ts; packages/docx-compare/src/tagged/taggedTreeSerializer.ts; packages/docx-compare/src/tagged/taggedTreeSerializer.test.ts |
@@ -126,6 +132,8 @@ Allure labels via `testAllure.conformance({…})`; source code carries
 | `ECMA-PART1-17-9-3` | w:ilvl numbering level reference | 5 | 1 | 17.9.3 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:ilvl` | packages/docx-core/src/primitives/paragraph_numbering.ts; packages/docx-core/src/primitives/paragraph_numbering.test.ts |
 | `ECMA-PART1-17-9-6` | w:lvl numbering level definition | 5 | 1 | 17.9.6 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:lvl` | packages/docx-core/src/primitives/numbering.ts; packages/docx-core/src/generation/emit/numbering-part.ts |
 | `ECMA-PART1-17-9-23` | w:pStyle numbering-level paragraph style | 5 | 1 | 17.9.23 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:pStyle` | packages/docx-core/src/primitives/numbering.ts; packages/docx-core/test-primitives/heading_provenance.traceability.test.ts; packages/docx-core/src/generation/emit/numbering-part.ts; packages/docx-core/src/generation/emit/styles-part.ts; packages/docx-core/src/primitives/paragraph_list_numbering.ts |
+| `ECMA-PART1-17-9-24` | w:rPr numbering-level run properties | 5 | 1 | 17.9.24 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_Lvl` | packages/docx-core/src/generation/emit/numbering-part.ts; packages/docx-markdoc/src/create/profile.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/heading-formats.test.ts |
+| `ECMA-PART1-17-3-2-40` | w:u run underline | 5 | 1 | 17.3.2.40 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:u` | packages/docx-core/src/generation/emit/properties.ts; packages/docx-markdoc/src/create/profile.ts; packages/docx-markdoc/src/create/heading-formats.test.ts |
 | `ECMA-PART1-17-9-22` | w:pPr numbering-level paragraph properties | 5 | 1 | 17.9.22 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:pPr` | packages/docx-core/src/generation/emit/numbering-part.ts |
 | `ECMA-PART1-17-9-4` | w:isLgl legal numbering | 5 | 1 | 17.9.4 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:isLgl` | packages/docx-core/src/generation/emit/numbering-part.ts; packages/docx-core/src/primitives/numbering.ts |
 | `ECMA-PART1-17-9-10` | w:lvlRestart numbering level restart threshold | 5 | 1 | 17.9.10 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:lvlRestart` | packages/docx-core/src/generation/emit/numbering-part.ts; packages/docx-core/src/generation/validate-spec.ts; packages/docx-core/src/primitives/numbering.ts |
@@ -133,9 +141,11 @@ Allure labels via `testAllure.conformance({…})`; source code carries
 | `ECMA-PART1-17-9-26` | w:startOverride numbering level start override | 5 | 1 | 17.9.26 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:startOverride` | packages/docx-core/src/generation/emit/numbering-part.ts; packages/docx-core/src/primitives/numbering.ts; packages/docx-core/test-primitives/numbering.test.ts |
 | `ECMA-PART1-17-9-17` | w:numFmt numbering format | 5 | 1 | 17.9.17 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:numFmt` | packages/docx-core/src/generation/schema-enum-domains.ts; packages/docx-core/src/generation/emit/numbering-part.ts; packages/docx-core/src/generation/validate-spec.ts |
 | `ECMA-PART1-17-9-11` | w:lvlText numbering level text | 5 | 1 | 17.9.11 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:lvlText` | packages/docx-core/src/generation/emit/numbering-part.ts |
+| `ECMA-PART1-17-18-2` | ST_Border no-line border values | 5 | 1 | 17.18.2 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:ST_Border` | packages/docx-markdoc/src/create/theme.ts; packages/docx-markdoc/src/create/pull-docx.ts; packages/docx-markdoc/src/create/table-borders.test.ts |
+| `ECMA-PART1-17-18-33` | ST_FtnEdn special footnote and endnote types | 5 | 1 | 17.18.33 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:ST_FtnEdn` | packages/docx-core/src/primitives/footnotes.ts; packages/docx-core/src/primitives/reserved_footnote_types.test.ts |
 | `ECMA-PART1-17-18-59` | ST_NumberFormat alphabetic list numbers | 5 | 1 | 17.18.59 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:ST_NumberFormat` | packages/docx-core/src/primitives/numbering.ts; packages/docx-core/src/generation/generation-cross-references.test.ts |
 | `ECMA-PART1-17-9-25` | w:start numbering level starting value | 5 | 1 | 17.9.25 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:start` | packages/docx-core/src/generation/emit/numbering-part.ts |
-| `ECMA-PART1-17-9-28` | w:suff content between numbering symbol and text | 5 | 1 | 17.9.28 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:suff` | packages/docx-core/src/generation/emit/numbering-part.ts; packages/docx-core/src/generation/validate-spec.ts |
+| `ECMA-PART1-17-9-28` | w:suff content between numbering symbol and text | 5 | 1 | 17.9.28 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:suff` | packages/docx-core/src/generation/emit/numbering-part.ts; packages/docx-core/src/generation/validate-spec.ts; packages/docx-markdoc/src/create/list-numbering.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/run-in-headings.test.ts |
 | `ECMA-PART1-17-9-12` | w:multiLevelType abstract definition type | 5 | 1 | 17.9.12 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:multiLevelType` | packages/docx-core/src/generation/emit/numbering-part.ts |
 | `ECMA-PART1-17-9-7` | w:lvlJc numbering level justification | 5 | 1 | 17.9.7 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:lvlJc` | packages/docx-core/src/generation/emit/numbering-part.ts |
 | `ECMA-PART1-17-3-1-19` | w:numPr paragraph numbering reference | 5 | 1 | 17.3.1.19 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:numPr` | packages/docx-core/src/primitives/paragraph_numbering.ts; packages/docx-core/src/primitives/paragraph_numbering.test.ts; packages/docx-core/src/primitives/paragraph_list_numbering.ts; packages/docx-core/test-primitives/paragraph_list_numbering.test.ts |
@@ -174,7 +184,7 @@ Allure labels via `testAllure.conformance({…})`; source code carries
 | `ECMA-PART1-17-13-5-36` | Table-cell-property revisions (w:tcPrChange) | 5 | 1 | 17.13.5.36 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tcPrChange` | packages/docx-core/src/primitives/track-changes-emitter.ts; packages/docx-core/src/primitives/accept_changes.ts; packages/docx-core/src/primitives/reject_changes.ts; packages/docx-core/src/integration/advanced-revision-classification.test.ts |
 | `ECMA-PART1-17-13-5-37` | Table-row-property revisions (w:trPrChange) | 5 | 1 | 17.13.5.37 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:trPrChange` | packages/docx-compare/src/tagged/tableLevelProperties.ts; packages/docx-compare/src/tagged/tableGridComparison.test.ts; packages/docx-core/src/primitives/track-changes-emitter.ts; packages/docx-core/src/primitives/accept_changes.ts; packages/docx-core/src/primitives/reject_changes.ts; packages/docx-core/src/integration/advanced-revision-classification.test.ts |
 | `ECMA-PART1-17-3-3-30` | Symbol character run content (w:sym) | 5 | 1 | 17.3.3.30 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_Sym` | packages/docx-core/src/primitives/symbol_run_content.ts; packages/docx-compare/src/fieldComparisonSemantics.ts; packages/docx-compare/src/tagged/trackChangesAcceptorAst.ts; packages/docx-core/src/primitives/symbol_run_content.test.ts; packages/docx-compare/src/symbolCharacterProjection.test.ts |
-| `ECMA-PART1-17-3-3-32` | Tab character run content (w:tab) | 5 | 1 | 17.3.3.32 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tab` | packages/docx-compare/src/fieldComparisonSemantics.ts; packages/docx-compare/src/tagged/trackChangesAcceptorAst.ts; packages/docx-compare/src/tagged/pipeline.ts; packages/docx-compare/src/tagged/taggedTreeSerializer.ts; packages/docx-compare/src/tagged/publicationGateLayoutTopology.test.ts |
+| `ECMA-PART1-17-3-3-32` | Tab character run content (w:tab) | 5 | 1 | 17.3.3.32 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tab` | packages/docx-compare/src/fieldComparisonSemantics.ts; packages/docx-compare/src/tagged/trackChangesAcceptorAst.ts; packages/docx-compare/src/tagged/pipeline.ts; packages/docx-compare/src/tagged/taggedTreeSerializer.ts; packages/docx-compare/src/tagged/publicationGateLayoutTopology.test.ts; packages/docx-markdoc/src/create/theme.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/paragraph-tab-stops.test.ts |
 | `ECMA-PART1-17-3-3-1` | Break run content (w:br) | 5 | 1 | 17.3.3.1 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:br` | packages/docx-compare/src/fieldComparisonSemantics.ts; packages/docx-compare/src/tagged/trackChangesAcceptorAst.ts; packages/docx-compare/src/tagged/pipeline.ts; packages/docx-compare/src/tagged/publicationGateLayoutTopology.test.ts |
 | `ECMA-PART1-17-3-3-4` | Carriage return run content (w:cr) | 5 | 1 | 17.3.3.4 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:cr` | packages/docx-compare/src/fieldComparisonSemantics.ts; packages/docx-compare/src/tagged/trackChangesAcceptorAst.ts; packages/docx-compare/src/tagged/pipeline.ts; packages/docx-compare/src/tagged/publicationGateLayoutTopology.test.ts |
 | `ECMA-PART1-17-3-3-18` | Non-breaking hyphen run content (w:noBreakHyphen) | 5 | 1 | 17.3.3.18 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:noBreakHyphen` | packages/docx-compare/src/fieldComparisonSemantics.ts; packages/docx-compare/src/tagged/trackChangesAcceptorAst.ts; packages/docx-compare/src/tagged/pipeline.ts; packages/docx-compare/src/tagged/publicationGateLayoutTopology.test.ts |
@@ -183,6 +193,7 @@ Allure labels via `testAllure.conformance({…})`; source code carries
 | `ECMA-PART1-17-13-5-1` | Table cell deletion (w:cellDel) | 5 | 1 | 17.13.5.1 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:cellDel` | packages/docx-core/src/primitives/table_cell_revisions.ts; packages/docx-core/src/primitives/accept_changes.ts; packages/docx-core/src/primitives/reject_changes.ts; packages/docx-core/src/primitives/table_cell_revisions.test.ts; packages/docx-core/src/integration/advanced-revision-classification.test.ts |
 | `ECMA-PART1-17-13-5-2` | Table cell insertion (w:cellIns) | 5 | 1 | 17.13.5.2 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:cellIns` | packages/docx-core/src/primitives/table_cell_revisions.ts; packages/docx-core/src/primitives/accept_changes.ts; packages/docx-core/src/primitives/reject_changes.ts; packages/docx-core/src/primitives/table_cell_revisions.test.ts; packages/docx-core/src/integration/advanced-revision-classification.test.ts |
 | `ECMA-PART1-17-13-5-3` | Vertically merged or split table cells (w:cellMerge) | 5 | 1 | 17.13.5.3 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:cellMerge` | packages/docx-core/src/primitives/table_cell_revisions.ts; packages/docx-core/src/primitives/accept_changes.ts; packages/docx-core/src/primitives/reject_changes.ts; packages/docx-core/src/primitives/table_cell_revisions.test.ts; packages/docx-core/src/integration/advanced-revision-classification.test.ts |
+| `ECMA-PART1-22-1-2-87` | Office Math run (m:r) keeps m:rPr before w:rPr | 5 | 1 | 22.1.2.87 | `spec-compliance/ecma-376/schemas/transitional/shared-math.xsd#type:CT_R` | packages/docx-compare/src/tagged/taggedTreeConstruction.ts; packages/docx-compare/src/tagged/taggedTreeSerializer.ts; packages/docx-compare/src/tagged/mathRunPropertyOrder.test.ts |
 
 ### ECMA-PART1-17-2-2 — Main document body
 
@@ -204,12 +215,17 @@ topologies remain outside this bounded projection and fail closed.
 - **Part / Section:** Part 1 § 17.3.1.27
 - **Canonical URL:** https://ecma-international.org/publications-and-standards/standards/ecma-376/
 - **Schema reference:** `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:pStyle`
-- **Verified by:** packages/docx-markdoc/src/greenfield.ts; packages/docx-markdoc/src/greenfield.test.ts
+- **Verified by:** packages/docx-markdoc/src/greenfield.ts; packages/docx-markdoc/src/greenfield.test.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/named-paragraph-styles.test.ts
 
 Part 1 §17.3.1.27 defines `w:pStyle` as a paragraph's referenced style. The
 greenfield compiler resolves each canonical body role to an explicit style ID,
 requires that ID in the template style table, emits it under `w:pPr`, and
 reloads the package to verify the resolved body/style projection.
+`docx-markdoc create` writes a `{% paragraph-layout style="…" %}` paragraph
+with `w:pStyle` naming a named paragraph style of the style profile, which it
+declares in styles.xml; a name the profile does not define fails before any
+output. The read-back reads a body paragraph's `w:pStyle` when it is not one
+of create's own styles, and the build compares it with the source.
 
 ### ECMA-PART1-17-3-2-25 — w:r run content model excludes revision wrappers
 
@@ -232,14 +248,19 @@ fragment that repeats the source run properties.
 - **Part / Section:** Part 1 § 17.3.2.29
 - **Canonical URL:** https://ecma-international.org/publications-and-standards/standards/ecma-376/
 - **Schema reference:** `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:rStyle`
-- **Verified by:** packages/docx-markdoc/src/import.ts; packages/docx-core/src/primitives/comments.ts; packages/docx-core/src/primitives/footnotes.ts; packages/docx-markdoc/src/annotation-roundtrip.test.ts
+- **Verified by:** packages/docx-markdoc/src/import.ts; packages/docx-core/src/primitives/comments.ts; packages/docx-core/src/primitives/footnotes.ts; packages/docx-markdoc/src/annotation-roundtrip.test.ts; packages/docx-core/src/generation/emit/properties.ts; packages/docx-core/src/generation/validate-spec.ts; packages/docx-core/src/generation/generation-cross-references.test.ts; packages/docx-markdoc/src/create/cross-reference-style.test.ts
 
 Part 1 §17.3.2.29 defines `w:rStyle` as the character style applied to a run.
 safe-docx admits resolvable named styles in imported annotation bodies, retains
 their style identifiers in the canonical representation, and re-emits those
 identifiers when projecting the annotation as a comment or footnote. Missing
 non-character, and cyclic style chains remain outside the admitted subset and
-fail closed.
+fail closed. Generation writes a text run's or a number cross-reference's
+`characterStyleId` as `w:rStyle`, first in its `w:rPr`, and refuses one that
+names no declared character style; on a cross-reference it sits on every run
+of the field. `docx-markdoc create` applies a style profile's
+`crossReference` character style this way and reads each field's run styles
+back.
 
 ### ECMA-PART1-17-3-2-38 — Run font size
 
@@ -768,6 +789,22 @@ characters only. `docx-markdoc import` admits it in an annotation body when
 the run or paragraph holds no complex-script text, where it changes
 nothing.
 
+### ECMA-PART1-17-3-2-33 — w:smallCaps small caps in annotation bodies
+
+- **Edition:** ECMA-376 5
+- **Part / Section:** Part 1 § 17.3.2.33
+- **Canonical URL:** https://ecma-international.org/publications-and-standards/standards/ecma-376/
+- **Schema reference:** `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:smallCaps`
+- **Verified by:** packages/docx-core/src/primitives/comments.ts; packages/docx-core/src/primitives/footnotes.ts; packages/docx-markdoc/src/import.ts; packages/docx-markdoc/src/annotation-smallcaps.test.ts
+
+Part 1 §17.3.2.33 defines `w:smallCaps` as a toggle property (§17.7.3) that
+displays the run's lowercase letters as smaller capitals without changing the
+characters. `docx-markdoc import` admits `w:smallCaps` in an annotation body
+and keeps the run's effective value on the annotation run: on, or an explicit
+off where the run turns it off directly or where its character style alone
+would turn it on (a toggle a small-caps paragraph style cancels). Comment and
+footnote projection write it back as `w:smallCaps`, with `w:val="0"` for off.
+
 ### ECMA-PART1-17-16-22 — w:hyperlink container preservation under tracked changes
 
 - **Edition:** ECMA-376 5
@@ -1082,15 +1119,27 @@ decision.
 - **Part / Section:** Part 1 § 17.3.1.12
 - **Canonical URL:** https://ecma-international.org/publications-and-standards/standards/ecma-376/
 - **Schema reference:** `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:ind`
-- **Verified by:** packages/docx-core/src/generation/emit/properties.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/paragraph-layout.test.ts
+- **Verified by:** packages/docx-core/src/generation/emit/properties.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/paragraph-layout.test.ts; packages/docx-markdoc/src/create/paragraph-first-line-indent.test.ts; packages/docx-markdoc/src/create/paragraph-tab-stops.test.ts; packages/docx-markdoc/src/create/profile.ts; packages/docx-markdoc/src/create/run-in-headings.test.ts
 
 `w:ind` sets a paragraph's indentation. A `docx-markdoc create`
-`{% paragraph-layout %}` paragraph carries `w:left` and `w:hanging` in twips
-(`w:hanging` never larger than `w:left`, so the first line stays inside the
-text area). The read-back reads every attribute of a body paragraph's direct
-`w:ind`, and the build compares it with the source. Style-level indents,
-`w:start`/`w:end`, the character-unit attributes and `w:firstLine` are not
-written by `create`.
+`{% paragraph-layout %}` paragraph carries `w:left`, `w:firstLine` and
+`w:hanging` in twips (`w:hanging` never larger than `w:left`, so the first
+line stays inside the text area). `w:firstLine` and `w:hanging` are mutually
+exclusive (if both are present, `w:firstLine` is ignored), so `create`
+rejects a tag that asks for both, and `pull` writes no tag for an added or
+retyped paragraph that sets both (it reports the formatting instead). The
+read-back reads every attribute of a body paragraph's direct `w:ind`, and the
+build compares it with the source. A named paragraph style of the style
+profile carries its `w:left`, `w:firstLine` or `w:hanging` in its own
+`w:pPr`, under the same rules, and a tag's direct indents over the style's
+are held to them as a whole. An exhibit index built from a tag carries
+`w:left` and `w:hanging` of one size with a tab stop at the same position
+(see §17.3.1.38). A `##` or `###` heading level the profile's
+`headingFormats` indents carries `w:left` and `w:firstLine` in its heading
+style and the same two in its legal heading numbering level's `w:pPr`, so
+the label starts at the indent whichever of the two a reader applies.
+`w:start`/`w:end` and the character-unit
+attributes are not written by `create`.
 
 ### ECMA-PART1-17-3-1-13 — w:jc paragraph alignment
 
@@ -1131,6 +1180,48 @@ element that is already explicitly off is left alone.
 `w:keepNext` is a `CT_OnOff` property that keeps a paragraph on the same page
 as the next paragraph. `format_layout` sets or removes the direct element with
 the same on/off rules as `w:keepLines`.
+
+### ECMA-PART1-17-3-1-37 — w:tab custom tab stop
+
+- **Edition:** ECMA-376 5
+- **Part / Section:** Part 1 § 17.3.1.37
+- **Canonical URL:** https://ecma-international.org/publications-and-standards/standards/ecma-376/
+- **Schema reference:** `spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_TabStop`
+- **Verified by:** packages/docx-core/src/generation/emit/properties.ts; packages/docx-core/src/generation/validate-spec.ts; packages/docx-markdoc/src/create/theme.ts; packages/docx-markdoc/src/create/profile.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/paragraph-tab-stops.test.ts
+
+A `w:tab` inside `w:pPr/w:tabs` defines one custom tab stop: its alignment
+(`w:val`), its position (`w:pos`, in twips measured from the page margin) and
+an optional leader (`w:leader`). docx-core generation writes the `left`,
+`center`, `right` and `decimal` alignments of ST_TabJc and the `dot`, `hyphen`
+and `underscore` leaders of ST_TabTlc (`none` is left unwritten).
+`docx-markdoc create` writes each stop of a `{% paragraph-layout tabs="…" %}`,
+or of a named profile style's `tabs`, as one such `w:tab`, its position given
+in inches and written in twips. The read-back reads every direct tab stop of a
+body paragraph, and every stop of a named style, as
+`tab.<w:val>=<w:pos>[/<w:leader>]`, and the build compares it with the
+source and the profile. `bar`, `clear` and `num` stops and the `heavy` and
+`middleDot` leaders are not written by `create`.
+
+### ECMA-PART1-17-3-1-38 — w:tabs set of custom tab stops
+
+- **Edition:** ECMA-376 5
+- **Part / Section:** Part 1 § 17.3.1.38
+- **Canonical URL:** https://ecma-international.org/publications-and-standards/standards/ecma-376/
+- **Schema reference:** `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tabs`
+- **Verified by:** packages/docx-core/src/generation/emit/properties.ts; packages/docx-core/src/generation/validate-spec.ts; packages/docx-markdoc/src/create/theme.ts; packages/docx-markdoc/src/create/profile.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/paragraph-tab-stops.test.ts
+
+`w:tabs` holds the custom tab stops a paragraph's tab characters use; stops
+from the style hierarchy add to it, and a hanging indent (`w:ind w:hanging`)
+implicitly creates a stop at its position. `docx-markdoc create` writes a
+paragraph's `tabs` as its own `w:tabs`, in the order written. A paragraph in
+a named profile style with its own `tabs` writes only its own stops
+directly, adding them to the style's, as this merge rule says. The README's
+exhibit-index recipe puts `w:ind` `w:left` and `w:hanging` and one explicit
+left stop at the same position, so the title starts at the stop and a
+wrapped title continues under it; the explicit stop repeats the implicit
+one for readers that do not apply the hanging-indent rule. `pull` writes a
+body paragraph added in Word with direct stops in the tag's vocabulary as a
+`{% paragraph-layout tabs="…" %}`.
 
 ### ECMA-PART1-17-3-1-23 — w:pageBreakBefore start paragraph on next page
 
@@ -1274,14 +1365,20 @@ part. The emitter lives at
 - **Part / Section:** Part 1 § 17.7.4.17
 - **Canonical URL:** https://ecma-international.org/publications-and-standards/standards/ecma-376/
 - **Schema reference:** `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:style`
-- **Verified by:** packages/docx-core/src/generation/schema-enum-domains.ts; packages/docx-core/src/generation/emit/styles-part.ts; packages/docx-core/src/generation/validate-spec.ts
+- **Verified by:** packages/docx-core/src/generation/schema-enum-domains.ts; packages/docx-core/src/generation/emit/styles-part.ts; packages/docx-core/src/generation/validate-spec.ts; packages/docx-markdoc/src/create/named-paragraph-styles.test.ts; packages/docx-markdoc/src/create/cross-reference-style.test.ts
 
 Each declared `StyleSpec` becomes a `w:style` carrying `w:type`,
 `w:styleId`, `w:name`, optional `w:basedOn`/`w:next` links, and `w:pPr` /
 `w:rPr` built by the same shared property builders the body emitters use —
 so a style definition and direct formatting can never serialize a property
 differently. Dangling `basedOn`/`next`/paragraph references are rejected
-at spec validation, before any XML is built.
+at spec validation, before any XML is built. `docx-markdoc create` declares
+each named paragraph style of its style profile this way, based on Body Text
+or Normal and naming no next style, and reads every style it does not
+declare for itself back from styles.xml against the profile. Its
+`crossReference` key declares a character style with no `w:basedOn` and, in
+its `w:rPr`, a single underline or nothing; the read-back compares its run
+properties property by property.
 
 ### ECMA-PART1-17-7-5-1 — w:docDefaults document-default properties
 
@@ -1447,6 +1544,50 @@ baseline compatibility structure plus conditional even/odd-header and color
 scheme settings. This entry covers part presence and package wiring, not the
 Microsoft-specific meaning of compatibility mode value 15.
 
+### ECMA-PART1-11-3-10 — Main Document part located through the package relationship
+
+- **Edition:** ECMA-376 5
+- **Part / Section:** Part 1 § 11.3.10
+- **Canonical URL:** https://ecma-international.org/publications-and-standards/standards/ecma-376/
+- **Schema reference:** `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:document`
+- **Verified by:** packages/docx-core/src/primitives/part-paths.ts; packages/docx-core/src/primitives/part-paths.test.ts
+
+Part 1 §11.3.10 requires a package to contain a Main Document part that is
+the target of a relationship in the package-relationship item; the part name
+in the example (`word/document.xml`) is illustrative, not required. safe-docx
+locates the main document through the officeDocument relationship of
+`_rels/.rels` (Transitional or Strict relationship type) and reads, edits and
+saves it at that name, falling back to `word/document.xml` only when no
+relationship names an existing part.
+
+### ECMA-PART1-11-3-11 — Numbering Definitions part located through the main document
+
+- **Edition:** ECMA-376 5
+- **Part / Section:** Part 1 § 11.3.11
+- **Canonical URL:** https://ecma-international.org/publications-and-standards/standards/ecma-376/
+- **Schema reference:** `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:numbering`
+- **Verified by:** packages/docx-core/src/primitives/part-paths.ts; packages/docx-core/src/primitives/part-paths.test.ts; packages/docx-compare/src/tagged/relocatedDefinitionParts.test.ts
+
+Part 1 §11.3.11 makes the document's Numbering Definitions part the target of
+an implicit relationship from the Main Document part. safe-docx reads list
+definitions from, and writes resolved level property-change records back to,
+the part that relationship targets, so comparison and accept/reject act on
+the same part whatever its name.
+
+### ECMA-PART1-11-3-12 — Style Definitions part located through the main document
+
+- **Edition:** ECMA-376 5
+- **Part / Section:** Part 1 § 11.3.12
+- **Canonical URL:** https://ecma-international.org/publications-and-standards/standards/ecma-376/
+- **Schema reference:** `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:styles`
+- **Verified by:** packages/docx-core/src/primitives/part-paths.ts; packages/docx-core/src/primitives/part-paths.test.ts; packages/docx-compare/src/tagged/relocatedDefinitionParts.test.ts
+
+Part 1 §11.3.12 makes the document's Style Definitions part the target of an
+implicit relationship from the Main Document part. safe-docx reads styles
+from, and writes resolved style property-change records back to, the part
+that relationship targets, so comparison and accept/reject act on the same
+part whatever its name.
+
 ### ECMA-PART1-17-15-3-4 — w:compatSetting custom compatibility setting
 
 - **Edition:** ECMA-376 5
@@ -1533,7 +1674,7 @@ The NUMPAGES instruction follows the same emission discipline as PAGE
 - **Part / Section:** Part 1 § 17.16.5.45
 - **Canonical URL:** https://ecma-international.org/publications-and-standards/standards/ecma-376/
 - **Schema reference:** `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:instrText`
-- **Verified by:** packages/docx-core/src/shared/field-semantics.ts; packages/docx-core/src/shared/field-semantics.test.ts; packages/docx-core/src/primitives/field_evaluation.ts; packages/docx-core/test-primitives/field_evaluation.test.ts; packages/docx-compare/src/fieldComparisonSemantics.ts; packages/docx-compare/src/fieldComparisonSemantics.test.ts; packages/docx-compare/src/tagged/opaquePassthrough.ts; packages/docx-compare/src/tagged/ancillaryFieldSafety.ts; packages/docx-compare/src/tagged/ancillaryFieldSafety.test.ts; packages/docx-compare/src/tagged/taggedTreeSerializer.test.ts
+- **Verified by:** packages/docx-core/src/shared/field-semantics.ts; packages/docx-core/src/shared/field-semantics.test.ts; packages/docx-core/src/primitives/field_evaluation.ts; packages/docx-core/test-primitives/field_evaluation.test.ts; packages/docx-compare/src/fieldComparisonSemantics.ts; packages/docx-compare/src/fieldComparisonSemantics.test.ts; packages/docx-compare/src/tagged/opaquePassthrough.ts; packages/docx-compare/src/tagged/ancillaryFieldSafety.ts; packages/docx-compare/src/tagged/ancillaryFieldSafety.test.ts; packages/docx-compare/src/tagged/taggedTreeSerializer.test.ts; packages/docx-core/src/generation/emit/run.ts; packages/docx-core/src/generation/validate-spec.ts; packages/docx-core/src/generation/generation-toc-page-numbers.test.ts; packages/docx-markdoc/src/create/toc-page-numbers.ts; packages/docx-markdoc/src/create/toc-page-numbers.test.ts
 
 Tagged main-document publication classifies a self-contained PAGEREF instruction
 with one bookmark argument and a bounded switch vocabulary. When the complete
@@ -1543,6 +1684,15 @@ opt-in refresh primitive can mark its begin marker dirty for a layout-capable
 host, and TOC comparison uses the same instruction classifier to distinguish
 its volatile cached result. The unchanged-publication invariant does not claim
 pagination, cached-result correctness, or complete field-engine equivalence.
+
+PAGEREF "inserts the number of the page containing the specified bookmark", and
+`\h` "inserts a hyperlink to the bookmarked paragraph". Generation writes a
+`pageReference` inline as `PAGEREF <bookmark> \h` with the caller's cached
+result, only inside a table of contents opened with page numbers and only to a
+declared `_Toc` bookmark. Generation does not paginate either: docx-markdoc
+`create` measures each number from its LibreOffice render (the page on which
+the bookmarked paragraph starts), rebuilds with it until a render agrees, and
+otherwise fails; without a render the result is left empty.
 
 ### ECMA-PART1-17-16-5-63 — TC field emission for table-of-contents entries
 
@@ -1568,7 +1718,7 @@ backslash is refused rather than escaped.
 - **Part / Section:** Part 1 § 17.16.5.68
 - **Canonical URL:** https://ecma-international.org/publications-and-standards/standards/ecma-376/
 - **Schema reference:** `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:instrText`
-- **Verified by:** packages/docx-core/src/generation/emit/run.ts; packages/docx-core/src/generation/emit/paragraph.ts; packages/docx-core/src/generation/validate-spec.ts; packages/docx-core/src/generation/generation-table-of-contents.test.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/table-of-contents.test.ts
+- **Verified by:** packages/docx-core/src/generation/emit/run.ts; packages/docx-core/src/generation/emit/paragraph.ts; packages/docx-core/src/generation/validate-spec.ts; packages/docx-core/src/generation/generation-table-of-contents.test.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/table-of-contents.test.ts; packages/docx-core/src/generation/generation-toc-page-numbers.test.ts; packages/docx-markdoc/src/create/toc-page-numbers.test.ts
 
 A TOC field "builds a table of contents ... using the entries specified by TC
 fields" and "each table entry is a separate paragraph". Generation writes
@@ -1580,6 +1730,10 @@ update. Omitting page numbers keeps the result independent of page layout.
 `\f` is written without its identifier argument, so it selects the TC entries
 that carry no `\f` of their own; LibreOffice 26.2 lists exactly those entries when
 it updates the index (verified headless). Word's update was not checked here.
+With `pageNumbers`, generation writes `TOC \f \l "1-N"`, without `\n`, which
+"without page numbers" otherwise omits; each cached entry then ends in a tab
+and a PAGEREF field to the `_Toc` bookmark of the paragraph holding its TC
+entry, the form Word's own update writes, so an update keeps the page numbers.
 
 ### ECMA-PART1-17-16-5-51 — REF field instruction classification and preservation
 
@@ -1587,7 +1741,7 @@ it updates the index (verified headless). Word's update was not checked here.
 - **Part / Section:** Part 1 § 17.16.5.51
 - **Canonical URL:** https://ecma-international.org/publications-and-standards/standards/ecma-376/
 - **Schema reference:** `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:instrText`
-- **Verified by:** packages/docx-core/src/shared/field-semantics.ts; packages/docx-core/src/shared/field-semantics.test.ts; packages/docx-core/src/primitives/field_evaluation.ts; packages/docx-core/test-primitives/field_evaluation.test.ts; packages/docx-compare/src/fieldComparisonSemantics.ts; packages/docx-compare/src/fieldComparisonSemantics.test.ts; packages/docx-compare/src/tagged/opaquePassthrough.ts; packages/docx-compare/src/tagged/ancillaryFieldSafety.ts; packages/docx-compare/src/tagged/ancillaryFieldSafety.test.ts; packages/docx-compare/src/tagged/taggedTreeSerializer.test.ts; packages/docx-core/src/integration/nvca-coi-regression.test.ts; packages/docx-core/src/generation/emit/run.ts; packages/docx-core/src/primitives/numbering.ts; packages/docx-core/src/generation/generation-cross-references.test.ts; packages/docx-core/src/generation/generation-relative-cross-references.test.ts; packages/docx-markdoc/src/import.ts; packages/docx-markdoc/src/create/cross-references.test.ts; packages/docx-markdoc/src/create/relative-cross-references.test.ts
+- **Verified by:** packages/docx-core/src/shared/field-semantics.ts; packages/docx-core/src/shared/field-semantics.test.ts; packages/docx-core/src/primitives/field_evaluation.ts; packages/docx-core/test-primitives/field_evaluation.test.ts; packages/docx-compare/src/fieldComparisonSemantics.ts; packages/docx-compare/src/fieldComparisonSemantics.test.ts; packages/docx-compare/src/tagged/opaquePassthrough.ts; packages/docx-compare/src/tagged/ancillaryFieldSafety.ts; packages/docx-compare/src/tagged/ancillaryFieldSafety.test.ts; packages/docx-compare/src/tagged/taggedTreeSerializer.test.ts; packages/docx-core/src/integration/nvca-coi-regression.test.ts; packages/docx-core/src/generation/emit/run.ts; packages/docx-core/src/primitives/numbering.ts; packages/docx-core/src/generation/generation-cross-references.test.ts; packages/docx-core/src/generation/generation-relative-cross-references.test.ts; packages/docx-markdoc/src/import.ts; packages/docx-markdoc/src/create/cross-references.test.ts; packages/docx-markdoc/src/create/relative-cross-references.test.ts; packages/docx-markdoc/src/create/cross-reference-style.test.ts
 
 Tagged main-document publication classifies a self-contained REF instruction with
 one bookmark argument and a bounded switch vocabulary; the `\d` switch requires
@@ -1680,11 +1834,24 @@ silently reflows fixed designs.
 - **Part / Section:** Part 1 § 17.4.38
 - **Canonical URL:** https://ecma-international.org/publications-and-standards/standards/ecma-376/
 - **Schema reference:** `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tblBorders`
-- **Verified by:** packages/docx-core/src/generation/emit/table.ts
+- **Verified by:** packages/docx-core/src/generation/emit/table.ts; packages/docx-markdoc/src/create/theme.ts; packages/docx-markdoc/src/create/table-borders.test.ts
 
 Declared table borders emit as a `w:tblBorders` collection whose edges
 appear in the `CT_TblBorders` sequence (top, left, bottom, right, insideH,
 insideV) with explicit size/space/color on every edge.
+
+### ECMA-PART1-17-4-60 — w:tblPrEx table-level property exceptions
+
+- **Edition:** ECMA-376 5
+- **Part / Section:** Part 1 § 17.4.60
+- **Canonical URL:** https://ecma-international.org/publications-and-standards/standards/ecma-376/
+- **Schema reference:** `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tblPrEx`
+- **Verified by:** packages/docx-markdoc/src/create/pull-docx.ts; packages/docx-markdoc/src/create/table-borders.test.ts
+
+A row's `w:tblPrEx` overrides the table's properties for that row, borders
+and cell margins among them, so docx-markdoc pull compares each row's
+exceptions with the base and reports a changed one as a table-structure
+edit rather than writing it back.
 
 ### ECMA-PART1-17-4-48 — w:tblGrid table grid emission
 
@@ -1991,6 +2158,37 @@ numbered at that level. Label resolution honors a style-derived number only
 when this link agrees with the paragraph's nearest numbered style; a level
 `w:pStyle` without the style's own `w:numPr` numbers nothing.
 
+### ECMA-PART1-17-9-24 — w:rPr numbering-level run properties
+
+- **Edition:** ECMA-376 5
+- **Part / Section:** Part 1 § 17.9.24
+- **Canonical URL:** https://ecma-international.org/publications-and-standards/standards/ecma-376/
+- **Schema reference:** `spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_Lvl`
+- **Verified by:** packages/docx-core/src/generation/emit/numbering-part.ts; packages/docx-markdoc/src/create/profile.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/heading-formats.test.ts
+
+A level's `w:rPr` formats its numbering symbol (the label), over the run
+properties the label otherwise takes from its paragraph (the paragraph
+style and the paragraph mark). Generation writes a level's run properties
+through the shared rPr builder. `docx-markdoc create` writes `w:u
+w:val="none"` there to keep a legal heading's label plain under a heading
+style that underlines its text, or a single underline to underline the label
+alone, and reads the label's effective formatting back as the level's run
+properties over the heading style's.
+
+### ECMA-PART1-17-3-2-40 — w:u run underline
+
+- **Edition:** ECMA-376 5
+- **Part / Section:** Part 1 § 17.3.2.40
+- **Canonical URL:** https://ecma-international.org/publications-and-standards/standards/ecma-376/
+- **Schema reference:** `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:u`
+- **Verified by:** packages/docx-core/src/generation/emit/properties.ts; packages/docx-markdoc/src/create/profile.ts; packages/docx-markdoc/src/create/heading-formats.test.ts
+
+Part 1 §17.3.2.40 defines `w:u` as the underline of a run, with `w:val`
+naming its pattern; `none` means no underline. Being no toggle property, the
+nearest declaration replaces the value. Generation writes `single`,
+`double` or `none`; `docx-markdoc create` uses `none` on a numbering level to
+take a heading style's underline off its label.
+
 ### ECMA-PART1-17-9-22 — w:pPr numbering-level paragraph properties
 
 - **Edition:** ECMA-376 5
@@ -2098,6 +2296,36 @@ shows `0` (recorded in `scripts/oracle/word/evidence/issue-1236-word-16.114.json
 `deeperLevelPlaceholders`), so generated cross-references to such a level are
 refused (`resolveReferenceNumber` in `packages/docx-core/src/primitives/numbering.ts`).
 
+### ECMA-PART1-17-18-2 — ST_Border no-line border values
+
+- **Edition:** ECMA-376 5
+- **Part / Section:** Part 1 § 17.18.2
+- **Canonical URL:** https://ecma-international.org/publications-and-standards/standards/ecma-376/
+- **Schema reference:** `spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:ST_Border`
+- **Verified by:** packages/docx-markdoc/src/create/theme.ts; packages/docx-markdoc/src/create/pull-docx.ts; packages/docx-markdoc/src/create/table-borders.test.ts
+
+The type lists two values that draw no line, `nil` and `none` (both "No
+Border"). A created table with `borders="outer"` or `borders="none"` writes
+each edge without a line as `w:val="none"` instead of leaving the edge out,
+because an omitted `w:tblBorders` edge takes the table style's border
+(17.4.38). `pull` reads `nil` and `none` alike, and an omitted edge as no
+line only when no default table style declares a border (#1197).
+
+### ECMA-PART1-17-18-33 — ST_FtnEdn special footnote and endnote types
+
+- **Edition:** ECMA-376 5
+- **Part / Section:** Part 1 § 17.18.33
+- **Canonical URL:** https://ecma-international.org/publications-and-standards/standards/ecma-376/
+- **Schema reference:** `spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:ST_FtnEdn`
+- **Verified by:** packages/docx-core/src/primitives/footnotes.ts; packages/docx-core/src/primitives/reserved_footnote_types.test.ts
+
+The type lists `normal` and three special notes the application places
+itself: `separator`, `continuationSeparator` ("placed between the main text
+contents and the continued footnotes/endnotes on all subsequent pages") and
+`continuationNotice` ("placed on the bottom of each page where the note shall
+continue"). `isReservedFootnote` treats all three as reserved, so footnote
+listing and display numbering skip them (#1588).
+
 ### ECMA-PART1-17-18-59 — ST_NumberFormat alphabetic list numbers
 
 - **Edition:** ECMA-376 5
@@ -2131,11 +2359,13 @@ readers never fall back to divergent defaults.
 - **Part / Section:** Part 1 § 17.9.28
 - **Canonical URL:** https://ecma-international.org/publications-and-standards/standards/ecma-376/
 - **Schema reference:** `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:suff`
-- **Verified by:** packages/docx-core/src/generation/emit/numbering-part.ts; packages/docx-core/src/generation/validate-spec.ts
+- **Verified by:** packages/docx-core/src/generation/emit/numbering-part.ts; packages/docx-core/src/generation/validate-spec.ts; packages/docx-markdoc/src/create/list-numbering.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/run-in-headings.test.ts
 
 A declared suffix (tab/space/nothing) emits at its CT_Lvl position; when
 absent the element is omitted and readers apply the spec default (tab),
-matching the read-side parser's assumption.
+matching the read-side parser's assumption. `docx-markdoc create` writes
+`space` after a legal heading label, and `tab` for a level the style
+profile runs in, and reads the suffix back (`tab` when absent).
 
 ### ECMA-PART1-17-9-12 — w:multiLevelType abstract definition type
 
@@ -2687,7 +2917,7 @@ characters with the same appearance.
 - **Part / Section:** Part 1 § 17.3.3.32
 - **Canonical URL:** https://ecma-international.org/publications-and-standards/standards/ecma-376/
 - **Schema reference:** `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tab`
-- **Verified by:** packages/docx-compare/src/fieldComparisonSemantics.ts; packages/docx-compare/src/tagged/trackChangesAcceptorAst.ts; packages/docx-compare/src/tagged/pipeline.ts; packages/docx-compare/src/tagged/taggedTreeSerializer.ts; packages/docx-compare/src/tagged/publicationGateLayoutTopology.test.ts
+- **Verified by:** packages/docx-compare/src/fieldComparisonSemantics.ts; packages/docx-compare/src/tagged/trackChangesAcceptorAst.ts; packages/docx-compare/src/tagged/pipeline.ts; packages/docx-compare/src/tagged/taggedTreeSerializer.ts; packages/docx-compare/src/tagged/publicationGateLayoutTopology.test.ts; packages/docx-markdoc/src/create/theme.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/paragraph-tab-stops.test.ts
 
 Part 1 §17.3.3.32 defines run-content `w:tab` as a tab character. The tagged
 publication gate projects it to U+0009, the character a literal tab inside
@@ -2700,6 +2930,12 @@ removed tab at its own text offset rather than carrying the revised tabs into
 both projections.
 The claim is bounded to the comparison publication gate's text projection: it says a dropped or
 added element changes the projection, not how the character is laid out or rendered.
+
+`docx-markdoc create` writes each TAB character of a `{% paragraph-layout %}`
+paragraph as a `w:tab` run, and its read-back reads it back as U+0009,
+compared exactly with the source. Because a literal tab inside `w:t` reads
+back as the same character, the layout comparison also counts the
+paragraph's `w:tab` runs against the source's TABs.
 
 ### ECMA-PART1-17-3-3-1 — Break run content (w:br)
 
@@ -2811,6 +3047,22 @@ Accept keeps an inserted cell and drops the marker. Reject removes it with the s
 - **Verified by:** packages/docx-core/src/primitives/table_cell_revisions.ts; packages/docx-core/src/primitives/accept_changes.ts; packages/docx-core/src/primitives/reject_changes.ts; packages/docx-core/src/primitives/table_cell_revisions.test.ts; packages/docx-core/src/integration/advanced-revision-classification.test.ts
 
 Accept selects `vMerge`; reject selects `vMergeOrig`. The annotation values map to live vertical-merge states; an absent state removes the merge.
+
+### ECMA-PART1-22-1-2-87 — Office Math run (m:r) keeps m:rPr before w:rPr
+
+- **Edition:** ECMA-376 5
+- **Part / Section:** Part 1 § 22.1.2.87
+- **Canonical URL:** https://ecma-international.org/publications-and-standards/standards/ecma-376/
+- **Schema reference:** `spec-compliance/ecma-376/schemas/transitional/shared-math.xsd#type:CT_R`
+- **Verified by:** packages/docx-compare/src/tagged/taggedTreeConstruction.ts; packages/docx-compare/src/tagged/taggedTreeSerializer.ts; packages/docx-compare/src/tagged/mathRunPropertyOrder.test.ts
+
+Part 1 §22.1.2.87 defines `m:r` as a run of mathematical text. Its CT_R content
+model (§A.6.1) is a sequence: the math run properties `m:rPr`, then the
+WordprocessingML run properties `w:EG_RPr`, then the run content. `m:r` shares
+the local name `r` with `w:r`, so the comparator tells the two apart by
+namespace. It preserves `m:rPr` before `w:rPr` in correctly ordered input,
+in changed and unchanged equations alike, instead of hoisting `w:rPr` first
+as it does for a WordprocessingML run.
 
 ## Non-Goals
 

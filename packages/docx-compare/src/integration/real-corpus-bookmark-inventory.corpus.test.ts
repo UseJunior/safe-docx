@@ -21,10 +21,9 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DOMParser, type Element as XmlElement } from '@xmldom/xmldom';
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { compareDocumentsAtomizer } from '../tagged/pipeline.js';
 import { acceptAllChanges, rejectAllChanges } from '../tagged/trackChangesAcceptorAst.js';
-import { testAllure } from '../testing/allure-test.js';
 import { stripXmlLeadingNoise } from '@usejunior/docx-core';
 import { emptyRevisionWrapperIds } from '../testing/revisionWrapperShape.js';
 import {
@@ -34,22 +33,6 @@ import {
 } from './real-corpus-fixtures.js';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-const TEST_FEATURE = 'docx-comparison';
-
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({
-    feature: TEST_FEATURE,
-    story: 'Word-Authored Agreement Bookmark Inventory',
-    severity: 'critical',
-  })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.6.1' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.6.2' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.14' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.18' },
-  );
-
 function attr(element: XmlElement, name: string): string | null {
   return element.getAttribute(`w:${name}`) ?? element.getAttributeNS(W_NS, name);
 }
@@ -115,7 +98,11 @@ const corpusAvailability = resolveRealCorpusAvailability(corpusRoot);
 
 describe.skipIf(!corpusAvailability.available)('real-corpus bookmark inventory under accept/reject', () => {
   for (const entry of corpusAvailability.entries) {
-    test.openspec('Reject All restores the original bookmark names and Accept All yields the revised ones')(
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+    test(
       `${entry.id} × tagged-spine × paragraph-deletion bookmark inventory`,
       async () => {
         const original = readFileSync(join(corpusRoot, entry.id, 'source.docx'));

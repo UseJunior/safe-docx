@@ -6,7 +6,7 @@ below maps a stable serial ID to a section identifier, a vendored schema
 declaration, and the prose summary that appears in `CONFORMANCE.md`.
 
 The format is independent of any change-management tool so the registry can
-outlive a future migration off OpenSpec. Entries are parsed by
+keep normative citations independent of design history. Entries are parsed by
 `scripts/check_conformance_citations.mjs` and rendered into
 `spec-compliance/CONFORMANCE.md` by `scripts/generate_conformance_doc.mjs`.
 
@@ -37,13 +37,18 @@ part: 1
 section: "17.3.1.27"
 url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
 schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:pStyle
-verifiedBy: packages/docx-markdoc/src/greenfield.ts; packages/docx-markdoc/src/greenfield.test.ts
+verifiedBy: packages/docx-markdoc/src/greenfield.ts; packages/docx-markdoc/src/greenfield.test.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/named-paragraph-styles.test.ts
 ```
 
 Part 1 §17.3.1.27 defines `w:pStyle` as a paragraph's referenced style. The
 greenfield compiler resolves each canonical body role to an explicit style ID,
 requires that ID in the template style table, emits it under `w:pPr`, and
 reloads the package to verify the resolved body/style projection.
+`docx-markdoc create` writes a `{% paragraph-layout style="…" %}` paragraph
+with `w:pStyle` naming a named paragraph style of the style profile, which it
+declares in styles.xml; a name the profile does not define fails before any
+output. The read-back reads a body paragraph's `w:pStyle` when it is not one
+of create's own styles, and the build compares it with the source.
 
 ## [ECMA-PART1-17-3-2-25] w:r run content model excludes revision wrappers
 
@@ -71,7 +76,7 @@ part: 1
 section: "17.3.2.29"
 url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
 schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:rStyle
-verifiedBy: packages/docx-markdoc/src/import.ts; packages/docx-core/src/primitives/comments.ts; packages/docx-core/src/primitives/footnotes.ts; packages/docx-markdoc/src/annotation-roundtrip.test.ts
+verifiedBy: packages/docx-markdoc/src/import.ts; packages/docx-core/src/primitives/comments.ts; packages/docx-core/src/primitives/footnotes.ts; packages/docx-markdoc/src/annotation-roundtrip.test.ts; packages/docx-core/src/generation/emit/properties.ts; packages/docx-core/src/generation/validate-spec.ts; packages/docx-core/src/generation/generation-cross-references.test.ts; packages/docx-markdoc/src/create/cross-reference-style.test.ts
 ```
 
 Part 1 §17.3.2.29 defines `w:rStyle` as the character style applied to a run.
@@ -79,7 +84,12 @@ safe-docx admits resolvable named styles in imported annotation bodies, retains
 their style identifiers in the canonical representation, and re-emits those
 identifiers when projecting the annotation as a comment or footnote. Missing
 non-character, and cyclic style chains remain outside the admitted subset and
-fail closed.
+fail closed. Generation writes a text run's or a number cross-reference's
+`characterStyleId` as `w:rStyle`, first in its `w:rPr`, and refuses one that
+names no declared character style; on a cross-reference it sits on every run
+of the field. `docx-markdoc create` applies a style profile's
+`crossReference` character style this way and reads each field's run styles
+back.
 
 ## [ECMA-PART1-17-3-2-38] Run font size
 
@@ -689,6 +699,25 @@ characters only. `docx-markdoc import` admits it in an annotation body when
 the run or paragraph holds no complex-script text, where it changes
 nothing.
 
+## [ECMA-PART1-17-3-2-33] w:smallCaps small caps in annotation bodies
+
+```yaml
+edition: 5
+part: 1
+section: "17.3.2.33"
+url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
+schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:smallCaps
+verifiedBy: packages/docx-core/src/primitives/comments.ts; packages/docx-core/src/primitives/footnotes.ts; packages/docx-markdoc/src/import.ts; packages/docx-markdoc/src/annotation-smallcaps.test.ts
+```
+
+Part 1 §17.3.2.33 defines `w:smallCaps` as a toggle property (§17.7.3) that
+displays the run's lowercase letters as smaller capitals without changing the
+characters. `docx-markdoc import` admits `w:smallCaps` in an annotation body
+and keeps the run's effective value on the annotation run: on, or an explicit
+off where the run turns it off directly or where its character style alone
+would turn it on (a toggle a small-caps paragraph style cancels). Comment and
+footnote projection write it back as `w:smallCaps`, with `w:val="0"` for off.
+
 ## [ECMA-PART1-17-16-22] w:hyperlink container preservation under tracked changes
 
 ```yaml
@@ -1080,16 +1109,28 @@ part: 1
 section: "17.3.1.12"
 url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
 schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:ind
-verifiedBy: packages/docx-core/src/generation/emit/properties.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/paragraph-layout.test.ts
+verifiedBy: packages/docx-core/src/generation/emit/properties.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/paragraph-layout.test.ts; packages/docx-markdoc/src/create/paragraph-first-line-indent.test.ts; packages/docx-markdoc/src/create/paragraph-tab-stops.test.ts; packages/docx-markdoc/src/create/profile.ts; packages/docx-markdoc/src/create/run-in-headings.test.ts
 ```
 
 `w:ind` sets a paragraph's indentation. A `docx-markdoc create`
-`{% paragraph-layout %}` paragraph carries `w:left` and `w:hanging` in twips
-(`w:hanging` never larger than `w:left`, so the first line stays inside the
-text area). The read-back reads every attribute of a body paragraph's direct
-`w:ind`, and the build compares it with the source. Style-level indents,
-`w:start`/`w:end`, the character-unit attributes and `w:firstLine` are not
-written by `create`.
+`{% paragraph-layout %}` paragraph carries `w:left`, `w:firstLine` and
+`w:hanging` in twips (`w:hanging` never larger than `w:left`, so the first
+line stays inside the text area). `w:firstLine` and `w:hanging` are mutually
+exclusive (if both are present, `w:firstLine` is ignored), so `create`
+rejects a tag that asks for both, and `pull` writes no tag for an added or
+retyped paragraph that sets both (it reports the formatting instead). The
+read-back reads every attribute of a body paragraph's direct `w:ind`, and the
+build compares it with the source. A named paragraph style of the style
+profile carries its `w:left`, `w:firstLine` or `w:hanging` in its own
+`w:pPr`, under the same rules, and a tag's direct indents over the style's
+are held to them as a whole. An exhibit index built from a tag carries
+`w:left` and `w:hanging` of one size with a tab stop at the same position
+(see §17.3.1.38). A `##` or `###` heading level the profile's
+`headingFormats` indents carries `w:left` and `w:firstLine` in its heading
+style and the same two in its legal heading numbering level's `w:pPr`, so
+the label starts at the indent whichever of the two a reader applies.
+`w:start`/`w:end` and the character-unit
+attributes are not written by `create`.
 
 ## [ECMA-PART1-17-3-1-13] w:jc paragraph alignment
 
@@ -1139,6 +1180,54 @@ verifiedBy: packages/docx-core/src/primitives/layout.ts; packages/docx-mcp/src/t
 `w:keepNext` is a `CT_OnOff` property that keeps a paragraph on the same page
 as the next paragraph. `format_layout` sets or removes the direct element with
 the same on/off rules as `w:keepLines`.
+
+## [ECMA-PART1-17-3-1-37] w:tab custom tab stop
+
+```yaml
+edition: 5
+part: 1
+section: "17.3.1.37"
+url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
+schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_TabStop
+verifiedBy: packages/docx-core/src/generation/emit/properties.ts; packages/docx-core/src/generation/validate-spec.ts; packages/docx-markdoc/src/create/theme.ts; packages/docx-markdoc/src/create/profile.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/paragraph-tab-stops.test.ts
+```
+
+A `w:tab` inside `w:pPr/w:tabs` defines one custom tab stop: its alignment
+(`w:val`), its position (`w:pos`, in twips measured from the page margin) and
+an optional leader (`w:leader`). docx-core generation writes the `left`,
+`center`, `right` and `decimal` alignments of ST_TabJc and the `dot`, `hyphen`
+and `underscore` leaders of ST_TabTlc (`none` is left unwritten).
+`docx-markdoc create` writes each stop of a `{% paragraph-layout tabs="…" %}`,
+or of a named profile style's `tabs`, as one such `w:tab`, its position given
+in inches and written in twips. The read-back reads every direct tab stop of a
+body paragraph, and every stop of a named style, as
+`tab.<w:val>=<w:pos>[/<w:leader>]`, and the build compares it with the
+source and the profile. `bar`, `clear` and `num` stops and the `heavy` and
+`middleDot` leaders are not written by `create`.
+
+## [ECMA-PART1-17-3-1-38] w:tabs set of custom tab stops
+
+```yaml
+edition: 5
+part: 1
+section: "17.3.1.38"
+url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
+schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tabs
+verifiedBy: packages/docx-core/src/generation/emit/properties.ts; packages/docx-core/src/generation/validate-spec.ts; packages/docx-markdoc/src/create/theme.ts; packages/docx-markdoc/src/create/profile.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/paragraph-tab-stops.test.ts
+```
+
+`w:tabs` holds the custom tab stops a paragraph's tab characters use; stops
+from the style hierarchy add to it, and a hanging indent (`w:ind w:hanging`)
+implicitly creates a stop at its position. `docx-markdoc create` writes a
+paragraph's `tabs` as its own `w:tabs`, in the order written. A paragraph in
+a named profile style with its own `tabs` writes only its own stops
+directly, adding them to the style's, as this merge rule says. The README's
+exhibit-index recipe puts `w:ind` `w:left` and `w:hanging` and one explicit
+left stop at the same position, so the title starts at the stop and a
+wrapped title continues under it; the explicit stop repeats the implicit
+one for readers that do not apply the hanging-indent rule. `pull` writes a
+body paragraph added in Word with direct stops in the tag's vocabulary as a
+`{% paragraph-layout tabs="…" %}`.
 
 ## [ECMA-PART1-17-3-1-23] w:pageBreakBefore start paragraph on next page
 
@@ -1311,7 +1400,7 @@ part: 1
 section: "17.7.4.17"
 url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
 schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:style
-verifiedBy: packages/docx-core/src/generation/schema-enum-domains.ts; packages/docx-core/src/generation/emit/styles-part.ts; packages/docx-core/src/generation/validate-spec.ts
+verifiedBy: packages/docx-core/src/generation/schema-enum-domains.ts; packages/docx-core/src/generation/emit/styles-part.ts; packages/docx-core/src/generation/validate-spec.ts; packages/docx-markdoc/src/create/named-paragraph-styles.test.ts; packages/docx-markdoc/src/create/cross-reference-style.test.ts
 ```
 
 Each declared `StyleSpec` becomes a `w:style` carrying `w:type`,
@@ -1319,7 +1408,13 @@ Each declared `StyleSpec` becomes a `w:style` carrying `w:type`,
 `w:rPr` built by the same shared property builders the body emitters use —
 so a style definition and direct formatting can never serialize a property
 differently. Dangling `basedOn`/`next`/paragraph references are rejected
-at spec validation, before any XML is built.
+at spec validation, before any XML is built. `docx-markdoc create` declares
+each named paragraph style of its style profile this way, based on Body Text
+or Normal and naming no next style, and reads every style it does not
+declare for itself back from styles.xml against the profile. Its
+`crossReference` key declares a character style with no `w:basedOn` and, in
+its `w:rPr`, a single underline or nothing; the read-back compares its run
+properties property by property.
 
 ## [ECMA-PART1-17-7-5-1] w:docDefaults document-default properties
 
@@ -1515,6 +1610,59 @@ baseline compatibility structure plus conditional even/odd-header and color
 scheme settings. This entry covers part presence and package wiring, not the
 Microsoft-specific meaning of compatibility mode value 15.
 
+## [ECMA-PART1-11-3-10] Main Document part located through the package relationship
+
+```yaml
+edition: 5
+part: 1
+section: "11.3.10"
+url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
+schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:document
+verifiedBy: packages/docx-core/src/primitives/part-paths.ts; packages/docx-core/src/primitives/part-paths.test.ts
+```
+
+Part 1 §11.3.10 requires a package to contain a Main Document part that is
+the target of a relationship in the package-relationship item; the part name
+in the example (`word/document.xml`) is illustrative, not required. safe-docx
+locates the main document through the officeDocument relationship of
+`_rels/.rels` (Transitional or Strict relationship type) and reads, edits and
+saves it at that name, falling back to `word/document.xml` only when no
+relationship names an existing part.
+
+## [ECMA-PART1-11-3-11] Numbering Definitions part located through the main document
+
+```yaml
+edition: 5
+part: 1
+section: "11.3.11"
+url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
+schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:numbering
+verifiedBy: packages/docx-core/src/primitives/part-paths.ts; packages/docx-core/src/primitives/part-paths.test.ts; packages/docx-compare/src/tagged/relocatedDefinitionParts.test.ts
+```
+
+Part 1 §11.3.11 makes the document's Numbering Definitions part the target of
+an implicit relationship from the Main Document part. safe-docx reads list
+definitions from, and writes resolved level property-change records back to,
+the part that relationship targets, so comparison and accept/reject act on
+the same part whatever its name.
+
+## [ECMA-PART1-11-3-12] Style Definitions part located through the main document
+
+```yaml
+edition: 5
+part: 1
+section: "11.3.12"
+url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
+schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:styles
+verifiedBy: packages/docx-core/src/primitives/part-paths.ts; packages/docx-core/src/primitives/part-paths.test.ts; packages/docx-compare/src/tagged/relocatedDefinitionParts.test.ts
+```
+
+Part 1 §11.3.12 makes the document's Style Definitions part the target of an
+implicit relationship from the Main Document part. safe-docx reads styles
+from, and writes resolved style property-change records back to, the part
+that relationship targets, so comparison and accept/reject act on the same
+part whatever its name.
+
 ## [ECMA-PART1-17-15-3-4] w:compatSetting custom compatibility setting
 
 ```yaml
@@ -1621,7 +1769,7 @@ part: 1
 section: "17.16.5.45"
 url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
 schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:instrText
-verifiedBy: packages/docx-core/src/shared/field-semantics.ts; packages/docx-core/src/shared/field-semantics.test.ts; packages/docx-core/src/primitives/field_evaluation.ts; packages/docx-core/test-primitives/field_evaluation.test.ts; packages/docx-compare/src/fieldComparisonSemantics.ts; packages/docx-compare/src/fieldComparisonSemantics.test.ts; packages/docx-compare/src/tagged/opaquePassthrough.ts; packages/docx-compare/src/tagged/ancillaryFieldSafety.ts; packages/docx-compare/src/tagged/ancillaryFieldSafety.test.ts; packages/docx-compare/src/tagged/taggedTreeSerializer.test.ts
+verifiedBy: packages/docx-core/src/shared/field-semantics.ts; packages/docx-core/src/shared/field-semantics.test.ts; packages/docx-core/src/primitives/field_evaluation.ts; packages/docx-core/test-primitives/field_evaluation.test.ts; packages/docx-compare/src/fieldComparisonSemantics.ts; packages/docx-compare/src/fieldComparisonSemantics.test.ts; packages/docx-compare/src/tagged/opaquePassthrough.ts; packages/docx-compare/src/tagged/ancillaryFieldSafety.ts; packages/docx-compare/src/tagged/ancillaryFieldSafety.test.ts; packages/docx-compare/src/tagged/taggedTreeSerializer.test.ts; packages/docx-core/src/generation/emit/run.ts; packages/docx-core/src/generation/validate-spec.ts; packages/docx-core/src/generation/generation-toc-page-numbers.test.ts; packages/docx-markdoc/src/create/toc-page-numbers.ts; packages/docx-markdoc/src/create/toc-page-numbers.test.ts
 ```
 
 Tagged main-document publication classifies a self-contained PAGEREF instruction
@@ -1632,6 +1780,15 @@ opt-in refresh primitive can mark its begin marker dirty for a layout-capable
 host, and TOC comparison uses the same instruction classifier to distinguish
 its volatile cached result. The unchanged-publication invariant does not claim
 pagination, cached-result correctness, or complete field-engine equivalence.
+
+PAGEREF "inserts the number of the page containing the specified bookmark", and
+`\h` "inserts a hyperlink to the bookmarked paragraph". Generation writes a
+`pageReference` inline as `PAGEREF <bookmark> \h` with the caller's cached
+result, only inside a table of contents opened with page numbers and only to a
+declared `_Toc` bookmark. Generation does not paginate either: docx-markdoc
+`create` measures each number from its LibreOffice render (the page on which
+the bookmarked paragraph starts), rebuilds with it until a render agrees, and
+otherwise fails; without a render the result is left empty.
 
 ## [ECMA-PART1-17-16-5-63] TC field emission for table-of-contents entries
 
@@ -1662,7 +1819,7 @@ part: 1
 section: "17.16.5.68"
 url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
 schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:instrText
-verifiedBy: packages/docx-core/src/generation/emit/run.ts; packages/docx-core/src/generation/emit/paragraph.ts; packages/docx-core/src/generation/validate-spec.ts; packages/docx-core/src/generation/generation-table-of-contents.test.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/table-of-contents.test.ts
+verifiedBy: packages/docx-core/src/generation/emit/run.ts; packages/docx-core/src/generation/emit/paragraph.ts; packages/docx-core/src/generation/validate-spec.ts; packages/docx-core/src/generation/generation-table-of-contents.test.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/table-of-contents.test.ts; packages/docx-core/src/generation/generation-toc-page-numbers.test.ts; packages/docx-markdoc/src/create/toc-page-numbers.test.ts
 ```
 
 A TOC field "builds a table of contents ... using the entries specified by TC
@@ -1675,6 +1832,10 @@ update. Omitting page numbers keeps the result independent of page layout.
 `\f` is written without its identifier argument, so it selects the TC entries
 that carry no `\f` of their own; LibreOffice 26.2 lists exactly those entries when
 it updates the index (verified headless). Word's update was not checked here.
+With `pageNumbers`, generation writes `TOC \f \l "1-N"`, without `\n`, which
+"without page numbers" otherwise omits; each cached entry then ends in a tab
+and a PAGEREF field to the `_Toc` bookmark of the paragraph holding its TC
+entry, the form Word's own update writes, so an update keeps the page numbers.
 
 ## [ECMA-PART1-17-16-5-51] REF field instruction classification and preservation
 
@@ -1684,7 +1845,7 @@ part: 1
 section: "17.16.5.51"
 url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
 schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:instrText
-verifiedBy: packages/docx-core/src/shared/field-semantics.ts; packages/docx-core/src/shared/field-semantics.test.ts; packages/docx-core/src/primitives/field_evaluation.ts; packages/docx-core/test-primitives/field_evaluation.test.ts; packages/docx-compare/src/fieldComparisonSemantics.ts; packages/docx-compare/src/fieldComparisonSemantics.test.ts; packages/docx-compare/src/tagged/opaquePassthrough.ts; packages/docx-compare/src/tagged/ancillaryFieldSafety.ts; packages/docx-compare/src/tagged/ancillaryFieldSafety.test.ts; packages/docx-compare/src/tagged/taggedTreeSerializer.test.ts; packages/docx-core/src/integration/nvca-coi-regression.test.ts; packages/docx-core/src/generation/emit/run.ts; packages/docx-core/src/primitives/numbering.ts; packages/docx-core/src/generation/generation-cross-references.test.ts; packages/docx-core/src/generation/generation-relative-cross-references.test.ts; packages/docx-markdoc/src/import.ts; packages/docx-markdoc/src/create/cross-references.test.ts; packages/docx-markdoc/src/create/relative-cross-references.test.ts
+verifiedBy: packages/docx-core/src/shared/field-semantics.ts; packages/docx-core/src/shared/field-semantics.test.ts; packages/docx-core/src/primitives/field_evaluation.ts; packages/docx-core/test-primitives/field_evaluation.test.ts; packages/docx-compare/src/fieldComparisonSemantics.ts; packages/docx-compare/src/fieldComparisonSemantics.test.ts; packages/docx-compare/src/tagged/opaquePassthrough.ts; packages/docx-compare/src/tagged/ancillaryFieldSafety.ts; packages/docx-compare/src/tagged/ancillaryFieldSafety.test.ts; packages/docx-compare/src/tagged/taggedTreeSerializer.test.ts; packages/docx-core/src/integration/nvca-coi-regression.test.ts; packages/docx-core/src/generation/emit/run.ts; packages/docx-core/src/primitives/numbering.ts; packages/docx-core/src/generation/generation-cross-references.test.ts; packages/docx-core/src/generation/generation-relative-cross-references.test.ts; packages/docx-markdoc/src/import.ts; packages/docx-markdoc/src/create/cross-references.test.ts; packages/docx-markdoc/src/create/relative-cross-references.test.ts; packages/docx-markdoc/src/create/cross-reference-style.test.ts
 ```
 
 Tagged main-document publication classifies a self-contained REF instruction with
@@ -1792,12 +1953,28 @@ part: 1
 section: "17.4.38"
 url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
 schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tblBorders
-verifiedBy: packages/docx-core/src/generation/emit/table.ts
+verifiedBy: packages/docx-core/src/generation/emit/table.ts; packages/docx-markdoc/src/create/theme.ts; packages/docx-markdoc/src/create/table-borders.test.ts
 ```
 
 Declared table borders emit as a `w:tblBorders` collection whose edges
 appear in the `CT_TblBorders` sequence (top, left, bottom, right, insideH,
 insideV) with explicit size/space/color on every edge.
+
+## [ECMA-PART1-17-4-60] w:tblPrEx table-level property exceptions
+
+```yaml
+edition: 5
+part: 1
+section: "17.4.60"
+url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
+schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tblPrEx
+verifiedBy: packages/docx-markdoc/src/create/pull-docx.ts; packages/docx-markdoc/src/create/table-borders.test.ts
+```
+
+A row's `w:tblPrEx` overrides the table's properties for that row, borders
+and cell margins among them, so docx-markdoc pull compares each row's
+exceptions with the base and reports a changed one as a table-structure
+edit rather than writing it back.
 
 ## [ECMA-PART1-17-4-48] w:tblGrid table grid emission
 
@@ -2176,6 +2353,43 @@ numbered at that level. Label resolution honors a style-derived number only
 when this link agrees with the paragraph's nearest numbered style; a level
 `w:pStyle` without the style's own `w:numPr` numbers nothing.
 
+## [ECMA-PART1-17-9-24] w:rPr numbering-level run properties
+
+```yaml
+edition: 5
+part: 1
+section: "17.9.24"
+url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
+schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_Lvl
+verifiedBy: packages/docx-core/src/generation/emit/numbering-part.ts; packages/docx-markdoc/src/create/profile.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/heading-formats.test.ts
+```
+
+A level's `w:rPr` formats its numbering symbol (the label), over the run
+properties the label otherwise takes from its paragraph (the paragraph
+style and the paragraph mark). Generation writes a level's run properties
+through the shared rPr builder. `docx-markdoc create` writes `w:u
+w:val="none"` there to keep a legal heading's label plain under a heading
+style that underlines its text, or a single underline to underline the label
+alone, and reads the label's effective formatting back as the level's run
+properties over the heading style's.
+
+## [ECMA-PART1-17-3-2-40] w:u run underline
+
+```yaml
+edition: 5
+part: 1
+section: "17.3.2.40"
+url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
+schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:u
+verifiedBy: packages/docx-core/src/generation/emit/properties.ts; packages/docx-markdoc/src/create/profile.ts; packages/docx-markdoc/src/create/heading-formats.test.ts
+```
+
+Part 1 §17.3.2.40 defines `w:u` as the underline of a run, with `w:val`
+naming its pattern; `none` means no underline. Being no toggle property, the
+nearest declaration replaces the value. Generation writes `single`,
+`double` or `none`; `docx-markdoc create` uses `none` on a numbering level to
+take a heading style's underline off its label.
+
 ## [ECMA-PART1-17-9-22] w:pPr numbering-level paragraph properties
 
 ```yaml
@@ -2304,6 +2518,42 @@ shows `0` (recorded in `scripts/oracle/word/evidence/issue-1236-word-16.114.json
 `deeperLevelPlaceholders`), so generated cross-references to such a level are
 refused (`resolveReferenceNumber` in `packages/docx-core/src/primitives/numbering.ts`).
 
+## [ECMA-PART1-17-18-2] ST_Border no-line border values
+
+```yaml
+edition: 5
+part: 1
+section: "17.18.2"
+url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
+schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:ST_Border
+verifiedBy: packages/docx-markdoc/src/create/theme.ts; packages/docx-markdoc/src/create/pull-docx.ts; packages/docx-markdoc/src/create/table-borders.test.ts
+```
+
+The type lists two values that draw no line, `nil` and `none` (both "No
+Border"). A created table with `borders="outer"` or `borders="none"` writes
+each edge without a line as `w:val="none"` instead of leaving the edge out,
+because an omitted `w:tblBorders` edge takes the table style's border
+(17.4.38). `pull` reads `nil` and `none` alike, and an omitted edge as no
+line only when no default table style declares a border (#1197).
+
+## [ECMA-PART1-17-18-33] ST_FtnEdn special footnote and endnote types
+
+```yaml
+edition: 5
+part: 1
+section: "17.18.33"
+url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
+schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:ST_FtnEdn
+verifiedBy: packages/docx-core/src/primitives/footnotes.ts; packages/docx-core/src/primitives/reserved_footnote_types.test.ts
+```
+
+The type lists `normal` and three special notes the application places
+itself: `separator`, `continuationSeparator` ("placed between the main text
+contents and the continued footnotes/endnotes on all subsequent pages") and
+`continuationNotice` ("placed on the bottom of each page where the note shall
+continue"). `isReservedFootnote` treats all three as reserved, so footnote
+listing and display numbering skip them (#1588).
+
 ## [ECMA-PART1-17-18-59] ST_NumberFormat alphabetic list numbers
 
 ```yaml
@@ -2345,12 +2595,14 @@ part: 1
 section: "17.9.28"
 url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
 schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:suff
-verifiedBy: packages/docx-core/src/generation/emit/numbering-part.ts; packages/docx-core/src/generation/validate-spec.ts
+verifiedBy: packages/docx-core/src/generation/emit/numbering-part.ts; packages/docx-core/src/generation/validate-spec.ts; packages/docx-markdoc/src/create/list-numbering.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/run-in-headings.test.ts
 ```
 
 A declared suffix (tab/space/nothing) emits at its CT_Lvl position; when
 absent the element is omitted and readers apply the spec default (tab),
-matching the read-side parser's assumption.
+matching the read-side parser's assumption. `docx-markdoc create` writes
+`space` after a legal heading label, and `tab` for a level the style
+profile runs in, and reads the suffix back (`tab` when absent).
 
 ## [ECMA-PART1-17-9-12] w:multiLevelType abstract definition type
 
@@ -3018,7 +3270,7 @@ part: 1
 section: "17.3.3.32"
 url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
 schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tab
-verifiedBy: packages/docx-compare/src/fieldComparisonSemantics.ts; packages/docx-compare/src/tagged/trackChangesAcceptorAst.ts; packages/docx-compare/src/tagged/pipeline.ts; packages/docx-compare/src/tagged/taggedTreeSerializer.ts; packages/docx-compare/src/tagged/publicationGateLayoutTopology.test.ts
+verifiedBy: packages/docx-compare/src/fieldComparisonSemantics.ts; packages/docx-compare/src/tagged/trackChangesAcceptorAst.ts; packages/docx-compare/src/tagged/pipeline.ts; packages/docx-compare/src/tagged/taggedTreeSerializer.ts; packages/docx-compare/src/tagged/publicationGateLayoutTopology.test.ts; packages/docx-markdoc/src/create/theme.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/paragraph-tab-stops.test.ts
 ```
 
 Part 1 §17.3.3.32 defines run-content `w:tab` as a tab character. The tagged
@@ -3032,6 +3284,12 @@ removed tab at its own text offset rather than carrying the revised tabs into
 both projections.
 The claim is bounded to the comparison publication gate's text projection: it says a dropped or
 added element changes the projection, not how the character is laid out or rendered.
+
+`docx-markdoc create` writes each TAB character of a `{% paragraph-layout %}`
+paragraph as a `w:tab` run, and its read-back reads it back as U+0009,
+compared exactly with the source. Because a literal tab inside `w:t` reads
+back as the same character, the layout comparison also counts the
+paragraph's `w:tab` runs against the source's TABs.
 
 ## [ECMA-PART1-17-3-3-1] Break run content (w:br)
 
@@ -3167,6 +3425,26 @@ verifiedBy: packages/docx-core/src/primitives/table_cell_revisions.ts; packages/
 ```
 
 Accept selects `vMerge`; reject selects `vMergeOrig`. The annotation values map to live vertical-merge states; an absent state removes the merge.
+
+## [ECMA-PART1-22-1-2-87] Office Math run (m:r) keeps m:rPr before w:rPr
+
+```yaml
+edition: 5
+part: 1
+section: "22.1.2.87"
+url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
+schemaRef: spec-compliance/ecma-376/schemas/transitional/shared-math.xsd#type:CT_R
+verifiedBy: packages/docx-compare/src/tagged/taggedTreeConstruction.ts; packages/docx-compare/src/tagged/taggedTreeSerializer.ts; packages/docx-compare/src/tagged/mathRunPropertyOrder.test.ts
+```
+
+Part 1 §22.1.2.87 defines `m:r` as a run of mathematical text. Its CT_R content
+model (§A.6.1) is a sequence: the math run properties `m:rPr`, then the
+WordprocessingML run properties `w:EG_RPr`, then the run content. `m:r` shares
+the local name `r` with `w:r`, so the comparator tells the two apart by
+namespace. It preserves `m:rPr` before `w:rPr` in correctly ordered input,
+in changed and unchanged equations alike, instead of hoisting `w:rPr` first
+as it does for a WordprocessingML run.
+
 ## Non-Goals
 
 Sections explicitly **out of scope** for safe-docx. Each entry below carries the

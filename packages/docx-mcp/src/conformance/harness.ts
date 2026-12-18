@@ -2,8 +2,7 @@ import fs from 'node:fs/promises';
 import { errorCode, errorMessage } from "../error_utils.js";
 import path from 'node:path';
 import os from 'node:os';
-import crypto from 'node:crypto';
-import { DocxZip, parseXml } from '@usejunior/docx-core';
+import { DocxZip, parseXml, resolveDocxPartPaths } from '@usejunior/docx-core';
 import { SessionManager } from '../session/manager.js';
 import { openDocument } from '../tools/open_document.js';
 import { readFile } from '../tools/read_file.js';
@@ -147,11 +146,6 @@ function containsPlaceholderLeak(text: string): boolean {
   return /\{[A-Za-z0-9_]+\}/.test(text);
 }
 
-async function sha256OfFile(filePath: string): Promise<string> {
-  const buf = await fs.readFile(filePath);
-  return crypto.createHash('sha256').update(buf).digest('hex');
-}
-
 async function withTempDir<T>(prefix: string, run: (dir: string) => Promise<T>): Promise<T> {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
   try {
@@ -215,19 +209,23 @@ async function runPreflightChecks(absPath: string): Promise<ConformanceCheckResu
     return checks;
   }
 
-  const documentXml = await zip.readTextOrNull('word/document.xml');
+  // The main document part is the officeDocument relationship's target, not
+  // a fixed name; word/document.xml is only the fallback when no
+  // relationship names an existing part (#1704).
+  const mainPart = (await resolveDocxPartPaths(zip)).document;
+  const documentXml = await zip.readTextOrNull(mainPart);
   if (!documentXml) {
     checks.push({
       check_id: 'opc_part_document_xml',
       status: 'FAIL',
       failure_code: 'OPC_PART_MISSING',
-      message: "Missing required OPC part 'word/document.xml'.",
+      message: `Missing required OPC part '${mainPart}'.`,
     });
     checks.push({
       check_id: 'xml_parse',
       status: 'NOT_COVERED',
       failure_code: 'NOT_COVERED',
-      message: 'Skipped because word/document.xml is missing.',
+      message: `Skipped because ${mainPart} is missing.`,
     });
     return checks;
   }
@@ -235,7 +233,7 @@ async function runPreflightChecks(absPath: string): Promise<ConformanceCheckResu
   checks.push({
     check_id: 'opc_part_document_xml',
     status: 'PASS',
-    message: "Found OPC part 'word/document.xml'.",
+    message: `Found OPC part '${mainPart}'.`,
   });
 
   try {
@@ -243,7 +241,7 @@ async function runPreflightChecks(absPath: string): Promise<ConformanceCheckResu
     checks.push({
       check_id: 'xml_parse',
       status: 'PASS',
-      message: 'XML parse succeeded for word/document.xml.',
+      message: `XML parse succeeded for ${mainPart}.`,
     });
   } catch (err: unknown) {
     checks.push({
@@ -546,13 +544,14 @@ async function runTrackedChangesCheck(
 
     try {
       const trackedZip = await DocxZip.load((await fs.readFile(trackedPath)) as Buffer);
-      const xml = await trackedZip.readTextOrNull('word/document.xml');
+      const trackedMainPart = (await resolveDocxPartPaths(trackedZip)).document;
+      const xml = await trackedZip.readTextOrNull(trackedMainPart);
       if (!xml) {
         return {
           check_id: 'tracked_changes_output',
           status: 'FAIL',
           failure_code: 'OPC_PART_MISSING',
-          message: "Tracked output missing 'word/document.xml'.",
+          message: `Tracked output missing '${trackedMainPart}'.`,
         };
       }
       const hasMarkers = xml.includes('<w:ins') || xml.includes('<w:del');
@@ -768,31 +767,4 @@ export async function runConformanceHarness(options: HarnessOptions): Promise<Co
   }
 
   return summarizeReport(fixtureResults, options);
-}
-
-export async function computeManifestFixtureHashes(
-  repoRoot: string,
-  manifest: FixtureManifest,
-  openAgreementsRoot?: string
-): Promise<Array<{ fixture_id: string; sha256?: string; not_covered_reason?: string }>> {
-  const out: Array<{ fixture_id: string; sha256?: string; not_covered_reason?: string }> = [];
-  for (const fixture of manifest.fixtures) {
-    const resolved = await resolveFixturePath(fixture, repoRoot, openAgreementsRoot);
-    if (!resolved.ok) {
-      out.push({ fixture_id: fixture.fixture_id, not_covered_reason: resolved.reason });
-      continue;
-    }
-    try {
-      out.push({
-        fixture_id: fixture.fixture_id,
-        sha256: await sha256OfFile(resolved.absolutePath),
-      });
-    } catch {
-      out.push({
-        fixture_id: fixture.fixture_id,
-        not_covered_reason: 'file_missing_or_unreadable',
-      });
-    }
-  }
-  return out;
 }

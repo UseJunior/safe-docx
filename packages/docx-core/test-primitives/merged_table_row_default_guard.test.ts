@@ -1,17 +1,9 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxDocument } from '../src/primitives/document.js';
 import { DocxZip } from '../src/primitives/zip.js';
 import { getParagraphBookmarkId } from '../src/primitives/bookmarks.js';
 import { createRevisionContext } from '../src/primitives/track-changes-emitter.js';
 import { buildDocxFromBodyXml } from '../src/testing/ooxml-fixtures.js';
-import { testAllure } from './helpers/allure-test.js';
-
-const TEST_FEATURE = 'add-merged-table-row-operations';
-const test = testAllure.epic('DOCX Primitives').withLabels({ feature: TEST_FEATURE })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.4.17' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.4.84' },
-  );
 
 function table(firstCellProperties: string, firstRowSecondCell: string, secondCellProperties = ''): string {
   return `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol/><w:gridCol/></w:tblGrid>
@@ -27,7 +19,9 @@ async function documentXml(doc: DocxDocument): Promise<string> {
 }
 
 describe('merge-aware table row opt-in boundary', () => {
-  test.openspec('[SDX-MERGEDROW-GUARD-01] default row edits still refuse merged tables')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.84
+  test(
     'keeps insert and delete transactional for horizontal and vertical merges', async () => {
       const horizontal = table('<w:gridSpan w:val="2"/>', '');
       const vertical = table('<w:vMerge w:val="restart"/>',

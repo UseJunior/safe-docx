@@ -4,6 +4,7 @@ import path from 'node:path';
 import os from 'node:os';
 import fs from 'node:fs/promises';
 import { err, type ToolResponse } from '../tools/types.js';
+import type { RevisionScopeSummary } from '../tools/revision_scope.js';
 import {
   DocxDocument,
   createRevisionContext,
@@ -57,7 +58,12 @@ type ComparisonBaselineState =
 
 export type ExtractionCacheEntry = {
   revision: number;
+  /** Records from the content stories accept/reject sweep (#1643). */
   changes: ParagraphRevision[];
+  /** Records from the style and numbering definition parts. */
+  definitionChanges?: ParagraphRevision[];
+  /** Parts the extraction inspected, for the response's scope fields. */
+  scope?: RevisionScopeSummary;
 };
 
 export type SelectiveRevisionAction = {
@@ -869,8 +875,13 @@ export class SessionManager {
     return session.extractionCache;
   }
 
-  setExtractionCache(session: DocxSession, changes: ParagraphRevision[]): void {
-    session.extractionCache = { revision: session.editRevision, changes };
+  setExtractionCache(
+    session: DocxSession,
+    changes: ParagraphRevision[],
+    extra?: { definitionChanges?: ParagraphRevision[]; scope?: RevisionScopeSummary; revision?: number },
+  ): void {
+    const { revision = session.editRevision, ...rest } = extra ?? {};
+    session.extractionCache = { revision, changes, ...rest };
   }
 
   /**

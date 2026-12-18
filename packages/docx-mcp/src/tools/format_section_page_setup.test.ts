@@ -1,9 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { readZipText } from '@usejunior/docx-core';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { dispatchToolCall } from '../server.js';
-import { testAllure } from '../testing/allure-test.js';
 import {
   assertFailure,
   assertSuccess,
@@ -13,16 +12,6 @@ import {
 } from '../testing/session-test-utils.js';
 import { formatSection } from './format_section.js';
 import { save } from './save.js';
-
-const TEST_FEATURE = 'add-section-page-setup-formatting';
-const test = testAllure.epic('Document Editing').withLabels({
-  feature: TEST_FEATURE,
-});
-const conformanceTest = test.conformance(
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.6.13' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.6.11' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.32' },
-);
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -56,7 +45,10 @@ async function docxSession(opened: Awaited<ReturnType<typeof openPageSetupSessio
 registerCleanup();
 
 describe('OpenSpec: format_section page setup', () => {
-  conformanceTest.openspec('Mixed page setup request is revisionable')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.13
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.11
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'returns prior/current projections and emits one native snapshot',
     async () => {
       const opened = await openPageSetupSession();
@@ -94,7 +86,10 @@ describe('OpenSpec: format_section page setup', () => {
     },
   );
 
-  conformanceTest.openspec('Page setup objects support partial updates')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.13
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.11
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'updates selected leaves and keeps the rest',
     async () => {
       const opened = await openPageSetupSession();
@@ -112,7 +107,7 @@ describe('OpenSpec: format_section page setup', () => {
     },
   );
 
-  test.openspec('Empty or invalid requests are transactional')(
+  test(
     'rejects empty, malformed, and incomplete requests without accounting an edit',
     async () => {
       const opened = await openPageSetupSession();
@@ -147,7 +142,7 @@ describe('OpenSpec: format_section page setup', () => {
     },
   );
 
-  test.openspec('Identical mixed request does not create an edit')(
+  test(
     'reports a deterministic no-op',
     async () => {
       const opened = await openPageSetupSession();
@@ -166,7 +161,7 @@ describe('OpenSpec: format_section page setup', () => {
     },
   );
 
-  test.openspec('Existing page-number-only calls remain compatible')(
+  test(
     'retains the page-number response and mutation behavior',
     async () => {
       const opened = await openPageSetupSession();
@@ -183,7 +178,7 @@ describe('OpenSpec: format_section page setup', () => {
     },
   );
 
-  test.openspec('Unsupported providers remain rejected')(
+  test(
     'routes page setup through both provider guards',
     async () => {
       const manager = createTestSessionManager();
@@ -208,7 +203,10 @@ describe('OpenSpec: format_section page setup', () => {
     },
   );
 
-  conformanceTest.openspec('Page setup and relationships remain narrowly scoped')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.13
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.11
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'preserves topology, references, and package side parts',
     async () => {
       const opened = await openPageSetupSession();
@@ -242,7 +240,10 @@ describe('OpenSpec: format_section page setup', () => {
     },
   );
 
-  conformanceTest.openspec('Clean and tracked saves agree on current page setup')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.13
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.11
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test(
     'keeps current geometry in both outputs and the snapshot only in tracked',
     async () => {
       const opened = await openPageSetupSession();

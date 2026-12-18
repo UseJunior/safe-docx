@@ -1,5 +1,6 @@
 import JSZip from 'jszip';
 import { isXmlPartPath, stripXmlLeadingNoise } from './xml.js';
+import { assertSafeZipEntryNames } from '../shared/docx/zipEntryNames.js';
 
 export type ZipCompression = 'STORE' | 'DEFLATE';
 
@@ -48,6 +49,9 @@ export class DocxZip {
 
   static async load(buffer: Uint8Array): Promise<DocxZip> {
     const zip = await JSZip.loadAsync(buffer);
+    // The same Zip Slip refusal as DocxArchive.load: every document the
+    // primitives and the MCP tools open comes through here.
+    assertSafeZipEntryNames(buffer, Object.keys(zip.files));
     return new DocxZip(zip);
   }
 

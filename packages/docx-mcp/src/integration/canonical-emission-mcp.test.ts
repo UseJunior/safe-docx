@@ -1,9 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { parseXml, readZipText } from '@usejunior/docx-core';
 import { SessionManager } from '../session/manager.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { openSession, assertSuccess, registerCleanup } from '../testing/session-test-utils.js';
 import { replaceText } from '../tools/replace_text.js';
 import { insertParagraph } from '../tools/insert_paragraph.js';
@@ -20,30 +19,6 @@ import { updateFootnote } from '../tools/update_footnote.js';
 import { deleteFootnote } from '../tools/delete_footnote.js';
 import { save } from '../tools/save.js';
 
-const test = testAllure.epic('Document Editing').withLabels({
-  feature: 'Canonical Emission MCP Regression',
-});
-const numberingTest = test.conformance(
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.3.1.19' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.9.18' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.9.3' },
-);
-const sectionTest = test.conformance(
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.6.12' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.6.13' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.6.11' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.32' },
-);
-const sectionBreakTest = test.conformance(
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.6.18' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.6.22' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.20' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.32' },
-);
-const paragraphDeletionTest = test.conformance(
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.14' },
-  { spec: 'ECMA-376', edition: 5, part: 1, section: '17.13.5.15' },
-);
 
 const AI_AUTHOR = 'SafeDocX';
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -121,25 +96,21 @@ function expectTrackedElementsWithAuthor(xml: string, localNames: string[]): voi
 describe('Tool integration through SessionManager: canonical revision emission', () => {
   registerCleanup();
 
-  test('replace_text saves SafeDocX-authored insertion and deletion wrappers', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test.each(['inherit', 'explicit'] as const)('replace_text saves SafeDocX-authored insertion and deletion wrappers (%s)', async (formatting_mode) => {
     let opened: Awaited<ReturnType<typeof openSession>>;
     let documentXml: string;
 
-    await given('a tracked session with one paragraph', async () => {
-      opened = await openSession(['Alpha Beta'], { mgr: createManager() });
-    });
+    opened = await openSession(['Alpha Beta'], { mgr: createManager() });
 
-    await when('replace_text edits the paragraph', async () => {
+    {
       const replaced = await replaceText(opened.mgr, {
         file_path: opened.inputPath,
         target_paragraph_id: opened.firstParaId,
         old_string: 'Alpha',
         new_string: 'Gamma',
         instruction: 'Replace Alpha with Gamma.',
+        formatting_mode,
+        preserve_references: true,
       });
       assertSuccess(replaced, 'replace_text');
 
@@ -150,22 +121,16 @@ describe('Tool integration through SessionManager: canonical revision emission',
         ['word/document.xml'],
       );
       documentXml = parts['word/document.xml'];
-    });
+    }
 
-    await then('document.xml contains tracked SafeDocX insertion and deletion metadata', () => {
-      expectTrackedElementsWithAuthor(documentXml, ['ins', 'del']);
-    });
+    expectTrackedElementsWithAuthor(documentXml, ['ins', 'del']);
   });
 
-  test('replace_text bolds tracked-inserted text with w:rPrChange instead of a delete and re-insert', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('replace_text bolds tracked-inserted text with w:rPrChange instead of a delete and re-insert', async () => {
     let opened: Awaited<ReturnType<typeof openSession>>;
     let documentXml: string;
 
-    await given('a tracked session where replace_text has inserted Xyz', async () => {
+    {
       opened = await openSession(['Alpha Beta'], { mgr: createManager() });
       const inserted = await replaceText(opened.mgr, {
         file_path: opened.inputPath,
@@ -175,9 +140,9 @@ describe('Tool integration through SessionManager: canonical revision emission',
         instruction: 'Replace Beta with Xyz.',
       });
       assertSuccess(inserted, 'replace_text');
-    });
+    }
 
-    await when('replace_text bolds the inserted text and the session is saved', async () => {
+    {
       const bolded = await replaceText(opened.mgr, {
         file_path: opened.inputPath,
         target_paragraph_id: opened.firstParaId,
@@ -194,9 +159,9 @@ describe('Tool integration through SessionManager: canonical revision emission',
         ['word/document.xml'],
       );
       documentXml = parts['word/document.xml'];
-    });
+    }
 
-    await then('the inserted run carries a SafeDocX w:rPrChange and Xyz is never deleted', () => {
+    {
       expectTrackedElementsWithAuthor(documentXml, ['ins', 'del', 'rPrChange']);
       const doc = parseXml(documentXml);
       const deletedText = (Array.from(doc.getElementsByTagNameNS(W_NS, 'delText')) as Element[])
@@ -209,19 +174,17 @@ describe('Tool integration through SessionManager: canonical revision emission',
       expect(run.localName).toBe('r');
       expect((run.parentNode as Element).localName).toBe('ins');
       expect(run.textContent).toBe('Xyz');
-    });
+    }
   });
 
-  paragraphDeletionTest('replace_text tracks deletion of an emptied numbered paragraph mark', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  test('replace_text tracks deletion of an emptied numbered paragraph mark', async () => {
     let opened: Awaited<ReturnType<typeof openSession>>;
     let trackedXml: string;
     let cleanXml: string;
 
-    await given('a session with an explicitly configured AI author and a numbered paragraph', async () => {
+    {
       const mgr = new SessionManager({ ttlMs: 60_000, defaultAiAuthor: AI_AUTHOR });
       opened = await openSession([], {
         mgr,
@@ -233,9 +196,9 @@ describe('Tool integration through SessionManager: canonical revision emission',
           '<w:p><w:r><w:t>Keep this paragraph</w:t></w:r></w:p>',
         ),
       });
-    });
+    }
 
-    await when('replace_text empties the numbered paragraph and saves clean and tracked artifacts', async () => {
+    {
       const replaced = await replaceText(opened.mgr, {
         file_path: opened.inputPath,
         target_paragraph_id: opened.firstParaId,
@@ -256,9 +219,9 @@ describe('Tool integration through SessionManager: canonical revision emission',
       assertSuccess(saved, 'save');
       cleanXml = (await readZipText(await fs.readFile(cleanPath), 'word/document.xml'))!;
       trackedXml = (await readZipText(await fs.readFile(trackedPath), 'word/document.xml'))!;
-    });
+    }
 
-    await then('the redline deletes the paragraph mark and acceptance leaves no orphan numbered paragraph', () => {
+    {
       expectTrackedElementsWithAuthor(trackedXml, ['del']);
 
       const trackedDoc = parseXml(trackedXml);
@@ -272,22 +235,16 @@ describe('Tool integration through SessionManager: canonical revision emission',
       expect(cleanParagraphs).toHaveLength(1);
       expect(cleanParagraphs[0]!.textContent).toBe('Keep this paragraph');
       expect(cleanParagraphs[0]!.getElementsByTagNameNS(W_NS, 'numPr')).toHaveLength(0);
-    });
+    }
   });
 
-  test('insert_paragraph saves SafeDocX-authored insertion wrappers', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('insert_paragraph saves SafeDocX-authored insertion wrappers', async () => {
     let opened: Awaited<ReturnType<typeof openSession>>;
     let documentXml: string;
 
-    await given('a tracked session with an anchor paragraph', async () => {
-      opened = await openSession(['Anchor paragraph.'], { mgr: createManager() });
-    });
+    opened = await openSession(['Anchor paragraph.'], { mgr: createManager() });
 
-    await when('insert_paragraph adds a paragraph after the anchor', async () => {
+    {
       const inserted = await insertParagraph(opened.mgr, {
         file_path: opened.inputPath,
         positional_anchor_node_id: opened.firstParaId,
@@ -303,27 +260,19 @@ describe('Tool integration through SessionManager: canonical revision emission',
         ['word/document.xml'],
       );
       documentXml = parts['word/document.xml'];
-    });
+    }
 
-    await then('document.xml contains SafeDocX-authored insertion metadata', () => {
-      expectTrackedElementsWithAuthor(documentXml, ['ins']);
-      expect(documentXml).toContain('Inserted paragraph.');
-    });
+    expectTrackedElementsWithAuthor(documentXml, ['ins']);
+    expect(documentXml).toContain('Inserted paragraph.');
   });
 
-  test('batch_edit saves SafeDocX-authored tracked output for delegated edits', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('batch_edit saves SafeDocX-authored tracked output for delegated edits', async () => {
     let opened: Awaited<ReturnType<typeof openSession>>;
     let documentXml: string;
 
-    await given('a tracked session with one paragraph', async () => {
-      opened = await openSession(['Hello world'], { mgr: createManager() });
-    });
+    opened = await openSession(['Hello world'], { mgr: createManager() });
 
-    await when('batch_edit runs replace_text and insert_paragraph steps', async () => {
+    {
       const applied = await batchEdit(opened.mgr, {
         file_path: opened.inputPath,
         steps: [
@@ -354,30 +303,22 @@ describe('Tool integration through SessionManager: canonical revision emission',
         ['word/document.xml'],
       );
       documentXml = parts['word/document.xml'];
-    });
+    }
 
-    await then('document.xml contains SafeDocX-authored tracked revisions from the plan', () => {
-      expectTrackedElementsWithAuthor(documentXml, ['ins', 'del']);
-      expect(documentXml).toContain('Plan inserted paragraph.');
-    });
+    expectTrackedElementsWithAuthor(documentXml, ['ins', 'del']);
+    expect(documentXml).toContain('Plan inserted paragraph.');
   });
 
-  test('clear_formatting saves SafeDocX-authored w:rPrChange wrappers', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('clear_formatting saves SafeDocX-authored w:rPrChange wrappers', async () => {
     let opened: Awaited<ReturnType<typeof openSession>>;
     let documentXml: string;
 
-    await given('a run with bold formatting to clear', async () => {
-      opened = await openSession([], {
-        mgr: createManager(),
-        xml: makeDocXml('<w:p><w:r><w:rPr><w:b/><w:i/></w:rPr><w:t>Tracked</w:t></w:r></w:p>'),
-      });
+    opened = await openSession([], {
+      mgr: createManager(),
+      xml: makeDocXml('<w:p><w:r><w:rPr><w:b/><w:i/></w:rPr><w:t>Tracked</w:t></w:r></w:p>'),
     });
 
-    await when('clear_formatting clears bold in tracked mode', async () => {
+    {
       const cleared = await clearFormatting(opened.mgr, {
         file_path: opened.inputPath,
         paragraph_ids: [opened.firstParaId],
@@ -392,39 +333,31 @@ describe('Tool integration through SessionManager: canonical revision emission',
         ['word/document.xml'],
       );
       documentXml = parts['word/document.xml'];
-    });
+    }
 
-    await then('document.xml contains a SafeDocX-authored run property change', () => {
-      expectTrackedElementsWithAuthor(documentXml, ['rPrChange']);
-    });
+    expectTrackedElementsWithAuthor(documentXml, ['rPrChange']);
   });
 
-  test('format_layout saves SafeDocX-authored paragraph, row, and cell property changes', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('format_layout saves SafeDocX-authored paragraph, row, and cell property changes', async () => {
     let opened: Awaited<ReturnType<typeof openSession>>;
     let documentXml: string;
 
-    await given('a document with both paragraph and table layout surfaces', async () => {
-      opened = await openSession([], {
-        mgr: createManager(),
-        xml: makeDocXml(
-          '<w:p><w:r><w:t>Spacing paragraph.</w:t></w:r></w:p>' +
-            '<w:tbl>' +
-            '<w:tblPr/>' +
-            '<w:tblGrid><w:gridCol/><w:gridCol/></w:tblGrid>' +
-            '<w:tr>' +
-            '<w:tc><w:p><w:r><w:t>A1</w:t></w:r></w:p></w:tc>' +
-            '<w:tc><w:p><w:r><w:t>B1</w:t></w:r></w:p></w:tc>' +
-            '</w:tr>' +
-            '</w:tbl>',
-        ),
-      });
+    opened = await openSession([], {
+      mgr: createManager(),
+      xml: makeDocXml(
+        '<w:p><w:r><w:t>Spacing paragraph.</w:t></w:r></w:p>' +
+          '<w:tbl>' +
+          '<w:tblPr/>' +
+          '<w:tblGrid><w:gridCol/><w:gridCol/></w:tblGrid>' +
+          '<w:tr>' +
+          '<w:tc><w:p><w:r><w:t>A1</w:t></w:r></w:p></w:tc>' +
+          '<w:tc><w:p><w:r><w:t>B1</w:t></w:r></w:p></w:tc>' +
+          '</w:tr>' +
+          '</w:tbl>',
+      ),
     });
 
-    await when('format_layout updates paragraph spacing, row height, and cell padding', async () => {
+    {
       const formatted = await formatLayout(opened.mgr, {
         file_path: opened.inputPath,
         paragraph_spacing: {
@@ -450,22 +383,19 @@ describe('Tool integration through SessionManager: canonical revision emission',
         ['word/document.xml'],
       );
       documentXml = parts['word/document.xml'];
-    });
+    }
 
-    await then('document.xml contains SafeDocX-authored layout property changes', () => {
-      expectTrackedElementsWithAuthor(documentXml, ['pPrChange', 'trPrChange', 'tcPrChange']);
-    });
+    expectTrackedElementsWithAuthor(documentXml, ['pPrChange', 'trPrChange', 'tcPrChange']);
   });
 
-  numberingTest('format_numbering saves a SafeDocX-authored paragraph property change', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.19
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.3
+  test('format_numbering saves a SafeDocX-authored paragraph property change', async () => {
     let opened: Awaited<ReturnType<typeof openSession>>;
     let documentXml: string;
 
-    await given('a tracked session with a directly numbered paragraph', async () => {
+    {
       opened = await openSession([], {
         mgr: createManager(),
         xml: makeDocXml(
@@ -482,9 +412,9 @@ describe('Tool integration through SessionManager: canonical revision emission',
             + '</w:numbering>',
         },
       });
-    });
+    }
 
-    await when('format_numbering changes the direct list level and saves tracked output', async () => {
+    {
       const formatted = await formatNumbering(opened.mgr, {
         file_path: opened.inputPath,
         target_paragraph_id: opened.firstParaId,
@@ -500,33 +430,31 @@ describe('Tool integration through SessionManager: canonical revision emission',
         ['word/document.xml'],
       );
       documentXml = parts['word/document.xml'];
-    });
+    }
 
-    await then('document.xml contains a SafeDocX-authored paragraph property change', () => {
+    {
       expectTrackedElementsWithAuthor(documentXml, ['pPrChange']);
       const doc = parseXml(documentXml);
       const change = doc.getElementsByTagNameNS(W_NS, 'pPrChange')[0] as Element;
       const priorIlvl = change.getElementsByTagNameNS(W_NS, 'ilvl')[0] as Element;
       expect(wordAttr(priorIlvl, 'val')).toBe('0');
-    });
+    }
   });
 
-  sectionTest('format_section saves a SafeDocX-authored section property change', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.13
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.11
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test('format_section saves a SafeDocX-authored section property change', async () => {
     let opened: Awaited<ReturnType<typeof openSession>>;
     let documentXml: string;
 
-    await given('a tracked session with a final section', async () => {
-      opened = await openSession([], {
-        mgr: createManager(),
-        xml: makeDocXml('<w:p><w:r><w:t>Section body</w:t></w:r></w:p>'),
-      });
+    opened = await openSession([], {
+      mgr: createManager(),
+      xml: makeDocXml('<w:p><w:r><w:t>Section body</w:t></w:r></w:p>'),
     });
 
-    await when('format_section restarts page numbering and saves tracked output', async () => {
+    {
       const formatted = await formatSection(opened.mgr, {
         file_path: opened.inputPath,
         section_index: 0,
@@ -540,32 +468,30 @@ describe('Tool integration through SessionManager: canonical revision emission',
         ['word/document.xml'],
       );
       documentXml = parts['word/document.xml'];
-    });
+    }
 
-    await then('document.xml contains a SafeDocX-authored section property change', () => {
+    {
       expectTrackedElementsWithAuthor(documentXml, ['sectPrChange']);
       const doc = parseXml(documentXml);
       const current = doc.getElementsByTagNameNS(W_NS, 'pgNumType')[0] as Element;
       expect(wordAttr(current, 'start')).toBe('1');
-    });
+    }
   });
 
-  sectionTest('format_section saves atomic page size and margin changes', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.12
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.13
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.11
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test('format_section saves atomic page size and margin changes', async () => {
     let opened: Awaited<ReturnType<typeof openSession>>;
     let documentXml: string;
 
-    await given('a tracked session whose final section has no explicit page setup', async () => {
-      opened = await openSession([], {
-        mgr: createManager(),
-        xml: makeDocXml('<w:p><w:r><w:t>Page setup body</w:t></w:r></w:p>'),
-      });
+    opened = await openSession([], {
+      mgr: createManager(),
+      xml: makeDocXml('<w:p><w:r><w:t>Page setup body</w:t></w:r></w:p>'),
     });
 
-    await when('format_section creates landscape geometry and complete margins', async () => {
+    {
       const formatted = await formatSection(opened.mgr, {
         file_path: opened.inputPath,
         section_index: 0,
@@ -592,9 +518,9 @@ describe('Tool integration through SessionManager: canonical revision emission',
         ['word/document.xml'],
       );
       documentXml = parts['word/document.xml'];
-    });
+    }
 
-    await then('document.xml contains current geometry and one SafeDocX section snapshot', () => {
+    {
       expectTrackedElementsWithAuthor(documentXml, ['sectPrChange']);
       const doc = parseXml(documentXml);
       const pgSz = doc.getElementsByTagNameNS(W_NS, 'pgSz')[0] as Element;
@@ -604,28 +530,26 @@ describe('Tool integration through SessionManager: canonical revision emission',
       expect(wordAttr(pgSz, 'orient')).toBe('landscape');
       expect(wordAttr(pgMar, 'top')).toBe('720');
       expect(wordAttr(pgMar, 'gutter')).toBe('0');
-    });
+    }
   });
 
-  sectionBreakTest('insert_section_break saves tracked topology and following setup', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test('insert_section_break saves tracked topology and following setup', async () => {
     let opened: Awaited<ReturnType<typeof openSession>>;
     let documentXml: string;
 
-    await given('a tracked session with two paragraphs and one final section', async () => {
-      opened = await openSession([], {
-        mgr: createManager(),
-        xml: makeDocXml(
-          '<w:p><w:r><w:t>First section body</w:t></w:r></w:p>'
-          + '<w:p><w:r><w:t>Following body</w:t></w:r></w:p>',
-        ),
-      });
+    opened = await openSession([], {
+      mgr: createManager(),
+      xml: makeDocXml(
+        '<w:p><w:r><w:t>First section body</w:t></w:r></w:p>'
+        + '<w:p><w:r><w:t>Following body</w:t></w:r></w:p>',
+      ),
     });
 
-    await when('insert_section_break splits after the first paragraph and saves tracked output', async () => {
+    {
       const inserted = await insertSectionBreakTool(opened.mgr, {
         file_path: opened.inputPath,
         paragraph_id: opened.firstParaId,
@@ -640,9 +564,9 @@ describe('Tool integration through SessionManager: canonical revision emission',
         ['word/document.xml'],
       );
       documentXml = parts['word/document.xml'];
-    });
+    }
 
-    await then('document.xml contains one inserted boundary mark and following section snapshot', () => {
+    {
       expectTrackedElementsWithAuthor(documentXml, ['ins', 'sectPrChange']);
       const doc = parseXml(documentXml);
       const insertedMarks = Array.from(doc.getElementsByTagNameNS(W_NS, 'ins'))
@@ -658,22 +582,16 @@ describe('Tool integration through SessionManager: canonical revision emission',
       expect(wordAttr(type, 'val')).toBe('nextPage');
       const currentPageNumber = sections[1]?.getElementsByTagNameNS(W_NS, 'pgNumType')[0] as Element;
       expect(wordAttr(currentPageNumber, 'start')).toBe('1');
-    });
+    }
   });
 
-  test('add_comment saves a SafeDocX-authored insertion wrapper for the comment reference', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('add_comment saves a SafeDocX-authored insertion wrapper for the comment reference', async () => {
     let opened: Awaited<ReturnType<typeof openSession>>;
     let documentXml: string;
 
-    await given('a tracked session with one paragraph', async () => {
-      opened = await openSession(['Comment target paragraph.'], { mgr: createManager() });
-    });
+    opened = await openSession(['Comment target paragraph.'], { mgr: createManager() });
 
-    await when('add_comment inserts a root comment', async () => {
+    {
       const added = await addComment(opened.mgr, {
         file_path: opened.inputPath,
         target_paragraph_id: opened.firstParaId,
@@ -689,23 +607,17 @@ describe('Tool integration through SessionManager: canonical revision emission',
         ['word/document.xml'],
       );
       documentXml = parts['word/document.xml'];
-    });
+    }
 
-    await then('document.xml contains a SafeDocX-authored insertion wrapper', () => {
-      expectTrackedElementsWithAuthor(documentXml, ['ins']);
-      expect(documentXml).toContain('w:commentReference');
-    });
+    expectTrackedElementsWithAuthor(documentXml, ['ins']);
+    expect(documentXml).toContain('w:commentReference');
   });
 
-  test('delete_comment saves a SafeDocX-authored deletion wrapper for the removed comment reference', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('delete_comment saves a SafeDocX-authored deletion wrapper for the removed comment reference', async () => {
     let opened: Awaited<ReturnType<typeof openSession>>;
     let documentXml: string;
 
-    await given('a tracked session with an existing comment', async () => {
+    {
       opened = await openSession(['Comment delete paragraph.'], { mgr: createManager() });
       const added = await addComment(opened.mgr, {
         file_path: opened.inputPath,
@@ -714,9 +626,9 @@ describe('Tool integration through SessionManager: canonical revision emission',
         text: 'Delete me.',
       });
       assertSuccess(added, 'add_comment');
-    });
+    }
 
-    await when('delete_comment removes that comment', async () => {
+    {
       const deleted = await deleteComment(opened.mgr, {
         file_path: opened.inputPath,
         comment_id: 0,
@@ -730,27 +642,19 @@ describe('Tool integration through SessionManager: canonical revision emission',
         ['word/document.xml'],
       );
       documentXml = parts['word/document.xml'];
-    });
+    }
 
-    await then('document.xml contains a SafeDocX-authored deletion wrapper', () => {
-      expectTrackedElementsWithAuthor(documentXml, ['del']);
-    });
+    expectTrackedElementsWithAuthor(documentXml, ['del']);
   });
 
-  test('add_footnote saves SafeDocX-authored insertions in document.xml and footnotes.xml', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('add_footnote saves SafeDocX-authored insertions in document.xml and footnotes.xml', async () => {
     let opened: Awaited<ReturnType<typeof openSession>>;
     let documentXml: string;
     let footnotesXml: string;
 
-    await given('a tracked session with one paragraph', async () => {
-      opened = await openSession(['Footnote target paragraph.'], { mgr: createManager() });
-    });
+    opened = await openSession(['Footnote target paragraph.'], { mgr: createManager() });
 
-    await when('add_footnote inserts a tracked footnote', async () => {
+    {
       const added = await addFootnote(opened.mgr, {
         file_path: opened.inputPath,
         target_paragraph_id: opened.firstParaId,
@@ -766,23 +670,17 @@ describe('Tool integration through SessionManager: canonical revision emission',
       );
       documentXml = parts['word/document.xml'];
       footnotesXml = parts['word/footnotes.xml'];
-    });
+    }
 
-    await then('both saved parts contain SafeDocX-authored insertion metadata', () => {
-      expectTrackedElementsWithAuthor(documentXml, ['ins']);
-      expectTrackedElementsWithAuthor(footnotesXml, ['ins']);
-    });
+    expectTrackedElementsWithAuthor(documentXml, ['ins']);
+    expectTrackedElementsWithAuthor(footnotesXml, ['ins']);
   });
 
-  test('update_footnote saves SafeDocX-authored insertions and deletions in footnotes.xml', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('update_footnote saves SafeDocX-authored insertions and deletions in footnotes.xml', async () => {
     let opened: Awaited<ReturnType<typeof openSession>>;
     let footnotesXml: string;
 
-    await given('a tracked session with an existing footnote', async () => {
+    {
       opened = await openSession(['Update footnote paragraph.'], { mgr: createManager() });
       const added = await addFootnote(opened.mgr, {
         file_path: opened.inputPath,
@@ -790,9 +688,9 @@ describe('Tool integration through SessionManager: canonical revision emission',
         text: 'Old note body.',
       });
       assertSuccess(added, 'add_footnote');
-    });
+    }
 
-    await when('update_footnote replaces the note body', async () => {
+    {
       const updated = await updateFootnote(opened.mgr, {
         file_path: opened.inputPath,
         note_id: 1,
@@ -807,23 +705,17 @@ describe('Tool integration through SessionManager: canonical revision emission',
         ['word/footnotes.xml'],
       );
       footnotesXml = parts['word/footnotes.xml'];
-    });
+    }
 
-    await then('footnotes.xml contains SafeDocX-authored insertion and deletion metadata', () => {
-      expectTrackedElementsWithAuthor(footnotesXml, ['ins', 'del']);
-    });
+    expectTrackedElementsWithAuthor(footnotesXml, ['ins', 'del']);
   });
 
-  test('delete_footnote saves SafeDocX-authored deletions in document.xml and footnotes.xml', async ({
-    given,
-    when,
-    then,
-  }: AllureBddContext) => {
+  test('delete_footnote saves SafeDocX-authored deletions in document.xml and footnotes.xml', async () => {
     let opened: Awaited<ReturnType<typeof openSession>>;
     let documentXml: string;
     let footnotesXml: string;
 
-    await given('a tracked session with an existing footnote', async () => {
+    {
       opened = await openSession(['Delete footnote paragraph.'], { mgr: createManager() });
       const added = await addFootnote(opened.mgr, {
         file_path: opened.inputPath,
@@ -831,9 +723,9 @@ describe('Tool integration through SessionManager: canonical revision emission',
         text: 'Delete note body.',
       });
       assertSuccess(added, 'add_footnote');
-    });
+    }
 
-    await when('delete_footnote removes that footnote', async () => {
+    {
       const deleted = await deleteFootnote(opened.mgr, {
         file_path: opened.inputPath,
         note_id: 1,
@@ -848,11 +740,9 @@ describe('Tool integration through SessionManager: canonical revision emission',
       );
       documentXml = parts['word/document.xml'];
       footnotesXml = parts['word/footnotes.xml'];
-    });
+    }
 
-    await then('both saved parts contain SafeDocX-authored deletion metadata', () => {
-      expectTrackedElementsWithAuthor(documentXml, ['del']);
-      expectTrackedElementsWithAuthor(footnotesXml, ['del']);
-    });
+    expectTrackedElementsWithAuthor(documentXml, ['del']);
+    expectTrackedElementsWithAuthor(footnotesXml, ['del']);
   });
 });

@@ -1,16 +1,12 @@
-import { describe, expect } from 'vitest';
-import { testAllure } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import { buildBodyFieldRuns, groupBodyFieldRuns } from './body_fields.js';
 import { OOXML } from './namespaces.js';
 import { parseXml } from './xml.js';
 
-const TEST_FEATURE = 'Footnote and comment body fields';
-const test = testAllure.epic('Document Comparison').withLabels({ feature: TEST_FEATURE })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.18' });
-
 const W_NS = OOXML.W_NS;
 
 describe('body field runs', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
   test('groups consecutive runs of one field and keeps other runs apart', () => {
     const ref = { instruction: ' REF price \\w \\h ', key: '0' };
     const groups = groupBodyFieldRuns([
@@ -30,12 +26,14 @@ describe('body field runs', () => {
     ]);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
   test('refuses a field run that is also a hyperlink run, and a field without an instruction', () => {
     expect(() => groupBodyFieldRuns([{ text: 'x', field: { instruction: ' REF a \\h ' }, hyperlink: { destination: 'https://example.com' } }]))
       .toThrow('A body field run cannot also be a hyperlink run');
     expect(() => groupBodyFieldRuns([{ text: 'x', field: {} as { instruction: string } }])).toThrow('A body field needs an instruction');
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
   test('wraps result runs in begin, instruction, separate and end runs carrying the first result run\'s properties', () => {
     const doc = parseXml(`<w:p xmlns:w="${W_NS}"/>`);
     const result = (text: string, rPr = '') => parseXml(`<w:r xmlns:w="${W_NS}">${rPr}<w:t>${text}</w:t></w:r>`).documentElement as Element;

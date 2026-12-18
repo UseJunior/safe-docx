@@ -4,6 +4,13 @@ export * from './generated/ecma-376-vocabulary.js';
 export { inventoryTableOccupancy, TableOccupancyError } from './primitives/table_occupancy.js';
 export * from './shared/ooxml/types.js';
 export * from './shared/docx/DocxArchive.js';
+export { assertSafeZipEntryNames } from './shared/docx/zipEntryNames.js';
+export {
+  countOperation,
+  isCountingOperations,
+  startOperationCounting,
+  stopOperationCounting,
+} from './shared/diagnostics/operationCounters.js';
 export * from './shared/field-structure.js';
 export * from './shared/field-semantics.js';
 export * from './shared/validators/structural.js';
@@ -99,8 +106,10 @@ export {
   type BookmarkNameErrorCode,
   CROSS_REFERENCE_NUMBERS,
   CROSS_REFERENCE_SHOWS,
+  FOOTNOTE_NUMBER_SEPARATORS,
   tableOfContentsEntryInstruction,
   tableOfContentsInstruction,
+  pageReferenceInstruction,
 } from './generation/index.js';
 
 export {
@@ -111,6 +120,7 @@ export type {
   BlockSpec,
   BorderSpec,
   BreakSpec,
+  CommentRangeSpec,
   CrossReferenceNumber,
   CrossReferenceShow,
   CrossReferenceSpec,
@@ -120,6 +130,7 @@ export type {
   DocumentSpec,
   DraftingNoteSpec,
   FieldSpec,
+  FootnoteNumberSeparator,
   FootnoteSpec,
   HeaderFooterSet,
   HeaderFooterSpec,
@@ -136,6 +147,7 @@ export type {
   StyleSpec,
   TableBorders,
   TableCellSpec,
+  PageReferenceSpec,
   TableOfContentsEntrySpec,
   TableOfContentsFieldSpec,
   TableRowSpec,

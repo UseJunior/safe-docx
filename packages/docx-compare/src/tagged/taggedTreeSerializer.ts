@@ -7,14 +7,15 @@ import {
   REVISION_ID_ELEMENT_NAME_SET,
   WML,
 } from '@usejunior/docx-core';
-import { alignComparisonSequences, tokenizeComparisonText } from '../textAlignment.js';
+import { alignKeyedSequences, tokenizeComparisonText } from '../textAlignment.js';
 import type { RevisionAttribution, RevisionGroupingPolicy } from '../compare-types.js';
 import { DEFAULT_COMPARE_REVISION_GROUPING } from '../compare-types.js';
 import { getChangedPropertyNames } from '../propertyNaming.js';
 import { collectMoveContentIssues, placeParagraphMarkRevisionMarker } from './revisionMarkup.js';
 import { groupReadableSemanticRevisions } from './readableSemanticGrouping.js';
 import { isBlockContainer } from './blockContainer.js';
-import { paragraphPropertySignature } from './paragraphPropertyParity.js';
+import { paragraphMarkSignature, paragraphPropertySignature } from './paragraphPropertyParity.js';
+import { followingBlockKind } from './trackChangesAcceptorAst.js';
 import { placeSinglePropertyRevision, splitLayeredRunFormatting } from './layeredFormattingRevision.js';
 import {
   addRowExceptionRevisionCompanions,
@@ -37,6 +38,22 @@ import {
   type TaggedMoveRelation,
   type TaggedNode,
 } from './taggedTree.js';
+import { ComparisonError } from '../errors.js';
+import { appendAll, maxOf } from '@usejunior/docx-core';
+
+/**
+ * A requested attribution range the comparison cannot express as one
+ * distinct interval of tracked revisions: its edit emitted no revision, or
+ * its revisions overlap another range's. A refusal of the requested ranges,
+ * not an engine fault (docx-markdoc reports it as an ambiguous rationale).
+ */
+function revisionAttributionUnavailable(message: string, operationId: string): ComparisonError {
+  return new ComparisonError(message, {
+    code: 'REVISION_ATTRIBUTION_UNAVAILABLE',
+    family: 'UnsupportedContent',
+    detail: { operationId },
+  });
+}
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -49,19 +66,29 @@ const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
  * Text-box, header/footer and note stories do not publish unrepresented
  * changes, so there the comparison still refuses it.
  */
-export class UnsupportedBlockContainerRevisionError extends Error {
+export class UnsupportedBlockContainerRevisionError extends ComparisonError {
   constructor(
     readonly change: 'insert' | 'delete',
     readonly container: 'sdt' | 'customXml',
     readonly partPath: string = 'word/document.xml',
   ) {
-    super(`Unsupported ${change} of a block-level ${container} container`);
+    super(`Unsupported ${change} of a block-level ${container} container`, {
+      code: 'UNSUPPORTED_BLOCK_CONTAINER_REVISION',
+      family: 'UnsupportedContent',
+    });
     this.name = 'UnsupportedBlockContainerRevisionError';
   }
 }
 
 const OPERATION_PROVENANCE_ATTRIBUTE = 'data-safe-docx-operation';
 export const COMPARISON_REVISION_ATTRIBUTE = 'data-safe-docx-comparison-revision';
+/**
+ * Private marker on a run that word refinement kept as common text but
+ * whose direct formatting changed (#937): its `w:rPrChange` is a format
+ * change the tagged tree does not see, so the statistics count it from the
+ * published story. Stripped with the revision markers.
+ */
+export const COMPARISON_FORMAT_FRAGMENT_ATTRIBUTE = 'data-safe-docx-comparison-format-fragment';
 const DIRECT_PROPERTY_BY_CONTAINER: Readonly<Record<string, string>> = {
   p: 'w:pPr',
   r: 'w:rPr',
@@ -229,6 +256,15 @@ function replaceDescendantVocabulary(
   if (root.namespaceURI === W_NS && root.localName === sourceLocalName) texts.unshift(root);
   let convertedRoot = root;
   for (const text of texts) {
+    // A deleted shape owns its run, but each text box is a separate story.
+    // Only deletions inside that story may rewrite its text (#1749).
+    let ancestor = text.parentNode;
+    while (ancestor && ancestor !== root && ancestor.nodeType === 1) {
+      const element = ancestor as Element;
+      if (element.namespaceURI === W_NS && element.localName === 'txbxContent') break;
+      ancestor = ancestor.parentNode;
+    }
+    if (text !== root && ancestor !== root) continue;
     const replacement = text.ownerDocument!.createElementNS(W_NS, replacementQualifiedName);
     for (let i = 0; i < text.attributes.length; i++) {
       const attr = text.attributes.item(i);
@@ -870,7 +906,8 @@ function markWholeParagraph(
   return paragraph;
 }
 
-interface WholeParagraphMoveEndpoint {
+/** @internal */
+export interface WholeParagraphMoveEndpoint {
   paragraph: WmlElement;
   predecessor?: WmlElement;
   terminal: boolean;
@@ -918,7 +955,8 @@ function closesBodyStory(container: WmlElement): boolean {
     (candidate.namespaceURI === W_NS && candidate.localName === 'sectPr'));
 }
 
-function wholeParagraphMoveEndpoint(
+/** @internal Exported for the #1056 guard test only. */
+export function wholeParagraphMoveEndpoint(
   root: WmlElement,
   direction: 'From' | 'To',
   rangeId: number,
@@ -935,6 +973,16 @@ function wholeParagraphMoveEndpoint(
   if (startParent.namespaceURI === W_NS && startParent.localName === 'p') {
     paragraph = startParent;
     if (endParent !== paragraph && endParent !== paragraph.parentNode) return undefined;
+    // A body-level end belongs to this one paragraph only when nothing but
+    // range boundaries lies between them; otherwise the range spans later
+    // blocks, and containing its end in the paragraph would shorten it (#1056).
+    if (endParent !== paragraph) {
+      const blocks = childElements(endParent);
+      const paragraphIndex = blocks.indexOf(paragraph);
+      const endIndex = blocks.indexOf(end);
+      if (paragraphIndex < 0 || endIndex <= paragraphIndex || blocks.slice(paragraphIndex + 1, endIndex)
+        .some((block) => !RANGE_BOUNDARY_LOCALS.has(block.localName))) return undefined;
+    }
     const children = childElements(paragraph);
     const startIndex = children.indexOf(start);
     const endIndex = endParent === paragraph ? children.indexOf(end) : children.length;
@@ -995,7 +1043,13 @@ function containWholeParagraphMoveRange(
   if (start.parentNode !== endpoint.paragraph) {
     start.parentNode!.removeChild(start);
     const { paragraphProperties } = paragraphMarkProperties(endpoint.paragraph);
-    endpoint.paragraph.insertBefore(start, paragraphProperties?.nextSibling ?? endpoint.paragraph.firstChild);
+    // After w:pPr when there is one (w:pPr must stay the first child), else
+    // first. A w:pPr that is the last child (an empty paragraph) has a null
+    // nextSibling, which means append, not "fall back to firstChild".
+    endpoint.paragraph.insertBefore(
+      start,
+      paragraphProperties ? paragraphProperties.nextSibling : endpoint.paragraph.firstChild,
+    );
   }
   if (containEnd && end.parentNode !== endpoint.paragraph) {
     end.parentNode!.removeChild(end);
@@ -1225,15 +1279,15 @@ const MERGE_BASE_EXCLUDED = new Set(['rPr', 'sectPr', 'pPrChange']);
 /**
  * Whether a whole-paragraph revision whose properties differ from its
  * predecessor's can still move its mark there by transferring properties:
- * only when nothing but a table or the end of the story follows it (the
- * LibreOffice case #891 repairs), neither paragraph is numbered (a synthetic
- * w:pPrChange loses numbering on LibreOffice Reject) and the container has
- * no pending w:pPrChange of its own.
+ * only when a table, another non-paragraph block or the end of the story
+ * follows it (the LibreOffice case #891 repairs), neither paragraph is
+ * numbered (a synthetic w:pPrChange loses numbering on LibreOffice Reject)
+ * and the container has no pending w:pPrChange of its own.
  */
 function canTransferMergeProperties(paragraph: WmlElement, predecessor: WmlElement): boolean {
-  let next = paragraph.nextSibling;
-  while (next && next.nodeType !== 1) next = next.nextSibling;
-  if (next && (next as WmlElement).namespaceURI === W_NS && (next as WmlElement).localName === 'p') return false;
+  // Range markers between the paragraphs do not count: the merge target is
+  // the next paragraph past them, as the projection finds it.
+  if (followingBlockKind(paragraph as unknown as Element) === 'paragraph') return false;
   const pPr = (element: WmlElement) => childElements(element).find((child) => child.localName === 'pPr');
   for (const element of [paragraph, predecessor]) {
     const properties = pPr(element);
@@ -1288,6 +1342,60 @@ function transferMergeProperties(
   containerProperties.appendChild(change);
 }
 
+const MARK_REVISION_LOCALS = new Set(['ins', 'del', 'moveFrom', 'moveTo']);
+
+/**
+ * Whether nothing but range markers and the section properties follows
+ * `paragraph` in its container, so its mark is the story's last.
+ */
+function endsStory(paragraph: WmlElement): boolean {
+  return followingBlockKind(paragraph as unknown as Element) === 'end';
+}
+
+/** Whether a paragraph's mark carries a pending `w:rPrChange`. */
+function carriesMarkFormatChange(paragraph: WmlElement): boolean {
+  const pPr = childElements(paragraph).find((child) => child.localName === 'pPr');
+  const markProperties = pPr && childElements(pPr).find((child) => child.localName === 'rPr');
+  return !!markProperties && childElements(markProperties).some((child) => child.localName === 'rPrChange');
+}
+
+/**
+ * The mark-run-property counterpart of {@link transferMergeProperties}
+ * (#1664). For a deleted container, Accept All shows the predecessor's
+ * content on the container's mark, so the mark's live run properties become
+ * the predecessor's and a w:rPrChange restores its own on Reject All. For an
+ * inserted one, the mark keeps its own and the w:rPrChange records the
+ * predecessor's, which Reject All shows on it. Neither mark carries a pending
+ * w:rPrChange here. Revision markers stay first and the record last, as
+ * `CT_ParaRPr` orders them.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.30
+ */
+function transferMergeMarkRunProperties(
+  containerMark: WmlElement,
+  predecessorMark: WmlElement,
+  kind: 'del' | 'ins',
+  revision: ComparisonRevision,
+): void {
+  const document = containerMark.ownerDocument!;
+  const glyphs = (mark: WmlElement) => childElements(mark)
+    .filter((child) => !MARK_REVISION_LOCALS.has(child.localName) && child.localName !== 'rPrChange');
+  const own = glyphs(containerMark);
+  const predecessor = glyphs(predecessorMark);
+  const snapshot = document.createElementNS(W_NS, 'w:rPr') as WmlElement;
+  for (const child of kind === 'del' ? own : predecessor) snapshot.appendChild(cloneElement(child));
+  if (kind === 'del') {
+    for (const child of own) containerMark.removeChild(child);
+    for (const child of predecessor) containerMark.appendChild(cloneElement(child));
+  }
+  const change = document.createElementNS(W_NS, 'w:rPrChange') as WmlElement;
+  appendChangeMetadata(change, revision);
+  // Part of the same whole-paragraph revision, not a format change of its own.
+  change.removeAttribute(COMPARISON_REVISION_ATTRIBUTE);
+  change.appendChild(snapshot);
+  containerMark.appendChild(change);
+}
+
 function normalizeWholeParagraphRevisionBoundaries(
   root: WmlElement,
   generatedRevisionIds: ReadonlySet<number>,
@@ -1333,11 +1441,28 @@ function normalizeWholeParagraphRevisionBoundaries(
     // predecessor's, ECMA-376 § 17.13.5.15 and Aspose.Words the surviving
     // mark's (#1493). With equal properties the choice cannot matter. With
     // different ones, a container followed by another paragraph keeps its own
-    // mark; one followed by a table or the end of its story, where
+    // mark; one followed by a table, another non-paragraph block or the end
+    // of its story, where
     // LibreOffice cannot resolve its own mark, takes the predecessor's
     // properties live and records its own in a w:pPrChange (see transfer).
+    // The surviving mark also decides the merged paragraph mark's own run
+    // properties (#1664), so marks that format differently relocate only
+    // where the properties can be transferred. Before a table or a block
+    // content control (w:sdt) the mark's run properties transfer through a
+    // w:rPrChange; Word 16.115 resolves both projections of that shape.
+    // Before any other block (w:customXml, ...) the paragraph keeps its own
+    // mark revision: Word hung saving the transferred shape before a
+    // w:customXml block, and it drops w:customXml when it opens a file. At the end of the story they
+    // do not: Word resolves no revision on a story's last paragraph mark, a
+    // deletion or a w:rPrChange alike, so the relocation leaves that mark
+    // free of revisions and the merged paragraph takes its run properties,
+    // which the formatting-fidelity check excuses for that paragraph alone.
+    const sameMark = paragraphMarkSignature(predecessor) === paragraphMarkSignature(paragraph);
     const sameProperties = sameMergeProperties(predecessor, paragraph);
-    if (!sameProperties && !canTransferMergeProperties(paragraph, predecessor)) return;
+    if ((!sameProperties || !sameMark) && !canTransferMergeProperties(paragraph, predecessor)) return;
+    const transferMark = !sameMark && !endsStory(paragraph);
+    if (transferMark && !['table', 'contentControl'].includes(followingBlockKind(paragraph as unknown as Element))) return;
+    if (transferMark && (carriesMarkFormatChange(predecessor) || carriesMarkFormatChange(paragraph))) return;
     const predecessorPropertiesBefore = paragraphProperties(predecessor);
     const predecessorRevisions = predecessorPropertiesBefore
       ? revisionElements(predecessorPropertiesBefore)
@@ -1385,6 +1510,9 @@ function normalizeWholeParagraphRevisionBoundaries(
     }
     if (!sameProperties) {
       transferMergeProperties(pPr, predecessorProperties, marker.localName as 'del' | 'ins', allocateRevision());
+    }
+    if (transferMark) {
+      transferMergeMarkRunProperties(markProperties, predecessorMarkProperties, marker.localName as 'del' | 'ins', allocateRevision());
     }
     marker.parentNode!.removeChild(marker);
     placeParagraphMarkRevisionMarker(predecessorMarkProperties, marker, marker.localName === 'del' ? 'w:del' : 'w:ins');
@@ -1882,10 +2010,18 @@ function buildSectionBoundaryParagraph(
   }
   const mark = document.createElementNS(W_NS, 'w:rPr') as WmlElement;
   const originalMark = originalChildren.find((child) => child.localName === 'rPr');
-  if (originalMark) {
-    for (const child of childElements(originalMark)) {
-      if (child.localName !== 'rPrChange') mark.appendChild(cloneElement(child));
-    }
+  // The paragraph mark's run properties follow the same rule: the surviving
+  // mark shows them after Reject All, so a pending w:rPrChange contributes its
+  // snapshot here while the record itself stays on the leading paragraph
+  // (#1664).
+  const pendingMarkRecord = originalMark && childElements(originalMark).find((child) => child.localName === 'rPrChange');
+  const rejectedMark = pendingMarkRecord && childElements(pendingMarkRecord).find((child) => child.localName === 'rPr');
+  const markChildren = pendingMarkRecord
+    ? (rejectedMark ? childElements(rejectedMark) : []).filter((child) =>
+      !['ins', 'del', 'moveFrom', 'moveTo'].includes(child.localName))
+    : originalMark ? childElements(originalMark) : [];
+  for (const child of markChildren) {
+    if (child.localName !== 'rPrChange') mark.appendChild(cloneElement(child));
   }
   const marker = document.createElementNS(W_NS, 'w:del') as WmlElement;
   appendChangeMetadata(marker, revision);
@@ -2060,6 +2196,28 @@ function insertSectionBoundaryParagraphs(root: WmlElement): void {
   }
 }
 
+/**
+ * Remove comparison-authored content revisions that hold no content: a
+ * `w:ins`/`w:del` whose runs carry nothing but `w:rPr` (#1150). Such a run
+ * renders nothing and Accept and Reject give the same text with or without
+ * it, but Word lists the wrapper as an empty revision and the range
+ * statistics counted it (a one-word edit reported two deletions). Paragraph
+ * mark and table row markers are not content revisions and stay.
+ */
+function dropContentFreeComparisonRevisions(root: WmlElement): void {
+  const wrappers = Array.from(root.getElementsByTagNameNS(W_NS, '*')).filter((element) =>
+    (element.localName === 'ins' || element.localName === 'del')
+    && element.getAttribute(COMPARISON_REVISION_ATTRIBUTE) === '1'
+    && !['rPr', 'trPr', 'tcPr'].includes((element.parentNode as Element | null)?.localName ?? ''));
+  for (const wrapper of wrappers) {
+    const children = childElements(wrapper as WmlElement);
+    const contentFree = children.length > 0 && children.every((child) =>
+      child.namespaceURI === W_NS && child.localName === 'r'
+      && childElements(child).every((part) => part.localName === 'rPr'));
+    if (contentFree) wrapper.parentNode?.removeChild(wrapper);
+  }
+}
+
 function wrapPreserved(node: WmlElement, stack: readonly RevisionProvenance[]): WmlElement {
   let current = node;
   for (let index = stack.length - 1; index >= 0; index--) {
@@ -2122,10 +2280,14 @@ function refineRunReplacement(
     originalContent.every((child, index) => child.localName === revisedContent[index]!.localName)
   ) {
     const emitted: WmlElement[] = [];
-    const tabTextOnly = originalContent.some((child) => child.localName === 'tab')
-      && originalContent.every((child, index) => (child.localName === 't' || child.localName === 'tab')
-        && (child.localName !== 'tab' || new XMLSerializer().serializeToString(child)
-          === new XMLSerializer().serializeToString(revisedContent[index]!)));
+    // Text whose run also carries other content (#1026 tabs, #1169 a w:br
+    // Word and python-docx write in the same run as the text): when every
+    // non-text child is the same on both sides, those children are emitted
+    // unchanged below and only a changed w:t differs, so it is refined at
+    // word granularity like a run holding text alone.
+    const auxiliaryContentUnchanged = originalContent.every((child, index) => child.localName === 't'
+      || new XMLSerializer().serializeToString(child)
+        === new XMLSerializer().serializeToString(revisedContent[index]!));
     const fragmentRun = (source: WmlElement, content: WmlElement): WmlElement => {
       const run = cloneElement(source);
       for (const child of childElements(run)) {
@@ -2142,7 +2304,7 @@ function refineRunReplacement(
       } else {
         const beforeText = beforeChild.textContent ?? '';
         const afterText = afterChild.textContent ?? '';
-        if (tabTextOnly && beforeChild.localName === 't' && afterChild.localName === 't'
+        if (auxiliaryContentUnchanged && beforeChild.localName === 't' && afterChild.localName === 't'
             && beforeText.length > 0 && afterText.length > 0 && beforeText !== afterText) {
           const beforeRun = fragmentRun(original, beforeChild);
           const afterRun = fragmentRun(revised, afterChild);
@@ -2155,7 +2317,7 @@ function refineRunReplacement(
             revisionGrouping,
           );
           if (refined) {
-            emitted.push(...refined);
+            appendAll(emitted, refined);
             continue;
           }
         }
@@ -2276,6 +2438,7 @@ function emitCommonRun(
         changedProperties: getChangedPropertyNames(before, after),
       },
     }, allocateRevision());
+    live.setAttribute(COMPARISON_FORMAT_FRAGMENT_ATTRIBUTE, '1');
   }
   return live;
 }
@@ -2630,11 +2793,16 @@ function refineSimpleRunGap(
   // Among equally long alignments, prefer pairing tokens whose runs share
   // formatting, so a space beside an inserted formatted word is not taken for
   // the differently formatted space already there (#743).
-  const minimalAlignment = alignComparisonSequences(
-    left,
-    right,
-    (a, b) => a.value === b.value,
-    (a, b) => runPropertySignature(a.run) === runPropertySignature(b.run),
+  const signatures = new Map<WmlElement, string>();
+  const signatureOf = (run: WmlElement): string => {
+    let signature = signatures.get(run);
+    if (signature === undefined) signatures.set(run, signature = runPropertySignature(run));
+    return signature;
+  };
+  const minimalAlignment = alignKeyedSequences(
+    left.map((token) => token.value),
+    right.map((token) => token.value),
+    { original: left.map((token) => signatureOf(token.run)), revised: right.map((token) => signatureOf(token.run)) },
   );
   const bridgeMatches = revisionGrouping === 'readable-whitespace' && concatenate
     ? new Set(minimalAlignment.matches.flatMap((match, index, matches) => {
@@ -2840,19 +3008,19 @@ function emitAtomicRetargetedField(
     const newTypes = fieldTypes(newRun);
     if (oldTypes.join('|') !== newTypes.join('|')) break;
     if (cursor === start && oldTypes[0] !== 'begin') break;
-    instructions.original.push(...Array.from(
+    appendAll(instructions.original, Array.from(
       oldRun.getElementsByTagNameNS(W_NS, WML.INSTR_TEXT.localName),
       (instruction) => instruction.textContent ?? '',
     ));
-    instructions.revised.push(...Array.from(
+    appendAll(instructions.revised, Array.from(
       newRun.getElementsByTagNameNS(W_NS, WML.INSTR_TEXT.localName),
       (instruction) => instruction.textContent ?? '',
     ));
-    controls.original.push(...Array.from(
+    appendAll(controls.original, Array.from(
       oldRun.getElementsByTagNameNS(W_NS, WML.FLD_CHAR.localName),
       (field) => new XMLSerializer().serializeToString(field),
     ));
-    controls.revised.push(...Array.from(
+    appendAll(controls.revised, Array.from(
       newRun.getElementsByTagNameNS(W_NS, WML.FLD_CHAR.localName),
       (field) => new XMLSerializer().serializeToString(field),
     ));
@@ -2974,7 +3142,10 @@ function emitNode(
   const nodeRevision = allocateRevision();
   const base = cloneElement(representative(node, node.tag === 'original' ? 'original' : node.tag === 'revised' ? 'revised' : bothSide)!);
   if (!node.opaque && node.children.length > 0) {
-    const directPropertyTag = DIRECT_PROPERTY_BY_CONTAINER[base.localName];
+    // Only WordprocessingML containers: an Office Math run (m:r) shares the
+    // local name `r` but keeps its own m:rPr before w:rPr (shared-math.xsd
+    // CT_R), so it is emitted as it stands.
+    const directPropertyTag = base.namespaceURI === W_NS ? DIRECT_PROPERTY_BY_CONTAINER[base.localName] : undefined;
     const retainedProperty = directPropertyTag
       ? childElements(base).find((child) => child.tagName === directPropertyTag)
       : undefined;
@@ -3028,7 +3199,7 @@ function emitNode(
       }
       if (child.tag !== 'both' && child.paragraphJoin) {
         if (child.paragraphJoin.members[0] === child) {
-          emitted.push(...emitParagraphJoin(child.paragraphJoin, (part) => emitNode(
+          appendAll(emitted, emitParagraphJoin(child.paragraphJoin, (part) => emitNode(
             part, plan, 'revised', moves, allocateRevision, allocateBookmarkId,
             originalBookmarkIds, splitBookmarkIds, revisionGrouping,
           ), allocateRevision));
@@ -3091,7 +3262,7 @@ function emitNode(
       }
       const atomicField = emitAtomicRetargetedField(node.children, index, plan, allocateRevision);
       if (atomicField) {
-        emitted.push(...atomicField.emitted);
+        appendAll(emitted, atomicField.emitted);
         index = atomicField.end - 1;
         continue;
       }
@@ -3150,7 +3321,7 @@ function emitNode(
               spanned,
             );
             if (refined) {
-              emitted.push(...refined);
+              appendAll(emitted, refined);
               index = end - 1;
               refinedGap = true;
               break;
@@ -3164,7 +3335,7 @@ function emitNode(
           !moveFor(child, moves) && !moveFor(next, moves)) {
         const refined = refineRunReplacement(child, next, allocateRevision, revisionGrouping);
         if (refined) {
-          emitted.push(...refined);
+          appendAll(emitted, refined);
           index++;
           continue;
         }
@@ -3197,8 +3368,15 @@ function emitNode(
   if (node.tag === 'both' && node.opaque && base.namespaceURI === W_NS && base.localName === 'sectPr') {
     // An aligned section is published whole from the revised side (#1100).
     // A prior w:sectPrChange in that input is not this comparison's revision
-    // and would be reverted by Reject All; drop it as the delta path does.
+    // and would be reverted by Reject All; drop it as the delta path does,
+    // unless the original carries the same record: then Reject All of the
+    // original reverts it too, and it is preserved like any prior revision
+    // (#1632).
+    const originalRecord = node.original.namespaceURI === W_NS && node.original.localName === 'sectPr'
+      ? childElements(node.original).find((child) => child.namespaceURI === W_NS && child.localName === 'sectPrChange')
+      : undefined;
     for (const stale of childElements(base).filter((child) => child.localName === 'sectPrChange')) {
+      if (originalRecord && canonicalElement(stale) === canonicalElement(originalRecord)) continue;
       base.removeChild(stale);
     }
   }
@@ -3355,23 +3533,35 @@ export function serializeTaggedTree(
     ...Array.from(root.getElementsByTagNameNS(W_NS, 'bookmarkEnd')),
   ]).map((element) => Number(element.getAttributeNS(W_NS, 'id')))
     .filter((id) => Number.isSafeInteger(id) && id >= 0);
-  let nextBookmarkId = Math.max(-1, ...usedBookmarkIds) + 1;
+  let nextBookmarkId = maxOf(-1, usedBookmarkIds) + 1;
   const originalBookmarkIds = new Map<string, string>();
   // When one endpoint of an original range is side-only but its counterpart is
   // aligned on both sides, the aligned marker cannot remain unconditional: it
   // would pair with both the deleted original endpoint and the inserted revised
   // endpoint. Split that shared marker into del/ins alternatives atomically.
   const splitBookmarkIds = new Set<string>();
-  const findSplitBookmarkIds = (node: TaggedNode): void => {
+  const findSplitBookmarkIds = (node: TaggedNode, joinPart = false): void => {
     if (node.tag === 'original') {
       const boundary = representative(node, 'original');
       if (boundary?.localName === 'bookmarkStart' || boundary?.localName === 'bookmarkEnd') {
         const id = boundary.getAttributeNS(W_NS, 'id');
         if (id) splitBookmarkIds.add(id);
+      } else if (boundary && node.children.length === 0 && !node.paragraphJoin && !joinPart) {
+        // A deleted paragraph (or other leaf) is emitted whole, so an endpoint
+        // inside it is not a node of its own: a bookmark starting at the
+        // opening of a deleted paragraph and ending in a kept one (#1533).
+        // A paragraph join (or one of its parts) is not deleted, only its
+        // mark is, so its markers stay where they are.
+        for (const tag of ['bookmarkStart', 'bookmarkEnd'] as const) {
+          for (const inner of Array.from(boundary.getElementsByTagNameNS(W_NS, tag))) {
+            const id = inner.getAttributeNS(W_NS, 'id');
+            if (id) splitBookmarkIds.add(id);
+          }
+        }
       }
     }
-    node.children.forEach(findSplitBookmarkIds);
-    paragraphJoinParts(node).forEach(findSplitBookmarkIds);
+    for (const child of node.children) findSplitBookmarkIds(child, joinPart);
+    for (const part of paragraphJoinParts(node)) findSplitBookmarkIds(part, true);
   };
   findSplitBookmarkIds(tree);
   const revisionGrouping = options.revisionGrouping ?? DEFAULT_COMPARE_REVISION_GROUPING;
@@ -3403,6 +3593,7 @@ export function serializeTaggedTree(
   // a deletion, which must not include fields re-expressed from simple ones.
   expandRevisionWrappedSimpleFields(emitted);
   hoistLiteralInsertionsFromDeletedFieldInstructions(emitted);
+  dropContentFreeComparisonRevisions(emitted);
   if (revisionGrouping === 'readable-semantic') {
     groupReadableSemanticRevisions(emitted, {
       allocateRevision,
@@ -3411,11 +3602,9 @@ export function serializeTaggedTree(
     });
   }
   if (!options.retainComparisonRevisionMarkers) {
-    if (emitted.hasAttribute(COMPARISON_REVISION_ATTRIBUTE)) {
-      emitted.removeAttribute(COMPARISON_REVISION_ATTRIBUTE);
-    }
-    for (const element of Array.from(emitted.getElementsByTagName('*'))) {
+    for (const element of [emitted, ...Array.from(emitted.getElementsByTagName('*'))]) {
       element.removeAttribute(COMPARISON_REVISION_ATTRIBUTE);
+      element.removeAttribute(COMPARISON_FORMAT_FRAGMENT_ATTRIBUTE);
     }
   }
   return new XMLSerializer().serializeToString(emitted);
@@ -3466,15 +3655,16 @@ export function resolveTaggedRevisionAttributions(
   const intervals = expected.map((operationId) => {
     const entries = attributed.get(operationId) ?? [];
     if (entries.length === 0) {
-      throw new Error(`operation ${operationId} has no emitted attributed revision`);
+      throw revisionAttributionUnavailable(`operation ${operationId} has no emitted attributed revision`, operationId);
     }
     return { operationId, entries, start: entries[0]!.index, end: entries.at(-1)!.index };
   });
   const ordered = [...intervals].sort((left, right) => left.start - right.start);
   for (let index = 1; index < ordered.length; index++) {
     if (ordered[index]!.start <= ordered[index - 1]!.end) {
-      throw new Error(
+      throw revisionAttributionUnavailable(
         `operation attribution ranges overlap: ${ordered[index - 1]!.operationId} and ${ordered[index]!.operationId}`,
+        ordered[index]!.operationId,
       );
     }
   }

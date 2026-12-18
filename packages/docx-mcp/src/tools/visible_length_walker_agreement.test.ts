@@ -1,4 +1,4 @@
-import { expect } from 'vitest';
+import { expect, test } from 'vitest';
 import {
   addFootnote,
   bootstrapFootnoteParts,
@@ -14,7 +14,6 @@ import {
   parseXml,
   visibleLengthForEl,
 } from '@usejunior/docx-core';
-import { testAllure } from '../testing/allure-test.js';
 import { buildParagraphRunLengths } from './read_file.js';
 
 // Core's test fixtures are excluded from its published build. Resolve the
@@ -24,7 +23,6 @@ const { buildDocxFromBodyXml }: {
   buildDocxFromBodyXml(body: string): Promise<Buffer>;
 } = await import(new URL('../../../docx-core/src/testing/ooxml-fixtures.ts', import.meta.url).href);
 
-const test = testAllure.epic('Document Reading').withLabels({ feature: 'Paragraph Text Coordinates' });
 
 /**
  * One paragraph whose runs mix w:t, w:tab and w:br — within a run and across

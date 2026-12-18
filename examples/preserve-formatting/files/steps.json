@@ -1,0 +1,20 @@
+[
+  {
+    "step_id": "Fox",
+    "operation": "replace_text",
+    "target_paragraph_id": "_bk_d2f40aca16",
+    "old_string": "Fox",
+    "new_string": "Jay",
+    "instruction": "Rename the payee",
+    "preserve_references": true
+  },
+  {
+    "step_id": "Red",
+    "operation": "replace_text",
+    "target_paragraph_id": "_bk_d2f40aca16",
+    "old_string": "Red",
+    "new_string": "Blue",
+    "instruction": "Rename the payee",
+    "preserve_references": true
+  }
+]

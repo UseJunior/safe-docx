@@ -17,12 +17,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DocxArchive, DocxDocument, OOXML, parseXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
 import { extractRoundTripComparisonText } from '../fieldComparisonSemantics.js';
-import { compareDocumentsAtomizer, TaggedPublicationSafetyError } from './pipeline.js';
+import { compareDocumentsAtomizer as compareDocumentsAtomizerRedacted, TaggedPublicationSafetyError } from './pipeline.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import {
   isBlankStoryPart,
@@ -30,15 +29,11 @@ import {
   resolveEffectiveStoryBindings,
 } from './effectiveStoryBindings.js';
 
-const TEST_FEATURE = 'Section Break Removal Carrying Inherited Headers';
+// These tests read refusal details, which the default errorDetail
+// ('redacted') removes; ask for them explicitly.
+const compareDocumentsAtomizer: typeof compareDocumentsAtomizerRedacted = (original, revised, options = {}) =>
+  compareDocumentsAtomizerRedacted(original, revised, { errorDetail: 'full', ...options });
 
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: TEST_FEATURE, severity: 'critical' })
-  .conformance(
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.5' },
-    { spec: 'ECMA-376', edition: 5, part: 1, section: '17.10.2' },
-  );
 
 const W_NS = OOXML.W_NS;
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -160,73 +155,63 @@ async function carriedReferencesPair(revisedAgreementText = 'Agreement'): Promis
 }
 
 async function expectFullRedline(
-  { then }: Pick<AllureBddContext, 'then'>,
   original: Buffer,
   revised: Buffer,
   compared: Buffer,
 ): Promise<void> {
-  await then('Accept All removes the section break and Reject All restores it', async () => {
-    expect(await sectionCount(compared, acceptAllChanges)).toBe(await sectionCount(revised));
-    expect(await sectionCount(compared, rejectAllChanges)).toBe(await sectionCount(original));
-  });
-  await then('every page shows the revised headers/footers after Accept All and the original ones after Reject All, with both appliers', async () => {
+  expect(await sectionCount(compared, acceptAllChanges)).toBe(await sectionCount(revised));
+  expect(await sectionCount(compared, rejectAllChanges)).toBe(await sectionCount(original));
+  {
     const expectedAccepted = await shownPages(revised);
     const expectedRejected = await shownPages(original);
     expect(await shownPages(compared, acceptAllChanges)).toEqual(expectedAccepted);
     expect(await shownPages(compared, rejectAllChanges)).toEqual(expectedRejected);
     expect(await shownAfterDocxCore(compared, 'accept')).toEqual(expectedAccepted);
     expect(await shownAfterDocxCore(compared, 'reject')).toEqual(expectedRejected);
-  });
-  await then('body text round-trips with both appliers', async () => {
-    expect(await bodyText(compared, acceptAllChanges)).toBe(await bodyText(revised));
-    expect(await bodyText(compared, rejectAllChanges)).toBe(await bodyText(original));
-    expect(await bodyTextAfterDocxCore(compared, 'accept')).toBe(await bodyText(revised));
-    expect(await bodyTextAfterDocxCore(compared, 'reject')).toBe(await bodyText(original));
-  });
-  await then('the compared package passes the emitted-document schema gate', () => assertSchema(compared));
+  }
+  expect(await bodyText(compared, acceptAllChanges)).toBe(await bodyText(revised));
+  expect(await bodyText(compared, rejectAllChanges)).toBe(await bodyText(original));
+  expect(await bodyTextAfterDocxCore(compared, 'accept')).toBe(await bodyText(revised));
+  expect(await bodyTextAfterDocxCore(compared, 'reject')).toBe(await bodyText(original));
+  await assertSchema(compared);
 }
 
 describe('section break removal that carries inherited header/footer references (#1203)', () => {
-  test('redlines the deleted section break when the following section takes over its references', async ({ given, when, then }: AllureBddContext) => {
-    const { original, revised } = await given('a final section that inherits the headers of the section whose break is deleted', () =>
-      carriedReferencesPair());
-    const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-    await expectFullRedline({ then }, original, revised, result.document);
-    await then('no header or footer change is reported as unrepresented', () => {
-      expect((result.unrepresentedChanges ?? []).filter((change) => change.scope === 'header' || change.scope === 'footer'))
-        .toEqual([]);
-    });
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  test('redlines the deleted section break when the following section takes over its references', async () => {
+    const { original, revised } = await carriedReferencesPair();
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+    await expectFullRedline(original, revised, result.document);
+    expect((result.unrepresentedChanges ?? []).filter((change) => change.scope === 'header' || change.scope === 'footer'))
+      .toEqual([]);
   });
 
-  test('redlines a body edit next to the deleted section break', async ({ given, when, then }: AllureBddContext) => {
-    const { original, revised } = await given('the same section break removal plus an edit to the joined paragraph', () =>
-      carriedReferencesPair('Agreement as amended'));
-    const result = await when('the pair is compared', () => compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS));
-    await expectFullRedline({ then }, original, revised, result.document);
-    await then('the edit is a tracked insertion', () => {
-      expect(result.stats.insertions).toBeGreaterThan(0);
-    });
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  test('redlines a body edit next to the deleted section break', async () => {
+    const { original, revised } = await carriedReferencesPair('Agreement as amended');
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+    await expectFullRedline(original, revised, result.document);
+    expect(result.stats.insertions).toBeGreaterThan(0);
   });
 
-  test('still refuses a carried reference that changes what the final section shows', async ({ given, when, then }: AllureBddContext) => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  test('still refuses a carried reference that changes what the final section shows', async () => {
     // The revised final section names the cover header instead of the
     // agreement header it inherited: Reject All cannot restore the original
     // header there (a section property change cannot carry references, #944),
     // so the comparison must say so rather than publish it silently.
     const cover = sectionEnd('Cover', ref('header', 'rIdCoverHeader') + ref('footer', 'rIdCoverFooter'));
-    const original = await given('the agreement section break', () =>
-      packageWith(cover + sectionEnd('Agreement', BODY_REFERENCES) + paragraph('Exhibit'), '', PARTS));
-    const revised = await given('a revision that deletes it and binds the cover header to the final section', () =>
-      packageWith(cover + paragraph('Agreement') + paragraph('Exhibit'),
-        ref('header', 'rIdCoverHeader') + ref('footer', 'rIdBodyFooter'), PARTS));
-    const outcome = await when('the pair is compared', () =>
-      compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS).then(() => undefined, (error: unknown) => error));
-    await then('the formatting-fidelity gate still fails the publication', () => {
-      expect(outcome).toBeInstanceOf(TaggedPublicationSafetyError);
-      expect((outcome as TaggedPublicationSafetyError).failedChecks).toEqual(['formattingFidelity']);
-      expect((outcome as TaggedPublicationSafetyError).formattingFidelity.reject.divergences).toEqual([
-        expect.objectContaining({ scope: 'section', sectionIndex: 2, property: 'w:headerReference' }),
-      ]);
-    });
+    const original = await packageWith(cover + sectionEnd('Agreement', BODY_REFERENCES) + paragraph('Exhibit'), '', PARTS);
+    const revised = await packageWith(cover + paragraph('Agreement') + paragraph('Exhibit'),
+        ref('header', 'rIdCoverHeader') + ref('footer', 'rIdBodyFooter'), PARTS);
+    const outcome = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS).then(() => undefined, (error: unknown) => error);
+    expect(outcome).toBeInstanceOf(TaggedPublicationSafetyError);
+    expect((outcome as TaggedPublicationSafetyError).failedChecks).toEqual(['formattingFidelity']);
+    expect((outcome as TaggedPublicationSafetyError).formattingFidelity.reject.divergences).toEqual([
+      expect.objectContaining({ scope: 'section', sectionIndex: 2, property: 'w:headerReference' }),
+    ]);
   });
 });

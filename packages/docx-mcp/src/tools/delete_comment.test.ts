@@ -1,5 +1,4 @@
-import { describe, expect } from 'vitest';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
+import { describe, expect, test } from 'vitest';
 import {
   assertFailure,
   assertSuccess,
@@ -11,13 +10,6 @@ import { getComments } from './get_comments.js';
 import { addComment } from './add_comment.js';
 import { deleteComment } from './delete_comment.js';
 import { MCP_TOOLS } from '../server.js';
-
-const TEST_FEATURE = 'add-comment-delete-tool';
-const test = testAllure.epic('Document Editing').withLabels({ feature: TEST_FEATURE });
-const humanReadableTest = test.allure({
-  tags: ['human-readable'],
-  parameters: { audience: 'non-technical' },
-});
 
 type CommentNode = {
   author?: string;
@@ -31,7 +23,7 @@ function commentsList(value: unknown): CommentNode[] {
 describe('OpenSpec traceability: add-comment-delete-tool', () => {
   registerCleanup();
 
-  humanReadableTest.openspec('delete comment successfully')(
+  test(
     'Scenario: delete root comment with no replies',
     async () => {
       const opened = await openSession(['Paragraph with a comment.']);
@@ -62,7 +54,7 @@ describe('OpenSpec traceability: add-comment-delete-tool', () => {
     },
   );
 
-  humanReadableTest.openspec('delete comment with replies cascades')(
+  test(
     'Scenario: delete root comment cascades to all replies',
     async () => {
       const opened = await openSession(['Paragraph for cascade test.']);
@@ -100,7 +92,7 @@ describe('OpenSpec traceability: add-comment-delete-tool', () => {
     },
   );
 
-  humanReadableTest.openspec('delete a single leaf reply')(
+  test(
     'Scenario: delete single leaf reply',
     async () => {
       const opened = await openSession(['Paragraph for reply delete.']);
@@ -136,7 +128,7 @@ describe('OpenSpec traceability: add-comment-delete-tool', () => {
     },
   );
 
-  humanReadableTest.openspec('delete a non-leaf reply cascades to descendants')(
+  test(
     'Scenario: delete non-leaf reply cascades to descendants',
     async () => {
       const opened = await openSession(['Paragraph for deep cascade.']);
@@ -181,7 +173,7 @@ describe('OpenSpec traceability: add-comment-delete-tool', () => {
     },
   );
 
-  humanReadableTest.openspec('comment not found returns error')(
+  test(
     'Scenario: comment not found returns error',
     async () => {
       const opened = await openSession(['Paragraph for not-found test.']);
@@ -194,7 +186,7 @@ describe('OpenSpec traceability: add-comment-delete-tool', () => {
     },
   );
 
-  humanReadableTest.openspec('missing comment_id returns error')(
+  test(
     'Scenario: missing comment_id returns error',
     async () => {
       const opened = await openSession(['Paragraph for missing param.']);
@@ -206,8 +198,8 @@ describe('OpenSpec traceability: add-comment-delete-tool', () => {
     },
   );
 
-  humanReadableTest.openspec('missing session context returns error')(
-    'Scenario: missing session context returns error',
+  test(
+    'Scenario: missing file_path returns error',
     async () => {
       const mgr = createTestSessionManager();
       const result = await deleteComment(mgr, { comment_id: 0 });
@@ -215,8 +207,8 @@ describe('OpenSpec traceability: add-comment-delete-tool', () => {
     },
   );
 
-  humanReadableTest.openspec('delete_comment supports session-or-file resolution')(
-    'Scenario: session-or-file resolution',
+  test(
+    'Scenario: delete_comment resolves its session from file_path',
     async () => {
       const opened = await openSession(['Paragraph for file resolution.']);
 
@@ -237,16 +229,11 @@ describe('OpenSpec traceability: add-comment-delete-tool', () => {
     },
   );
 
-  test('delete_comment tool is registered in MCP_TOOLS', async ({ given, when, then }: AllureBddContext) => {
+  test('delete_comment tool is registered in MCP_TOOLS', async () => {
     let tool: (typeof MCP_TOOLS)[number] | undefined;
-    await given('the MCP_TOOLS registry is loaded', () => {});
-    await when('the delete_comment tool entry is looked up', () => {
-      tool = MCP_TOOLS.find((t) => t.name === 'delete_comment');
-    });
-    await then('the tool is registered with destructiveHint=true and readOnlyHint=false', () => {
-      expect(tool).toBeTruthy();
-      expect(tool!.annotations.readOnlyHint).toBe(false);
-      expect(tool!.annotations.destructiveHint).toBe(true);
-    });
+    tool = MCP_TOOLS.find((t) => t.name === 'delete_comment');
+    expect(tool).toBeTruthy();
+    expect(tool!.annotations.readOnlyHint).toBe(false);
+    expect(tool!.annotations.destructiveHint).toBe(true);
   });
 });

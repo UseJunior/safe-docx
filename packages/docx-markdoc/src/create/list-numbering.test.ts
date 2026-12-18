@@ -2,21 +2,10 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import JSZip from 'jszip';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { OOXML, computeListLabelForParagraph, parseNumberingXml, parseXml, type NumberingCounters } from '@usejunior/docx-core';
-import { testAllure } from '../../../docx-core/src/testing/allure-test.js';
 import { createDocumentFromMarkdoc } from './create.js';
 import { lowerCreationMarkdoc } from './lower.js';
-
-const TEST_FEATURE = 'continue-created-list-numbering';
-const test = testAllure.epic('DOCX Markdoc').withLabels({
-  feature: TEST_FEATURE,
-  story: 'Issue 1252 continuous list numbering across headings',
-  severity: 'critical',
-});
-const conforming = test
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.9.15' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.9.26' });
 
 const W = OOXML.W_NS;
 const EVIDENCE_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../scripts/oracle/word/evidence/issue-1252-word-16.114.json');
@@ -93,7 +82,9 @@ function nums(numbering: Document): Array<{ numId: string; abstractNumId: string
 }
 
 describe('Traceability: continuous list numbering in created documents', () => {
-  conforming.openspec('[SDX-MDOC-LISTSEQ-01] ordered lists split by headings continue one Word list')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.26
+  test(
     'Scenario: ordered lists split by headings continue one Word list',
     async () => {
       const source = [
@@ -137,7 +128,9 @@ describe('Traceability: continuous list numbering in created documents', () => {
     },
   );
 
-  conforming.openspec('[SDX-MDOC-LISTSEQ-02] a list whose first marker does not continue restarts with a start override')(
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.26
+  test(
     'Scenario: a list whose first marker does not continue restarts with a start override',
     async () => {
       const source = [
@@ -177,7 +170,7 @@ describe('Traceability: continuous list numbering in created documents', () => {
     },
   );
 
-  test.openspec('[SDX-MDOC-LISTSEQ-03] cross-references into continued and restarted lists show the numbers Word shows')(
+  test(
     'Scenario: cross-references into continued and restarted lists show the numbers Word shows',
     async () => {
       const source = [

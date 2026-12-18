@@ -10,6 +10,7 @@ import { buildParagraphIndex } from './paragraph-index.js';
 import { canSafelyRemoveEmptyParagraph } from './paragraph_structure.js';
 import { runContentVisibleLength } from './run_content_visible_text.js';
 import { SYM_LOCAL_NAME } from './symbol_run_content.js';
+import { compareCodeUnits } from './code_unit_order.js';
 
 export type TextRun = {
   r: Element; // w:r
@@ -480,6 +481,7 @@ export type AddRunProps = {
   // Set to true to enable, false to explicitly disable/remove.
   bold?: boolean;
   italic?: boolean;
+  strike?: boolean;
   underline?: boolean | string; // true => "single", false => remove, string => specific w:val
   highlight?: boolean | string; // true => "yellow", false => remove, string => specific w:val
   fontSize?: number; // Half-points (e.g., 24 for 12pt)
@@ -578,6 +580,7 @@ export function formatParagraphTextRange(
 
 /** One stretch of a text-identical formatting edit, in visible characters. */
 export type RunFormattingSegment = {
+  formattingMode?: ReplacementControls['formattingMode'];
   length: number;
   addRunProps?: AddRunProps;
   clearHighlight?: boolean;
@@ -684,11 +687,11 @@ export function formatTrackedInsertionTextRange(
     runStart = runEnd;
     if (runEnd <= start || position >= end) continue;
     const segment = segments[cuts.findIndex((cut, i) => position >= cut && position < cuts[i + 1]!)];
-    if (!segment || (!segment.addRunProps && !segment.clearHighlight)) continue;
+    if (!segment || (!segment.addRunProps && !segment.clearHighlight && segment.formattingMode !== 'explicit')) continue;
     const sourceRPr = getDirectChild(run.r, W.rPr);
     const snapshot = getSnapshotRPr(doc, sourceRPr);
     const before = rPrComparableSignature(sourceRPr);
-    applyRunProps(doc, run.r, segment.addRunProps, segment.clearHighlight);
+    applyRunProps(doc, run.r, segment.addRunProps, segment.clearHighlight, segment.formattingMode === 'explicit');
     const rPr = getDirectChild(run.r, W.rPr);
     const priorChange = runPropertyChange(run.r);
     if (priorChange) {
@@ -918,7 +921,7 @@ function rPrComparableSignature(rPr: Element | null): string {
     }
 
     const attrs = tuples
-      .sort(([aNs, aName], [bNs, bName]) => aNs.localeCompare(bNs) || aName.localeCompare(bName))
+      .sort(([aNs, aName], [bNs, bName]) => compareCodeUnits(aNs, bNs) || compareCodeUnits(aName, bName))
       .map(([ns, name, value]) => `${ns}:${name}=${value}`)
       .join('|');
     const children = Array.from(el.childNodes).map(nodeSignature).join('');
@@ -943,14 +946,14 @@ function ensureRPr(doc: Document, run: Element): Element {
 // Run-property helpers look only at direct children of w:rPr: a nested
 // w:rPrChange holds the historical snapshot, which an edit must not touch
 // (issue #1225).
-function ensureBoolProp(doc: Document, rPr: Element, localName: string, val: boolean): void {
+function ensureBoolProp(doc: Document, rPr: Element, localName: string, val: boolean, explicit = false): void {
   let el = getDirectChild(rPr, localName);
-  if (val) {
+  if (val || explicit) {
     if (!el) {
       el = doc.createElementNS(OOXML.W_NS, `w:${localName}`);
       rPr.insertBefore(el, rPr.firstChild);
     }
-    el.setAttribute('w:val', '1');
+    el.setAttributeNS(OOXML.W_NS, 'w:val', val ? '1' : '0');
   } else if (el) {
     el.parentNode?.removeChild(el);
   }
@@ -970,7 +973,7 @@ function ensureUnderline(doc: Document, rPr: Element, val: boolean | string): vo
     rPr.insertBefore(el, rPr.firstChild);
   }
   const v = typeof val === 'string' ? val : 'single';
-  el.setAttribute('w:val', v);
+  el.setAttributeNS(OOXML.W_NS, 'w:val', v);
 }
 
 function clearHighlightProp(rPr: Element): void {
@@ -1023,15 +1026,18 @@ function ensureFont(doc: Document, rPr: Element, name: string): void {
   el.setAttributeNS(OOXML.W_NS, 'w:cs', name);
 }
 
-function applyRunProps(doc: Document, run: Element, add: AddRunProps | undefined, clearHighlight: boolean | undefined): void {
-  if (!add && !clearHighlight) return;
+/** @conformance ECMA-376 edition 5, Part 1 § 17.3.2.40 */
+function applyRunProps(doc: Document, run: Element, add: AddRunProps | undefined, clearHighlight: boolean | undefined, explicit = false): void {
+  if (!explicit && !add && !clearHighlight) return;
   const rPr = ensureRPr(doc, run);
   if (clearHighlight) clearHighlightProp(rPr);
+  if (explicit || add?.bold !== undefined) ensureBoolProp(doc, rPr, W.b, add?.bold ?? false, explicit);
+  if (explicit || add?.italic !== undefined) ensureBoolProp(doc, rPr, W.i, add?.italic ?? false, explicit);
+  if (explicit || add?.strike !== undefined) ensureBoolProp(doc, rPr, W.strike, add?.strike ?? false, explicit);
+  if (explicit) ensureBoolProp(doc, rPr, 'dstrike', false, true);
+  if (explicit) ensureUnderline(doc, rPr, add?.underline || 'none');
+  else if (add?.underline !== undefined) ensureUnderline(doc, rPr, add.underline);
   if (!add) return;
-  
-  if (add.bold !== undefined) ensureBoolProp(doc, rPr, W.b, add.bold);
-  if (add.italic !== undefined) ensureBoolProp(doc, rPr, W.i, add.italic);
-  if (add.underline !== undefined) ensureUnderline(doc, rPr, add.underline);
   if (add.highlight !== undefined) ensureHighlight(doc, rPr, add.highlight);
   if (add.fontSize !== undefined) ensureSz(doc, rPr, add.fontSize);
   if (add.color !== undefined) ensureColor(doc, rPr, add.color);
@@ -1099,13 +1105,23 @@ function getContainerBoundaryError(
   const secondContainer = describeRunContainer(second.parent);
   const largestContainer = describeRunContainer(largest.parent);
   const preview = previewContainerText(fullText, largest.start, largest.end);
+  const crossesRevision = segments.some(({ parent }) => {
+    for (let node: Node | null = parent; node && node.nodeType === 1; node = node.parentNode) {
+      const el = node as Element;
+      if (isW(el, W.p)) break;
+      if (isW(el, 'ins') || isW(el, W.del) || isW(el, 'moveTo') || isW(el, W.moveFrom)) return true;
+    }
+    return false;
+  });
 
   return new SafeDocxError(
     'UNSAFE_CONTAINER_BOUNDARY',
     `Edit range [${start}, ${end}) crosses a container boundary at offset ${boundaryOffset} ` +
       `(${firstContainer} → ${secondContainer}). Largest contained sub-span: ` +
       `[${largest.start}, ${largest.end}) in ${largestContainer}, ${JSON.stringify(preview)}.`,
-    `Retry with old_string limited to one container, such as the text in range ` +
+    crossesRevision
+      ? 'Stop and review the existing revision. Editing inside it can make selective acceptance or rejection ambiguous. Limit the edit to unrevised text or resolve the revision first.'
+      : `Retry with old_string limited to one container, such as the text in range ` +
       `[${largest.start}, ${largest.end}), or make separate edits on each side of offset ${boundaryOffset}.`,
   );
 }
@@ -1155,6 +1171,13 @@ function createDeletionSegmentBuilder(doc: Document, ctx?: RevisionContext) {
   };
 }
 
+export type ReplacementControls = {
+  /** Explicit parts disable any omitted bold, italic, underline or strike. */
+  formattingMode?: 'inherit' | 'explicit';
+  /** Refuse to consume a live footnote or endnote anchor. */
+  preserveReferences?: boolean;
+};
+
 /**
  * Replace a visible paragraph range while keeping tracked runs inside their
  * existing run container. In particular, edits wholly inside `w:hyperlink`
@@ -1186,11 +1209,15 @@ function createDeletionSegmentBuilder(doc: Document, ctx?: RevisionContext) {
  * @see #1083
  * @see #1098
  */
-export type ReplaceParagraphTextRangeOptions = {
+export type ReplaceParagraphTextRangeOptions = ReplacementControls & {
   paragraphIsNumbered?: boolean;
   removeBookmarkedNumberedParagraph?: boolean;
 };
 
+/**
+ * @conformance ECMA-376 edition 5, Part 1 § 17.11.14
+ * @conformance ECMA-376 edition 5, Part 1 § 17.11.7
+ */
 export function replaceParagraphTextRange(
   p: Element,
   start: number,
@@ -1229,6 +1256,21 @@ export function replaceParagraphTextRange(
   );
   if (containerBoundaryError) throw containerBoundaryError;
   validateSiblingRange(startRun.r, endRun.r);
+
+  // Zero-width content at either boundary stays outside the split runs.
+  if (options?.preserveReferences) {
+    const notes = buildParagraphIndex(p, { skipTrackedDeletions: true }).nodes
+      .filter(n => (n.kind === 'footnote-reference' || n.kind === 'endnote-reference')
+        && start < n.visibleStart && n.visibleStart < end)
+      .map(n => `${n.kind === 'footnote-reference' ? 'footnote' : 'endnote'} ${n.element.getAttributeNS(OOXML.W_NS, 'id') ?? '?'}`);
+    if (notes.length) {
+      throw new SafeDocxError(
+        'REFERENCE_IN_REPLACEMENT_RANGE',
+        `Replacement would remove ${notes.join(', ')}.`,
+        'Limit each replacement to text on one side of the reference. Review existing revisions before splitting an edit.',
+      );
+    }
+  }
 
   // A cached result may span many runs, but every touched run must belong to
   // the same complex field. Moving ordinary text, a field marker, or another
@@ -1448,9 +1490,9 @@ export function replaceParagraphTextRange(
     const sourceRPr = getDirectChild(tmpl, W.rPr);
     const sourceRPrSignature = rPrComparableSignature(sourceRPr);
     const newRun = cloneRunFormattingOnly(doc, tmpl);
-    applyRunProps(doc, newRun, part.addRunProps, part.clearHighlight);
+    applyRunProps(doc, newRun, part.addRunProps, part.clearHighlight, options?.formattingMode === 'explicit');
     const newRPr = getDirectChild(newRun, W.rPr);
-    const hasExplicitFormattingMutation = !!part.addRunProps || !!part.clearHighlight;
+    const hasExplicitFormattingMutation = options?.formattingMode === 'explicit' || !!part.addRunProps || !!part.clearHighlight;
     if (ctx && hasExplicitFormattingMutation && rPrComparableSignature(newRPr) !== sourceRPrSignature) {
       ensureRPr(doc, newRun).appendChild(buildRPrChangeElement(getSnapshotRPr(doc, sourceRPr), ctx));
     }

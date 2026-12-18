@@ -28,9 +28,8 @@
  * @see https://github.com/UseJunior/safe-docx/issues/358
  */
 
-import { describe, expect } from 'vitest';
-import { testAllure, type AllureBddContext } from '../testing/allure-test.js';
-import { compareDocumentsAtomizer as compareDocuments } from '@usejunior/docx-compare';
+import { describe, expect, test } from 'vitest';
+import { compareDocuments } from '@usejunior/docx-compare';
 import {
   acceptAllChanges,
   rejectAllChanges,
@@ -48,9 +47,6 @@ import {
 import { buildSyntheticDocx } from './synthetic-docx-fixture.js';
 import { buildDocxFromBodyXml, paragraphWithText } from '../testing/ooxml-fixtures.js';
 
-const test = testAllure
-  .epic('Document Comparison')
-  .withLabels({ feature: 'Pre-tracked Insertion Provenance (#358)' });
 
 const ORIGINAL_AUTHOR = 'Source Author';
 const ORIGINAL_DATE = '2026-05-11T00:00:00Z';
@@ -253,14 +249,12 @@ async function runComparison(
 describe('Original-side pre-tracked insertion provenance (issue #358)', () => {
   test(
     'inplace comparison stays inplace and satisfies both INV-RT-001 projections across the repro matrix',
-    async ({ given, when, then, attachPrettyJson }: AllureBddContext) => {
+    async () => {
       const reports: Record<string, unknown>[] = [];
 
-      await given('original documents carrying inline and paragraph-level pre-tracked insertions', async () => {});
 
-      await when('each pair runs through the live inplace-requested comparison', async () => {});
 
-      await then('no pair falls back and accept/reject both project to their inputs', async () => {
+      {
         for (const provenanceCase of CASES) {
           const { original, revised } = await provenanceCase.build();
           const report = await runComparison(original, revised);
@@ -279,8 +273,7 @@ describe('Original-side pre-tracked insertion provenance (issue #358)', () => {
             report.rejectOriginal,
           );
         }
-        await attachPrettyJson('inplace-provenance-reports', reports);
-      });
+              }
     },
   );
 

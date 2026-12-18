@@ -1,7 +1,6 @@
 import { readFile } from 'node:fs/promises';
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { buildSyntheticDocx } from '../integration/synthetic-docx-fixture.js';
-import { testAllure } from '../testing/allure-test.js';
 import { DocxDocument } from './document.js';
 import { OOXML, W } from './namespaces.js';
 import { ensureExternalHyperlinkRelationships, parseRelationshipEntries, relationshipPartPath } from './relationships.js';
@@ -9,11 +8,6 @@ import { createRevisionContext } from './track-changes-emitter.js';
 import { serializeXml } from './xml.js';
 import { createZipBuffer, DocxZip } from './zip.js';
 
-const test = testAllure.epic('Document Comparison').withLabels({ feature: 'Annotation hyperlinks' });
-const hyperlinkConformance = test
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 1, section: '17.16.22' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 2, section: '6.5.2.3' })
-  .conformance({ spec: 'ECMA-376', edition: 5, part: 2, section: '6.5.3.4' });
 
 const LINK = 'https://example.com/annotation-link';
 const OTHER = 'https://example.com/other-link';
@@ -62,7 +56,10 @@ async function externalTargets(document: DocxDocument, sourcePart: string): Prom
 }
 
 describe('annotation hyperlink emission (#956)', () => {
-  hyperlinkConformance('tracked footnote insertion keeps linked runs ordered inside their hyperlink wrapper', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.22
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.2.3
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
+  test('tracked footnote insertion keeps linked runs ordered inside their hyperlink wrapper', async () => {
     const { document, paragraphId } = await loadWithParagraph('tracked-link-insert');
     await document.addFootnote(
       { paragraphId, visibleOffset: 5, text: 'see link end', presentation: { body: linkedBody } },
@@ -85,7 +82,10 @@ describe('annotation hyperlink emission (#956)', () => {
     expect(await externalTargets(document, 'word/footnotes.xml')).toEqual(new Map([['rId1', LINK]]));
   });
 
-  hyperlinkConformance('tracked footnote deletion marks linked runs deleted without detaching them from the link', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.22
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.2.3
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
+  test('tracked footnote deletion marks linked runs deleted without detaching them from the link', async () => {
     const { document, paragraphId } = await loadWithParagraph('tracked-link-delete');
     await document.addFootnote({ paragraphId, visibleOffset: 5, text: 'see link end', presentation: { body: linkedBody } });
     await document.deleteFootnote({ noteId: 1 }, reviewer());
@@ -95,7 +95,10 @@ describe('annotation hyperlink emission (#956)', () => {
     expect(note.match(/<w:del /gu)).toHaveLength(3);
   });
 
-  hyperlinkConformance('footnote text replacement handles linked runs in both tracked and direct modes', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.22
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.2.3
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
+  test('footnote text replacement handles linked runs in both tracked and direct modes', async () => {
     const tracked = await loadWithParagraph('tracked-link-update');
     await tracked.document.addFootnote({ paragraphId: tracked.paragraphId, visibleOffset: 5, text: 'see link end', presentation: { body: linkedBody } });
     await tracked.document.updateFootnoteText({ noteId: 1, newText: 'replaced' }, reviewer());
@@ -111,7 +114,10 @@ describe('annotation hyperlink emission (#956)', () => {
     expect((await footnoteElement(direct.document, 1)).textContent?.trim()).toBe('replaced');
   });
 
-  hyperlinkConformance('tracked deletion of a real linked footnote keeps the link and marks every run deleted', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.22
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.2.3
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
+  test('tracked deletion of a real linked footnote keeps the link and marks every run deleted', async () => {
     const document = await DocxDocument.load(await readFile(DEAL_BY_DEAL));
     await document.deleteFootnote({ noteId: 6 }, reviewer());
     const note = await footnoteXml(document, 6);
@@ -119,7 +125,10 @@ describe('annotation hyperlink emission (#956)', () => {
     expect(note).not.toMatch(/<w:t[ >]/u);
   });
 
-  hyperlinkConformance('comment bodies and replies group adjacent destinations and share part relationships', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.22
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.2.3
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
+  test('comment bodies and replies group adjacent destinations and share part relationships', async () => {
     const { document, paragraphId } = await loadWithParagraph('comment-links');
     const root = await document.addComment({
       paragraphId, start: 0, end: 5, author: 'Author', text: 'ab plain c\nd',
@@ -153,7 +162,10 @@ describe('annotation hyperlink emission (#956)', () => {
     expect(await externalTargets(document, 'word/comments.xml')).toEqual(new Map([['rId1', LINK], ['rId2', OTHER]]));
   });
 
-  hyperlinkConformance('rejects empty destinations and reuses only matching external relationships without rewriting the part', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.22
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.2.3
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
+  test('rejects empty destinations and reuses only matching external relationships without rewriting the part', async () => {
     const { document, paragraphId } = await loadWithParagraph('empty-destination');
     await expect(document.addComment({
       paragraphId, start: 0, end: 5, author: 'Author', text: 'x',

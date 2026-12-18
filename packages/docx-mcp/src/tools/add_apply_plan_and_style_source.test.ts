@@ -1,6 +1,5 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 
-import { testAllure } from '../testing/allure-test.js';
 import {
   assertSuccess,
   openSession,
@@ -8,17 +7,10 @@ import {
 } from '../testing/session-test-utils.js';
 import { insertParagraph } from './insert_paragraph.js';
 
-const TEST_FEATURE = 'add-apply-plan-and-style-source';
-
 describe('Traceability: style_source_id', () => {
   registerCleanup();
-  const test = testAllure.epic('Document Editing').withLabels({ feature: TEST_FEATURE });
-  const humanReadableTest = test.allure({
-    tags: ['human-readable'],
-    parameters: { audience: 'non-technical' },
-  });
 
-  humanReadableTest.openspec('style_source_id clones formatting from specified paragraph')(
+  test(
     'Scenario: style_source_id clones formatting from specified paragraph',
     async () => {
       const xml =
@@ -44,7 +36,7 @@ describe('Traceability: style_source_id', () => {
     },
   );
 
-  humanReadableTest.openspec('style_source_id falls back to anchor with warning')(
+  test(
     'Scenario: style_source_id falls back to anchor with warning',
     async () => {
       const opened = await openSession(['Hello world']);
@@ -63,7 +55,7 @@ describe('Traceability: style_source_id', () => {
     },
   );
 
-  humanReadableTest.openspec('style_source_id omitted uses anchor formatting (backward compatible)')(
+  test(
     'Scenario: style_source_id omitted uses anchor formatting (backward compatible)',
     async () => {
       const opened = await openSession(['Hello world']);
