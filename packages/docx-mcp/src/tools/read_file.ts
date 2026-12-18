@@ -429,10 +429,15 @@ export async function readFile(
 
     // Capture fingerprint targets from the same document as the view, before
     // awaiting comments. One index avoids a full search per requested node.
+    const fingerprinted = format === 'json' && params.include_fingerprint;
+    const document = session.doc;
+    const shared = fingerprinted && commentRendering === 'inline_markers'
+      ? { version: document.getMutationVersion(), paragraphs: document.getParagraphs() }
+      : null;
     const paragraphElementsById = (() => {
-      if (format !== 'json' || !params.include_fingerprint) return null;
+      if (!fingerprinted) return null;
       const map = new Map<string, Element>();
-      for (const p of session.doc.getParagraphs()) {
+      for (const p of shared?.paragraphs ?? document.getParagraphs()) {
         const id = getParagraphBookmarkId(p);
         if (id) map.set(id, p);
       }
@@ -468,10 +473,17 @@ export async function readFile(
         const comments = await session.doc.getComments();
         unanchoredOrphanComments = collectUnanchoredOrphanComments(comments);
         // Inline markers need run lengths even for anchors outside the visible window.
+        let paragraphRunLengthsById: Map<string, number[]> | undefined;
+        if (commentRendering === 'inline_markers') {
+          // A writer can publish a fork or mutate the current document while comments load.
+          const paragraphs = shared && session.doc === document && document.getMutationVersion() === shared.version
+            ? shared.paragraphs
+            : session.doc.getParagraphs();
+          paragraphRunLengthsById = buildParagraphRunLengths(paragraphs);
+        }
         enriched = attachParagraphComments(enriched, comments, {
           includeInlineMarkers: commentRendering === 'inline_markers',
-          paragraphRunLengthsById: commentRendering === 'inline_markers'
-            ? buildParagraphRunLengths(session.doc.getParagraphs()) : undefined,
+          paragraphRunLengthsById,
         });
       } catch (e: unknown) {
         commentLoadError = errorMessage(e);
