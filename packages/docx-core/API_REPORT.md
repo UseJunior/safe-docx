@@ -19,7 +19,7 @@ package.json "exports", as written:
 
 Entries, from package.json "exports": `.`, `./node`.
 
-Wildcard exports, not itemised here: `./dist/*` → `./dist/*` (142 modules).
+Wildcard exports, not itemised here: `./dist/*` → `./dist/*` (144 modules).
 
 Exports: 834
 

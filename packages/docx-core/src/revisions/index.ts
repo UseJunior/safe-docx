@@ -4,3 +4,5 @@
 export * from './vocabulary.js';
 export * from './parts.js';
 export * from './emit.js';
+export * from './ids.js';
+export * from './id-allocator.js';
