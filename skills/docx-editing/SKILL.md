@@ -233,7 +233,11 @@ When writing `new_string` in `replace_text` or `insert_paragraph`, use inline ta
 | `<u>text</u>` | Underline |
 | `<highlighting>text</highlighting>` | Yellow highlight |
 
-Tags can be nested: `<b><i>bold italic</i></b>`. Formatting from the original matched text is preserved for untagged replacement text.
+Tags can be nested: `<b><i>bold italic</i></b>`. By default a replacement can inherit a single predominant run's emphasis across the whole match. Adding italic can therefore leave bold enabled.
+
+For DOCX body paragraphs, `replace_text` and each `batch_edit` replacement step accept `formatting_mode: "explicit"`. Use `<b>`, `<i>`, `<u>` and `<strike>` per segment. Omitted emphasis is disabled. Other properties come from the template.
+
+Set `preserve_references: true` to stop before removing a footnote or endnote. On `REFERENCE_IN_REPLACEMENT_RANGE`, edit the words on either side separately if both are outside revisions. On a revision boundary, stop and review. Splitting there can make selective acceptance and rejection ambiguous. See the [runnable example](../../examples/preserve-formatting/README.md).
 
 ## Heading Detection (read_file JSON output)
 

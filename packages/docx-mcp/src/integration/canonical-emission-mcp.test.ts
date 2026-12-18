@@ -96,7 +96,7 @@ function expectTrackedElementsWithAuthor(xml: string, localNames: string[]): voi
 describe('Tool integration through SessionManager: canonical revision emission', () => {
   registerCleanup();
 
-  test('replace_text saves SafeDocX-authored insertion and deletion wrappers', async () => {
+  test.each(['inherit', 'explicit'] as const)('replace_text saves SafeDocX-authored insertion and deletion wrappers (%s)', async (formatting_mode) => {
     let opened: Awaited<ReturnType<typeof openSession>>;
     let documentXml: string;
 
@@ -109,6 +109,8 @@ describe('Tool integration through SessionManager: canonical revision emission',
         old_string: 'Alpha',
         new_string: 'Gamma',
         instruction: 'Replace Alpha with Gamma.',
+        formatting_mode,
+        preserve_references: true,
       });
       assertSuccess(replaced, 'replace_text');
 
