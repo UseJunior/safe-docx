@@ -625,7 +625,7 @@ jobs:
       id-token: write
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry.outputs.page_url }}
     concurrency:
       group: pages
       cancel-in-progress: true
@@ -641,9 +641,35 @@ jobs:
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: test-evidence-public
+      # The deploy action looks the artifact up by listing this run's artifacts.
+      # That listing lags the upload: about a second after "Upload Pages
+      # artifact" finished, it has returned the run's other artifacts without
+      # `github-pages`, and the action then fails with "No artifacts named
+      # github-pages were found". The first attempt may therefore fail without
+      # failing the job. The action sets `page_url` only after its create
+      # request has returned, so an empty `page_url` after a failure means the
+      # action stopped at or before that request, which is where the listing
+      # failure happens; one more attempt runs after a wait. A failure with
+      # `page_url` set came after a deployment was created: it is not retried
+      # and fails the job. (If a create request succeeded on the server but its
+      # response was lost, the retry asks for the same artifact again; the
+      # content is identical, and a refusal fails the job as it would have.)
       - name: Deploy to GitHub Pages
         id: deployment
+        continue-on-error: true
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+      - name: Wait for the artifact listing before retrying
+        if: steps.deployment.outcome == 'failure' && steps.deployment.outputs.page_url == ''
+        run: sleep 30
+      - name: Deploy to GitHub Pages (retry)
+        id: deployment_retry
+        if: steps.deployment.outcome == 'failure' && steps.deployment.outputs.page_url == ''
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+      - name: Fail when a created deployment did not complete
+        if: steps.deployment.outcome == 'failure' && steps.deployment.outputs.page_url != ''
+        run: |
+          echo "::error::The first attempt created a Pages deployment that did not complete. It is not retried."
+          exit 1
 
   browser-runtime:
     name: Browser runtime (no Node built-ins)
