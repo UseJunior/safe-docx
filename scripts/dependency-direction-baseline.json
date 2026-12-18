@@ -1,0 +1,503 @@
+{
+  "$comment": "Test-code imports that go against scripts/dependency-direction.json. One entry is per file, target, kind and scope: a package-name import and a relative reach-in from the same file to the same target are two entries. This list may only shrink: after removing violations, prune it with node scripts/check_dependency_direction.mjs --write-baseline (it never adds entries).",
+  "entries": [
+    {
+      "file": "packages/docx-compare/src/integration/authored-pairs-reader.corpus.test.ts",
+      "target": "docx-core",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-compare/src/tagged/layeredFormattingRevision.test.ts",
+      "target": "docx-core",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-compare/src/tagged/noteDefinitionInlineContent.test.ts",
+      "target": "docx-core",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-compare/src/tagged/noteLifecycleBodyMarks.test.ts",
+      "target": "docx-core",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-compare/src/tagged/noteReferenceIdentity.test.ts",
+      "target": "docx-core",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-compare/src/tagged/paragraphMergeFormatting.test.ts",
+      "target": "docx-core",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-compare/src/tagged/pipeline-block-content-control.test.ts",
+      "target": "docx-core",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-compare/src/tagged/pipeline-header-footer-slot-lifecycle.test.ts",
+      "target": "docx-core",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-compare/src/tagged/pipeline-header-footer-table-beside-text-box.test.ts",
+      "target": "docx-core",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-compare/src/tagged/pipeline-header-footer-table-rows.test.ts",
+      "target": "docx-core",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-compare/src/tagged/pipeline-header-footer-text-box-lifecycle.test.ts",
+      "target": "docx-core",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-compare/src/tagged/pipeline-listed-story-slot-projection.test.ts",
+      "target": "docx-core",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-compare/src/tagged/pipeline-picture-payload-swap.test.ts",
+      "target": "docx-core",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-compare/src/tagged/pipeline-preserved-body-revisions-nested-stories.test.ts",
+      "target": "docx-core",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-compare/src/tagged/pipeline-section-break-header-footer-text-box.test.ts",
+      "target": "docx-core",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-compare/src/tagged/pipeline-text-box-drawing-shape.test.ts",
+      "target": "docx-core",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-compare/src/tagged/pipeline-text-box-hyperlink.test.ts",
+      "target": "docx-core",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-compare/src/tagged/pipeline-text-box-storage-shape.test.ts",
+      "target": "docx-core",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-compare/src/tagged/readerNativeReleaseGate.test.ts",
+      "target": "docx-core",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-compare/src/tagged/tableGridComparison.test.ts",
+      "target": "docx-core",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-compare/src/tagged/tableRowPairing.test.ts",
+      "target": "docx-core",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-compare/src/tagged/tableTopologyCellContentControl.test.ts",
+      "target": "docx-core",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-compare/src/tagged/tableTopologyRowReplacement.test.ts",
+      "target": "docx-core",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-compare/src/tagged/tableTopologyVerticalMerge.test.ts",
+      "target": "docx-core",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-compare/src/tagged/textBoxRevisionSafety-effective-bindings.test.ts",
+      "target": "docx-core",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-core/scripts/repro_nvca_corruption.mjs",
+      "target": "docx-compare",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-core/src/generation/generation-ancillary-parts.test.ts",
+      "target": "docx-compare",
+      "kind": "direction",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-core/src/generation/generation-compare-roundtrip.test.ts",
+      "target": "docx-compare",
+      "kind": "direction",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-core/src/integration/advanced-revision-classification.test.ts",
+      "target": "docx-compare",
+      "kind": "direction",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-core/src/integration/canonical-emission-regression.test.ts",
+      "target": "docx-compare",
+      "kind": "direction",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-core/src/integration/collapsed-field-inplace.test.ts",
+      "target": "docx-compare",
+      "kind": "direction",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-core/src/integration/field-cross-story-pipeline.test.ts",
+      "target": "docx-compare",
+      "kind": "direction",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-core/src/integration/field-fragmentation.test.ts",
+      "target": "docx-compare",
+      "kind": "direction",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-core/src/integration/inplace-auxiliary-merge.test.ts",
+      "target": "docx-compare",
+      "kind": "direction",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-core/src/integration/inplace-bookmark-semantic-regression.test.ts",
+      "target": "docx-compare",
+      "kind": "direction",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-core/src/integration/issue-1028-libreoffice-sdt-boundary-move.test.ts",
+      "target": "docx-compare",
+      "kind": "direction",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-core/src/integration/issue-1101-libreoffice-sdt-terminal-move.test.ts",
+      "target": "docx-compare",
+      "kind": "direction",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-core/src/integration/issue-409-regression.test.ts",
+      "target": "docx-compare",
+      "kind": "direction",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-core/src/integration/issue-456-regression.test.ts",
+      "target": "docx-compare",
+      "kind": "direction",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-core/src/integration/issue-891-libreoffice-terminal-paragraph.test.ts",
+      "target": "docx-compare",
+      "kind": "direction",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-core/src/integration/issue-941-libreoffice-terminal-move.test.ts",
+      "target": "docx-compare",
+      "kind": "direction",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-core/src/integration/libreoffice-oracle-trust-boundary.test.ts",
+      "target": "docx-compare",
+      "kind": "direction",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-core/src/integration/nvca-coi-regression.test.ts",
+      "target": "docx-compare",
+      "kind": "direction",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-core/src/integration/paragraph-level-markers.test.ts",
+      "target": "docx-compare",
+      "kind": "direction",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-core/src/integration/pretracked-ins-provenance.test.ts",
+      "target": "docx-compare",
+      "kind": "direction",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-core/src/integration/round-trip-inplace.test.ts",
+      "target": "docx-compare",
+      "kind": "direction",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-core/src/integration/round-trip.test.ts",
+      "target": "docx-compare",
+      "kind": "direction",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-core/src/integration/roundtrip-structural-invariants.test.ts",
+      "target": "docx-compare",
+      "kind": "direction",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-core/src/integration/stability-invariants.test.ts",
+      "target": "docx-compare",
+      "kind": "direction",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-core/src/integration/table-revisions-real-document.test.ts",
+      "target": "docx-compare",
+      "kind": "direction",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-core/src/integration/unrepresented-section-changes.test.ts",
+      "target": "docx-compare",
+      "kind": "direction",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-core/src/primitives/table_cell_revisions.test.ts",
+      "target": "docx-compare",
+      "kind": "direction",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-core/test-primitives/accept_changes_section_break_removal.test.ts",
+      "target": "docx-compare",
+      "kind": "direction",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-core/test-primitives/section_boundary_references.test.ts",
+      "target": "docx-compare",
+      "kind": "direction",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-core/test-primitives/sectpr_change_snapshotless.test.ts",
+      "target": "docx-compare",
+      "kind": "direction",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-markdoc/src/content-control-edit.test.ts",
+      "target": "docx-core",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-markdoc/src/create/cross-reference-style.test.ts",
+      "target": "docx-core",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-markdoc/src/create/pull.test.ts",
+      "target": "docx-core",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-markdoc/src/dense-rewrite-minimality.test.ts",
+      "target": "docx-release-verifier",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-markdoc/src/docx-markdoc.test.ts",
+      "target": "docx-core",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-markdoc/src/existing-revisions-annotation.test.ts",
+      "target": "docx-core",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-markdoc/src/import-determinism.test.ts",
+      "target": "docx-core",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-markdoc/src/insertion-placement.test.ts",
+      "target": "docx-core",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-markdoc/src/readable-redline-grouping.test.ts",
+      "target": "docx-core",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-markdoc/src/retained-format.test.ts",
+      "target": "docx-core",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-markdoc/src/story-import.test.ts",
+      "target": "docx-core",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-markdoc/src/table-column-compile.test.ts",
+      "target": "docx-core",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-mcp/scripts/generate_visual_tests.mjs",
+      "target": "docx-compare",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-mcp/scripts/generate_visual_tests.mjs",
+      "target": "docx-core",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-mcp/src/tools/gdocs/__tests__/gdocs_freshness.test.ts",
+      "target": "google-docs-core",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-release-verifier/src/minimality.test.ts",
+      "target": "docx-compare",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-release-verifier/src/minimality.test.ts",
+      "target": "docx-core",
+      "kind": "direction",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-release-verifier/src/minimality.test.ts",
+      "target": "docx-core",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-release-verifier/src/verifier.test.ts",
+      "target": "docx-core",
+      "kind": "direction",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-release-verifier/src/verifier.test.ts",
+      "target": "docx-markdoc",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "packages/docx-render-verifier/src/render.test.ts",
+      "target": "docx-core",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "packages/safe-docx-mcpb/src/manifest.test.ts",
+      "target": "docx-mcp",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "scripts/check_browser_runtime.mjs",
+      "target": "docx-core",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "scripts/measure_revision_fidelity.mjs",
+      "target": "docx-mcp",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "scripts/oracle/word/issue-941-move-fixtures.ts",
+      "target": "docx-compare",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "scripts/oracle/word/issue-941-move-fixtures.ts",
+      "target": "docx-core",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "scripts/run_document_checks.ts",
+      "target": "docx-core",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    },
+    {
+      "file": "scripts/update_strategy_differential_manifest.ts",
+      "target": "docx-compare",
+      "kind": "relative-reach-in",
+      "scope": "test"
+    }
+  ]
+}

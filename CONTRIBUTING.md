@@ -53,6 +53,41 @@ Do not add concepts tied to one downstream document type or product. A signature
 
 Agent affordances are appropriate when they solve a general model constraint, such as a token-efficient outline. Name them for that general function.
 
+## Package Dependency Direction
+
+Packages depend on each other in one direction. `docx-core` is at the bottom and `safe-docx` is on top. Each package may import only the packages below, by package name (`@usejunior/<name>` or a subpath):
+
+| Package | May import |
+|---|---|
+| `docx-core`, `google-docs-core`, `docx-release-verifier`, `docx-render-verifier` | no other workspace package |
+| `docx-compare`, `odf-core` | `docx-core` |
+| `docx-markdoc` | `docx-core`, `docx-compare` |
+| `docx-mcp` | `docx-core`, `docx-compare`, `odf-core`, `google-docs-core` |
+| `safe-docx` | `docx-mcp` |
+| `safe-docx-mcpb` | `safe-docx` |
+
+The table is written once, as data, in `scripts/dependency-direction.json`. A relative path that leaves a package and lands in another one (`../../docx-core/src/...`) is never allowed, whatever the direction, because it bypasses the package's public entry. Top-level `scripts/` may import any package by name, but not by such a relative path.
+
+`npm run check:dependency-direction` scans `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs` and `.cjs` files (including `.d.ts`) in `packages/*/src`, `packages/*/bin`, `packages/*/scripts`, `packages/*/test*`, the source files at each package root (such as `safe-docx/index.js`) and top-level `scripts/`. It needs no build and runs in CI and `preflight:ci`. It recognises these import forms:
+
+- `import … from 'x'`, `import 'x'` and `import type … from 'x'`;
+- `export … from 'x'`;
+- `import x = require('x')` and type-position `import('x').T`;
+- `import(x)`, `require(x)` and `require.resolve(x)`;
+- `vi.mock`, `vi.doMock`, `vi.unmock`, `vi.doUnmock`, `vi.importActual` and `vi.importMock` (and the `jest` equivalents).
+
+In the call forms, `x` may be a string, a template literal whose substitutions are strings, or a `+` of those. Any other specifier is not checked; in production code the check counts these and lists them with `--verbose`. Other forms, such as `vi['mock'](…)` or a loader from `createRequire()`, are not recognised. The check guards against drift, not against deliberate evasion: it reads specifiers as written (a percent-encoded path is not decoded) and does not follow symlinks.
+
+Test code is any `*.test.*` or `*.spec.*` file, any file under a `testing/`, `test-primitives/`, `__tests__/`, `test/`, `tests/`, `fixtures/` or `__fixtures__/` directory, any file whose name contains `test-helper`, `test-utils` or `test-support`, anything in `packages/*/scripts`, `packages/*/test*` or top-level `scripts/`, and tool config files at a package root (`vitest.config.*`, `esbuild.config.*` and similar). Everything else is production code, including `src/integration/` modules that a package builds and ships. Any file under `packages/*/bin/`, and any file a package's `main`, `types`, `bin` or `exports` names, is production whatever its name. The check reads calls through parentheses and type wrappers, so `(require)('x')` counts like `require('x')`.
+
+Production code may not break the direction at all. Test code that broke it before the check existed is listed in `scripts/dependency-direction-baseline.json`. One entry is per file, target package, violation kind and scope: it covers every import of that kind from that file to that target, and a package-name import and a relative reach-in from the same file to the same target are two entries. The list may only shrink:
+
+- a new violation fails, and so does an entry that no longer matches an import (stale);
+- duplicate entries and production entries are configuration errors;
+- on a pull request, CI fails on any entry that the base branch's baseline lacks; if the baseline file does not exist on the base branch (its first introduction), that comparison is skipped and the check says so.
+
+When you remove a violation, run `node scripts/check_dependency_direction.mjs --write-baseline`. It only prunes stale entries and never adds one.
+
 ## Before You Start
 
 Read the instructions closest to the code you will change:
@@ -198,7 +233,8 @@ npm run test:full && \
 npm run check:conformance-evidence && \
 npm run check:conformance-citations && \
 npm run check:conformance-doc && \
-npm run check:cycles
+npm run check:cycles && \
+npm run check:dependency-direction
 ```
 
 Also run checks specific to the changed surface, including generated tool docs, site links, package manifests, or release-verification evidence where applicable. The required CI jobs `workspace-lint` and `spec-coverage` in `.github/workflows/ci.yml` are the authoritative list; they run a few further checks (for example `check:control-bytes` and `check:ecma-376-coverage`) that rarely fail locally.
