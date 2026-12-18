@@ -1,0 +1,69 @@
+name: Document checks
+
+# Runs the round-trip, accept-all and reject-all document checks over the
+# in-repo Word documents and, when the token grants access, the pinned
+# external test-document set (#1907).
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'packages/docx-core/**'
+      - 'packages/docx-compare/**'
+      - 'scripts/run_document_checks*'
+      - 'scripts/fetch_test_documents*'
+      - '.github/workflows/document-checks.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: document-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  document-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      - name: Fetch the external test-document set
+        id: fetch
+        env:
+          SAFE_DOCX_TEST_DOCUMENTS_TOKEN: ${{ secrets.SAFE_DOCX_TEST_DOCUMENTS_TOKEN }}
+          SAFE_DOCX_TEST_DOCUMENTS_CACHE: ${{ runner.temp }}/test-documents
+        run: |
+          set +e
+          dir="$(node scripts/fetch_test_documents.mjs)"
+          status=$?
+          set -e
+          if [ "$status" -eq 0 ]; then
+            echo "dir=$dir" >> "$GITHUB_OUTPUT"
+          elif [ "$status" -eq 3 ]; then
+            echo "::notice::External test-document set unavailable (no access or pin not configured); the large set was skipped and only the in-repo documents run."
+          else
+            echo "::error::External test-document set failed verification (exit $status)."
+            exit "$status"
+          fi
+
+      - name: Run document checks
+        env:
+          SAFE_DOCX_TEST_DOCUMENTS_DIR: ${{ steps.fetch.outputs.dir }}
+        run: npx tsx scripts/run_document_checks.ts --output document-check-results.json --details document-check-details.json --timings document-check-timings.json
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: document-check-results
+          path: |
+            document-check-results.json
+            document-check-details.json
+            document-check-timings.json
+          if-no-files-found: warn
