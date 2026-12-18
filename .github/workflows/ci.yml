@@ -420,10 +420,10 @@ jobs:
           SDX_SCHEMA_CORPUS_DIR: ${{ runner.temp }}/schema-corpus
         run: |
           npm run test:coverage -w @usejunior/docx-core
-          npm run test:coverage -w @usejunior/docx-compare
-          npm run test:coverage -w @usejunior/docx-markdoc
-          npm run test:coverage -w @usejunior/docx-mcp
-          npm run test:run -w @usejunior/safe-docx
+          npm run test:coverage:built -w @usejunior/docx-compare
+          npm run test:coverage:built -w @usejunior/docx-markdoc
+          npm run test:coverage:built -w @usejunior/docx-mcp
+          npm run test:built -w @usejunior/safe-docx
           npm run test:run -w @usejunior/safedocx-mcpb
       - name: Exercise the browser comparison in Chromium
         if: ${{ env.CI_RUN_HEAVY == 'true' && env.CI_TEST_SCOPE == 'full' && matrix.coverage }}
