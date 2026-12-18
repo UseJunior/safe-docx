@@ -1,5 +1,5 @@
 {
-  "$comment": "Test-code imports that go against scripts/dependency-direction.json. This list may only shrink. Regenerate with npm run check:dependency-direction -- --write-baseline after removing violations.",
+  "$comment": "Test-code imports that go against scripts/dependency-direction.json. One entry covers every import of that target from that file. This list may only shrink: after removing violations, prune it with node scripts/check_dependency_direction.mjs --write-baseline (it never adds entries).",
   "entries": [
     {
       "file": "packages/docx-compare/src/integration/authored-pairs-reader.corpus.test.ts",

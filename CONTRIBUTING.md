@@ -68,11 +68,25 @@ Packages depend on each other in one direction. `docx-core` is at the bottom and
 
 The table is written once, as data, in `scripts/dependency-direction.json`. A relative path that leaves a package and lands in another one (`../../docx-core/src/...`) is never allowed, whatever the direction, because it bypasses the package's public entry. Top-level `scripts/` may import any package by name, but not by such a relative path.
 
-`npm run check:dependency-direction` reads every import in `packages/*/src`, `packages/*/scripts`, `packages/*/test*` and `scripts/` (static, `export … from`, `import type`, dynamic `import()`, `require()`, `vi.mock()`/`vi.importActual()`). It needs no build and runs in CI and `preflight:ci`.
+`npm run check:dependency-direction` scans `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs` and `.cjs` files (including `.d.ts`) in `packages/*/src`, `packages/*/bin`, `packages/*/scripts`, `packages/*/test*`, the source files at each package root (such as `safe-docx/index.js`) and top-level `scripts/`. It needs no build and runs in CI and `preflight:ci`. It recognises these import forms:
 
-Test code is any `*.test.*` or `*.spec.*` file, any file under a `testing/`, `test-primitives/`, `__tests__/`, `integration/`, `test/`, `tests/` or `fixtures/` directory, any file whose name contains `test-helper`, `test-utils` or `test-support`, and anything in `packages/*/scripts`, `packages/*/test*` or top-level `scripts/`. Everything else in `packages/*/src` is production code.
+- `import … from 'x'`, `import 'x'` and `import type … from 'x'`;
+- `export … from 'x'`;
+- `import x = require('x')` and type-position `import('x').T`;
+- `import(x)`, `require(x)` and `require.resolve(x)`;
+- `vi.mock`, `vi.doMock`, `vi.unmock`, `vi.doUnmock`, `vi.importActual` and `vi.importMock` (and the `jest` equivalents).
 
-Production code may not break the direction at all. Test code that broke it before the check existed is listed in `scripts/dependency-direction-baseline.json`, and that list may only shrink: a new violation fails, and so does an entry that no longer matches an import. When you remove a violation, delete its entry (or run `node scripts/check_dependency_direction.mjs --write-baseline`, which refuses to record production code). Never add entries by hand to get a new import through.
+In the call forms, `x` may be a string, a template literal whose substitutions are strings, or a `+` of those. Any other specifier is not checked; in production code the check counts these and lists them with `--verbose`. Other forms, such as `vi['mock'](…)` or a loader from `createRequire()`, are not recognised. The check guards against drift, not against deliberate evasion: it reads specifiers as written (a percent-encoded path is not decoded) and does not follow symlinks.
+
+Test code is any `*.test.*` or `*.spec.*` file, any file under a `testing/`, `test-primitives/`, `__tests__/`, `test/`, `tests/`, `fixtures/` or `__fixtures__/` directory, any file whose name contains `test-helper`, `test-utils` or `test-support`, anything in `packages/*/scripts`, `packages/*/test*` or top-level `scripts/`, and tool config files at a package root (`vitest.config.*`, `esbuild.config.*` and similar). Everything else is production code, including `src/integration/` modules that a package builds and ships, `bin/` and package-root entry points.
+
+Production code may not break the direction at all. Test code that broke it before the check existed is listed in `scripts/dependency-direction-baseline.json`. One entry is per file and target package, so it covers every import of that target from that file. The list may only shrink:
+
+- a new violation fails, and so does an entry that no longer matches an import (stale);
+- duplicate entries and production entries are configuration errors;
+- on a pull request, CI fails on any entry that the base branch's baseline lacks.
+
+When you remove a violation, run `node scripts/check_dependency_direction.mjs --write-baseline`. It only prunes stale entries and never adds one.
 
 ## Before You Start
 

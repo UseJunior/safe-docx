@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { run, classifyScope } from './check_dependency_direction.mjs';
+
+const BASELINE = 'scripts/dependency-direction-baseline.json';
 
 function fixture(files, baseline) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dep-direction-'));
@@ -80,7 +83,7 @@ test('import type, export from, dynamic import, require and vi.mock are all seen
 
 test('production violations cannot be baselined', () => {
   const files = { 'packages/core/src/a.ts': "import '@usejunior/upper';\n" };
-  const w = check(fixture(files), '--write-baseline');
+  const w = check(fixture(files), '--init-baseline');
   assert.equal(w.code, 1);
   assert.match(w.err, /refusing to write the baseline/);
   const entry = { file: 'packages/core/src/a.ts', target: 'upper', kind: 'direction', scope: 'production' };
@@ -89,15 +92,130 @@ test('production violations cannot be baselined', () => {
   assert.match(r.err, /production entries are not allowed/);
 });
 
-test('--write-baseline writes sorted test entries that then pass', () => {
+test('--init-baseline writes sorted test entries and refuses when a baseline exists', () => {
   const root = fixture({
     'packages/core/src/z.test.ts': "import '@usejunior/upper';\nimport '@usejunior/upper';\n",
     'packages/core/src/testing/a.ts': "import '@usejunior/upper';\n",
   });
-  assert.equal(check(root, '--write-baseline').code, 0);
-  const { entries } = JSON.parse(fs.readFileSync(path.join(root, 'scripts/dependency-direction-baseline.json'), 'utf8'));
+  assert.equal(check(root, '--init-baseline').code, 0);
+  const { entries } = JSON.parse(fs.readFileSync(path.join(root, BASELINE), 'utf8'));
   assert.deepEqual(entries.map((e) => e.file), ['packages/core/src/testing/a.ts', 'packages/core/src/z.test.ts']);
   assert.equal(check(root).code, 0);
+  const again = check(root, '--init-baseline');
+  assert.equal(again.code, 2);
+  assert.match(again.err, /already exists/);
+});
+
+// R3a
+test('--write-baseline only prunes and never adds entries', () => {
+  const kept = { file: 'packages/core/src/a.test.ts', target: 'upper', kind: 'direction', scope: 'test' };
+  const gone = { file: 'packages/core/src/gone.test.ts', target: 'upper', kind: 'direction', scope: 'test' };
+  const root = fixture({
+    'packages/core/src/a.test.ts': "import '@usejunior/upper';\n",
+    'packages/core/src/new.test.ts': "import '@usejunior/upper';\n",
+  }, [kept, gone]);
+  const w = check(root, '--write-baseline');
+  assert.equal(w.code, 1);
+  assert.match(w.err, /new\.test\.ts:1: test direction import of upper/);
+  const { entries } = JSON.parse(fs.readFileSync(path.join(root, BASELINE), 'utf8'));
+  assert.deepEqual(entries, [kept]);
+  assert.equal(check(root).code, 1);
+  assert.equal(check(fixture({}), '--write-baseline').code, 2);
+});
+
+// R3b
+test('duplicate baseline entries are a configuration error', () => {
+  const entry = { file: 'packages/core/src/a.test.ts', target: 'upper', kind: 'direction', scope: 'test' };
+  const r = check(fixture({ 'packages/core/src/a.test.ts': "import '@usejunior/upper';\n" }, [entry, { ...entry }]));
+  assert.equal(r.code, 2);
+  assert.match(r.err, /duplicate entry/);
+});
+
+// R3c
+test('--against-ref fails on entries the ref baseline lacks and allows a missing file', () => {
+  const a = { file: 'packages/core/src/a.test.ts', target: 'upper', kind: 'direction', scope: 'test' };
+  const b = { file: 'packages/core/src/b.test.ts', target: 'upper', kind: 'direction', scope: 'test' };
+  const root = fixture({
+    'packages/core/src/a.test.ts': "import '@usejunior/upper';\n",
+    'packages/core/src/b.test.ts': "import '@usejunior/upper';\n",
+  }, [a, b]);
+  const git = (...args) => execFileSync('git', ['-C', root, ...args], { stdio: 'pipe' });
+  git('init', '-q');
+  git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'empty');
+  const first = check(root, '--against-ref', 'HEAD');
+  assert.equal(first.code, 0);
+  assert.match(first.out, /does not exist there \(first introduction\)/);
+  fs.writeFileSync(path.join(root, BASELINE), JSON.stringify({ entries: [a] }));
+  git('add', '-A');
+  git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'baseline');
+  fs.writeFileSync(path.join(root, BASELINE), JSON.stringify({ entries: [a, b] }));
+  const grew = check(root, '--against-ref', 'HEAD');
+  assert.equal(grew.code, 1);
+  assert.match(grew.err, /baseline grew: packages\/core\/src\/b\.test\.ts -> upper/);
+  assert.equal(check(root, '--against-ref', 'no-such-ref').code, 2);
+});
+
+// R1
+test('published entry points at the package root and in bin/ are production', () => {
+  const r = check(fixture({
+    'packages/upper/index.js': "export * from '@usejunior/core';\n",
+    'packages/core/index.js': "export * from '@usejunior/upper';\n",
+    'packages/core/index.d.ts': "export * from '@usejunior/upper';\n",
+    'packages/core/bin/cli.jsx': "import '@usejunior/upper';\n",
+    'packages/core/vitest.config.ts': "import '@usejunior/upper';\n",
+  }));
+  assert.equal(r.code, 1);
+  assert.match(r.err, /packages\/core\/index\.js:1: production direction/);
+  assert.match(r.err, /packages\/core\/index\.d\.ts:1: production direction/);
+  assert.match(r.err, /packages\/core\/bin\/cli\.jsx:1: production direction/);
+  assert.match(r.err, /packages\/core\/vitest\.config\.ts:1: test direction/);
+  assert.doesNotMatch(r.err, /packages\/upper\/index\.js/);
+});
+
+// R2
+test('integration/ is production unless the file is otherwise test code', () => {
+  const r = check(fixture({
+    'packages/core/src/integration/fixture.ts': "import '@usejunior/upper';\n",
+    'packages/core/src/integration/x.test.ts': "import '@usejunior/upper';\n",
+  }));
+  assert.match(r.err, /src\/integration\/fixture\.ts:1: production direction/);
+  assert.match(r.err, /src\/integration\/x\.test\.ts:1: test direction/);
+});
+
+// R4
+test('constant specifier expressions are folded and other dynamic specifiers are counted', () => {
+  const body = [
+    "await import('@usejunior/' + 'upper');",
+    "await import(`@usejunior/${'upper'}`);",
+    "require(('@usejunior/' + `up${'per'}`));",
+    'const n = process.env.X;',
+    'await import(n);',
+    "require.resolve('@usejunior/' + n);",
+  ].join('\n');
+  const r = check(fixture({ 'packages/core/src/dyn.ts': body }), '--verbose');
+  assert.equal(r.code, 1);
+  for (const line of [1, 2, 3]) assert.match(r.err, new RegExp(`dyn\\.ts:${line}: production direction`));
+  assert.match(r.out, /2 dynamic specifiers not checked/);
+  assert.match(r.out, /dynamic specifier not checked: packages\/core\/src\/dyn\.ts:5:/);
+  assert.match(r.out, /dynamic specifier not checked: packages\/core\/src\/dyn\.ts:6:/);
+  const quiet = check(fixture({ 'packages/core/src/dyn.test.ts': 'await import(n);\n' }));
+  assert.match(quiet.out, /0 dynamic specifiers not checked/);
+});
+
+// R5
+test('one baseline entry covers every import of that target from that file', () => {
+  const entry = { file: 'packages/core/src/a.test.ts', target: 'upper', kind: 'direction', scope: 'test' };
+  const r = check(fixture({ 'packages/core/src/a.test.ts': "import '@usejunior/upper';\nimport '@usejunior/upper/x';\n" }, [entry]));
+  assert.equal(r.code, 0);
+});
+
+// R6
+test('the baseline header names the direct node command', () => {
+  const root = fixture({ 'packages/core/src/a.test.ts': "import '@usejunior/upper';\n" });
+  check(root, '--init-baseline');
+  const { $comment } = JSON.parse(fs.readFileSync(path.join(root, BASELINE), 'utf8'));
+  assert.match($comment, /node scripts\/check_dependency_direction\.mjs --write-baseline/);
+  assert.doesNotMatch($comment, /npm run/);
 });
 
 test('configuration and usage errors exit 2', () => {
@@ -110,7 +228,10 @@ test('configuration and usage errors exit 2', () => {
 test('scope classification', () => {
   assert.equal(classifyScope('packages/a/src/x.ts'), 'production');
   assert.equal(classifyScope('packages/a/src/x.spec.ts'), 'test');
-  assert.equal(classifyScope('packages/a/src/integration/x.ts'), 'test');
+  assert.equal(classifyScope('packages/a/src/integration/x.ts'), 'production');
+  assert.equal(classifyScope('packages/a/bin/x.js'), 'production');
+  assert.equal(classifyScope('packages/a/index.js'), 'production');
+  assert.equal(classifyScope('packages/a/vitest.config.ts'), 'test');
   assert.equal(classifyScope('packages/a/src/foo/test-helpers.ts'), 'test');
   assert.equal(classifyScope('packages/a/scripts/x.mjs'), 'test');
   assert.equal(classifyScope('packages/a/test-primitives/x.ts'), 'test');

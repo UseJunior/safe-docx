@@ -158,7 +158,20 @@ jobs:
         run: npm run check:cycles
       - name: Check dependency direction between packages
         if: env.CI_RUN_HEAVY == 'true'
-        run: npm run check:dependency-direction
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          node --test scripts/check_dependency_direction.test.mjs
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            # The checkout is shallow; fetch only the base branch tip so the
+            # check can refuse baseline entries that the base branch lacks.
+            git fetch --no-tags --depth=1 origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
+            node scripts/check_dependency_direction.mjs --against-ref "origin/${BASE_REF}"
+          else
+            node scripts/check_dependency_direction.mjs
+          fi
       - name: Check for raw control bytes in source
         if: env.CI_RUN_HEAVY == 'true'
         run: npm run check:control-bytes
