@@ -2,6 +2,9 @@ import { parseXml, serializeXml } from '../primitives/xml.js';
 import { childElements, createWmlElement, renameElement } from '../primitives/dom-helpers.js';
 import { OOXML, W } from '../primitives/namespaces.js';
 import { allocateRevisionId, createRevisionIdState, type RevisionIdState } from './ids.js';
+import type { REVISION_WRAPPER_ELEMENT_NAMES } from './vocabulary.js';
+
+type RevisionWrapperElementName = (typeof REVISION_WRAPPER_ELEMENT_NAMES)[number];
 
 export {
   allocateRevisionId,
@@ -86,15 +89,31 @@ export function createRevisionContext(options: RevisionContextOptions): Revision
 }
 
 /**
- * Create a fresh tracked-change container (`<w:ins>` or `<w:del>`) into which
- * the caller appends owned child nodes.
+ * Create a fresh tracked-change container (`<w:ins>`, `<w:del>`,
+ * `<w:moveFrom>` or `<w:moveTo>`) into which the caller appends owned child
+ * nodes.
+ *
+ * As run-level containers all four kinds are `CT_RunTrackChange`, and the same
+ * element names serve as paragraph-mark and table-row markers typed
+ * `CT_TrackChange`, its base. Either way each carries the same `w:id`,
+ * `w:author` and `w:date` attributes, set in that order. The id is allocated
+ * from `ctx.idState`; the element is created on `doc`. The container has no
+ * children and no move-range markers: the caller emits the
+ * `w:moveFromRangeStart` / `w:moveFromRangeEnd` and `w:moveToRangeStart` /
+ * `w:moveToRangeEnd` pairs itself. Moved content keeps `w:t`; only deleted
+ * content uses `w:delText`.
  *
  * Use this when wrapping multiple sibling elements under one revision marker.
  * For single-element wrapping, prefer `wrapElementWithIns` / `wrapElementWithDel`.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.25
  */
 export function createRevisionContainer(
   doc: Document,
-  kind: 'ins' | 'del',
+  kind: RevisionWrapperElementName,
   ctx: RevisionContext,
 ): Element {
   return createRevisionElement(doc, kind, ctx);
@@ -503,7 +522,7 @@ function revisionAttributes(ctx: RevisionContext): Record<string, string> {
  */
 function createRevisionElement(
   doc: Document,
-  tag: 'ins' | 'del' | PropertyChangeRecordKind,
+  tag: RevisionWrapperElementName | PropertyChangeRecordKind,
   ctx: RevisionContext,
 ): Element {
   return createWmlElement(doc, tag, revisionAttributes(ctx));

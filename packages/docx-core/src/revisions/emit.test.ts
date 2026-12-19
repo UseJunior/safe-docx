@@ -114,6 +114,28 @@ describe('track-changes-emitter', () => {
     expect(serialized).not.toContain('<w:r');
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.25
+  test('createRevisionContainer emits w:moveFrom and w:moveTo with the run-level revision attributes', () => {
+    const doc = parseXml(`<?xml version="1.0" encoding="UTF-8"?><root xmlns:w="${OOXML.W_NS}"/>`);
+    const ctx = createRevisionContext({
+      author: 'Comparison',
+      date: '2026-05-03T14:15:16Z',
+      idState: createRevisionIdState(7),
+    });
+
+    const moveFrom = createRevisionContainer(doc, 'moveFrom', ctx);
+    const moveTo = createRevisionContainer(doc, 'moveTo', ctx);
+
+    expect(serialize(moveFrom)).toBe(
+      `<w:moveFrom xmlns:w="${OOXML.W_NS}" w:id="7" w:author="Comparison" w:date="2026-05-03T14:15:16Z"/>`,
+    );
+    expect(serialize(moveTo)).toBe(
+      `<w:moveTo xmlns:w="${OOXML.W_NS}" w:id="8" w:author="Comparison" w:date="2026-05-03T14:15:16Z"/>`,
+    );
+    expect(moveFrom.ownerDocument).toBe(doc);
+  });
+
   test('RevisionIdState allocates monotonically increasing unique IDs', async () => {
     let ids: number[];
 
