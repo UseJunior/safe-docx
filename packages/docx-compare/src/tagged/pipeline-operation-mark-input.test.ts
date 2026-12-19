@@ -28,6 +28,7 @@ import { buildDocxFromBodyXml, buildDocxWithDefaultHeaderXml } from '../testing/
 import { compareDocuments } from '../index.js';
 import type { RevisionAttributionRange, RevisionGroupingPolicy } from '../compare-types.js';
 import { compareDocumentsAtomizer } from './pipeline.js';
+import { compareWithRevisionAttribution } from '../markdoc.js';
 
 const MARK = 'data-safe-docx-operation';
 const NEUTRAL = 'data-other-operation';
@@ -35,6 +36,8 @@ const OPERATION = 'opA';
 const PRIOR_DATE = '2020-01-01T00:00:00Z';
 const date = new Date(Date.UTC(2026, 0, 1));
 const GROUPINGS: readonly RevisionGroupingPolicy[] = ['readable-semantic', 'token-minimal'];
+/** Every grouping the option accepts, for cases that run only with ranges. */
+const ALL_GROUPINGS: readonly RevisionGroupingPolicy[] = ['readable-semantic', 'token-minimal', 'readable-whitespace'];
 const VALUES = [OPERATION, 'another operation', ''];
 const RANGES: RevisionAttributionRange[] = [{
   operationId: OPERATION, side: 'revised', startParagraphId: OPERATION, start: 0, endParagraphId: OPERATION, end: 3,
@@ -48,12 +51,14 @@ const attribute = (name: string, value: string | null) => (value === null ? '' :
 
 type Parts = Record<string, string>;
 interface Outcome { error?: string; parts?: Parts; meta?: string; stats?: Record<string, unknown>; attributions?: unknown }
-interface Extra { revisionGrouping?: RevisionGroupingPolicy; ranges?: RevisionAttributionRange[] }
+interface Extra { revisionGrouping?: RevisionGroupingPolicy; ranges?: RevisionAttributionRange[]; viaMarkdoc?: boolean }
 
 const run = async (original: Buffer, revised: Buffer, extra: Extra = {}): Promise<Outcome> => {
   try {
     const common = { author: 'Reviewer', date, errorDetail: 'full' as const };
-    const result = extra.ranges
+    const result = extra.viaMarkdoc
+      ? await compareWithRevisionAttribution(original, revised, { ...common, revisionAttributionRanges: extra.ranges ?? [] })
+      : extra.ranges
       ? await compareDocumentsAtomizer(original, revised, {
         ...common, revisionGrouping: extra.revisionGrouping, revisionAttributionRanges: extra.ranges,
       })
@@ -129,6 +134,31 @@ const carriers = (xml: string, name: string): Array<[string, string]> =>
   Array.from(parseXml(xml).getElementsByTagName('*'))
     .filter((element) => element.hasAttribute(name))
     .map((element) => [element.localName, element.getAttribute(name)!]);
+
+const range = (operationId: string, side: 'original' | 'revised', start: number, end: number): RevisionAttributionRange =>
+  ({ operationId, side, startParagraphId: OPERATION, start, endParagraphId: OPERATION, end });
+/** A paragraph whose bookmark names the range's anchor, holding `text`. */
+const anchoredText = (text: string) => `<w:p><w:bookmarkStart w:id="90" w:name="${OPERATION}"/>`
+  + `<w:r><w:t xml:space="preserve">${text}</w:t></w:r><w:bookmarkEnd w:id="90"/></w:p>`;
+/** Attributes in any part whose name starts with the mark's name but is not the input's own attribute. */
+const foreignMarks = (parts: Parts): string[] => Object.entries(parts).flatMap(([part, xml]) =>
+  Array.from(parseXml(xml).getElementsByTagName('*')).flatMap((element) => Array.from(element.attributes)
+    .filter((attr) => attr.name.startsWith(MARK) && attr.name !== MARK)
+    .map((attr) => `${part} ${element.localName} ${attr.name}`)));
+interface Attribution { operationId: string; startRevision: { type: string; id: string }; endRevision: { type: string; id: string } }
+/** For each attribution, the text of the revisions from its start to its end revision in document order. */
+const attributedText = (xml: string, attributions: Attribution[]): Record<string, string> => {
+  const revisions = Array.from(parseXml(xml).getElementsByTagName('*'))
+    .filter((element) => ['ins', 'del', 'moveFrom', 'moveTo'].includes(element.localName));
+  const at = (revision: { type: string; id: string }) =>
+    revisions.findIndex((element) => element.localName === revision.type && element.getAttribute('w:id') === revision.id);
+  return Object.fromEntries(attributions.map((entry) => {
+    const [start, end] = [at(entry.startRevision), at(entry.endRevision)];
+    expect(start, entry.operationId).toBeGreaterThanOrEqual(0);
+    expect(end, entry.operationId).toBeGreaterThanOrEqual(start);
+    return [entry.operationId, revisions.slice(start, end + 1).map((element) => element.textContent ?? '').join('|')];
+  }));
+};
 
 /** Hosts for the attribute, beside an attributed paragraph whose first word changes. */
 const HOSTS: Record<string, (changed: boolean, attr: string) => string> = {
@@ -206,9 +236,10 @@ describe('input elements carrying the operation mark name (#1953)', () => {
     expect(attribution!.endRevision.id).not.toBe('5');
   });
 
-  // A comparison with attribution ranges and a header fails for any input
-  // ("names an unavailable paragraph attribution anchor"), so the header
-  // case runs without ranges.
+  // With attribution ranges, a comparison fails when a nested story (a
+  // header, footer or text box) is changed, whatever the attribute's name
+  // ("names an unavailable paragraph attribution anchor"). That failure is
+  // separate from this change, so the header case runs without ranges.
   test('a header run carrying the name does not stop readable grouping', async () => {
     const header = (changed: boolean, name: string) =>
       `<w:p><w:r${attribute(name, OPERATION)}><w:t xml:space="preserve">`
@@ -270,6 +301,71 @@ describe('input elements carrying the operation mark name (#1953)', () => {
       expect(outcome.parts ?? {}, revisionGrouping).toEqual(retexted(neutral.parts ?? {}, NEUTRAL, MARK));
       expect(outcome.error).toBeUndefined();
       expect(parseXml(outcome.parts!['word/document.xml']!).documentElement.textContent).toContain(MARK);
+    }
+  });
+
+  test('with attribution ranges, a whole paragraph or table row inside a range is marked under the chosen name', async () => {
+    const before = (a: string) => `<w:p${a}><w:r><w:t>Before.</w:t></w:r></w:p>`;
+    const after = paragraph('After.');
+    const table = (rows: string) => '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="1500"/></w:tblGrid>'
+      + `<w:tr><w:tc>${paragraph('Keep')}</w:tc></w:tr>${rows}</w:tbl>`;
+    const shapes: Record<string, { make: (changed: boolean, attr: string) => string; ranges: RevisionAttributionRange[] }> = {
+      'inserted paragraph': {
+        make: (c, a) => before(a) + (c ? anchoredText('Inserted whole paragraph.') : '') + after,
+        ranges: [range(OPERATION, 'revised', 0, 8)],
+      },
+      'deleted paragraph': {
+        make: (c, a) => before(a) + (c ? '' : anchoredText('Deleted whole paragraph.')) + after,
+        ranges: [range(OPERATION, 'original', 0, 8)],
+      },
+      'inserted table row': {
+        make: (c, a) => before(a) + table(c ? `<w:tr><w:tc>${anchoredText('Added row.')}</w:tc></w:tr>` : '') + after,
+        ranges: [range(OPERATION, 'revised', 0, 5)],
+      },
+    };
+    for (const revisionGrouping of ALL_GROUPINGS) {
+      for (const [shape, { make, ranges }] of Object.entries(shapes)) {
+        for (const { side, build } of sideCases(make, OPERATION)) {
+          const label = `${revisionGrouping} ${shape} ${side}`;
+          const outcome = await expectLikeNeutral(build, label, { revisionGrouping, ranges });
+          expect(outcome.error, label).toBeUndefined();
+          expect((outcome.attributions as Array<{ operationId: string }>).map((entry) => entry.operationId), label)
+            .toEqual([OPERATION]);
+          expect(foreignMarks(outcome.parts!), label).toEqual([]);
+        }
+      }
+    }
+  }, 120_000);
+
+  test('with attribution ranges under readable-whitespace, two operations a space apart keep their own revisions', async () => {
+    const make = (c: boolean, a: string) => `<w:p><w:bookmarkStart w:id="90" w:name="${OPERATION}"/>`
+      + (c
+        ? '<w:r><w:t xml:space="preserve">The </w:t></w:r><w:r><w:t>new</w:t></w:r><w:r><w:t xml:space="preserve"> </w:t></w:r>'
+          + '<w:r><w:t>blue</w:t></w:r><w:r><w:t xml:space="preserve"> term.</w:t></w:r>'
+        : '<w:r><w:t xml:space="preserve">The old red term.</w:t></w:r>')
+      + `<w:bookmarkEnd w:id="90"/></w:p>${paragraph('Bystander paragraph.', a)}`;
+    const ranges = [range('A', 'revised', 4, 7), range('B', 'revised', 8, 12)];
+    for (const { side, build } of sideCases(make, OPERATION)) {
+      const label = `readable-whitespace ${side}`;
+      const outcome = await expectLikeNeutral(build, label, { revisionGrouping: 'readable-whitespace', ranges });
+      expect(outcome.error, label).toBeUndefined();
+      expect(foreignMarks(outcome.parts!), label).toEqual([]);
+      const inserted = attributedText(outcome.parts!['word/document.xml']!, outcome.attributions as Attribution[]);
+      expect(Object.keys(inserted), label).toEqual(['A', 'B']);
+      expect(inserted.A, label).toContain('new');
+      expect(inserted.A, label).not.toContain('blue');
+      expect(inserted.B, label).toContain('blue');
+      expect(inserted.B, label).not.toContain('new');
+    }
+  });
+
+  test('through compareWithRevisionAttribution, an input carrier compares like a neutral name', async () => {
+    const make = (c: boolean, a: string) => anchored(c) + paragraph('Bystander paragraph.', a);
+    for (const { side, build } of sideCases(make, OPERATION)) {
+      const outcome = await expectLikeNeutral(build, `markdoc ${side}`, { ranges: RANGES, viaMarkdoc: true });
+      expect(outcome.error, side).toBeUndefined();
+      expect((outcome.attributions as Array<{ operationId: string }>).map((entry) => entry.operationId), side).toEqual([OPERATION]);
+      expect(foreignMarks(outcome.parts!), side).toEqual([]);
     }
   });
 });
