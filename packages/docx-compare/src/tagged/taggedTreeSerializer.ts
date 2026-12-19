@@ -3825,7 +3825,8 @@ export function resolveTaggedRevisionAttributions(
  * so the private-name choice in `unusedPrivateAttributeNames` (in
  * `privateAttributeNames.ts`) does not walk them. Do not serialize a composed
  * tree whose inputs may carry the comparator's private attribute names unless
- * that choice is extended to all representatives. It has no production caller today (tests only).
+ * that choice is extended to all representatives. It has no production caller
+ * today (tests only).
  */
 export function composeTaggedStories(parent: TaggedNode, stories: readonly TaggedNode[]): TaggedNode {
   return { ...parent, children: [...parent.children, ...stories] } as TaggedNode;

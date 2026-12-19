@@ -459,13 +459,14 @@ function buildParagraphUnit(
 
 /**
  * Map the measurement's filtered paragraphs back to the original story,
- * including blank lines. `emptiedMarker` is the name `markWholeTrackedContainers`
- * marked `xml` with; unmarked XML has no placeholder to leave out (#1953).
+ * including blank lines. `xml` is a source projection, which is never marked
+ * by `markWholeTrackedContainers`, so it has no emptied-container placeholder
+ * to leave out (#1953).
  */
-export function formattingLocations(xml: string, emptiedMarker?: string) {
+export function formattingLocations(xml: string) {
   const root = parseDocumentXml(normalizeVolatilePagerefCachesForComparison(xml));
   const measured: Element[] = [];
-  collectParagraphUnits(root, [], [], undefined, measured, true, emptiedMarker);
+  collectParagraphUnits(root, [], [], undefined, measured, true);
   const locations = new Map<Element, { paragraphIndex: number; sectionIndex: number }>();
   const topology = [];
   let sectionIndex = 0;
@@ -475,7 +476,7 @@ export function formattingLocations(xml: string, emptiedMarker?: string) {
     if (parent !== root) continue;
     const location = { paragraphIndex: locations.size, sectionIndex };
     locations.set(paragraph, location);
-    if (!isEmptiedContainerPlaceholder(paragraph, emptiedMarker) || paragraph.textContent?.trim()) topology.push(location);
+    topology.push(location);
     const properties = findChildByTagName(paragraph, 'w:pPr');
     if (properties && findChildByTagName(properties, 'w:sectPr')) sectionIndex++;
   }
