@@ -107,9 +107,9 @@ throughput on media-heavy documents. The portable graph uses synchronous JavaScr
 `@usejunior/docx-core/revisions` holds the tracked-change (revision) building
 blocks that comparison and the MCP server use: revision vocabularies, story-part
 paths, revision ids and the builders for `w:ins`, `w:del` and property-change
-records. Today it exports only names the package root already exports, as the
-same bindings; the root keeps all of them. New revision plumbing is exported
-from this entry only, and `API_REPORT.md` lists the entry's names.
+records. Names the entry shares with the package root are the same bindings, and
+the root keeps its existing revision names. New revision plumbing is exported
+from this entry only. `API_REPORT.md` lists the entry's names.
 
 ```ts
 import { createRevisionContext, wrapElementWithIns } from '@usejunior/docx-core/revisions';

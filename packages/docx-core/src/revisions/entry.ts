@@ -1,11 +1,13 @@
 // Module behind the `@usejunior/docx-core/revisions` entry point (#1911).
 //
 // The entry gives tracked-change (revision) code one public import path for
-// docx-compare and docx-mcp. In this first version it exports exactly the
-// revision names the root entry already exports, as the same bindings, so the
-// root entry stays unchanged and nothing new becomes public. New revision
-// plumbing is added here only, one name at a time, each addition visible in
-// API_REPORT.md and in test-primitives/revisions_entry.test.ts.
+// docx-compare and docx-mcp. Names the entry shares with the package root are
+// the same bindings, and the root keeps its existing revision names. New
+// revision plumbing is exported from this entry only, one name at a time; each
+// addition is listed in API_REPORT.md and in
+// test-primitives/revisions_entry.test.ts. Some root revision names are left
+// out on purpose (legacy part inventories, a filename-pattern RegExp, a partial
+// attribute escaper): adding a name later is free, removing one is not.
 //
 // The list is explicit rather than `export * from './index.js'`: the barrel
 // also re-exports module-internal helpers (buildSectPrChangeElement,
@@ -22,14 +24,9 @@ export {
 } from './vocabulary.js';
 export type { TrackedChangeElementName } from './vocabulary.js';
 export {
-  NUMBERED_HEADER_FOOTER_RE,
-  REVISION_SIDE_PART_PATHS,
-  REVISION_STORY_PART_PATHS,
-  enumerateRevisionStoryPartPaths,
   enumerateSelectedHeaderFooterPartPaths,
   enumerateSelectedRevisionStoryPartPaths,
   getSidePartRevisionSeedDocs,
-  isRevisionHeaderFooterPart,
   revisionStoryPartPathsFor,
 } from './parts.js';
 export {
@@ -42,7 +39,6 @@ export {
   convertSerializedDeletionContent,
   createRevisionContainer,
   createRevisionContext,
-  escapeXmlAttr,
   formatDate,
   prepareElementForDeletion,
   wrapElementWithDel,

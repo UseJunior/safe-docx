@@ -5539,13 +5539,7 @@ Exports: 4
 
 # Subpath `./revisions`
 
-Exports: 41
-
-## `NUMBERED_HEADER_FOOTER_RE` (value)
-
-```ts
-RegExp
-```
+Exports: 35
 
 ## `REVISION_ANNOTATION_ELEMENT_NAMES` (value)
 
@@ -5569,18 +5563,6 @@ Set<string>
 
 ```ts
 readonly ["moveFromRangeStart", "moveFromRangeEnd", "moveToRangeStart", "moveToRangeEnd", "customXmlInsRangeStart", "customXmlInsRangeEnd", "customXmlDelRangeStart", "customXmlDelRangeEnd", "customXmlMoveFromRangeStart", "customXmlMoveFromRangeEnd", "customXmlMoveToRangeStart", "customXmlMoveToRangeEnd"]
-```
-
-## `REVISION_SIDE_PART_PATHS` (value)
-
-```ts
-readonly ["word/comments.xml", "word/commentsExtended.xml", "word/people.xml", "word/footnotes.xml", "word/endnotes.xml"]
-```
-
-## `REVISION_STORY_PART_PATHS` (value)
-
-```ts
-readonly ["word/footnotes.xml", "word/endnotes.xml", "word/comments.xml", "word/glossary/document.xml"]
 ```
 
 ## `REVISION_WRAPPER_ELEMENT_NAMES` (value)
@@ -5714,12 +5696,6 @@ Set<string>
 (startId?: number): RevisionIdState
 ```
 
-## `enumerateRevisionStoryPartPaths` (function)
-
-```ts
-(zip: DocxZip): Array<string>
-```
-
 ## `enumerateSelectedHeaderFooterPartPaths` (function)
 
 ```ts
@@ -5730,12 +5706,6 @@ Set<string>
 
 ```ts
 (zip: DocxZip): Promise<Array<string>>
-```
-
-## `escapeXmlAttr` (function)
-
-```ts
-(text: string): string
 ```
 
 ## `formatDate` (function)
@@ -5754,12 +5724,6 @@ Set<string>
 
 ```ts
 (...docs: Array<Document>): RevisionIdState
-```
-
-## `isRevisionHeaderFooterPart` (function)
-
-```ts
-(path: string): boolean
 ```
 
 ## `prepareElementForDeletion` (function)

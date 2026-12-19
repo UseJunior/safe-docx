@@ -1,23 +1,28 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, test } from 'vitest';
+import * as revisions from '@usejunior/docx-core/revisions';
 import * as root from '../src/index.js';
-import * as revisions from '../src/revisions/entry.js';
 
 /**
- * Runtime names the `@usejunior/docx-core/revisions` entry exports. Adding a
- * name to the entry means adding it here and regenerating API_REPORT.md
- * (`npm run generate:api-report -w @usejunior/docx-core`); type-only names
- * are covered by the API report alone.
+ * Rule for the `@usejunior/docx-core/revisions` entry: the root keeps its
+ * existing revision names, and new revision names go into this entry only.
+ *
+ * SHARED_WITH_ROOT lists entry names the root also exports; each must be the
+ * same binding. ENTRY_ONLY lists names that must not be exported from the
+ * root. Together they must equal the entry's runtime names. Adding a name to
+ * the entry means adding it to ENTRY_ONLY and regenerating API_REPORT.md
+ * (`npm run generate:api-report -w @usejunior/docx-core`); type-only names are
+ * covered by the API report alone.
+ *
+ * The entry is imported by its package subpath so the test also exercises the
+ * subpath alias in vitest.config.ts.
  */
-const ALLOWED_RUNTIME_NAMES = [
-  'NUMBERED_HEADER_FOOTER_RE',
+const SHARED_WITH_ROOT = [
   'REVISION_ANNOTATION_ELEMENT_NAMES',
   'REVISION_ID_ELEMENT_NAMES',
   'REVISION_ID_ELEMENT_NAME_SET',
   'REVISION_RANGE_ELEMENT_NAMES',
-  'REVISION_SIDE_PART_PATHS',
-  'REVISION_STORY_PART_PATHS',
   'REVISION_WRAPPER_ELEMENT_NAMES',
   'REVISION_WRAPPER_ELEMENT_NAME_SET',
   'RevisionIdAllocator',
@@ -34,14 +39,11 @@ const ALLOWED_RUNTIME_NAMES = [
   'createRevisionContainer',
   'createRevisionContext',
   'createRevisionIdState',
-  'enumerateRevisionStoryPartPaths',
   'enumerateSelectedHeaderFooterPartPaths',
   'enumerateSelectedRevisionStoryPartPaths',
-  'escapeXmlAttr',
   'formatDate',
   'getSidePartRevisionSeedDocs',
   'inferStartingRevisionIdState',
-  'isRevisionHeaderFooterPart',
   'prepareElementForDeletion',
   'revisionStoryPartPathsFor',
   'wrapElementWithDel',
@@ -50,16 +52,24 @@ const ALLOWED_RUNTIME_NAMES = [
   'wrapSerializedContentWithIns',
 ];
 
+const ENTRY_ONLY: string[] = [];
+
 describe('@usejunior/docx-core/revisions entry', () => {
-  test('exports exactly the allow-listed runtime names', () => {
-    expect(Object.keys(revisions).sort()).toEqual([...ALLOWED_RUNTIME_NAMES].sort());
+  test('exports exactly the listed runtime names', () => {
+    expect(Object.keys(revisions).sort()).toEqual([...SHARED_WITH_ROOT, ...ENTRY_ONLY].sort());
   });
 
-  test('each name the root entry also exports is the same binding', () => {
+  test('each shared name is the same binding as the root export', () => {
     const rootExports = root as Record<string, unknown>;
-    for (const [name, value] of Object.entries(revisions)) {
-      if (name in rootExports) expect(rootExports[name], name).toBe(value);
+    const entryExports = revisions as Record<string, unknown>;
+    for (const name of SHARED_WITH_ROOT) {
+      expect(Object.hasOwn(rootExports, name), name).toBe(true);
+      expect(entryExports[name], name).toBe(rootExports[name]);
     }
+  });
+
+  test('entry-only names are not exported from the root', () => {
+    for (const name of ENTRY_ONLY) expect(Object.hasOwn(root, name), name).toBe(false);
   });
 
   test('package.json maps ./revisions to the built entry module', () => {
