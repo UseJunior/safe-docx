@@ -21,7 +21,7 @@ Entries, from package.json "exports": `.`, `./node`.
 
 Wildcard exports, not itemised here: `./dist/*` → `./dist/*` (141 modules).
 
-Exports: 831
+Exports: 834
 
 ## `AI_REVISION_VALIDATION_STORY_PARTS` (value)
 
@@ -1969,6 +1969,12 @@ partName?: string | undefined
 { readonly SEPARATOR: "0"; readonly CONTINUATION_SEPARATOR: "1"; }
 ```
 
+## `REVISION_ANNOTATION_ELEMENT_NAMES` (value)
+
+```ts
+ReadonlyArray<string>
+```
+
 ## `REVISION_ID_ELEMENT_NAMES` (value)
 
 ```ts
@@ -1997,6 +2003,18 @@ readonly ["word/comments.xml", "word/commentsExtended.xml", "word/people.xml", "
 
 ```ts
 readonly ["word/footnotes.xml", "word/endnotes.xml", "word/comments.xml", "word/glossary/document.xml"]
+```
+
+## `REVISION_WRAPPER_ELEMENT_NAMES` (value)
+
+```ts
+readonly ["ins", "del", "moveFrom", "moveTo"]
+```
+
+## `REVISION_WRAPPER_ELEMENT_NAME_SET` (value)
+
+```ts
+ReadonlySet<string>
 ```
 
 ## `RUN_PROPERTY_FRIENDLY_NAMES` (value)

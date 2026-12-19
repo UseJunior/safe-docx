@@ -3,6 +3,7 @@ import { XMLSerializer } from '@xmldom/xmldom';
 import {
   childElements,
   parseXml,
+  REVISION_WRAPPER_ELEMENT_NAME_SET,
 } from '@usejunior/docx-core';
 import { tokenizeComparisonText } from '../textAlignment.js';
 import { compareSourceProjectedFormattingFidelity } from './formattingFidelity.js';
@@ -92,7 +93,7 @@ const WORDPROCESSINGML_NAMESPACE = 'http://schemas.openxmlformats.org/wordproces
 function isEmptyRevisionMarker(wrapper: Element): boolean {
   if (wrapper.namespaceURI !== WORDPROCESSINGML_NAMESPACE) return false;
   if (['moveFrom', 'moveTo'].includes(wrapper.localName)) return isParagraphMoveMarker(wrapper);
-  if (!['ins', 'del', 'moveFrom', 'moveTo'].includes(wrapper.localName)) return false;
+  if (!REVISION_WRAPPER_ELEMENT_NAME_SET.has(wrapper.localName)) return false;
   const parent = wrapper.parentNode as Element | null;
   return parent?.namespaceURI === WORDPROCESSINGML_NAMESPACE
     && (parent.localName === 'rPr' ||

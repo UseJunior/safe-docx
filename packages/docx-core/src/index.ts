@@ -113,8 +113,11 @@ export {
 } from './generation/index.js';
 
 export {
+  REVISION_ANNOTATION_ELEMENT_NAMES,
   REVISION_ID_ELEMENT_NAMES,
   REVISION_ID_ELEMENT_NAME_SET,
+  REVISION_WRAPPER_ELEMENT_NAMES,
+  REVISION_WRAPPER_ELEMENT_NAME_SET,
 } from './revisions/vocabulary.js';
 export type {
   BlockSpec,
