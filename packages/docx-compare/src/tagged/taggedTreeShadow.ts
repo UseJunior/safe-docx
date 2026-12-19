@@ -11,7 +11,6 @@ import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js
 import { extractRoundTripComparisonText } from '../fieldComparisonSemantics.js';
 import { constructTaggedTree, verifyGlobalEqualContentInvariant } from './taggedTreeConstruction.js';
 import {
-  COMPARISON_FORMAT_FRAGMENT_ATTRIBUTE,
   createPreservePlan,
   serializeTaggedTreeWithMarkers,
   verifySerializedMoveRanges,
@@ -115,6 +114,12 @@ export interface TaggedTreePublication {
    * `consumeTaggedPublicationStatistics`.
    */
   comparisonRevisionAttribute: string;
+  /**
+   * The attribute name this story's refined format-change fragments use
+   * (#1953), passed with `comparisonRevisionAttribute` to
+   * `consumeTaggedPublicationStatistics`.
+   */
+  formatFragmentAttribute: string;
   serializedRangeStats: {
     insertedRanges: number;
     deletedRanges: number;
@@ -483,11 +488,14 @@ function countModifiedParagraphs(document: Document, comparisonRevisionAttribute
  * per `tagged-token-v1` unit, as for a run property delta. Strips the
  * private marker.
  */
-function consumeRefinedFormatChanges(document: Document): { changes: number; atoms: number } {
+function consumeRefinedFormatChanges(
+  document: Document,
+  formatFragmentAttribute: string,
+): { changes: number; atoms: number } {
   let changes = 0;
   let atoms = 0;
   const marked = Array.from(document.getElementsByTagNameNS(WORDPROCESSINGML_NAMESPACE, 'r'))
-    .filter((run) => run.hasAttribute(COMPARISON_FORMAT_FRAGMENT_ATTRIBUTE));
+    .filter((run) => run.hasAttribute(formatFragmentAttribute));
   const members = new Set<Element>(marked);
   for (const run of marked) {
     let previous = run.previousSibling;
@@ -495,7 +503,7 @@ function consumeRefinedFormatChanges(document: Document): { changes: number; ato
     if (!previous || !members.has(previous as Element)) changes++;
     atoms += comparisonAtomKeys(run).length;
   }
-  for (const run of marked) run.removeAttribute(COMPARISON_FORMAT_FRAGMENT_ATTRIBUTE);
+  for (const run of marked) run.removeAttribute(formatFragmentAttribute);
   return { changes, atoms: Math.max(atoms, changes) };
 }
 
@@ -577,6 +585,7 @@ export function consumeTaggedPublicationStatistics(
     | 'movedParagraphs'
   >,
   comparisonRevisionAttribute: string,
+  formatFragmentAttribute: string,
 ): { xml: string; stats: CompareStats; serializedRangeStats: TaggedTreePublication['serializedRangeStats'] } {
   const document = parseXml(xml);
   let insertedTableRows = 0;
@@ -593,7 +602,7 @@ export function consumeTaggedPublicationStatistics(
     }
   }
   const modifiedParagraphs = countModifiedParagraphs(document, comparisonRevisionAttribute);
-  const refinedFormat = consumeRefinedFormatChanges(document);
+  const refinedFormat = consumeRefinedFormatChanges(document, formatFragmentAttribute);
   const serializedRangeStats = consumeSerializedRangeStats(document, comparisonRevisionAttribute);
   const stats: CompareStats = {
     atomMetricVersion: 'tagged-token-v1',
@@ -657,7 +666,7 @@ export function buildTaggedTreePublication(
     }, input.minimumRevisionId),
     { moves: constructed.moves, retainComparisonRevisionMarkers: true, revisionGrouping: input.revisionGrouping },
   );
-  const { comparisonRevisionAttribute } = serialized;
+  const { comparisonRevisionAttribute, formatFragmentAttribute } = serialized;
   const document = parseXml(serialized.xml);
   for (const wrapper of Array.from(document.getElementsByTagName('*'))) {
     if (!['w:ins', 'w:del', 'w:moveFrom', 'w:moveTo'].includes(wrapper.tagName)) continue;
@@ -671,13 +680,16 @@ export function buildTaggedTreePublication(
     ...deriveMoveStats(document, constructed.moves),
   };
   const markedXml = new XMLSerializer().serializeToString(document);
-  const consumed = consumeTaggedPublicationStatistics(markedXml, treeStats, comparisonRevisionAttribute);
+  const consumed = consumeTaggedPublicationStatistics(
+    markedXml, treeStats, comparisonRevisionAttribute, formatFragmentAttribute,
+  );
   return {
     xml: input.retainStatisticsMarkers ? markedXml : consumed.xml,
     stats: consumed.stats,
     treeStats,
     serializedRangeStats: consumed.serializedRangeStats,
     comparisonRevisionAttribute,
+    formatFragmentAttribute,
     moves: constructed.moves,
     unrepresentedChanges: [...collectContentControlPropertyChanges(constructed.tree), ...leftOutTables],
   };
