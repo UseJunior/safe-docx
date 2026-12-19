@@ -6,7 +6,7 @@ import {
   recordPPrChange,
   buildTrPrChangeElement,
   type RevisionContext,
-} from './track-changes-emitter.js';
+} from '../revisions/emit.js';
 
 export type SpacingLineRule = 'auto' | 'exact' | 'atLeast';
 export type RowHeightRule = 'auto' | 'exact' | 'atLeast';

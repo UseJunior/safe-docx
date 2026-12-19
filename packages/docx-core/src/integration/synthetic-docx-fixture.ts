@@ -1,5 +1,5 @@
 import JSZip from 'jszip';
-import { escapeXmlAttr } from '../primitives/track-changes-emitter.js';
+import { escapeXmlAttr } from '../revisions/emit.js';
 import { DocxArchive } from '../shared/docx/DocxArchive.js';
 
 function escapeXmlText(text: string): string {

@@ -3,7 +3,7 @@ import { DocxDocument } from '../src/primitives/document.js';
 import { DocxZip } from '../src/primitives/zip.js';
 import { getParagraphBookmarkId } from '../src/primitives/bookmarks.js';
 import { getParagraphText } from '../src/primitives/text.js';
-import { createRevisionContext } from '../src/primitives/track-changes-emitter.js';
+import { createRevisionContext } from '../src/revisions/emit.js';
 import { SafeDocxError } from '../src/primitives/errors.js';
 import { buildDocxFromBodyXml } from '../src/testing/ooxml-fixtures.js';
 

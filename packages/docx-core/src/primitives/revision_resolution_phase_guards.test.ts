@@ -8,7 +8,7 @@ import * as accept from './accept_changes.js';
 import * as reject from './reject_changes.js';
 import { DocxDocument } from './document.js';
 import { readZipText } from './zip.js';
-import { convertSerializedDeletionContent } from './track-changes-emitter.js';
+import { convertSerializedDeletionContent } from '../revisions/emit.js';
 import { getParagraphText } from './text.js';
 import { parseXml } from './xml.js';
 

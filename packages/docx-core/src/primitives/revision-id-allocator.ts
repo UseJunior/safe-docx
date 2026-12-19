@@ -1,4 +1,4 @@
-import { allocateRevisionId, type RevisionIdState } from './track-changes-emitter.js';
+import { allocateRevisionId, type RevisionIdState } from '../revisions/emit.js';
 
 type Readiness =
   | { status: 'unseeded' }

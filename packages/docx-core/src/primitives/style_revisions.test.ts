@@ -3,7 +3,7 @@ import { parseXml } from './xml.js';
 import { DocxDocument } from './document.js';
 import { DocxZip } from './zip.js';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { inferStartingRevisionIdState } from './track-changes-emitter.js';
+import { inferStartingRevisionIdState } from '../revisions/emit.js';
 import { acceptStylePropertyChanges, rejectStylePropertyChanges } from './style_revisions.js';
 
 // #1586: package-level accept/reject never visited word/styles.xml, so a

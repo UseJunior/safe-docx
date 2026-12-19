@@ -43,7 +43,7 @@ import { replaceParagraphTextRange } from '../primitives/text.js';
 import {
   createRevisionContext,
   createRevisionIdState,
-} from '../primitives/track-changes-emitter.js';
+} from '../revisions/emit.js';
 import { buildSyntheticDocx } from './synthetic-docx-fixture.js';
 import { buildDocxFromBodyXml, paragraphWithText } from '../testing/ooxml-fixtures.js';
 

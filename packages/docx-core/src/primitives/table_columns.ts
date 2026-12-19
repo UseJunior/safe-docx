@@ -16,7 +16,7 @@ import {
   type WidthUpdate,
 } from './table_edit_common.js';
 import { removeOrphanedRangeEndpointsForSubtree } from './table_rows.js';
-import type { RevisionContext } from './track-changes-emitter.js';
+import type { RevisionContext } from '../revisions/emit.js';
 
 export type ColumnInsertRowAction = { kind: 'cell'; text: string } | { kind: 'growCell'; side: 'left' | 'right' };
 export type InsertTableColumnParams = {

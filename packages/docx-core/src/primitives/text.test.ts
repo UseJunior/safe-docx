@@ -4,7 +4,7 @@ import { parseXml } from './xml.js';
 import { OOXML, W } from './namespaces.js';
 import { SafeDocxError } from './errors.js';
 import { getDirectChildrenByName, isW as isWElement } from './dom-helpers.js';
-import { createRevisionContext, createRevisionIdState } from './track-changes-emitter.js';
+import { createRevisionContext, createRevisionIdState } from '../revisions/emit.js';
 import { rejectChanges } from './reject_changes.js';
 import { acceptChanges } from './accept_changes.js';
 import { mergeRuns } from './merge_runs.js';

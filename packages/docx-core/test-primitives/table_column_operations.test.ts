@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { DocxDocument } from '../src/primitives/document.js';
 import { DocxZip } from '../src/primitives/zip.js';
 import { getParagraphBookmarkId } from '../src/primitives/bookmarks.js';
-import { createRevisionContext } from '../src/primitives/track-changes-emitter.js';
+import { createRevisionContext } from '../src/revisions/emit.js';
 import { insertTableColumn as insertTableColumnCore } from '../src/primitives/table_columns.js';
 import { serializeXml } from '../src/primitives/xml.js';
 import { buildDocxFromBodyXml } from '../src/testing/ooxml-fixtures.js';

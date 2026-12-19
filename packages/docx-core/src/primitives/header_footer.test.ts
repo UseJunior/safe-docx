@@ -8,7 +8,7 @@ import {
   readEvenAndOddHeaders,
   type SetHeaderFooterMutation,
 } from './header_footer.js';
-import { createRevisionContext, createRevisionIdState } from './track-changes-emitter.js';
+import { createRevisionContext, createRevisionIdState } from '../revisions/emit.js';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const FOOTER_REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer';

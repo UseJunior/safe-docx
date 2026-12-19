@@ -7,7 +7,7 @@ import { childElements, createWmlElement, getDirectChildrenByName, isW } from '.
 import { SafeDocxError } from './errors.js';
 import { OOXML } from './namespaces.js';
 import { inventoryTableOccupancy, TableOccupancyError } from './table_occupancy.js';
-import { allocateRevisionId, createRevisionContainer, type RevisionContext } from './track-changes-emitter.js';
+import { allocateRevisionId, createRevisionContainer, type RevisionContext } from '../revisions/emit.js';
 
 export type TableRowEditFeature =
   | 'gridSpan' | 'hMerge' | 'vMerge' | 'gridBefore' | 'gridAfter'

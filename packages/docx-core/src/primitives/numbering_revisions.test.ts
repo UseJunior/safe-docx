@@ -3,7 +3,7 @@ import { parseXml } from './xml.js';
 import { DocxDocument } from './document.js';
 import { DocxZip } from './zip.js';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { inferStartingRevisionIdState } from './track-changes-emitter.js';
+import { inferStartingRevisionIdState } from '../revisions/emit.js';
 import {
   acceptNumberingPropertyChanges,
   listNumberingPropertyChanges,

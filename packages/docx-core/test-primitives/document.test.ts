@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import JSZip from 'jszip';
 import { DocxDocument } from '../src/primitives/document.js';
 import { DocxZip } from '../src/primitives/zip.js';
-import { createRevisionContext, createRevisionIdState } from '../src/primitives/track-changes-emitter.js';
+import { createRevisionContext, createRevisionIdState } from '../src/revisions/emit.js';
 
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';

@@ -10,7 +10,7 @@ import { OOXML, W } from './namespaces.js';
 import { parseNumberingXml } from './numbering.js';
 import { parseStylesXml } from './styles.js';
 import { replaceParagraphTextRange } from './text.js';
-import { createRevisionContext, createRevisionIdState } from './track-changes-emitter.js';
+import { createRevisionContext, createRevisionIdState } from '../revisions/emit.js';
 import { parseXml } from './xml.js';
 
 const W_NS = OOXML.W_NS;

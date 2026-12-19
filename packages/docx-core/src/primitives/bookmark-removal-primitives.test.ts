@@ -5,7 +5,7 @@ import { OOXML } from './namespaces.js';
 import { parseXml } from './xml.js';
 import { getParagraphText, removeEmptyBookmarkedNumberedParagraph, replaceParagraphTextRange } from './text.js';
 import { isBlankedParagraphWithDeletedMark } from './paragraph_list_numbering.js';
-import { createRevisionContext, createRevisionIdState } from './track-changes-emitter.js';
+import { createRevisionContext, createRevisionIdState } from '../revisions/emit.js';
 import { acceptChanges } from './accept_changes.js';
 import { rejectChanges } from './reject_changes.js';
 

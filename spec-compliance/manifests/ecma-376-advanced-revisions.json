@@ -176,7 +176,7 @@
         {
           "id": "ADV-RPR-EMISSION-01",
           "sources": [
-            "packages/docx-core/src/primitives/track-changes-emitter.ts"
+            "packages/docx-core/src/revisions/emit.ts"
           ],
           "test": {
             "path": "packages/docx-core/src/primitives/text.test.ts"
