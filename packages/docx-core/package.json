@@ -72,6 +72,10 @@
       "types": "./dist/node.d.ts",
       "default": "./dist/node.js"
     },
+    "./revisions": {
+      "types": "./dist/revisions/entry.d.ts",
+      "default": "./dist/revisions/entry.js"
+    },
     "./dist/*": "./dist/*",
     "./package.json": "./package.json"
   }

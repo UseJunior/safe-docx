@@ -1,4 +1,5 @@
-import { createHash, formatDate } from '@usejunior/docx-core';
+import { createHash } from '@usejunior/docx-core';
+import { formatDate } from '@usejunior/docx-core/revisions';
 import { XMLSerializer } from '@xmldom/xmldom';
 import {
   childElements,

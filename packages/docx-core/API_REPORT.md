@@ -14,12 +14,14 @@ package.json "exports", as written:
 - `.` [default] → `./dist/index.js`
 - `./node` [types] → `./dist/node.d.ts`
 - `./node` [default] → `./dist/node.js`
+- `./revisions` [types] → `./dist/revisions/entry.d.ts`
+- `./revisions` [default] → `./dist/revisions/entry.js`
 - `./dist/*` → `./dist/*`
 - `./package.json` → `./package.json`
 
-Entries, from package.json "exports": `.`, `./node`.
+Entries, from package.json "exports": `.`, `./node`, `./revisions`.
 
-Wildcard exports, not itemised here: `./dist/*` → `./dist/*` (144 modules).
+Wildcard exports, not itemised here: `./dist/*` → `./dist/*` (145 modules).
 
 Exports: 834
 
@@ -5533,4 +5535,235 @@ Exports: 4
 
 ```ts
 (jobs: Array<OracleJob>, soffice?: string | null, captureOutput?: ((index: number, packageBytes: Buffer<ArrayBufferLike>) => void | Promise<void>) | undefined): Promise<Array<string>>
+```
+
+# Subpath `./revisions`
+
+Exports: 36
+
+## `REVISION_ANNOTATION_ELEMENT_NAMES` (value)
+
+```ts
+ReadonlyArray<string>
+```
+
+## `REVISION_ID_ELEMENT_NAMES` (value)
+
+```ts
+readonly ["ins", "del", "moveFrom", "moveTo", "pPrChange", "rPrChange", "sectPrChange", "tblPrChange", "tblPrExChange", "trPrChange", "tcPrChange", "tblGridChange", "numberingChange", "cellIns", "cellDel", "cellMerge", "moveFromRangeStart", "moveFromRangeEnd", "moveToRangeStart", "moveToRangeEnd", "customXmlInsRangeStart", "customXmlInsRangeEnd", "customXmlDelRangeStart", "customXmlDelRangeEnd", "customXmlMoveFromRangeStart", "customXmlMoveFromRangeEnd", "customXmlMoveToRangeStart", "customXmlMoveToRangeEnd"]
+```
+
+## `REVISION_ID_ELEMENT_NAME_SET` (value)
+
+```ts
+Set<string>
+```
+
+## `REVISION_RANGE_ELEMENT_NAMES` (value)
+
+```ts
+readonly ["moveFromRangeStart", "moveFromRangeEnd", "moveToRangeStart", "moveToRangeEnd", "customXmlInsRangeStart", "customXmlInsRangeEnd", "customXmlDelRangeStart", "customXmlDelRangeEnd", "customXmlMoveFromRangeStart", "customXmlMoveFromRangeEnd", "customXmlMoveToRangeStart", "customXmlMoveToRangeEnd"]
+```
+
+## `REVISION_WRAPPER_ELEMENT_NAMES` (value)
+
+```ts
+readonly ["ins", "del", "moveFrom", "moveTo"]
+```
+
+## `REVISION_WRAPPER_ELEMENT_NAME_SET` (value)
+
+```ts
+ReadonlySet<string>
+```
+
+## `RevisionContext` (interface)
+
+```ts
+author: string
+date: string
+idState: RevisionIdState
+```
+
+## `RevisionContextOptions` (interface)
+
+```ts
+author: string
+date?: string | Date | undefined
+idState?: RevisionIdState | undefined
+```
+
+## `RevisionIdAllocator` (class)
+
+```ts
+constructor(seed: () => Promise<RevisionIdState>, readyState?: RevisionIdState | undefined): RevisionIdAllocator
+allocate(): number
+ensureReady(): Promise<RevisionIdState>
+fork(): RevisionIdAllocator
+publish(child: RevisionIdAllocator): boolean
+readyState: RevisionIdState | null
+status: "unseeded" | "seeding" | "ready"
+```
+
+## `RevisionIdState` (interface)
+
+```ts
+moveRangeIds: Map<string, { sourceRangeId: number; destRangeId: number; }>
+nextId: number
+```
+
+## `TRACKED_CHANGE_ELEMENT_NAMES` (value)
+
+```ts
+readonly ["ins", "del", "moveFrom", "moveTo", "pPrChange", "rPrChange", "sectPrChange", "tblPrChange", "tblPrExChange", "trPrChange", "tcPrChange", "tblGridChange", "numberingChange", "cellIns", "cellDel", "cellMerge"]
+```
+
+## `TRACKED_CHANGE_ELEMENT_NAME_SET` (value)
+
+```ts
+Set<string>
+```
+
+## `TrackedChangeElementName` (type)
+
+```ts
+"ins" | "del" | "moveFrom" | "moveTo" | "pPrChange" | "rPrChange" | "sectPrChange" | "tblPrChange" | "tblPrExChange" | "trPrChange" | "tcPrChange" | "tblGridChange" | "numberingChange" | "cellIns" | "cellDel" | "cellMerge"
+```
+
+## `allocateRevisionId` (function)
+
+```ts
+(state: RevisionIdState): number
+```
+
+## `buildPPrChangeElement` (function)
+
+```ts
+(oldPPr: Element | null, ctx: RevisionContext): Element
+```
+
+## `buildRPrChangeElement` (function)
+
+```ts
+(oldRPr: Element | null, ctx: RevisionContext): Element
+```
+
+## `buildSectPrBaseSnapshot` (function)
+
+```ts
+(oldSectPr: Element | null | undefined, ownerDocument: Document): Element
+```
+
+## `buildTcPrChangeElement` (function)
+
+```ts
+(oldTcPr: Element | null, ctx: RevisionContext): Element
+```
+
+## `buildTrPrBaseSnapshot` (function)
+
+```ts
+(oldTrPr: Element | null, doc: Document): Element
+```
+
+## `buildTrPrChangeElement` (function)
+
+```ts
+(oldTrPr: Element | null, ctx: RevisionContext): Element
+```
+
+## `convertSerializedDeletionContent` (function)
+
+```ts
+(content: string): string
+```
+
+## `createPropertyChangeRecord` (function)
+
+```ts
+(doc: Document, kind: PropertyChangeRecordKind, ctx: RevisionContext): Element
+```
+
+## `createRevisionContainer` (function)
+
+```ts
+(doc: Document, kind: "ins" | "del", ctx: RevisionContext): Element
+```
+
+## `createRevisionContext` (function)
+
+```ts
+(options: RevisionContextOptions): RevisionContext
+```
+
+## `createRevisionIdState` (function)
+
+```ts
+(startId?: number): RevisionIdState
+```
+
+## `enumerateSelectedHeaderFooterPartPaths` (function)
+
+```ts
+(zip: DocxZip): Promise<Array<string>>
+```
+
+## `enumerateSelectedRevisionStoryPartPaths` (function)
+
+```ts
+(zip: DocxZip): Promise<Array<string>>
+```
+
+## `formatDate` (function)
+
+```ts
+(date: Date): string
+```
+
+## `getSidePartRevisionSeedDocs` (function)
+
+```ts
+(archive: DocxZip | Buffer<ArrayBufferLike>): Promise<Array<Document>>
+```
+
+## `inferStartingRevisionIdState` (function)
+
+```ts
+(...docs: Array<Document>): RevisionIdState
+```
+
+## `prepareElementForDeletion` (function)
+
+```ts
+(element: Element): Element
+```
+
+## `revisionStoryPartPathsFor` (function)
+
+```ts
+(paths: DocxPartPaths): Array<string>
+```
+
+## `wrapElementWithDel` (function)
+
+```ts
+(element: Element, ctx: RevisionContext): Element
+```
+
+## `wrapElementWithIns` (function)
+
+```ts
+(element: Element, ctx: RevisionContext): Element
+```
+
+## `wrapSerializedContentWithDel` (function)
+
+```ts
+(content: string, ctx: RevisionContext): string
+```
+
+## `wrapSerializedContentWithIns` (function)
+
+```ts
+(content: string, ctx: RevisionContext): string
 ```

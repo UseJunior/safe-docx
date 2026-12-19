@@ -116,7 +116,60 @@ export function createRevisionContainer(
   kind: RevisionWrapperElementName,
   ctx: RevisionContext,
 ): Element {
-  return createRevisionWrapperElement(doc, kind, ctx);
+  return createRevisionElement(doc, kind, ctx);
+}
+
+/**
+ * The property-change records whose schema type is `CT_TrackChange` with no
+ * further attribute: `w:id`, `w:author` and `w:date` are their only
+ * attributes.
+ */
+type PropertyChangeRecordKind =
+  | 'rPrChange'
+  | 'pPrChange'
+  | 'sectPrChange'
+  | 'tblPrChange'
+  | 'tblPrExChange'
+  | 'trPrChange'
+  | 'tcPrChange';
+
+/**
+ * Create an empty property-change record (`<w:rPrChange>`, `<w:pPrChange>`,
+ * `<w:sectPrChange>`, `<w:tblPrChange>`, `<w:tblPrExChange>`,
+ * `<w:trPrChange>` or `<w:tcPrChange>`) on `doc`, in the WordprocessingML
+ * namespace with the `w` prefix.
+ *
+ * The record carries the namespaced attributes `w:id`, `w:author` and
+ * `w:date`, set in that order. The id is the next one allocated from
+ * `ctx.idState` (one id per call); author and date come from `ctx`.
+ *
+ * The record has no children. The caller builds the snapshot of the previous
+ * properties and appends it, so the snapshot rules stay with the caller. The
+ * `build*ChangeElement` helpers in this module create their record with this
+ * function and then add a snapshot filtered by their own rules.
+ *
+ * Two property-change elements are not accepted. `w:tblGridChange` has the
+ * type `CT_TblGridChange`, based on `CT_Markup`: it takes `w:id` only, so
+ * `w:author` and `w:date` would be schema-invalid on it. `w:numberingChange`
+ * has the type `CT_TrackChangeNumbering`, which adds the `w:original`
+ * attribute, and exists only in the transitional schema.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.30
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.34
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.35
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.36
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.37
+ * @see https://github.com/UseJunior/safe-docx/issues/1911
+ */
+export function createPropertyChangeRecord(
+  doc: Document,
+  kind: PropertyChangeRecordKind,
+  ctx: RevisionContext,
+): Element {
+  return createRevisionElement(doc, kind, ctx);
 }
 
 /**
@@ -169,11 +222,7 @@ export function wrapElementWithDel(element: Element, ctx: RevisionContext): Elem
  * The nested snapshot excludes children that are not valid in `CT_PPrBase`.
  */
 export function buildPPrChangeElement(oldPPr: Element | null, ctx: RevisionContext): Element {
-  const pPrChange = createWmlElement(
-    getOwnerDocument(oldPPr),
-    'pPrChange',
-    revisionAttributes(ctx),
-  );
+  const pPrChange = createPropertyChangeRecord(getOwnerDocument(oldPPr), 'pPrChange', ctx);
   const previousPPr = createWmlElement(getOwnerDocument(oldPPr), 'pPr');
 
   if (oldPPr) {
@@ -234,11 +283,7 @@ export function recordPPrChange(pPr: Element, oldPPr: Element | null, ctx: Revis
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.37
  */
 export function buildTrPrChangeElement(oldTrPr: Element | null, ctx: RevisionContext): Element {
-  const trPrChange = createWmlElement(
-    getOwnerDocument(oldTrPr),
-    'trPrChange',
-    revisionAttributes(ctx),
-  );
+  const trPrChange = createPropertyChangeRecord(getOwnerDocument(oldTrPr), 'trPrChange', ctx);
   const previousTrPr = buildTrPrBaseSnapshot(oldTrPr, getOwnerDocument(oldTrPr));
 
   trPrChange.appendChild(previousTrPr);
@@ -268,11 +313,7 @@ export function buildTrPrBaseSnapshot(oldTrPr: Element | null, doc: Document): E
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.36
  */
 export function buildTcPrChangeElement(oldTcPr: Element | null, ctx: RevisionContext): Element {
-  const tcPrChange = createWmlElement(
-    getOwnerDocument(oldTcPr),
-    'tcPrChange',
-    revisionAttributes(ctx),
-  );
+  const tcPrChange = createPropertyChangeRecord(getOwnerDocument(oldTcPr), 'tcPrChange', ctx);
   const previousTcPr = createWmlElement(getOwnerDocument(oldTcPr), 'tcPr');
 
   if (oldTcPr) {
@@ -347,11 +388,7 @@ export function buildSectPrChangeElement(
   ctx: RevisionContext,
 ): Element {
   const ownerDocument = getOwnerDocument(oldSectPr);
-  const sectPrChange = createWmlElement(
-    ownerDocument,
-    'sectPrChange',
-    revisionAttributes(ctx),
-  );
+  const sectPrChange = createPropertyChangeRecord(ownerDocument, 'sectPrChange', ctx);
   sectPrChange.appendChild(buildSectPrBaseSnapshot(oldSectPr, ownerDocument));
   return sectPrChange;
 }
@@ -368,11 +405,7 @@ export function buildSectPrChangeElement(
  * (#136 onward).
  */
 export function buildRPrChangeElement(oldRPr: Element | null, ctx: RevisionContext): Element {
-  const rPrChange = createWmlElement(
-    getOwnerDocument(oldRPr),
-    'rPrChange',
-    revisionAttributes(ctx),
-  );
+  const rPrChange = createPropertyChangeRecord(getOwnerDocument(oldRPr), 'rPrChange', ctx);
   const previousRPr = createWmlElement(getOwnerDocument(oldRPr), 'rPr');
 
   if (oldRPr) {
@@ -483,9 +516,13 @@ function revisionAttributes(ctx: RevisionContext): Record<string, string> {
   };
 }
 
-function createRevisionWrapperElement(
+/**
+ * The one place a DOM revision element is created: a `w:`-prefixed element in
+ * the WordprocessingML namespace with `w:id`, `w:author` and `w:date`.
+ */
+function createRevisionElement(
   doc: Document,
-  tag: RevisionWrapperElementName,
+  tag: RevisionWrapperElementName | PropertyChangeRecordKind,
   ctx: RevisionContext,
 ): Element {
   return createWmlElement(doc, tag, revisionAttributes(ctx));

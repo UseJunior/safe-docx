@@ -18,6 +18,9 @@ await build({
   outfile: demo + 'worker.js',
   nodePaths: [path('../node_modules/')],
   alias: {
+    // The bare package alias matches by prefix and would otherwise rewrite
+    // '@usejunior/docx-core/revisions' to '<root>/index.ts/revisions'.
+    '@usejunior/docx-core/revisions': path('../../packages/docx-core/src/revisions/entry.ts'),
     '@usejunior/docx-core': path('../../packages/docx-core/src/index.ts'),
     '@usejunior/docx-compare': path('../../packages/docx-compare/src/index.ts'),
   },
