@@ -120,6 +120,11 @@ export interface TaggedTreePublication {
    * `consumeTaggedPublicationStatistics`.
    */
   formatFragmentAttribute: string;
+  /**
+   * The attribute name this story's operation marks use (#1953), passed to
+   * `resolveTaggedRevisionAttributions` when attribution ranges were given.
+   */
+  operationProvenanceAttribute: string;
   serializedRangeStats: {
     insertedRanges: number;
     deletedRanges: number;
@@ -666,7 +671,7 @@ export function buildTaggedTreePublication(
     }, input.minimumRevisionId),
     { moves: constructed.moves, retainComparisonRevisionMarkers: true, revisionGrouping: input.revisionGrouping },
   );
-  const { comparisonRevisionAttribute, formatFragmentAttribute } = serialized;
+  const { comparisonRevisionAttribute, formatFragmentAttribute, operationProvenanceAttribute } = serialized;
   const document = parseXml(serialized.xml);
   for (const wrapper of Array.from(document.getElementsByTagName('*'))) {
     if (!['w:ins', 'w:del', 'w:moveFrom', 'w:moveTo'].includes(wrapper.tagName)) continue;
@@ -690,6 +695,7 @@ export function buildTaggedTreePublication(
     serializedRangeStats: consumed.serializedRangeStats,
     comparisonRevisionAttribute,
     formatFragmentAttribute,
+    operationProvenanceAttribute,
     moves: constructed.moves,
     unrepresentedChanges: [...collectContentControlPropertyChanges(constructed.tree), ...leftOutTables],
   };

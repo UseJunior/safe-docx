@@ -615,6 +615,7 @@ async function buildTaggedPackage(
     taggedOriginalXml: string;
     taggedRevisedXml: string;
     finalizedPublication: ReturnType<typeof consumeTaggedPublicationStatistics>;
+    operationProvenanceAttribute: string;
     unrepresentedChanges: UnrepresentedChange[];
   }> => {
     // Canonicalization needs one relationship table containing both sides, but
@@ -661,6 +662,7 @@ async function buildTaggedPackage(
         taggedPublication.comparisonRevisionAttribute,
         taggedPublication.formatFragmentAttribute,
       ),
+      operationProvenanceAttribute: taggedPublication.operationProvenanceAttribute,
       unrepresentedChanges: taggedPublication.unrepresentedChanges,
     };
   };
@@ -704,6 +706,7 @@ async function buildTaggedPackage(
     const resolved = resolveTaggedRevisionAttributions(
       taggedXml,
       options.revisionAttributionRanges!.map((range) => range.operationId),
+      publication.operationProvenanceAttribute,
     );
     taggedXml = resolved.xml;
     revisionAttributions = resolved.attributions;
