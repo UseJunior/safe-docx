@@ -659,6 +659,7 @@ async function buildTaggedPackage(
         ),
         taggedPublication.treeStats,
         taggedPublication.comparisonRevisionAttribute,
+        taggedPublication.formatFragmentAttribute,
       ),
       unrepresentedChanges: taggedPublication.unrepresentedChanges,
     };

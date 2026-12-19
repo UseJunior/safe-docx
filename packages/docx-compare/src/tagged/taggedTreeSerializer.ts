@@ -122,6 +122,12 @@ export interface ComparisonRevision {
    * without it is not one this comparison can mark.
    */
   markAttribute?: string;
+  /**
+   * The attribute name this serialization marks the retained fragments of a
+   * refined format change with (see {@link COMPARISON_FORMAT_FRAGMENT_ATTRIBUTE}),
+   * chosen like `markAttribute` so no input element carries it (#1953).
+   */
+  formatFragmentAttribute?: string;
 }
 
 export interface PreservePlanEntry {
@@ -2473,6 +2479,7 @@ function emitCommonRun(
     ? new XMLSerializer().serializeToString(property)
     : '';
   if (serialize(before) !== serialize(after)) {
+    const revision = allocateRevision();
     applyPropertyDelta(live, {
       tag: 'both', original, revised, children: [], opaque: true,
       propertyDelta: {
@@ -2481,8 +2488,11 @@ function emitCommonRun(
         revised: after,
         changedProperties: getChangedPropertyNames(before, after),
       },
-    }, allocateRevision());
-    live.setAttribute(COMPARISON_FORMAT_FRAGMENT_ATTRIBUTE, '1');
+    }, revision);
+    if (!revision.formatFragmentAttribute) {
+      throw new Error('comparison revision has no format-fragment attribute for this serialization');
+    }
+    live.setAttribute(revision.formatFragmentAttribute, '1');
   }
   return live;
 }
@@ -3575,6 +3585,13 @@ export interface MarkedTaggedSerialization {
    * with `retainComparisonRevisionMarkers` reads this name, never the constant.
    */
   comparisonRevisionAttribute: string;
+  /**
+   * The attribute name this serialization marked the retained fragments of
+   * refined format changes with: {@link COMPARISON_FORMAT_FRAGMENT_ATTRIBUTE}
+   * or its first free suffixed form (#1953). Read after re-parsing, never the
+   * constant.
+   */
+  formatFragmentAttribute: string;
 }
 
 /**
@@ -3594,15 +3611,16 @@ export function serializeTaggedTreeWithMarkers(
   const representatives = tree.tag === 'both' ? [tree.original, tree.revised] : [tree.node];
   const privateAttributes = unusedPrivateAttributeNames(
     representatives,
-    [CONTAINER_RANGE_ATTRIBUTE, COMPARISON_REVISION_ATTRIBUTE],
+    [CONTAINER_RANGE_ATTRIBUTE, COMPARISON_REVISION_ATTRIBUTE, COMPARISON_FORMAT_FRAGMENT_ATTRIBUTE],
   );
   const comparisonRevisionAttribute = privateAttributes[COMPARISON_REVISION_ATTRIBUTE];
+  const formatFragmentAttribute = privateAttributes[COMPARISON_FORMAT_FRAGMENT_ATTRIBUTE];
   // Every revision this serialization hands out, from the plan or allocated
   // below, carries the chosen mark name, so the records it builds are marked
   // with a name no input element carries.
   const plan: PreservePlan = {
     ...inputPlan,
-    comparison: { ...inputPlan.comparison, markAttribute: comparisonRevisionAttribute },
+    comparison: { ...inputPlan.comparison, markAttribute: comparisonRevisionAttribute, formatFragmentAttribute },
   };
   // getElementsByTagNameNS reports descendants only, so a representative that is
   // itself a revision wrapper would go uncounted and its authored ID could be
@@ -3704,10 +3722,10 @@ export function serializeTaggedTreeWithMarkers(
   if (!options.retainComparisonRevisionMarkers) {
     for (const element of [emitted, ...Array.from(emitted.getElementsByTagName('*'))]) {
       element.removeAttribute(comparisonRevisionAttribute);
-      element.removeAttribute(COMPARISON_FORMAT_FRAGMENT_ATTRIBUTE);
+      element.removeAttribute(formatFragmentAttribute);
     }
   }
-  return { xml: new XMLSerializer().serializeToString(emitted), comparisonRevisionAttribute };
+  return { xml: new XMLSerializer().serializeToString(emitted), comparisonRevisionAttribute, formatFragmentAttribute };
 }
 
 /**
