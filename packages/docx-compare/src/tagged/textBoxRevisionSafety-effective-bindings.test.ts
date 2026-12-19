@@ -17,6 +17,7 @@
  * @see https://github.com/UseJunior/safe-docx/issues/1144
  */
 
+import { createHash } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -1007,6 +1008,247 @@ describe('the paragraph-mark run-property change record of a joined final paragr
       const [original, revised] = await pair(footer0Mark, footer1Mark, direction);
       const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
       expect(await records(result.document)).toEqual({ shapes, texts });
+    });
+  }
+});
+
+/**
+ * Characterisation of the `w:pPrChange` record built when a carried footer's
+ * final paragraph is joined to the final paragraph of the displaced story
+ * copied into it (`joinReplacementFinalParagraph`, #1454): the deleted
+ * half's paragraph properties, without its mark's `w:rPr`, become the
+ * record's snapshot on the joined paragraph's `w:pPr` when they differ from
+ * the inserted half's. Neither half may carry a `w:sectPr` or a pending
+ * `w:pPrChange`; then no record is built. Each case pins the record's
+ * parent, name, every attribute in order with its namespace and value, the
+ * snapshot's children and the exact serialised record. No case here places
+ * a record where `w` is bound to another namespace: in the case with an
+ * `x:pPr` that rebinds `w`, the record goes into a `w:pPr` the comparison
+ * adds. These cases do not show that no input can place a record there.
+ * Each schema-invalid case also pins a digest of the whole result outside
+ * the records' content. Every case pins output that the record's
+ * construction through docx-core's `createPropertyChangeRecord` leaves
+ * unchanged.
+ *
+ * @see https://github.com/UseJunior/safe-docx/issues/1911
+ */
+describe('the paragraph-property change record of a joined final paragraph (#1911)', () => {
+  const W14_NS = 'http://schemas.microsoft.com/office/word/2010/wordml';
+  const OTHER_NS = 'urn:example:not-wml';
+  const XMLNS_NS = 'http://www.w3.org/2000/xmlns/';
+  const namespaceLabel = (uri: string | null): string =>
+    uri === W_NS ? 'W' : uri === XMLNS_NS ? 'xmlns' : String(uri);
+  const elementChildren = (element: Element): Element[] =>
+    Array.from(element.childNodes).filter((node): node is Element => node.nodeType === 1);
+  /**
+   * Each WordprocessingML `<w:pPrChange ...>...</w:pPrChange>` of `xml`,
+   * exactly as serialised; a self-closing element of that name (only a
+   * foreign one in these inputs) is part of the text that holds it.
+   */
+  const recordTexts = (xml: string): string[] => {
+    const texts: string[] = [];
+    const open = '<w:pPrChange';
+    const close = '</w:pPrChange>';
+    const selfClosing = (at: number): boolean => xml[xml.indexOf('>', at) - 1] === '/';
+    for (let start = xml.indexOf(open); start >= 0;) {
+      if (selfClosing(start)) {
+        start = xml.indexOf(open, start + 1);
+        continue;
+      }
+      let depth = 1;
+      let cursor = xml.indexOf('>', start) + 1;
+      while (depth > 0) {
+        const nextOpen = xml.indexOf(open, cursor);
+        const nextClose = xml.indexOf(close, cursor);
+        if (nextOpen >= 0 && nextOpen < nextClose) {
+          if (!selfClosing(nextOpen)) depth += 1;
+          cursor = xml.indexOf('>', nextOpen) + 1;
+        } else {
+          depth -= 1;
+          cursor = nextClose + close.length;
+        }
+      }
+      texts.push(xml.slice(start, cursor));
+      start = xml.indexOf(open, cursor);
+    }
+    return texts;
+  };
+  /** Shape and exact text of every WordprocessingML `pPrChange` in `word/footer1.xml`. */
+  const records = async (document: Buffer): Promise<{ shapes: string[]; texts: string[] }> => {
+    const xml = (await (await DocxArchive.load(document)).getFile('word/footer1.xml'))!;
+    return {
+      shapes: Array.from(parseXml(xml).getElementsByTagNameNS(W_NS, 'pPrChange')).map((record) => [
+        `${(record.parentNode as Element).nodeName}>${record.nodeName}`,
+        ...Array.from(record.attributes, (attribute) =>
+          `${attribute.name}=${attribute.value}{${namespaceLabel(attribute.namespaceURI)}}`),
+        '|',
+        ...elementChildren(record).flatMap((snapshot) => [
+          snapshot.nodeName,
+          ...elementChildren(snapshot).map((child) => `${child.nodeName}{${namespaceLabel(child.namespaceURI)}}`),
+        ]),
+      ].join(' ')),
+      texts: recordTexts(xml),
+    };
+  };
+  /** A final paragraph with the given `w:pPr` (or other properties element) markup. */
+  const finalParagraph = (text: string, properties: string): string =>
+    `<w:p>${properties}<w:r><w:t>${text}</w:t></w:r></w:p>`;
+  /**
+   * Footer0 on section 0, a boxed footer1 on section 1, and a final section
+   * that inherits footer1 where section 1's boundary exists. `removed`
+   * drops the boundary in the revision: footer1's final paragraph is then
+   * the deleted half and footer0's copied final paragraph the inserted half;
+   * `inserted` adds it, and the halves swap.
+   */
+  const pair = (footer0Properties: string, footer1Properties: string, direction: 'removed' | 'inserted'): Promise<[Buffer, Buffer]> => {
+    const root = (content: string): string =>
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr xmlns:w="${W_NS}" xmlns:v="urn:schemas-microsoft-com:vml">${content}</w:ftr>`;
+    const footer0: Part = { id: 'rIdFooter0', kind: 'footer', target: 'footer0.xml', xml: root(finalParagraph('Base footer', footer0Properties)) };
+    const footer1: Part = {
+      id: 'rIdFooter1', kind: 'footer', target: 'footer1.xml',
+      xml: root('<w:p><w:r><w:pict><v:shape id="box1" style="width:200pt;height:40pt"><v:textbox><w:txbxContent>' +
+        `${paragraph('Removed box')}</w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>` +
+        finalParagraph('Removed footer line', footer1Properties)),
+    };
+    const head = paragraph('Intro') + sectionParagraph('Zero end', reference('footer', 'rIdFooter0')) + paragraph('One body');
+    const withBoundary = packageWith(head + sectionParagraph('One end', reference('footer', 'rIdFooter1')) + paragraph('Two'), '<w:sectPr/>', [footer0, footer1]);
+    const withoutBoundary = packageWith(head + paragraph('One end') + paragraph('Two'), '<w:sectPr/>', [footer0]);
+    return Promise.all(direction === 'removed' ? [withBoundary, withoutBoundary] : [withoutBoundary, withBoundary]);
+  };
+  const wide = '<w:pStyle w:val="Heading1"/><w:keepNext/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>' +
+    '<w:pBdr><w:top w:val="single" w:sz="4" w:space="1" w:color="auto"/></w:pBdr><w:tabs><w:tab w:val="left" w:pos="720"/></w:tabs>' +
+    '<w:spacing w:after="120"/><w:ind w:left="720"/><w:jc w:val="both"/><w:outlineLvl w:val="0"/>' +
+    `<w14:extra xmlns:w14="${W14_NS}" w14:val="1"/><o:extra xmlns:o="${OTHER_NS}"/>`;
+  const wideShapes = `w:pStyle{W} w:keepNext{W} w:numPr{W} w:pBdr{W} w:tabs{W} w:spacing{W} w:ind{W} w:jc{W} w:outlineLvl{W} w14:extra{${W14_NS}} o:extra{${OTHER_NS}}`;
+  const attributes = (id: number): string => `w:id=${id}{W} w:author=Comparison{W} w:date=2026-11-10T00:00:00Z{W}`;
+  const attributesText = (id: number): string => `w:id="${id}" w:author="Comparison" w:date="2026-11-10T00:00:00Z"`;
+  const right = '<w:pPr><w:jc w:val="right"/></w:pPr>';
+  const CASES: ReadonlyArray<{
+    label: string; direction: 'removed' | 'inserted'; footer0: string; footer1: string; shapes: string[]; texts: string[];
+  }> = [
+    {
+      // The mark's own record is allocated first.
+      label: 'a removed boundary, a deleted half with a wide range of properties and a formatted mark',
+      direction: 'removed', footer0: '<w:pPr><w:jc w:val="center"/></w:pPr>', footer1: `<w:pPr>${wide}<w:rPr><w:b/></w:rPr></w:pPr>`,
+      shapes: [`w:pPr>w:pPrChange ${attributes(27)} | w:pPr ${wideShapes}`],
+      texts: [`<w:pPrChange ${attributesText(27)}><w:pPr>${wide}</w:pPr></w:pPrChange>`],
+    },
+    {
+      label: 'an inserted boundary, a deleted half with a wide range of properties and a formatted mark',
+      direction: 'inserted', footer0: `<w:pPr>${wide}<w:rPr><w:b/></w:rPr></w:pPr>`, footer1: '<w:pPr><w:jc w:val="center"/></w:pPr>',
+      shapes: [`w:pPr>w:pPrChange ${attributes(27)} | w:pPr ${wideShapes}`],
+      texts: [`<w:pPrChange ${attributesText(27)}><w:pPr>${wide}</w:pPr></w:pPrChange>`],
+    },
+    {
+      label: 'a removed boundary, an inserted half without properties',
+      direction: 'removed', footer0: '', footer1: right,
+      shapes: [`w:pPr>w:pPrChange ${attributes(26)} | w:pPr w:jc{W}`],
+      texts: [`<w:pPrChange ${attributesText(26)}><w:pPr><w:jc w:val="right"/></w:pPr></w:pPrChange>`],
+    },
+    {
+      label: 'a removed boundary, a deleted half without properties (empty snapshot)',
+      direction: 'removed', footer0: right, footer1: '',
+      shapes: [`w:pPr>w:pPrChange ${attributes(26)} | w:pPr`],
+      texts: [`<w:pPrChange ${attributesText(26)}><w:pPr/></w:pPrChange>`],
+    },
+    {
+      label: 'a removed boundary, a deleted half with empty properties (empty snapshot)',
+      direction: 'removed', footer0: right, footer1: '<w:pPr/>',
+      shapes: [`w:pPr>w:pPrChange ${attributes(26)} | w:pPr`],
+      texts: [`<w:pPrChange ${attributesText(26)}><w:pPr/></w:pPrChange>`],
+    },
+    {
+      // The comparison does not take the x:pPr for the inserted half's
+      // properties; it adds a w:pPr of its own, which receives the record.
+      label: 'an inserted boundary, an inserted half whose x:pPr rebinds w',
+      direction: 'inserted', footer0: right, footer1: `<x:pPr xmlns:x="${W_NS}" xmlns:w="${OTHER_NS}"><x:jc x:val="center"/></x:pPr>`,
+      shapes: [`w:pPr>w:pPrChange ${attributes(26)} | w:pPr w:jc{W}`],
+      texts: [`<w:pPrChange ${attributesText(26)}><w:pPr><w:jc w:val="right"/></w:pPr></w:pPrChange>`],
+    },
+    {
+      // Likewise the deleted half's x:pPr is not taken for its properties.
+      label: 'a removed boundary, a deleted half whose properties use the prefix x',
+      direction: 'removed', footer0: right, footer1: `<x:pPr xmlns:x="${W_NS}"><x:jc x:val="center"/><x:rPr><x:b/></x:rPr></x:pPr>`,
+      shapes: [`w:pPr>w:pPrChange ${attributes(26)} | w:pPr`],
+      texts: [`<w:pPrChange ${attributesText(26)}><w:pPr/></w:pPrChange>`],
+    },
+    {
+      label: 'a removed boundary, a deleted half with a section break (no record)',
+      direction: 'removed', footer0: right, footer1: '<w:pPr><w:jc w:val="center"/><w:sectPr><w:pgSz w:w="12240" w:h="15840"/></w:sectPr></w:pPr>',
+      shapes: [], texts: [],
+    },
+    {
+      // The deleted half's own record stays; no new record is built.
+      label: 'a removed boundary, a deleted half with a pending w:pPrChange',
+      direction: 'removed', footer0: right, footer1: '<w:pPr><w:jc w:val="center"/><w:pPrChange w:id="90" w:author="Earlier" w:date="2025-01-01T00:00:00Z"><w:pPr><w:jc w:val="left"/></w:pPr></w:pPrChange></w:pPr>',
+      shapes: ['w:pPr>w:pPrChange w:id=90{W} w:author=Earlier{W} w:date=2025-01-01T00:00:00Z{W} | w:pPr w:jc{W}'],
+      texts: ['<w:pPrChange w:id="90" w:author="Earlier" w:date="2025-01-01T00:00:00Z"><w:pPr><w:jc w:val="left"/></w:pPr></w:pPrChange>'],
+    },
+  ];
+  for (const { label, direction, footer0, footer1, shapes, texts } of CASES) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+    test(`pins the record of ${label}`, async () => {
+      const [original, revised] = await pair(footer0, footer1, direction);
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      expect(await records(result.document)).toEqual({ shapes, texts });
+    });
+  }
+
+  /**
+   * A digest of every part of `document` with each WordprocessingML
+   * `w:pPrChange` record reduced to its start tag: equal digests mean two
+   * results differ at most inside those records' content.
+   */
+  const outsideRecordContent = async (document: Buffer): Promise<string> => {
+    const archive = await DocxArchive.load(document);
+    const digest = createHash('sha256');
+    for (const name of archive.listFiles().sort()) {
+      let xml = (await archive.getFile(name)) ?? '';
+      for (const record of recordTexts(xml)) {
+        const startTag = record.slice(0, record.indexOf('>') + 1);
+        xml = xml.replace(record, () => startTag);
+      }
+      digest.update(`${name}\n${xml}\n`);
+    }
+    return digest.digest('hex');
+  };
+  // Schema-invalid paragraph properties on the deleted half (see each case).
+  // `joinReplacementFinalParagraph` copies into the record's snapshot every
+  // child of the deleted half's w:pPr but a WordprocessingML `rPr`, matched
+  // by namespace and local name, so the snapshot keeps a `w:rPrChange`
+  // placed directly in `w:pPr` and the foreign elements named `w:rPr`,
+  // `w:sectPr`, `w:pPrChange` and `w:rPrChange`. The deleted half's
+  // properties do not survive the join anywhere else: Reject All restores
+  // those children from the snapshot, and a `w:id` they carry stays in the
+  // part.
+  const INVALID: ReadonlyArray<{ label: string; footer1: string; shapes: string[]; texts: string[]; outside: string }> = [
+    {
+      // CT_PPr (wml.xsd) admits `w:rPrChange` only inside its `w:rPr`
+      // (CT_ParaRPr), never as a direct child of `w:pPr`.
+      label: 'a WordprocessingML w:rPrChange directly in w:pPr',
+      footer1: '<w:pPr><w:jc w:val="center"/><w:rPrChange w:id="5" w:author="Earlier" w:date="2025-01-01T00:00:00Z"><w:rPr/></w:rPrChange></w:pPr>',
+      shapes: [`w:pPr>w:pPrChange ${attributes(26)} | w:pPr w:jc{W} w:rPrChange{W}`],
+      texts: [`<w:pPrChange ${attributesText(26)}><w:pPr><w:jc w:val="center"/><w:rPrChange w:id="5" w:author="Earlier" w:date="2025-01-01T00:00:00Z"><w:rPr/></w:rPrChange></w:pPr></w:pPrChange>`],
+      outside: '2070def5f408f6ae2890ad92a35ec1a362ed9f4f6721142c36559d5b639d3b22',
+    },
+    {
+      // CT_PPr (wml.xsd) has no wildcard: elements named w:rPr, w:sectPr,
+      // w:pPrChange and w:rPrChange whose `w` is bound to another namespace
+      // are not WordprocessingML elements and are not allowed there.
+      label: 'elements named w:rPr, w:sectPr, w:pPrChange and w:rPrChange in another namespace',
+      footer1: `<w:pPr><w:jc w:val="center"/><w:rPr xmlns:w="${OTHER_NS}"/><w:sectPr xmlns:w="${OTHER_NS}"/><w:pPrChange xmlns:w="${OTHER_NS}"/><w:rPrChange xmlns:w="${OTHER_NS}"/></w:pPr>`,
+      shapes: [`w:pPr>w:pPrChange ${attributes(26)} | w:pPr w:jc{W} w:rPr{${OTHER_NS}} w:sectPr{${OTHER_NS}} w:pPrChange{${OTHER_NS}} w:rPrChange{${OTHER_NS}}`],
+      texts: [`<w:pPrChange ${attributesText(26)}><w:pPr><w:jc w:val="center"/><w:rPr xmlns:w="${OTHER_NS}"><w:del xmlns:w="${W_NS}" w:id="22" w:author="Comparison" w:date="2026-11-10T00:00:00Z"/></w:rPr><w:sectPr xmlns:w="${OTHER_NS}"/><w:pPrChange xmlns:w="${OTHER_NS}"/><w:rPrChange xmlns:w="${OTHER_NS}"/></w:pPr></w:pPrChange>`],
+      outside: '2070def5f408f6ae2890ad92a35ec1a362ed9f4f6721142c36559d5b639d3b22',
+    },
+  ];
+  for (const { label, footer1, shapes, texts, outside } of INVALID) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+    test(`pins the record of a removed boundary whose deleted half has ${label}`, async () => {
+      const [original, revised] = await pair(right, footer1, 'removed');
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      expect(await records(result.document)).toEqual({ shapes, texts });
+      expect(await outsideRecordContent(result.document)).toBe(outside);
     });
   }
 });

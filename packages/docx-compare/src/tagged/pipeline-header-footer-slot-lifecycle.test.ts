@@ -17,6 +17,7 @@
  * @see https://github.com/UseJunior/safe-docx/issues/1394
  */
 
+import { createHash } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -890,6 +891,253 @@ describe('paragraph-mark run-property change record of a header attached or drop
         const [original, revised] = direction === 'attached' ? [withoutHeader, withHeader] : [withHeader, withoutHeader];
         const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
         expect(await records(result.document)).toEqual(EXPECTED[markKind][direction]);
+      });
+    }
+  }
+});
+
+/**
+ * Characterisation of the `w:pPrChange` record of a header's final paragraph
+ * when the header is attached or dropped, tracked against a blank story
+ * (`trackFinalParagraphPropertiesAgainstBlank`): the attached header's
+ * record has an empty snapshot; the dropped header's record holds the
+ * paragraph properties moved out of the live `w:pPr`, which keeps only the
+ * mark's `w:rPr`, a `w:sectPr` and a pending `w:pPrChange`. A paragraph that
+ * already carries a `w:pPrChange` keeps it instead of getting a new record.
+ * Each case pins the record's parent, name, every attribute in order with
+ * its namespace and value, the snapshot's children and the exact serialised
+ * record. No case here places a record where `w` is bound to another
+ * namespace: in the `rebound` cases the properties are an `x:pPr` that binds
+ * `w` to another namespace, and the comparison builds no record for them
+ * (see `EXPECTED`). These cases do not show that no input can place a record
+ * there. Each schema-invalid case also pins a digest of the whole result
+ * outside the records' content. Every case pins output that the record's
+ * construction through docx-core's `createPropertyChangeRecord` leaves
+ * unchanged.
+ *
+ * @see https://github.com/UseJunior/safe-docx/issues/1911
+ */
+describe('paragraph-property change record of a header attached or dropped (#1911)', { timeout: LOAD_SENSITIVE_TIMEOUT_MS }, () => {
+  const W14_NS = 'http://schemas.microsoft.com/office/word/2010/wordml';
+  const OTHER_NS = 'urn:example:not-wml';
+  const XMLNS_NS = 'http://www.w3.org/2000/xmlns/';
+  const namespaceLabel = (uri: string | null): string =>
+    uri === W_NS ? 'W' : uri === XMLNS_NS ? 'xmlns' : String(uri);
+  const elementChildren = (element: Element): Element[] =>
+    Array.from(element.childNodes).filter((node): node is Element => node.nodeType === 1);
+  /**
+   * Each WordprocessingML `<w:pPrChange ...>...</w:pPrChange>` of `xml`,
+   * exactly as serialised; a self-closing element of that name (only a
+   * foreign one in these inputs) is part of the text that holds it.
+   */
+  const recordTexts = (xml: string): string[] => {
+    const texts: string[] = [];
+    const open = '<w:pPrChange';
+    const close = '</w:pPrChange>';
+    const selfClosing = (at: number): boolean => xml[xml.indexOf('>', at) - 1] === '/';
+    for (let start = xml.indexOf(open); start >= 0;) {
+      if (selfClosing(start)) {
+        start = xml.indexOf(open, start + 1);
+        continue;
+      }
+      let depth = 1;
+      let cursor = xml.indexOf('>', start) + 1;
+      while (depth > 0) {
+        const nextOpen = xml.indexOf(open, cursor);
+        const nextClose = xml.indexOf(close, cursor);
+        if (nextOpen >= 0 && nextOpen < nextClose) {
+          if (!selfClosing(nextOpen)) depth += 1;
+          cursor = xml.indexOf('>', nextOpen) + 1;
+        } else {
+          depth -= 1;
+          cursor = nextClose + close.length;
+        }
+      }
+      texts.push(xml.slice(start, cursor));
+      start = xml.indexOf(open, cursor);
+    }
+    return texts;
+  };
+  /**
+   * For every WordprocessingML `pPrChange` in the result's header parts, in
+   * part and document order: its shape (`part parent>name
+   * attr=value{namespace} ... | snapshot children`) and its exact serialised
+   * text.
+   */
+  const records = async (document: Buffer): Promise<{ shapes: string[]; texts: string[] }> => {
+    const archive = await DocxArchive.load(document);
+    const shapes: string[] = [];
+    const texts: string[] = [];
+    for (const name of archive.listFiles().filter((path) => path.startsWith('word/header')).sort()) {
+      const xml = (await archive.getFile(name))!;
+      for (const record of Array.from(parseXml(xml).getElementsByTagNameNS(W_NS, 'pPrChange'))) {
+        shapes.push([
+          `${name} ${(record.parentNode as Element).nodeName}>${record.nodeName}`,
+          ...Array.from(record.attributes, (attribute) =>
+            `${attribute.name}=${attribute.value}{${namespaceLabel(attribute.namespaceURI)}}`),
+          '|',
+          ...elementChildren(record).flatMap((snapshot) => [
+            snapshot.nodeName,
+            ...elementChildren(snapshot).map((child) => `${child.nodeName}{${namespaceLabel(child.namespaceURI)}}`),
+          ]),
+        ].join(' '));
+      }
+      texts.push(...recordTexts(xml));
+    }
+    return { shapes, texts };
+  };
+  const wide = '<w:pStyle w:val="Heading1"/><w:keepNext/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>' +
+    '<w:pBdr><w:top w:val="single" w:sz="4" w:space="1" w:color="auto"/></w:pBdr><w:tabs><w:tab w:val="left" w:pos="720"/></w:tabs>' +
+    '<w:spacing w:after="120"/><w:ind w:left="720"/><w:jc w:val="both"/><w:outlineLvl w:val="0"/>' +
+    `<w14:extra xmlns:w14="${W14_NS}" w14:val="1"/><o:extra xmlns:o="${OTHER_NS}"/>`;
+  const PROPERTIES: Record<string, string> = {
+    wide: `<w:pPr>${wide}<w:rPr><w:b/></w:rPr></w:pPr>`,
+    section: '<w:pPr><w:jc w:val="center"/><w:sectPr><w:pgSz w:w="12240" w:h="15840"/></w:sectPr></w:pPr>',
+    pending: '<w:pPr><w:jc w:val="center"/><w:pPrChange w:id="90" w:author="Earlier" w:date="2025-01-01T00:00:00Z"><w:pPr><w:jc w:val="right"/></w:pPr></w:pPrChange></w:pPr>',
+    empty: '<w:pPr/>',
+    absent: '',
+    rebound: `<x:pPr xmlns:x="${W_NS}" xmlns:w="${OTHER_NS}"><x:jc x:val="center"/><x:keepNext/></x:pPr>`,
+  };
+  const wideShapes = `w:pStyle{W} w:keepNext{W} w:numPr{W} w:pBdr{W} w:tabs{W} w:spacing{W} w:ind{W} w:jc{W} w:outlineLvl{W} w14:extra{${W14_NS}} o:extra{${OTHER_NS}}`;
+  const attributes = (id: number): string => `w:id=${id}{W} w:author=Comparison{W} w:date=2026-11-13T00:00:00Z{W}`;
+  const attributesText = (id: number): string => `w:id="${id}" w:author="Comparison" w:date="2026-11-13T00:00:00Z"`;
+  const none = { shapes: [], texts: [] };
+  // `wide` also gives the mark a record, allocated first; `section` keeps the
+  // w:sectPr live and out of the snapshot; `pending` keeps the paragraph's
+  // own record (emptying its snapshot for an attached header) and builds
+  // none; `empty` and `absent` have nothing to track. In `rebound` the
+  // comparison does not take the x:pPr for the paragraph's properties: it
+  // adds a w:pPr of its own ahead of it holding only the mark, so no record
+  // is built.
+  const EXPECTED: Record<string, Record<'attached' | 'dropped', { shapes: string[]; texts: string[] }>> = {
+    wide: {
+      attached: {
+        shapes: [`word/header1.xml w:pPr>w:pPrChange ${attributes(9)} | w:pPr`],
+        texts: [`<w:pPrChange ${attributesText(9)}><w:pPr/></w:pPrChange>`],
+      },
+      dropped: {
+        shapes: [`word/header2.xml w:pPr>w:pPrChange ${attributes(9)} | w:pPr ${wideShapes}`],
+        texts: [`<w:pPrChange ${attributesText(9)}><w:pPr>${wide}</w:pPr></w:pPrChange>`],
+      },
+    },
+    section: {
+      attached: {
+        shapes: [`word/header1.xml w:pPr>w:pPrChange ${attributes(8)} | w:pPr`],
+        texts: [`<w:pPrChange ${attributesText(8)}><w:pPr/></w:pPrChange>`],
+      },
+      dropped: {
+        shapes: [`word/header2.xml w:pPr>w:pPrChange ${attributes(8)} | w:pPr w:jc{W}`],
+        texts: [`<w:pPrChange ${attributesText(8)}><w:pPr><w:jc w:val="center"/></w:pPr></w:pPrChange>`],
+      },
+    },
+    pending: {
+      attached: {
+        shapes: ['word/header1.xml w:pPr>w:pPrChange w:id=90{W} w:author=Earlier{W} w:date=2025-01-01T00:00:00Z{W} | w:pPr'],
+        texts: ['<w:pPrChange w:id="90" w:author="Earlier" w:date="2025-01-01T00:00:00Z"><w:pPr/></w:pPrChange>'],
+      },
+      dropped: {
+        shapes: ['word/header2.xml w:pPr>w:pPrChange w:id=90{W} w:author=Earlier{W} w:date=2025-01-01T00:00:00Z{W} | w:pPr w:jc{W}'],
+        texts: ['<w:pPrChange w:id="90" w:author="Earlier" w:date="2025-01-01T00:00:00Z"><w:pPr><w:jc w:val="right"/></w:pPr></w:pPrChange>'],
+      },
+    },
+    empty: { attached: none, dropped: none },
+    absent: { attached: none, dropped: none },
+    rebound: { attached: none, dropped: none },
+  };
+
+  for (const kind of Object.keys(PROPERTIES)) {
+    for (const direction of ['attached', 'dropped'] as const) {
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+      test(`pins the final paragraph's property record of a header ${direction}, properties ${kind}`, async () => {
+        const header = story('rIdH', 'header', 'header1.xml',
+          `<w:p>${PROPERTIES[kind]}<w:r><w:t>Notice</w:t></w:r></w:p>`);
+        const withHeader = await packageWith(paragraph('Body'), ref('header', 'rIdH'), [header]);
+        const withoutHeader = await packageWith(paragraph('Body, revised'), '', []);
+        const [original, revised] = direction === 'attached' ? [withoutHeader, withHeader] : [withHeader, withoutHeader];
+        const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+        const actual = await records(result.document);
+        expect(actual).toEqual(EXPECTED[kind]![direction]);
+      });
+    }
+  }
+
+  /**
+   * A digest of every part of `document` with each WordprocessingML
+   * `w:pPrChange` record reduced to its start tag: equal digests mean two
+   * results differ at most inside those records' content.
+   */
+  const outsideRecordContent = async (document: Buffer): Promise<string> => {
+    const archive = await DocxArchive.load(document);
+    const digest = createHash('sha256');
+    for (const name of archive.listFiles().sort()) {
+      let xml = (await archive.getFile(name)) ?? '';
+      for (const record of recordTexts(xml)) {
+        const startTag = record.slice(0, record.indexOf('>') + 1);
+        xml = xml.replace(record, () => startTag);
+      }
+      digest.update(`${name}\n${xml}\n`);
+    }
+    return digest.digest('hex');
+  };
+  // Schema-invalid paragraph properties (see each case).
+  // `trackFinalParagraphPropertiesAgainstBlank` moves into the record's
+  // snapshot every child of the live `w:pPr` but a WordprocessingML `rPr`,
+  // `sectPr` and `pPrChange` (by namespace and local name), so a dropped
+  // header's snapshot keeps a `w:rPrChange` placed directly in `w:pPr` and
+  // the foreign elements named `w:rPr`, `w:sectPr`, `w:pPrChange` and
+  // `w:rPrChange`. Those children have already left the live properties, so
+  // the snapshot is the only place they remain: Reject All restores them
+  // from it, and a `w:id` they carry stays in the part.
+  const INVALID: ReadonlyArray<{ label: string; properties: string; attached: { shapes: string[]; texts: string[] }; dropped: { shapes: string[]; texts: string[] }; outside: Record<'attached' | 'dropped', string> }> = [
+    {
+      // CT_PPr (wml.xsd) admits `w:rPrChange` only inside its `w:rPr`
+      // (CT_ParaRPr), never as a direct child of `w:pPr`.
+      label: 'a WordprocessingML w:rPrChange directly in w:pPr',
+      properties: '<w:pPr><w:jc w:val="center"/><w:rPrChange w:id="5" w:author="Earlier" w:date="2025-01-01T00:00:00Z"><w:rPr/></w:rPrChange></w:pPr>',
+      attached: {
+        shapes: [`word/header1.xml w:pPr>w:pPrChange ${attributes(8)} | w:pPr`],
+        texts: [`<w:pPrChange ${attributesText(8)}><w:pPr/></w:pPrChange>`],
+      },
+      dropped: {
+        shapes: [`word/header2.xml w:pPr>w:pPrChange ${attributes(8)} | w:pPr w:jc{W} w:rPrChange{W}`],
+        texts: [`<w:pPrChange ${attributesText(8)}><w:pPr><w:jc w:val="center"/><w:rPrChange w:id="9" w:author="Earlier" w:date="2025-01-01T00:00:00Z"><w:rPr/></w:rPrChange></w:pPr></w:pPrChange>`],
+      },
+      outside: {
+        attached: '95b9a4f138e5db86673346559698db802d9dc0a06ae6d9fd671ac28cb8d59c16',
+        dropped: '4270bdc7cd4af835f0c99cfa4ffd5789941ecbf7ccbffd36d342986e9dd592cd',
+      },
+    },
+    {
+      // CT_PPr (wml.xsd) has no wildcard: elements named w:rPr, w:sectPr,
+      // w:pPrChange and w:rPrChange whose `w` is bound to another namespace
+      // are not WordprocessingML elements and are not allowed there.
+      label: 'elements named w:rPr, w:sectPr, w:pPrChange and w:rPrChange in another namespace',
+      properties: `<w:pPr><w:jc w:val="center"/><w:rPr xmlns:w="${OTHER_NS}"/><w:sectPr xmlns:w="${OTHER_NS}"/><w:pPrChange xmlns:w="${OTHER_NS}"/><w:rPrChange xmlns:w="${OTHER_NS}"/></w:pPr>`,
+      attached: {
+        shapes: [`word/header1.xml w:pPr>w:pPrChange ${attributes(8)} | w:pPr`],
+        texts: [`<w:pPrChange ${attributesText(8)}><w:pPr/></w:pPrChange>`],
+      },
+      dropped: {
+        shapes: [`word/header2.xml w:pPr>w:pPrChange ${attributes(8)} | w:pPr w:jc{W} w:rPr{${OTHER_NS}} w:sectPr{${OTHER_NS}} w:pPrChange{${OTHER_NS}} w:rPrChange{${OTHER_NS}}`],
+        texts: [`<w:pPrChange ${attributesText(8)}><w:pPr><w:jc w:val="center"/><w:rPr xmlns:w="${OTHER_NS}"><w:del xmlns:w="${W_NS}" w:id="6" w:author="Comparison" w:date="2026-11-13T00:00:00Z"/></w:rPr><w:sectPr xmlns:w="${OTHER_NS}"/><w:pPrChange xmlns:w="${OTHER_NS}"/><w:rPrChange xmlns:w="${OTHER_NS}"/></w:pPr></w:pPrChange>`],
+      },
+      outside: {
+        attached: '8b83c70e9d5f2ad3ef7253d8ef05461784bb9a04f093c7510c913a1be1f247ec',
+        dropped: 'e8bc83e0459735fceee070d2eb15675e0862741bd8082a43867377250eea3b1e',
+      },
+    },
+  ];
+  for (const { label, properties, outside, ...expected } of INVALID) {
+    for (const direction of ['attached', 'dropped'] as const) {
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+      test(`pins the record of a header ${direction} whose final paragraph has ${label}`, async () => {
+        const header = story('rIdH', 'header', 'header1.xml', `<w:p>${properties}<w:r><w:t>Notice</w:t></w:r></w:p>`);
+        const withHeader = await packageWith(paragraph('Body'), ref('header', 'rIdH'), [header]);
+        const withoutHeader = await packageWith(paragraph('Body, revised'), '', []);
+        const [original, revised] = direction === 'attached' ? [withoutHeader, withHeader] : [withHeader, withoutHeader];
+        const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+        expect(await records(result.document)).toEqual(expected[direction]);
+        expect(await outsideRecordContent(result.document)).toBe(outside[direction]);
       });
     }
   }
