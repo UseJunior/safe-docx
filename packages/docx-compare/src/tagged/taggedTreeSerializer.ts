@@ -1688,11 +1688,14 @@ const CONTAINER_RANGE_ATTRIBUTE = 'data-sdx-container-range';
  * Choose, for one serialization, a private attribute name for each base in
  * `bases`: the base itself, or the base with the first numeric suffix
  * (`base-1`, `base-2`, ...) that no element of `roots` carries. One walk of
- * the trees serves every base. Every element the serializer emits is a clone
- * of an element of `roots` or one it creates, so an attribute an input
- * already carries is never read as one of the comparator's own markers; it
- * stays an unknown attribute like any other (#1953). For inputs that carry
- * none of these names, each chosen name is its base.
+ * the trees serves every base. Precondition: every element of the tree being
+ * serialized is an element of `roots` (or a descendant of one), so every
+ * element the serializer emits is a clone of such an element or one it
+ * creates. Under that precondition an attribute an input already carries is
+ * never read as one of the comparator's own markers; it stays an unknown
+ * attribute like any other (#1953). A tree built by `composeTaggedStories`
+ * breaks it. For inputs that carry none of these names, each chosen name is
+ * its base.
  */
 function unusedPrivateAttributeNames<const Base extends string>(
   roots: readonly Element[],
@@ -3537,7 +3540,11 @@ export interface TaggedTreeSerializerOptions {
   /** Package/story skeleton. Tracked content still projects to both sides. */
   baseSide?: Side;
   moves?: readonly TaggedMoveRelation[];
-  /** @internal Retain private markers until publication statistics are read. */
+  /**
+   * @internal Retain private markers until publication statistics are read.
+   * The markers carry a per-serialization name; a caller that retains them
+   * must call `serializeTaggedTreeWithMarkers` to learn it.
+   */
   retainComparisonRevisionMarkers?: boolean;
   /**
    * Presentation policy for generated run revisions: `readable-whitespace`
@@ -3796,6 +3803,12 @@ export function resolveTaggedRevisionAttributions(
 /**
  * Compose independently aligned text-box or ancillary stories as IR subtrees.
  * The input parent is not mutated, keeping story recursion additive in Stage A.
+ *
+ * The appended stories are not descendants of the parent's representatives,
+ * so the private-name choice in `unusedPrivateAttributeNames` does not walk
+ * them. Do not serialize a composed tree whose inputs may carry the
+ * comparator's private attribute names unless that choice is extended to all
+ * representatives. It has no production caller today (tests only).
  */
 export function composeTaggedStories(parent: TaggedNode, stories: readonly TaggedNode[]): TaggedNode {
   return { ...parent, children: [...parent.children, ...stories] } as TaggedNode;
