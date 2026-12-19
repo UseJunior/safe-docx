@@ -25,6 +25,14 @@
  * of every check skipped the same paragraph. Those cases are pinned so the
  * fix keeps them unchanged.
  *
+ * Nor does a real emptied shell reach the readers through `compareDocuments`:
+ * since #1471 a whole inserted or deleted container is bracketed by custom
+ * XML markup ranges, so Accept All and Reject All remove it entirely. The
+ * last cases strip those ranges from the candidate the publication checks
+ * read, through the comparison's evaluator test seams, so each projection
+ * keeps the shell and every reader must be handed the marker name to leave
+ * its placeholder out.
+ *
  * @conformance ECMA-376 edition 5, Part 1 § 17.5.2.29
  * @conformance ECMA-376 edition 5, Part 1 § 17.5.2.34
  * @see https://github.com/UseJunior/safe-docx/issues/1953
@@ -44,7 +52,8 @@ import {
   formattingLocations,
 } from './formattingFidelity.js';
 import { EMPTIED_CONTAINER_MARKER, markWholeTrackedContainers } from './emptiedBlockContainers.js';
-import { rejectAllChanges } from './trackChangesAcceptorAst.js';
+import { compareDocumentsAtomizer, evaluateSafetyChecks, TaggedPublicationSafetyError } from './pipeline.js';
+import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 
 const MARK = EMPTIED_CONTAINER_MARKER;
 const NAMES = [MARK, `${MARK}-1`] as const;
@@ -199,6 +208,137 @@ describe('an input container carrying the emptied-container mark (#1953)', () =>
       // Reject All empties the inserted container: its placeholder is left out,
       // the carrier's empty paragraph is kept.
       expect(extractRoundTripParagraphTopology(rejectAllChanges(xml), marker), carrier).toEqual(['Before.', '', 'After.']);
+    }
+  });
+});
+
+const RANGE_MARKERS = new Set(['customXmlInsRangeStart', 'customXmlInsRangeEnd', 'customXmlDelRangeStart', 'customXmlDelRangeEnd']);
+/** The candidate without its custom XML markup ranges, so Accept All and Reject All keep each whole container's shell. */
+const withoutContainerRanges = (xml: string): string => {
+  const document = parseXml(xml);
+  for (const element of Array.from(document.getElementsByTagNameNS(W, '*'))) {
+    if (RANGE_MARKERS.has(element.localName)) element.parentNode!.removeChild(element);
+  }
+  return serializeXml(document);
+};
+/** How many placeholder paragraphs the topology reader leaves out of the candidate's two projections. */
+const placeholdersLeftOut = (candidateXml: string): number => {
+  let count = 0;
+  for (const [revision, project] of [['w:ins', rejectAllChanges], ['w:del', acceptAllChanges]] as const) {
+    const { xml, marker } = markWholeTrackedContainers(candidateXml, revision);
+    const projected = project(xml);
+    count += extractRoundTripParagraphTopology(projected).length - extractRoundTripParagraphTopology(projected, marker).length;
+  }
+  return count;
+};
+const table = (cell: string) => '<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid><w:gridCol w:w="3000"/></w:tblGrid>'
+  + `<w:tr><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>${cell}</w:tc></w:tr></w:tbl>`;
+
+interface ShellOutcome {
+  /** Checks the comparison refused on; empty when it published. */
+  failedChecks: string[];
+  /** Placeholders the readers can leave out of the default candidate and of the stripped one. */
+  placeholders: { candidate: number; stripped: number };
+}
+
+/** Compare with both publication evaluators reading the candidate without its markup ranges. */
+const compareWithShells = async (originalBody: string, revisedBody: string): Promise<ShellOutcome> => {
+  const placeholders = { candidate: 0, stripped: 0 };
+  try {
+    await compareDocumentsAtomizer(await buildDocxFromBodyXml(originalBody), await buildDocxFromBodyXml(revisedBody), {
+      author: 'Reviewer', date, errorDetail: 'full',
+      taggedTreePublicationSafetyEvaluator: (a, b, c, d, candidateXml, sidecars, topology, properties) => {
+        const stripped = withoutContainerRanges(candidateXml);
+        placeholders.candidate = placeholdersLeftOut(candidateXml);
+        placeholders.stripped = placeholdersLeftOut(stripped);
+        return evaluateSafetyChecks(a, b, c, d, stripped, sidecars, topology, properties);
+      },
+      taggedTreeFormattingFidelityEvaluator: (originalXml, revisedXml, candidateXml) =>
+        compareSourceProjectedFormattingFidelity(originalXml, revisedXml, withoutContainerRanges(candidateXml)),
+    });
+    return { failedChecks: [], placeholders };
+  } catch (error) {
+    if (error instanceof TaggedPublicationSafetyError) return { failedChecks: error.failedChecks, placeholders };
+    throw error;
+  }
+};
+
+const CENTER = '<w:jc w:val="center"/>';
+/**
+ * A right-aligned final paragraph whose content sits in a hyperlink: its own
+ * mark keeps the revision (#891), so the projection that removes it leaves the
+ * paragraph empty and last. That terminal residue is recognised only when the
+ * emptied shell before it is left out of the topology count.
+ */
+const finalLinkParagraph = (text: string) =>
+  `<w:p><w:pPr><w:jc w:val="right"/></w:pPr><w:hyperlink w:anchor="One"><w:r><w:t>${text}</w:t></w:r></w:hyperlink></w:p>`;
+/** [original body, revised body]: a whole container inserted or deleted. */
+const SHELLS: Record<string, [string, string]> = {
+  'a wholly inserted w:sdt': [
+    body(containers.sdt, '', null),
+    body(containers.sdt, '', paragraph('Added text.', CENTER)),
+  ],
+  'a wholly deleted w:sdt': [
+    body(containers.sdt, '', paragraph('Removed text.', CENTER)),
+    body(containers.sdt, '', null),
+  ],
+  'a wholly inserted w:sdt in a table cell': [
+    table(paragraph('Outside.')),
+    table(paragraph('Outside.') + containers.sdt('', paragraph('Added text.', CENTER))),
+  ],
+  'a wholly inserted block w:customXml': [
+    body(containers.customXml, '', null),
+    body(containers.customXml, '', paragraph('Added text.', CENTER)),
+  ],
+  'a wholly inserted w:sdt before an inserted final hyperlink paragraph': [
+    paragraph('One'),
+    paragraph('One') + containers.sdt('', paragraph('Added text.')) + finalLinkParagraph('Two'),
+  ],
+  'a wholly deleted w:customXml before a deleted final hyperlink paragraph': [
+    paragraph('One') + containers.customXml('', paragraph('Removed text.')) + finalLinkParagraph('Two'),
+    paragraph('One'),
+  ],
+};
+
+describe('a real emptied container shell reaches the readers (#1953)', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.34
+  test('the publication checks leave the shell of a whole tracked container out when its markup ranges are stripped', async () => {
+    for (const [label, [originalBody, revisedBody]] of Object.entries(SHELLS)) {
+      // The default comparison publishes.
+      await compareDocumentsAtomizer(await buildDocxFromBodyXml(originalBody), await buildDocxFromBodyXml(revisedBody), {
+        author: 'Reviewer', date, errorDetail: 'full',
+      });
+      const outcome = await compareWithShells(originalBody, revisedBody);
+      // The emitted candidate leaves no shell; the stripped one does, and only
+      // a reader handed the marker name leaves its placeholder out.
+      expect(outcome.placeholders, label).toEqual({ candidate: 0, stripped: 1 });
+      expect(outcome.failedChecks, label).toEqual([]);
+    }
+  }, 120_000);
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.34
+  test('the source-projected check reads a carrier on one source side as a plain container against a plain candidate', () => {
+    for (const name of NAMES) {
+      const xml = (attrName: string | null) => documentXml(body(
+        containers.sdt, attrName === null ? '' : attribute(attrName, 'w:ins'), paragraph('', CENTER)));
+      const plain = xml(null);
+      // The candidate holds no carrier, so it is marked under the base name:
+      // only the candidate's projections may be read with it.
+      for (const [side, original, revised] of [
+        ['original', xml(name), plain],
+        ['revised', plain, xml(name)],
+      ] as const) {
+        const label = `${name} on the ${side}`;
+        const neutral = side === 'original'
+          ? compareSourceProjectedFormattingFidelity(xml(NEUTRAL), plain, plain)
+          : compareSourceProjectedFormattingFidelity(plain, xml(NEUTRAL), plain);
+        // Candidate equal to the revised side: the note-definition shortcut's call.
+        const measured = compareSourceProjectedFormattingFidelity(original, revised, plain);
+        expect(measured.accept.score, label).toBe(1);
+        expect(measured.reject.score, label).toBe(1);
+        expect(measured, label).toEqual(neutral);
+      }
     }
   });
 });
