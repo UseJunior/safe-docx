@@ -58,7 +58,11 @@ import type { UnrepresentedChange, UnrepresentedDrawingChange } from '../compare
 import { ComparisonError } from '../errors.js';
 import { compareCodeUnits } from '@usejunior/docx-core';
 import { appendAll, maxOf } from '@usejunior/docx-core';
-import { createRunPropertyChangeRecord, createTrackChangeWrapper } from './revisionWrapperEmission.js';
+import {
+  createParagraphPropertyChangeRecord,
+  createRunPropertyChangeRecord,
+  createTrackChangeWrapper,
+} from './revisionWrapperEmission.js';
 
 const WORD_2010_NS = 'http://schemas.microsoft.com/office/word/2010/wordml';
 const VML_NS = 'urn:schemas-microsoft-com:vml';
@@ -5166,10 +5170,8 @@ function trackFinalParagraphPropertiesAgainstBlank(
       container.appendChild(createRunPropertyChangeRecord(prior, allocateRevisionId(state), author, dateString));
       return;
     }
-    const change = document.createElementNS(OOXML.W_NS, `w:${changeName}`);
-    change.setAttributeNS(OOXML.W_NS, 'w:id', String(allocateRevisionId(state)));
-    change.setAttributeNS(OOXML.W_NS, 'w:author', author);
-    change.setAttributeNS(OOXML.W_NS, 'w:date', dateString);
+    // The only other record is the paragraph properties' w:pPrChange.
+    const change = createParagraphPropertyChangeRecord(document, allocateRevisionId(state), author, dateString);
     const prior = document.createElementNS(OOXML.W_NS, `w:${priorName}`);
     if (markerTag === 'w:del') {
       for (const element of formatting) prior.appendChild(element);
@@ -5556,12 +5558,9 @@ function joinReplacementFinalParagraph(
   const markFormatting = (mark: Element | undefined): Element[] =>
     mark ? directChildElements(mark).filter((element) => !isW(element, 'ins', 'del')) : [];
   const fingerprint = (elements: Element[]): string => elements.map(canonicalNode).join('');
-  const change = (name: string, priorName: string, prior: Element[]): Element => {
-    const record = document.createElementNS(OOXML.W_NS, `w:${name}`);
-    record.setAttributeNS(OOXML.W_NS, 'w:id', String(allocateRevisionId(state)));
-    record.setAttributeNS(OOXML.W_NS, 'w:author', author);
-    record.setAttributeNS(OOXML.W_NS, 'w:date', dateString);
-    const snapshot = document.createElementNS(OOXML.W_NS, `w:${priorName}`);
+  const change = (prior: Element[]): Element => {
+    const record = createParagraphPropertyChangeRecord(document, allocateRevisionId(state), author, dateString);
+    const snapshot = document.createElementNS(OOXML.W_NS, 'w:pPr');
     for (const element of prior) snapshot.appendChild(document.importNode(element, true));
     record.appendChild(snapshot);
     return record;
@@ -5591,7 +5590,7 @@ function joinReplacementFinalParagraph(
   // CT_PPr: the CT_PPrBase properties and the mark's w:rPr, then w:pPrChange.
   const priorProperties = baseProperties(deletedProperties);
   if (fingerprint(priorProperties) !== fingerprint(baseProperties(insertedProperties))) {
-    insertedProperties.appendChild(change('pPrChange', 'pPr', priorProperties));
+    insertedProperties.appendChild(change(priorProperties));
   }
   if (directChildElements(insertedProperties).length === 0) inserted.removeChild(insertedProperties);
   const content = directChildElements(inserted).find((element) => !isW(element, 'pPr')) ?? null;

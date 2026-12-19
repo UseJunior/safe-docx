@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
 import { createRevisionIdState, wrapRunWithTrackChange } from './revisionMarkup.js';
 import fc from 'fast-check';
@@ -21,6 +22,8 @@ import { stampSurvivingMarkProperties } from './paragraphPropertyParity.js';
 import { extractRoundTripComparisonText } from '../fieldComparisonSemantics.js';
 import { buildDocxFromBodyXml, completeField, fldChar, instrText, resultText } from '../testing/ooxml-fixtures.js';
 import { compareDocuments } from '../index.js';
+import { compareDocumentsAtomizer } from './pipeline.js';
+import { DocxArchive } from '@usejunior/docx-core';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -1945,5 +1948,492 @@ describe('serializer grid-companion row-property change records (#1911)', () => 
       .toEqual([`w:trPr>w:trPrChange ${attributes(16)} ${COMPARISON_REVISION_ATTRIBUTE}=1{null} | w:trPr w:cantSplit{W}`]);
     expect(rowPropertyTexts(output))
       .toEqual([`<w:trPr><w:cantSplit/><w:trPrChange ${attributesText(16)} ${COMPARISON_REVISION_ATTRIBUTE}="1"><w:trPr><w:cantSplit/></w:trPr></w:trPrChange></w:trPr>`]);
+  });
+});
+
+/**
+ * Characterisation of the `w:pPrChange` records the serializer builds from a
+ * snapshot it has already filtered (by local name, leaving out `rPr`,
+ * `sectPr` and `pPrChange`): the record of a paragraph whose properties
+ * changed (`applyParagraphPropertyDelta`) and the record that carries a
+ * whole-paragraph deletion's or insertion's own properties when its mark
+ * moves to its predecessor (`transferMergeProperties`, #1493, both the `del`
+ * and the `ins` branch). Each case pins the record's parent, name, every
+ * attribute in order with its namespace and value, the snapshot's children
+ * and the exact serialised record. One merge case puts the record under an
+ * `x:pPr` that binds `w` to another namespace, so the record must declare
+ * `w` itself. A changed paragraph's record can need that too: construction
+ * refuses changed properties written `x:pPr`, but it compares the
+ * properties element's qualified name only, so an element literally named
+ * `w:pPr` whose `w` is bound to another namespace passes, and the record
+ * placed under it declares `w` (both pinned below). Each schema-invalid
+ * case also pins a digest of the whole output outside the records' content.
+ * Every case pins output that the records' construction through docx-core's
+ * `createPropertyChangeRecord` leaves unchanged.
+ *
+ * @see https://github.com/UseJunior/safe-docx/issues/1911
+ */
+describe('serializer paragraph-property change records (#1911)', () => {
+  const DATE = '2026-12-18T00:00:00Z';
+  const W14_NS = 'http://schemas.microsoft.com/office/word/2010/wordml';
+  const OTHER_NS = 'urn:example:not-wml';
+  const XMLNS_NS = 'http://www.w3.org/2000/xmlns/';
+  const serialize = (originalXml: string, revisedXml: string, retainComparisonRevisionMarkers = false): string => {
+    const body = (xml: string): Element => parseXml(
+      `<w:document xmlns:w="${W_NS}"><w:body>${xml}</w:body></w:document>`,
+    ).getElementsByTagNameNS(W_NS, 'body')[0]!;
+    const original = body(originalXml);
+    const revised = body(revisedXml);
+    const constructed = constructTaggedTree(original, revised);
+    return serializeTaggedTree(constructed.tree, createPreservePlan(original, revised, constructed.tree, {
+      author: 'Comparator', date: DATE,
+    }), { moves: constructed.moves, retainComparisonRevisionMarkers });
+  };
+  const namespaceLabel = (uri: string | null): string =>
+    uri === W_NS ? 'W' : uri === XMLNS_NS ? 'xmlns' : String(uri);
+  /**
+   * `parent>name attr=value{namespace} ... | snapshot children` for every
+   * WordprocessingML `pPrChange` in the output, in document order.
+   */
+  const recordShapes = (output: string): string[] =>
+    Array.from(parseXml(output).getElementsByTagNameNS(W_NS, 'pPrChange')).map((record) => [
+      `${(record.parentNode as Element).nodeName}>${record.nodeName}`,
+      ...Array.from(record.attributes, (attribute) =>
+        `${attribute.name}=${attribute.value}{${namespaceLabel(attribute.namespaceURI)}}`),
+      '|',
+      ...elementChildren(record).flatMap((snapshot) => [
+        snapshot.nodeName,
+        ...elementChildren(snapshot).map((child) => `${child.nodeName}{${namespaceLabel(child.namespaceURI)}}`),
+      ]),
+    ].join(' '));
+  /**
+   * Each WordprocessingML `<w:pPrChange ...>...</w:pPrChange>` of the output,
+   * exactly as serialised; a self-closing element of that name (only a
+   * foreign one in these inputs) is part of the text that holds it.
+   */
+  const recordTexts = (output: string): string[] => {
+    const texts: string[] = [];
+    const open = '<w:pPrChange';
+    const close = '</w:pPrChange>';
+    const selfClosing = (at: number): boolean => output[output.indexOf('>', at) - 1] === '/';
+    for (let start = output.indexOf(open); start >= 0;) {
+      if (selfClosing(start)) {
+        start = output.indexOf(open, start + 1);
+        continue;
+      }
+      let depth = 1;
+      let cursor = output.indexOf('>', start) + 1;
+      while (depth > 0) {
+        const nextOpen = output.indexOf(open, cursor);
+        const nextClose = output.indexOf(close, cursor);
+        if (nextOpen >= 0 && nextOpen < nextClose) {
+          if (!selfClosing(nextOpen)) depth += 1;
+          cursor = output.indexOf('>', nextOpen) + 1;
+        } else {
+          depth -= 1;
+          cursor = nextClose + close.length;
+        }
+      }
+      texts.push(output.slice(start, cursor));
+      start = output.indexOf(open, cursor);
+    }
+    return texts;
+  };
+  /** The output with each record reduced to its start tag. */
+  const outsideRecordContent = (output: string): string => {
+    let reduced = output;
+    for (const record of recordTexts(output)) {
+      const startTag = record.slice(0, record.indexOf('>') + 1);
+      reduced = reduced.replace(record, () => startTag);
+    }
+    return reduced;
+  };
+  const paragraph = (value: string, properties = ''): string =>
+    `<w:p>${properties ? `<w:pPr>${properties}</w:pPr>` : ''}<w:r><w:t xml:space="preserve">${value}</w:t></w:r></w:p>`;
+  const noteParagraph = (value: string, properties: string): string =>
+    `<w:p><w:pPr>${properties}</w:pPr><w:r><w:t xml:space="preserve">${value}</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r></w:p>`;
+  const table = '<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl>';
+  const keep = 'Keep this paragraph';
+  const gone = 'Gone paragraph text here';
+  const fresh = 'Brand new paragraph text';
+  const center = '<w:jc w:val="center"/>';
+  const left = '<w:jc w:val="left"/>';
+  const right = '<w:jc w:val="right"/>';
+  /** Every CT_PPrBase child family the cases need, plus a w14 and a foreign child. */
+  const wideBase = '<w:pStyle w:val="Heading1"/><w:keepNext/>' +
+    '<w:pBdr><w:top w:val="single" w:sz="4" w:space="1" w:color="auto"/></w:pBdr><w:tabs><w:tab w:val="left" w:pos="720"/></w:tabs>' +
+    '<w:spacing w:after="120"/><w:ind w:left="720"/><w:jc w:val="both"/><w:outlineLvl w:val="0"/>' +
+    `<w14:extra xmlns:w14="${W14_NS}" w14:val="1"/><o:extra xmlns:o="${OTHER_NS}"/>`;
+  const numbering = '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>';
+  const wide = wideBase.replace('<w:keepNext/>', `<w:keepNext/>${numbering}`);
+  const wideBaseShapes = `w:pStyle{W} w:keepNext{W} w:pBdr{W} w:tabs{W} w:spacing{W} w:ind{W} w:jc{W} w:outlineLvl{W} w14:extra{${W14_NS}} o:extra{${OTHER_NS}}`;
+  const wideShapes = wideBaseShapes.replace('w:keepNext{W}', 'w:keepNext{W} w:numPr{W}');
+  const section = '<w:sectPr><w:pgSz w:w="12240" w:h="15840"/></w:sectPr>';
+  const earlier = (id: number, snapshot: string): string =>
+    `<w:pPrChange w:id="${id}" w:author="Earlier" w:date="2025-01-01T00:00:00Z"><w:pPr>${snapshot}</w:pPr></w:pPrChange>`;
+  const reboundProperties = (inner: string): string =>
+    `<x:pPr xmlns:x="${W_NS}" xmlns:w="${OTHER_NS}">${inner}</x:pPr>`;
+  const attributes = (id: number): string => `w:id=${id}{W} w:author=Comparator{W} w:date=${DATE}{W}`;
+  const attributesText = (id: number): string => `w:id="${id}" w:author="Comparator" w:date="${DATE}"`;
+
+  const wideText = wide;
+  const wideBaseText = wideBase;
+  const record = (id: number, snapshot: string, declaration = ''): string =>
+    `<w:pPrChange ${declaration}${attributesText(id)}>${snapshot ? `<w:pPr>${snapshot}</w:pPr>` : '<w:pPr/>'}</w:pPrChange>`;
+  const earlierShape = 'w:pPr>w:pPrChange w:id=90{W} w:author=Earlier{W} w:date=2025-01-01T00:00:00Z{W} | w:pPr w:jc{W}';
+  const rPrChangeInPPr = '<w:rPrChange w:id="5" w:author="Earlier" w:date="2025-01-01T00:00:00Z"><w:rPr/></w:rPrChange>';
+  const foreignRPrChange = `<w:rPrChange xmlns:w="${OTHER_NS}"/>`;
+
+  const CASES: ReadonlyArray<{ label: string; original: string; revised: string; shapes: string[]; texts: string[] }> = [
+    {
+      label: 'changed properties with a wide range of children, numbering and a mark',
+      original: paragraph('Same', `${wide}<w:rPr><w:b/></w:rPr>`), revised: paragraph('Same', center),
+      shapes: [`w:pPr>w:pPrChange ${attributes(3)} | w:pPr ${wideShapes}`],
+      texts: [record(3, wideText)],
+    },
+    {
+      label: 'properties added to a paragraph without any (empty snapshot)',
+      original: paragraph('Same'), revised: paragraph('Same', center),
+      shapes: [`w:pPr>w:pPrChange ${attributes(3)} | w:pPr`],
+      texts: [record(3, '')],
+    },
+    {
+      label: 'properties added to a paragraph with an empty w:pPr (empty snapshot)',
+      original: '<w:p><w:pPr/><w:r><w:t>Same</w:t></w:r></w:p>', revised: paragraph('Same', center),
+      shapes: [`w:pPr>w:pPrChange ${attributes(3)} | w:pPr`],
+      texts: [record(3, '')],
+    },
+    {
+      label: 'properties removed',
+      original: paragraph('Same', center), revised: paragraph('Same'),
+      shapes: [`w:pPr>w:pPrChange ${attributes(3)} | w:pPr w:jc{W}`],
+      texts: [record(3, center)],
+    },
+    {
+      label: 'a section-break paragraph whose base properties changed',
+      original: paragraph('Same', `${left}${section}`) + paragraph('After'),
+      revised: paragraph('Same', `${center}${section}`) + paragraph('After'),
+      shapes: [`w:pPr>w:pPrChange ${attributes(3)} | w:pPr w:jc{W}`],
+      texts: [record(3, left)],
+    },
+    {
+      label: 'a section-break paragraph whose base properties and section changed',
+      original: paragraph('Same', `${left}${section}`) + paragraph('After'),
+      revised: paragraph('Same', `${center}<w:sectPr><w:pgSz w:w="15840" w:h="12240" w:orient="landscape"/></w:sectPr>`) + paragraph('After'),
+      shapes: [`w:pPr>w:pPrChange ${attributes(3)} | w:pPr w:jc{W}`],
+      texts: [record(3, left)],
+    },
+    {
+      // The original's pending record is kept as written; no new record is built.
+      label: 'an original with a pending w:pPrChange',
+      original: paragraph('Same', `${left}${earlier(90, right)}`), revised: paragraph('Same', center),
+      shapes: [earlierShape],
+      texts: [earlier(90, right)],
+    },
+    {
+      // The revised input's record does not restore the original, so the
+      // comparison's record replaces it.
+      label: 'a revised paragraph with a pending w:pPrChange',
+      original: paragraph('Same', left), revised: paragraph('Same', `${center}${earlier(90, right)}`),
+      shapes: [`w:pPr>w:pPrChange ${attributes(92)} | w:pPr w:jc{W}`],
+      texts: [record(92, left)],
+    },
+    {
+      label: 'original properties written with the prefix x',
+      original: paragraph('Same', `<x:jc xmlns:x="${W_NS}" x:val="left"/><x:rPr xmlns:x="${W_NS}"><x:b/></x:rPr>`), revised: paragraph('Same', center),
+      shapes: [`w:pPr>w:pPrChange ${attributes(3)} | w:pPr x:jc{W}`],
+      texts: [record(3, `<x:jc xmlns:x="${W_NS}" x:val="left"/>`)],
+    },
+    {
+      // Left out by local name on both sides of the change.
+      label: 'original properties with elements named w:sectPr and w:rPr in another namespace',
+      original: paragraph('Same', `${left}<w:sectPr xmlns:w="${OTHER_NS}"/><w:rPr xmlns:w="${OTHER_NS}"/>`), revised: paragraph('Same', center),
+      shapes: [`w:pPr>w:pPrChange ${attributes(3)} | w:pPr w:jc{W}`],
+      texts: [record(3, left)],
+    },
+    {
+      label: 'a deleted paragraph before a table with a wide range of properties and a mark',
+      original: paragraph(keep, center) + paragraph(gone, `${wideBase}<w:rPr><w:b/></w:rPr>`) + table, revised: paragraph(keep, center) + table,
+      shapes: [`w:pPr>w:pPrChange ${attributes(14)} | w:pPr ${wideBaseShapes}`],
+      texts: [record(14, wideBaseText)],
+    },
+    {
+      label: 'a deleted paragraph before a table without properties (empty snapshot)',
+      original: paragraph(keep, center) + paragraph(gone) + table, revised: paragraph(keep, center) + table,
+      shapes: [`w:pPr>w:pPrChange ${attributes(14)} | w:pPr`],
+      texts: [record(14, '')],
+    },
+    {
+      // A numbered paragraph's properties are not transferred.
+      label: 'a deleted numbered paragraph before a table (no record)',
+      original: paragraph(keep, center) + paragraph(gone, wide) + table, revised: paragraph(keep, center) + table,
+      shapes: [], texts: [],
+    },
+    {
+      // A section-break paragraph's mark is not moved.
+      label: 'a deleted section-break paragraph before a table (no record)',
+      original: paragraph(keep, center) + paragraph(gone, `${right}${section}`) + table, revised: paragraph(keep, center) + table,
+      shapes: [], texts: [],
+    },
+    {
+      label: 'a deleted paragraph before a table whose x:pPr rebinds w',
+      original: paragraph(keep, center) + `<w:p>${reboundProperties(right.replace(/w:/g, 'x:'))}<x:r xmlns:x="${W_NS}"><x:t>${gone}</x:t></x:r></w:p>` + table,
+      revised: paragraph(keep, center) + table,
+      shapes: [`x:pPr>w:pPrChange xmlns:w=${W_NS}{xmlns} ${attributes(14)} | w:pPr x:jc{W}`],
+      texts: [record(14, '<x:jc x:val="right"/>', `xmlns:w="${W_NS}" `)],
+    },
+    {
+      label: 'an inserted paragraph with a note reference before a table, a predecessor with a wide range of properties',
+      original: paragraph(keep, wideBase) + table, revised: paragraph(keep, wideBase) + noteParagraph(fresh, center) + table,
+      shapes: [`w:pPr>w:pPrChange ${attributes(15)} | w:pPr ${wideBaseShapes}`],
+      texts: [record(15, wideBaseText)],
+    },
+    {
+      // The predecessor's own (comparison) record restores its original
+      // properties, which become the inserted paragraph's snapshot.
+      label: 'an inserted paragraph with a note reference before a table, a predecessor whose properties changed',
+      original: paragraph(keep, left) + table, revised: paragraph(keep, right) + noteParagraph(fresh, center) + table,
+      shapes: [`w:pPr>w:pPrChange ${attributes(4)} | w:pPr w:jc{W}`, `w:pPr>w:pPrChange ${attributes(15)} | w:pPr w:jc{W}`],
+      texts: [record(4, left), record(15, left)],
+    },
+    {
+      label: 'an inserted paragraph with a note reference before a table, a predecessor without properties (empty snapshot)',
+      original: paragraph(keep) + table, revised: paragraph(keep) + noteParagraph(fresh, center) + table,
+      shapes: [`w:pPr>w:pPrChange ${attributes(15)} | w:pPr`],
+      texts: [record(15, '')],
+    },
+    {
+      // A predecessor with a pending record of another author is not merged into.
+      label: 'an inserted paragraph with a note reference before a table, a predecessor with a pending w:pPrChange (no new record)',
+      original: paragraph(keep, `${left}${earlier(90, right)}`) + table,
+      revised: paragraph(keep, `${left}${earlier(90, right)}`) + noteParagraph(fresh, center) + table,
+      shapes: [earlierShape],
+      texts: [earlier(90, right)],
+    },
+    {
+      // The construction does not build a merge record around a
+      // WordprocessingML w:rPrChange directly in w:pPr: a paragraph or
+      // predecessor carrying one is left as it is.
+      label: 'a deleted paragraph before a table with a WordprocessingML w:rPrChange directly in w:pPr (no record)',
+      original: paragraph(keep, center) + paragraph(gone, `${right}${rPrChangeInPPr}`) + table, revised: paragraph(keep, center) + table,
+      shapes: [], texts: [],
+    },
+    {
+      label: 'an inserted paragraph before a table, a predecessor with a WordprocessingML w:rPrChange directly in w:pPr (no record)',
+      original: paragraph(keep, `${left}${rPrChangeInPPr}`) + table,
+      revised: paragraph(keep, `${left}${rPrChangeInPPr}`) + noteParagraph(fresh, center) + table,
+      shapes: [], texts: [],
+    },
+  ];
+
+  for (const { label, original, revised, shapes, texts } of CASES) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+    test(`pins the record of: ${label}`, () => {
+      const output = serialize(original, revised);
+      expect(recordShapes(output)).toEqual(shapes);
+      expect(recordTexts(output)).toEqual(texts);
+    });
+  }
+
+  // Construction refuses changed paragraph properties written x:pPr. It
+  // checks the qualified name only, so a foreign element named w:pPr passes
+  // (pinned in the next test).
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  test('pins the refusal of changed properties written as an x:pPr that rebinds w', () => {
+    expect(() => serialize(
+      paragraph('Same', left),
+      `<w:p>${reboundProperties('<x:jc x:val="center"/>')}<x:r xmlns:x="${W_NS}"><x:t>Same</x:t></x:r></w:p>`,
+    )).toThrow('constructed tagged tree violates P1-P5: property delta at paragraph scope carries <x:pPr> on the revised side, but paragraph scope is carried by <w:pPr>');
+  });
+
+  // Construction compares the paragraph-properties element's qualified name
+  // only, so revised properties written <w:pPr> with `w` bound to another
+  // namespace are accepted as the paragraph's properties. The changed
+  // paragraph's record is then placed under that element and must declare the
+  // WordprocessingML `w` itself.
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  test('pins the record placed under a foreign element named w:pPr', () => {
+    const output = serialize(
+      paragraph('Same', left),
+      `<w:p><w:pPr xmlns:w="${OTHER_NS}"><w:jc w:val="center"/></w:pPr><w:r><w:t>Same</w:t></w:r></w:p>`,
+    );
+    expect(recordShapes(output)).toEqual([`w:pPr>w:pPrChange xmlns:w=${W_NS}{xmlns} ${attributes(3)} | w:pPr w:jc{W}`]);
+    expect(recordTexts(output)).toEqual([record(3, left, `xmlns:w="${W_NS}" `)]);
+    expect(output).toBe(
+      `<w:body xmlns:w="${W_NS}"><w:p><w:pPr xmlns:w="${OTHER_NS}"><w:jc w:val="center"/>` +
+      `${record(3, left, `xmlns:w="${W_NS}" `)}</w:pPr><w:r><w:t>Same</w:t></w:r></w:p></w:body>`,
+    );
+  });
+
+  // The publication path serialises with the private comparison mark kept and
+  // strips it afterwards, so the cases above cannot see it. A changed
+  // paragraph's record is a revision of its own and carries the mark, after
+  // w:date; a merge-transfer record belongs to the whole-paragraph revision
+  // and carries none.
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  test('pins which records carry the comparison mark before it is stripped', () => {
+    const mark = `${COMPARISON_REVISION_ATTRIBUTE}=1{null}`;
+    expect(recordShapes(serialize(paragraph('Same', left), paragraph('Same', center), true)))
+      .toEqual([`w:pPr>w:pPrChange ${attributes(3)} ${mark} | w:pPr w:jc{W}`]);
+    expect(recordShapes(serialize(paragraph(keep, center) + paragraph(gone, right) + table, paragraph(keep, center) + table, true)))
+      .toEqual([`w:pPr>w:pPrChange ${attributes(14)} | w:pPr w:jc{W}`]);
+    expect(recordShapes(serialize(paragraph(keep, left) + table, paragraph(keep, right) + noteParagraph(fresh, center) + table, true)))
+      .toEqual([`w:pPr>w:pPrChange ${attributes(4)} ${mark} | w:pPr w:jc{W}`, `w:pPr>w:pPrChange ${attributes(15)} | w:pPr w:jc{W}`]);
+  });
+
+  /** sha256 of {@link outsideRecordContent}. */
+  const outsideDigest = (output: string): string =>
+    createHash('sha256').update(outsideRecordContent(output)).digest('hex');
+  // Schema-invalid paragraph properties the record's snapshot receives. Both
+  // sites copy into the snapshot every child but those whose local name is
+  // rPr, sectPr or pPrChange, whatever their namespace, so the snapshot keeps
+  // a w:rPrChange placed directly in w:pPr, in WordprocessingML or in another
+  // namespace. Later steps read the snapshot: the relocation of a
+  // whole-paragraph revision's mark refuses a predecessor whose w:pPr holds a
+  // revision element the comparison did not generate (searching
+  // descendants), and the main-story pass reserves every w:id in the output.
+  // Dropping such a child from the snapshot would change those decisions
+  // outside the record, so these cases pin the snapshot with the child kept
+  // and a digest of everything outside the records' content.
+  const INVALID: ReadonlyArray<{ label: string; original: string; revised: string; shapes: string[]; texts: string[]; outside: string }> = [
+    {
+      // CT_PPr (wml.xsd) admits `w:rPrChange` only inside its `w:rPr`
+      // (CT_ParaRPr), never as a direct child of `w:pPr`.
+      label: 'changed properties with a WordprocessingML w:rPrChange directly in w:pPr',
+      original: paragraph('Same', `${left}${rPrChangeInPPr}`), revised: paragraph('Same', center),
+      shapes: [`w:pPr>w:pPrChange ${attributes(7)} | w:pPr w:jc{W} w:rPrChange{W}`],
+      texts: [record(7, `${left}${rPrChangeInPPr}`)],
+      outside: '3e1cc608db0984f1255565f459d6dbe10c7d77c0975136fd925430764ffb4d03',
+    },
+    {
+      // CT_PPr (wml.xsd) has no wildcard: an element named w:rPrChange whose
+      // `w` is bound to another namespace is not allowed there.
+      label: 'changed properties with an element named w:rPrChange in another namespace',
+      original: paragraph('Same', `${left}${foreignRPrChange}`), revised: paragraph('Same', center),
+      shapes: [`w:pPr>w:pPrChange ${attributes(3)} | w:pPr w:jc{W} w:rPrChange{${OTHER_NS}}`],
+      texts: [record(3, `${left}${foreignRPrChange}`)],
+      outside: 'b7ffc040bbfd18abc1a424e2b95fbdee6219d6258a28d39c04d17a0f492e4a76',
+    },
+    {
+      label: 'a deleted paragraph before a table with an element named w:rPrChange in another namespace',
+      original: paragraph(keep, center) + paragraph(gone, `${right}${foreignRPrChange}`) + table, revised: paragraph(keep, center) + table,
+      shapes: [`w:pPr>w:pPrChange ${attributes(14)} | w:pPr w:jc{W} w:rPrChange{${OTHER_NS}}`],
+      texts: [record(14, `${right}${foreignRPrChange}`)],
+      outside: 'd9fda4d026e22bc3a50340e5990ed1a9a210cab2568ce24fa4ab91181d8227db',
+    },
+    {
+      label: 'an inserted paragraph before a table, a predecessor with an element named w:rPrChange in another namespace',
+      original: paragraph(keep, `${left}${foreignRPrChange}`) + table,
+      revised: paragraph(keep, `${left}${foreignRPrChange}`) + noteParagraph(fresh, center) + table,
+      shapes: [`w:pPr>w:pPrChange ${attributes(15)} | w:pPr w:jc{W} w:rPrChange{${OTHER_NS}}`],
+      texts: [record(15, `${left}${foreignRPrChange}`)],
+      outside: '83f4f1aa8c60788981868d69a7665f5b5475c6f41516e7371000161a551ce1dc',
+    },
+  ];
+  for (const { label, original, revised, shapes, texts, outside } of INVALID) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+    test(`pins the record of: ${label}`, () => {
+      const output = serialize(original, revised);
+      expect(recordShapes(output)).toEqual(shapes);
+      expect(recordTexts(output)).toEqual(texts);
+      expect(outsideDigest(output)).toBe(outside);
+    });
+  }
+
+  /**
+   * One line per WordprocessingML paragraph in document order (table cells
+   * included): its text, the live `w:jc` values of its own `w:pPr`, the
+   * revision markers in that `w:pPr`'s mark `w:rPr`, the `w:pPrChange`
+   * records of that `w:pPr` (id, then the snapshot's child names), and the
+   * ids of `w:ins` and `w:del` wrappers directly in the paragraph.
+   */
+  const paragraphSummary = (xml: string): string[] =>
+    Array.from(parseXml(xml).getElementsByTagNameNS(W_NS, 'p')).map((p) => {
+      const isW = (element: Element, name: string): boolean => element.namespaceURI === W_NS && element.localName === name;
+      const properties = elementChildren(p).find((child) => isW(child, 'pPr'));
+      const own = properties ? elementChildren(properties) : [];
+      const jc = own.filter((child) => isW(child, 'jc')).map((child) => child.getAttributeNS(W_NS, 'val'));
+      const markRPr = own.find((child) => isW(child, 'rPr'));
+      const mark = markRPr ? elementChildren(markRPr).filter((child) => isW(child, 'ins') || isW(child, 'del'))
+        .map((child) => `${child.localName}#${child.getAttributeNS(W_NS, 'id')}`) : [];
+      const records = own.filter((child) => isW(child, 'pPrChange')).map((record) =>
+        `${record.getAttributeNS(W_NS, 'id')}[${elementChildren(record).flatMap((snapshot) => elementChildren(snapshot))
+          .map((child) => child.nodeName === 'w:jc' ? `jc=${child.getAttributeNS(W_NS, 'val')}` : child.localName === 'rPrChange' ? `rPrChange#${child.getAttribute('w:id')}` : child.nodeName).join(',')}]`);
+      const wrappers = elementChildren(p).filter((child) => isW(child, 'ins') || isW(child, 'del'))
+        .map((child) => `${child.localName}#${child.getAttributeNS(W_NS, 'id')}`);
+      return `${p.textContent}|jc=${jc.join(',')}|mark=${mark.join(',')}|pPrChange=${records.join(',')}|wrappers=${wrappers.join(',')}`;
+    });
+  const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
+  const rPrChangeWithId = (id: number): string =>
+    `<w:rPrChange w:id="${id}" w:author="Earlier" w:date="2025-01-01T00:00:00Z"><w:rPr/></w:rPrChange>`;
+
+  // A predecessor whose original w:pPr holds a w:rPrChange directly (schema-
+  // invalid) keeps it in its new w:pPrChange record's snapshot. The relocation
+  // of the neighbouring whole-paragraph revision's mark reads that w:pPr,
+  // descendants included, and refuses a predecessor holding a revision element
+  // the comparison did not generate. So the mark stays on the inserted or
+  // deleted paragraph and the predecessor gets one record only. Dropping the
+  // w:rPrChange from the snapshot moved the mark and added a second
+  // w:pPrChange on another paragraph.
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  test('keeps a whole-paragraph mark in place when the predecessor snapshot holds a w:rPrChange', () => {
+    const inserted = serialize(
+      paragraph(keep, `${left}${rPrChangeInPPr}`) + table,
+      paragraph(keep, right) + noteParagraph(fresh, center) + table,
+    );
+    expect(paragraphSummary(inserted)).toEqual([
+      'Keep this paragraph|jc=right|mark=|pPrChange=7[jc=left,rPrChange#5]|wrappers=',
+      'Brand new paragraph text|jc=center|mark=ins#10|pPrChange=|wrappers=ins#11',
+      'Cell|jc=|mark=|pPrChange=|wrappers=',
+    ]);
+    expect(sha256(inserted)).toBe('3f323e6a6edf76eb0e97a4cc01bdd35d3567a800e71f146472061e02b0f35ed7');
+    const deleted = serialize(
+      paragraph(keep, `${left}${rPrChangeInPPr}`) + paragraph(gone, center) + table,
+      paragraph(keep, right) + table,
+    );
+    expect(paragraphSummary(deleted)).toEqual([
+      'Keep this paragraph|jc=right|mark=|pPrChange=7[jc=left,rPrChange#5]|wrappers=',
+      'Gone paragraph text here|jc=center|mark=del#10|pPrChange=|wrappers=del#11',
+      'Cell|jc=|mark=|pPrChange=|wrappers=',
+    ]);
+    expect(sha256(deleted)).toBe('7e8618671fb28b98c9cdd4851db87a7022781d87478e7ed4c8b5fdfdf180c0cb');
+  });
+
+  // The main-story pass reserves every w:id in the output, the record
+  // snapshots included, and renumbers a duplicate. A w:rPrChange kept in a
+  // new w:pPrChange record's snapshot therefore holds its id, and a pending
+  // w:ins elsewhere with the same id is the one renumbered (or not), exactly as
+  // before the records came from docx-core.
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  test('pins the ids of pending revisions when a record snapshot keeps a w:rPrChange id', async () => {
+    const pending = (id: number): string =>
+      `<w:p><w:r><w:t xml:space="preserve">Tail </w:t></w:r><w:ins w:id="${id}" w:author="Earlier" w:date="2025-01-01T00:00:00Z"><w:r><w:t>pending</w:t></w:r></w:ins></w:p>`;
+    const documentXml = async (originalXml: string, revisedXml: string): Promise<string> => {
+      const result = await compareDocumentsAtomizer(
+        await buildDocxFromBodyXml(originalXml),
+        await buildDocxFromBodyXml(revisedXml),
+        { author: 'Comparison', date: new Date('2026-11-13T00:00:00.000Z') },
+      );
+      return (await (await DocxArchive.load(result.document)).getFile('word/document.xml'))!;
+    };
+    const sameDocument = await documentXml(
+      paragraph('Same', `${left}${rPrChangeWithId(9)}`) + pending(9),
+      paragraph('Same', center) + pending(9),
+    );
+    // The kept w:rPrChange holds id 9, so the pending w:ins is renumbered.
+    expect(paragraphSummary(sameDocument)).toEqual([
+      'Same|jc=center|mark=|pPrChange=12[jc=left,rPrChange#9]|wrappers=',
+      'Tail pending|jc=|mark=|pPrChange=|wrappers=ins#1',
+    ]);
+    expect(sha256(sameDocument)).toBe('534ff712bab43c1b4f6afaff39c1cfe098703ae841393c8b98f212572ae24c23');
+    const differentDocuments = await documentXml(
+      paragraph('Same', `${left}${rPrChangeWithId(9)}`) + pending(4),
+      paragraph('Same', center) + pending(9),
+    );
+    expect(paragraphSummary(differentDocuments)).toEqual([
+      'Same|jc=center|mark=|pPrChange=12[jc=left,rPrChange#9]|wrappers=',
+      'Tail pendingpending|jc=|mark=|pPrChange=|wrappers=del#18,ins#19',
+    ]);
+    expect(sha256(differentDocuments)).toBe('8f4e2255890f8896b2bc15d0d61b1b3a2a7433c625e599a4a66db00b1cde3a88');
   });
 });

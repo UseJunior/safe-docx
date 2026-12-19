@@ -41,7 +41,12 @@ import {
 } from './taggedTree.js';
 import { ComparisonError } from '../errors.js';
 import { appendAll, maxOf } from '@usejunior/docx-core';
-import { createRowPropertyChangeRecord, createRunPropertyChangeRecord, createTrackChangeWrapper } from './revisionWrapperEmission.js';
+import {
+  createParagraphPropertyChangeRecord,
+  createRowPropertyChangeRecord,
+  createRunPropertyChangeRecord,
+  createTrackChangeWrapper,
+} from './revisionWrapperEmission.js';
 
 /**
  * A requested attribution range the comparison cannot express as one
@@ -1329,10 +1334,9 @@ function transferMergeProperties(
     const anchor = childElements(containerProperties).find((child) => MERGE_BASE_EXCLUDED.has(child.localName));
     for (const child of predecessorBase) containerProperties.insertBefore(child, anchor ?? null);
   }
-  const change = document.createElementNS(W_NS, 'w:pPrChange') as WmlElement;
-  appendChangeMetadata(change, revision);
-  // Part of the same whole-paragraph revision, not a format change of its own.
-  change.removeAttribute(COMPARISON_REVISION_ATTRIBUTE);
+  // Part of the same whole-paragraph revision, not a format change of its
+  // own, so it carries no comparison-revision mark.
+  const change = createParagraphPropertyChangeRecord(document, revision.id, revision.author, revision.date);
   change.appendChild(snapshot);
   containerProperties.appendChild(change);
 }
@@ -2152,8 +2156,10 @@ function applyParagraphPropertyDelta(
   if (!splitsSectionBoundary || preservedParagraphRecord ||
     paragraphBaseSignature(live) !== paragraphBaseSignature(original)) {
     placeSinglePropertyRevision(live, 'pPrChange', preservedParagraphRecord, true, () => {
-      const pPrChange = paragraph.ownerDocument!.createElementNS(W_NS, 'w:pPrChange') as WmlElement;
-      appendChangeMetadata(pPrChange, revision);
+      const pPrChange = createParagraphPropertyChangeRecord(
+        paragraph.ownerDocument!, revision.id, revision.author, revision.date,
+      );
+      markComparisonRevision(pPrChange);
       const snapshot = paragraph.ownerDocument!.createElementNS(W_NS, 'w:pPr') as WmlElement;
       if (original) {
         for (const child of childElements(original)) {

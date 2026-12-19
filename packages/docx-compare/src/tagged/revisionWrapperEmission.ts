@@ -1,11 +1,12 @@
+import type { WmlElement } from '@usejunior/docx-core';
 import {
   buildRPrChangeElement,
   buildTrPrChangeElement,
+  createPropertyChangeRecord,
   createRevisionContainer,
   createRevisionContext,
   createRevisionIdState,
-  type WmlElement,
-} from '@usejunior/docx-core';
+} from '@usejunior/docx-core/revisions';
 
 /**
  * A fresh, empty `w:ins`, `w:del`, `w:moveFrom` or `w:moveTo` element in
@@ -90,6 +91,38 @@ export function createRowPropertyChangeRecord(
 ): WmlElement {
   return buildTrPrChangeElement(
     rowProperties,
+    createRevisionContext({ author, date, idState: createRevisionIdState(id) }),
+  ) as WmlElement;
+}
+
+/**
+ * An empty `w:pPrChange` record in `document`, built by docx-core's
+ * `createPropertyChangeRecord` with the namespaced `w:id`, `w:author` and
+ * `w:date` attributes in that order and no children.
+ *
+ * Unlike the `build*ChangeElement` helpers, the record copies nothing: the
+ * caller builds its own snapshot with its own filter and appends that same
+ * element to the record, so every child the caller keeps reaches the output,
+ * including children that schema-invalid input places in `w:pPr` (a
+ * `w:rPrChange` directly in `w:pPr`, or an element named `w:rPr` whose `w`
+ * is bound to another namespace). Later steps read those children: the
+ * relocation check for a whole-paragraph revision's mark and the
+ * main-story `w:id` reservation. The identifier and the date string are
+ * handled as in {@link createTrackChangeWrapper}. The caller places the
+ * record and adds any private marker attributes after it.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+ * @see https://github.com/UseJunior/safe-docx/issues/1911
+ */
+export function createParagraphPropertyChangeRecord(
+  document: Document,
+  id: number,
+  author: string,
+  date: string,
+): WmlElement {
+  return createPropertyChangeRecord(
+    document,
+    'pPrChange',
     createRevisionContext({ author, date, idState: createRevisionIdState(id) }),
   ) as WmlElement;
 }
