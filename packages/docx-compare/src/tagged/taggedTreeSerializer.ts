@@ -41,6 +41,7 @@ import {
 } from './taggedTree.js';
 import { ComparisonError } from '../errors.js';
 import { appendAll, maxOf } from '@usejunior/docx-core';
+import { createTrackChangeWrapper } from './revisionWrapperEmission.js';
 
 /**
  * A requested attribution range the comparison cannot express as one
@@ -316,10 +317,7 @@ function createRevisionWrapper(
   revision: ComparisonRevision,
   operationIds: readonly string[],
 ): WmlElement {
-  const wrapper = owner.ownerDocument!.createElementNS(W_NS, `w:${kind}`) as WmlElement;
-  wrapper.setAttributeNS(W_NS, 'w:id', String(revision.id));
-  wrapper.setAttributeNS(W_NS, 'w:author', revision.author);
-  wrapper.setAttributeNS(W_NS, 'w:date', revision.date);
+  const wrapper = createTrackChangeWrapper(owner.ownerDocument!, kind, revision.id, revision.author, revision.date);
   markComparisonRevision(wrapper);
   markOperationProvenance(wrapper, operationIds);
   return wrapper;
@@ -823,10 +821,7 @@ function markParagraphMarkRevision(
   const equivalentPrior = kind === 'ins' ? ['ins', 'moveTo'] : kind === 'del' ? ['del', 'moveFrom'] : [kind];
   if (childElements(paraRPr).some((child) =>
     child.namespaceURI === W_NS && equivalentPrior.includes(child.localName))) return;
-  const marker = paragraph.ownerDocument!.createElementNS(W_NS, `w:${kind}`) as WmlElement;
-  marker.setAttributeNS(W_NS, 'w:id', String(revision.id));
-  marker.setAttributeNS(W_NS, 'w:author', revision.author);
-  marker.setAttributeNS(W_NS, 'w:date', revision.date);
+  const marker = createTrackChangeWrapper(paragraph.ownerDocument!, kind, revision.id, revision.author, revision.date);
   markComparisonRevision(marker);
   placeParagraphMarkRevisionMarker(paraRPr, marker, `w:${kind}`);
 }
@@ -854,10 +849,9 @@ function markWholeParagraph(
   const newContentWrapper = (): WmlElement => {
     const wrapperRevision = emittedContentWrapper ? allocateRevision() : contentRevision;
     emittedContentWrapper = true;
-    const created = paragraph.ownerDocument!.createElementNS(W_NS, `w:${kind}`) as WmlElement;
-    created.setAttributeNS(W_NS, 'w:id', String(wrapperRevision.id));
-    created.setAttributeNS(W_NS, 'w:author', revision.author);
-    created.setAttributeNS(W_NS, 'w:date', revision.date);
+    const created = createTrackChangeWrapper(
+      paragraph.ownerDocument!, kind, wrapperRevision.id, revision.author, revision.date,
+    );
     markComparisonRevision(created);
     markOperationProvenance(created, operationIds);
     return created;
@@ -1558,10 +1552,7 @@ function markWholeTableRow(
   const existing = childElements(trPr).some((child) =>
     child.namespaceURI === W_NS && child.localName === kind);
   if (!existing) {
-    const marker = row.ownerDocument!.createElementNS(W_NS, `w:${kind}`) as WmlElement;
-    marker.setAttributeNS(W_NS, 'w:id', String(revision.id));
-    marker.setAttributeNS(W_NS, 'w:author', revision.author);
-    marker.setAttributeNS(W_NS, 'w:date', revision.date);
+    const marker = createTrackChangeWrapper(row.ownerDocument!, kind, revision.id, revision.author, revision.date);
     markComparisonRevision(marker);
     const boundary = childElements(trPr).find((child) =>
       kind === 'ins'
@@ -2024,10 +2015,9 @@ function buildSectionBoundaryParagraph(
   for (const child of markChildren) {
     if (child.localName !== 'rPrChange') mark.appendChild(cloneElement(child));
   }
-  const marker = document.createElementNS(W_NS, 'w:del') as WmlElement;
-  appendChangeMetadata(marker, revision);
-  // The break is still one section-property revision in the statistics.
-  marker.removeAttribute(COMPARISON_REVISION_ATTRIBUTE);
+  // The break is still one section-property revision in the statistics, so
+  // the mark carries no comparison-revision marker.
+  const marker = createTrackChangeWrapper(document, 'del', revision.id, revision.author, revision.date);
   placeParagraphMarkRevisionMarker(mark, marker, 'w:del');
   properties.appendChild(mark);
   // The original section's pending w:sectPrChange stays as written: it
@@ -2126,9 +2116,10 @@ function applyParagraphPropertyDelta(
   const serialize = (element: WmlElement | null | undefined): string =>
     element ? new XMLSerializer().serializeToString(buildSectPrBaseSnapshot(element, paragraph.ownerDocument!)) : '';
   if (splitsSectionBoundary) {
-    const marker = paragraph.ownerDocument!.createElementNS(W_NS, 'w:ins') as WmlElement;
-    appendChangeMetadata(marker, allocateRevision!());
-    marker.removeAttribute(COMPARISON_REVISION_ATTRIBUTE);
+    const markRevision = allocateRevision!();
+    const marker = createTrackChangeWrapper(
+      paragraph.ownerDocument!, 'ins', markRevision.id, markRevision.author, markRevision.date,
+    );
     placeParagraphMarkRevisionMarker(ensureMark(), marker, 'w:ins');
     sectionBoundaryParagraphs.set(
       paragraph,
