@@ -1676,25 +1676,38 @@ function markWholeBlockContainer(
 const CONTAINER_RANGE_ATTRIBUTE = 'data-sdx-container-range';
 
 /**
- * The attribute name this serialization stamps whole containers with: the
- * constant, or the constant with the first numeric suffix that no element of
- * `roots` carries. Every element the serializer emits is a clone of an element
- * of `roots` or one it creates, so an attribute an input already carries is
- * never read as the stamp; it stays an unknown attribute like any other (#1953).
+ * Choose, for one serialization, a private attribute name for each base in
+ * `bases`: the base itself, or the base with the first numeric suffix
+ * (`base-1`, `base-2`, ...) that no element of `roots` carries. One walk of
+ * the trees serves every base. Every element the serializer emits is a clone
+ * of an element of `roots` or one it creates, so an attribute an input
+ * already carries is never read as one of the comparator's own markers; it
+ * stays an unknown attribute like any other (#1953). For inputs that carry
+ * none of these names, each chosen name is its base.
  */
-function containerRangeAttributeFor(roots: readonly Element[]): string {
+function unusedPrivateAttributeNames<const Base extends string>(
+  roots: readonly Element[],
+  bases: readonly Base[],
+): Record<Base, string> {
   const taken = new Set<string>();
   for (const root of roots) {
     for (const element of [root, ...Array.from(root.getElementsByTagName('*'))]) {
       for (const attribute of Array.from(element.attributes)) {
-        if (attribute.name.startsWith(CONTAINER_RANGE_ATTRIBUTE)) taken.add(attribute.name);
+        if (bases.some((base) => attribute.name.startsWith(base))) taken.add(attribute.name);
       }
     }
   }
-  for (let suffix = 0; ; suffix += 1) {
-    const name = suffix === 0 ? CONTAINER_RANGE_ATTRIBUTE : `${CONTAINER_RANGE_ATTRIBUTE}-${suffix}`;
-    if (!taken.has(name)) return name;
+  const chosen = {} as Record<Base, string>;
+  for (const base of bases) {
+    for (let suffix = 0; ; suffix += 1) {
+      const name = suffix === 0 ? base : `${base}-${suffix}`;
+      if (taken.has(name)) continue;
+      taken.add(name);
+      chosen[base] = name;
+      break;
+    }
   }
+  return chosen;
 }
 
 /**
@@ -3601,7 +3614,8 @@ export function serializeTaggedTree(
   };
   findSplitBookmarkIds(tree);
   const revisionGrouping = options.revisionGrouping ?? DEFAULT_COMPARE_REVISION_GROUPING;
-  const containerRangeAttribute = containerRangeAttributeFor(representatives);
+  const privateAttributes = unusedPrivateAttributeNames(representatives, [CONTAINER_RANGE_ATTRIBUTE]);
+  const containerRangeAttribute = privateAttributes[CONTAINER_RANGE_ATTRIBUTE];
   const emitted = emitNode(
     tree,
     plan,
