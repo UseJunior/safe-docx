@@ -27,13 +27,16 @@ import { subtreeSignature } from './taggedTree.js';
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
 /** Table-level property element local name to its revision record's local name. */
-export const TABLE_LEVEL_PROPERTY_CHANGE: Readonly<Record<TableLevelProperty, string>> = {
+export const TABLE_LEVEL_PROPERTY_CHANGE: Readonly<Record<TableLevelProperty, TableLevelPropertyChange>> = {
   tblPr: 'tblPrChange',
   tblGrid: 'tblGridChange',
   tblPrEx: 'tblPrExChange',
 };
 
 export type TableLevelProperty = 'tblPr' | 'tblGrid' | 'tblPrEx';
+
+/** The local name of a table-level property's revision record. */
+export type TableLevelPropertyChange = 'tblPrChange' | 'tblGridChange' | 'tblPrExChange';
 
 const TABLE_LEVEL_PROPERTY_OWNER: Readonly<Record<TableLevelProperty, string>> = {
   tblPr: 'tbl',
@@ -99,7 +102,7 @@ export interface TableLevelPropertyResolution {
 
 export interface TableLevelRecordFactory {
   /** A new comparison record with permitted metadata (id only for grid history). */
-  comparison(localName: string, document: Document): WmlElement;
+  comparison(localName: TableLevelPropertyChange, document: Document): WmlElement;
   /**
    * A new comparison `w:trPrChange` record whose snapshot is the row-property
    * base of `rowProperties`, which is not changed.
