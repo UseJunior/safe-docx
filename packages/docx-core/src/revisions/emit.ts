@@ -183,6 +183,160 @@ export function createPropertyChangeRecord(
   return createRevisionElement(doc, kind, ctx);
 }
 
+// The kinds `createMoveRangeStart` accepts, typed from this list so that
+// API_REPORT.md prints the literals.
+const MOVE_RANGE_START_KINDS = ['moveFromRangeStart', 'moveToRangeStart'] as const;
+type MoveRangeStartKind = (typeof MOVE_RANGE_START_KINDS)[number];
+
+// The kinds `createCustomXmlRangeStart` accepts, typed from this list so that
+// API_REPORT.md prints the literals.
+const CUSTOM_XML_RANGE_START_KINDS = [
+  'customXmlInsRangeStart',
+  'customXmlDelRangeStart',
+  'customXmlMoveFromRangeStart',
+  'customXmlMoveToRangeStart',
+] as const;
+type CustomXmlRangeStartKind = (typeof CUSTOM_XML_RANGE_START_KINDS)[number];
+
+// The kinds `createRevisionRangeEnd` accepts, typed from this list so that
+// API_REPORT.md prints the literals.
+const REVISION_RANGE_END_KINDS = [
+  'moveFromRangeEnd',
+  'moveToRangeEnd',
+  'customXmlInsRangeEnd',
+  'customXmlDelRangeEnd',
+  'customXmlMoveFromRangeEnd',
+  'customXmlMoveToRangeEnd',
+] as const;
+type RevisionRangeEndKind = (typeof REVISION_RANGE_END_KINDS)[number];
+
+/**
+ * Create the start marker of a move range (`<w:moveFromRangeStart>` or
+ * `<w:moveToRangeStart>`) on `doc`, in the WordprocessingML namespace with the
+ * `w` prefix.
+ *
+ * The marker carries the namespaced attributes `w:id`, `w:name`, `w:author`
+ * and `w:date`, set in that order. The id is the next one allocated from
+ * `ctx.idState` (one id per call); author and date come from `ctx`; `name` is
+ * written unchanged. The schema type `CT_MoveBookmark` requires all four. The
+ * source and destination start markers of one move carry the same `name`,
+ * which is how a consumer pairs them; the caller chooses it.
+ *
+ * The marker has no children. The caller places it before the moved content
+ * and closes the range with `createRevisionRangeEnd`, passing this marker's
+ * id. The optional `w:colFirst`, `w:colLast` and `w:displacedByCustomXml`
+ * attributes are not written. Like `createRevisionContainer`, the function
+ * does not validate `kind` at run time: the type is the only check.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.24
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.28
+ * @see https://github.com/UseJunior/safe-docx/issues/1911
+ */
+export function createMoveRangeStart(
+  doc: Document,
+  kind: MoveRangeStartKind,
+  name: string,
+  ctx: RevisionContext,
+): Element {
+  return createWmlElement(doc, kind, {
+    'w:id': String(allocateRevisionId(ctx.idState)),
+    'w:name': name,
+    'w:author': ctx.author,
+    'w:date': ctx.date,
+  });
+}
+
+/**
+ * Create the start marker of a revision to custom XML markup
+ * (`<w:customXmlInsRangeStart>`, `<w:customXmlDelRangeStart>`,
+ * `<w:customXmlMoveFromRangeStart>` or `<w:customXmlMoveToRangeStart>`) on
+ * `doc`, in the WordprocessingML namespace with the `w` prefix.
+ *
+ * The marker has the schema type `CT_TrackChange` and carries the namespaced
+ * attributes `w:id`, `w:author` and `w:date`, set in that order. The id is
+ * the next one allocated from `ctx.idState` (one id per call); author and
+ * date come from `ctx`.
+ *
+ * The marker has no children. The caller places it and closes the range with
+ * `createRevisionRangeEnd`, passing this marker's id. Like
+ * `createRevisionContainer`, the function does not validate `kind` at run
+ * time: the type is the only check.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.5
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.7
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.9
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.11
+ * @see https://github.com/UseJunior/safe-docx/issues/1911
+ */
+export function createCustomXmlRangeStart(
+  doc: Document,
+  kind: CustomXmlRangeStartKind,
+  ctx: RevisionContext,
+): Element {
+  return createRevisionElement(doc, kind, ctx);
+}
+
+/**
+ * Create the end marker of a move range or a custom XML revision range
+ * (`<w:moveFromRangeEnd>`, `<w:moveToRangeEnd>`, `<w:customXmlInsRangeEnd>`,
+ * `<w:customXmlDelRangeEnd>`, `<w:customXmlMoveFromRangeEnd>` or
+ * `<w:customXmlMoveToRangeEnd>`) on `doc`, in the WordprocessingML namespace
+ * with the `w` prefix.
+ *
+ * The marker carries one namespaced attribute, `w:id`, written as
+ * `String(id)`. It has no author and no date: the move end markers have the
+ * schema type `CT_MarkupRange` and the custom XML end markers `CT_Markup`.
+ * No id is allocated and no revision context is read.
+ *
+ * The caller must pass the id of the start marker this end closes (the value
+ * of its `w:id`), and must place the end after that start with the matching
+ * kind: `moveFromRangeEnd` closes `moveFromRangeStart`, `customXmlInsRangeEnd`
+ * closes `customXmlInsRangeStart`, and so on. The function checks neither.
+ * `id` must be a non-negative integer, as an allocated revision id is: the
+ * schema type of `w:id` is an integer, and the function does not check, so
+ * `1.5` or `NaN` would be written as given and be schema-invalid. The
+ * optional `w:displacedByCustomXml` attribute of the two move end markers is
+ * not written (the custom XML end markers do not allow it). Like
+ * `createRevisionContainer`, the function does not validate `kind` at run
+ * time: the type is the only check.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.4
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.6
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.8
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.10
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.23
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.27
+ * @see https://github.com/UseJunior/safe-docx/issues/1911
+ */
+export function createRevisionRangeEnd(
+  doc: Document,
+  kind: RevisionRangeEndKind,
+  id: number,
+): Element {
+  return createWmlElement(doc, kind, { 'w:id': String(id) });
+}
+
+/**
+ * Create an empty table-grid change record (`<w:tblGridChange>`) on `doc`, in
+ * the WordprocessingML namespace with the `w` prefix.
+ *
+ * The record carries one namespaced attribute, `w:id`, the next id allocated
+ * from `ctx.idState` (one id per call). Author and date are not written: the
+ * schema type `CT_TblGridChange` is based on `CT_Markup`, which has `w:id`
+ * only, so `w:author` and `w:date` would be schema-invalid on it. Only
+ * `ctx.idState` is read.
+ *
+ * The record has no children. The caller builds the previous `w:tblGrid` and
+ * appends it; the schema requires exactly that one child, so the record is
+ * schema-invalid until it is appended.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.33
+ * @see https://github.com/UseJunior/safe-docx/issues/1911
+ */
+export function createTableGridChangeRecord(doc: Document, ctx: RevisionContext): Element {
+  return createWmlElement(doc, 'tblGridChange', { 'w:id': String(allocateRevisionId(ctx.idState)) });
+}
+
 /**
  * Rewrite `<w:t>` → `<w:delText>` and `<w:instrText>` → `<w:delInstrText>`
  * on the given element and all its descendants, for use inside a `<w:del>`
@@ -533,7 +687,7 @@ function revisionAttributes(ctx: RevisionContext): Record<string, string> {
  */
 function createRevisionElement(
   doc: Document,
-  tag: RevisionWrapperElementName | PropertyChangeRecordKind,
+  tag: RevisionWrapperElementName | PropertyChangeRecordKind | CustomXmlRangeStartKind,
   ctx: RevisionContext,
 ): Element {
   return createWmlElement(doc, tag, revisionAttributes(ctx));

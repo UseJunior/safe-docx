@@ -1,8 +1,11 @@
 import { XMLSerializer } from '@xmldom/xmldom';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import { childElements } from '../primitives/dom-helpers.js';
 import { OOXML } from '../primitives/namespaces.js';
-import { parseXml } from '../primitives/xml.js';
+import { parseXml, serializeXml } from '../primitives/xml.js';
+import { REVISION_RANGE_ELEMENT_NAMES } from './vocabulary.js';
 import {
   allocateRevisionId,
   buildPPrChangeElement,
@@ -12,10 +15,14 @@ import {
   buildTcPrChangeElement,
   buildTrPrChangeElement,
   convertSerializedDeletionContent,
+  createCustomXmlRangeStart,
+  createMoveRangeStart,
   createPropertyChangeRecord,
   createRevisionContainer,
   createRevisionContext,
   createRevisionIdState,
+  createRevisionRangeEnd,
+  createTableGridChangeRecord,
   wrapElementWithDel,
   wrapElementWithIns,
   wrapSerializedContentWithDel,
@@ -585,5 +592,250 @@ describe('createPropertyChangeRecord', () => {
       `<x:document xmlns:x="${OOXML.W_NS}" xmlns:w="urn:example:other"><x:pPr>` +
         `<w:pPrChange xmlns:w="${OOXML.W_NS}" ${PIN_ATTRS}/></x:pPr></x:document>`,
     );
+  });
+});
+
+// An author that needs escaping in an attribute value, and a move name that
+// does too. The name also starts with a space and ends with a tab, and the
+// date is not in the form `formatDate` writes, so a builder that trimmed the
+// name or re-formatted the date would fail the exact-output tests.
+const ESCAPE_AUTHOR = 'A & B <"Reviewer">';
+const ESCAPED_AUTHOR = 'A &amp; B &lt;&quot;Reviewer&quot;&gt;';
+const ESCAPE_NAME = ' move<1> & "x"\t';
+const ESCAPED_NAME = ' move&lt;1&gt; &amp; &quot;x&quot;&#9;';
+const RANGE_DATE = '2026-05-03T14:15:16.789+02:00';
+
+function escapeContext(startId = 7) {
+  return createRevisionContext({
+    author: ESCAPE_AUTHOR,
+    date: RANGE_DATE,
+    idState: createRevisionIdState(startId),
+  });
+}
+
+function attributeTriples(element: Element): [string | null, string, string][] {
+  return Array.from({ length: element.attributes.length }, (_, i) => element.attributes.item(i)!)
+    .map((a) => [a.namespaceURI, a.name, a.value]);
+}
+
+function emptyDocument(): Document {
+  return parseXml(`<w:document xmlns:w="${OOXML.W_NS}"/>`);
+}
+
+function validateAgainstTransitionalSchema(xml: string): void {
+  const schema = fileURLToPath(
+    new URL('../../../../spec-compliance/ecma-376/validation/wml-document-transitional.xsd', import.meta.url),
+  );
+  const result = spawnSync('xmllint', ['--noout', '--nonet', '--schema', schema, '-'], { input: xml, encoding: 'utf8' });
+  expect(result.status, result.stderr).toBe(0);
+}
+
+const MOVE_RANGE_START_KINDS = ['moveFromRangeStart', 'moveToRangeStart'] as const;
+const CUSTOM_XML_RANGE_START_KINDS = [
+  'customXmlInsRangeStart',
+  'customXmlDelRangeStart',
+  'customXmlMoveFromRangeStart',
+  'customXmlMoveToRangeStart',
+] as const;
+const REVISION_RANGE_END_KINDS = [
+  'moveFromRangeEnd',
+  'moveToRangeEnd',
+  'customXmlInsRangeEnd',
+  'customXmlDelRangeEnd',
+  'customXmlMoveFromRangeEnd',
+  'customXmlMoveToRangeEnd',
+] as const;
+
+describe('range-marker kinds', () => {
+  test('the builders cover exactly the range elements of the shared vocabulary', () => {
+    // A range element added to the vocabulary without a builder kind, or the
+    // reverse, should be a decision and not an oversight.
+    expect(
+      [...MOVE_RANGE_START_KINDS, ...CUSTOM_XML_RANGE_START_KINDS, ...REVISION_RANGE_END_KINDS].sort(),
+    ).toEqual([...REVISION_RANGE_ELEMENT_NAMES].sort());
+  });
+});
+
+describe('createMoveRangeStart', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.24
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.28
+  test.each(MOVE_RANGE_START_KINDS)('creates w:%s with id, name, author and date in order', (kind) => {
+    const doc = emptyDocument();
+    const ctx = escapeContext();
+    const marker = createMoveRangeStart(doc, kind, ESCAPE_NAME, ctx);
+
+    expect(serialize(marker)).toBe(
+      `<w:${kind} ${PIN_W_DECL} w:id="7" w:name="${ESCAPED_NAME}" w:author="${ESCAPED_AUTHOR}" w:date="${RANGE_DATE}"/>`,
+    );
+    expect(attributeTriples(marker)).toEqual([
+      [OOXML.W_NS, 'w:id', '7'],
+      [OOXML.W_NS, 'w:name', ESCAPE_NAME],
+      [OOXML.W_NS, 'w:author', ESCAPE_AUTHOR],
+      [OOXML.W_NS, 'w:date', RANGE_DATE],
+    ]);
+    expect(marker.ownerDocument).toBe(doc);
+    expect(marker.namespaceURI).toBe(OOXML.W_NS);
+    expect(marker.prefix).toBe('w');
+    expect(marker.localName).toBe(kind);
+    expect(marker.childNodes).toHaveLength(0);
+    expect(ctx.idState.nextId).toBe(8);
+  });
+});
+
+describe('createCustomXmlRangeStart', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.7
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.9
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.11
+  test.each(CUSTOM_XML_RANGE_START_KINDS)('creates w:%s with id, author and date in order', (kind) => {
+    const doc = emptyDocument();
+    const ctx = escapeContext();
+    const marker = createCustomXmlRangeStart(doc, kind, ctx);
+
+    expect(serialize(marker)).toBe(
+      `<w:${kind} ${PIN_W_DECL} w:id="7" w:author="${ESCAPED_AUTHOR}" w:date="${RANGE_DATE}"/>`,
+    );
+    expect(attributeTriples(marker)).toEqual([
+      [OOXML.W_NS, 'w:id', '7'],
+      [OOXML.W_NS, 'w:author', ESCAPE_AUTHOR],
+      [OOXML.W_NS, 'w:date', RANGE_DATE],
+    ]);
+    expect(marker.ownerDocument).toBe(doc);
+    expect(marker.namespaceURI).toBe(OOXML.W_NS);
+    expect(marker.prefix).toBe('w');
+    expect(marker.childNodes).toHaveLength(0);
+    expect(ctx.idState.nextId).toBe(8);
+  });
+});
+
+describe('createRevisionRangeEnd', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.4
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.6
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.8
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.10
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.23
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.27
+  test.each(REVISION_RANGE_END_KINDS)('creates w:%s with the given id only', (kind) => {
+    const doc = emptyDocument();
+    const marker = createRevisionRangeEnd(doc, kind, 42);
+
+    expect(serialize(marker)).toBe(`<w:${kind} ${PIN_W_DECL} w:id="42"/>`);
+    expect(attributeTriples(marker)).toEqual([[OOXML.W_NS, 'w:id', '42']]);
+    expect(marker.ownerDocument).toBe(doc);
+    expect(marker.namespaceURI).toBe(OOXML.W_NS);
+    expect(marker.prefix).toBe('w');
+    expect(marker.childNodes).toHaveLength(0);
+  });
+});
+
+describe('createTableGridChangeRecord', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.33
+  test('creates an empty w:tblGridChange with an id and no author or date', () => {
+    const doc = emptyDocument();
+    const ctx = escapeContext();
+    const record = createTableGridChangeRecord(doc, ctx);
+
+    expect(serialize(record)).toBe(`<w:tblGridChange ${PIN_W_DECL} w:id="7"/>`);
+    expect(attributeTriples(record)).toEqual([[OOXML.W_NS, 'w:id', '7']]);
+    expect(record.ownerDocument).toBe(doc);
+    expect(record.namespaceURI).toBe(OOXML.W_NS);
+    expect(record.prefix).toBe('w');
+    expect(record.childNodes).toHaveLength(0);
+    expect(ctx.idState.nextId).toBe(8);
+  });
+});
+
+describe('range-marker id allocation', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.7
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.24
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.28
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.33
+  test('each context-taking builder consumes one id per call from the shared context', () => {
+    const doc = emptyDocument();
+    const ctx = escapeContext(3);
+    const ids = [
+      createMoveRangeStart(doc, 'moveFromRangeStart', 'm', ctx),
+      createCustomXmlRangeStart(doc, 'customXmlInsRangeStart', ctx),
+      createTableGridChangeRecord(doc, ctx),
+      createMoveRangeStart(doc, 'moveToRangeStart', 'm', ctx),
+    ].map((element) => element.getAttributeNS(OOXML.W_NS, 'id'));
+    expect(ids).toEqual(['3', '4', '5', '6']);
+    expect(ctx.idState.nextId).toBe(7);
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.23
+  test('createRevisionRangeEnd allocates no id and leaves the context untouched', () => {
+    const doc = emptyDocument();
+    const ctx = escapeContext(3);
+    const start = createMoveRangeStart(doc, 'moveFromRangeStart', 'm', ctx);
+    const before = { nextId: ctx.idState.nextId, moveRangeIds: new Map(ctx.idState.moveRangeIds) };
+    const end = createRevisionRangeEnd(doc, 'moveFromRangeEnd', Number(start.getAttributeNS(OOXML.W_NS, 'id')));
+
+    expect(end.getAttributeNS(OOXML.W_NS, 'id')).toBe('3');
+    expect(ctx.idState.nextId).toBe(before.nextId);
+    expect(ctx.idState.moveRangeIds).toEqual(before.moveRangeIds);
+  });
+});
+
+describe('range markers validate against the Transitional schema', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.23
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.24
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.25
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.27
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.28
+  test('a complete move pair built with the builders validates', () => {
+    const doc = parseXml(`<w:document xmlns:w="${OOXML.W_NS}"><w:body><w:p/><w:p/></w:body></w:document>`);
+    const [source, destination] = childElements(childElements(doc.documentElement)[0]!);
+    const ctx = escapeContext(1);
+    const addMove = (paragraph: Element, side: 'From' | 'To') => {
+      const start = createMoveRangeStart(doc, `move${side}RangeStart`, ESCAPE_NAME, ctx);
+      const container = createRevisionContainer(doc, `move${side}`, ctx);
+      const run = paragraph.ownerDocument!.createElementNS(OOXML.W_NS, 'w:r');
+      const text = paragraph.ownerDocument!.createElementNS(OOXML.W_NS, 'w:t');
+      text.appendChild(doc.createTextNode('moved'));
+      run.appendChild(text);
+      container.appendChild(run);
+      const end = createRevisionRangeEnd(doc, `move${side}RangeEnd`, Number(start.getAttributeNS(OOXML.W_NS, 'id')));
+      paragraph.appendChild(start);
+      paragraph.appendChild(container);
+      paragraph.appendChild(end);
+    };
+    addMove(source!, 'From');
+    addMove(destination!, 'To');
+
+    validateAgainstTransitionalSchema(serializeXml(doc));
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.6
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.7
+  test('a custom XML insertion range pair around paragraph content validates', () => {
+    const doc = parseXml(`<w:document xmlns:w="${OOXML.W_NS}"><w:body><w:p><w:r><w:t>x</w:t></w:r></w:p></w:body></w:document>`);
+    const paragraph = doc.getElementsByTagNameNS(OOXML.W_NS, 'p')[0]!;
+    const run = doc.getElementsByTagNameNS(OOXML.W_NS, 'r')[0]!;
+    const start = createCustomXmlRangeStart(doc, 'customXmlInsRangeStart', escapeContext(1));
+    paragraph.insertBefore(start, run);
+    paragraph.appendChild(createRevisionRangeEnd(doc, 'customXmlInsRangeEnd', Number(start.getAttributeNS(OOXML.W_NS, 'id'))));
+
+    validateAgainstTransitionalSchema(serializeXml(doc));
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.33
+  test('a table-grid change record with its w:tblGrid snapshot appended validates', () => {
+    const doc = parseXml(
+      `<w:document xmlns:w="${OOXML.W_NS}"><w:body><w:tbl><w:tblPr/>` +
+        `<w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid>` +
+        `<w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl><w:p/></w:body></w:document>`,
+    );
+    const grid = doc.getElementsByTagNameNS(OOXML.W_NS, 'tblGrid')[0]!;
+    const record = createTableGridChangeRecord(doc, escapeContext(1));
+    const previousGrid = doc.createElementNS(OOXML.W_NS, 'w:tblGrid');
+    const previousColumn = doc.createElementNS(OOXML.W_NS, 'w:gridCol');
+    previousColumn.setAttributeNS(OOXML.W_NS, 'w:w', '3000');
+    previousGrid.appendChild(previousColumn);
+    record.appendChild(previousGrid);
+    grid.appendChild(record);
+
+    validateAgainstTransitionalSchema(serializeXml(doc));
   });
 });
