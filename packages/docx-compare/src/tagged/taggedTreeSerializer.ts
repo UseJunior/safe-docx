@@ -17,6 +17,7 @@ import { getChangedPropertyNames } from '../propertyNaming.js';
 import { collectMoveContentIssues, placeParagraphMarkRevisionMarker } from './revisionMarkup.js';
 import { groupReadableSemanticRevisions } from './readableSemanticGrouping.js';
 import { isBlockContainer } from './blockContainer.js';
+import { unusedPrivateAttributeNames } from './privateAttributeNames.js';
 import { paragraphMarkSignature, paragraphPropertySignature } from './paragraphPropertyParity.js';
 import { followingBlockKind } from './trackChangesAcceptorAst.js';
 import { placeSinglePropertyRevision, splitLayeredRunFormatting } from './layeredFormattingRevision.js';
@@ -1706,44 +1707,6 @@ function markWholeBlockContainer(
 
 /** Private stamp `markWholeBlockContainer` leaves on a whole inserted or deleted container. */
 const CONTAINER_RANGE_ATTRIBUTE = 'data-sdx-container-range';
-
-/**
- * Choose, for one serialization, a private attribute name for each base in
- * `bases`: the base itself, or the base with the first numeric suffix
- * (`base-1`, `base-2`, ...) that no element of `roots` carries. One walk of
- * the trees serves every base. Precondition: every element of the tree being
- * serialized is an element of `roots` (or a descendant of one), so every
- * element the serializer emits is a clone of such an element or one it
- * creates. Under that precondition an attribute an input already carries is
- * never read as one of the comparator's own markers; it stays an unknown
- * attribute like any other (#1953). A tree built by `composeTaggedStories`
- * breaks it. For inputs that carry none of these names, each chosen name is
- * its base.
- */
-function unusedPrivateAttributeNames<const Base extends string>(
-  roots: readonly Element[],
-  bases: readonly Base[],
-): Record<Base, string> {
-  const taken = new Set<string>();
-  for (const root of roots) {
-    for (const element of [root, ...Array.from(root.getElementsByTagName('*'))]) {
-      for (const attribute of Array.from(element.attributes)) {
-        if (bases.some((base) => attribute.name.startsWith(base))) taken.add(attribute.name);
-      }
-    }
-  }
-  const chosen = {} as Record<Base, string>;
-  for (const base of bases) {
-    for (let suffix = 0; ; suffix += 1) {
-      const name = suffix === 0 ? base : `${base}-${suffix}`;
-      if (taken.has(name)) continue;
-      taken.add(name);
-      chosen[base] = name;
-      break;
-    }
-  }
-  return chosen;
-}
 
 /**
  * Bracket every stamped whole inserted or deleted block container with
@@ -3864,10 +3827,10 @@ export function resolveTaggedRevisionAttributions(
  * The input parent is not mutated, keeping story recursion additive in Stage A.
  *
  * The appended stories are not descendants of the parent's representatives,
- * so the private-name choice in `unusedPrivateAttributeNames` does not walk
- * them. Do not serialize a composed tree whose inputs may carry the
- * comparator's private attribute names unless that choice is extended to all
- * representatives. It has no production caller today (tests only).
+ * so the private-name choice in `unusedPrivateAttributeNames` (in
+ * `privateAttributeNames.ts`) does not walk them. Do not serialize a composed
+ * tree whose inputs may carry the comparator's private attribute names unless
+ * that choice is extended to all representatives. It has no production caller today (tests only).
  */
 export function composeTaggedStories(parent: TaggedNode, stories: readonly TaggedNode[]): TaggedNode {
   return { ...parent, children: [...parent.children, ...stories] } as TaggedNode;
