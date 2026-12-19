@@ -15,7 +15,6 @@ import {
   COMPARISON_REVISION_ATTRIBUTE,
   COMPARISON_FORMAT_FRAGMENT_ATTRIBUTE,
   createPreservePlan,
-  removeContainerRangeStamps,
   serializeTaggedTree,
   verifySerializedMoveRanges,
 } from './taggedTreeSerializer.js';
@@ -619,8 +618,6 @@ export function buildTaggedTreePublication(
 ): TaggedTreePublication {
   const original = parseXml(input.originalXml).documentElement;
   const revised = parseXml(input.revisedXml).documentElement;
-  removeContainerRangeStamps(original);
-  removeContainerRangeStamps(revised);
   const constructed = constructTaggedTree(original, revised, {
     detectFormatChanges: input.detectFormatChanges,
     detectMoves: input.detectMoves,
@@ -704,8 +701,6 @@ function identity(input: TaggedTreeShadowInput): string {
 export function runTaggedTreeShadow(input: TaggedTreeShadowInput): TaggedTreeShadowReport {
   const original = parseXml(input.originalXml).documentElement;
   const revised = parseXml(input.revisedXml).documentElement;
-  removeContainerRangeStamps(original);
-  removeContainerRangeStamps(revised);
   const constructed = constructTaggedTree(original, revised, {
     detectFormatChanges: input.detectFormatChanges,
     detectMoves: input.detectMoves,

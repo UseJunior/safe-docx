@@ -1117,37 +1117,72 @@ reader('LibreOffice resolves a whole inserted or deleted block container', () =>
 });
 
 /**
- * `data-sdx-container-range` is the stamp the serializer leaves on a whole
- * inserted or deleted block container until it writes the container's custom
- * XML range markers. An input element that already carries the attribute is
- * not one of those containers: the comparison ignores the attribute, writes no
- * range marker for it, and its output equals the output for the same pair
- * without the attribute (#1953).
+ * `data-sdx-container-range` is the name of the stamp the serializer leaves on
+ * a whole inserted or deleted block container until it writes the container's
+ * custom XML range markers. An input element that already carries an attribute
+ * of that name is treated like any other unknown attribute: kept, compared,
+ * and never read as a stamp, so it produces no range markers (#1953). Each case
+ * is compared with the same pair carrying a neutral unknown attribute instead.
  */
-describe('input elements carrying the container-range stamp (#1953)', () => {
+describe('input elements carrying the container-range stamp name (#1953)', () => {
   const STAMP = 'data-sdx-container-range';
+  const NEUTRAL = 'data-other';
   const RANGE_MARKERS = new Set([
     'customXmlInsRangeStart', 'customXmlInsRangeEnd', 'customXmlDelRangeStart', 'customXmlDelRangeEnd',
   ]);
+  const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
   const date = new Date(Date.UTC(2026, 0, 1));
-  const compareBodies = async (originalBody: string, revisedBody: string): Promise<string> => {
-    const result = await compareDocuments(
-      await buildDocxFromBodyXml(originalBody),
-      await buildDocxFromBodyXml(revisedBody),
-      { author: 'Reviewer', date },
-    );
-    return (await DocxArchive.load(result.document)).getDocumentXml();
+  type Parts = Record<string, string>;
+  const compareBuffers = async (original: Buffer, revised: Buffer, extra: object = {}): Promise<Parts> => {
+    const result = await compareDocuments(original, revised, { author: 'Reviewer', date, ...extra });
+    const archive = await DocxArchive.load(result.document);
+    const parts: Parts = {};
+    for (const name of archive.listFiles().filter((file) => file.endsWith('.xml')).sort()) {
+      parts[name] = (await archive.getFile(name))!;
+    }
+    return parts;
   };
+  const compareBodies = async (originalBody: string, revisedBody: string, extra: object = {}): Promise<Parts> =>
+    compareBuffers(await buildDocxFromBodyXml(originalBody), await buildDocxFromBodyXml(revisedBody), extra);
   const elements = (xml: string): Element[] => Array.from(parseXml(xml).getElementsByTagName('*'));
-  const rangeMarkers = (xml: string): string[] => elements(xml)
+  const rangeMarkers = (parts: Parts): string[] => elements(parts['word/document.xml']!)
     .filter((element) => element.namespaceURI === W_MAIN && RANGE_MARKERS.has(element.localName))
     .map((element) => `${element.localName}#${element.getAttributeNS(W_MAIN, 'id')}`);
-  const carriesStamp = (xml: string): boolean => elements(xml).some((element) => element.hasAttribute(STAMP));
-  const stamp = (value: string) => ` ${STAMP}="${value}"`;
+  const attributeValues = (parts: Parts, name: string): string[] => elements(parts['word/document.xml']!)
+    .filter((element) => element.hasAttribute(name))
+    .map((element) => `${element.localName}=${element.getAttribute(name)}`);
+  /** Every part with attribute `name` renamed to one shared name, so two runs can be compared. */
+  const normalised = (parts: Parts, name: string): Parts => Object.fromEntries(Object.entries(parts).map(([part, xml]) => {
+    const document = parseXml(xml);
+    for (const element of Array.from(document.getElementsByTagName('*'))) {
+      if (!element.hasAttribute(name)) continue;
+      const value = element.getAttribute(name)!;
+      element.removeAttribute(name);
+      element.setAttribute('data-normalised', value);
+    }
+    return [part, serializeXml(document)];
+  }));
+  const attribute = (name: string, value: string) => (name && value ? ` ${name}="${value}"` : '');
+  /** Run one pair with the stamp name and with the neutral name; both outputs, plus the plain pair's. */
+  const runPair = async (
+    build: (name: string) => Promise<[Buffer, Buffer]>,
+    extra: object = {},
+  ): Promise<{ stamped: Parts; neutral: Parts }> => {
+    const stamped = await compareBuffers(...await build(STAMP), extra);
+    const neutral = await compareBuffers(...await build(NEUTRAL), extra);
+    return { stamped, neutral };
+  };
+  const bodies = (original: (name: string) => string, revised: (name: string) => string) =>
+    async (name: string): Promise<[Buffer, Buffer]> =>
+      [await buildDocxFromBodyXml(original(name)), await buildDocxFromBodyXml(revised(name))];
+  const expectLikeNeutral = ({ stamped, neutral }: { stamped: Parts; neutral: Parts }, label: string): void => {
+    expect(rangeMarkers(stamped), label).toEqual(rangeMarkers(neutral));
+    expect(normalised(stamped, STAMP), label).toEqual(normalised(neutral, NEUTRAL));
+  };
   const hosts = {
-    paragraph: (attribute: string) => `<w:p${attribute}><w:r><w:t>Stamped paragraph.</w:t></w:r></w:p>`,
-    control: (attribute: string) => `<w:sdt${attribute}><w:sdtPr/><w:sdtContent>${paragraph('Stamped control.')}</w:sdtContent></w:sdt>`,
-    table: (attribute: string) => innerTable.replace('<w:tbl>', `<w:tbl${attribute}>`),
+    paragraph: (attr: string) => `<w:p${attr}><w:r><w:t>Stamped paragraph.</w:t></w:r></w:p>`,
+    control: (attr: string) => `<w:sdt${attr}><w:sdtPr/><w:sdtContent>${paragraph('Stamped control.')}</w:sdtContent></w:sdt>`,
+    table: (attr: string) => innerTable.replace('<w:tbl>', `<w:tbl${attr}>`),
   } as const;
   const values = ['ins:007', 'ins:1', 'zzz:9', 'bogus'] as const;
   const sides = ['both', 'original', 'revised'] as const;
@@ -1158,70 +1193,126 @@ describe('input elements carrying the container-range stamp (#1953)', () => {
       // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.5
       // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.6
       // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.7
-      test(`an unchanged ${hostName} carrying the stamp on ${side} side(s) gets no range markers`, async () => {
-        const body = (changed: boolean, attribute: string) =>
-          paragraph(changed ? 'First paragraph changed.' : 'First paragraph.') + host(attribute) + paragraph('Last paragraph.');
-        const control = await compareBodies(body(false, ''), body(true, ''));
+      test(`an unchanged ${hostName} carrying the name on ${side} side(s) is compared like a neutral attribute`, async () => {
+        const body = (changed: boolean, attr: string) =>
+          paragraph(changed ? 'First paragraph changed.' : 'First paragraph.') + host(attr) + paragraph('Last paragraph.');
+        const plain = await compareBodies(body(false, ''), body(true, ''));
+        expect(rangeMarkers(plain)).toEqual([]);
         for (const value of values) {
-          const actual = await compareBodies(
-            body(false, side === 'revised' ? '' : stamp(value)),
-            body(true, side === 'original' ? '' : stamp(value)),
-          );
-          expect(rangeMarkers(actual), value).toEqual([]);
-          expect(carriesStamp(actual), value).toBe(false);
-          expect(actual, value).toBe(control);
+          const result = await runPair(bodies(
+            (name) => body(false, side === 'revised' ? '' : attribute(name, value)),
+            (name) => body(true, side === 'original' ? '' : attribute(name, value)),
+          ));
+          expectLikeNeutral(result, value);
+          if (side === 'both') {
+            expect(rangeMarkers(result.stamped), value).toEqual([]);
+            expect(attributeValues(result.stamped, STAMP), value).toEqual([`${hostName === 'paragraph' ? 'p' : hostName === 'control' ? 'sdt' : 'tbl'}=${value}`]);
+          }
         }
       });
     }
   }
 
-  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.4
-  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.5
-  test('a stamped unchanged paragraph beside an inserted control leaves only the comparison\'s markers', async () => {
-    const original = (attribute: string) => paragraph('A.') + hosts.paragraph(attribute);
-    const revised = (attribute: string) => original(attribute) + blockControl;
-    const control = await compareBodies(original(''), revised(''));
-    expect(rangeMarkers(control).map((marker) => marker.split('#')[0]))
-      .toEqual(['customXmlInsRangeStart', 'customXmlInsRangeEnd']);
-    for (const value of values) {
-      const actual = await compareBodies(original(stamp(value)), revised(stamp(value)));
-      expect(rangeMarkers(actual), value).toEqual(rangeMarkers(control));
-      expect(actual, value).toBe(control);
-    }
-  });
-
-  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.6
-  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.7
-  test('a stamped unchanged paragraph beside a deleted control leaves only the comparison\'s markers', async () => {
-    const revised = (attribute: string) => paragraph('A.') + hosts.paragraph(attribute);
-    const original = (attribute: string) => revised(attribute) + blockControl;
-    const control = await compareBodies(original(''), revised(''));
-    expect(rangeMarkers(control).map((marker) => marker.split('#')[0]))
-      .toEqual(['customXmlDelRangeStart', 'customXmlDelRangeEnd']);
-    for (const value of values) {
-      const actual = await compareBodies(original(stamp(value)), revised(stamp(value)));
-      expect(rangeMarkers(actual), value).toEqual(rangeMarkers(control));
-      expect(actual, value).toBe(control);
-    }
-  });
-
-  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.4
-  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.5
-  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.6
-  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.7
-  test('a stamp on the inserted or deleted control itself yields to the comparison\'s own', async () => {
-    for (const kind of ['ins', 'del'] as const) {
-      const kept = paragraph('A.');
-      const container = (attribute: string) => hosts.control(attribute);
-      const pair = (attribute: string): [string, string] => kind === 'ins'
-        ? [kept, kept + container(attribute)]
-        : [kept + container(attribute), kept];
-      const control = await compareBodies(...pair(''));
-      for (const value of [...values, 'del:77', 'ins:77']) {
-        const actual = await compareBodies(...pair(stamp(value)));
-        expect(rangeMarkers(actual), `${kind} ${value}`).toEqual(rangeMarkers(control));
-        expect(actual, `${kind} ${value}`).toBe(control);
+  for (const kind of ['ins', 'del'] as const) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.4
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.5
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.6
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.7
+    test(`a carrying paragraph beside a whole ${kind === 'ins' ? 'inserted' : 'deleted'} control leaves only the comparison's markers`, async () => {
+      const kept = (name: string, value: string) => paragraph('A.') + hosts.paragraph(attribute(name, value));
+      const pair = (value: string) => bodies(
+        (name) => kept(name, value) + (kind === 'del' ? blockControl : ''),
+        (name) => kept(name, value) + (kind === 'ins' ? blockControl : ''),
+      );
+      const plain = await compareBuffers(...await pair('')(STAMP));
+      const name = kind === 'ins' ? 'Ins' : 'Del';
+      expect(rangeMarkers(plain).map((marker) => marker.split('#')[0]))
+        .toEqual([`customXml${name}RangeStart`, `customXml${name}RangeEnd`]);
+      for (const value of values) {
+        const result = await runPair(pair(value));
+        expectLikeNeutral(result, value);
+        expect(rangeMarkers(result.stamped), value).toEqual(rangeMarkers(plain));
+        expect(attributeValues(result.stamped, STAMP), value).toEqual([`p=${value}`]);
       }
-    }
+    });
+
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.4
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.5
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.6
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.7
+    test(`the name on the ${kind === 'ins' ? 'inserted' : 'deleted'} control itself leaves its own markers and the attribute`, async () => {
+      const pair = (value: string) => bodies(
+        (name) => paragraph('A.') + (kind === 'del' ? hosts.control(attribute(name, value)) : ''),
+        (name) => paragraph('A.') + (kind === 'ins' ? hosts.control(attribute(name, value)) : ''),
+      );
+      const plain = await compareBuffers(...await pair('')(STAMP));
+      expect(rangeMarkers(plain)).toHaveLength(2);
+      for (const value of [...values, 'del:77', 'ins:77']) {
+        const result = await runPair(pair(value));
+        expectLikeNeutral(result, `${kind} ${value}`);
+        expect(rangeMarkers(result.stamped), `${kind} ${value}`).toEqual(rangeMarkers(plain));
+        expect(attributeValues(result.stamped, STAMP), `${kind} ${value}`).toEqual([`sdt=${value}`]);
+      }
+    });
+  }
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.4
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.5
+  test('inputs carrying the name and its first suffixed form still leave only the comparison\'s markers', async () => {
+    const kept = (first: string, second: string) => paragraph('A.')
+      + hosts.paragraph(attribute(first, 'ins:3')) + hosts.paragraph(attribute(second, 'del:4'));
+    const plain = await compareBodies(kept('', ''), kept('', '') + blockControl);
+    const both = await compareBodies(kept(STAMP, `${STAMP}-1`), kept(STAMP, `${STAMP}-1`) + blockControl);
+    const neutral = await compareBodies(kept(NEUTRAL, 'data-other-1'), kept(NEUTRAL, 'data-other-1') + blockControl);
+    expect(rangeMarkers(both)).toEqual(rangeMarkers(plain));
+    expect(attributeValues(both, STAMP)).toEqual(['p=ins:3']);
+    expect(attributeValues(both, `${STAMP}-1`)).toEqual(['p=del:4']);
+    expect(normalised(normalised(both, STAMP), `${STAMP}-1`))
+      .toEqual(normalised(normalised(neutral, NEUTRAL), 'data-other-1'));
+  });
+
+  /** A one-section document whose default header holds `headerBody`. */
+  const withHeader = async (headerBody: string): Promise<Buffer> => {
+    const archive = await DocxArchive.load(await buildDocxFromBodyXml(paragraph('Body.'), [], { namespaces: { r: R_NS } }));
+    archive.setDocumentXml((await archive.getDocumentXml()).replace(
+      '<w:sectPr/>',
+      '<w:sectPr><w:headerReference w:type="default" r:id="rIdHeader"/></w:sectPr>',
+    ));
+    archive.setFile(
+      'word/_rels/document.xml.rels',
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        + `<Relationship Id="rIdHeader" Type="${R_NS}/header" Target="header1.xml"/></Relationships>`,
+    );
+    archive.setFile('word/header1.xml', `<?xml version="1.0"?><w:hdr xmlns:w="${W_MAIN}">${headerBody}</w:hdr>`);
+    return archive.save();
+  };
+
+  test('a changed header carrying the name is compared like one carrying a neutral attribute', async () => {
+    const result = await runPair(async (name) => [
+      await withHeader(paragraph('Story.') + hosts.paragraph(attribute(name, 'ins:77'))),
+      await withHeader(paragraph('Story edited.') + hosts.paragraph(attribute(name, 'ins:77'))),
+    ]);
+    expect(normalised(result.stamped, STAMP)).toEqual(normalised(result.neutral, NEUTRAL));
+    const header = parseXml(result.stamped['word/header1.xml']!);
+    expect(header.getElementsByTagNameNS(W_MAIN, 'ins').length).toBeGreaterThan(0);
+  });
+
+  test('revisionFidelity accepts a control carrying the name as it does a neutral attribute', async () => {
+    const result = await runPair(bodies(
+      (name) => paragraph('First.') + hosts.control(attribute(name, 'ins:77')),
+      (name) => paragraph('First changed.') + hosts.control(attribute(name, 'ins:77')),
+    ), { revisionFidelity: true });
+    expectLikeNeutral(result, 'revisionFidelity');
+  });
+
+  test('unchanged-run elision holds for a changed paragraph carrying the name', async () => {
+    const body = (changed: boolean, attr: string) => Array.from({ length: 80 }, (_, index) => index === 0
+      ? `<w:p${attr}><w:r><w:t>${changed ? 'Clause zero was changed here.' : 'Clause zero.'}</w:t></w:r></w:p>`
+      : paragraph(`Clause ${index} covers obligation number ${index} in full.`)).join('');
+    const result = await runPair(bodies(
+      (name) => body(false, attribute(name, 'ins:007')),
+      (name) => body(true, attribute(name, 'ins:007')),
+    ), { limits: { maxParagraphs: 50 } });
+    expectLikeNeutral(result, 'elision');
   });
 });
