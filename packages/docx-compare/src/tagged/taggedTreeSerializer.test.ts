@@ -1534,6 +1534,57 @@ describe('serializer revision wrapper attributes (#1911)', () => {
       `<w:ins xmlns:w="${W_NS}" w:id="5" w:author="Comparator" w:date="${DATE}"><x:r><x:t>gamma</x:t></x:r></w:ins></x:p></x:body>`,
     );
   });
+
+  // A section break added or removed is a paragraph-property difference.
+  // Tagged-tree construction records it as a paragraph-property delta and
+  // refuses a side written <x:pPr>, so neither section-break mark is reached
+  // with paragraph properties under another prefix. Identical x:pPr on both
+  // sides carry no delta, and with no break added or removed no mark is made.
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('refuses an added or removed section break whose paragraph properties use another prefix', () => {
+    const xParagraph = (value: string, properties = ''): string =>
+      `<x:p xmlns:x="${W_NS}">${properties}<x:r><x:t>${value}</x:t></x:r></x:p>`;
+    const xBreak = '<x:pPr><x:sectPr><x:pgSz x:w="10000" x:h="15840"/></x:sectPr></x:pPr>';
+    expect(() => serialize(xParagraph('One') + xParagraph('Two'), xParagraph('One', xBreak) + xParagraph('Two')))
+      .toThrow('property delta at paragraph scope carries <x:pPr> on the revised side, but paragraph scope is carried by <w:pPr>');
+    expect(() => serialize(xParagraph('One', xBreak) + xParagraph('Two'), xParagraph('One') + xParagraph('Two')))
+      .toThrow('property delta at paragraph scope carries <x:pPr> on the original side, but paragraph scope is carried by <w:pPr>');
+  });
+
+  // Construction checks only the paragraph-properties element's qualified
+  // name. Paragraph properties written <w:pPr> whose mark properties rebind
+  // `w` to another namespace pass, so the inserted mark of an added section
+  // break must declare `w` itself. The deleted mark sits in the boundary
+  // paragraph, which the serializer builds with the `w` prefix, so it never
+  // declares `w`.
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('pins the section-break marks when the mark properties rebind w', () => {
+    const OTHER_NS = 'urn:example:not-wml';
+    const xParagraph = (value: string, properties = ''): string =>
+      `<x:p xmlns:x="${W_NS}">${properties}<x:r><x:t>${value}</x:t></x:r></x:p>`;
+    const mark = `<x:rPr xmlns:w="${OTHER_NS}"><x:b/></x:rPr>`;
+    const output = serialize(
+      xParagraph('One', `<w:pPr>${mark}</w:pPr>`) + xParagraph('Two'),
+      xParagraph('One', `<w:pPr>${mark}<x:sectPr><x:pgSz x:w="10000" x:h="15840"/></x:sectPr></w:pPr>`) + xParagraph('Two'),
+    );
+    expect(wrappers(output)).toEqual([`rPr>w:ins ${W_DECLARATION} ${meta(6)}`, `rPr>w:del ${meta(7)}`]);
+    expect(Array.from(parseXml(output).getElementsByTagNameNS(W_NS, '*'))
+      .filter((element) => element.localName === 'ins' || element.localName === 'del')
+      .map((element) => [
+        `${(element.parentNode as Element).nodeName}>${element.nodeName}`,
+        ...Array.from(element.attributes, (attribute) => `${attribute.name}{${attribute.namespaceURI}}`),
+      ].join(' ')))
+      .toEqual([
+        `x:rPr>w:ins xmlns:w{http://www.w3.org/2000/xmlns/} w:id{${W_NS}} w:author{${W_NS}} w:date{${W_NS}}`,
+        `w:rPr>w:del w:id{${W_NS}} w:author{${W_NS}} w:date{${W_NS}}`,
+      ]);
+    expect(output).toContain(
+      `<x:rPr xmlns:w="${OTHER_NS}"><w:ins xmlns:w="${W_NS}" w:id="6" w:author="Comparator" w:date="${DATE}"/><x:b/></x:rPr>`,
+    );
+    expect(output).toContain(
+      `<w:p><w:pPr><w:rPr><w:del w:id="7" w:author="Comparator" w:date="${DATE}"/><x:b xmlns:x="${W_NS}"/></w:rPr></w:pPr></w:p>`,
+    );
+  });
 });
 
 /**
@@ -1688,13 +1739,18 @@ describe('serializer paragraph-mark run-property change records (#1911)', () => 
 /**
  * Characterisation of the `w:trPrChange` record that
  * `addGridRevisionCompanions` gives every row of a table whose grid changed.
- * Each table here differs only in a column width, so no row carries a row
- * property delta and every comparison `w:trPrChange` in the output comes
- * from that function. The cases pin the record's parent, attributes and
- * snapshot for row properties holding the children the snapshot treats
- * differently: none at all, a `w14` and a foreign child, a row-insertion or
- * row-deletion marker the comparison adds, an original pending row marker,
- * and a pending record of the row's own (which suppresses a new record).
+ * In every accepted case the tables differ in a column width and no aligned
+ * row differs in its row properties, so no row carries a row-property delta
+ * and every comparison `w:trPrChange` in the output comes from that
+ * function. The cases pin the record's parent, attributes and snapshot for
+ * row properties holding the children the snapshot treats differently: none
+ * at all, a `w14` and a foreign child, a row-insertion or row-deletion marker
+ * the comparison adds, an original pending row marker, and a pending record
+ * of the row's own (which suppresses a new record). Rows written with
+ * another prefix for WordprocessingML reach the function too when their row
+ * properties match on both sides, including rows that rebind `w` so the
+ * record must declare it itself; only a row-property difference under
+ * another prefix is refused, by tagged-tree construction.
  *
  * @see https://github.com/UseJunior/safe-docx/issues/1911
  */
@@ -1725,14 +1781,28 @@ describe('serializer grid-companion row-property change records (#1911)', () => 
         ...elementChildren(snapshot).map((child) => `${child.nodeName}{${namespaceLabel(child.namespaceURI)}}`),
       ]),
     ].join(' '));
-  /** The `w:trPr` around each `w:trPrChange` of the output, exactly as serialised. */
+  /**
+   * The row properties around each WordprocessingML `trPrChange` of the
+   * output, exactly as serialised, whatever prefix the row properties and the
+   * record are written with. Records and row properties are found by
+   * namespace and local name; their qualified names then locate the text.
+   */
   const rowPropertyTexts = (output: string): string[] => {
-    const texts: string[] = [];
-    const close = '</w:trPrChange></w:trPr>';
-    for (let record = output.indexOf('<w:trPrChange'); record >= 0; record = output.indexOf('<w:trPrChange', record + 1)) {
-      texts.push(output.slice(output.lastIndexOf('<w:trPr>', record), output.indexOf(close, record) + close.length));
-    }
-    return texts;
+    let from = 0;
+    return Array.from(parseXml(output).getElementsByTagNameNS(W_NS, 'trPrChange')).map((record) => {
+      const properties = record.parentNode as Element;
+      if (properties.namespaceURI !== W_NS || properties.localName !== 'trPr') {
+        throw new Error(`trPrChange outside row properties: ${properties.nodeName}`);
+      }
+      const start = output.indexOf(`<${record.nodeName}`, from);
+      from = start + 1;
+      const open = Math.max(
+        output.lastIndexOf(`<${properties.nodeName}>`, start),
+        output.lastIndexOf(`<${properties.nodeName} `, start),
+      );
+      const close = `</${record.nodeName}></${properties.nodeName}>`;
+      return output.slice(open, output.indexOf(close, start) + close.length);
+    });
   };
   const row = (properties: string, text: string): string =>
     `<w:tr>${properties}<w:tc><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Next ${text}</w:t></w:r></w:p></w:tc></w:tr>`;
@@ -1744,6 +1814,11 @@ describe('serializer grid-companion row-property change records (#1911)', () => 
   const attributes = (id: number): string => `w:id=${id}{W} w:author=Comparator{W} w:date=DATE{W}`;
   const attributesText = (id: number): string => `w:id="${id}" w:author="Comparator" w:date="DATE"`;
   const marker = (kind: 'ins' | 'del', id: number): string => `<w:${kind} ${attributesText(id)}/>`;
+  /** A row in a `w:tbl` whose WordprocessingML elements use the prefix `x`. */
+  const xRow = (rowDeclarations: string, properties: string, text: string): string =>
+    `<x:tr xmlns:x="${W_NS}"${rowDeclarations}>${properties}<x:tc><x:p><x:r><x:t>${text}</x:t></x:r></x:p></x:tc></x:tr>`;
+  const declaration = `xmlns:w=${W_NS}{http://www.w3.org/2000/xmlns/}`;
+  const declarationText = `xmlns:w="${W_NS}"`;
 
   const CASES: ReadonlyArray<{ label: string; pair: [string, string]; shapes: string[]; texts: string[] }> = [
     {
@@ -1795,6 +1870,47 @@ describe('serializer grid-companion row-property change records (#1911)', () => 
       shapes: ['w:trPr>w:trPrChange w:id=9{W} w:author=Earlier{W} w:date=2025-01-01T00:00:00Z{W} | w:trPr'],
       texts: ['<w:trPr><w:cantSplit/><w:trPrChange w:id="9" w:author="Earlier" w:date="2025-01-01T00:00:00Z"><w:trPr/></w:trPrChange></w:trPr>'],
     },
+    {
+      label: 'identical row properties written with another prefix (x:trPr on both sides)',
+      pair: widened(xRow('', '<x:trPr><x:cantSplit/></x:trPr>', 'Alpha')),
+      shapes: [`x:trPr>w:trPrChange ${attributes(14)} | w:trPr x:cantSplit{W}`],
+      texts: [`<x:trPr><x:cantSplit/><w:trPrChange ${attributesText(14)}><w:trPr><x:cantSplit/></w:trPr></w:trPrChange></x:trPr>`],
+    },
+    {
+      // `w` names another namespace on the row, so the record declares it.
+      label: 'identical x:trPr in a row that rebinds w (the record declares w itself)',
+      pair: widened(xRow(` xmlns:w="${OTHER_NS}"`, '<x:trPr><x:cantSplit/></x:trPr>', 'Alpha')),
+      shapes: [`x:trPr>w:trPrChange ${declaration} ${attributes(14)} | w:trPr x:cantSplit{W}`],
+      texts: [`<x:trPr><x:cantSplit/><w:trPrChange ${declarationText} ${attributesText(14)}><w:trPr><x:cantSplit/></w:trPr></w:trPrChange></x:trPr>`],
+    },
+    {
+      label: 'identical x:trPr that rebinds w itself (the record declares w itself)',
+      pair: widened(xRow('', `<x:trPr xmlns:w="${OTHER_NS}"><x:cantSplit/></x:trPr>`, 'Alpha')),
+      shapes: [`x:trPr>w:trPrChange ${declaration} ${attributes(14)} | w:trPr x:cantSplit{W}`],
+      texts: [`<x:trPr xmlns:w="${OTHER_NS}"><x:cantSplit/><w:trPrChange ${declarationText} ${attributesText(14)}><w:trPr><x:cantSplit/></w:trPr></w:trPrChange></x:trPr>`],
+    },
+    {
+      label: 'an x:tr without row properties (the function creates w:trPr)',
+      pair: widened(xRow('', '', 'Alpha')),
+      shapes: [`w:trPr>w:trPrChange ${attributes(12)} | w:trPr`],
+      texts: [`<w:trPr><w:trPrChange ${attributesText(12)}><w:trPr/></w:trPrChange></w:trPr>`],
+    },
+    {
+      // Two records: a changed allocation count or order renumbers the second.
+      label: 'two x:tr rows that rebind w, one with identical x:trPr and one without row properties',
+      pair: widened(
+        xRow(` xmlns:w="${OTHER_NS}"`, '<x:trPr><x:cantSplit/></x:trPr>', 'Alpha') +
+        xRow(` xmlns:w="${OTHER_NS}"`, '', 'Beta'),
+      ),
+      shapes: [
+        `x:trPr>w:trPrChange ${declaration} ${attributes(20)} | w:trPr x:cantSplit{W}`,
+        `w:trPr>w:trPrChange ${attributes(21)} | w:trPr`,
+      ],
+      texts: [
+        `<x:trPr><x:cantSplit/><w:trPrChange ${declarationText} ${attributesText(20)}><w:trPr><x:cantSplit/></w:trPr></w:trPrChange></x:trPr>`,
+        `<w:trPr ${declarationText}><w:trPrChange ${attributesText(21)}><w:trPr/></w:trPrChange></w:trPr>`,
+      ],
+    },
   ];
 
   for (const { label, pair, shapes, texts } of CASES) {
@@ -1806,10 +1922,14 @@ describe('serializer grid-companion row-property change records (#1911)', () => 
     });
   }
 
-  // Tagged-tree construction rejects row properties under a prefix other than
-  // `w`, so a record that must declare `w` itself cannot reach this function.
+  // The original row has no row properties and the revised row has
+  // x:cantSplit, so the rows differ in their row properties. Tagged-tree
+  // construction records that difference as a row-property delta and refuses
+  // it because the revised side is written <x:trPr>; the table never reaches
+  // the serializer. Identical row properties under another prefix carry no
+  // delta and are accepted (the cases above).
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.37
-  test('cannot receive row properties under another prefix', () => {
+  test('refuses a row-property difference written with another prefix during tagged-tree construction', () => {
     const rebound = `<x:tbl xmlns:x="${W_NS}" xmlns:w="${OTHER_NS}"><x:tblPr><x:tblW x:w="0" x:type="auto"/></x:tblPr><x:tblGrid><x:gridCol x:w="1500"/><x:gridCol x:w="2000"/></x:tblGrid><x:tr><x:trPr><x:cantSplit/></x:trPr><x:tc><x:p><x:r><x:t>Alpha</x:t></x:r></x:p></x:tc><x:tc><x:p><x:r><x:t>Next Alpha</x:t></x:r></x:p></x:tc></x:tr></x:tbl>`;
     expect(() => serialize(table(1000, row('', 'Alpha')), rebound))
       .toThrow('property delta at tableRow scope carries <x:trPr> on the revised side, but tableRow scope is carried by <w:trPr>');
