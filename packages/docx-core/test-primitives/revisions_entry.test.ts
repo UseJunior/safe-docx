@@ -52,7 +52,7 @@ const SHARED_WITH_ROOT = [
   'wrapSerializedContentWithIns',
 ];
 
-const ENTRY_ONLY: string[] = [];
+const ENTRY_ONLY: string[] = ['createPropertyChangeRecord'];
 
 describe('@usejunior/docx-core/revisions entry', () => {
   test('exports exactly the listed runtime names', () => {

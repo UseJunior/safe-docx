@@ -5539,7 +5539,7 @@ Exports: 4
 
 # Subpath `./revisions`
 
-Exports: 35
+Exports: 36
 
 ## `REVISION_ANNOTATION_ELEMENT_NAMES` (value)
 
@@ -5676,6 +5676,12 @@ Set<string>
 
 ```ts
 (content: string): string
+```
+
+## `createPropertyChangeRecord` (function)
+
+```ts
+(doc: Document, kind: PropertyChangeRecordKind, ctx: RevisionContext): Element
 ```
 
 ## `createRevisionContainer` (function)

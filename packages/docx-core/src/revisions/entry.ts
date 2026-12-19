@@ -37,6 +37,7 @@ export {
   buildTrPrBaseSnapshot,
   buildTrPrChangeElement,
   convertSerializedDeletionContent,
+  createPropertyChangeRecord,
   createRevisionContainer,
   createRevisionContext,
   formatDate,
