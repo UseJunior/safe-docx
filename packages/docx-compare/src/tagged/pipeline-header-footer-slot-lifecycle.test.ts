@@ -767,7 +767,7 @@ describe('row markers of a header table attached or dropped (#1911)', { timeout:
     return markers;
   };
 
-  for (const prefix of ['w', 'x']) {
+  for (const prefix of ['w', 'x', 'rebound']) {
     for (const direction of ['attached', 'dropped'] as const) {
       // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
       // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
@@ -783,6 +783,113 @@ describe('row markers of a header table attached or dropped (#1911)', { timeout:
         // the second row's own x:trPr leaves the declaration to the marker.
         const declare = prefix === 'w' ? '' : `xmlns:w=${W_NS} `;
         expect(await rowMarkers(result.document)).toEqual([`${kind} ${meta(10)}`, `${kind} ${declare}${meta(11)}`]);
+      });
+    }
+  }
+});
+
+/**
+ * Characterisation of the paragraph-mark `w:rPrChange` record of a header's
+ * final paragraph when the header is attached or dropped, tracked against a
+ * blank story (`trackFinalParagraphPropertiesAgainstBlank`): the attached
+ * header's record has an empty snapshot, the dropped header's record holds
+ * the formatting moved out of the mark, including a `w14` child and a
+ * foreign-namespace element named `rPrChange`. Each case pins the record's
+ * parent, name, every attribute in order with its namespace and value, and
+ * the exact serialised record. In the `rebound` cases the mark is an `x:rPr`
+ * that binds `w` to another namespace, so the record declares `w` itself and
+ * an attribute outside the WordprocessingML namespace would serialise
+ * differently. (In a part whose prefix is `x` throughout, the lifecycle adds
+ * a second, `w`-prefixed `pPr` and no record is built; that case is not
+ * pinned here.) Pinned before the record's construction moved to docx-core's
+ * emitter.
+ *
+ * @see https://github.com/UseJunior/safe-docx/issues/1911
+ */
+describe('paragraph-mark run-property change record of a header attached or dropped (#1911)', { timeout: LOAD_SENSITIVE_TIMEOUT_MS }, () => {
+  const W14_NS = 'http://schemas.microsoft.com/office/word/2010/wordml';
+  const OTHER_NS = 'urn:example:not-wml';
+  const XMLNS_NS = 'http://www.w3.org/2000/xmlns/';
+  const namespaceLabel = (uri: string | null): string =>
+    uri === W_NS ? 'W' : uri === XMLNS_NS ? 'xmlns' : String(uri);
+  const elementChildren = (element: Element): Element[] =>
+    Array.from(element.childNodes).filter((node): node is Element => node.nodeType === 1);
+  /**
+   * For every WordprocessingML `rPrChange` in the result's header parts, in
+   * part and document order: its shape (`part parent>name
+   * attr=value{namespace} ... | snapshot children`) and its exact serialised
+   * text.
+   */
+  const records = async (document: Buffer): Promise<{ shapes: string[]; texts: string[] }> => {
+    const archive = await DocxArchive.load(document);
+    const shapes: string[] = [];
+    const texts: string[] = [];
+    const close = '</w:rPrChange>';
+    for (const name of archive.listFiles().filter((path) => path.startsWith('word/header')).sort()) {
+      const xml = (await archive.getFile(name))!;
+      for (const record of Array.from(parseXml(xml).getElementsByTagNameNS(W_NS, 'rPrChange'))) {
+        shapes.push([
+          `${name} ${(record.parentNode as Element).nodeName}>${record.nodeName}`,
+          ...Array.from(record.attributes, (attribute) =>
+            `${attribute.name}=${attribute.value}{${namespaceLabel(attribute.namespaceURI)}}`),
+          '|',
+          ...elementChildren(record).flatMap((snapshot) => [
+            snapshot.nodeName,
+            ...elementChildren(snapshot).map((child) => `${child.nodeName}{${namespaceLabel(child.namespaceURI)}}`),
+          ]),
+        ].join(' '));
+      }
+      for (let start = xml.indexOf('<w:rPrChange'); start >= 0; start = xml.indexOf('<w:rPrChange', start + 1)) {
+        texts.push(xml.slice(start, xml.indexOf(close, start) + close.length));
+      }
+    }
+    return { shapes, texts };
+  };
+  const glyphs = (bold: string): string =>
+    `${bold}<w14:ligatures xmlns:w14="${W14_NS}" w14:val="standard"/><o:rPrChange xmlns:o="${OTHER_NS}"/>`;
+  const glyphShapes = (bold: string): string => `${bold}{W} w14:ligatures{${W14_NS}} o:rPrChange{${OTHER_NS}}`;
+  const MARKS = {
+    w: `<w:rPr>${glyphs('<w:b/>')}</w:rPr>`,
+    rebound: `<x:rPr xmlns:x="${W_NS}" xmlns:w="${OTHER_NS}">${glyphs('<x:b/>')}</x:rPr>`,
+  };
+  const attributes = 'w:id=8{W} w:author=Comparison{W} w:date=2026-11-13T00:00:00Z{W}';
+  const attributesText = 'w:id="8" w:author="Comparison" w:date="2026-11-13T00:00:00Z"';
+  const declaration = `xmlns:w=${W_NS}{xmlns} `;
+  const declarationText = `xmlns:w="${W_NS}" `;
+  const EXPECTED: Record<keyof typeof MARKS, Record<'attached' | 'dropped', { shapes: string[]; texts: string[] }>> = {
+    w: {
+      attached: {
+        shapes: [`word/header1.xml w:rPr>w:rPrChange ${attributes} | w:rPr`],
+        texts: [`<w:rPrChange ${attributesText}><w:rPr/></w:rPrChange>`],
+      },
+      dropped: {
+        shapes: [`word/header2.xml w:rPr>w:rPrChange ${attributes} | w:rPr ${glyphShapes('w:b')}`],
+        texts: [`<w:rPrChange ${attributesText}><w:rPr>${glyphs('<w:b/>')}</w:rPr></w:rPrChange>`],
+      },
+    },
+    rebound: {
+      attached: {
+        shapes: [`word/header1.xml x:rPr>w:rPrChange ${declaration}${attributes} | w:rPr`],
+        texts: [`<w:rPrChange ${declarationText}${attributesText}><w:rPr/></w:rPrChange>`],
+      },
+      dropped: {
+        shapes: [`word/header2.xml x:rPr>w:rPrChange ${declaration}${attributes} | w:rPr ${glyphShapes('x:b')}`],
+        texts: [`<w:rPrChange ${declarationText}${attributesText}><w:rPr>${glyphs('<x:b/>')}</w:rPr></w:rPrChange>`],
+      },
+    },
+  };
+
+  for (const markKind of ['w', 'rebound'] as const) {
+    for (const direction of ['attached', 'dropped'] as const) {
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.30
+      test(`pins the final paragraph's mark record of a header ${direction}, mark ${markKind}`, async () => {
+        const header = story('rIdH', 'header', 'header1.xml',
+          `<w:p><w:pPr><w:jc w:val="center"/>${MARKS[markKind]}</w:pPr><w:r><w:t>Notice</w:t></w:r></w:p>`);
+        const withHeader = await packageWith(paragraph('Body'), ref('header', 'rIdH'), [header]);
+        const withoutHeader = await packageWith(paragraph('Body, revised'), '', []);
+        const [original, revised] = direction === 'attached' ? [withoutHeader, withHeader] : [withHeader, withoutHeader];
+        const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+        expect(await records(result.document)).toEqual(EXPECTED[markKind][direction]);
       });
     }
   }

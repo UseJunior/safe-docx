@@ -1534,3 +1534,138 @@ describe('serializer revision wrapper attributes (#1911)', () => {
     );
   });
 });
+
+/**
+ * Characterisation of the paragraph-mark `w:rPrChange` records the serializer
+ * builds from a snapshot it has already filtered: the record that carries a
+ * whole-paragraph deletion's or insertion's mark formatting to its
+ * predecessor (#1664, both the `del` and the `ins` branch) and the record of
+ * a paragraph mark whose formatting changed. Each case pins the record's
+ * parent, name, every attribute in order with its namespace and value, and
+ * the exact serialised record with its snapshot children. Two cases put the
+ * record under an `x:rPr` that binds `w` to another namespace, so the record
+ * must declare `w` itself and an attribute outside the WordprocessingML
+ * namespace would serialise differently. Pinned before the records'
+ * construction moved to docx-core's emitter.
+ *
+ * @see https://github.com/UseJunior/safe-docx/issues/1911
+ */
+describe('serializer paragraph-mark run-property change records (#1911)', () => {
+  const DATE = '2026-12-18T00:00:00Z';
+  const W14_NS = 'http://schemas.microsoft.com/office/word/2010/wordml';
+  const OTHER_NS = 'urn:example:not-wml';
+  const XMLNS_NS = 'http://www.w3.org/2000/xmlns/';
+  const serialize = (originalXml: string, revisedXml: string): string => {
+    const body = (xml: string): Element => parseXml(
+      `<w:document xmlns:w="${W_NS}"><w:body>${xml}</w:body></w:document>`,
+    ).getElementsByTagNameNS(W_NS, 'body')[0]!;
+    const original = body(originalXml);
+    const revised = body(revisedXml);
+    const constructed = constructTaggedTree(original, revised);
+    return serializeTaggedTree(constructed.tree, createPreservePlan(original, revised, constructed.tree, {
+      author: 'Comparator', date: DATE,
+    }), { moves: constructed.moves });
+  };
+  const namespaceLabel = (uri: string | null): string =>
+    uri === W_NS ? 'W' : uri === XMLNS_NS ? 'xmlns' : String(uri);
+  /**
+   * `parent>name attr=value{namespace} ... | snapshot children` for every
+   * WordprocessingML `rPrChange` in the output, in document order.
+   */
+  const recordShapes = (output: string): string[] =>
+    Array.from(parseXml(output).getElementsByTagNameNS(W_NS, 'rPrChange')).map((record) => [
+      `${(record.parentNode as Element).nodeName}>${record.nodeName}`,
+      ...Array.from(record.attributes, (attribute) =>
+        `${attribute.name}=${attribute.value}{${namespaceLabel(attribute.namespaceURI)}}`),
+      '|',
+      ...elementChildren(record).flatMap((snapshot) => [
+        snapshot.nodeName,
+        ...elementChildren(snapshot).map((child) => `${child.nodeName}{${namespaceLabel(child.namespaceURI)}}`),
+      ]),
+    ].join(' '));
+  /** Each `<w:rPrChange ...>...</w:rPrChange>` substring of the output, exactly as serialised. */
+  const recordTexts = (output: string): string[] => {
+    const texts: string[] = [];
+    const close = '</w:rPrChange>';
+    for (let start = output.indexOf('<w:rPrChange'); start >= 0; start = output.indexOf('<w:rPrChange', start + 1)) {
+      texts.push(output.slice(start, output.indexOf(close, start) + close.length));
+    }
+    return texts;
+  };
+  const paragraph = (value: string, properties = ''): string =>
+    `<w:p>${properties ? `<w:pPr>${properties}</w:pPr>` : ''}<w:r><w:t xml:space="preserve">${value}</w:t></w:r></w:p>`;
+  const noteParagraph = (value: string, properties: string): string =>
+    `<w:p><w:pPr>${properties}</w:pPr><w:r><w:t xml:space="preserve">${value}</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r></w:p>`;
+  const table = '<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl>';
+  /** A mark whose `w` prefix is bound to another namespace, so a record under it declares `w`. */
+  const reboundMark = (inner: string): string => `<x:rPr xmlns:x="${W_NS}" xmlns:w="${OTHER_NS}">${inner}</x:rPr>`;
+  /** Formatting with a `w14` child and a child in a foreign namespace. */
+  const glyphs = `<w:b/><w14:ligatures xmlns:w14="${W14_NS}" w14:val="standard"/><o:extra xmlns:o="${OTHER_NS}"/>`;
+  const glyphShapes = `w:b{W} w14:ligatures{${W14_NS}} o:extra{${OTHER_NS}}`;
+  const attributes = (id: number): string =>
+    `w:id=${id}{W} w:author=Comparator{W} w:date=${DATE}{W}`;
+  const attributesText = (id: number): string => `w:id="${id}" w:author="Comparator" w:date="${DATE}"`;
+  const keep = 'Keep this paragraph';
+
+  const CASES: ReadonlyArray<{ label: string; original: string; revised: string; shapes: string[]; texts: string[] }> = [
+    {
+      label: 'a changed paragraph mark whose original formatting has w14 and foreign children',
+      original: paragraph('Same', `<w:rPr>${glyphs}</w:rPr>`),
+      revised: paragraph('Same', '<w:rPr><w:i/></w:rPr>'),
+      shapes: [`w:rPr>w:rPrChange ${attributes(3)} | w:rPr ${glyphShapes}`],
+      texts: [`<w:rPrChange ${attributesText(3)}><w:rPr>${glyphs}</w:rPr></w:rPrChange>`],
+    },
+    {
+      label: 'a paragraph mark that gains formatting (empty snapshot)',
+      original: paragraph('Same'),
+      revised: paragraph('Same', '<w:rPr><w:b/></w:rPr>'),
+      shapes: [`w:rPr>w:rPrChange ${attributes(3)} | w:rPr`],
+      texts: [`<w:rPrChange ${attributesText(3)}><w:rPr/></w:rPrChange>`],
+    },
+    {
+      label: 'a changed paragraph mark under a mark that rebinds w',
+      original: paragraph('Same', '<w:rPr><w:b/></w:rPr>'),
+      revised: paragraph('Same', reboundMark('<x:i/>')),
+      shapes: [`x:rPr>w:rPrChange xmlns:w=${W_NS}{xmlns} ${attributes(3)} | w:rPr w:b{W}`],
+      texts: [`<w:rPrChange xmlns:w="${W_NS}" ${attributesText(3)}><w:rPr><w:b/></w:rPr></w:rPrChange>`],
+    },
+    {
+      // The original's pending record is kept as written; no new record is built.
+      label: 'a changed paragraph mark whose original carries its own record',
+      original: paragraph('Same', '<w:rPr><w:b/><w:rPrChange w:id="90" w:author="Earlier" w:date="2025-01-01T00:00:00Z"><w:rPr/></w:rPrChange></w:rPr>'),
+      revised: paragraph('Same', '<w:rPr><w:i/></w:rPr>'),
+      shapes: ['w:rPr>w:rPrChange w:id=90{W} w:author=Earlier{W} w:date=2025-01-01T00:00:00Z{W} | w:rPr'],
+      texts: ['<w:rPrChange w:id="90" w:author="Earlier" w:date="2025-01-01T00:00:00Z"><w:rPr/></w:rPrChange>'],
+    },
+    {
+      label: 'a deleted paragraph before a table whose mark formats differently from its predecessor',
+      original: paragraph(keep) + paragraph('Gone paragraph text here', `<w:rPr>${glyphs}</w:rPr>`) + table,
+      revised: paragraph(keep) + table,
+      shapes: [`w:rPr>w:rPrChange ${attributes(14)} | w:rPr ${glyphShapes}`],
+      texts: [`<w:rPrChange ${attributesText(14)}><w:rPr>${glyphs}</w:rPr></w:rPrChange>`],
+    },
+    {
+      label: 'a deleted paragraph before a table whose mark rebinds w',
+      original: paragraph(keep) + paragraph('Gone paragraph text here', reboundMark('<x:b/>')) + table,
+      revised: paragraph(keep) + table,
+      shapes: [`x:rPr>w:rPrChange xmlns:w=${W_NS}{xmlns} ${attributes(14)} | w:rPr x:b{W}`],
+      texts: [`<w:rPrChange xmlns:w="${W_NS}" ${attributesText(14)}><w:rPr><x:b/></w:rPr></w:rPrChange>`],
+    },
+    {
+      label: 'an inserted paragraph with a note reference before a table whose mark formats differently from its predecessor',
+      original: paragraph(keep, '<w:rPr><w:i/></w:rPr>') + table,
+      revised: paragraph(keep, '<w:rPr><w:i/></w:rPr>') + noteParagraph('Brand new paragraph text', '<w:rPr><w:b/></w:rPr>') + table,
+      shapes: [`w:rPr>w:rPrChange ${attributes(15)} | w:rPr w:i{W}`],
+      texts: [`<w:rPrChange ${attributesText(15)}><w:rPr><w:i/></w:rPr></w:rPrChange>`],
+    },
+  ];
+
+  for (const { label, original, revised, shapes, texts } of CASES) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.30
+    test(`pins the record of: ${label}`, () => {
+      const output = serialize(original, revised);
+      expect(recordShapes(output)).toEqual(shapes);
+      expect(recordTexts(output)).toEqual(texts);
+    });
+  }
+});

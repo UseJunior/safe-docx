@@ -1,4 +1,5 @@
 import {
+  buildRPrChangeElement,
   createRevisionContainer,
   createRevisionContext,
   createRevisionIdState,
@@ -34,6 +35,33 @@ export function createTrackChangeWrapper(
   return createRevisionContainer(
     document,
     kind,
+    createRevisionContext({ author, date, idState: createRevisionIdState(id) }),
+  ) as WmlElement;
+}
+
+/**
+ * A `w:rPrChange` record whose snapshot holds copies of `snapshot`'s
+ * children, built by docx-core's emitter in `snapshot`'s owner document with
+ * the namespaced `w:id`, `w:author` and `w:date` attributes in that order.
+ *
+ * The caller passes a `w:rPr` snapshot it has already built and filtered;
+ * the emitter copies its children into a fresh `w:rPr`, leaving out only a
+ * WordprocessingML `rPrChange`, which every caller has already excluded.
+ * `snapshot` itself is not placed. The identifier and the date string are
+ * handled as in {@link createTrackChangeWrapper}. The caller places the
+ * record and adds any private marker attributes after it.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.30
+ * @see https://github.com/UseJunior/safe-docx/issues/1911
+ */
+export function createRunPropertyChangeRecord(
+  snapshot: Element,
+  id: number,
+  author: string,
+  date: string,
+): WmlElement {
+  return buildRPrChangeElement(
+    snapshot,
     createRevisionContext({ author, date, idState: createRevisionIdState(id) }),
   ) as WmlElement;
 }
