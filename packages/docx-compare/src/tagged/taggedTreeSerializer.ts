@@ -95,7 +95,9 @@ export const COMPARISON_REVISION_ATTRIBUTE = 'data-safe-docx-comparison-revision
  * Private marker on a run that word refinement kept as common text but
  * whose direct formatting changed (#937): its `w:rPrChange` is a format
  * change the tagged tree does not see, so the statistics count it from the
- * published story. Stripped with the revision markers.
+ * published story. Stripped with the revision markers. This constant is only
+ * the base name: each serialization writes the mark under a name derived from
+ * it that no input element of the story carries (#1953).
  */
 export const COMPARISON_FORMAT_FRAGMENT_ATTRIBUTE = 'data-safe-docx-comparison-format-fragment';
 const DIRECT_PROPERTY_BY_CONTAINER: Readonly<Record<string, string>> = {
