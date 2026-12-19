@@ -5539,7 +5539,7 @@ Exports: 4
 
 # Subpath `./revisions`
 
-Exports: 36
+Exports: 40
 
 ## `REVISION_ANNOTATION_ELEMENT_NAMES` (value)
 
@@ -5678,6 +5678,18 @@ Set<string>
 (content: string): string
 ```
 
+## `createCustomXmlRangeStart` (function)
+
+```ts
+(doc: Document, kind: "customXmlInsRangeStart" | "customXmlDelRangeStart" | "customXmlMoveFromRangeStart" | "customXmlMoveToRangeStart", ctx: RevisionContext): Element
+```
+
+## `createMoveRangeStart` (function)
+
+```ts
+(doc: Document, kind: "moveFromRangeStart" | "moveToRangeStart", name: string, ctx: RevisionContext): Element
+```
+
 ## `createPropertyChangeRecord` (function)
 
 ```ts
@@ -5700,6 +5712,18 @@ Set<string>
 
 ```ts
 (startId?: number): RevisionIdState
+```
+
+## `createRevisionRangeEnd` (function)
+
+```ts
+(doc: Document, kind: "moveFromRangeEnd" | "moveToRangeEnd" | "customXmlInsRangeEnd" | "customXmlDelRangeEnd" | "customXmlMoveFromRangeEnd" | "customXmlMoveToRangeEnd", id: number): Element
+```
+
+## `createTableGridChangeRecord` (function)
+
+```ts
+(doc: Document, ctx: RevisionContext): Element
 ```
 
 ## `enumerateSelectedHeaderFooterPartPaths` (function)

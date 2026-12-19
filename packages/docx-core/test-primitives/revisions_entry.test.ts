@@ -52,7 +52,13 @@ const SHARED_WITH_ROOT = [
   'wrapSerializedContentWithIns',
 ];
 
-const ENTRY_ONLY: string[] = ['createPropertyChangeRecord'];
+const ENTRY_ONLY: string[] = [
+  'createCustomXmlRangeStart',
+  'createMoveRangeStart',
+  'createPropertyChangeRecord',
+  'createRevisionRangeEnd',
+  'createTableGridChangeRecord',
+];
 
 describe('@usejunior/docx-core/revisions entry', () => {
   test('exports exactly the listed runtime names', () => {
