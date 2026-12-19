@@ -10,7 +10,11 @@ import { describe, expect, test } from 'vitest';
  * `@usejunior/docx-core/<sub>` to `.../src/index.ts/<sub>` and fails to resolve.
  */
 const repoRoot = resolve(import.meta.dirname, '../../..');
-const BARE_ALIAS = "'@usejunior/docx-core':";
+
+/** True when `text` has an alias key for `specifier`, quoted either way. */
+function hasAliasKey(text: string, specifier: string): boolean {
+  return text.includes(`'${specifier}':`) || text.includes(`"${specifier}":`);
+}
 
 /**
  * Every tracked file that aliases the bare package to source. Keep in sync;
@@ -23,15 +27,21 @@ const ALIASING_CONFIGS = [
   'site/prototype/build.mjs',
 ];
 
-/** Subpaths that need no source alias: the root itself, Node-only and metadata. */
+/**
+ * Subpaths that need no source alias: the root itself, the package metadata,
+ * and `./node`, which no source-aliased module graph imports today (an import
+ * of it under these configurations would fail to resolve, not pass silently).
+ */
 const NOT_ALIASED = new Set(['.', './node', './package.json']);
 
 function candidateConfigFiles(): string[] {
   const tracked = execFileSync('git', ['ls-files'], { cwd: repoRoot, encoding: 'utf8' }).split('\n');
+  // Any tool configuration (vitest, vite, esbuild, tsup, rollup, ...) and the
+  // site-style build scripts. Not every tracked file: scripts that list
+  // package names as object keys are not aliases.
   return tracked.filter((file) => {
     const base = file.split('/').at(-1) ?? '';
-    return base.startsWith('vitest') && base.includes('.config.')
-      || base.startsWith('vite.config.')
+    return base.includes('.config.')
       || base === 'build.mjs' || base === 'build.js' || base === 'build.ts';
   });
 }
@@ -39,7 +49,7 @@ function candidateConfigFiles(): string[] {
 describe('docx-core subpath aliases', () => {
   test('the list of aliasing configurations is complete', () => {
     const found = candidateConfigFiles()
-      .filter((file) => readFileSync(resolve(repoRoot, file), 'utf8').includes(BARE_ALIAS))
+      .filter((file) => hasAliasKey(readFileSync(resolve(repoRoot, file), 'utf8'), '@usejunior/docx-core'))
       .sort();
     expect(found).toEqual([...ALIASING_CONFIGS].sort());
   });
@@ -51,8 +61,8 @@ describe('docx-core subpath aliases', () => {
     for (const file of ALIASING_CONFIGS) {
       const text = readFileSync(resolve(repoRoot, file), 'utf8');
       for (const subpath of subpaths) {
-        const key = `'@usejunior/docx-core/${subpath.slice(2)}':`;
-        expect(text.includes(key), `${file} lacks an alias for ${key}`).toBe(true);
+        const specifier = `@usejunior/docx-core/${subpath.slice(2)}`;
+        expect(hasAliasKey(text, specifier), `${file} lacks an alias for '${specifier}'`).toBe(true);
       }
     }
   });
