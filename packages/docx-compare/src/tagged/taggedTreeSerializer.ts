@@ -1648,10 +1648,11 @@ function markWholeBlockContainer(
   kind: 'ins' | 'del',
   allocateRevision: () => ComparisonRevision,
   operationIds: readonly string[],
+  stampAttribute: string,
   outermost = true,
 ): WmlElement {
   if (outermost) {
-    container.setAttribute(CONTAINER_RANGE_ATTRIBUTE, `${kind}:${allocateRevision().id}`);
+    container.setAttribute(stampAttribute, `${kind}:${allocateRevision().id}`);
   }
   const content = container.localName === 'sdt'
     ? childElements(container)
@@ -1665,7 +1666,7 @@ function markWholeBlockContainer(
     } else if (child.localName === 'tbl') {
       markWholeTable(child, kind, allocateRevision(), allocateRevision, operationIds);
     } else if (isBlockContainer(child)) {
-      markWholeBlockContainer(child, kind, allocateRevision, operationIds, false);
+      markWholeBlockContainer(child, kind, allocateRevision, operationIds, stampAttribute, false);
     }
   }
   return container;
@@ -1673,6 +1674,28 @@ function markWholeBlockContainer(
 
 /** Private stamp `markWholeBlockContainer` leaves on a whole inserted or deleted container. */
 const CONTAINER_RANGE_ATTRIBUTE = 'data-sdx-container-range';
+
+/**
+ * The attribute name this serialization stamps whole containers with: the
+ * constant, or the constant with the first numeric suffix that no element of
+ * `roots` carries. Every element the serializer emits is a clone of an element
+ * of `roots` or one it creates, so an attribute an input already carries is
+ * never read as the stamp; it stays an unknown attribute like any other (#1953).
+ */
+function containerRangeAttributeFor(roots: readonly Element[]): string {
+  const taken = new Set<string>();
+  for (const root of roots) {
+    for (const element of [root, ...Array.from(root.getElementsByTagName('*'))]) {
+      for (const attribute of Array.from(element.attributes)) {
+        if (attribute.name.startsWith(CONTAINER_RANGE_ATTRIBUTE)) taken.add(attribute.name);
+      }
+    }
+  }
+  for (let suffix = 0; ; suffix += 1) {
+    const name = suffix === 0 ? CONTAINER_RANGE_ATTRIBUTE : `${CONTAINER_RANGE_ATTRIBUTE}-${suffix}`;
+    if (!taken.has(name)) return name;
+  }
+}
 
 /**
  * Bracket every stamped whole inserted or deleted block container with
@@ -1690,12 +1713,16 @@ const CONTAINER_RANGE_ATTRIBUTE = 'data-sdx-container-range';
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.7
  * @see https://github.com/UseJunior/safe-docx/issues/1471
  */
-function emitContainerRangeMarkers(root: WmlElement, attribution: Omit<ComparisonRevision, 'id'>): void {
+function emitContainerRangeMarkers(
+  root: WmlElement,
+  attribution: Omit<ComparisonRevision, 'id'>,
+  stampAttribute: string,
+): void {
   const stamped = [root, ...Array.from(root.getElementsByTagName('*'))]
-    .filter((element) => element.hasAttribute(CONTAINER_RANGE_ATTRIBUTE)) as WmlElement[];
+    .filter((element) => element.hasAttribute(stampAttribute)) as WmlElement[];
   for (const container of stamped) {
-    const [kind, id] = container.getAttribute(CONTAINER_RANGE_ATTRIBUTE)!.split(':') as ['ins' | 'del', string];
-    container.removeAttribute(CONTAINER_RANGE_ATTRIBUTE);
+    const [kind, id] = container.getAttribute(stampAttribute)!.split(':') as ['ins' | 'del', string];
+    container.removeAttribute(stampAttribute);
     const parent = container.parentNode;
     if (!parent || container === root) continue;
     const name = kind === 'ins' ? 'Ins' : 'Del';
@@ -3133,6 +3160,7 @@ function emitNode(
   originalBookmarkIds: Map<string, string>,
   splitBookmarkIds: ReadonlySet<string>,
   revisionGrouping: RevisionGroupingPolicy,
+  containerRangeAttribute: string,
 ): WmlElement {
   const nodeRevision = allocateRevision();
   const base = cloneElement(representative(node, node.tag === 'original' ? 'original' : node.tag === 'revised' ? 'revised' : bothSide)!);
@@ -3209,7 +3237,7 @@ function emitNode(
         if (child.paragraphJoin.members[0] === child) {
           appendAll(emitted, emitParagraphJoin(child.paragraphJoin, (part) => emitNode(
             part, plan, 'revised', moves, allocateRevision, allocateBookmarkId,
-            originalBookmarkIds, splitBookmarkIds, revisionGrouping,
+            originalBookmarkIds, splitBookmarkIds, revisionGrouping, containerRangeAttribute,
           ), allocateRevision));
         }
         continue;
@@ -3304,7 +3332,7 @@ function emitNode(
                 index: end,
                 side: candidate.tag,
                 offset: textLength[candidate.tag],
-                build: () => emitNode(candidate, plan, 'revised', moves, allocateRevision, allocateBookmarkId, originalBookmarkIds, splitBookmarkIds, revisionGrouping),
+                build: () => emitNode(candidate, plan, 'revised', moves, allocateRevision, allocateBookmarkId, originalBookmarkIds, splitBookmarkIds, revisionGrouping, containerRangeAttribute),
               });
               end++;
               continue;
@@ -3352,9 +3380,9 @@ function emitNode(
       if (relation) {
         const direction = relation.source === child ? 'From' : 'To';
         emitted.push(moveMarker(base.ownerDocument!, relation, direction, 'Start', plan.comparison));
-        emitted.push(emitNode(child, plan, 'revised', moves, allocateRevision, allocateBookmarkId, originalBookmarkIds, splitBookmarkIds, revisionGrouping));
+        emitted.push(emitNode(child, plan, 'revised', moves, allocateRevision, allocateBookmarkId, originalBookmarkIds, splitBookmarkIds, revisionGrouping, containerRangeAttribute));
         emitted.push(moveMarker(base.ownerDocument!, relation, direction, 'End', plan.comparison));
-      } else emitted.push(emitNode(child, plan, 'revised', moves, allocateRevision, allocateBookmarkId, originalBookmarkIds, splitBookmarkIds, revisionGrouping));
+      } else emitted.push(emitNode(child, plan, 'revised', moves, allocateRevision, allocateBookmarkId, originalBookmarkIds, splitBookmarkIds, revisionGrouping, containerRangeAttribute));
     }
     replaceElementChildren(base, tableChildrenInSchemaOrder(base, rowChildrenInSchemaOrder(base, emitted)));
     if (tableGridRecord === 'comparison' || tableGridRecord === 'preserved') {
@@ -3427,7 +3455,7 @@ function emitNode(
     }
     if (isBlockContainer(base)) {
       return wrapPreserved(markWholeBlockContainer(
-        base, 'del', allocateRevision, operationProvenance(node),
+        base, 'del', allocateRevision, operationProvenance(node), containerRangeAttribute,
       ), entry.originalStack);
     }
     return wrapPreserved(wrapRevision(
@@ -3467,7 +3495,7 @@ function emitNode(
     }
     if (isBlockContainer(base)) {
       return wrapPreserved(markWholeBlockContainer(
-        base, 'ins', allocateRevision, operationProvenance(node),
+        base, 'ins', allocateRevision, operationProvenance(node), containerRangeAttribute,
       ), entry.revisedStack);
     }
     return wrapPreserved(wrapRevision(
@@ -3573,6 +3601,7 @@ export function serializeTaggedTree(
   };
   findSplitBookmarkIds(tree);
   const revisionGrouping = options.revisionGrouping ?? DEFAULT_COMPARE_REVISION_GROUPING;
+  const containerRangeAttribute = containerRangeAttributeFor(representatives);
   const emitted = emitNode(
     tree,
     plan,
@@ -3583,8 +3612,9 @@ export function serializeTaggedTree(
     originalBookmarkIds,
     splitBookmarkIds,
     revisionGrouping,
+    containerRangeAttribute,
   );
-  emitContainerRangeMarkers(emitted, plan.comparison);
+  emitContainerRangeMarkers(emitted, plan.comparison, containerRangeAttribute);
   splitRunsAroundRevisionWrappers(emitted, allocateRevision);
   splitLayeredRunFormatting(emitted, {
     isComparisonRecord: (record) => record.hasAttribute(COMPARISON_REVISION_ATTRIBUTE),
