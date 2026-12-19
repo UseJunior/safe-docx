@@ -102,6 +102,19 @@ in a browser-like context without Node globals. It also checks hash compatibilit
 The Node entry installs native crypto behind the same digest primitive to retain
 throughput on media-heavy documents. The portable graph uses synchronous JavaScript.
 
+### Tracked-change entry
+
+`@usejunior/docx-core/revisions` holds the tracked-change (revision) building
+blocks that comparison and the MCP server use: revision vocabularies, story-part
+paths, revision ids and the builders for `w:ins`, `w:del` and property-change
+records. Today it exports only names the package root already exports, as the
+same bindings; the root keeps all of them. New revision plumbing is exported
+from this entry only, and `API_REPORT.md` lists the entry's names.
+
+```ts
+import { createRevisionContext, wrapElementWithIns } from '@usejunior/docx-core/revisions';
+```
+
 ### Runtime revision fidelity
 
 `assertRevisionFidelity({ source, intended, output })` checks both effective

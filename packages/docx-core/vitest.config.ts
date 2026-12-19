@@ -13,6 +13,9 @@ const __dirname = dirname(__filename);
 export default defineConfig({
   resolve: {
     alias: {
+      // Subpath aliases must precede the bare package alias, which would
+      // otherwise rewrite '@usejunior/docx-core/revisions' to '<root>/index.ts/revisions'.
+      '@usejunior/docx-core/revisions': resolve(__dirname, 'src/revisions/entry.ts'),
       '@usejunior/docx-core': resolve(__dirname, 'src/index.ts'),
       '@usejunior/docx-compare': resolve(__dirname, '../docx-compare/src/index.ts'),
     },
