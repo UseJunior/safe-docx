@@ -342,3 +342,71 @@ export async function buildDocxFromBodyXml(
 
   return (await zip.generateAsync({ type: 'nodebuffer' })) as Buffer;
 }
+
+/**
+ * A one-section document holding `bodyXml` whose `sectPr` selects a default
+ * header holding `headerInnerXml` (the children of `w:hdr`). The header part
+ * declares only the `w` namespace.
+ */
+export async function buildDocxWithDefaultHeaderXml(bodyXml: string, headerInnerXml: string): Promise<Buffer> {
+  const relationshipsNs = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  const base = await buildDocxFromBodyXml(bodyXml, [], { namespaces: { r: relationshipsNs } });
+  const zip = await JSZip.loadAsync(base);
+  const documentXml = await zip.file('word/document.xml')!.async('string');
+  zip.file('word/document.xml', documentXml.replace(
+    '<w:sectPr/>',
+    '<w:sectPr><w:headerReference w:type="default" r:id="rIdHeader"/></w:sectPr>',
+  ), { createFolders: false });
+  zip.file(
+    'word/_rels/document.xml.rels',
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+      + `<Relationship Id="rIdHeader" Type="${relationshipsNs}/header" Target="header1.xml"/></Relationships>`,
+    { createFolders: false },
+  );
+  zip.file(
+    'word/header1.xml',
+    `<?xml version="1.0"?><w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">${headerInnerXml}</w:hdr>`,
+    { createFolders: false },
+  );
+  return (await zip.generateAsync({ type: 'nodebuffer' })) as Buffer;
+}
+
+/**
+ * A document holding `bodyXml` whose last paragraph references note 1 of
+ * `kind`, and a footnotes or endnotes part holding the two separator notes and
+ * note 1 with `noteInnerXml` (the children of the `w:footnote` or `w:endnote`).
+ * `buildSyntheticDocx` escapes its note text; this builder takes raw XML.
+ */
+export async function buildDocxWithNoteXml(
+  bodyXml: string,
+  kind: 'footnote' | 'endnote',
+  noteInnerXml: string,
+): Promise<Buffer> {
+  const relationshipsNs = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  const reference = `<w:r><w:${kind}Reference w:id="1"/></w:r>`;
+  const index = bodyXml.lastIndexOf('</w:p>');
+  if (index < 0) throw new Error('bodyXml needs a paragraph to hold the note reference');
+  const base = await buildDocxFromBodyXml(bodyXml.slice(0, index) + reference + bodyXml.slice(index));
+  const zip = await JSZip.loadAsync(base);
+  const part = `${kind}s.xml`;
+  const contentTypes = await zip.file('[Content_Types].xml')!.async('string');
+  zip.file('[Content_Types].xml', contentTypes.replace(
+    '</Types>',
+    `<Override PartName="/word/${part}" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.${kind}s+xml"/></Types>`,
+  ), { createFolders: false });
+  zip.file(
+    'word/_rels/document.xml.rels',
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+      + `<Relationship Id="rIdNotes" Type="${relationshipsNs}/${kind}s" Target="${part}"/></Relationships>`,
+    { createFolders: false },
+  );
+  zip.file(
+    `word/${part}`,
+    `<?xml version="1.0"?><w:${kind}s xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">`
+      + `<w:${kind} w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:${kind}>`
+      + `<w:${kind} w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:${kind}>`
+      + `<w:${kind} w:id="1">${noteInnerXml}</w:${kind}></w:${kind}s>`,
+    { createFolders: false },
+  );
+  return (await zip.generateAsync({ type: 'nodebuffer' })) as Buffer;
+}
