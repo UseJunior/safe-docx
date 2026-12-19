@@ -887,3 +887,126 @@ reader('LibreOffice accepts and rejects a carried footer per section (#1454)', (
     }
   }, 600_000);
 });
+
+/**
+ * Characterisation of the paragraph-mark `w:rPrChange` record built when a
+ * carried footer's final paragraph is joined to the final paragraph of the
+ * displaced story copied into it (`joinReplacementFinalParagraph`, #1454):
+ * the deleted half's mark formatting becomes the record's snapshot on the
+ * joined paragraph's mark. Each case pins the record's parent, name, every
+ * attribute in order with its namespace and value, and the exact serialised
+ * record, with snapshots holding a `w14` child and a foreign-namespace
+ * element named `rPrChange`, and an empty one. In the case whose inserted
+ * mark rebinds `w`, the record must declare `w` itself, so an attribute
+ * outside the WordprocessingML namespace would serialise differently. (The
+ * displaced copy is written with the `w` prefix, so a rebinding in it does
+ * not reach the record.) Pinned before the record's construction moved to
+ * docx-core's emitter.
+ *
+ * @see https://github.com/UseJunior/safe-docx/issues/1911
+ */
+describe('the paragraph-mark run-property change record of a joined final paragraph (#1911)', () => {
+  const W14_NS = 'http://schemas.microsoft.com/office/word/2010/wordml';
+  const OTHER_NS = 'urn:example:not-wml';
+  const XMLNS_NS = 'http://www.w3.org/2000/xmlns/';
+  const namespaceLabel = (uri: string | null): string =>
+    uri === W_NS ? 'W' : uri === XMLNS_NS ? 'xmlns' : String(uri);
+  const elementChildren = (element: Element): Element[] =>
+    Array.from(element.childNodes).filter((node): node is Element => node.nodeType === 1);
+  /** Shape and exact text of every WordprocessingML `rPrChange` in `word/footer1.xml`. */
+  const records = async (document: Buffer): Promise<{ shapes: string[]; texts: string[] }> => {
+    const xml = (await (await DocxArchive.load(document)).getFile('word/footer1.xml'))!;
+    const close = '</w:rPrChange>';
+    const texts: string[] = [];
+    for (let start = xml.indexOf('<w:rPrChange'); start >= 0; start = xml.indexOf('<w:rPrChange', start + 1)) {
+      texts.push(xml.slice(start, xml.indexOf(close, start) + close.length));
+    }
+    return {
+      shapes: Array.from(parseXml(xml).getElementsByTagNameNS(W_NS, 'rPrChange')).map((record) => [
+        `${(record.parentNode as Element).nodeName}>${record.nodeName}`,
+        ...Array.from(record.attributes, (attribute) =>
+          `${attribute.name}=${attribute.value}{${namespaceLabel(attribute.namespaceURI)}}`),
+        '|',
+        ...elementChildren(record).flatMap((snapshot) => [
+          snapshot.nodeName,
+          ...elementChildren(snapshot).map((child) => `${child.nodeName}{${namespaceLabel(child.namespaceURI)}}`),
+        ]),
+      ].join(' ')),
+      texts,
+    };
+  };
+  const glyphs = `<w:b/><w14:ligatures xmlns:w14="${W14_NS}" w14:val="standard"/><o:rPrChange xmlns:o="${OTHER_NS}"/>`;
+  const finalParagraph = (text: string, mark: string): string =>
+    `<w:p><w:pPr><w:jc w:val="center"/>${mark}</w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>`;
+  /**
+   * Footer0 on section 0, a boxed footer1 on section 1, and a final section
+   * that inherits footer1 where section 1's boundary exists. `removed`
+   * drops the boundary in the revision: footer1's final paragraph is then
+   * the deleted half and footer0's copied final paragraph the inserted half;
+   * `inserted` adds it, and the halves swap.
+   */
+  const pair = (footer0Mark: string, footer1Mark: string, direction: 'removed' | 'inserted'): Promise<[Buffer, Buffer]> => {
+    const root = (content: string): string =>
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr xmlns:w="${W_NS}" xmlns:v="urn:schemas-microsoft-com:vml">${content}</w:ftr>`;
+    const footer0: Part = { id: 'rIdFooter0', kind: 'footer', target: 'footer0.xml', xml: root(finalParagraph('Base footer', footer0Mark)) };
+    const footer1: Part = {
+      id: 'rIdFooter1', kind: 'footer', target: 'footer1.xml',
+      xml: root('<w:p><w:r><w:pict><v:shape id="box1" style="width:200pt;height:40pt"><v:textbox><w:txbxContent>' +
+        `${paragraph('Removed box')}</w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>` +
+        finalParagraph('Removed footer line', footer1Mark)),
+    };
+    const head = paragraph('Intro') + sectionParagraph('Zero end', reference('footer', 'rIdFooter0')) + paragraph('One body');
+    const withBoundary = packageWith(head + sectionParagraph('One end', reference('footer', 'rIdFooter1')) + paragraph('Two'), '<w:sectPr/>', [footer0, footer1]);
+    const withoutBoundary = packageWith(head + paragraph('One end') + paragraph('Two'), '<w:sectPr/>', [footer0]);
+    return Promise.all(direction === 'removed' ? [withBoundary, withoutBoundary] : [withoutBoundary, withBoundary]);
+  };
+  const attributes = 'w:id=26{W} w:author=Comparison{W} w:date=2026-11-10T00:00:00Z{W}';
+  const attributesText = 'w:id="26" w:author="Comparison" w:date="2026-11-10T00:00:00Z"';
+  const glyphShapes = `w:b{W} w14:ligatures{${W14_NS}} o:rPrChange{${OTHER_NS}}`;
+  const glyphRecord = (declaration: string): string =>
+    `<w:rPrChange ${declaration}${attributesText}><w:rPr>${glyphs}</w:rPr></w:rPrChange>`;
+  const CASES: ReadonlyArray<{
+    label: string; direction: 'removed' | 'inserted'; footer0Mark: string; footer1Mark: string; shapes: string[]; texts: string[];
+  }> = [
+    {
+      label: 'a removed boundary, marks that format differently',
+      direction: 'removed', footer0Mark: '<w:rPr><w:i/></w:rPr>', footer1Mark: `<w:rPr>${glyphs}</w:rPr>`,
+      shapes: [`w:rPr>w:rPrChange ${attributes} | w:rPr ${glyphShapes}`],
+      texts: [glyphRecord('')],
+    },
+    {
+      label: 'a removed boundary, an inserted half whose mark has no formatting',
+      direction: 'removed', footer0Mark: '', footer1Mark: `<w:rPr>${glyphs}</w:rPr>`,
+      shapes: [`w:rPr>w:rPrChange ${attributes} | w:rPr ${glyphShapes}`],
+      texts: [glyphRecord('')],
+    },
+    {
+      label: 'a removed boundary, a deleted half whose mark has no formatting (empty snapshot)',
+      direction: 'removed', footer0Mark: '<w:rPr><w:i/></w:rPr>', footer1Mark: '',
+      shapes: [`w:rPr>w:rPrChange ${attributes} | w:rPr`],
+      texts: [`<w:rPrChange ${attributesText}><w:rPr/></w:rPrChange>`],
+    },
+    {
+      label: 'an inserted boundary, marks that format differently',
+      direction: 'inserted', footer0Mark: `<w:rPr>${glyphs}</w:rPr>`, footer1Mark: '<w:rPr><w:i/></w:rPr>',
+      shapes: [`w:rPr>w:rPrChange ${attributes} | w:rPr ${glyphShapes}`],
+      texts: [glyphRecord('')],
+    },
+    {
+      // The inserted half is footer1's own paragraph, kept as written, so
+      // the record goes under its `x:rPr`.
+      label: 'an inserted boundary, an inserted half whose mark rebinds w',
+      direction: 'inserted', footer0Mark: `<w:rPr>${glyphs}</w:rPr>`, footer1Mark: `<x:rPr xmlns:x="${W_NS}" xmlns:w="${OTHER_NS}"><x:i/></x:rPr>`,
+      shapes: [`x:rPr>w:rPrChange xmlns:w=${W_NS}{xmlns} ${attributes} | w:rPr ${glyphShapes}`],
+      texts: [glyphRecord(`xmlns:w="${W_NS}" `)],
+    },
+  ];
+  for (const { label, direction, footer0Mark, footer1Mark, shapes, texts } of CASES) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.30
+    test(`pins the record of ${label}`, async () => {
+      const [original, revised] = await pair(footer0Mark, footer1Mark, direction);
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      expect(await records(result.document)).toEqual({ shapes, texts });
+    });
+  }
+});

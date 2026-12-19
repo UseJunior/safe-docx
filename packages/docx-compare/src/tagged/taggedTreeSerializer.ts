@@ -41,7 +41,7 @@ import {
 } from './taggedTree.js';
 import { ComparisonError } from '../errors.js';
 import { appendAll, maxOf } from '@usejunior/docx-core';
-import { createTrackChangeWrapper } from './revisionWrapperEmission.js';
+import { createRunPropertyChangeRecord, createTrackChangeWrapper } from './revisionWrapperEmission.js';
 
 /**
  * A requested attribution range the comparison cannot express as one
@@ -1383,12 +1383,9 @@ function transferMergeMarkRunProperties(
     for (const child of own) containerMark.removeChild(child);
     for (const child of predecessor) containerMark.appendChild(cloneElement(child));
   }
-  const change = document.createElementNS(W_NS, 'w:rPrChange') as WmlElement;
-  appendChangeMetadata(change, revision);
-  // Part of the same whole-paragraph revision, not a format change of its own.
-  change.removeAttribute(COMPARISON_REVISION_ATTRIBUTE);
-  change.appendChild(snapshot);
-  containerMark.appendChild(change);
+  // Part of the same whole-paragraph revision, not a format change of its
+  // own, so it carries no comparison-revision mark.
+  containerMark.appendChild(createRunPropertyChangeRecord(snapshot, revision.id, revision.author, revision.date));
 }
 
 function normalizeWholeParagraphRevisionBoundaries(
@@ -2091,15 +2088,14 @@ function applyParagraphPropertyDelta(
     revisedRecordRestoringOriginal(liveMark, originalMark ?? null, 'rPrChange', 'rPr', new Set(['rPrChange']));
   if (markChanged || originalMarkRecord || (liveMark && childElements(liveMark).some((child) => child.localName === 'rPrChange'))) {
     placeSinglePropertyRevision(ensureMark(), 'rPrChange', originalMarkRecord, markChanged, () => {
-      const markChange = paragraph.ownerDocument!.createElementNS(W_NS, 'w:rPrChange') as WmlElement;
-      appendChangeMetadata(markChange, revision);
       const snapshot = paragraph.ownerDocument!.createElementNS(W_NS, 'w:rPr') as WmlElement;
       if (originalMark) {
         for (const child of childElements(originalMark)) {
           if (child.localName !== 'rPrChange') snapshot.appendChild(cloneElement(child));
         }
       }
-      markChange.appendChild(snapshot);
+      const markChange = createRunPropertyChangeRecord(snapshot, revision.id, revision.author, revision.date);
+      markComparisonRevision(markChange);
       return markChange;
     });
   }

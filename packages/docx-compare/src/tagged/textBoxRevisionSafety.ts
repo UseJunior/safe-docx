@@ -58,7 +58,7 @@ import type { UnrepresentedChange, UnrepresentedDrawingChange } from '../compare
 import { ComparisonError } from '../errors.js';
 import { compareCodeUnits } from '@usejunior/docx-core';
 import { appendAll, maxOf } from '@usejunior/docx-core';
-import { createTrackChangeWrapper } from './revisionWrapperEmission.js';
+import { createRunPropertyChangeRecord, createTrackChangeWrapper } from './revisionWrapperEmission.js';
 
 const WORD_2010_NS = 'http://schemas.microsoft.com/office/word/2010/wordml';
 const VML_NS = 'urn:schemas-microsoft-com:vml';
@@ -5156,6 +5156,16 @@ function trackFinalParagraphPropertiesAgainstBlank(
       return;
     }
     if (formatting.length === 0) return;
+    if (changeName === 'rPrChange') {
+      // The record's snapshot holds copies of the formatting, which is moved
+      // out of the mark into `prior` first, as below.
+      const prior = document.createElementNS(OOXML.W_NS, 'w:rPr');
+      if (markerTag === 'w:del') {
+        for (const element of formatting) prior.appendChild(element);
+      }
+      container.appendChild(createRunPropertyChangeRecord(prior, allocateRevisionId(state), author, dateString));
+      return;
+    }
     const change = document.createElementNS(OOXML.W_NS, `w:${changeName}`);
     change.setAttributeNS(OOXML.W_NS, 'w:id', String(allocateRevisionId(state)));
     change.setAttributeNS(OOXML.W_NS, 'w:author', author);
@@ -5573,7 +5583,9 @@ function joinReplacementFinalParagraph(
       mark = document.createElementNS(OOXML.W_NS, 'w:rPr');
       insertedProperties.appendChild(mark);
     }
-    mark.appendChild(change('rPrChange', 'rPr', priorMark));
+    const snapshot = document.createElementNS(OOXML.W_NS, 'w:rPr');
+    for (const element of priorMark) snapshot.appendChild(document.importNode(element, true));
+    mark.appendChild(createRunPropertyChangeRecord(snapshot, allocateRevisionId(state), author, dateString));
   }
   if (mark && directChildElements(mark).length === 0) insertedProperties.removeChild(mark);
   // CT_PPr: the CT_PPrBase properties and the mark's w:rPr, then w:pPrChange.
