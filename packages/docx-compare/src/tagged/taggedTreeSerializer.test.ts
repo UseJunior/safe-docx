@@ -1328,9 +1328,10 @@ describe('mixed-format run re-segmentation (#1142)', () => {
       { revisionAttributionRanges: [range('A', 4, 8), range('B', 8, 13)], revisionGrouping: 'token-minimal' },
     );
     const inserted = Array.from(parseXml(publication.xml).getElementsByTagNameNS(W_NS, 'ins'))
-      .map((wrapper) => [wrapper.getAttribute('data-safe-docx-operation'), wrapper.textContent]);
+      .map((wrapper) => [wrapper.getAttribute(publication.operationProvenanceAttribute), wrapper.textContent]);
+    expect(publication.operationProvenanceAttribute).toBe('data-safe-docx-operation');
     expect(inserted).toEqual([[null, 'New'], ['A', 'blue'], ['B', 'stone']]);
-    expect(resolveTaggedRevisionAttributions(publication.xml, ['A', 'B']).attributions
+    expect(resolveTaggedRevisionAttributions(publication.xml, ['A', 'B'], publication.operationProvenanceAttribute).attributions
       .map((attribution) => attribution.operationId)).toEqual(['A', 'B']);
   });
 

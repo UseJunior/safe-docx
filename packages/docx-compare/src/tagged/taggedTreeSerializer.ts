@@ -128,6 +128,12 @@ export interface ComparisonRevision {
    * chosen like `markAttribute` so no input element carries it (#1953).
    */
   formatFragmentAttribute?: string;
+  /**
+   * The attribute name this serialization marks a wrapper generated for an
+   * attributed operation with (see {@link OPERATION_PROVENANCE_ATTRIBUTE}),
+   * chosen like `markAttribute` so no input element carries it (#1953).
+   */
+  operationAttribute?: string;
 }
 
 export interface PreservePlanEntry {
@@ -313,18 +319,27 @@ function convertDeletedText(root: WmlElement): WmlElement {
   return replaceDescendantVocabulary(withDeletedText, 'instrText', 'w:delInstrText');
 }
 
+/** The operation attribute name `serializeTaggedTreeWithMarkers` chose for this plan's serialization. */
+function operationAttribute(plan: PreservePlan): string {
+  if (!plan.comparison.operationAttribute) throw new Error('comparison revision has no operation attribute for this serialization');
+  return plan.comparison.operationAttribute;
+}
+
 function operationProvenance(node: TaggedNode): readonly string[] {
   return node.operationProvenance ?? [];
 }
 
 function markOperationProvenance(
-  revision: WmlElement,
+  element: WmlElement,
+  revision: ComparisonRevision,
   operationIds: readonly string[] = [],
 ): void {
   if (operationIds.length > 1) {
     throw new Error('one generated revision cannot be attributed to overlapping operations');
   }
-  if (operationIds[0]) revision.setAttribute(OPERATION_PROVENANCE_ATTRIBUTE, operationIds[0]);
+  if (!operationIds[0]) return;
+  if (!revision.operationAttribute) throw new Error('comparison revision has no operation attribute for this serialization');
+  element.setAttribute(revision.operationAttribute, operationIds[0]);
 }
 
 function markComparisonRevision(element: WmlElement, revision: ComparisonRevision): void {
@@ -340,7 +355,7 @@ function createRevisionWrapper(
 ): WmlElement {
   const wrapper = createTrackChangeWrapper(owner.ownerDocument!, kind, revision.id, revision.author, revision.date);
   markComparisonRevision(wrapper, revision);
-  markOperationProvenance(wrapper, operationIds);
+  markOperationProvenance(wrapper, revision, operationIds);
   return wrapper;
 }
 
@@ -874,7 +889,7 @@ function markWholeParagraph(
       paragraph.ownerDocument!, kind, wrapperRevision.id, revision.author, revision.date,
     );
     markComparisonRevision(created, wrapperRevision);
-    markOperationProvenance(created, operationIds);
+    markOperationProvenance(created, wrapperRevision, operationIds);
     return created;
   };
   for (const child of content) {
@@ -2307,6 +2322,7 @@ function refineRunReplacement(
   revisedNode: TaggedNode,
   allocateRevision: () => ComparisonRevision,
   revisionGrouping: RevisionGroupingPolicy,
+  operationAttribute: string,
 ): WmlElement[] | undefined {
   const original = representative(originalNode, 'original');
   const revised = representative(revisedNode, 'revised');
@@ -2365,6 +2381,7 @@ function refineRunReplacement(
               [afterRun, operationProvenance(revisedNode)],
             ]),
             revisionGrouping,
+            operationAttribute,
           );
           if (refined) {
             appendAll(emitted, refined);
@@ -2499,11 +2516,10 @@ function emitCommonRun(
 
 interface TextToken { value: string; run: WmlElement; start: number }
 
-function appendCoalescedTextEmission(emitted: WmlElement[], next: WmlElement): void {
+function appendCoalescedTextEmission(emitted: WmlElement[], next: WmlElement, operationAttribute: string): void {
   const previous = emitted[emitted.length - 1];
   if (!previous || previous.localName !== next.localName ||
-      previous.getAttribute(OPERATION_PROVENANCE_ATTRIBUTE) !==
-        next.getAttribute(OPERATION_PROVENANCE_ATTRIBUTE)) {
+      previous.getAttribute(operationAttribute) !== next.getAttribute(operationAttribute)) {
     emitted.push(next);
     return;
   }
@@ -2542,11 +2558,11 @@ function appendCoalescedTextEmission(emitted: WmlElement[], next: WmlElement): v
   }
 }
 
-function appendReadableRevisionEmission(emitted: WmlElement[], next: WmlElement): void {
+function appendReadableRevisionEmission(emitted: WmlElement[], next: WmlElement, operationAttribute: string): void {
   const previous = emitted[emitted.length - 1];
   if (!previous || !['del', 'ins'].includes(next.localName)
       || previous.localName !== next.localName
-      || previous.getAttribute(OPERATION_PROVENANCE_ATTRIBUTE) !== next.getAttribute(OPERATION_PROVENANCE_ATTRIBUTE)) {
+      || previous.getAttribute(operationAttribute) !== next.getAttribute(operationAttribute)) {
     emitted.push(next);
     return;
   }
@@ -2678,6 +2694,7 @@ function refineSimpleRunGap(
   allocateRevision: () => ComparisonRevision,
   provenanceByRun: ReadonlyMap<WmlElement, readonly string[]>,
   revisionGrouping: RevisionGroupingPolicy,
+  operationAttribute: string,
   markers: readonly GapRangeMarker[] = [],
 ): WmlElement[] | undefined {
   if (originals.length === 0 || revised.length === 0) return undefined;
@@ -2706,7 +2723,7 @@ function refineSimpleRunGap(
     element: WmlElement,
     originalLength: number,
     revisedLength: number,
-    append: (target: WmlElement[], next: WmlElement) => void,
+    append: (target: WmlElement[], next: WmlElement, operationAttribute: string) => void,
   ): boolean => {
     flushMarkers();
     for (const [side, length] of [['original', originalLength], ['revised', revisedLength]] as const) {
@@ -2715,7 +2732,7 @@ function refineSimpleRunGap(
     }
     const previous = emitted[emitted.length - 1];
     if (previous && markerElements.has(previous)) emitted.push(element);
-    else append(emitted, element);
+    else append(emitted, element, operationAttribute);
     position.original += originalLength;
     position.revised += revisedLength;
     return true;
@@ -3386,6 +3403,7 @@ function emitNode(
               allocateRevision,
               provenanceByRun,
               revisionGrouping,
+              operationAttribute(plan),
               spanned,
             );
             if (refined) {
@@ -3401,7 +3419,7 @@ function emitNode(
       const next = node.children[index + 1];
       if (child.tag === 'original' && next?.tag === 'revised' &&
           !moveFor(child, moves) && !moveFor(next, moves)) {
-        const refined = refineRunReplacement(child, next, allocateRevision, revisionGrouping);
+        const refined = refineRunReplacement(child, next, allocateRevision, revisionGrouping, operationAttribute(plan));
         if (refined) {
           appendAll(emitted, refined);
           index++;
@@ -3592,6 +3610,13 @@ export interface MarkedTaggedSerialization {
    * constant.
    */
   formatFragmentAttribute: string;
+  /**
+   * The attribute name this serialization marked wrappers generated for an
+   * attributed operation with: {@link OPERATION_PROVENANCE_ATTRIBUTE} or its
+   * first free suffixed form (#1953). `resolveTaggedRevisionAttributions`
+   * reads this name, never the constant.
+   */
+  operationProvenanceAttribute: string;
 }
 
 /**
@@ -3611,16 +3636,22 @@ export function serializeTaggedTreeWithMarkers(
   const representatives = tree.tag === 'both' ? [tree.original, tree.revised] : [tree.node];
   const privateAttributes = unusedPrivateAttributeNames(
     representatives,
-    [CONTAINER_RANGE_ATTRIBUTE, COMPARISON_REVISION_ATTRIBUTE, COMPARISON_FORMAT_FRAGMENT_ATTRIBUTE],
+    [CONTAINER_RANGE_ATTRIBUTE, COMPARISON_REVISION_ATTRIBUTE, COMPARISON_FORMAT_FRAGMENT_ATTRIBUTE, OPERATION_PROVENANCE_ATTRIBUTE],
   );
   const comparisonRevisionAttribute = privateAttributes[COMPARISON_REVISION_ATTRIBUTE];
   const formatFragmentAttribute = privateAttributes[COMPARISON_FORMAT_FRAGMENT_ATTRIBUTE];
+  const operationProvenanceAttribute = privateAttributes[OPERATION_PROVENANCE_ATTRIBUTE];
   // Every revision this serialization hands out, from the plan or allocated
   // below, carries the chosen mark name, so the records it builds are marked
   // with a name no input element carries.
   const plan: PreservePlan = {
     ...inputPlan,
-    comparison: { ...inputPlan.comparison, markAttribute: comparisonRevisionAttribute, formatFragmentAttribute },
+    comparison: {
+      ...inputPlan.comparison,
+      markAttribute: comparisonRevisionAttribute,
+      formatFragmentAttribute,
+      operationAttribute: operationProvenanceAttribute,
+    },
   };
   // getElementsByTagNameNS reports descendants only, so a representative that is
   // itself a revision wrapper would go uncounted and its authored ID could be
@@ -3716,7 +3747,7 @@ export function serializeTaggedTreeWithMarkers(
     groupReadableSemanticRevisions(emitted, {
       allocateRevision,
       comparisonRevisionAttribute,
-      operationProvenanceAttribute: OPERATION_PROVENANCE_ATTRIBUTE,
+      operationProvenanceAttribute,
     });
   }
   if (!options.retainComparisonRevisionMarkers) {
@@ -3725,7 +3756,12 @@ export function serializeTaggedTreeWithMarkers(
       element.removeAttribute(formatFragmentAttribute);
     }
   }
-  return { xml: new XMLSerializer().serializeToString(emitted), comparisonRevisionAttribute, formatFragmentAttribute };
+  return {
+    xml: new XMLSerializer().serializeToString(emitted),
+    comparisonRevisionAttribute,
+    formatFragmentAttribute,
+    operationProvenanceAttribute,
+  };
 }
 
 /**
@@ -3738,6 +3774,7 @@ export function serializeTaggedTreeWithMarkers(
 export function resolveTaggedRevisionAttributions(
   xml: string,
   expectedOperationIds: readonly string[],
+  operationProvenanceAttribute: string,
 ): { xml: string; attributions: RevisionAttribution[] } {
   const document = parseXml(xml);
   const revisionKinds = REVISION_WRAPPER_ELEMENT_NAME_SET;
@@ -3748,9 +3785,9 @@ export function resolveTaggedRevisionAttributions(
   }>>();
   const elements = Array.from(document.getElementsByTagName('*'));
   elements.forEach((element, index) => {
-    const operationId = element.getAttribute(OPERATION_PROVENANCE_ATTRIBUTE);
+    const operationId = element.getAttribute(operationProvenanceAttribute);
     if (!operationId) return;
-    element.removeAttribute(OPERATION_PROVENANCE_ATTRIBUTE);
+    element.removeAttribute(operationProvenanceAttribute);
     if (!revisionKinds.has(element.localName)) {
       throw new Error(`operation ${operationId} provenance is not attached to a tracked revision`);
     }
@@ -3797,10 +3834,12 @@ export function resolveTaggedRevisionAttributions(
       }
     }
   }
-  const cleaned = new XMLSerializer().serializeToString(document);
-  if (cleaned.includes(OPERATION_PROVENANCE_ATTRIBUTE)) {
+  // The chosen name is carried by no input element, so any attribute of that
+  // name still present is a leaked mark; text naming it is only text (#1953).
+  if ([document.documentElement, ...elements].some((element) => element.hasAttribute(operationProvenanceAttribute))) {
     throw new Error('private operation provenance leaked from tagged serialization');
   }
+  const cleaned = new XMLSerializer().serializeToString(document);
   return {
     xml: cleaned,
     attributions: intervals.map(({ operationId, entries }) => ({
