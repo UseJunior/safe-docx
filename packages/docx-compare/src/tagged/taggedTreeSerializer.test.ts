@@ -1500,8 +1500,9 @@ describe('serializer revision wrapper attributes (#1911)', () => {
         `rPr>w:moveTo ${meta(15)}`, `p>w:moveTo ${declare}${meta(16)}`,
       ],
     },
-    // Tagged-tree construction requires the `w` prefix for paragraph
-    // properties, so the section-break marks are pinned in `w` parts only.
+    // Tagged-tree construction refuses a paragraph-property difference
+    // written with another prefix (see the tests after this loop), so these
+    // two cases run in `w` parts only.
     {
       label: 'added section break',
       original: paragraph('One') + paragraph('Two'),
@@ -1543,7 +1544,8 @@ describe('serializer revision wrapper attributes (#1911)', () => {
   // refuses a side written <x:pPr>, so neither section-break mark is reached
   // with paragraph properties under another prefix. Identical x:pPr on both
   // sides carry no delta, and with no break added or removed no mark is made.
-  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('refuses an added or removed section break whose paragraph properties use another prefix', () => {
     const xParagraph = (value: string, properties = ''): string =>
       `<x:p xmlns:x="${W_NS}">${properties}<x:r><x:t>${value}</x:t></x:r></x:p>`;
@@ -1560,7 +1562,8 @@ describe('serializer revision wrapper attributes (#1911)', () => {
   // break must declare `w` itself. The deleted mark sits in the boundary
   // paragraph, which the serializer builds with the `w` prefix, so it never
   // declares `w`.
-  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('pins the section-break marks when the mark properties rebind w', () => {
     const OTHER_NS = 'urn:example:not-wml';
     const xParagraph = (value: string, properties = ''): string =>
@@ -1752,8 +1755,9 @@ describe('serializer paragraph-mark run-property change records (#1911)', () => 
  * of the row's own (which suppresses a new record). Rows written with
  * another prefix for WordprocessingML reach the function too when their row
  * properties match on both sides, including rows that rebind `w` so the
- * record must declare it itself; only a row-property difference under
- * another prefix is refused, by tagged-tree construction.
+ * record must declare it itself; a row-property difference under another
+ * prefix is refused by tagged-tree construction when format detection is on
+ * (the default).
  *
  * @see https://github.com/UseJunior/safe-docx/issues/1911
  */
@@ -1926,11 +1930,13 @@ describe('serializer grid-companion row-property change records (#1911)', () => 
   }
 
   // The original row has no row properties and the revised row has
-  // x:cantSplit, so the rows differ in their row properties. Tagged-tree
+  // x:cantSplit, so the rows differ in their row properties. With format
+  // detection on (the default, and what these tests use), tagged-tree
   // construction records that difference as a row-property delta and refuses
   // it because the revised side is written <x:trPr>; the table never reaches
   // the serializer. Identical row properties under another prefix carry no
-  // delta and are accepted (the cases above).
+  // delta and are accepted (the cases above). With format detection off no
+  // delta is computed, so this refusal does not apply.
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.37
   test('refuses a row-property difference written with another prefix during tagged-tree construction', () => {
     const rebound = `<x:tbl xmlns:x="${W_NS}" xmlns:w="${OTHER_NS}"><x:tblPr><x:tblW x:w="0" x:type="auto"/></x:tblPr><x:tblGrid><x:gridCol x:w="1500"/><x:gridCol x:w="2000"/></x:tblGrid><x:tr><x:trPr><x:cantSplit/></x:trPr><x:tc><x:p><x:r><x:t>Alpha</x:t></x:r></x:p></x:tc><x:tc><x:p><x:r><x:t>Next Alpha</x:t></x:r></x:p></x:tc></x:tr></x:tbl>`;
