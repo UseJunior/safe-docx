@@ -26,7 +26,7 @@
 
 import { describe, expect, test } from 'vitest';
 import { DocxArchive, parseXml, serializeXml } from '@usejunior/docx-core';
-import { buildDocxFromBodyXml, buildDocxWithDefaultHeaderXml } from '../testing/ooxml-fixtures.js';
+import { buildDocxFromBodyXml, buildDocxWithDefaultHeaderXml, buildDocxWithNoteXml } from '../testing/ooxml-fixtures.js';
 import { compareDocuments, type CompareOptions } from '../index.js';
 
 const W_MAIN = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -238,6 +238,46 @@ describe('input elements carrying the comparison-revision mark name (#1953)', ()
       for (const { side, build } of sideCases(make, '1')) {
         const outcome = await expectLikeNeutral(build, `${revisionGrouping} ${side}`, { detectMoves: true, revisionGrouping });
         if (side === 'both') expect(outcome.stats, revisionGrouping).toEqual(plain.stats);
+      }
+    }
+  });
+
+  test('a changed footnote or endnote carrying the name keeps only the input marks and gains the comparison revision', async () => {
+    const hosts: Record<string, (attr: string) => string> = {
+      "another author's w:ins": (a) => prior('ins', 50, a, '<w:r><w:t>prior insert</w:t></w:r>'),
+      'a plain run': (a) => `<w:r${a}><w:t>Run host.</w:t></w:r>`,
+    };
+    /** `localName name=value "text"` for each attribute in the part whose name starts with the mark's name. */
+    const markedAttributes = (xml: string): string[] => Array.from(parseXml(xml).getElementsByTagName('*'))
+      .flatMap((element) => Array.from(element.attributes)
+        .filter((attr) => attr.name.startsWith(MARK))
+        .map((attr) => `${element.localName} ${attr.name}=${attr.value} "${element.textContent}"`));
+    for (const kind of ['footnote', 'endnote'] as const) {
+      for (const [host, inner] of Object.entries(hosts)) {
+        const note = (changed: boolean, attr: string) =>
+          `<w:p><w:r><w:t xml:space="preserve">${changed ? 'Note text edited here. ' : 'Note text here. '}</w:t></w:r>${inner(attr)}</w:p>`;
+        for (const side of sides) {
+          const build: Build = async (which) => {
+            const attr = attribute(which === 'real' ? MARK : NEUTRAL, '1');
+            return [
+              await buildDocxWithNoteXml(paragraph('Body.'), kind, note(false, side === 'revised' ? '' : attr)),
+              await buildDocxWithNoteXml(paragraph('Body.'), kind, note(true, side === 'original' ? '' : attr)),
+            ];
+          };
+          const label = `${kind} ${host} ${side}`;
+          const outcome = await expectLikeNeutral(build, label);
+          expect(outcome.error, label).toBeUndefined();
+          const xml = outcome.parts![`word/${kind}s.xml`]!;
+          const hostElement = host === 'a plain run' ? 'r' : 'ins';
+          const hostText = host === 'a plain run' ? 'Run host.' : 'prior insert';
+          // The revised input's mark always reaches the output; the original's
+          // survives only where its element is kept (a prior w:ins is).
+          const expected = [`${hostElement} ${MARK}=1 "${hostText}"`];
+          const found = markedAttributes(xml);
+          if (side === 'original') expect(expected, label).toEqual(expect.arrayContaining(found));
+          else expect(found, label).toEqual(expected);
+          expect(revisions(xml).filter((entry) => entry.includes(' Reviewer ')).length, label).toBeGreaterThan(0);
+        }
       }
     }
   });

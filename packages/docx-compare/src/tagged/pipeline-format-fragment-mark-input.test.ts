@@ -21,7 +21,7 @@
 
 import { describe, expect, test } from 'vitest';
 import { DocxArchive, parseXml, serializeXml } from '@usejunior/docx-core';
-import { buildDocxFromBodyXml, buildDocxWithDefaultHeaderXml } from '../testing/ooxml-fixtures.js';
+import { buildDocxFromBodyXml, buildDocxWithDefaultHeaderXml, buildDocxWithNoteXml } from '../testing/ooxml-fixtures.js';
 import { compareDocuments, type CompareOptions } from '../index.js';
 
 const MARK = 'data-safe-docx-comparison-format-fragment';
@@ -209,6 +209,40 @@ describe('input elements carrying the format-fragment mark name (#1953)', () => 
           const outcome = await expectLikeNeutral(build, `${label} ${side}`, extra);
           if (side === 'both') expect(outcome.stats, label).toEqual(plain.stats);
         }
+      }
+    }
+  });
+
+  test('a footnote or endnote with a refined format change keeps only the input marks', async () => {
+    /** `localName name=value "text"` for each attribute in the part whose name starts with the mark's name. */
+    const markedAttributes = (xml: string): string[] => Array.from(parseXml(xml).getElementsByTagName('*'))
+      .flatMap((element) => Array.from(element.attributes)
+        .filter((attr) => attr.name.startsWith(MARK))
+        .map((attr) => `${element.localName} ${attr.name}=${attr.value} "${element.textContent}"`));
+    /** Authors of every w:rPrChange in the part. */
+    const formatChangeAuthors = (xml: string): string[] => Array.from(parseXml(xml).getElementsByTagName('w:rPrChange'))
+      .map((element) => element.getAttribute('w:author') ?? '');
+    const note = (changed: boolean, attr: string) =>
+      `<w:p>${changed ? fmtRun('<w:b/>', 'alpha gamma') : fmtRun('<w:i/>', 'alpha beta')}`
+      + `<w:r${attr}><w:t xml:space="preserve"> Run host.</w:t></w:r></w:p>`;
+    for (const kind of ['footnote', 'endnote'] as const) {
+      for (const side of sides) {
+        const build: Build = async (which) => {
+          const attr = attribute(which === 'real' ? MARK : NEUTRAL, '1');
+          return [
+            await buildDocxWithNoteXml(paragraph('Body.'), kind, note(false, side === 'revised' ? '' : attr)),
+            await buildDocxWithNoteXml(paragraph('Body.'), kind, note(true, side === 'original' ? '' : attr)),
+          ];
+        };
+        const label = `${kind} ${side}`;
+        const outcome = await expectLikeNeutral(build, label);
+        expect(outcome.error, label).toBeUndefined();
+        const xml = outcome.parts![`word/${kind}s.xml`]!;
+        const expected = [`r ${MARK}=1 " Run host."`];
+        const found = markedAttributes(xml);
+        if (side === 'original') expect(expected, label).toEqual(expect.arrayContaining(found));
+        else expect(found, label).toEqual(expected);
+        expect(formatChangeAuthors(xml), label).toContain('Reviewer');
       }
     }
   });
