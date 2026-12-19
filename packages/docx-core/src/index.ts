@@ -49,7 +49,7 @@ export {
   wrapElementWithDel,
   wrapElementWithIns,
 } from './revisions/emit.js';
-export { RevisionIdAllocator } from './primitives/revision-id-allocator.js';
+export { RevisionIdAllocator } from './revisions/id-allocator.js';
 export { getSidePartRevisionSeedDocs } from './revisions/parts.js';
 export type {
   RevisionContext,

@@ -1,12 +1,12 @@
 import { describe, expect, vi, test } from 'vitest';
-import { RevisionIdAllocator } from './revision-id-allocator.js';
-import { allocateRevisionId, createRevisionIdState, inferStartingRevisionIdState, createRevisionContext, wrapSerializedContentWithDel } from '../revisions/emit.js';
-import { parseXml, serializeXml } from './xml.js';
-import { DocxDocument } from './document.js';
-import { DocxZip } from './zip.js';
-import { getSidePartRevisionSeedDocs } from '../revisions/parts.js';
+import { RevisionIdAllocator } from './id-allocator.js';
+import { allocateRevisionId, createRevisionIdState, inferStartingRevisionIdState, createRevisionContext, wrapSerializedContentWithDel } from './emit.js';
+import { parseXml, serializeXml } from '../primitives/xml.js';
+import { DocxDocument } from '../primitives/document.js';
+import { DocxZip } from '../primitives/zip.js';
+import { getSidePartRevisionSeedDocs } from './parts.js';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { OOXML } from './namespaces.js';
+import { OOXML } from '../primitives/namespaces.js';
 
 
 describe('managed revision ID allocator', () => {
