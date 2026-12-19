@@ -124,14 +124,19 @@ export function createRevisionContainer(
  * further attribute: `w:id`, `w:author` and `w:date` are their only
  * attributes.
  */
-type PropertyChangeRecordKind =
-  | 'rPrChange'
-  | 'pPrChange'
-  | 'sectPrChange'
-  | 'tblPrChange'
-  | 'tblPrExChange'
-  | 'trPrChange'
-  | 'tcPrChange';
+// The kinds `createPropertyChangeRecord` accepts. The type is derived from
+// this list so that API_REPORT.md prints the literal kinds in the function's
+// signature: a change to the list then shows up in the report.
+const PROPERTY_CHANGE_RECORD_KINDS = [
+  'rPrChange',
+  'pPrChange',
+  'sectPrChange',
+  'tblPrChange',
+  'tblPrExChange',
+  'trPrChange',
+  'tcPrChange',
+] as const;
+type PropertyChangeRecordKind = (typeof PROPERTY_CHANGE_RECORD_KINDS)[number];
 
 /**
  * Create an empty property-change record (`<w:rPrChange>`, `<w:pPrChange>`,
@@ -144,15 +149,21 @@ type PropertyChangeRecordKind =
  * `ctx.idState` (one id per call); author and date come from `ctx`.
  *
  * The record has no children. The caller builds the snapshot of the previous
- * properties and appends it, so the snapshot rules stay with the caller. The
- * `build*ChangeElement` helpers in this module create their record with this
- * function and then add a snapshot filtered by their own rules.
+ * properties and appends it, so the snapshot rules stay with the caller. Until
+ * the snapshot is appended the record is schema-invalid for every kind except
+ * `sectPrChange`, whose snapshot is optional. The `build*ChangeElement`
+ * helpers in this module create their record with this function and then add
+ * a snapshot filtered by their own rules.
  *
- * Two property-change elements are not accepted. `w:tblGridChange` has the
- * type `CT_TblGridChange`, based on `CT_Markup`: it takes `w:id` only, so
+ * The accepted kinds are the property-change elements whose schema type
+ * extends `CT_TrackChange` without adding an attribute. Two property-change
+ * elements are left out of the `kind` type. `w:tblGridChange` has the type
+ * `CT_TblGridChange`, based on `CT_Markup`: it takes `w:id` only, so
  * `w:author` and `w:date` would be schema-invalid on it. `w:numberingChange`
  * has the type `CT_TrackChangeNumbering`, which adds the `w:original`
- * attribute, and exists only in the transitional schema.
+ * attribute, and exists only in the transitional schema. The type is the only
+ * check: like `createRevisionContainer`, the function does not validate
+ * `kind` at run time.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.30
@@ -517,7 +528,7 @@ function revisionAttributes(ctx: RevisionContext): Record<string, string> {
 }
 
 /**
- * The one place a DOM revision element is created: a `w:`-prefixed element in
+ * The one place this module creates a DOM revision element: a `w:`-prefixed element in
  * the WordprocessingML namespace with `w:id`, `w:author` and `w:date`.
  */
 function createRevisionElement(

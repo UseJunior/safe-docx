@@ -453,6 +453,28 @@ describe('property-change builder output', () => {
     );
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.36
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.37
+  test.each([
+    ['buildPPrChangeElement', buildPPrChangeElement, '<w:pPr><w:jc w:val="center"/></w:pPr>'],
+    ['buildRPrChangeElement', buildRPrChangeElement, '<w:rPr><w:b/></w:rPr>'],
+    ['buildTrPrChangeElement', buildTrPrChangeElement, '<w:trPr><w:cantSplit/></w:trPr>'],
+    ['buildTcPrChangeElement', buildTcPrChangeElement, '<w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr>'],
+    ['buildSectPrChangeElement', buildSectPrChangeElement, '<w:sectPr><w:pgSz w:w="12240" w:h="15840"/></w:sectPr>'],
+  ] as const)('%s creates its record in the properties\' document and consumes one id', (_name, build, fragment) => {
+    const old = parseFragment(fragment);
+    const ctx = pinContext();
+    const record = build(old, ctx);
+
+    expect(record.ownerDocument).toBe(old.ownerDocument);
+    expect(childElements(record)[0]!.ownerDocument).toBe(old.ownerDocument);
+    expect(record.getAttributeNS(OOXML.W_NS, 'id')).toBe('7');
+    expect(ctx.idState.nextId).toBe(8);
+  });
+
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
   test('buildRPrChangeElement output is pinned', () => {
     const old = parseFragment('<w:rPr><w:b/><w:sz w:val="24"/></w:rPr>');
@@ -487,6 +509,23 @@ describe('property-change builder output', () => {
     );
   });
 });
+
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.25
+test.each(['ins', 'del', 'moveFrom', 'moveTo'] as const)(
+  'createRevisionContainer output for w:%s is pinned',
+  (kind) => {
+    const doc = parseXml(`<w:document xmlns:w="${OOXML.W_NS}"/>`);
+    const ctx = pinContext();
+    const container = createRevisionContainer(doc, kind, ctx);
+
+    expect(serialize(container)).toBe(`<w:${kind} ${PIN_W_DECL} ${PIN_ATTRS}/>`);
+    expect(container.ownerDocument).toBe(doc);
+    expect(ctx.idState.nextId).toBe(8);
+  },
+);
 
 const PROPERTY_CHANGE_RECORD_KINDS = [
   'rPrChange',

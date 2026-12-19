@@ -5681,13 +5681,13 @@ Set<string>
 ## `createPropertyChangeRecord` (function)
 
 ```ts
-(doc: Document, kind: PropertyChangeRecordKind, ctx: RevisionContext): Element
+(doc: Document, kind: "pPrChange" | "rPrChange" | "sectPrChange" | "tblPrChange" | "tblPrExChange" | "trPrChange" | "tcPrChange", ctx: RevisionContext): Element
 ```
 
 ## `createRevisionContainer` (function)
 
 ```ts
-(doc: Document, kind: "ins" | "del", ctx: RevisionContext): Element
+(doc: Document, kind: "ins" | "del" | "moveFrom" | "moveTo", ctx: RevisionContext): Element
 ```
 
 ## `createRevisionContext` (function)
