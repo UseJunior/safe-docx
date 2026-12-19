@@ -94,7 +94,9 @@ function recordShapes(output: string): string[] {
  * parent that binds `w` to another namespace (the record then declares `w`
  * itself), the comparison's private marker after `w:date`, prior records by
  * another author, and inputs that tagged-tree construction refuses or turns
- * into a deletion and insertion instead of a record.
+ * into a deletion and insertion instead of a record. The refusals hold with
+ * format detection on, which is the default and what these cases use; with
+ * format detection off no property delta is computed and nothing is refused.
  *
  * @see https://github.com/UseJunior/safe-docx/issues/1911
  */
@@ -209,7 +211,7 @@ describe('serializer section, run, row, cell and table property-change records (
     output: `<w:body xmlns:w="${W_NS}"><w:p><w:r><w:rPr xmlns:w="${OTHER_NS}"><w:i/><w:rPrChange xmlns:w="${W_NS}" w:id="4" w:author="Comparator" w:date="2026-12-19T00:00:00Z"><w:rPr xmlns:w="${OTHER_NS}"><w:b/></w:rPr></w:rPrChange></w:rPr><w:t>A</w:t></w:r></w:p></w:body>`,
   },
   {
-    label: "run properties with the prefix x, changed (refused)",
+    label: "run properties with the prefix x, changed (refused with format detection on)",
     original: `<w:p><w:r><x:rPr xmlns:x="${W_NS}"><x:b/></x:rPr><w:t>A</w:t></w:r></w:p>`,
     revised: `<w:p><w:r><x:rPr xmlns:x="${W_NS}"><x:i/></x:rPr><w:t>A</w:t></w:r></w:p>`,
     error: `constructed tagged tree violates P1-P5: property delta at run scope carries <x:rPr> on the original side, but run scope is carried by <w:rPr>`,
@@ -312,13 +314,13 @@ describe('serializer section, run, row, cell and table property-change records (
     output: `<w:body xmlns:w="${W_NS}"><w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="1"/></w:tblGrid><w:tr><w:tblPrEx><w:jc w:val="right"/><w:tblPrExChange w:id="5" w:author="Comparator" w:date="2026-12-19T00:00:00Z" data-safe-docx-comparison-revision="1"><w:tblPrEx/></w:tblPrExChange></w:tblPrEx><w:tc><w:p><w:r><w:t>A</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body>`,
   },
   {
-    label: "table properties with the prefix x, changed (refused)",
+    label: "table properties with the prefix x, changed (refused with format detection on)",
     original: `<w:tbl><x:tblPr xmlns:x="${W_NS}" xmlns:w="${OTHER_NS}"><x:jc x:val="left"/></x:tblPr><w:tblGrid><w:gridCol w:w="1"/></w:tblGrid><w:tr><w:tc><w:p><w:r><w:t>A</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`,
     revised: `<w:tbl><x:tblPr xmlns:x="${W_NS}" xmlns:w="${OTHER_NS}"><x:jc x:val="right"/></x:tblPr><w:tblGrid><w:gridCol w:w="1"/></w:tblGrid><w:tr><w:tc><w:p><w:r><w:t>A</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`,
     error: `constructed tagged tree violates P1-P5: property delta at table scope carries <x:tblPr> on the original side, but table scope is carried by <w:tblPr>`,
   },
   {
-    label: "row exceptions with the prefix x, changed (refused)",
+    label: "row exceptions with the prefix x that rebind w, changed",
     original: `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="1"/></w:tblGrid><w:tr><x:tblPrEx xmlns:x="${W_NS}" xmlns:w="${OTHER_NS}"><x:jc x:val="left"/></x:tblPrEx><w:tc><w:p><w:r><w:t>A</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`,
     revised: `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="1"/></w:tblGrid><w:tr><x:tblPrEx xmlns:x="${W_NS}" xmlns:w="${OTHER_NS}"><x:jc x:val="right"/></x:tblPrEx><w:tc><w:p><w:r><w:t>A</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`,
     shapes: [`x:tblPrEx{W}>w:tblPrExChange xmlns:w=${W_NS}{xmlns} w:id=5{W} w:author=Comparator{W} w:date=2026-12-19T00:00:00Z{W} | x:tblPrEx{W} x:jc{W}`],
@@ -368,7 +370,12 @@ describe('serializer section, run, row, cell and table property-change records (
   test.each(casesFor((label) => label.startsWith('run ')).map((testCase) => [testCase.label, testCase] as const))(
     'run-property record: %s', (_label, testCase) => check(testCase));
 
+  // These cases re-scope a constructed run delta to the paragraph-mark scope,
+  // so the record they pin sits in a run's w:rPr (the § 17.13.5.31 shape).
+  // What they show is that the paragraph-mark scope, whose record is the
+  // § 17.13.5.30 element, also yields a w:rPrChange through the generic branch.
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.30
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
   test.each(casesFor((label) => label.startsWith('paragraph-mark')).map((testCase) => [testCase.label, testCase] as const))(
     'paragraph-mark run-property record: %s', (_label, testCase) => check(testCase));
 
