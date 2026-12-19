@@ -1,4 +1,5 @@
-import { DocxDocument, buildParagraphIndex, createRevisionContext, findParagraphByBookmarkId } from '@usejunior/docx-core';
+import { DocxDocument, buildParagraphIndex, findParagraphByBookmarkId } from '@usejunior/docx-core';
+import { createRevisionContext } from '@usejunior/docx-core/revisions';
 import { DocxMarkdocError } from './errors.js';
 import { referenceInstruction } from './xref.js';
 import { sha256 } from './hash.js';
