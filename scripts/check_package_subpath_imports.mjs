@@ -41,9 +41,9 @@
  *   - no matching key, a blocked target or an invalid target: fails.
  *
  * It also fails a named import or re-export, in docx-compare, docx-mcp or
- * docx-markdoc, of
- * a name that `@usejunior/docx-core/revisions` exports, when it comes from
- * the docx-core root or `./node` (#1911; see revisionEntryNames).
+ * docx-markdoc, of a name that `@usejunior/docx-core/revisions` exports, when
+ * it comes from the docx-core root or `./node` (#1911; see
+ * revisionEntryNames).
  *
  * Not handled, on purpose: a locally declared function named `require` is
  * read as the CommonJS loader; `import.meta.resolve(...)` and computed
