@@ -1,5 +1,6 @@
 import {
   buildRPrChangeElement,
+  buildTrPrChangeElement,
   createRevisionContainer,
   createRevisionContext,
   createRevisionIdState,
@@ -63,6 +64,32 @@ export function createRunPropertyChangeRecord(
 ): WmlElement {
   return buildRPrChangeElement(
     snapshot,
+    createRevisionContext({ author, date, idState: createRevisionIdState(id) }),
+  ) as WmlElement;
+}
+
+/**
+ * A `w:trPrChange` record for `rowProperties`, built by docx-core's emitter
+ * in `rowProperties`' owner document with the namespaced `w:id`, `w:author`
+ * and `w:date` attributes in that order. Its snapshot is docx-core's
+ * `buildTrPrBaseSnapshot` of `rowProperties`: copies of every child element
+ * except WordprocessingML `ins`, `del` and `trPrChange`.
+ *
+ * `rowProperties` itself is not changed. The identifier and the date string
+ * are handled as in {@link createTrackChangeWrapper}. The caller places the
+ * record and adds any private marker attributes after it.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.37
+ * @see https://github.com/UseJunior/safe-docx/issues/1911
+ */
+export function createRowPropertyChangeRecord(
+  rowProperties: Element,
+  id: number,
+  author: string,
+  date: string,
+): WmlElement {
+  return buildTrPrChangeElement(
+    rowProperties,
     createRevisionContext({ author, date, idState: createRevisionIdState(id) }),
   ) as WmlElement;
 }
