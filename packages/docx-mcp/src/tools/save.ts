@@ -5,11 +5,13 @@ import { err, ok, type ToolResponse } from './types.js';
 import {
   DocxDocument,
   DocxZip,
-  TRACKED_CHANGE_ELEMENT_NAME_SET,
   parseXml,
-  enumerateSelectedRevisionStoryPartPaths,
   resolveDocxPartPaths,
 } from '@usejunior/docx-core';
+import {
+  TRACKED_CHANGE_ELEMENT_NAME_SET,
+  enumerateSelectedRevisionStoryPartPaths,
+} from '@usejunior/docx-core/revisions';
 import { mergeSessionResolutionMetadata, resolveSessionForTool } from './session_resolution.js';
 import { getAiRevisionBaseline, splitIntroducedDiagnostics } from './ai_revision_guard.js';
 import { enforceWritePathPolicy, resolvesToSamePath } from './path_policy.js';

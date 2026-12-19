@@ -40,6 +40,10 @@
  *     counted as informational, not failures;
  *   - no matching key, a blocked target or an invalid target: fails.
  *
+ * It also fails a named import or re-export, in docx-compare or docx-mcp, of
+ * a name that `@usejunior/docx-core/revisions` exports, when it comes from
+ * the docx-core root or `./node` (#1911; see revisionEntryNames).
+ *
  * Not handled, on purpose: a locally declared function named `require` is
  * read as the CommonJS loader; `import.meta.resolve(...)` and computed
  * specifiers are not read; the `types` condition TypeScript uses for type
@@ -215,6 +219,48 @@ function listMarkdown(root) {
   return md.filter((f) => !f.split(path.sep).includes('_site')).sort();
 }
 
+/**
+ * Revision names (#1911): docx-compare and docx-mcp import every name that
+ * `@usejunior/docx-core/revisions` exports from that entry, not from the
+ * package root or `./node`, although the root exports many of the same
+ * bindings. The names are read from the entry's source, so the rule follows
+ * the entry as it grows. Named imports and re-exports are checked; namespace
+ * and dynamic imports are not.
+ */
+export const REVISION_ENTRY = 'packages/docx-core/src/revisions/entry.ts';
+export const REVISION_ENTRY_CONSUMERS = ['docx-compare', 'docx-mcp'];
+const REVISION_ROOT_SPECIFIERS = new Set(['@usejunior/docx-core', '@usejunior/docx-core/node']);
+
+/** Names exported by the revisions entry, or null when the entry file is absent. */
+export function revisionEntryNames(ts, root) {
+  const file = path.join(root, REVISION_ENTRY);
+  if (!fs.existsSync(file)) return null;
+  const sf = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
+  const names = new Set();
+  for (const s of sf.statements) {
+    if (ts.isExportDeclaration(s) && s.exportClause && ts.isNamedExports(s.exportClause)) {
+      for (const e of s.exportClause.elements) names.add(e.name.text);
+    }
+  }
+  return names;
+}
+
+/** Named imports or re-exports of revision-entry names from the docx-core root, as { line, spec, names }. */
+export function rootImportsOfRevisionNames(ts, file, text, names) {
+  const kind = /\.[jt]sx$/.test(file) ? ts.ScriptKind.TSX : /\.[cm]?js$/.test(file) ? ts.ScriptKind.JS : ts.ScriptKind.TS;
+  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kind);
+  const out = [];
+  for (const s of sf.statements) {
+    if (!(ts.isImportDeclaration(s) || ts.isExportDeclaration(s)) || !s.moduleSpecifier) continue;
+    if (!ts.isStringLiteral(s.moduleSpecifier) || !REVISION_ROOT_SPECIFIERS.has(s.moduleSpecifier.text)) continue;
+    const bindings = ts.isImportDeclaration(s) ? s.importClause?.namedBindings : s.exportClause;
+    if (!bindings || !(ts.isNamedImports(bindings) || ts.isNamedExports(bindings))) continue;
+    const hits = bindings.elements.map((e) => (e.propertyName ?? e.name).text).filter((n) => names.has(n));
+    if (hits.length) out.push({ line: sf.getLineAndCharacterOfPosition(s.getStart(sf)).line + 1, spec: s.moduleSpecifier.text, names: hits });
+  }
+  return out;
+}
+
 export function analyze(root) {
   const ts = loadTypeScript(root);
   const packages = loadPackages(root);
@@ -230,8 +276,16 @@ export function analyze(root) {
     for (const fence of markdownFences(fs.readFileSync(abs, 'utf8'))) units.push({ abs, ...fence });
   }
   const results = [];
+  const revisionNames = revisionEntryNames(ts, root);
+  const revisionRootImports = [];
   for (const unit of units) {
     const rel = toPosix(path.relative(root, unit.abs));
+    const owner = rel.split('/');
+    if (revisionNames && owner[0] === 'packages' && REVISION_ENTRY_CONSUMERS.includes(owner[1])) {
+      for (const hit of rootImportsOfRevisionNames(ts, unit.file, unit.text, revisionNames)) {
+        revisionRootImports.push({ file: rel, ...hit, line: hit.line + unit.lineOffset });
+      }
+    }
     for (const imp of extractImports(ts, unit.file, unit.text).found) {
       const parsed = splitSpecifier(imp.spec);
       if (!parsed) continue;
@@ -245,7 +299,7 @@ export function analyze(root) {
       results.push({ ...base, form: imp.form, ...resolveSubpath(pkg.exports, parsed.subpath, imp.form), keys: Object.keys(pkg.exports) });
     }
   }
-  return { packages, fileCount: new Set(units.map((u) => u.abs)).size, results };
+  return { packages, fileCount: new Set(units.map((u) => u.abs)).size, results, revisionRootImports };
 }
 
 export function run(argv, { log = console.log, error = console.error } = {}) {
@@ -272,7 +326,7 @@ export function run(argv, { log = console.log, error = console.error } = {}) {
     }
     throw err;
   }
-  const { packages, fileCount, results } = analysis;
+  const { packages, fileCount, results, revisionRootImports } = analysis;
   const forbidden = new Set();
   for (const f of forbid) {
     const byDir = [...packages].find(([, p]) => p.dir === f)?.[0];
@@ -293,6 +347,9 @@ export function run(argv, { log = console.log, error = console.error } = {}) {
     else if (r.status === 'wildcard' && forbidden.has(r.name)) {
       failures.push(`${where(r)}: matches only the wildcard key "${r.key}", forbidden by --forbid-wildcard; ${keysOf(r)}`);
     }
+  }
+  for (const r of revisionRootImports) {
+    failures.push(`${r.file}:${r.line}: ${r.spec}: import ${r.names.join(', ')} from '@usejunior/docx-core/revisions' instead (#1911)`);
   }
   const count = (s) => results.filter((r) => r.status === s).length;
   if (verbose) {

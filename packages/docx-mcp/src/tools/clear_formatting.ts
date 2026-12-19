@@ -6,10 +6,12 @@ import {
   DocxDocument,
   OOXML,
   W,
-  buildRPrChangeElement,
   getDirectChildrenByName,
-  type RevisionContext,
 } from '@usejunior/docx-core';
+import {
+  buildRPrChangeElement,
+  type RevisionContext,
+} from '@usejunior/docx-core/revisions';
 
 function removeDescendantsByName(parent: Element, localNames: readonly string[]): boolean {
   let removed = false;

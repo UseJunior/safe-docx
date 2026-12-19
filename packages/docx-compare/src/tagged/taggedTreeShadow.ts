@@ -1,10 +1,9 @@
 import { createHash } from '@usejunior/docx-core';
-import { formatDate } from '@usejunior/docx-core/revisions';
+import { formatDate, REVISION_WRAPPER_ELEMENT_NAME_SET } from '@usejunior/docx-core/revisions';
 import { XMLSerializer } from '@xmldom/xmldom';
 import {
   childElements,
   parseXml,
-  REVISION_WRAPPER_ELEMENT_NAME_SET,
 } from '@usejunior/docx-core';
 import { tokenizeComparisonText } from '../textAlignment.js';
 import { compareSourceProjectedFormattingFidelity } from './formattingFidelity.js';

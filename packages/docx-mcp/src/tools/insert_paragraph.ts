@@ -2,13 +2,13 @@ import {
   DocxDocument,
   getParagraphRuns,
   hasHyperlinkTags,
-  type RevisionContext,
   stripHyperlinkTags,
   stripAllInlineTags,
   type ReplacementPart,
   validateStructuralInsertions,
   collectRunInHeadingIds,
 } from '@usejunior/docx-core';
+import type { RevisionContext } from '@usejunior/docx-core/revisions';
 import { SessionManager, getRevisionContextForSession } from '../session/manager.js';
 import { errorMessage } from "../error_utils.js";
 import { err, ok, type ToolResponse } from './types.js';

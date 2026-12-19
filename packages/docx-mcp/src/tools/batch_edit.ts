@@ -10,8 +10,8 @@ import {
   collectRunInHeadingIds,
   getParagraphText,
   paragraphHasVisibleContent,
-  type RevisionContext,
 } from '@usejunior/docx-core';
+import type { RevisionContext } from '@usejunior/docx-core/revisions';
 import { SessionManager, getRevisionContextForSession, type DocxSession } from '../session/manager.js';
 import { errorMessage } from '../error_utils.js';
 import { err, ok, type ToolResponse } from './types.js';

@@ -1,12 +1,12 @@
 import type { WmlElement } from '@usejunior/docx-core';
 import {
-  buildSectPrBaseSnapshot,
   childElements,
   countOperation,
   DEFAULT_MOVE_DETECTION_SETTINGS,
   findParagraphByBookmarkId,
   getParagraphRuns,
 } from '@usejunior/docx-core';
+import { buildSectPrBaseSnapshot } from '@usejunior/docx-core/revisions';
 import type { RevisionAttributionRange } from '../compare-types.js';
 import { getChangedPropertyNames } from '../propertyNaming.js';
 import { alignKeyedSequences, tokenizeComparisonText } from '../textAlignment.js';
