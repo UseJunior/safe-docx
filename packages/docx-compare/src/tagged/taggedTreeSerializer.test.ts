@@ -1684,3 +1684,146 @@ describe('serializer paragraph-mark run-property change records (#1911)', () => 
       .toEqual([`w:rPr>w:rPrChange ${attributes(14)} | w:rPr w:b{W}`]);
   });
 });
+
+/**
+ * Characterisation of the `w:trPrChange` record that
+ * `addGridRevisionCompanions` gives every row of a table whose grid changed.
+ * Each table here differs only in a column width, so no row carries a row
+ * property delta and every comparison `w:trPrChange` in the output comes
+ * from that function. The cases pin the record's parent, attributes and
+ * snapshot for row properties holding the children the snapshot treats
+ * differently: none at all, a `w14` and a foreign child, a row-insertion or
+ * row-deletion marker the comparison adds, an original pending row marker,
+ * and a pending record of the row's own (which suppresses a new record).
+ *
+ * @see https://github.com/UseJunior/safe-docx/issues/1911
+ */
+describe('serializer grid-companion row-property change records (#1911)', () => {
+  const W14_NS = 'http://schemas.microsoft.com/office/word/2010/wordml';
+  const OTHER_NS = 'urn:example:not-wml';
+  const serialize = (originalXml: string, revisedXml: string, retainComparisonRevisionMarkers = false): string => {
+    const original = documentBody(originalXml);
+    const revised = documentBody(revisedXml);
+    const constructed = constructTaggedTree(original, revised);
+    return serializeTaggedTree(constructed.tree, createPreservePlan(original, revised, constructed.tree, {
+      author: 'Comparator', date: 'DATE',
+    }), { moves: constructed.moves, retainComparisonRevisionMarkers });
+  };
+  const namespaceLabel = (uri: string | null): string => uri === W_NS ? 'W' : String(uri);
+  /**
+   * `parent>name attr=value{namespace} ... | snapshot children` for every
+   * WordprocessingML `trPrChange` in the output, in document order.
+   */
+  const recordShapes = (output: string): string[] =>
+    Array.from(parseXml(output).getElementsByTagNameNS(W_NS, 'trPrChange')).map((record) => [
+      `${(record.parentNode as Element).nodeName}>${record.nodeName}`,
+      ...Array.from(record.attributes, (attribute) =>
+        `${attribute.name}=${attribute.value}{${namespaceLabel(attribute.namespaceURI)}}`),
+      '|',
+      ...elementChildren(record).flatMap((snapshot) => [
+        snapshot.nodeName,
+        ...elementChildren(snapshot).map((child) => `${child.nodeName}{${namespaceLabel(child.namespaceURI)}}`),
+      ]),
+    ].join(' '));
+  /** The `w:trPr` around each `w:trPrChange` of the output, exactly as serialised. */
+  const rowPropertyTexts = (output: string): string[] => {
+    const texts: string[] = [];
+    const close = '</w:trPrChange></w:trPr>';
+    for (let record = output.indexOf('<w:trPrChange'); record >= 0; record = output.indexOf('<w:trPrChange', record + 1)) {
+      texts.push(output.slice(output.lastIndexOf('<w:trPr>', record), output.indexOf(close, record) + close.length));
+    }
+    return texts;
+  };
+  const row = (properties: string, text: string): string =>
+    `<w:tr>${properties}<w:tc><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Next ${text}</w:t></w:r></w:p></w:tc></w:tr>`;
+  const table = (width: number, rows: string): string =>
+    `<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid><w:gridCol w:w="${width}"/><w:gridCol w:w="2000"/></w:tblGrid>${rows}</w:tbl>`;
+  const widened = (originalRows: string, revisedRows: string = originalRows): [string, string] =>
+    [table(1000, originalRows), table(1500, revisedRows)];
+  const glyphs = `<w:cantSplit/><w14:extra xmlns:w14="${W14_NS}"/><o:extra xmlns:o="${OTHER_NS}"/>`;
+  const attributes = (id: number): string => `w:id=${id}{W} w:author=Comparator{W} w:date=DATE{W}`;
+  const attributesText = (id: number): string => `w:id="${id}" w:author="Comparator" w:date="DATE"`;
+  const marker = (kind: 'ins' | 'del', id: number): string => `<w:${kind} ${attributesText(id)}/>`;
+
+  const CASES: ReadonlyArray<{ label: string; pair: [string, string]; shapes: string[]; texts: string[] }> = [
+    {
+      label: 'a row without w:trPr (the record goes into a new one)',
+      pair: widened(row('', 'Alpha')),
+      shapes: [`w:trPr>w:trPrChange ${attributes(16)} | w:trPr`],
+      texts: [`<w:trPr><w:trPrChange ${attributesText(16)}><w:trPr/></w:trPrChange></w:trPr>`],
+    },
+    {
+      label: 'a row whose properties hold w14 and foreign-namespace children',
+      pair: widened(row(`<w:trPr>${glyphs}</w:trPr>`, 'Alpha')),
+      shapes: [`w:trPr>w:trPrChange ${attributes(16)} | w:trPr w:cantSplit{W} w14:extra{${W14_NS}} o:extra{${OTHER_NS}}`],
+      texts: [`<w:trPr>${glyphs}<w:trPrChange ${attributesText(16)}><w:trPr>${glyphs}</w:trPr></w:trPrChange></w:trPr>`],
+    },
+    {
+      label: 'an inserted row (its w:ins row marker stays out of the snapshot)',
+      pair: widened(row('', 'Alpha'), row('', 'Alpha') + row('<w:trPr><w:cantSplit/></w:trPr>', 'Inserted row text')),
+      shapes: [
+        `w:trPr>w:trPrChange ${attributes(22)} | w:trPr`,
+        `w:trPr>w:trPrChange ${attributes(23)} | w:trPr w:cantSplit{W}`,
+      ],
+      texts: [
+        `<w:trPr><w:trPrChange ${attributesText(22)}><w:trPr/></w:trPrChange></w:trPr>`,
+        `<w:trPr><w:cantSplit/>${marker('ins', 14)}<w:trPrChange ${attributesText(23)}><w:trPr><w:cantSplit/></w:trPr></w:trPrChange></w:trPr>`,
+      ],
+    },
+    {
+      label: 'a deleted row (its w:del row marker stays out of the snapshot)',
+      pair: widened(row('', 'Alpha') + row('<w:trPr><w:cantSplit/></w:trPr>', 'Deleted row text'), row('', 'Alpha')),
+      shapes: [
+        `w:trPr>w:trPrChange ${attributes(22)} | w:trPr`,
+        `w:trPr>w:trPrChange ${attributes(23)} | w:trPr w:cantSplit{W}`,
+      ],
+      texts: [
+        `<w:trPr><w:trPrChange ${attributesText(22)}><w:trPr/></w:trPrChange></w:trPr>`,
+        `<w:trPr><w:cantSplit/>${marker('del', 14)}<w:trPrChange ${attributesText(23)}><w:trPr><w:cantSplit/></w:trPr></w:trPrChange></w:trPr>`,
+      ],
+    },
+    {
+      label: 'a row both inputs mark as a pending insertion (the marker stays out of the snapshot)',
+      pair: widened(row('<w:trPr><w:ins w:id="8" w:author="Earlier" w:date="2025-01-01T00:00:00Z"/></w:trPr>', 'Alpha')),
+      shapes: [`w:trPr>w:trPrChange ${attributes(23)} | w:trPr`],
+      texts: [`<w:trPr><w:ins w:id="8" w:author="Earlier" w:date="2025-01-01T00:00:00Z"/><w:trPrChange ${attributesText(23)}><w:trPr/></w:trPrChange></w:trPr>`],
+    },
+    {
+      // A row that already carries a record gets no second one.
+      label: 'a row whose properties carry their own pending w:trPrChange',
+      pair: widened(row('<w:trPr><w:cantSplit/><w:trPrChange w:id="9" w:author="Earlier" w:date="2025-01-01T00:00:00Z"><w:trPr/></w:trPrChange></w:trPr>', 'Alpha')),
+      shapes: ['w:trPr>w:trPrChange w:id=9{W} w:author=Earlier{W} w:date=2025-01-01T00:00:00Z{W} | w:trPr'],
+      texts: ['<w:trPr><w:cantSplit/><w:trPrChange w:id="9" w:author="Earlier" w:date="2025-01-01T00:00:00Z"><w:trPr/></w:trPrChange></w:trPr>'],
+    },
+  ];
+
+  for (const { label, pair, shapes, texts } of CASES) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.37
+    test(`records ${label}`, () => {
+      const output = serialize(pair[0], pair[1]);
+      expect(recordShapes(output)).toEqual(shapes);
+      expect(rowPropertyTexts(output)).toEqual(texts);
+    });
+  }
+
+  // Tagged-tree construction rejects row properties under a prefix other than
+  // `w`, so a record that must declare `w` itself cannot reach this function.
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.37
+  test('cannot receive row properties under another prefix', () => {
+    const rebound = `<x:tbl xmlns:x="${W_NS}" xmlns:w="${OTHER_NS}"><x:tblPr><x:tblW x:w="0" x:type="auto"/></x:tblPr><x:tblGrid><x:gridCol x:w="1500"/><x:gridCol x:w="2000"/></x:tblGrid><x:tr><x:trPr><x:cantSplit/></x:trPr><x:tc><x:p><x:r><x:t>Alpha</x:t></x:r></x:p></x:tc><x:tc><x:p><x:r><x:t>Next Alpha</x:t></x:r></x:p></x:tc></x:tr></x:tbl>`;
+    expect(() => serialize(table(1000, row('', 'Alpha')), rebound))
+      .toThrow('property delta at tableRow scope carries <x:trPr> on the revised side, but tableRow scope is carried by <w:trPr>');
+  });
+
+  // The publication path serialises with the private comparison mark kept and
+  // strips it afterwards, so the cases above cannot see it. The record is a
+  // comparison revision and carries the mark after w:date.
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.37
+  test('pins the comparison mark on the record before it is stripped', () => {
+    const output = serialize(...widened(row('<w:trPr><w:cantSplit/></w:trPr>', 'Alpha')), true);
+    expect(recordShapes(output))
+      .toEqual([`w:trPr>w:trPrChange ${attributes(16)} ${COMPARISON_REVISION_ATTRIBUTE}=1{null} | w:trPr w:cantSplit{W}`]);
+    expect(rowPropertyTexts(output))
+      .toEqual([`<w:trPr><w:cantSplit/><w:trPrChange ${attributesText(16)} ${COMPARISON_REVISION_ATTRIBUTE}="1"><w:trPr><w:cantSplit/></w:trPr></w:trPrChange></w:trPr>`]);
+  });
+});

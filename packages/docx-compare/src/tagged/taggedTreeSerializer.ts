@@ -41,7 +41,7 @@ import {
 } from './taggedTree.js';
 import { ComparisonError } from '../errors.js';
 import { appendAll, maxOf } from '@usejunior/docx-core';
-import { createRunPropertyChangeRecord, createTrackChangeWrapper } from './revisionWrapperEmission.js';
+import { createRowPropertyChangeRecord, createRunPropertyChangeRecord, createTrackChangeWrapper } from './revisionWrapperEmission.js';
 
 /**
  * A requested attribution range the comparison cannot express as one
@@ -3148,6 +3148,12 @@ function emitNode(
         // CT_TblGridChange extends CT_Markup, not CT_TrackChange.
         if (localName === 'tblGridChange') change.setAttributeNS(W_NS, 'w:id', String(revision.id));
         else appendChangeMetadata(change, revision);
+        return change;
+      },
+      rowPropertiesChange: (rowProperties) => {
+        const revision = allocateRevision();
+        const change = createRowPropertyChangeRecord(rowProperties, revision.id, revision.author, revision.date);
+        markComparisonRevision(change);
         return change;
       },
       freshId: () => allocateRevision().id,

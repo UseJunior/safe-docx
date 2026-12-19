@@ -21,7 +21,7 @@
  */
 
 import type { WmlElement } from '@usejunior/docx-core';
-import { childElements, buildTrPrBaseSnapshot } from '@usejunior/docx-core';
+import { childElements } from '@usejunior/docx-core';
 import { subtreeSignature } from './taggedTree.js';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -100,6 +100,11 @@ export interface TableLevelPropertyResolution {
 export interface TableLevelRecordFactory {
   /** A new comparison record with permitted metadata (id only for grid history). */
   comparison(localName: string, document: Document): WmlElement;
+  /**
+   * A new comparison `w:trPrChange` record whose snapshot is the row-property
+   * base of `rowProperties`, which is not changed.
+   */
+  rowPropertiesChange(rowProperties: Element): WmlElement;
   /** A fresh revision ID for a preserved record cloned out of the original side. */
   freshId(): number;
 }
@@ -278,8 +283,6 @@ export function addGridRevisionCompanions(table: WmlElement, records: TableLevel
       row.insertBefore(rowProperties, next ?? null);
     }
     if (childElements(rowProperties).some(child => child.namespaceURI === W_NS && child.localName === 'trPrChange')) continue;
-    const record = records.comparison('trPrChange', document);
-    record.appendChild(buildTrPrBaseSnapshot(rowProperties, document));
-    rowProperties.appendChild(record);
+    rowProperties.appendChild(records.rowPropertiesChange(rowProperties));
   }
 }
