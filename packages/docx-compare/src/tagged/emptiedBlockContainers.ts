@@ -13,11 +13,15 @@
 import { childElements, findChildByTagName } from '@usejunior/docx-core';
 import { isBlockContainer } from './blockContainer.js';
 import { parseDocumentXml, serializeToXml } from './xmlToWmlElement.js';
+import { unusedPrivateAttributeNames } from './privateAttributeNames.js';
 
 /**
- * Marker stamped (on a measurement copy only) onto each block container whose
- * whole content the candidate tracks as one revision kind, so the projection
- * that removes that content can recognise the container shell it leaves behind.
+ * Base name of the marker stamped (on a measurement copy only) onto each block
+ * container whose whole content the candidate tracks as one revision kind, so
+ * the projection that removes that content can recognise the container shell
+ * it leaves behind. Each measurement uses the base, or the base with the first
+ * numeric suffix the candidate does not carry, so an input container that
+ * already carries the name is never read as marked (#1953).
  */
 export const EMPTIED_CONTAINER_MARKER = 'data-sdx-emptied-by';
 
@@ -48,10 +52,15 @@ function inTrackedRow(paragraph: Element, container: Element, revision: 'w:ins' 
  * paragraphs all carry a `revision` paragraph mark, or sit in a row tracked
  * with that revision: the whole inserted (or deleted) container of #1386.
  * Reject All (or Accept All) removes its content but keeps the container,
- * emptied, with one placeholder paragraph.
+ * emptied, with one placeholder paragraph. Returns the marked XML and the
+ * marker name to pass to the placeholder readers for it and its projections.
  */
-export function markWholeTrackedContainers(candidateXml: string, revision: 'w:ins' | 'w:del'): string {
+export function markWholeTrackedContainers(
+  candidateXml: string,
+  revision: 'w:ins' | 'w:del',
+): { xml: string; marker: string } {
   const root = parseDocumentXml(candidateXml);
+  const marker = unusedPrivateAttributeNames([root], [EMPTIED_CONTAINER_MARKER])[EMPTIED_CONTAINER_MARKER];
   const containers = [
     ...Array.from(root.getElementsByTagName('w:sdt')),
     ...Array.from(root.getElementsByTagName('w:customXml')),
@@ -63,22 +72,24 @@ export function markWholeTrackedContainers(candidateXml: string, revision: 'w:in
     if (paragraphs.length === 0) continue;
     if (!paragraphs.every((paragraph) => hasParagraphMarkRevision(paragraph, revision)
       || inTrackedRow(paragraph, container, revision))) continue;
-    container.setAttribute(EMPTIED_CONTAINER_MARKER, revision);
+    container.setAttribute(marker, revision);
     marked = true;
   }
-  return marked ? serializeToXml(root) : candidateXml;
+  return { xml: marked ? serializeToXml(root) : candidateXml, marker };
 }
 
 /**
  * The sole paragraph of a block container the candidate inserted or deleted
  * whole, as the projection removing its content leaves it (#1386). Only a
- * container stamped by `markWholeTrackedContainers` qualifies, so an empty
- * control both documents hold keeps its formatting measured.
+ * container stamped by `markWholeTrackedContainers` under `marker` qualifies,
+ * so an empty control both documents hold keeps its formatting measured. XML
+ * that was not marked is read with no `marker`, and then nothing qualifies.
  */
-export function isEmptiedContainerPlaceholder(paragraph: Element): boolean {
+export function isEmptiedContainerPlaceholder(paragraph: Element, marker: string | undefined): boolean {
+  if (!marker) return false;
   const parent = paragraph.parentNode as Element | null;
   if (!parent || !['w:sdtContent', 'w:customXml'].includes(parent.tagName)) return false;
   const container = parent.tagName === 'w:sdtContent' ? parent.parentNode as Element | null : parent;
-  if (!container?.getAttribute(EMPTIED_CONTAINER_MARKER)) return false;
+  if (!container?.getAttribute(marker)) return false;
   return childElements(parent).filter((sibling) => sibling.tagName !== 'w:customXmlPr').length === 1;
 }

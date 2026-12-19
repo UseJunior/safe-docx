@@ -5,7 +5,6 @@ import {
   projectSymbolRun,
 } from '@usejunior/docx-core';
 import { XMLSerializer } from '@xmldom/xmldom';
-import { EMPTIED_CONTAINER_MARKER } from './tagged/emptiedBlockContainers.js';
 import { paragraphPropertySignature } from './tagged/paragraphPropertyParity.js';
 
 const PAGEREF_IDENTITY_PREFIX = '__safe_docx_pageref__|';
@@ -237,14 +236,16 @@ interface RoundTripParagraphProjection {
 /**
  * The placeholder paragraph a whole inserted or deleted block container keeps
  * in the projection that removes its content, once the candidate has been
- * stamped by `markWholeTrackedContainers`.
+ * stamped by `markWholeTrackedContainers` under `marker`. XML that was not
+ * marked is read with no `marker`, and then no paragraph qualifies (#1953).
  */
-function isEmptiedContainerPlaceholderParagraph(paragraph: Element): boolean {
+function isEmptiedContainerPlaceholderParagraph(paragraph: Element, marker: string | undefined): boolean {
+  if (!marker) return false;
   const parent = paragraph.parentNode as Element | null;
   if (!parent || parent.namespaceURI !== OOXML.W_NS ||
       !['sdtContent', 'customXml'].includes(parent.localName)) return false;
   const container = parent.localName === 'sdtContent' ? parent.parentNode as Element | null : parent;
-  if (!container?.getAttribute(EMPTIED_CONTAINER_MARKER)) return false;
+  if (!container?.getAttribute(marker)) return false;
   let siblings = 0;
   for (let node = parent.firstChild; node; node = node.nextSibling) {
     if (node.nodeType === 1 && (node as Element).localName !== 'customXmlPr') siblings++;
@@ -263,6 +264,7 @@ function isInsideTextBox(paragraph: Element): boolean {
 function projectRoundTripParagraphs(
   documentXml: string,
   options: RoundTripComparisonTextOptions,
+  emptiedMarker?: string,
 ): RoundTripParagraphProjection[] {
   const document = parseXml(documentXml);
   const paragraphs = Array.from(
@@ -362,7 +364,7 @@ function projectRoundTripParagraphs(
     projections.push({
       text: text.join(''),
       insideTextBox: isInsideTextBox(paragraph),
-      emptiedContainerPlaceholder: isEmptiedContainerPlaceholderParagraph(paragraph),
+      emptiedContainerPlaceholder: isEmptiedContainerPlaceholderParagraph(paragraph, emptiedMarker),
       propertySignature: paragraphPropertySignature(paragraph),
     });
   }
@@ -419,15 +421,17 @@ export function extractRoundTripComparisonText(
  * `markWholeTrackedContainers`: no revision can wrap a whole inserted or
  * deleted `w:sdt` or `w:customXml`, the projection removing its content keeps
  * that shell, and the comparison reports it as an unrepresented change.
+ * `emptiedMarker` is the marker name that call returned; without it no
+ * paragraph is taken for a placeholder.
  *
  * @see https://github.com/UseJunior/safe-docx/issues/1027
  */
-export function extractRoundTripParagraphTopology(documentXml: string): string[] {
-  return topologyParagraphs(documentXml).map((paragraph) => paragraph.text);
+export function extractRoundTripParagraphTopology(documentXml: string, emptiedMarker?: string): string[] {
+  return topologyParagraphs(documentXml, emptiedMarker).map((paragraph) => paragraph.text);
 }
 
-function topologyParagraphs(documentXml: string): RoundTripParagraphProjection[] {
-  return projectRoundTripParagraphs(documentXml, { layoutCharacters: true })
+function topologyParagraphs(documentXml: string, emptiedMarker: string | undefined): RoundTripParagraphProjection[] {
+  return projectRoundTripParagraphs(documentXml, { layoutCharacters: true }, emptiedMarker)
     .filter((paragraph) => !paragraph.insideTextBox &&
       !(paragraph.emptiedContainerPlaceholder && paragraph.text.replace(/ +/gu, '') === ''));
 }
@@ -441,8 +445,9 @@ function topologyParagraphs(documentXml: string): RoundTripParagraphProjection[]
  */
 export function extractRoundTripParagraphProperties(
   documentXml: string,
+  emptiedMarker?: string,
 ): { texts: string[]; properties: string[] } {
-  const paragraphs = topologyParagraphs(documentXml);
+  const paragraphs = topologyParagraphs(documentXml, emptiedMarker);
   return {
     texts: paragraphs.map((paragraph) => paragraph.text),
     properties: paragraphs.map((paragraph) => paragraph.propertySignature),
