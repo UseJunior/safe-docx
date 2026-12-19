@@ -2,9 +2,11 @@ import { describe, expect, test } from 'vitest';
 import {
   OOXML,
   W,
+} from '@usejunior/docx-core';
+import {
   createRevisionContext,
   createRevisionIdState,
-} from '@usejunior/docx-core';
+} from '@usejunior/docx-core/revisions';
 import { clearFormatting } from './clear_formatting.js';
 import { assertSuccess, openSession, registerCleanup } from '../testing/session-test-utils.js';
 

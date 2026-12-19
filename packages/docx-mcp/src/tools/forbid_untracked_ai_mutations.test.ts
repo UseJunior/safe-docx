@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'vitest';
 import {
   DocxZip,
-  TRACKED_CHANGE_ELEMENT_NAME_SET,
   parseXml,
   type DocxDocument,
 } from '@usejunior/docx-core';
+import { TRACKED_CHANGE_ELEMENT_NAME_SET } from '@usejunior/docx-core/revisions';
 import { SessionManager, type DocxSession } from '../session/manager.js';
 import { TOOL_SURFACE_INDEX, SAFE_DOCX_MCP_TOOLS } from '../tool_catalog.js';
 import { addComment } from './add_comment.js';

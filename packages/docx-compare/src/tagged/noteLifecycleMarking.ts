@@ -1,5 +1,6 @@
 import { XMLSerializer } from '@xmldom/xmldom';
-import { DocxArchive, OOXML, formatDate, parseXml } from '@usejunior/docx-core';
+import { DocxArchive, OOXML, parseXml } from '@usejunior/docx-core';
+import { formatDate } from '@usejunior/docx-core/revisions';
 import { AncillaryStorySafetyError, canonicalNoteId } from './ancillaryFieldSafety.js';
 import { separateRepeatedNoteReferences } from './noteReferenceIdentity.js';
 import { createRevisionIdState, wrapRunWithTrackChange } from './revisionMarkup.js';

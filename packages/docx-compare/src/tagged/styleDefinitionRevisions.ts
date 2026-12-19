@@ -1,4 +1,5 @@
-import { DocxArchive, OOXML, findRelatedPartPath, formatDate, parseXml, serializeXml } from '@usejunior/docx-core';
+import { DocxArchive, OOXML, findRelatedPartPath, parseXml, serializeXml } from '@usejunior/docx-core';
+import { formatDate } from '@usejunior/docx-core/revisions';
 import type { UnrepresentedChange, UnrepresentedStyleChange } from '../compare-types.js';
 import { revisionStoryPartPaths } from './revisionMarkup.js';
 

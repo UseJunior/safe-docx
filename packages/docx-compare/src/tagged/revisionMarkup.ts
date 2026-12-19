@@ -1,18 +1,20 @@
 import {
   childElements,
-  createRevisionContainer,
-  createRevisionContext,
-  createRevisionIdState as createEmitterRevisionIdState,
   DocxArchive,
   findChildByTagName,
   insertAfterElement,
   normalizeOpcRelationshipTarget,
   parseXml,
-  REVISION_ANNOTATION_ELEMENT_NAMES,
-  REVISION_WRAPPER_ELEMENT_NAMES,
   serializeXml,
   wrapElement,
 } from '@usejunior/docx-core';
+import {
+  createRevisionContainer,
+  createRevisionContext,
+  createRevisionIdState as createEmitterRevisionIdState,
+  REVISION_ANNOTATION_ELEMENT_NAMES,
+  REVISION_WRAPPER_ELEMENT_NAMES,
+} from '@usejunior/docx-core/revisions';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const SYNTHETIC_DOC = parseXml(

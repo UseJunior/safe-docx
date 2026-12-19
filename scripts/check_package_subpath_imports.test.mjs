@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { run, resolveSubpath, resolveTarget, normaliseExports, markdownFences } from './check_package_subpath_imports.mjs';
 
 const CORE_EXPORTS = {
@@ -174,6 +175,65 @@ test('the wildcard match itself is validated, even when the target has no *', ()
   assert.equal(resolveSubpath(map, './p/../x').status, 'invalid');
   assert.equal(resolveSubpath(map, './p/node_modules/x').status, 'invalid');
   assert.equal(resolveSubpath(map, './p/a/./b').status, 'invalid');
+});
+
+test('docx-compare and docx-mcp import revision-entry names from the entry, not the root', () => {
+  const entry = "export { formatDate, OTHER } from './emit.js';\nexport type { RevisionContext } from './emit.js';\n";
+  const files = {
+    'packages/docx-core/src/revisions/entry.ts': entry,
+    'packages/docx-compare/src/a.ts': "import { DocxArchive, formatDate as fd } from '@usejunior/docx-core';\n",
+    'packages/docx-mcp/src/b.ts': "import {\n  parseXml,\n  type RevisionContext,\n} from '@usejunior/docx-core/node';\nexport { OTHER } from '@usejunior/docx-core';\n",
+    'packages/docx-mcp/src/ok.ts': "import { formatDate } from '@usejunior/docx-core/revisions';\nimport * as core from '@usejunior/docx-core';\n",
+    'packages/docx-markdoc/src/c.ts': "import { formatDate } from '@usejunior/docx-core';\n",
+  };
+  const r = check(fixture(files));
+  assert.equal(r.code, 1);
+  assert.match(r.err, /packages\/docx-compare\/src\/a\.ts:1: @usejunior\/docx-core: import formatDate from '@usejunior\/docx-core\/revisions' instead/);
+  assert.match(r.err, /packages\/docx-mcp\/src\/b\.ts:1: @usejunior\/docx-core\/node: import RevisionContext from/);
+  assert.match(r.err, /packages\/docx-mcp\/src\/b\.ts:5: @usejunior\/docx-core: import OTHER from/);
+  assert.doesNotMatch(r.err, /ok\.ts|docx-markdoc/);
+  assert.match(r.out, /3 failing/);
+});
+
+test('the revision-name rule fails loudly when it cannot read the entry', () => {
+  const violation = { 'packages/docx-compare/src/a.ts': "import { formatDate } from '@usejunior/docx-core';\n" };
+  const entryPath = 'packages/docx-core/src/revisions/entry.ts';
+  const manifest = { 'packages/docx-core/package.json': JSON.stringify({ name: '@usejunior/docx-core', exports: { '.': './dist/index.js', './revisions': './dist/revisions/entry.js' } }) };
+
+  // Declared in the manifest, but the entry's source is not where the script looks.
+  const missing = check(fixture({ ...violation, ...manifest }));
+  assert.equal(missing.code, 2);
+  assert.match(missing.err, /declares "\.\/revisions" but packages\/docx-core\/src\/revisions\/entry\.ts does not exist/);
+
+  // Export forms the reader cannot turn into names.
+  for (const [body, what] of [
+    ["export * from './emit.js';\n", /entry\.ts:1: an "export \*" statement/],
+    ["export { formatDate } from './emit.js';\nexport * as emit from './emit.js';\n", /entry\.ts:2: an "export \*" statement/],
+    ["export { formatDate } from './emit.js';\nexport const LOCAL = 1;\n", /entry\.ts:2: an exported declaration/],
+    ["export { formatDate } from './emit.js';\nexport default 1;\n", /entry\.ts:2: a default export/],
+    ["import './emit.js';\n", /exports no names/],
+    ["<<<<<<< ours\nexport { OTHER } from './emit.js';\n=======\nexport { formatDate } from './emit.js';\n>>>>>>> theirs\n", /entry\.ts:1: syntax error/],
+    ["export { formatDate, } from './emit.js';\nexport { OTHER from './emit.js';\n", /entry\.ts:2: syntax error/],
+  ]) {
+    const r = check(fixture({ ...violation, ...manifest, [entryPath]: body }));
+    assert.equal(r.code, 2, body);
+    assert.match(r.err, what);
+  }
+
+  // A tree with no revisions entry at all is not checked for the rule.
+  assert.equal(check(fixture(violation)).code, 0);
+});
+
+test('the repository entry yields the names the docx-core entry test pins', async () => {
+  const ts = (await import('typescript')).default;
+  const { revisionEntryNames } = await import('./check_package_subpath_imports.mjs');
+  // fileURLToPath, not URL.pathname: the latter stays percent-encoded, so a
+  // checkout path with a space would not be found.
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const names = revisionEntryNames(ts, root);
+  assert.ok(names, 'no revisions entry found: if it moved, update REVISION_ENTRY in the script');
+  assert.ok(names.size >= 36, `read ${names.size} names`);
+  for (const name of ['formatDate', 'createRevisionContext', 'createPropertyChangeRecord', 'RevisionContext']) assert.ok(names.has(name), name);
 });
 
 test('an array entry with no matching condition falls through; only null blocks', () => {

@@ -23,8 +23,8 @@ import {
   stripAllInlineTags,
   type IndexedField,
   type ReplacementPart,
-  type RevisionContext,
 } from '@usejunior/docx-core';
+import type { RevisionContext } from '@usejunior/docx-core/revisions';
 import {
   splitTaggedText,
   segmentAddRunProps,

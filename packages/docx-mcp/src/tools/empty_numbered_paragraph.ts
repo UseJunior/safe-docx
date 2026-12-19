@@ -18,8 +18,8 @@ import {
   replaceParagraphTextRange,
   removeEmptyBookmarkedNumberedParagraph,
   type DocxDocument,
-  type RevisionContext,
 } from '@usejunior/docx-core';
+import type { RevisionContext } from '@usejunior/docx-core/revisions';
 import { previewText, RESULT_PREVIEW_CHARS } from './preview.js';
 import { collectLocalUserBookmarks, collectTargetingRefFields } from './bookmark_references.js';
 

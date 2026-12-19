@@ -2,7 +2,8 @@ import { SessionManager, getRevisionContextForSession } from '../session/manager
 import { errorCode, errorMessage } from "../error_utils.js";
 import { resolveSessionForTool, mergeSessionResolutionMetadata } from './session_resolution.js';
 import { ok, err, type ToolResponse } from './types.js';
-import { DocxDocument, OOXML, type RevisionContext } from '@usejunior/docx-core';
+import { DocxDocument, OOXML } from '@usejunior/docx-core';
+import type { RevisionContext } from '@usejunior/docx-core/revisions';
 import { preflightAiRevisionMutation } from './ai_revision_guard.js';
 import { commentTouchedContext, deleteCommentNonRevisionParts, partFileNames } from './touched_parts.js';
 

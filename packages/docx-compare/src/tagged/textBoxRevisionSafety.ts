@@ -1,4 +1,9 @@
-import { createHash, formatDate, RUN_PROPERTY_FRIENDLY_NAMES } from '@usejunior/docx-core';
+import { createHash, RUN_PROPERTY_FRIENDLY_NAMES } from '@usejunior/docx-core';
+import {
+  formatDate,
+  REVISION_WRAPPER_ELEMENT_NAME_SET,
+  TRACKED_CHANGE_ELEMENT_NAMES,
+} from '@usejunior/docx-core/revisions';
 import { PARAGRAPH_PROPERTY_FRIENDLY_NAMES } from '../propertyNaming.js';
 import { boundStoryFormattingMatches } from './formattingFidelity.js';
 import { readSettingsXml } from './settingsPart.js';
@@ -9,9 +14,7 @@ import {
   DocxArchive,
   OOXML,
   parseXml,
-  REVISION_WRAPPER_ELEMENT_NAME_SET,
   type SectPrBinding,
-  TRACKED_CHANGE_ELEMENT_NAMES,
 } from '@usejunior/docx-core';
 import { canonicalNode } from './opaquePassthrough.js';
 import { createResolvedStoryReader, owningRelationshipsPath } from './storyRelationshipIdentity.js';

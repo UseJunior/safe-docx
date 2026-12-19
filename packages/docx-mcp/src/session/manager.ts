@@ -7,15 +7,17 @@ import { err, type ToolResponse } from '../tools/types.js';
 import type { RevisionScopeSummary } from '../tools/revision_scope.js';
 import {
   DocxDocument,
+  type NormalizationResult,
+  type ParagraphRevision,
+} from '@usejunior/docx-core';
+import {
   createRevisionContext,
   RevisionIdAllocator,
   inferStartingRevisionIdState,
   getSidePartRevisionSeedDocs,
-  type NormalizationResult,
-  type ParagraphRevision,
   type RevisionContext,
   type RevisionIdState,
-} from '@usejunior/docx-core';
+} from '@usejunior/docx-core/revisions';
 // NOTE: @usejunior/odf-core is an OPTIONAL provider (private/unpublished, like
 // @usejunior/google-docs-core) and is intentionally NOT imported here. A static
 // import in this always-loaded module would make a production install of the

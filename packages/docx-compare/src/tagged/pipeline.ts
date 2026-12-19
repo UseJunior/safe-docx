@@ -12,7 +12,8 @@ import {
   parseXml,
   OOXML,
 } from '@usejunior/docx-core';
-import { DocxArchive, XmlPartParseError, countOperation, formatDate } from '@usejunior/docx-core';
+import { DocxArchive, XmlPartParseError, countOperation } from '@usejunior/docx-core';
+import { formatDate } from '@usejunior/docx-core/revisions';
 import type {
   CompareResult,
   CompareStats,
