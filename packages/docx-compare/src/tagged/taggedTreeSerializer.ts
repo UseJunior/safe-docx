@@ -1742,9 +1742,10 @@ function emitContainerRangeMarkers(
     container.removeAttribute(stampAttribute);
     const parent = container.parentNode;
     if (!parent || container === root) continue;
-    // markWholeBlockContainer stamps `String(revision.id)` of a number, and
-    // the stamp attribute's name is private to this serialization, so the
-    // number read back is that id and is written again as the same string.
+    // markWholeBlockContainer stamps the template
+    // `${kind}:${allocateRevision().id}`, whose id part is a number, and the
+    // stamp attribute's name is private to this serialization, so the number
+    // read back is that id and is written again as the same string.
     const id = Number(stampedId);
     const name = kind === 'ins' ? 'Ins' : 'Del';
     const start = createCustomXmlRangeStartWith(
