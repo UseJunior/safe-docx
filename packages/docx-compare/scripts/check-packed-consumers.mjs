@@ -76,6 +76,9 @@ try {
       "import { compareDocuments, comparisonErrorInfo } from '@usejunior/docx-compare';",
       "import { compareDocuments as compareViaNode } from '@usejunior/docx-compare/node';",
       "import { compareWithRevisionAttribution } from '@usejunior/docx-compare/markdoc';",
+      "import { createRevisionIdState, formatDate, type RevisionIdState } from '@usejunior/docx-core/revisions';",
+      "const idState: RevisionIdState = createRevisionIdState();",
+      "if (formatDate(new Date(Date.UTC(2026, 0, 2))) !== '2026-01-02T00:00:00Z' || idState.nextId !== 1) throw new Error('revisions entry');",
       "const original: Buffer = await buildDocxFromParts({ bodyXml: '<w:p><w:r><w:t>The buyer is Alpha.</w:t></w:r></w:p>' });",
       "const revised: Buffer = await buildDocxFromParts({ bodyXml: '<w:p><w:r><w:t>The buyer is Beta.</w:t></w:r></w:p>' });",
       'const first = await compareDocuments(original, revised, { date: null });',
@@ -100,6 +103,8 @@ try {
     const dir = project('browser-types', tarballs);
     writeFileSync(join(dir, 'main.ts'), [
       "import { compareDocuments } from '@usejunior/docx-compare';",
+      "import { formatDate, type RevisionContext } from '@usejunior/docx-core/revisions';",
+      'export const stamp = (context: RevisionContext, when: Date) => `${context.author} ${formatDate(when)}`;',
       'export const compare = (a: Uint8Array, b: Uint8Array) => compareDocuments(a as never, b as never, { date: null });',
     ].join('\n'));
     writeTsconfig(dir, {
