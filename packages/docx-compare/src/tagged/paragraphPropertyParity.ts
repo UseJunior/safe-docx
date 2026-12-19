@@ -24,7 +24,8 @@
  * @see https://github.com/UseJunior/safe-docx/issues/1493
  */
 
-import { childElements, findAllByTagName, REVISION_WRAPPER_ELEMENT_NAME_SET } from '@usejunior/docx-core';
+import { childElements, findAllByTagName } from '@usejunior/docx-core';
+import { REVISION_WRAPPER_ELEMENT_NAME_SET } from '@usejunior/docx-core/revisions';
 import { parseDocumentXml, serializeToXml } from './xmlToWmlElement.js';
 import {
   acceptAllChanges,

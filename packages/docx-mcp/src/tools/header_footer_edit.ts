@@ -2,8 +2,8 @@ import {
   findUniqueSubstringMatch,
   stripAllInlineTags,
   type DocxDocument,
-  type RevisionContext,
 } from '@usejunior/docx-core';
+import type { RevisionContext } from '@usejunior/docx-core/revisions';
 import { hasAnyMarkupTags } from './tag_parser.js';
 import { ERROR_PREVIEW_CHARS, RESULT_PREVIEW_CHARS, previewText } from './preview.js';
 import { err, type ToolResponse } from './types.js';

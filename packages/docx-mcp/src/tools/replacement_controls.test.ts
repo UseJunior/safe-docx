@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
-import { createRevisionContext, DocxDocument, getParagraphRuns, replaceParagraphTextRange } from '@usejunior/docx-core';
+import { DocxDocument, getParagraphRuns, replaceParagraphTextRange } from '@usejunior/docx-core';
+import { createRevisionContext } from '@usejunior/docx-core/revisions';
 import { mixedRunFixture, scenarios } from '../testing/mixed-run-fixture.js';
 
 

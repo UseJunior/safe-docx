@@ -5,10 +5,12 @@ import {
   type StructuralCheckOptions,
   collectFieldStructureIssues,
   parseXml,
-  REVISION_ID_ELEMENT_NAMES,
-  REVISION_RANGE_ELEMENT_NAMES,
   validateBookmarkIntegrity,
 } from '@usejunior/docx-core';
+import {
+  REVISION_ID_ELEMENT_NAMES,
+  REVISION_RANGE_ELEMENT_NAMES,
+} from '@usejunior/docx-core/revisions';
 import JSZip from 'jszip';
 import type {
   CompareStats,

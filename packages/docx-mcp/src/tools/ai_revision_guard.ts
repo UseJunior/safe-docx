@@ -4,9 +4,11 @@ import {
   RevisionFidelityViolation,
   type AiRevisionDiagnostic,
   type AiRevisionValidationTouchedContext,
-  type RevisionContext,
-  type RevisionIdState,
 } from '@usejunior/docx-core';
+import type {
+  RevisionContext,
+  RevisionIdState,
+} from '@usejunior/docx-core/revisions';
 import { type DocxSession } from '../session/manager.js';
 import { checkFormattingConvention, type ConventionWarning } from './formatting_convention.js';
 import { err, type ToolResponse } from './types.js';

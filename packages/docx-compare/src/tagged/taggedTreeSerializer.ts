@@ -1,13 +1,15 @@
 import { XMLSerializer } from '@xmldom/xmldom';
 import type { WmlElement } from '@usejunior/docx-core';
 import {
-  buildSectPrBaseSnapshot,
   childElements,
   parseXml,
-  REVISION_ID_ELEMENT_NAME_SET,
-  REVISION_WRAPPER_ELEMENT_NAME_SET,
   WML,
 } from '@usejunior/docx-core';
+import {
+  buildSectPrBaseSnapshot,
+  REVISION_ID_ELEMENT_NAME_SET,
+  REVISION_WRAPPER_ELEMENT_NAME_SET,
+} from '@usejunior/docx-core/revisions';
 import { alignKeyedSequences, tokenizeComparisonText } from '../textAlignment.js';
 import type { RevisionAttribution, RevisionGroupingPolicy } from '../compare-types.js';
 import { DEFAULT_COMPARE_REVISION_GROUPING } from '../compare-types.js';

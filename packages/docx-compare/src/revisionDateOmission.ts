@@ -28,7 +28,8 @@
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.28
  */
 
-import { DocxArchive, formatDate, parseXml, serializeXml } from '@usejunior/docx-core';
+import { DocxArchive, parseXml, serializeXml } from '@usejunior/docx-core';
+import { formatDate } from '@usejunior/docx-core/revisions';
 
 const XML_PART = /\.(xml|rels)$/i;
 const FIRST_PLACEHOLDER_MS = Date.UTC(1901, 0, 1, 0, 0, 0);
