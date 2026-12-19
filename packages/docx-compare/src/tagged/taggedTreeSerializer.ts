@@ -96,7 +96,9 @@ export const COMPARISON_REVISION_ATTRIBUTE = 'data-safe-docx-comparison-revision
  * Private marker on a run that word refinement kept as common text but
  * whose direct formatting changed (#937): its `w:rPrChange` is a format
  * change the tagged tree does not see, so the statistics count it from the
- * published story. Stripped with the revision markers.
+ * published story. Stripped with the revision markers. This constant is only
+ * the base name: each serialization writes the mark under a name derived from
+ * it that no input element of the story carries (#1953).
  */
 export const COMPARISON_FORMAT_FRAGMENT_ATTRIBUTE = 'data-safe-docx-comparison-format-fragment';
 const DIRECT_PROPERTY_BY_CONTAINER: Readonly<Record<string, string>> = {
@@ -3531,7 +3533,11 @@ export interface TaggedTreeSerializerOptions {
   /** Package/story skeleton. Tracked content still projects to both sides. */
   baseSide?: Side;
   moves?: readonly TaggedMoveRelation[];
-  /** @internal Retain private markers until publication statistics are read. */
+  /**
+   * @internal Retain private markers until publication statistics are read.
+   * The markers carry a per-serialization name; a caller that retains them
+   * must call `serializeTaggedTreeWithMarkers` to learn it.
+   */
   retainComparisonRevisionMarkers?: boolean;
   /**
    * Presentation policy for generated run revisions: `readable-whitespace`
@@ -3819,6 +3825,12 @@ export function resolveTaggedRevisionAttributions(
 /**
  * Compose independently aligned text-box or ancillary stories as IR subtrees.
  * The input parent is not mutated, keeping story recursion additive in Stage A.
+ *
+ * The appended stories are not descendants of the parent's representatives,
+ * so the private-name choice in `unusedPrivateAttributeNames` (in
+ * `privateAttributeNames.ts`) does not walk them. Do not serialize a composed
+ * tree whose inputs may carry the comparator's private attribute names unless
+ * that choice is extended to all representatives. It has no production caller today (tests only).
  */
 export function composeTaggedStories(parent: TaggedNode, stories: readonly TaggedNode[]): TaggedNode {
   return { ...parent, children: [...parent.children, ...stories] } as TaggedNode;
