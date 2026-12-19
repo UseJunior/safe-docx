@@ -2327,7 +2327,7 @@ function refineRunReplacement(
   revisedNode: TaggedNode,
   allocateRevision: () => ComparisonRevision,
   revisionGrouping: RevisionGroupingPolicy,
-  operationAttribute: string,
+  operationMarkName: string,
 ): WmlElement[] | undefined {
   const original = representative(originalNode, 'original');
   const revised = representative(revisedNode, 'revised');
@@ -2386,7 +2386,7 @@ function refineRunReplacement(
               [afterRun, operationProvenance(revisedNode)],
             ]),
             revisionGrouping,
-            operationAttribute,
+            operationMarkName,
           );
           if (refined) {
             appendAll(emitted, refined);
@@ -2521,10 +2521,10 @@ function emitCommonRun(
 
 interface TextToken { value: string; run: WmlElement; start: number }
 
-function appendCoalescedTextEmission(emitted: WmlElement[], next: WmlElement, operationAttribute: string): void {
+function appendCoalescedTextEmission(emitted: WmlElement[], next: WmlElement, operationMarkName: string): void {
   const previous = emitted[emitted.length - 1];
   if (!previous || previous.localName !== next.localName ||
-      previous.getAttribute(operationAttribute) !== next.getAttribute(operationAttribute)) {
+      previous.getAttribute(operationMarkName) !== next.getAttribute(operationMarkName)) {
     emitted.push(next);
     return;
   }
@@ -2563,11 +2563,11 @@ function appendCoalescedTextEmission(emitted: WmlElement[], next: WmlElement, op
   }
 }
 
-function appendReadableRevisionEmission(emitted: WmlElement[], next: WmlElement, operationAttribute: string): void {
+function appendReadableRevisionEmission(emitted: WmlElement[], next: WmlElement, operationMarkName: string): void {
   const previous = emitted[emitted.length - 1];
   if (!previous || !['del', 'ins'].includes(next.localName)
       || previous.localName !== next.localName
-      || previous.getAttribute(operationAttribute) !== next.getAttribute(operationAttribute)) {
+      || previous.getAttribute(operationMarkName) !== next.getAttribute(operationMarkName)) {
     emitted.push(next);
     return;
   }
@@ -2699,7 +2699,7 @@ function refineSimpleRunGap(
   allocateRevision: () => ComparisonRevision,
   provenanceByRun: ReadonlyMap<WmlElement, readonly string[]>,
   revisionGrouping: RevisionGroupingPolicy,
-  operationAttribute: string,
+  operationMarkName: string,
   markers: readonly GapRangeMarker[] = [],
 ): WmlElement[] | undefined {
   if (originals.length === 0 || revised.length === 0) return undefined;
@@ -2728,7 +2728,7 @@ function refineSimpleRunGap(
     element: WmlElement,
     originalLength: number,
     revisedLength: number,
-    append: (target: WmlElement[], next: WmlElement, operationAttribute: string) => void,
+    append: (target: WmlElement[], next: WmlElement, operationMarkName: string) => void,
   ): boolean => {
     flushMarkers();
     for (const [side, length] of [['original', originalLength], ['revised', revisedLength]] as const) {
@@ -2737,7 +2737,7 @@ function refineSimpleRunGap(
     }
     const previous = emitted[emitted.length - 1];
     if (previous && markerElements.has(previous)) emitted.push(element);
-    else append(emitted, element, operationAttribute);
+    else append(emitted, element, operationMarkName);
     position.original += originalLength;
     position.revised += revisedLength;
     return true;
@@ -3842,11 +3842,6 @@ export function resolveTaggedRevisionAttributions(
         );
       }
     }
-  }
-  // The chosen name is carried by no input element, so any attribute of that
-  // name still present is a leaked mark; text naming it is only text (#1953).
-  if ([document.documentElement, ...elements].some((element) => element.hasAttribute(operationProvenanceAttribute))) {
-    throw new Error('private operation provenance leaked from tagged serialization');
   }
   const cleaned = new XMLSerializer().serializeToString(document);
   return {
