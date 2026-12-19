@@ -29,6 +29,7 @@ import { XMLSerializer } from '@xmldom/xmldom';
 import type { WmlElement } from '@usejunior/docx-core';
 import { childElements } from '@usejunior/docx-core';
 import { appendAll } from '@usejunior/docx-core';
+import { createTrackChangeWrapper } from './revisionWrapperEmission.js';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const XML_NS = 'http://www.w3.org/XML/1998/namespace';
@@ -270,10 +271,7 @@ function emptyWrapper(
     return reuse;
   }
   const revision = options.allocateRevision();
-  const wrapper = owner.createElementNS(W_NS, `w:${kind}`) as WmlElement;
-  wrapper.setAttributeNS(W_NS, 'w:id', String(revision.id));
-  wrapper.setAttributeNS(W_NS, 'w:author', revision.author);
-  wrapper.setAttributeNS(W_NS, 'w:date', revision.date);
+  const wrapper = createTrackChangeWrapper(owner, kind, revision.id, revision.author, revision.date);
   wrapper.setAttribute(options.comparisonRevisionAttribute, '1');
   return wrapper;
 }

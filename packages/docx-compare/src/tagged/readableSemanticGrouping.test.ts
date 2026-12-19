@@ -27,6 +27,7 @@ import {
   extractTextWithParagraphs,
   rejectAllChanges,
 } from './trackChangesAcceptorAst.js';
+import { groupReadableSemanticRevisions } from './readableSemanticGrouping.js';
 
 const W_NS = OOXML.W_NS;
 const SCHEMA_GATE = fileURLToPath(
@@ -498,4 +499,57 @@ describe('readable semantic revision grouping (#1411)', () => {
         .toBe(extractTextWithParagraphs(rejectAllChanges(minimal)));
     },
   );
+});
+
+/**
+ * Characterisation of the wrapper the grouping creates when a cluster has no
+ * comparison wrapper of one kind to reuse: element name, attribute order and
+ * values, and where the `w` declaration falls in a part with another prefix.
+ * Pinned before its construction moved to docx-core's emitter.
+ *
+ * @see https://github.com/UseJunior/safe-docx/issues/1911
+ */
+describe('readable semantic grouping: created wrappers (#1911)', () => {
+  const CREATED = 'w:id="40" w:author="Comparator" w:date="2026-11-10T00:00:00Z" data-cmp="1"';
+  const group = (prefix: string, kind: 'ins' | 'del'): string => {
+    const text = kind === 'ins' ? 't' : 'delText';
+    const wrapper = (id: number, value: string): string =>
+      `<${prefix}:${kind} ${prefix}:id="${id}" ${prefix}:author="A" ${prefix}:date="D" data-cmp="1">` +
+      `<${prefix}:r><${prefix}:${text}>${value}</${prefix}:${text}></${prefix}:r></${prefix}:${kind}>`;
+    const document = parseXml(
+      `<${prefix}:p xmlns:${prefix}="${W_NS}">${wrapper(1, 'one')}` +
+      `<${prefix}:r><${prefix}:t xml:space="preserve"> </${prefix}:t></${prefix}:r>${wrapper(2, 'two')}</${prefix}:p>`,
+    );
+    let next = 40;
+    expect(groupReadableSemanticRevisions(document.documentElement as never, {
+      allocateRevision: () => ({ id: next++, author: 'Comparator', date: '2026-11-10T00:00:00Z' }),
+      comparisonRevisionAttribute: 'data-cmp',
+      operationProvenanceAttribute: 'data-op',
+    })).toBe(1);
+    return new XMLSerializer().serializeToString(document);
+  };
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  test('creates the deletion an insert-equal-insert cluster lacks', () => {
+    expect(group('w', 'ins')).toBe(
+      `<w:p xmlns:w="${W_NS}"><w:del ${CREATED}><w:r><w:delText xml:space="preserve"> </w:delText></w:r></w:del>` +
+      '<w:ins w:id="1" w:author="A" w:date="D" data-cmp="1"><w:r><w:t xml:space="preserve">one two</w:t></w:r></w:ins></w:p>',
+    );
+    expect(group('x', 'ins')).toBe(
+      `<x:p xmlns:x="${W_NS}"><w:del xmlns:w="${W_NS}" ${CREATED}><x:r><w:delText xml:space="preserve"> </w:delText></x:r></w:del>` +
+      '<x:ins x:id="1" x:author="A" x:date="D" data-cmp="1"><x:r><x:t xml:space="preserve">one two</x:t></x:r></x:ins></x:p>',
+    );
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('creates the insertion a delete-equal-delete cluster lacks', () => {
+    expect(group('w', 'del')).toBe(
+      `<w:p xmlns:w="${W_NS}"><w:del w:id="1" w:author="A" w:date="D" data-cmp="1"><w:r><w:delText xml:space="preserve">one two</w:delText></w:r></w:del>` +
+      `<w:ins ${CREATED}><w:r><w:t xml:space="preserve"> </w:t></w:r></w:ins></w:p>`,
+    );
+    expect(group('x', 'del')).toBe(
+      `<x:p xmlns:x="${W_NS}"><x:del x:id="1" x:author="A" x:date="D" data-cmp="1"><x:r><x:delText xml:space="preserve">one two</x:delText></x:r></x:del>` +
+      `<w:ins xmlns:w="${W_NS}" ${CREATED}><x:r><x:t xml:space="preserve"> </x:t></x:r></w:ins></x:p>`,
+    );
+  });
 });
