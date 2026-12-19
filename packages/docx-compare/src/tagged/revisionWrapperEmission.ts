@@ -12,8 +12,10 @@ import {
  *
  * The identifier is the one the caller already holds (a comparison revision
  * or the comparison's own gap-filling allocator); the emitter's id state is
- * seeded with it and used for this one allocation. `date` is passed through
- * as given, already formatted. The caller places the element and adds any
+ * seeded with it and used for this one allocation. `date` is an already
+ * formatted string and is written unchanged; the emitter would format a
+ * `Date` or substitute the current time for a missing one, which is why this
+ * helper accepts a string only. The caller places the element and adds any
  * private marker attributes after it.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14

@@ -1426,6 +1426,7 @@ describe('serializer revision wrapper attributes (#1911)', () => {
   const paragraph = (value: string, properties = ''): string =>
     `<w:p>${properties}<w:r><w:t xml:space="preserve">${value}</w:t></w:r></w:p>`;
   const row = '<w:tr><w:tc><w:p><w:r><w:t>Row</w:t></w:r></w:p></w:tc></w:tr>';
+  const rowWithProperties = '<w:tr><w:trPr><w:cantSplit/></w:trPr><w:tc><w:p><w:r><w:t>Row</w:t></w:r></w:p></w:tc></w:tr>';
   const sectionBreak = '<w:pPr><w:sectPr><w:pgSz w:w="10000" w:h="15840"/></w:sectPr></w:pPr>';
   const first = 'The quick brown fox jumps over the lazy dog near the riverbank today.';
   const second = 'Payment terms are net thirty days from the date of each invoice issued.';
@@ -1464,6 +1465,24 @@ describe('serializer revision wrapper attributes (#1911)', () => {
       revised: `<w:tbl>${row}</w:tbl>`,
       prefixes: ['w', 'x'],
       expected: (declare) => [`trPr>w:ins ${meta(4)}`, `rPr>w:ins ${meta(5)}`, `p>w:ins ${declare}${meta(6)}`],
+    },
+    // A row that already has row properties: its marker goes under the
+    // part's own `trPr`, so in a part with another prefix the marker itself
+    // declares `w`. This placement is the one where a marker built with
+    // un-namespaced attributes would serialise differently.
+    {
+      label: 'deleted table row with row properties',
+      original: `<w:tbl>${rowWithProperties}</w:tbl>`,
+      revised: '<w:tbl/>',
+      prefixes: ['w', 'x'],
+      expected: (declare) => [`trPr>w:del ${declare}${meta(4)}`, `p>w:del ${declare}${meta(6)}`],
+    },
+    {
+      label: 'inserted table row with row properties',
+      original: '<w:tbl/>',
+      revised: `<w:tbl>${rowWithProperties}</w:tbl>`,
+      prefixes: ['w', 'x'],
+      expected: (declare) => [`trPr>w:ins ${declare}${meta(4)}`, `rPr>w:ins ${meta(5)}`, `p>w:ins ${declare}${meta(6)}`],
     },
     {
       label: 'moved paragraphs',
