@@ -1,5 +1,8 @@
 import {
   childElements,
+  createRevisionContainer,
+  createRevisionContext,
+  createRevisionIdState as createEmitterRevisionIdState,
   DocxArchive,
   findChildByTagName,
   insertAfterElement,
@@ -15,6 +18,26 @@ const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const SYNTHETIC_DOC = parseXml(
   '<root xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"/>',
 );
+
+/**
+ * A fresh `w:ins` / `w:del` wrapper in `document`, built by docx-core's
+ * emitter. The identifier is the one the comparison's own allocator chose
+ * (gap-filling, skipping identifiers already held), handed to the emitter as
+ * the only identifier its state can issue.
+ */
+function createTrackChangeWrapper(
+  document: Document,
+  kind: 'ins' | 'del',
+  id: number,
+  author: string,
+  date: string,
+): Element {
+  return createRevisionContainer(
+    document,
+    kind,
+    createRevisionContext({ author, date, idState: createEmitterRevisionIdState(id) }),
+  );
+}
 
 function createRevisionElement(tag: string, attrs?: Record<string, string>): Element {
   const element = SYNTHETIC_DOC.createElementNS(
@@ -351,11 +374,12 @@ export function wrapRunWithTrackChange(options: WrapRunOptions): boolean {
   if (state.wrappedRuns.has(run) || !run.parentNode) return false;
 
   if (convertTextToDelText) convertToDeletedText(run);
-  const wrapper = createRevisionElement(tagName, {
-    'w:id': String(allocateRevisionId(state)),
-    'w:author': author,
-    'w:date': dateStr,
-  });
+  const id = allocateRevisionId(state);
+  // docx-core's emitter has no move kinds; a move wrapper (no caller asks
+  // for one today) is still built here.
+  const wrapper = tagName === 'w:ins' || tagName === 'w:del'
+    ? createTrackChangeWrapper(run.ownerDocument!, tagName === 'w:ins' ? 'ins' : 'del', id, author, dateStr)
+    : createRevisionElement(tagName, { 'w:id': String(id), 'w:author': author, 'w:date': dateStr });
   wrapElement(run, wrapper);
   state.wrappedRuns.add(run);
   return true;
@@ -395,11 +419,13 @@ export function addParagraphMarkRevisionMarker(
     return;
   }
 
-  const marker = createRevisionElement(markerTag, {
-    'w:id': String(allocateRevisionId(state)),
-    'w:author': author,
-    'w:date': dateStr,
-  });
+  const marker = createTrackChangeWrapper(
+    paragraph.ownerDocument!,
+    markerTag === 'w:ins' ? 'ins' : 'del',
+    allocateRevisionId(state),
+    author,
+    dateStr,
+  );
   placeParagraphMarkRevisionMarker(runProperties, marker, markerTag);
 }
 
