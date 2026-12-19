@@ -342,3 +342,31 @@ export async function buildDocxFromBodyXml(
 
   return (await zip.generateAsync({ type: 'nodebuffer' })) as Buffer;
 }
+
+/**
+ * A one-section document holding `bodyXml` whose `sectPr` selects a default
+ * header holding `headerInnerXml` (the children of `w:hdr`). The header part
+ * declares only the `w` namespace.
+ */
+export async function buildDocxWithDefaultHeaderXml(bodyXml: string, headerInnerXml: string): Promise<Buffer> {
+  const relationshipsNs = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  const base = await buildDocxFromBodyXml(bodyXml, [], { namespaces: { r: relationshipsNs } });
+  const zip = await JSZip.loadAsync(base);
+  const documentXml = await zip.file('word/document.xml')!.async('string');
+  zip.file('word/document.xml', documentXml.replace(
+    '<w:sectPr/>',
+    '<w:sectPr><w:headerReference w:type="default" r:id="rIdHeader"/></w:sectPr>',
+  ), { createFolders: false });
+  zip.file(
+    'word/_rels/document.xml.rels',
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+      + `<Relationship Id="rIdHeader" Type="${relationshipsNs}/header" Target="header1.xml"/></Relationships>`,
+    { createFolders: false },
+  );
+  zip.file(
+    'word/header1.xml',
+    `<?xml version="1.0"?><w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">${headerInnerXml}</w:hdr>`,
+    { createFolders: false },
+  );
+  return (await zip.generateAsync({ type: 'nodebuffer' })) as Buffer;
+}
