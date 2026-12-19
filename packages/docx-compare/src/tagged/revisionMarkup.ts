@@ -22,8 +22,13 @@ const SYNTHETIC_DOC = parseXml(
 /**
  * A fresh `w:ins` / `w:del` wrapper in `document`, built by docx-core's
  * emitter. The identifier is the one the comparison's own allocator chose
- * (gap-filling, skipping identifiers already held), handed to the emitter as
- * the only identifier its state can issue.
+ * (gap-filling, skipping identifiers already held): the emitter's state is
+ * seeded with it and used for this one allocation.
+ *
+ * When the prefix `w` is not bound to WordprocessingML where the wrapper is
+ * inserted (a part that uses another prefix), the serializer has to declare
+ * it on the wrapper, and it writes that declaration before the namespaced
+ * `w:id`, `w:author` and `w:date`. The parsed result is the same either way.
  */
 function createTrackChangeWrapper(
   document: Document,

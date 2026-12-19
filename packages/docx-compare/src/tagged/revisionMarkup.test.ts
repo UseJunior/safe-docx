@@ -41,6 +41,37 @@ function paragraphXml(document: Document): string {
 const BODY_OPEN = `<w:body xmlns:w="${W_NS}">`;
 
 describe('wrapRunWithTrackChange', () => {
+  // The one case where moving wrapper construction to docx-core's emitter
+  // changed output bytes: a part whose WordprocessingML prefix is not `w`.
+  // The serializer must declare `w` on the wrapper. The hand-built wrapper
+  // carried attributes with no namespace, so the declaration came after
+  // them; the emitter's attributes are namespaced, so it comes first. Both
+  // forms parse to the same element and the same three namespaced attributes.
+  test('declares the w prefix on the wrapper when the part uses another prefix', () => {
+    const document = parseXml(
+      `<x:footnotes xmlns:x="${W_NS}"><x:p><x:r><x:t>New</x:t></x:r></x:p></x:footnotes>`,
+    );
+    const state = createRevisionIdState();
+    wrapRunWithTrackChange({ run: firstElement(document, 'r'), tagName: 'w:ins', author: AUTHOR, dateStr: DATE, state });
+    const serialised = serializer.serializeToString(document);
+    expect(serialised).toBe(
+      `<x:footnotes xmlns:x="${W_NS}"><x:p>` +
+      `<w:ins xmlns:w="${W_NS}" w:id="1" w:author="${AUTHOR}" w:date="${DATE}">` +
+      '<x:r><x:t>New</x:t></x:r></w:ins></x:p></x:footnotes>',
+    );
+
+    const formerOutput =
+      `<x:footnotes xmlns:x="${W_NS}"><x:p>` +
+      `<w:ins w:id="1" w:author="${AUTHOR}" w:date="${DATE}" xmlns:w="${W_NS}">` +
+      '<x:r><x:t>New</x:t></x:r></w:ins></x:p></x:footnotes>';
+    const revisionAttributes = (xml: string): string[] => {
+      const wrapper = firstElement(parseXml(xml), 'ins');
+      return ['id', 'author', 'date'].map((name) => `${name}=${wrapper.getAttributeNS(W_NS, name)}`);
+    };
+    expect(revisionAttributes(serialised)).toEqual(['id=1', `author=${AUTHOR}`, `date=${DATE}`]);
+    expect(revisionAttributes(formerOutput)).toEqual(revisionAttributes(serialised));
+  });
+
   for (const [label, date] of [['with a date', DATE], ['with an empty date', '']] as const) {
     test(`wraps an inserted run ${label}`, () => {
       const document = documentWith('<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>New</w:t></w:r></w:p>');
