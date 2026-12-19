@@ -93,11 +93,15 @@ export function createRevisionContext(options: RevisionContextOptions): Revision
  * `<w:moveFrom>` or `<w:moveTo>`) into which the caller appends owned child
  * nodes.
  *
- * All four kinds share the `CT_RunTrackChange` schema type, so each carries the
- * same `w:id`, `w:author` and `w:date` attributes, set in that order. The id is
- * allocated from `ctx.idState`; the element is created on `doc`. The container
- * has no children and no move-range markers: the caller emits any
- * `w:moveFromRangeStart` / `w:moveToRangeStart` pair itself.
+ * As run-level containers all four kinds are `CT_RunTrackChange`, and the same
+ * element names serve as paragraph-mark and table-row markers typed
+ * `CT_TrackChange`, its base. Either way each carries the same `w:id`,
+ * `w:author` and `w:date` attributes, set in that order. The id is allocated
+ * from `ctx.idState`; the element is created on `doc`. The container has no
+ * children and no move-range markers: the caller emits the
+ * `w:moveFromRangeStart` / `w:moveFromRangeEnd` and `w:moveToRangeStart` /
+ * `w:moveToRangeEnd` pairs itself. Moved content keeps `w:t`; only deleted
+ * content uses `w:delText`.
  *
  * Use this when wrapping multiple sibling elements under one revision marker.
  * For single-element wrapping, prefer `wrapElementWithIns` / `wrapElementWithDel`.
