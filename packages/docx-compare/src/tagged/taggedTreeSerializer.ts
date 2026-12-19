@@ -115,6 +115,13 @@ export interface ComparisonRevision {
   id: number;
   author: string;
   date: string;
+  /**
+   * The attribute name this serialization marks its own revision records
+   * with (see {@link COMPARISON_REVISION_ATTRIBUTE}). `serializeTaggedTree`
+   * sets it on every revision it hands out; a record built from a revision
+   * without it is not one this comparison can mark.
+   */
+  markAttribute?: string;
 }
 
 export interface PreservePlanEntry {
@@ -314,8 +321,9 @@ function markOperationProvenance(
   if (operationIds[0]) revision.setAttribute(OPERATION_PROVENANCE_ATTRIBUTE, operationIds[0]);
 }
 
-function markComparisonRevision(revision: WmlElement): void {
-  revision.setAttribute(COMPARISON_REVISION_ATTRIBUTE, '1');
+function markComparisonRevision(element: WmlElement, revision: ComparisonRevision): void {
+  if (!revision.markAttribute) throw new Error('comparison revision has no mark attribute for this serialization');
+  element.setAttribute(revision.markAttribute, '1');
 }
 
 function createRevisionWrapper(
@@ -325,7 +333,7 @@ function createRevisionWrapper(
   operationIds: readonly string[],
 ): WmlElement {
   const wrapper = createTrackChangeWrapper(owner.ownerDocument!, kind, revision.id, revision.author, revision.date);
-  markComparisonRevision(wrapper);
+  markComparisonRevision(wrapper, revision);
   markOperationProvenance(wrapper, operationIds);
   return wrapper;
 }
@@ -829,7 +837,7 @@ function markParagraphMarkRevision(
   if (childElements(paraRPr).some((child) =>
     child.namespaceURI === W_NS && equivalentPrior.includes(child.localName))) return;
   const marker = createTrackChangeWrapper(paragraph.ownerDocument!, kind, revision.id, revision.author, revision.date);
-  markComparisonRevision(marker);
+  markComparisonRevision(marker, revision);
   placeParagraphMarkRevisionMarker(paraRPr, marker, `w:${kind}`);
 }
 
@@ -859,7 +867,7 @@ function markWholeParagraph(
     const created = createTrackChangeWrapper(
       paragraph.ownerDocument!, kind, wrapperRevision.id, revision.author, revision.date,
     );
-    markComparisonRevision(created);
+    markComparisonRevision(created, wrapperRevision);
     markOperationProvenance(created, operationIds);
     return created;
   };
@@ -1144,6 +1152,7 @@ function normalizeTerminalWholeParagraphMoveOwnership(
   root: WmlElement,
   relations: readonly TaggedMoveRelation[],
   generatedRevisionIds: ReadonlySet<number>,
+  comparisonRevisionAttribute: string,
 ): void {
   const carriesSection = (paragraph: WmlElement): boolean => {
     const { paragraphProperties } = paragraphMarkProperties(paragraph);
@@ -1177,7 +1186,7 @@ function normalizeTerminalWholeParagraphMoveOwnership(
     // Statistics still classify this ordinary break revision as part of the
     // move whose paragraph marker it replaced. The private marker is removed
     // before publication, together with all other comparison-stat markers.
-    replacement.setAttribute(COMPARISON_REVISION_ATTRIBUTE, oldMarker.localName);
+    replacement.setAttribute(comparisonRevisionAttribute, oldMarker.localName);
     const origin = paragraphMarkProperties(endpoint.paragraph);
     oldMarker.parentNode!.removeChild(oldMarker);
     if (origin.runProperties && childElements(origin.runProperties).length === 0) {
@@ -1556,7 +1565,7 @@ function markWholeTableRow(
     child.namespaceURI === W_NS && child.localName === kind);
   if (!existing) {
     const marker = createTrackChangeWrapper(row.ownerDocument!, kind, revision.id, revision.author, revision.date);
-    markComparisonRevision(marker);
+    markComparisonRevision(marker, revision);
     const boundary = childElements(trPr).find((child) =>
       kind === 'ins'
         ? ['del', 'trPrChange'].includes(child.localName)
@@ -1834,7 +1843,7 @@ function applyPropertyDelta(
     const change = createPropertyChangeRecordWith(
       node.ownerDocument!, 'sectPrChange', revision.id, revision.author, revision.date,
     );
-    markComparisonRevision(change);
+    markComparisonRevision(change, revision);
     change.appendChild(snapshot);
     node.appendChild(change);
     return;
@@ -1876,7 +1885,7 @@ function applyPropertyDelta(
     revision.author,
     revision.date,
   );
-  markComparisonRevision(change);
+  markComparisonRevision(change, revision);
   // A property addition still needs a typed, empty old-value snapshot.  A
   // self-closing *PrChange element is ambiguous to consumers (and gives the
   // reject projector nothing to restore), whereas OOXML represents the
@@ -1928,7 +1937,7 @@ function resolveSingleRowOrCellRecord(
   }
   const document = property.ownerDocument!;
   const change = createPropertyChangeRecordWith(document, changeLocalName, revision.id, revision.author, revision.date);
-  markComparisonRevision(change);
+  markComparisonRevision(change, revision);
   const snapshot = document.createElementNS(property.namespaceURI, property.tagName) as WmlElement;
   if (projectionSource) {
     for (const child of childElements(projectionSource as WmlElement)) {
@@ -2138,7 +2147,7 @@ function applyParagraphPropertyDelta(
         }
       }
       const markChange = createRunPropertyChangeRecord(snapshot, revision.id, revision.author, revision.date);
-      markComparisonRevision(markChange);
+      markComparisonRevision(markChange, revision);
       return markChange;
     });
   }
@@ -2170,7 +2179,7 @@ function applyParagraphPropertyDelta(
     const change = createPropertyChangeRecordWith(
       paragraph.ownerDocument!, 'sectPrChange', revision.id, revision.author, revision.date,
     );
-    markComparisonRevision(change);
+    markComparisonRevision(change, revision);
     change.appendChild(comparisonSectionSnapshot(originalSection, liveSection, paragraph.ownerDocument!));
     section.appendChild(change);
   }
@@ -2200,7 +2209,7 @@ function applyParagraphPropertyDelta(
       const pPrChange = createPropertyChangeRecordWith(
         paragraph.ownerDocument!, 'pPrChange', revision.id, revision.author, revision.date,
       );
-      markComparisonRevision(pPrChange);
+      markComparisonRevision(pPrChange, revision);
       const snapshot = paragraph.ownerDocument!.createElementNS(W_NS, 'w:pPr') as WmlElement;
       if (original) {
         for (const child of childElements(original)) {
@@ -2239,10 +2248,10 @@ function insertSectionBoundaryParagraphs(root: WmlElement): void {
  * statistics counted it (a one-word edit reported two deletions). Paragraph
  * mark and table row markers are not content revisions and stay.
  */
-function dropContentFreeComparisonRevisions(root: WmlElement): void {
+function dropContentFreeComparisonRevisions(root: WmlElement, comparisonRevisionAttribute: string): void {
   const wrappers = Array.from(root.getElementsByTagNameNS(W_NS, '*')).filter((element) =>
     (element.localName === 'ins' || element.localName === 'del')
-    && element.getAttribute(COMPARISON_REVISION_ATTRIBUTE) === '1'
+    && element.getAttribute(comparisonRevisionAttribute) === '1'
     && !['rPr', 'trPr', 'tcPr'].includes((element.parentNode as Element | null)?.localName ?? ''));
   for (const wrapper of wrappers) {
     const children = childElements(wrapper as WmlElement);
@@ -3202,13 +3211,13 @@ function emitNode(
         }
         const revision = allocateRevision();
         const change = createPropertyChangeRecordWith(document, localName, revision.id, revision.author, revision.date);
-        markComparisonRevision(change);
+        markComparisonRevision(change, revision);
         return change;
       },
       rowPropertiesChange: (rowProperties) => {
         const revision = allocateRevision();
         const change = createRowPropertyChangeRecord(rowProperties, revision.id, revision.author, revision.date);
-        markComparisonRevision(change);
+        markComparisonRevision(change, revision);
         return change;
       },
       freshId: () => allocateRevision().id,
@@ -3553,8 +3562,48 @@ export function serializeTaggedTree(
   plan: PreservePlan,
   options: TaggedTreeSerializerOptions = {},
 ): string {
-  if (!plan.entries.has(tree)) throw new Error('PreservePlan does not belong to this TaggedTree');
+  return serializeTaggedTreeWithMarkers(tree, plan, options).xml;
+}
+
+/** A serialized story and the name its comparison-revision markers use. */
+export interface MarkedTaggedSerialization {
+  xml: string;
+  /**
+   * The attribute name this serialization marked its own revision records
+   * with: {@link COMPARISON_REVISION_ATTRIBUTE}, or that name with the first
+   * numeric suffix no input element carries (#1953). A reader of markers kept
+   * with `retainComparisonRevisionMarkers` reads this name, never the constant.
+   */
+  comparisonRevisionAttribute: string;
+}
+
+/**
+ * {@link serializeTaggedTree}, also returning the attribute name the
+ * comparison-revision markers use, for a caller that keeps the markers and
+ * reads them after re-parsing the story.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+ * @see https://github.com/UseJunior/safe-docx/issues/1953
+ */
+export function serializeTaggedTreeWithMarkers(
+  tree: TaggedNode,
+  inputPlan: PreservePlan,
+  options: TaggedTreeSerializerOptions = {},
+): MarkedTaggedSerialization {
+  if (!inputPlan.entries.has(tree)) throw new Error('PreservePlan does not belong to this TaggedTree');
   const representatives = tree.tag === 'both' ? [tree.original, tree.revised] : [tree.node];
+  const privateAttributes = unusedPrivateAttributeNames(
+    representatives,
+    [CONTAINER_RANGE_ATTRIBUTE, COMPARISON_REVISION_ATTRIBUTE],
+  );
+  const comparisonRevisionAttribute = privateAttributes[COMPARISON_REVISION_ATTRIBUTE];
+  // Every revision this serialization hands out, from the plan or allocated
+  // below, carries the chosen mark name, so the records it builds are marked
+  // with a name no input element carries.
+  const plan: PreservePlan = {
+    ...inputPlan,
+    comparison: { ...inputPlan.comparison, markAttribute: comparisonRevisionAttribute },
+  };
   // getElementsByTagNameNS reports descendants only, so a representative that is
   // itself a revision wrapper would go uncounted and its authored ID could be
   // reissued to a generated revision. Include each root alongside its descendants.
@@ -3614,7 +3663,6 @@ export function serializeTaggedTree(
   };
   findSplitBookmarkIds(tree);
   const revisionGrouping = options.revisionGrouping ?? DEFAULT_COMPARE_REVISION_GROUPING;
-  const privateAttributes = unusedPrivateAttributeNames(representatives, [CONTAINER_RANGE_ATTRIBUTE]);
   const containerRangeAttribute = privateAttributes[CONTAINER_RANGE_ATTRIBUTE];
   const emitted = emitNode(
     tree,
@@ -3631,13 +3679,13 @@ export function serializeTaggedTree(
   emitContainerRangeMarkers(emitted, plan.comparison, containerRangeAttribute);
   splitRunsAroundRevisionWrappers(emitted, allocateRevision);
   splitLayeredRunFormatting(emitted, {
-    isComparisonRecord: (record) => record.hasAttribute(COMPARISON_REVISION_ATTRIBUTE),
+    isComparisonRecord: (record) => record.hasAttribute(comparisonRevisionAttribute),
     nextRevisionId: () => allocateRevision().id,
     wrap: (run, kind) => wrapRevision(run, kind, allocateRevision()),
   });
   insertSectionBoundaryParagraphs(emitted);
   splitCrossParagraphBookmarkCounterparts(emitted, originalBookmarkIds, allocateRevision);
-  normalizeTerminalWholeParagraphMoveOwnership(emitted, options.moves ?? [], generatedRevisionIds);
+  normalizeTerminalWholeParagraphMoveOwnership(emitted, options.moves ?? [], generatedRevisionIds, comparisonRevisionAttribute);
   normalizeWholeParagraphMoveRangeStarts(emitted, options.moves ?? []);
   normalizeWholeParagraphRevisionBoundaries(emitted, generatedRevisionIds, allocateRevision);
   hoistFieldCharactersFromDeletions(emitted);
@@ -3645,21 +3693,21 @@ export function serializeTaggedTree(
   // a deletion, which must not include fields re-expressed from simple ones.
   expandRevisionWrappedSimpleFields(emitted);
   hoistLiteralInsertionsFromDeletedFieldInstructions(emitted);
-  dropContentFreeComparisonRevisions(emitted);
+  dropContentFreeComparisonRevisions(emitted, comparisonRevisionAttribute);
   if (revisionGrouping === 'readable-semantic') {
     groupReadableSemanticRevisions(emitted, {
       allocateRevision,
-      comparisonRevisionAttribute: COMPARISON_REVISION_ATTRIBUTE,
+      comparisonRevisionAttribute,
       operationProvenanceAttribute: OPERATION_PROVENANCE_ATTRIBUTE,
     });
   }
   if (!options.retainComparisonRevisionMarkers) {
     for (const element of [emitted, ...Array.from(emitted.getElementsByTagName('*'))]) {
-      element.removeAttribute(COMPARISON_REVISION_ATTRIBUTE);
+      element.removeAttribute(comparisonRevisionAttribute);
       element.removeAttribute(COMPARISON_FORMAT_FRAGMENT_ATTRIBUTE);
     }
   }
-  return new XMLSerializer().serializeToString(emitted);
+  return { xml: new XMLSerializer().serializeToString(emitted), comparisonRevisionAttribute };
 }
 
 /**

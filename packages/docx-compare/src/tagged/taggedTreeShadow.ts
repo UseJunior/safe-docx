@@ -11,10 +11,9 @@ import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js
 import { extractRoundTripComparisonText } from '../fieldComparisonSemantics.js';
 import { constructTaggedTree, verifyGlobalEqualContentInvariant } from './taggedTreeConstruction.js';
 import {
-  COMPARISON_REVISION_ATTRIBUTE,
   COMPARISON_FORMAT_FRAGMENT_ATTRIBUTE,
   createPreservePlan,
-  serializeTaggedTree,
+  serializeTaggedTreeWithMarkers,
   verifySerializedMoveRanges,
 } from './taggedTreeSerializer.js';
 import { isParagraphMoveMarker } from './revisionMarkup.js';
@@ -110,6 +109,12 @@ export interface TaggedTreePublication {
    * `stats`, so story-derived counts are not added twice.
    */
   treeStats: Parameters<typeof consumeTaggedPublicationStatistics>[1];
+  /**
+   * The attribute name this story's comparison-revision markers use (#1953).
+   * A caller that keeps the markers (`retainStatisticsMarkers`) passes it to
+   * `consumeTaggedPublicationStatistics`.
+   */
+  comparisonRevisionAttribute: string;
   serializedRangeStats: {
     insertedRanges: number;
     deletedRanges: number;
@@ -428,12 +433,12 @@ const UNCHANGED = 4;
  * itself, not its host. Must run before `consumeSerializedRangeStats` strips
  * the markers.
  */
-function countModifiedParagraphs(document: Document): number {
+function countModifiedParagraphs(document: Document, comparisonRevisionAttribute: string): number {
   const state = new Map<Element, number>();
   const markRevised = new Set<Element>();
   const editedText = new Set<Element>();
   for (const marker of Array.from(document.getElementsByTagNameNS(WORDPROCESSINGML_NAMESPACE, '*'))) {
-    if ((marker.localName !== 'ins' && marker.localName !== 'del') || !marker.hasAttribute(COMPARISON_REVISION_ATTRIBUTE)) continue;
+    if ((marker.localName !== 'ins' && marker.localName !== 'del') || !marker.hasAttribute(comparisonRevisionAttribute)) continue;
     const parent = marker.parentNode as Element | null;
     if (parent?.localName !== 'rPr' || (parent.parentNode as Element | null)?.localName !== 'pPr') continue;
     const paragraph = nearestParagraph(parent);
@@ -445,7 +450,7 @@ function countModifiedParagraphs(document: Document): number {
     if (!paragraph) continue;
     let flag = UNCHANGED;
     for (let current = run.parentNode as Element | null; current && current !== paragraph; current = current.parentNode as Element | null) {
-      const classification = current.getAttribute?.(COMPARISON_REVISION_ATTRIBUTE);
+      const classification = current.getAttribute?.(comparisonRevisionAttribute);
       if (!classification) continue;
       const parent = current.parentNode as Element | null;
       if (parent && NON_CONTENT_MARKER_PARENTS.has(parent.localName)) continue;
@@ -510,12 +515,15 @@ function holdsOnlyRangeMarkers(element: Element): boolean {
     && ZERO_WIDTH_RANGE_MARKERS.has((child as Element).localName));
 }
 
-function consumeSerializedRangeStats(document: Document): TaggedTreePublication['serializedRangeStats'] {
+function consumeSerializedRangeStats(
+  document: Document,
+  comparisonRevisionAttribute: string,
+): TaggedTreePublication['serializedRangeStats'] {
   const stats = { insertedRanges: 0, deletedRanges: 0, moveFromRanges: 0, moveToRanges: 0 };
   for (const element of [document.documentElement, ...Array.from(document.getElementsByTagName('*'))]) {
-    if (!element.hasAttribute(COMPARISON_REVISION_ATTRIBUTE)) continue;
-    const classification = element.getAttribute(COMPARISON_REVISION_ATTRIBUTE);
-    element.removeAttribute(COMPARISON_REVISION_ATTRIBUTE);
+    if (!element.hasAttribute(comparisonRevisionAttribute)) continue;
+    const classification = element.getAttribute(comparisonRevisionAttribute);
+    element.removeAttribute(comparisonRevisionAttribute);
     if (classification === '1' && holdsOnlyRangeMarkers(element)) continue;
     if (classification === 'moveFrom') stats.moveFromRanges++;
     else if (classification === 'moveTo') stats.moveToRanges++;
@@ -568,6 +576,7 @@ export function consumeTaggedPublicationStatistics(
     | 'moves'
     | 'movedParagraphs'
   >,
+  comparisonRevisionAttribute: string,
 ): { xml: string; stats: CompareStats; serializedRangeStats: TaggedTreePublication['serializedRangeStats'] } {
   const document = parseXml(xml);
   let insertedTableRows = 0;
@@ -577,15 +586,15 @@ export function consumeTaggedPublicationStatistics(
       child.namespaceURI === WORDPROCESSINGML_NAMESPACE && child.localName === 'trPr');
     if (!properties) continue;
     for (const marker of childElements(properties)) {
-      if (!marker.hasAttribute(COMPARISON_REVISION_ATTRIBUTE)) continue;
+      if (!marker.hasAttribute(comparisonRevisionAttribute)) continue;
       if (marker.namespaceURI !== WORDPROCESSINGML_NAMESPACE) continue;
       if (marker.localName === 'ins') insertedTableRows++;
       else if (marker.localName === 'del') deletedTableRows++;
     }
   }
-  const modifiedParagraphs = countModifiedParagraphs(document);
+  const modifiedParagraphs = countModifiedParagraphs(document, comparisonRevisionAttribute);
   const refinedFormat = consumeRefinedFormatChanges(document);
-  const serializedRangeStats = consumeSerializedRangeStats(document);
+  const serializedRangeStats = consumeSerializedRangeStats(document, comparisonRevisionAttribute);
   const stats: CompareStats = {
     atomMetricVersion: 'tagged-token-v1',
     insertions: serializedRangeStats.insertedRanges,
@@ -640,7 +649,7 @@ export function buildTaggedTreePublication(
     replaceSkeletonChangedRows(constructed.tree);
     guardBodyTableTopology(constructed.tree);
   }
-  const serialized = serializeTaggedTree(
+  const serialized = serializeTaggedTreeWithMarkers(
     constructed.tree,
     createPreservePlan(original, revised, constructed.tree, {
       author: input.author,
@@ -648,7 +657,8 @@ export function buildTaggedTreePublication(
     }, input.minimumRevisionId),
     { moves: constructed.moves, retainComparisonRevisionMarkers: true, revisionGrouping: input.revisionGrouping },
   );
-  const document = parseXml(serialized);
+  const { comparisonRevisionAttribute } = serialized;
+  const document = parseXml(serialized.xml);
   for (const wrapper of Array.from(document.getElementsByTagName('*'))) {
     if (!['w:ins', 'w:del', 'w:moveFrom', 'w:moveTo'].includes(wrapper.tagName)) continue;
     if (wrapper.childNodes.length === 0 && !isEmptyRevisionMarker(wrapper)) {
@@ -661,12 +671,13 @@ export function buildTaggedTreePublication(
     ...deriveMoveStats(document, constructed.moves),
   };
   const markedXml = new XMLSerializer().serializeToString(document);
-  const consumed = consumeTaggedPublicationStatistics(markedXml, treeStats);
+  const consumed = consumeTaggedPublicationStatistics(markedXml, treeStats, comparisonRevisionAttribute);
   return {
     xml: input.retainStatisticsMarkers ? markedXml : consumed.xml,
     stats: consumed.stats,
     treeStats,
     serializedRangeStats: consumed.serializedRangeStats,
+    comparisonRevisionAttribute,
     moves: constructed.moves,
     unrepresentedChanges: [...collectContentControlPropertyChanges(constructed.tree), ...leftOutTables],
   };

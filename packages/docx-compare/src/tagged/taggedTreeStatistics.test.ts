@@ -51,7 +51,7 @@ function publish(
 function generatedElements(publication: TaggedTreePublication, localName: string): Element[] {
   return Array.from(parseXml(publication.xml).getElementsByTagName('*'))
     .filter((element) => {
-      const classification = element.getAttribute(COMPARISON_REVISION_ATTRIBUTE);
+      const classification = element.getAttribute(publication.comparisonRevisionAttribute);
       return (element.namespaceURI === W_NS && element.localName === localName && classification === '1') ||
         classification === localName;
     });
@@ -113,6 +113,7 @@ describe('tagged publication range statistics', () => {
     expect(publication.stats.deletedRanges).toBe(1);
     expect(generatedElements(publication, 'del')[0]!.textContent).toBe('old');
     expect(generatedElements(publication, 'ins')[0]!.textContent).toBe('new');
+    expect(publication.comparisonRevisionAttribute).toBe(COMPARISON_REVISION_ATTRIBUTE);
     expect(publicPublication.xml).not.toContain(COMPARISON_REVISION_ATTRIBUTE);
   });
 
@@ -287,7 +288,7 @@ describe('tagged publication range statistics', () => {
     expect(publication.stats.deletedRanges).toBe(1);
     expect(Array.from(emitted.getElementsByTagNameNS(W_NS, 'ins')).filter((element) =>
       element.getAttributeNS(W_NS, 'author') === AUTHOR &&
-          !element.hasAttribute(COMPARISON_REVISION_ATTRIBUTE),
+          !element.hasAttribute(publication.comparisonRevisionAttribute),
       )).toHaveLength(1);
     expect(emitted.getElementsByTagNameNS(W_NS, 'ins').length)
       .toBe(2);

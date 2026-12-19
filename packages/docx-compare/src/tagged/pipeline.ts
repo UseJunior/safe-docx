@@ -658,6 +658,7 @@ async function buildTaggedPackage(
           comparisonRevisionPredicate(options.author, options.date),
         ),
         taggedPublication.treeStats,
+        taggedPublication.comparisonRevisionAttribute,
       ),
       unrepresentedChanges: taggedPublication.unrepresentedChanges,
     };
