@@ -177,7 +177,7 @@ test('the wildcard match itself is validated, even when the target has no *', ()
   assert.equal(resolveSubpath(map, './p/a/./b').status, 'invalid');
 });
 
-test('docx-compare and docx-mcp import revision-entry names from the entry, not the root', () => {
+test('docx-compare, docx-mcp and docx-markdoc import revision-entry names from the entry, not the root', () => {
   const entry = "export { formatDate, OTHER } from './emit.js';\nexport type { RevisionContext } from './emit.js';\n";
   const files = {
     'packages/docx-core/src/revisions/entry.ts': entry,
@@ -185,14 +185,16 @@ test('docx-compare and docx-mcp import revision-entry names from the entry, not 
     'packages/docx-mcp/src/b.ts': "import {\n  parseXml,\n  type RevisionContext,\n} from '@usejunior/docx-core/node';\nexport { OTHER } from '@usejunior/docx-core';\n",
     'packages/docx-mcp/src/ok.ts': "import { formatDate } from '@usejunior/docx-core/revisions';\nimport * as core from '@usejunior/docx-core';\n",
     'packages/docx-markdoc/src/c.ts': "import { formatDate } from '@usejunior/docx-core';\n",
+    'packages/odf-core/src/d.ts': "import { formatDate } from '@usejunior/docx-core';\n",
   };
   const r = check(fixture(files));
   assert.equal(r.code, 1);
   assert.match(r.err, /packages\/docx-compare\/src\/a\.ts:1: @usejunior\/docx-core: import formatDate from '@usejunior\/docx-core\/revisions' instead/);
   assert.match(r.err, /packages\/docx-mcp\/src\/b\.ts:1: @usejunior\/docx-core\/node: import RevisionContext from/);
   assert.match(r.err, /packages\/docx-mcp\/src\/b\.ts:5: @usejunior\/docx-core: import OTHER from/);
-  assert.doesNotMatch(r.err, /ok\.ts|docx-markdoc/);
-  assert.match(r.out, /3 failing/);
+  assert.match(r.err, /packages\/docx-markdoc\/src\/c\.ts:1: @usejunior\/docx-core: import formatDate from/);
+  assert.doesNotMatch(r.err, /ok\.ts|odf-core/);
+  assert.match(r.out, /4 failing/);
 });
 
 test('the revision-name rule fails loudly when it cannot read the entry', () => {
