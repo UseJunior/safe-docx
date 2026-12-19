@@ -42,7 +42,7 @@ import {
 import { ComparisonError } from '../errors.js';
 import { appendAll, maxOf } from '@usejunior/docx-core';
 import {
-  createParagraphPropertyChangeRecord,
+  createPropertyChangeRecordWith,
   createRowPropertyChangeRecord,
   createRunPropertyChangeRecord,
   createTrackChangeWrapper,
@@ -1336,7 +1336,7 @@ function transferMergeProperties(
   }
   // Part of the same whole-paragraph revision, not a format change of its
   // own, so it carries no comparison-revision mark.
-  const change = createParagraphPropertyChangeRecord(document, revision.id, revision.author, revision.date);
+  const change = createPropertyChangeRecordWith(document, 'pPrChange', revision.id, revision.author, revision.date);
   change.appendChild(snapshot);
   containerProperties.appendChild(change);
 }
@@ -1789,8 +1789,10 @@ function applyPropertyDelta(
       node.appendChild(cloneElement(priorRecord));
       return;
     }
-    const change = node.ownerDocument!.createElementNS(W_NS, 'w:sectPrChange') as WmlElement;
-    appendChangeMetadata(change, revision);
+    const change = createPropertyChangeRecordWith(
+      node.ownerDocument!, 'sectPrChange', revision.id, revision.author, revision.date,
+    );
+    markComparisonRevision(change);
     change.appendChild(snapshot);
     node.appendChild(change);
     return;
@@ -1823,13 +1825,15 @@ function applyPropertyDelta(
     resolveSingleRowOrCellRecord(property, original, CHANGE_ELEMENT_BY_SCOPE[delta.scope].slice(2) as 'tcPrChange' | 'trPrChange', revision);
     return;
   }
-  const change = property.ownerDocument!.createElementNS(
-    W_NS,
-    CHANGE_ELEMENT_BY_SCOPE[delta.scope],
-  ) as WmlElement;
-  change.setAttributeNS(W_NS, 'w:id', String(revision.id));
-  change.setAttributeNS(W_NS, 'w:author', revision.author);
-  change.setAttributeNS(W_NS, 'w:date', revision.date);
+  // Only the run and paragraph-mark scopes reach this point, and both record
+  // a `w:rPrChange`: every other scope returned above.
+  const change = createPropertyChangeRecordWith(
+    property.ownerDocument!,
+    CHANGE_ELEMENT_BY_SCOPE[delta.scope].slice(2) as 'rPrChange',
+    revision.id,
+    revision.author,
+    revision.date,
+  );
   markComparisonRevision(change);
   // A property addition still needs a typed, empty old-value snapshot.  A
   // self-closing *PrChange element is ambiguous to consumers (and gives the
@@ -1881,8 +1885,8 @@ function resolveSingleRowOrCellRecord(
     return;
   }
   const document = property.ownerDocument!;
-  const change = document.createElementNS(W_NS, `w:${changeLocalName}`) as WmlElement;
-  appendChangeMetadata(change, revision);
+  const change = createPropertyChangeRecordWith(document, changeLocalName, revision.id, revision.author, revision.date);
+  markComparisonRevision(change);
   const snapshot = document.createElementNS(property.namespaceURI, property.tagName) as WmlElement;
   if (projectionSource) {
     for (const child of childElements(projectionSource as WmlElement)) {
@@ -1891,13 +1895,6 @@ function resolveSingleRowOrCellRecord(
   }
   change.appendChild(snapshot);
   property.appendChild(change);
-}
-
-function appendChangeMetadata(change: WmlElement, revision: ComparisonRevision): void {
-  change.setAttributeNS(W_NS, 'w:id', String(revision.id));
-  change.setAttributeNS(W_NS, 'w:author', revision.author);
-  change.setAttributeNS(W_NS, 'w:date', revision.date);
-  markComparisonRevision(change);
 }
 
 /**
@@ -2128,8 +2125,10 @@ function applyParagraphPropertyDelta(
   } else if (serialize(liveSection) !== serialize(originalSection)) {
     const section = liveSection ?? paragraph.ownerDocument!.createElementNS(W_NS, 'w:sectPr') as WmlElement;
     if (!liveSection) live.appendChild(section);
-    const change = paragraph.ownerDocument!.createElementNS(W_NS, 'w:sectPrChange') as WmlElement;
-    appendChangeMetadata(change, revision);
+    const change = createPropertyChangeRecordWith(
+      paragraph.ownerDocument!, 'sectPrChange', revision.id, revision.author, revision.date,
+    );
+    markComparisonRevision(change);
     change.appendChild(comparisonSectionSnapshot(originalSection, liveSection, paragraph.ownerDocument!));
     section.appendChild(change);
   }
@@ -2156,8 +2155,8 @@ function applyParagraphPropertyDelta(
   if (!splitsSectionBoundary || preservedParagraphRecord ||
     paragraphBaseSignature(live) !== paragraphBaseSignature(original)) {
     placeSinglePropertyRevision(live, 'pPrChange', preservedParagraphRecord, true, () => {
-      const pPrChange = createParagraphPropertyChangeRecord(
-        paragraph.ownerDocument!, revision.id, revision.author, revision.date,
+      const pPrChange = createPropertyChangeRecordWith(
+        paragraph.ownerDocument!, 'pPrChange', revision.id, revision.author, revision.date,
       );
       markComparisonRevision(pPrChange);
       const snapshot = paragraph.ownerDocument!.createElementNS(W_NS, 'w:pPr') as WmlElement;
@@ -3149,11 +3148,18 @@ function emitNode(
       : directPropertyTag;
     const tableLevelRecords: TableLevelRecordFactory = {
       comparison: (localName, document) => {
-        const change = document.createElementNS(W_NS, `w:${localName}`) as WmlElement;
+        if (localName === 'tblGridChange') {
+          // CT_TblGridChange extends CT_Markup, not CT_TrackChange: it
+          // carries `w:id` only, so it is not one of docx-core's
+          // property-change record kinds.
+          const change = document.createElementNS(W_NS, `w:${localName}`) as WmlElement;
+          const revision = allocateRevision();
+          change.setAttributeNS(W_NS, 'w:id', String(revision.id));
+          return change;
+        }
         const revision = allocateRevision();
-        // CT_TblGridChange extends CT_Markup, not CT_TrackChange.
-        if (localName === 'tblGridChange') change.setAttributeNS(W_NS, 'w:id', String(revision.id));
-        else appendChangeMetadata(change, revision);
+        const change = createPropertyChangeRecordWith(document, localName, revision.id, revision.author, revision.date);
+        markComparisonRevision(change);
         return change;
       },
       rowPropertiesChange: (rowProperties) => {

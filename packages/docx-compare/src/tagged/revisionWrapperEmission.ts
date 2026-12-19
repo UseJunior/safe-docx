@@ -96,33 +96,44 @@ export function createRowPropertyChangeRecord(
 }
 
 /**
- * An empty `w:pPrChange` record in `document`, built by docx-core's
+ * An empty property-change record (`w:rPrChange`, `w:pPrChange`,
+ * `w:sectPrChange`, `w:tblPrChange`, `w:tblPrExChange`, `w:trPrChange` or
+ * `w:tcPrChange`, by `kind`) in `document`, built by docx-core's
  * `createPropertyChangeRecord` with the namespaced `w:id`, `w:author` and
  * `w:date` attributes in that order and no children.
  *
  * Unlike the `build*ChangeElement` helpers, the record copies nothing: the
  * caller builds its own snapshot with its own filter and appends that same
  * element to the record, so every child the caller keeps reaches the output,
- * including children that schema-invalid input places in `w:pPr` (a
- * `w:rPrChange` directly in `w:pPr`, or an element named `w:rPr` whose `w`
- * is bound to another namespace). Later steps read those children: the
- * relocation check for a whole-paragraph revision's mark and the
- * main-story `w:id` reservation. The identifier and the date string are
- * handled as in {@link createTrackChangeWrapper}. The caller places the
- * record and adds any private marker attributes after it.
+ * including children that schema-invalid input places in the properties (a
+ * `w:rPrChange` directly in `w:pPr`, a misplaced `w:rPr`, or an element named
+ * `w:rPr` whose `w` is bound to another namespace), and a snapshot keeps the
+ * qualified name the caller gives it. Later steps read those children: the
+ * relocation check for a whole-paragraph revision's mark and the main-story
+ * `w:id` reservation. The identifier and the date string are handled as in
+ * {@link createTrackChangeWrapper}. The caller places the record and adds any
+ * private marker attributes after it.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.30
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.34
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.35
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.36
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.37
  * @see https://github.com/UseJunior/safe-docx/issues/1911
  */
-export function createParagraphPropertyChangeRecord(
+export function createPropertyChangeRecordWith(
   document: Document,
+  kind: Parameters<typeof createPropertyChangeRecord>[1],
   id: number,
   author: string,
   date: string,
 ): WmlElement {
   return createPropertyChangeRecord(
     document,
-    'pPrChange',
+    kind,
     createRevisionContext({ author, date, idState: createRevisionIdState(id) }),
   ) as WmlElement;
 }

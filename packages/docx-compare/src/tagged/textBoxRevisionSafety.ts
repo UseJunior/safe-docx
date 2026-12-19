@@ -59,7 +59,7 @@ import { ComparisonError } from '../errors.js';
 import { compareCodeUnits } from '@usejunior/docx-core';
 import { appendAll, maxOf } from '@usejunior/docx-core';
 import {
-  createParagraphPropertyChangeRecord,
+  createPropertyChangeRecordWith,
   createRunPropertyChangeRecord,
   createTrackChangeWrapper,
 } from './revisionWrapperEmission.js';
@@ -5171,7 +5171,7 @@ function trackFinalParagraphPropertiesAgainstBlank(
       return;
     }
     // The only other record is the paragraph properties' w:pPrChange.
-    const change = createParagraphPropertyChangeRecord(document, allocateRevisionId(state), author, dateString);
+    const change = createPropertyChangeRecordWith(document, 'pPrChange', allocateRevisionId(state), author, dateString);
     const prior = document.createElementNS(OOXML.W_NS, `w:${priorName}`);
     if (markerTag === 'w:del') {
       for (const element of formatting) prior.appendChild(element);
@@ -5559,7 +5559,7 @@ function joinReplacementFinalParagraph(
     mark ? directChildElements(mark).filter((element) => !isW(element, 'ins', 'del')) : [];
   const fingerprint = (elements: Element[]): string => elements.map(canonicalNode).join('');
   const change = (prior: Element[]): Element => {
-    const record = createParagraphPropertyChangeRecord(document, allocateRevisionId(state), author, dateString);
+    const record = createPropertyChangeRecordWith(document, 'pPrChange', allocateRevisionId(state), author, dateString);
     const snapshot = document.createElementNS(OOXML.W_NS, 'w:pPr');
     for (const element of prior) snapshot.appendChild(document.importNode(element, true));
     record.appendChild(snapshot);
