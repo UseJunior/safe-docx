@@ -12,6 +12,7 @@ import {
   buildTcPrChangeElement,
   buildTrPrChangeElement,
   convertSerializedDeletionContent,
+  createPropertyChangeRecord,
   createRevisionContainer,
   createRevisionContext,
   createRevisionIdState,
@@ -424,4 +425,165 @@ describe('track-changes-emitter', () => {
           .toEqual(['pgSz', 'titlePg']);
       },
     );
+});
+
+const PIN_W_DECL = `xmlns:w="${OOXML.W_NS}"`;
+const PIN_ATTRS = 'w:id="7" w:author="Reviewer" w:date="2026-05-03T14:15:16Z"';
+
+function pinContext() {
+  return createRevisionContext({
+    author: 'Reviewer',
+    date: '2026-05-03T14:15:16Z',
+    idState: createRevisionIdState(7),
+  });
+}
+
+/**
+ * Exact output of each property-change builder for one representative input.
+ * The strings were recorded from the builders before they were changed to
+ * create their record element with `createPropertyChangeRecord`, so a change
+ * to element creation or attribute order shows up here.
+ */
+describe('property-change builder output', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  test('buildPPrChangeElement output is pinned', () => {
+    const old = parseFragment('<w:pPr><w:jc w:val="center"/><w:rPr><w:b/></w:rPr></w:pPr>');
+    expect(serialize(buildPPrChangeElement(old, pinContext()))).toBe(
+      `<w:pPrChange ${PIN_W_DECL} ${PIN_ATTRS}><w:pPr><w:jc w:val="center"/></w:pPr></w:pPrChange>`,
+    );
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.36
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.37
+  test.each([
+    ['buildPPrChangeElement', buildPPrChangeElement, '<w:pPr><w:jc w:val="center"/></w:pPr>'],
+    ['buildRPrChangeElement', buildRPrChangeElement, '<w:rPr><w:b/></w:rPr>'],
+    ['buildTrPrChangeElement', buildTrPrChangeElement, '<w:trPr><w:cantSplit/></w:trPr>'],
+    ['buildTcPrChangeElement', buildTcPrChangeElement, '<w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr>'],
+    ['buildSectPrChangeElement', buildSectPrChangeElement, '<w:sectPr><w:pgSz w:w="12240" w:h="15840"/></w:sectPr>'],
+  ] as const)('%s creates its record in the properties\' document and consumes one id', (_name, build, fragment) => {
+    const old = parseFragment(fragment);
+    const ctx = pinContext();
+    const record = build(old, ctx);
+
+    expect(record.ownerDocument).toBe(old.ownerDocument);
+    expect(childElements(record)[0]!.ownerDocument).toBe(old.ownerDocument);
+    expect(record.getAttributeNS(OOXML.W_NS, 'id')).toBe('7');
+    expect(ctx.idState.nextId).toBe(8);
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  test('buildRPrChangeElement output is pinned', () => {
+    const old = parseFragment('<w:rPr><w:b/><w:sz w:val="24"/></w:rPr>');
+    expect(serialize(buildRPrChangeElement(old, pinContext()))).toBe(
+      `<w:rPrChange ${PIN_W_DECL} ${PIN_ATTRS}><w:rPr><w:b/><w:sz w:val="24"/></w:rPr></w:rPrChange>`,
+    );
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.37
+  test('buildTrPrChangeElement output is pinned', () => {
+    const old = parseFragment('<w:trPr><w:cantSplit/><w:ins w:id="3" w:author="X"/></w:trPr>');
+    expect(serialize(buildTrPrChangeElement(old, pinContext()))).toBe(
+      `<w:trPrChange ${PIN_W_DECL} ${PIN_ATTRS}><w:trPr><w:cantSplit/></w:trPr></w:trPrChange>`,
+    );
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.36
+  test('buildTcPrChangeElement output is pinned', () => {
+    const old = parseFragment('<w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr>');
+    expect(serialize(buildTcPrChangeElement(old, pinContext()))).toBe(
+      `<w:tcPrChange ${PIN_W_DECL} ${PIN_ATTRS}><w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr></w:tcPrChange>`,
+    );
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test('buildSectPrChangeElement output is pinned', () => {
+    const old = parseFragment(
+      '<w:sectPr w:rsidR="00AB"><w:headerReference w:type="default"/><w:pgSz w:w="12240" w:h="15840"/></w:sectPr>',
+    );
+    expect(serialize(buildSectPrChangeElement(old, pinContext()))).toBe(
+      `<w:sectPrChange ${PIN_W_DECL} ${PIN_ATTRS}><w:sectPr w:rsidR="00AB"><w:pgSz w:w="12240" w:h="15840"/></w:sectPr></w:sectPrChange>`,
+    );
+  });
+});
+
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.25
+test.each(['ins', 'del', 'moveFrom', 'moveTo'] as const)(
+  'createRevisionContainer output for w:%s is pinned',
+  (kind) => {
+    const doc = parseXml(`<w:document xmlns:w="${OOXML.W_NS}"/>`);
+    const ctx = pinContext();
+    const container = createRevisionContainer(doc, kind, ctx);
+
+    expect(serialize(container)).toBe(`<w:${kind} ${PIN_W_DECL} ${PIN_ATTRS}/>`);
+    expect(container.ownerDocument).toBe(doc);
+    expect(ctx.idState.nextId).toBe(8);
+  },
+);
+
+const PROPERTY_CHANGE_RECORD_KINDS = [
+  'rPrChange',
+  'pPrChange',
+  'sectPrChange',
+  'tblPrChange',
+  'tblPrExChange',
+  'trPrChange',
+  'tcPrChange',
+] as const;
+
+describe('createPropertyChangeRecord', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.30
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.34
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.35
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.36
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.37
+  test.each(PROPERTY_CHANGE_RECORD_KINDS)('creates an empty w:%s with id, author and date in order', (kind) => {
+    const doc = parseXml(`<w:document xmlns:w="${OOXML.W_NS}"/>`);
+    const record = createPropertyChangeRecord(doc, kind, pinContext());
+    doc.documentElement.appendChild(record);
+
+    expect(serialize(record)).toBe(`<w:${kind} ${PIN_W_DECL} ${PIN_ATTRS}/>`);
+    expect(record.ownerDocument).toBe(doc);
+    expect(record.namespaceURI).toBe(OOXML.W_NS);
+    expect(record.localName).toBe(kind);
+    expect(record.childNodes).toHaveLength(0);
+    const attributes = Array.from({ length: record.attributes.length }, (_, i) => record.attributes.item(i)!);
+    expect(attributes.map((a) => [a.namespaceURI, a.name, a.value])).toEqual([
+      [OOXML.W_NS, 'w:id', '7'],
+      [OOXML.W_NS, 'w:author', 'Reviewer'],
+      [OOXML.W_NS, 'w:date', '2026-05-03T14:15:16Z'],
+    ]);
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  test('consumes one id from the context per call', () => {
+    const doc = parseXml(`<w:document xmlns:w="${OOXML.W_NS}"/>`);
+    const ctx = pinContext();
+    const ids = PROPERTY_CHANGE_RECORD_KINDS.map(
+      (kind) => createPropertyChangeRecord(doc, kind, ctx).getAttributeNS(OOXML.W_NS, 'id'),
+    );
+    expect(ids).toEqual(['7', '8', '9', '10', '11', '12', '13']);
+    expect(ctx.idState.nextId).toBe(14);
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  test('stays w-prefixed in a document whose WordprocessingML prefix is not w', () => {
+    const doc = parseXml(`<x:document xmlns:x="${OOXML.W_NS}" xmlns:w="urn:example:other"><x:pPr/></x:document>`);
+    const pPr = childElements(doc.documentElement)[0]!;
+    pPr.appendChild(createPropertyChangeRecord(doc, 'pPrChange', pinContext()));
+
+    expect(serialize(doc.documentElement)).toBe(
+      `<x:document xmlns:x="${OOXML.W_NS}" xmlns:w="urn:example:other"><x:pPr>` +
+        `<w:pPrChange xmlns:w="${OOXML.W_NS}" ${PIN_ATTRS}/></x:pPr></x:document>`,
+    );
+  });
 });
