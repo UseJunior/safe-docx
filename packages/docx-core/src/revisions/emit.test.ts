@@ -5,6 +5,7 @@ import { describe, expect, test } from 'vitest';
 import { childElements } from '../primitives/dom-helpers.js';
 import { OOXML } from '../primitives/namespaces.js';
 import { parseXml, serializeXml } from '../primitives/xml.js';
+import { REVISION_RANGE_ELEMENT_NAMES } from './vocabulary.js';
 import {
   allocateRevisionId,
   buildPPrChangeElement,
@@ -594,12 +595,15 @@ describe('createPropertyChangeRecord', () => {
   });
 });
 
-// An author that needs escaping in an attribute value, and a move name that does too.
+// An author that needs escaping in an attribute value, and a move name that
+// does too. The name also starts with a space and ends with a tab, and the
+// date is not in the form `formatDate` writes, so a builder that trimmed the
+// name or re-formatted the date would fail the exact-output tests.
 const ESCAPE_AUTHOR = 'A & B <"Reviewer">';
 const ESCAPED_AUTHOR = 'A &amp; B &lt;&quot;Reviewer&quot;&gt;';
-const ESCAPE_NAME = 'move<1> & "x"';
-const ESCAPED_NAME = 'move&lt;1&gt; &amp; &quot;x&quot;';
-const RANGE_DATE = '2026-05-03T14:15:16Z';
+const ESCAPE_NAME = ' move<1> & "x"\t';
+const ESCAPED_NAME = ' move&lt;1&gt; &amp; &quot;x&quot;&#9;';
+const RANGE_DATE = '2026-05-03T14:15:16.789+02:00';
 
 function escapeContext(startId = 7) {
   return createRevisionContext({
@@ -641,6 +645,16 @@ const REVISION_RANGE_END_KINDS = [
   'customXmlMoveFromRangeEnd',
   'customXmlMoveToRangeEnd',
 ] as const;
+
+describe('range-marker kinds', () => {
+  test('the builders cover exactly the range elements of the shared vocabulary', () => {
+    // A range element added to the vocabulary without a builder kind, or the
+    // reverse, should be a decision and not an oversight.
+    expect(
+      [...MOVE_RANGE_START_KINDS, ...CUSTOM_XML_RANGE_START_KINDS, ...REVISION_RANGE_END_KINDS].sort(),
+    ).toEqual([...REVISION_RANGE_ELEMENT_NAMES].sort());
+  });
+});
 
 describe('createMoveRangeStart', () => {
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.24
@@ -734,6 +748,7 @@ describe('createTableGridChangeRecord', () => {
 describe('range-marker id allocation', () => {
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.7
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.24
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.28
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.33
   test('each context-taking builder consumes one id per call from the shared context', () => {
     const doc = emptyDocument();

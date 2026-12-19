@@ -1,7 +1,8 @@
 // Module behind the `@usejunior/docx-core/revisions` entry point (#1911).
 //
 // The entry gives tracked-change (revision) code one public import path for
-// docx-compare and docx-mcp. Names the entry shares with the package root are
+// the packages built on docx-core (docx-compare, docx-mcp, docx-markdoc).
+// Names the entry shares with the package root are
 // the same bindings, and the root keeps its existing revision names. New
 // revision plumbing is exported from this entry only, one name at a time; each
 // addition is listed in API_REPORT.md and in

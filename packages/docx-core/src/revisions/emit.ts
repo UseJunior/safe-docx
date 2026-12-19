@@ -292,7 +292,11 @@ export function createCustomXmlRangeStart(
  * of its `w:id`), and must place the end after that start with the matching
  * kind: `moveFromRangeEnd` closes `moveFromRangeStart`, `customXmlInsRangeEnd`
  * closes `customXmlInsRangeStart`, and so on. The function checks neither.
- * The optional `w:displacedByCustomXml` attribute is not written. Like
+ * `id` must be a non-negative integer, as an allocated revision id is: the
+ * schema type of `w:id` is an integer, and the function does not check, so
+ * `1.5` or `NaN` would be written as given and be schema-invalid. The
+ * optional `w:displacedByCustomXml` attribute of the two move end markers is
+ * not written (the custom XML end markers do not allow it). Like
  * `createRevisionContainer`, the function does not validate `kind` at run
  * time: the type is the only check.
  *
