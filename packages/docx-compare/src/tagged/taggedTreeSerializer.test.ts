@@ -6,6 +6,7 @@ import { parseXml } from '@usejunior/docx-core';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import { project, type BothNode, type TaggedNode } from './taggedTree.js';
 import {
+  COMPARISON_REVISION_ATTRIBUTE,
   composeTaggedStories,
   createPreservePlan,
   preservedStack,
@@ -1555,7 +1556,7 @@ describe('serializer paragraph-mark run-property change records (#1911)', () => 
   const W14_NS = 'http://schemas.microsoft.com/office/word/2010/wordml';
   const OTHER_NS = 'urn:example:not-wml';
   const XMLNS_NS = 'http://www.w3.org/2000/xmlns/';
-  const serialize = (originalXml: string, revisedXml: string): string => {
+  const serialize = (originalXml: string, revisedXml: string, retainComparisonRevisionMarkers = false): string => {
     const body = (xml: string): Element => parseXml(
       `<w:document xmlns:w="${W_NS}"><w:body>${xml}</w:body></w:document>`,
     ).getElementsByTagNameNS(W_NS, 'body')[0]!;
@@ -1564,7 +1565,7 @@ describe('serializer paragraph-mark run-property change records (#1911)', () => 
     const constructed = constructTaggedTree(original, revised);
     return serializeTaggedTree(constructed.tree, createPreservePlan(original, revised, constructed.tree, {
       author: 'Comparator', date: DATE,
-    }), { moves: constructed.moves });
+    }), { moves: constructed.moves, retainComparisonRevisionMarkers });
   };
   const namespaceLabel = (uri: string | null): string =>
     uri === W_NS ? 'W' : uri === XMLNS_NS ? 'xmlns' : String(uri);
@@ -1668,4 +1669,18 @@ describe('serializer paragraph-mark run-property change records (#1911)', () => 
       expect(recordTexts(output)).toEqual(texts);
     });
   }
+
+  // The publication path serialises with the private comparison mark kept and
+  // strips it afterwards, so the cases above cannot see it. A mark-format
+  // record is a revision of its own and carries the mark, after w:date; a
+  // merge-transfer record belongs to the whole-paragraph revision and
+  // carries none.
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.30
+  test('pins which records carry the comparison mark before it is stripped', () => {
+    const bold = '<w:rPr><w:b/></w:rPr>';
+    expect(recordShapes(serialize(paragraph('Same', bold), paragraph('Same', '<w:rPr><w:i/></w:rPr>'), true)))
+      .toEqual([`w:rPr>w:rPrChange ${attributes(3)} ${COMPARISON_REVISION_ATTRIBUTE}=1{null} | w:rPr w:b{W}`]);
+    expect(recordShapes(serialize(paragraph(keep) + paragraph('Gone paragraph text here', bold) + table, paragraph(keep) + table, true)))
+      .toEqual([`w:rPr>w:rPrChange ${attributes(14)} | w:rPr w:b{W}`]);
+  });
 });

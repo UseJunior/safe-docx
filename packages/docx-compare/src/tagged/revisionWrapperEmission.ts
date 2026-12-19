@@ -40,8 +40,9 @@ export function createTrackChangeWrapper(
 }
 
 /**
- * A `w:rPrChange` record whose snapshot holds copies of `snapshot`'s
- * children, built by docx-core's emitter in `snapshot`'s owner document with
+ * A paragraph-mark `w:rPrChange` record (every caller places it in the
+ * `w:rPr` of a `w:pPr`) whose snapshot holds copies of `snapshot`'s child
+ * elements, built by docx-core's emitter in `snapshot`'s owner document with
  * the namespaced `w:id`, `w:author` and `w:date` attributes in that order.
  *
  * The caller passes a `w:rPr` snapshot it has already built and filtered;

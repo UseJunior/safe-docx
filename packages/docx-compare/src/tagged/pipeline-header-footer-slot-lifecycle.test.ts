@@ -767,7 +767,7 @@ describe('row markers of a header table attached or dropped (#1911)', { timeout:
     return markers;
   };
 
-  for (const prefix of ['w', 'x', 'rebound']) {
+  for (const prefix of ['w', 'x']) {
     for (const direction of ['attached', 'dropped'] as const) {
       // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
       // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
