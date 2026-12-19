@@ -2345,7 +2345,9 @@ describe('serializer paragraph-property change records (#1911)', () => {
    * included): its text, the live `w:jc` values of its own `w:pPr`, the
    * revision markers in that `w:pPr`'s mark `w:rPr`, the `w:pPrChange`
    * records of that `w:pPr` (id, then the snapshot's child names), and the
-   * ids of `w:ins` and `w:del` wrappers directly in the paragraph.
+   * ids of every `w:ins` and `w:del` wrapper in the paragraph's content, at
+   * any depth. A wrapper nested in another is written `outer>inner`, so a
+   * pending revision that the comparison wrapped still shows its own id.
    */
   const paragraphSummary = (xml: string): string[] =>
     Array.from(parseXml(xml).getElementsByTagNameNS(W_NS, 'p')).map((p) => {
@@ -2359,8 +2361,14 @@ describe('serializer paragraph-property change records (#1911)', () => {
       const records = own.filter((child) => isW(child, 'pPrChange')).map((record) =>
         `${record.getAttributeNS(W_NS, 'id')}[${elementChildren(record).flatMap((snapshot) => elementChildren(snapshot))
           .map((child) => child.nodeName === 'w:jc' ? `jc=${child.getAttributeNS(W_NS, 'val')}` : child.localName === 'rPrChange' ? `rPrChange#${child.getAttribute('w:id')}` : child.nodeName).join(',')}]`);
-      const wrappers = elementChildren(p).filter((child) => isW(child, 'ins') || isW(child, 'del'))
-        .map((child) => `${child.localName}#${child.getAttributeNS(W_NS, 'id')}`);
+      const wrapperPaths = (parent: Element): string[] => elementChildren(parent).flatMap((child) => {
+        if (isW(child, 'pPr')) return [];
+        const inner = wrapperPaths(child);
+        if (!isW(child, 'ins') && !isW(child, 'del')) return inner;
+        const self = `${child.localName}#${child.getAttributeNS(W_NS, 'id')}`;
+        return inner.length > 0 ? inner.map((path) => `${self}>${path}`) : [self];
+      });
+      const wrappers = wrapperPaths(p);
       return `${p.textContent}|jc=${jc.join(',')}|mark=${mark.join(',')}|pPrChange=${records.join(',')}|wrappers=${wrappers.join(',')}`;
     });
   const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
@@ -2432,7 +2440,9 @@ describe('serializer paragraph-property change records (#1911)', () => {
     );
     expect(paragraphSummary(differentDocuments)).toEqual([
       'Same|jc=center|mark=|pPrChange=12[jc=left,rPrChange#9]|wrappers=',
-      'Tail pendingpending|jc=|mark=|pPrChange=|wrappers=del#18,ins#19',
+      // The original's pending w:ins keeps id 4. The revised document's would
+      // collide with the kept w:rPrChange's id 9, so it is renumbered to 1.
+      'Tail pendingpending|jc=|mark=|pPrChange=|wrappers=del#18>ins#4,ins#19>ins#1',
     ]);
     expect(sha256(differentDocuments)).toBe('8f4e2255890f8896b2bc15d0d61b1b3a2a7433c625e599a4a66db00b1cde3a88');
   });
