@@ -5,13 +5,12 @@ import {
   DocxArchive,
   DocxZip,
   OOXML,
-  TRACKED_CHANGE_ELEMENT_NAME_SET,
   auditSectPr,
   childElements,
-  enumerateSelectedRevisionStoryPartPaths,
   parseXml,
   serializeXml,
 } from '@usejunior/docx-core';
+import { TRACKED_CHANGE_ELEMENT_NAME_SET, enumerateSelectedRevisionStoryPartPaths } from '@usejunior/docx-core/revisions';
 import { DocxMarkdocError } from './errors.js';
 
 export const GREENFIELD_DOCUMENT_DATE = new Date('2006-01-01T00:00:00.000Z');

@@ -40,7 +40,8 @@
  *     counted as informational, not failures;
  *   - no matching key, a blocked target or an invalid target: fails.
  *
- * It also fails a named import or re-export, in docx-compare or docx-mcp, of
+ * It also fails a named import or re-export, in docx-compare, docx-mcp or
+ * docx-markdoc, of
  * a name that `@usejunior/docx-core/revisions` exports, when it comes from
  * the docx-core root or `./node` (#1911; see revisionEntryNames).
  *
@@ -220,7 +221,8 @@ function listMarkdown(root) {
 }
 
 /**
- * Revision names (#1911): docx-compare and docx-mcp import every name that
+ * Revision names (#1911): docx-compare, docx-mcp and docx-markdoc (the
+ * packages in REVISION_ENTRY_CONSUMERS) import every name that
  * `@usejunior/docx-core/revisions` exports from that entry, not from the
  * package root or `./node`, although the root exports many of the same
  * bindings. The names are read from the entry's source, so the rule follows
@@ -238,7 +240,7 @@ function listMarkdown(root) {
  * here), or yields no names, that is a configuration error (exit 2).
  */
 export const REVISION_ENTRY = 'packages/docx-core/src/revisions/entry.ts';
-export const REVISION_ENTRY_CONSUMERS = ['docx-compare', 'docx-mcp'];
+export const REVISION_ENTRY_CONSUMERS = ['docx-compare', 'docx-mcp', 'docx-markdoc'];
 const REVISION_ROOT_SPECIFIERS = new Set(['@usejunior/docx-core', '@usejunior/docx-core/node']);
 
 const REVISION_ENTRY_MANIFEST = 'packages/docx-core/package.json';
