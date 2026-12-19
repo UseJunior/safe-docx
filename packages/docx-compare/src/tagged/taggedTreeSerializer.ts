@@ -1673,6 +1673,22 @@ function markWholeBlockContainer(
 const CONTAINER_RANGE_ATTRIBUTE = 'data-sdx-container-range';
 
 /**
+ * Remove the container-range stamp from an input tree before comparison reads
+ * it. The stamp is never valid WordprocessingML, so an input element that
+ * carries it is not a container this comparison inserted or deleted; left in
+ * place, `emitContainerRangeMarkers` would write range markers whose kind and
+ * `w:id` come from the input, and a stamp on one side only would make an
+ * unchanged element compare as changed. After this, every stamp present at
+ * emission is one `markWholeBlockContainer` wrote (#1953).
+ */
+export function removeContainerRangeStamps(root: Element): void {
+  if (root.hasAttribute(CONTAINER_RANGE_ATTRIBUTE)) root.removeAttribute(CONTAINER_RANGE_ATTRIBUTE);
+  for (const element of Array.from(root.getElementsByTagName('*'))) {
+    if (element.hasAttribute(CONTAINER_RANGE_ATTRIBUTE)) element.removeAttribute(CONTAINER_RANGE_ATTRIBUTE);
+  }
+}
+
+/**
  * Bracket every stamped whole inserted or deleted block container with
  * `w:customXmlInsRangeStart`/`End` or `w:customXmlDelRangeStart`/`End`: the
  * start and end tags of the container were inserted or deleted with revisions

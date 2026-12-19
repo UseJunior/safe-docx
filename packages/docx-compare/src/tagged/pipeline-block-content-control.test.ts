@@ -1115,3 +1115,113 @@ reader('LibreOffice resolves a whole inserted or deleted block container', () =>
     for (const [label, actual, expected] of checks) expect(actual, label).toBe(expected);
   }, 900_000);
 });
+
+/**
+ * `data-sdx-container-range` is the stamp the serializer leaves on a whole
+ * inserted or deleted block container until it writes the container's custom
+ * XML range markers. An input element that already carries the attribute is
+ * not one of those containers: the comparison ignores the attribute, writes no
+ * range marker for it, and its output equals the output for the same pair
+ * without the attribute (#1953).
+ */
+describe('input elements carrying the container-range stamp (#1953)', () => {
+  const STAMP = 'data-sdx-container-range';
+  const RANGE_MARKERS = new Set([
+    'customXmlInsRangeStart', 'customXmlInsRangeEnd', 'customXmlDelRangeStart', 'customXmlDelRangeEnd',
+  ]);
+  const date = new Date(Date.UTC(2026, 0, 1));
+  const compareBodies = async (originalBody: string, revisedBody: string): Promise<string> => {
+    const result = await compareDocuments(
+      await buildDocxFromBodyXml(originalBody),
+      await buildDocxFromBodyXml(revisedBody),
+      { author: 'Reviewer', date },
+    );
+    return (await DocxArchive.load(result.document)).getDocumentXml();
+  };
+  const elements = (xml: string): Element[] => Array.from(parseXml(xml).getElementsByTagName('*'));
+  const rangeMarkers = (xml: string): string[] => elements(xml)
+    .filter((element) => element.namespaceURI === W_MAIN && RANGE_MARKERS.has(element.localName))
+    .map((element) => `${element.localName}#${element.getAttributeNS(W_MAIN, 'id')}`);
+  const carriesStamp = (xml: string): boolean => elements(xml).some((element) => element.hasAttribute(STAMP));
+  const stamp = (value: string) => ` ${STAMP}="${value}"`;
+  const hosts = {
+    paragraph: (attribute: string) => `<w:p${attribute}><w:r><w:t>Stamped paragraph.</w:t></w:r></w:p>`,
+    control: (attribute: string) => `<w:sdt${attribute}><w:sdtPr/><w:sdtContent>${paragraph('Stamped control.')}</w:sdtContent></w:sdt>`,
+    table: (attribute: string) => innerTable.replace('<w:tbl>', `<w:tbl${attribute}>`),
+  } as const;
+  const values = ['ins:007', 'ins:1', 'zzz:9', 'bogus'] as const;
+  const sides = ['both', 'original', 'revised'] as const;
+
+  for (const [hostName, host] of Object.entries(hosts)) {
+    for (const side of sides) {
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.4
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.5
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.6
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.7
+      test(`an unchanged ${hostName} carrying the stamp on ${side} side(s) gets no range markers`, async () => {
+        const body = (changed: boolean, attribute: string) =>
+          paragraph(changed ? 'First paragraph changed.' : 'First paragraph.') + host(attribute) + paragraph('Last paragraph.');
+        const control = await compareBodies(body(false, ''), body(true, ''));
+        for (const value of values) {
+          const actual = await compareBodies(
+            body(false, side === 'revised' ? '' : stamp(value)),
+            body(true, side === 'original' ? '' : stamp(value)),
+          );
+          expect(rangeMarkers(actual), value).toEqual([]);
+          expect(carriesStamp(actual), value).toBe(false);
+          expect(actual, value).toBe(control);
+        }
+      });
+    }
+  }
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.4
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.5
+  test('a stamped unchanged paragraph beside an inserted control leaves only the comparison\'s markers', async () => {
+    const original = (attribute: string) => paragraph('A.') + hosts.paragraph(attribute);
+    const revised = (attribute: string) => original(attribute) + blockControl;
+    const control = await compareBodies(original(''), revised(''));
+    expect(rangeMarkers(control).map((marker) => marker.split('#')[0]))
+      .toEqual(['customXmlInsRangeStart', 'customXmlInsRangeEnd']);
+    for (const value of values) {
+      const actual = await compareBodies(original(stamp(value)), revised(stamp(value)));
+      expect(rangeMarkers(actual), value).toEqual(rangeMarkers(control));
+      expect(actual, value).toBe(control);
+    }
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.6
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.7
+  test('a stamped unchanged paragraph beside a deleted control leaves only the comparison\'s markers', async () => {
+    const revised = (attribute: string) => paragraph('A.') + hosts.paragraph(attribute);
+    const original = (attribute: string) => revised(attribute) + blockControl;
+    const control = await compareBodies(original(''), revised(''));
+    expect(rangeMarkers(control).map((marker) => marker.split('#')[0]))
+      .toEqual(['customXmlDelRangeStart', 'customXmlDelRangeEnd']);
+    for (const value of values) {
+      const actual = await compareBodies(original(stamp(value)), revised(stamp(value)));
+      expect(rangeMarkers(actual), value).toEqual(rangeMarkers(control));
+      expect(actual, value).toBe(control);
+    }
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.4
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.6
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.7
+  test('a stamp on the inserted or deleted control itself yields to the comparison\'s own', async () => {
+    for (const kind of ['ins', 'del'] as const) {
+      const kept = paragraph('A.');
+      const container = (attribute: string) => hosts.control(attribute);
+      const pair = (attribute: string): [string, string] => kind === 'ins'
+        ? [kept, kept + container(attribute)]
+        : [kept + container(attribute), kept];
+      const control = await compareBodies(...pair(''));
+      for (const value of [...values, 'del:77', 'ins:77']) {
+        const actual = await compareBodies(...pair(stamp(value)));
+        expect(rangeMarkers(actual), `${kind} ${value}`).toEqual(rangeMarkers(control));
+        expect(actual, `${kind} ${value}`).toBe(control);
+      }
+    }
+  });
+});
