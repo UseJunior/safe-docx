@@ -58,6 +58,7 @@ import type { UnrepresentedChange, UnrepresentedDrawingChange } from '../compare
 import { ComparisonError } from '../errors.js';
 import { compareCodeUnits } from '@usejunior/docx-core';
 import { appendAll, maxOf } from '@usejunior/docx-core';
+import { createTrackChangeWrapper } from './revisionWrapperEmission.js';
 
 const WORD_2010_NS = 'http://schemas.microsoft.com/office/word/2010/wordml';
 const VML_NS = 'urn:schemas-microsoft-com:vml';
@@ -5219,10 +5220,7 @@ function markLifecycleRow(
     row.insertBefore(properties, after ?? null);
   }
   if (directChildElements(properties).some((element) => isW(element, kind))) return false;
-  const marker = document.createElementNS(OOXML.W_NS, markerTag);
-  marker.setAttributeNS(OOXML.W_NS, 'w:id', String(allocateRevisionId(state)));
-  marker.setAttributeNS(OOXML.W_NS, 'w:author', author);
-  marker.setAttributeNS(OOXML.W_NS, 'w:date', dateString);
+  const marker = createTrackChangeWrapper(document, kind, allocateRevisionId(state), author, dateString);
   const boundary = directChildElements(properties).find((element) =>
     kind === 'ins' ? isW(element, 'del', 'trPrChange') : isW(element, 'trPrChange'));
   properties.insertBefore(marker, boundary ?? null);

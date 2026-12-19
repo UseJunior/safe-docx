@@ -732,3 +732,58 @@ reader('LibreOffice accepts and rejects a header/footer slot lifecycle (#1394)',
     }
   }, 600_000);
 });
+
+/**
+ * Characterisation of the row markers a header table gets when the header is
+ * attached or dropped (`markLifecycleRow`): element name, attribute order and
+ * values, including a part whose WordprocessingML prefix is not `w`. Pinned
+ * before the marker's construction moved to docx-core's emitter.
+ *
+ * @see https://github.com/UseJunior/safe-docx/issues/1911
+ */
+describe('row markers of a header table attached or dropped (#1911)', { timeout: LOAD_SENSITIVE_TIMEOUT_MS }, () => {
+  const tableHeader =
+    '<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid>' +
+    '<w:tr><w:tc><w:p><w:r><w:t>Cell one</w:t></w:r></w:p></w:tc></w:tr>' +
+    '<w:tr><w:trPr><w:cantSplit/></w:trPr><w:tc><w:p><w:r><w:t>Cell two</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>';
+  const withPrefix = (part: Part, prefix: string): Part => prefix === 'w' ? part : {
+    ...part,
+    xml: part.xml.replaceAll('<w:', `<${prefix}:`).replaceAll('</w:', `</${prefix}:`)
+      .replaceAll(' w:', ` ${prefix}:`).replace('xmlns:w=', `xmlns:${prefix}=`),
+  };
+  /** `name attr=value ...` for every row marker in the result's header parts. */
+  const rowMarkers = async (document: Buffer): Promise<string[]> => {
+    const archive = await DocxArchive.load(document);
+    const markers: string[] = [];
+    for (const name of archive.listFiles().filter((path) => path.startsWith('word/header')).sort()) {
+      const xml = (await archive.getFile(name))!;
+      for (const properties of Array.from(parseXml(xml).getElementsByTagNameNS(W_NS, 'trPr'))) {
+        for (const marker of Array.from(properties.childNodes).filter((node): node is Element =>
+          node.nodeType === 1 && ['ins', 'del'].includes((node as Element).localName))) {
+          markers.push([marker.nodeName, ...Array.from(marker.attributes, (attribute) => `${attribute.name}=${attribute.value}`)].join(' '));
+        }
+      }
+    }
+    return markers;
+  };
+
+  for (const prefix of ['w', 'x']) {
+    for (const direction of ['attached', 'dropped'] as const) {
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+      test(`pins the row markers of a header table ${direction} in a part with prefix ${prefix}`, async () => {
+        const header = withPrefix(story('rIdH', 'header', 'header1.xml', tableHeader), prefix);
+        const withHeader = await packageWith(paragraph('Body'), ref('header', 'rIdH'), [header]);
+        const withoutHeader = await packageWith(paragraph('Body, revised'), '', []);
+        const [original, revised] = direction === 'attached' ? [withoutHeader, withHeader] : [withHeader, withoutHeader];
+        const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+        const kind = direction === 'attached' ? 'w:ins' : 'w:del';
+        const meta = (id: number): string => `w:id=${id} w:author=Comparison w:date=2026-11-13T00:00:00Z`;
+        // The first row gains a fresh w:trPr (which declares w in an x part);
+        // the second row's own x:trPr leaves the declaration to the marker.
+        const declare = prefix === 'w' ? '' : `xmlns:w=${W_NS} `;
+        expect(await rowMarkers(result.document)).toEqual([`${kind} ${meta(10)}`, `${kind} ${declare}${meta(11)}`]);
+      });
+    }
+  }
+});

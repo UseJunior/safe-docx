@@ -1381,3 +1381,156 @@ describe('mixed-format run re-segmentation (#1142)', () => {
       .toBe(publish([paragraph('a  b'), unchanged], [unchanged]).stats.deletedAtoms);
   });
 });
+
+/**
+ * Characterisation of the tracked-change wrappers the serializer creates
+ * (run wrappers, paragraph-mark markers, whole-paragraph content wrappers,
+ * row markers and section-break marks): element name, every attribute in
+ * order (namespace declarations included) and the value of each. Pinned
+ * before their construction moved to docx-core's emitter, so the same
+ * expectations show the output did not change.
+ *
+ * @see https://github.com/UseJunior/safe-docx/issues/1911
+ */
+describe('serializer revision wrapper attributes (#1911)', () => {
+  const DATE = '2026-12-18T00:00:00Z';
+  const WRAPPER_LOCALS = new Set(['ins', 'del', 'moveFrom', 'moveTo']);
+  const W_DECLARATION = `xmlns:w=${W_NS}`;
+  const meta = (id: number) => `w:id=${id} w:author=Comparator w:date=${DATE}`;
+
+  /** A body whose WordprocessingML elements use `prefix`. */
+  const prefixedBody = (xml: string, prefix: string): Element => {
+    const body = prefix === 'w'
+      ? xml
+      : xml.replaceAll('<w:', `<${prefix}:`).replaceAll('</w:', `</${prefix}:`).replaceAll(' w:', ` ${prefix}:`);
+    return parseXml(
+      `<${prefix}:document xmlns:${prefix}="${W_NS}"><${prefix}:body>${body}</${prefix}:body></${prefix}:document>`,
+    ).getElementsByTagNameNS(W_NS, 'body')[0]!;
+  };
+  const serialize = (originalXml: string, revisedXml: string, prefix = 'w'): string => {
+    const original = prefixedBody(originalXml, prefix);
+    const revised = prefixedBody(revisedXml, prefix);
+    const constructed = constructTaggedTree(original, revised);
+    return serializeTaggedTree(constructed.tree, createPreservePlan(original, revised, constructed.tree, {
+      author: 'Comparator', date: DATE,
+    }), { moves: constructed.moves });
+  };
+  /** `parent>name attr=value ...` for every wrapper, in document order. */
+  const wrappers = (output: string): string[] =>
+    Array.from(parseXml(output).getElementsByTagNameNS(W_NS, '*'))
+      .filter((element) => WRAPPER_LOCALS.has(element.localName))
+      .map((element) => [
+        `${(element.parentNode as Element).localName}>${element.nodeName}`,
+        ...Array.from(element.attributes, (attribute) => `${attribute.name}=${attribute.value}`),
+      ].join(' '));
+  const paragraph = (value: string, properties = ''): string =>
+    `<w:p>${properties}<w:r><w:t xml:space="preserve">${value}</w:t></w:r></w:p>`;
+  const row = '<w:tr><w:tc><w:p><w:r><w:t>Row</w:t></w:r></w:p></w:tc></w:tr>';
+  const rowWithProperties = '<w:tr><w:trPr><w:cantSplit/></w:trPr><w:tc><w:p><w:r><w:t>Row</w:t></w:r></w:p></w:tc></w:tr>';
+  const sectionBreak = '<w:pPr><w:sectPr><w:pgSz w:w="10000" w:h="15840"/></w:sectPr></w:pPr>';
+  const first = 'The quick brown fox jumps over the lazy dog near the riverbank today.';
+  const second = 'Payment terms are net thirty days from the date of each invoice issued.';
+  const CASES: ReadonlyArray<{ label: string; original: string; revised: string; prefixes: readonly string[]; expected: (declare: string) => string[] }> = [
+    {
+      label: 'run-level replacement',
+      original: paragraph('Alpha beta'),
+      revised: paragraph('Alpha gamma'),
+      prefixes: ['w', 'x'],
+      expected: (declare) => [`p>w:del ${declare}${meta(4)}`, `p>w:ins ${declare}${meta(5)}`],
+    },
+    {
+      label: 'inserted paragraph',
+      original: paragraph('A'),
+      revised: paragraph('A') + paragraph('Brand new'),
+      prefixes: ['w', 'x'],
+      expected: (declare) => [`rPr>w:ins ${meta(6)}`, `p>w:ins ${declare}${meta(7)}`],
+    },
+    {
+      label: 'deleted paragraph',
+      original: paragraph('A') + paragraph('Gone away'),
+      revised: paragraph('A'),
+      prefixes: ['w', 'x'],
+      expected: (declare) => [`rPr>w:del ${meta(6)}`, `p>w:del ${declare}${meta(7)}`],
+    },
+    {
+      label: 'deleted table row',
+      original: `<w:tbl>${row}</w:tbl>`,
+      revised: '<w:tbl/>',
+      prefixes: ['w', 'x'],
+      expected: (declare) => [`trPr>w:del ${meta(4)}`, `p>w:del ${declare}${meta(6)}`],
+    },
+    {
+      label: 'inserted table row',
+      original: '<w:tbl/>',
+      revised: `<w:tbl>${row}</w:tbl>`,
+      prefixes: ['w', 'x'],
+      expected: (declare) => [`trPr>w:ins ${meta(4)}`, `rPr>w:ins ${meta(5)}`, `p>w:ins ${declare}${meta(6)}`],
+    },
+    // A row that already has row properties: its marker goes under the
+    // part's own `trPr`, so in a part with another prefix the marker itself
+    // declares `w`. This placement is the one where a marker built with
+    // un-namespaced attributes would serialise differently.
+    {
+      label: 'deleted table row with row properties',
+      original: `<w:tbl>${rowWithProperties}</w:tbl>`,
+      revised: '<w:tbl/>',
+      prefixes: ['w', 'x'],
+      expected: (declare) => [`trPr>w:del ${declare}${meta(4)}`, `p>w:del ${declare}${meta(6)}`],
+    },
+    {
+      label: 'inserted table row with row properties',
+      original: '<w:tbl/>',
+      revised: `<w:tbl>${rowWithProperties}</w:tbl>`,
+      prefixes: ['w', 'x'],
+      expected: (declare) => [`trPr>w:ins ${declare}${meta(4)}`, `rPr>w:ins ${meta(5)}`, `p>w:ins ${declare}${meta(6)}`],
+    },
+    {
+      label: 'moved paragraphs',
+      original: paragraph(first) + paragraph('mid') + paragraph(second),
+      revised: paragraph(second) + paragraph('mid') + paragraph(first),
+      prefixes: ['w', 'x'],
+      expected: (declare) => [
+        `rPr>w:moveFrom ${meta(6)}`, `p>w:moveFrom ${declare}${meta(7)}`,
+        `rPr>w:moveFrom ${meta(8)}`, `p>w:moveFrom ${declare}${meta(9)}`,
+        `rPr>w:moveTo ${meta(13)}`, `p>w:moveTo ${declare}${meta(14)}`,
+        `rPr>w:moveTo ${meta(15)}`, `p>w:moveTo ${declare}${meta(16)}`,
+      ],
+    },
+    // Tagged-tree construction requires the `w` prefix for paragraph
+    // properties, so the section-break marks are pinned in `w` parts only.
+    {
+      label: 'added section break',
+      original: paragraph('One') + paragraph('Two'),
+      revised: paragraph('One', sectionBreak) + paragraph('Two'),
+      prefixes: ['w'],
+      expected: () => [`rPr>w:ins ${meta(6)}`, `rPr>w:del ${meta(7)}`],
+    },
+    {
+      label: 'removed section break',
+      original: paragraph('One', sectionBreak) + paragraph('Two'),
+      revised: paragraph('One') + paragraph('Two'),
+      prefixes: ['w'],
+      expected: () => [`rPr>w:ins ${meta(6)}`, `rPr>w:del ${meta(7)}`],
+    },
+  ];
+
+  for (const { label, original, revised, prefixes, expected } of CASES) {
+    for (const prefix of prefixes) {
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+      test(`pins the wrappers of: ${label}, in a part with prefix ${prefix}`, () => {
+        // A wrapper whose parent is in another prefix declares `w` first.
+        expect(wrappers(serialize(original, revised, prefix)))
+          .toEqual(expected(prefix === 'w' ? '' : `${W_DECLARATION} `));
+      });
+    }
+  }
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  test('pins the serialised run wrappers in a part with another prefix', () => {
+    expect(serialize(paragraph('Alpha beta'), paragraph('Alpha gamma'), 'x')).toBe(
+      `<x:body xmlns:x="${W_NS}"><x:p><x:r><x:t xml:space="preserve">Alpha </x:t></x:r>` +
+      `<w:del xmlns:w="${W_NS}" w:id="4" w:author="Comparator" w:date="${DATE}"><x:r><w:delText>beta</w:delText></x:r></w:del>` +
+      `<w:ins xmlns:w="${W_NS}" w:id="5" w:author="Comparator" w:date="${DATE}"><x:r><x:t>gamma</x:t></x:r></w:ins></x:p></x:body>`,
+    );
+  });
+});
