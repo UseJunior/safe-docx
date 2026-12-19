@@ -457,11 +457,15 @@ function buildParagraphUnit(
   return unit;
 }
 
-/** Map the measurement's filtered paragraphs back to the original story, including blank lines. */
-export function formattingLocations(xml: string) {
+/**
+ * Map the measurement's filtered paragraphs back to the original story,
+ * including blank lines. `emptiedMarker` is the name `markWholeTrackedContainers`
+ * marked `xml` with; unmarked XML has no placeholder to leave out (#1953).
+ */
+export function formattingLocations(xml: string, emptiedMarker?: string) {
   const root = parseDocumentXml(normalizeVolatilePagerefCachesForComparison(xml));
   const measured: Element[] = [];
-  collectParagraphUnits(root, [], [], undefined, measured, true);
+  collectParagraphUnits(root, [], [], undefined, measured, true, emptiedMarker);
   const locations = new Map<Element, { paragraphIndex: number; sectionIndex: number }>();
   const topology = [];
   let sectionIndex = 0;
@@ -471,7 +475,7 @@ export function formattingLocations(xml: string) {
     if (parent !== root) continue;
     const location = { paragraphIndex: locations.size, sectionIndex };
     locations.set(paragraph, location);
-    if (!isEmptiedContainerPlaceholder(paragraph) || paragraph.textContent?.trim()) topology.push(location);
+    if (!isEmptiedContainerPlaceholder(paragraph, emptiedMarker) || paragraph.textContent?.trim()) topology.push(location);
     const properties = findChildByTagName(paragraph, 'w:pPr');
     if (properties && findChildByTagName(properties, 'w:sectPr')) sectionIndex++;
   }
@@ -485,6 +489,7 @@ function collectParagraphUnits(
   skip?: Element,
   locations?: Element[],
   includeEmpty = false,
+  emptiedMarker?: string,
 ): void {
   for (const child of childElements(container)) {
     if (child === skip) continue;
@@ -498,7 +503,7 @@ function collectParagraphUnits(
       // whose content Accept/Reject removed, whatever paragraph properties it
       // keeps: the emptied container is reported as a `contentControl`
       // unrepresented change (#1386, #1102).
-      const placeholder = unit.text.length === 0 && isEmptiedContainerPlaceholder(child);
+      const placeholder = unit.text.length === 0 && isEmptiedContainerPlaceholder(child, emptiedMarker);
       if (
         !placeholder &&
         (includeEmpty || unit.text.length > 0 || unit.pPrProps.size > 0 || unit.tableChain.length > 0)
@@ -516,13 +521,13 @@ function collectParagraphUnits(
         for (const cell of childElements(row)) {
           if (cell.tagName !== 'w:tc') continue;
           const tcPr = findChildByTagName(cell, 'w:tcPr');
-          collectParagraphUnits(cell, [...chain, { tblPr, trPr, tcPr }], out, skip, locations, includeEmpty);
+          collectParagraphUnits(cell, [...chain, { tblPr, trPr, tcPr }], out, skip, locations, includeEmpty, emptiedMarker);
         }
       }
       continue;
     }
     // Recurse through sdt/customXml/revision wrappers that can hold blocks.
-    collectParagraphUnits(child, chain, out, skip, locations, includeEmpty);
+    collectParagraphUnits(child, chain, out, skip, locations, includeEmpty, emptiedMarker);
   }
 }
 
@@ -857,6 +862,7 @@ function terminalResidueParagraph(
   expectedDocumentXml: string,
   actualDocumentXml: string,
   actualRoot: Element,
+  emptiedMarker: string | undefined,
 ): Element | undefined {
   const body = childElements(actualRoot).find((child) => child.tagName === 'w:body') ??
     (actualRoot.tagName === 'w:body' ? actualRoot : undefined);
@@ -868,7 +874,7 @@ function terminalResidueParagraph(
   if (pPr && findChildByTagName(pPr, 'w:sectPr')) return undefined;
   const isEmpty = (text: string): boolean => text.replace(/ +/gu, '') === '';
   const expected = extractRoundTripParagraphTopology(expectedDocumentXml);
-  const actual = extractRoundTripParagraphTopology(actualDocumentXml);
+  const actual = extractRoundTripParagraphTopology(actualDocumentXml, emptiedMarker);
   if (actual.length !== Math.max(expected.length, 1) + 1 || !isEmpty(actual[actual.length - 1]!)) return undefined;
   // Only the paragraph that carried the removed final mark is its residue;
   // another paragraph the projection happens to leave last still counts.
@@ -905,11 +911,13 @@ export function boundStoryFormattingMatches(expectedXml: string, actualXml: stri
  * `projectWithSurvivingMarkProperties` stamps with `markTerminalResidue`.
  * With `excuseFinalMarkMerges`, a paragraph that projection tagged with
  * `markFinalMarkMerges` is not held to its paragraph-mark run properties.
+ * `emptiedMarker` is the name `markWholeTrackedContainers` marked the actual
+ * view's candidate with; the expected view is never marked (#1953).
  */
 function measureFormattingFidelity(
   expectedDocumentXml: string,
   actualDocumentXml: string,
-  options: { readonly skipTerminalResidue?: boolean; readonly excuseFinalMarkMerges?: boolean; readonly includeEmpty?: boolean; readonly preserveBlankPositions?: boolean },
+  options: { readonly skipTerminalResidue?: boolean; readonly excuseFinalMarkMerges?: boolean; readonly includeEmpty?: boolean; readonly preserveBlankPositions?: boolean; readonly emptiedMarker?: string },
 ): FormattingFidelityReport {
   const expectedRoot = parseDocumentXml(
     normalizeVolatilePagerefCachesForComparison(expectedDocumentXml),
@@ -926,9 +934,9 @@ function measureFormattingFidelity(
     [],
     actualUnits,
     options.skipTerminalResidue
-      ? terminalResidueParagraph(expectedDocumentXml, actualDocumentXml, actualRoot)
+      ? terminalResidueParagraph(expectedDocumentXml, actualDocumentXml, actualRoot, options.emptiedMarker)
       : undefined,
-    undefined, options.includeEmpty,
+    undefined, options.includeEmpty, options.emptiedMarker,
   );
 
   // Pair blank lines by position when both projections have the same topology.
@@ -1027,13 +1035,14 @@ export function compareSourceProjectedFormattingFidelity(
 ): ProjectedFormattingFidelity {
   const measure = (expectedXml: string, revision: 'w:ins' | 'w:del', projection: 'accept' | 'reject') => {
     const residue = finalParagraphMarkResolvesAway(candidateXml, projection);
+    const { xml: stamped, marker } = markWholeTrackedContainers(candidateXml, revision);
     return measureFormattingFidelity(
       expectedXml,
-      projectWithSurvivingMarkProperties(markWholeTrackedContainers(candidateXml, revision), projection, {
+      projectWithSurvivingMarkProperties(stamped, projection, {
         markTerminalResidue: residue,
         markFinalMarkMerges: true,
       }),
-      { skipTerminalResidue: residue, excuseFinalMarkMerges: true, includeEmpty: projection === 'reject' },
+      { skipTerminalResidue: residue, excuseFinalMarkMerges: true, includeEmpty: projection === 'reject', emptiedMarker: marker },
     );
   };
   const accept = measure(revisedXml, 'w:del', 'accept');

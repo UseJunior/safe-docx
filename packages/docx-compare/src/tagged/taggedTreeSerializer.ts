@@ -17,6 +17,7 @@ import { getChangedPropertyNames } from '../propertyNaming.js';
 import { collectMoveContentIssues, placeParagraphMarkRevisionMarker } from './revisionMarkup.js';
 import { groupReadableSemanticRevisions } from './readableSemanticGrouping.js';
 import { isBlockContainer } from './blockContainer.js';
+import { unusedPrivateAttributeNames } from './privateAttributeNames.js';
 import { paragraphMarkSignature, paragraphPropertySignature } from './paragraphPropertyParity.js';
 import { followingBlockKind } from './trackChangesAcceptorAst.js';
 import { placeSinglePropertyRevision, splitLayeredRunFormatting } from './layeredFormattingRevision.js';
@@ -1704,41 +1705,6 @@ function markWholeBlockContainer(
 
 /** Private stamp `markWholeBlockContainer` leaves on a whole inserted or deleted container. */
 const CONTAINER_RANGE_ATTRIBUTE = 'data-sdx-container-range';
-
-/**
- * Choose, for one serialization, a private attribute name for each base in
- * `bases`: the base itself, or the base with the first numeric suffix
- * (`base-1`, `base-2`, ...) that no element of `roots` carries. One walk of
- * the trees serves every base. Every element the serializer emits is a clone
- * of an element of `roots` or one it creates, so an attribute an input
- * already carries is never read as one of the comparator's own markers; it
- * stays an unknown attribute like any other (#1953). For inputs that carry
- * none of these names, each chosen name is its base.
- */
-function unusedPrivateAttributeNames<const Base extends string>(
-  roots: readonly Element[],
-  bases: readonly Base[],
-): Record<Base, string> {
-  const taken = new Set<string>();
-  for (const root of roots) {
-    for (const element of [root, ...Array.from(root.getElementsByTagName('*'))]) {
-      for (const attribute of Array.from(element.attributes)) {
-        if (bases.some((base) => attribute.name.startsWith(base))) taken.add(attribute.name);
-      }
-    }
-  }
-  const chosen = {} as Record<Base, string>;
-  for (const base of bases) {
-    for (let suffix = 0; ; suffix += 1) {
-      const name = suffix === 0 ? base : `${base}-${suffix}`;
-      if (taken.has(name)) continue;
-      taken.add(name);
-      chosen[base] = name;
-      break;
-    }
-  }
-  return chosen;
-}
 
 /**
  * Bracket every stamped whole inserted or deleted block container with

@@ -1707,17 +1707,17 @@ export function evaluateSafetyChecks(
     project: (xml: string) => string,
     projected: string,
   ): { texts: string[]; properties: string[] } => {
-    const stamped = markWholeTrackedContainers(candidateXml, revision);
+    const { xml: stamped, marker } = markWholeTrackedContainers(candidateXml, revision);
     const texts = extractRoundTripParagraphProperties(
-      stamped === candidateXml ? projected : project(stamped)).texts;
+      stamped === candidateXml ? projected : project(stamped), marker).texts;
     if (!expectedParagraphProperties) return { texts, properties: [] };
     // Measure properties on a copy whose removed marks already carry the
     // properties of the mark that survives each merge (#1493).
     const root = parseDocumentXml(stamped);
     const survivorStamped = stampSurvivingMarkProperties(root, revision === 'w:del' ? 'accept' : 'reject');
     const properties = !survivorStamped && stamped === candidateXml
-      ? extractRoundTripParagraphProperties(projected).properties
-      : extractRoundTripParagraphProperties(project(survivorStamped ? serializeToXml(root) : stamped)).properties;
+      ? extractRoundTripParagraphProperties(projected, marker).properties
+      : extractRoundTripParagraphProperties(project(survivorStamped ? serializeToXml(root) : stamped), marker).properties;
     return { texts, properties };
   };
   const acceptParagraphs = topologyProjection('w:del', acceptAllChanges, acceptedXml);
