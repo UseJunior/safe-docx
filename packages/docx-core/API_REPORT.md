@@ -4040,7 +4040,7 @@ Date
 ## `createRevisionContainer` (function)
 
 ```ts
-(doc: Document, kind: "ins" | "del", ctx: RevisionContext): Element
+(doc: Document, kind: "ins" | "del" | "moveFrom" | "moveTo", ctx: RevisionContext): Element
 ```
 
 ## `createRevisionContext` (function)
