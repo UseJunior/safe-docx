@@ -5681,7 +5681,7 @@ Set<string>
 ## `createPropertyChangeRecord` (function)
 
 ```ts
-(doc: Document, kind: PropertyChangeRecordKind, ctx: RevisionContext): Element
+(doc: Document, kind: "pPrChange" | "rPrChange" | "sectPrChange" | "tblPrChange" | "tblPrExChange" | "trPrChange" | "tcPrChange", ctx: RevisionContext): Element
 ```
 
 ## `createRevisionContainer` (function)
