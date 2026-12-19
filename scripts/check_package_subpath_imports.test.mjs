@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { run, resolveSubpath, resolveTarget, normaliseExports, markdownFences } from './check_package_subpath_imports.mjs';
 
 const CORE_EXPORTS = {
@@ -213,6 +214,8 @@ test('the revision-name rule fails loudly when it cannot read the entry', () => 
     ["export { formatDate } from './emit.js';\nexport const LOCAL = 1;\n", /entry\.ts:2: an exported declaration/],
     ["export { formatDate } from './emit.js';\nexport default 1;\n", /entry\.ts:2: a default export/],
     ["import './emit.js';\n", /exports no names/],
+    ["<<<<<<< ours\nexport { OTHER } from './emit.js';\n=======\nexport { formatDate } from './emit.js';\n>>>>>>> theirs\n", /entry\.ts:1: syntax error/],
+    ["export { formatDate, } from './emit.js';\nexport { OTHER from './emit.js';\n", /entry\.ts:2: syntax error/],
   ]) {
     const r = check(fixture({ ...violation, ...manifest, [entryPath]: body }));
     assert.equal(r.code, 2, body);
@@ -226,8 +229,11 @@ test('the revision-name rule fails loudly when it cannot read the entry', () => 
 test('the repository entry yields the names the docx-core entry test pins', async () => {
   const ts = (await import('typescript')).default;
   const { revisionEntryNames } = await import('./check_package_subpath_imports.mjs');
-  const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  // fileURLToPath, not URL.pathname: the latter stays percent-encoded, so a
+  // checkout path with a space would not be found.
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const names = revisionEntryNames(ts, root);
+  assert.ok(names, 'no revisions entry found: if it moved, update REVISION_ENTRY in the script');
   assert.ok(names.size >= 36, `read ${names.size} names`);
   for (const name of ['formatDate', 'createRevisionContext', 'createPropertyChangeRecord', 'RevisionContext']) assert.ok(names.has(name), name);
 });

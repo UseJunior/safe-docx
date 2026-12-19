@@ -230,14 +230,17 @@ function listMarkdown(root) {
  *
  * Checked: named imports and named re-exports (`import { a }`, `import type
  * { a }`, `export { a } from`), with or without an alias. Not checked:
- * namespace imports and `export *` of the root, dynamic `import()`, the type
- * form `import('…').Name`, `require`, deep `dist/` paths, and the factory of a
+ * namespace imports and `export *` or `export * as ns` of the root, a default
+ * import followed by member access, dynamic `import()`, the type form
+ * `import('…').Name`, `require` and `import x = require()`, deep `dist/`
+ * paths, relative paths into docx-core's sources, and the factory of a
  * `vi.mock` on the root.
  *
  * The rule must not go quiet when it cannot read the entry. If docx-core's
  * manifest declares `./revisions` and the entry file is missing, or the entry
  * exports something other than `export { … }` lists (the only form read
- * here), or yields no names, that is a configuration error (exit 2).
+ * here), does not parse (for example, it holds merge conflict markers), or
+ * yields no names, that is a configuration error (exit 2).
  */
 export const REVISION_ENTRY = 'packages/docx-core/src/revisions/entry.ts';
 export const REVISION_ENTRY_CONSUMERS = ['docx-compare', 'docx-mcp', 'docx-markdoc'];
@@ -261,6 +264,12 @@ export function revisionEntryNames(ts, root) {
     return null;
   }
   const sf = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
+  // A file that does not parse yields a partial statement list, so a partial name list.
+  const syntaxError = sf.parseDiagnostics?.[0];
+  if (syntaxError) {
+    const line = sf.getLineAndCharacterOfPosition(syntaxError.start ?? 0).line + 1;
+    throw new ConfigError(`${REVISION_ENTRY}:${line}: syntax error (${ts.flattenDiagnosticMessageText(syntaxError.messageText, ' ')}); the entry's names cannot be read`);
+  }
   const unreadable = (s, what) => new ConfigError(
     `${REVISION_ENTRY}:${sf.getLineAndCharacterOfPosition(s.getStart(sf)).line + 1}: ${what}; this check reads only "export { … }" lists, so it cannot tell which names the entry exports`,
   );
