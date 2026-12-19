@@ -194,6 +194,42 @@ test('docx-compare and docx-mcp import revision-entry names from the entry, not 
   assert.match(r.out, /3 failing/);
 });
 
+test('the revision-name rule fails loudly when it cannot read the entry', () => {
+  const violation = { 'packages/docx-compare/src/a.ts': "import { formatDate } from '@usejunior/docx-core';\n" };
+  const entryPath = 'packages/docx-core/src/revisions/entry.ts';
+  const manifest = { 'packages/docx-core/package.json': JSON.stringify({ name: '@usejunior/docx-core', exports: { '.': './dist/index.js', './revisions': './dist/revisions/entry.js' } }) };
+
+  // Declared in the manifest, but the entry's source is not where the script looks.
+  const missing = check(fixture({ ...violation, ...manifest }));
+  assert.equal(missing.code, 2);
+  assert.match(missing.err, /declares "\.\/revisions" but packages\/docx-core\/src\/revisions\/entry\.ts does not exist/);
+
+  // Export forms the reader cannot turn into names.
+  for (const [body, what] of [
+    ["export * from './emit.js';\n", /entry\.ts:1: an "export \*" statement/],
+    ["export { formatDate } from './emit.js';\nexport * as emit from './emit.js';\n", /entry\.ts:2: an "export \*" statement/],
+    ["export { formatDate } from './emit.js';\nexport const LOCAL = 1;\n", /entry\.ts:2: an exported declaration/],
+    ["export { formatDate } from './emit.js';\nexport default 1;\n", /entry\.ts:2: a default export/],
+    ["import './emit.js';\n", /exports no names/],
+  ]) {
+    const r = check(fixture({ ...violation, ...manifest, [entryPath]: body }));
+    assert.equal(r.code, 2, body);
+    assert.match(r.err, what);
+  }
+
+  // A tree with no revisions entry at all is not checked for the rule.
+  assert.equal(check(fixture(violation)).code, 0);
+});
+
+test('the repository entry yields the names the docx-core entry test pins', async () => {
+  const ts = (await import('typescript')).default;
+  const { revisionEntryNames } = await import('./check_package_subpath_imports.mjs');
+  const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const names = revisionEntryNames(ts, root);
+  assert.ok(names.size >= 36, `read ${names.size} names`);
+  for (const name of ['formatDate', 'createRevisionContext', 'createPropertyChangeRecord', 'RevisionContext']) assert.ok(names.has(name), name);
+});
+
 test('an array entry with no matching condition falls through; only null blocks', () => {
   const root = fixture({ 'packages/loose/src/a.ts': "import '@usejunior/core/x';\n" },
     { coreExports: { '.': './i.js', './x': { node: [{ browser: './b.js' }], default: './index.js' } } });

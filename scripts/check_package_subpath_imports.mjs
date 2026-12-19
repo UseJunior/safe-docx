@@ -224,24 +224,56 @@ function listMarkdown(root) {
  * `@usejunior/docx-core/revisions` exports from that entry, not from the
  * package root or `./node`, although the root exports many of the same
  * bindings. The names are read from the entry's source, so the rule follows
- * the entry as it grows. Named imports and re-exports are checked; namespace
- * and dynamic imports are not.
+ * the entry as it grows.
+ *
+ * Checked: named imports and named re-exports (`import { a }`, `import type
+ * { a }`, `export { a } from`), with or without an alias. Not checked:
+ * namespace imports and `export *` of the root, dynamic `import()`, the type
+ * form `import('…').Name`, `require`, deep `dist/` paths, and the factory of a
+ * `vi.mock` on the root.
+ *
+ * The rule must not go quiet when it cannot read the entry. If docx-core's
+ * manifest declares `./revisions` and the entry file is missing, or the entry
+ * exports something other than `export { … }` lists (the only form read
+ * here), or yields no names, that is a configuration error (exit 2).
  */
 export const REVISION_ENTRY = 'packages/docx-core/src/revisions/entry.ts';
 export const REVISION_ENTRY_CONSUMERS = ['docx-compare', 'docx-mcp'];
 const REVISION_ROOT_SPECIFIERS = new Set(['@usejunior/docx-core', '@usejunior/docx-core/node']);
 
-/** Names exported by the revisions entry, or null when the entry file is absent. */
+const REVISION_ENTRY_MANIFEST = 'packages/docx-core/package.json';
+
+/**
+ * Names exported by the revisions entry. Null when the tree has no such entry
+ * (no entry file, and docx-core's manifest does not declare `./revisions`).
+ * Throws a ConfigError when the entry is declared but cannot be read in full.
+ */
 export function revisionEntryNames(ts, root) {
   const file = path.join(root, REVISION_ENTRY);
-  if (!fs.existsSync(file)) return null;
+  if (!fs.existsSync(file)) {
+    const manifest = path.join(root, REVISION_ENTRY_MANIFEST);
+    const exp = fs.existsSync(manifest) ? JSON.parse(fs.readFileSync(manifest, 'utf8')).exports : null;
+    if (exp && typeof exp === 'object' && !Array.isArray(exp) && './revisions' in exp) {
+      throw new ConfigError(`${REVISION_ENTRY_MANIFEST} declares "./revisions" but ${REVISION_ENTRY} does not exist: point REVISION_ENTRY in this script at the entry's source`);
+    }
+    return null;
+  }
   const sf = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
+  const unreadable = (s, what) => new ConfigError(
+    `${REVISION_ENTRY}:${sf.getLineAndCharacterOfPosition(s.getStart(sf)).line + 1}: ${what}; this check reads only "export { … }" lists, so it cannot tell which names the entry exports`,
+  );
   const names = new Set();
   for (const s of sf.statements) {
-    if (ts.isExportDeclaration(s) && s.exportClause && ts.isNamedExports(s.exportClause)) {
+    if (ts.isExportDeclaration(s)) {
+      if (!s.exportClause || !ts.isNamedExports(s.exportClause)) throw unreadable(s, 'an "export *" statement');
       for (const e of s.exportClause.elements) names.add(e.name.text);
+    } else if (ts.isExportAssignment(s)) {
+      throw unreadable(s, 'a default export');
+    } else if (ts.canHaveModifiers(s) && ts.getModifiers(s)?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)) {
+      throw unreadable(s, 'an exported declaration');
     }
   }
+  if (names.size === 0) throw new ConfigError(`${REVISION_ENTRY} exports no names`);
   return names;
 }
 
