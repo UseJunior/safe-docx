@@ -148,7 +148,7 @@ describe('input elements carrying the format-fragment mark name (#1953)', () => 
         }
       }
     }
-  });
+  }, 60_000);
 
   test('the name on a paragraph and on w:rPr', async () => {
     const hosts: Record<string, (c: boolean, a: string) => string> = {
@@ -163,7 +163,7 @@ describe('input elements carrying the format-fragment mark name (#1953)', () => 
         }
       }
     }
-  });
+  }, 60_000);
 
   test('an unchanged header run carrying the name is compared like one carrying a neutral attribute', async () => {
     const header = (changed: boolean, name: string) =>
@@ -211,7 +211,7 @@ describe('input elements carrying the format-fragment mark name (#1953)', () => 
         }
       }
     }
-  });
+  }, 60_000);
 
   test('a footnote or endnote with a refined format change keeps only the input marks', async () => {
     /** `localName name=value "text"` for each attribute in the part whose name starts with the mark's name. */

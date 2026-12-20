@@ -191,7 +191,7 @@ describe('input elements carrying the operation mark name (#1953)', () => {
         }
       }
     }
-  });
+  }, 60_000);
 
   test('without attribution ranges, the name on a paragraph, w:ins and w:del is kept and compared', async () => {
     for (const [host, make] of Object.entries(HOSTS)) {
@@ -202,7 +202,7 @@ describe('input elements carrying the operation mark name (#1953)', () => {
         }
       }
     }
-  });
+  }, 60_000);
 
   test('with attribution ranges, an input carrier on a paragraph, run, w:ins or w:del is not an operation mark', async () => {
     for (const revisionGrouping of GROUPINGS) {

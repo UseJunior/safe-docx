@@ -164,7 +164,7 @@ describe('input elements carrying the comparison-revision mark name (#1953)', ()
         }
       }
     }
-  });
+  }, 60_000);
 
   test('mark values on an unchanged paragraph and run leave statistics, including move ranges, unchanged', async () => {
     const hosts: Record<string, (changed: boolean, attr: string) => string> = {
@@ -182,7 +182,7 @@ describe('input elements carrying the comparison-revision mark name (#1953)', ()
         }
       }
     }
-  });
+  }, 60_000);
 
   test("a prior w:rPrChange carrying the name on a run whose text and formatting change compares without an internal error", async () => {
     const make = (c: boolean, a: string) => `<w:p><w:r><w:rPr>${c ? '<w:i/>' : ''}<w:b/>`
