@@ -2217,8 +2217,8 @@ status: "unseeded" | "seeding" | "ready"
 ## `RevisionIdState` (interface)
 
 ```ts
-moveRangeIds: Map<string, { sourceRangeId: number; destRangeId: number; }>
 nextId: number
+reserved?: Set<string> | undefined
 ```
 
 ## `RevisionStory` (type)
@@ -5539,7 +5539,7 @@ Exports: 4
 
 # Subpath `./revisions`
 
-Exports: 40
+Exports: 43
 
 ## `REVISION_ANNOTATION_ELEMENT_NAMES` (value)
 
@@ -5608,8 +5608,8 @@ status: "unseeded" | "seeding" | "ready"
 ## `RevisionIdState` (interface)
 
 ```ts
-moveRangeIds: Map<string, { sourceRangeId: number; destRangeId: number; }>
 nextId: number
+reserved?: Set<string> | undefined
 ```
 
 ## `TRACKED_CHANGE_ELEMENT_NAMES` (value)
@@ -5670,6 +5670,12 @@ Set<string>
 
 ```ts
 (oldTrPr: Element | null, ctx: RevisionContext): Element
+```
+
+## `canonicalRevisionId` (function)
+
+```ts
+(raw: string): string | null
 ```
 
 ## `convertSerializedDeletionContent` (function)
@@ -5760,6 +5766,18 @@ Set<string>
 
 ```ts
 (element: Element): Element
+```
+
+## `reserveRevisionId` (function)
+
+```ts
+(state: RevisionIdState, raw: string): void
+```
+
+## `reserveRevisionIds` (function)
+
+```ts
+(state: RevisionIdState, ...roots: Array<Node>): void
 ```
 
 ## `revisionStoryPartPathsFor` (function)

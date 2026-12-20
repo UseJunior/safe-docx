@@ -5,27 +5,19 @@ import {
   type AiRevisionDiagnostic,
   type AiRevisionValidationTouchedContext,
 } from '@usejunior/docx-core';
-import type {
-  RevisionContext,
-  RevisionIdState,
-} from '@usejunior/docx-core/revisions';
+import type { RevisionContext } from '@usejunior/docx-core/revisions';
 import { type DocxSession } from '../session/manager.js';
 import { checkFormattingConvention, type ConventionWarning } from './formatting_convention.js';
 import { err, type ToolResponse } from './types.js';
 
-function cloneRevisionIdState(state: RevisionIdState): RevisionIdState {
-  return {
-    nextId: state.nextId,
-    moveRangeIds: new Map(state.moveRangeIds),
-  };
-}
 
 export function cloneRevisionContext(ctx: RevisionContext | undefined): RevisionContext | undefined {
   if (!ctx) return undefined;
   return {
     author: ctx.author,
     date: ctx.date,
-    idState: cloneRevisionIdState(ctx.idState),
+    // Plain data, reserved identifiers included.
+    idState: structuredClone(ctx.idState),
   };
 }
 

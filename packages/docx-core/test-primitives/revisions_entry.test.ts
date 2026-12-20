@@ -53,11 +53,14 @@ const SHARED_WITH_ROOT = [
 ];
 
 const ENTRY_ONLY: string[] = [
+  'canonicalRevisionId',
   'createCustomXmlRangeStart',
   'createMoveRangeStart',
   'createPropertyChangeRecord',
   'createRevisionRangeEnd',
   'createTableGridChangeRecord',
+  'reserveRevisionId',
+  'reserveRevisionIds',
 ];
 
 describe('@usejunior/docx-core/revisions entry', () => {

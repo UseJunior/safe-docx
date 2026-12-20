@@ -10,6 +10,15 @@
   attribute, get `1970-01-01T00:00:00Z`. Leaving `date` out still uses the
   current time. Comparison's `date: null` option now writes its dateless
   revisions through this context. (#1911)
+- **Breaking change (TypeScript)** — in `@usejunior/docx-core`,
+  `RevisionIdState` no longer has a `moveRangeIds` field. Nothing wrote it,
+  so object literals that set it no longer type-check and can drop it. The
+  state has an optional `reserved` set of taken ids instead. (#1911)
+- New tracked changes get ids above every numeric `w:id` already in the
+  document, including bookmark, comment and note ids, instead of above
+  revision ids only. Values `01`, `+1` and `1` count as one id, and ids
+  stay below 2^53. The `revisions` sub-entry adds `canonicalRevisionId`,
+  `reserveRevisionId` and `reserveRevisionIds`. (#1911)
 
 ## 0.29.0
 

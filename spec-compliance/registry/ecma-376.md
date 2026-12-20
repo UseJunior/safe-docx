@@ -2536,6 +2536,25 @@ because an omitted `w:tblBorders` edge takes the table style's border
 (17.4.38). `pull` reads `nil` and `none` alike, and an omitted edge as no
 line only when no default table style declares a border (#1197).
 
+## [ECMA-PART1-17-18-10] ST_DecimalNumber annotation identifiers
+
+```yaml
+edition: 5
+part: 1
+section: "17.18.10"
+url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
+schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:ST_DecimalNumber
+verifiedBy: packages/docx-core/src/revisions/ids.ts; packages/docx-core/src/revisions/ids.test.ts
+```
+
+The type is "a whole decimal number (positive or negative)", a restriction
+of the XML Schema integer datatype, and `CT_Markup`'s `w:id` uses it. Bounded
+to reading annotation identifiers: `canonicalRevisionId` reads a `w:id` as an
+exact integer, so `1`, `01`, `+1` and a padded ` 1 ` are one identifier and a
+value that is not an integer reserves nothing. New revision identifiers are
+safe integers (below 2^53); larger identifiers already in a document are
+reserved but never handed out (#1911).
+
 ## [ECMA-PART1-17-18-33] ST_FtnEdn special footnote and endnote types
 
 ```yaml

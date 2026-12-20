@@ -3,11 +3,15 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { OOXML } from '@usejunior/docx-core';
-import { createRevisionContext, createRevisionIdState, allocateRevisionId } from '@usejunior/docx-core/revisions';
+import { createRevisionContext, createRevisionIdState, allocateRevisionId, reserveRevisionId } from '@usejunior/docx-core/revisions';
 import { makeDocxWithDocumentXml } from '../testing/docx_test_utils.js';
 import { SessionManager, getRevisionContextForSession } from './manager.js';
 import { replaceText } from '../tools/replace_text.js';
 import { ok, err } from '../tools/types.js';
+
+// Shared source fixtures are deliberately excluded from core's published build.
+const { buildDocxFromBodyXml }: { buildDocxFromBodyXml(body: string): Promise<Buffer> } =
+  await import(new URL('../../../docx-core/src/testing/ooxml-fixtures.ts', import.meta.url).href);
 
 const managers: SessionManager[] = [];
 const dirs: string[] = [];
@@ -22,6 +26,13 @@ function barrier() {
   const promise = new Promise<void>(resolve => { release = resolve; });
   return { promise, release };
 }
+
+/**
+ * The first identifier a fresh seed hands out for `setup()`'s document. Its
+ * one paragraph carries the session's paragraph bookmark, `w:id="1"`, and
+ * every numeric `w:id` is reserved when seeding, not only revision ids (#1911).
+ */
+const FIRST_FREE = 2;
 
 async function setup(parts: Record<string, string> = {}, section = '') {
   const manager = new SessionManager({ defaultAiAuthor: 'Agent' });
@@ -53,7 +64,7 @@ describe('managed session revision readiness', () => {
       return original();
     });
     const first = getRevisionContextForSession(session).then(ctx => {
-      expect(allocateRevisionId(ctx!.idState)).toBe(1);
+      expect(allocateRevisionId(ctx!.idState)).toBe(FIRST_FREE);
       return ctx!;
     });
     const second = getRevisionContextForSession(session);
@@ -64,7 +75,7 @@ describe('managed session revision readiness', () => {
     const contexts = await Promise.all([first, second, third]);
     expect(scan).toHaveBeenCalledTimes(1);
     expect(contexts.every(ctx => ctx!.idState === session.revisionIdState)).toBe(true);
-    expect(allocateRevisionId(contexts[2]!.idState)).toBe(2);
+    expect(allocateRevisionId(contexts[2]!.idState)).toBe(FIRST_FREE + 1);
   });
 
   test('seed failure leaves session unseeded and concurrent retry succeeds', async () => {
@@ -78,7 +89,7 @@ describe('managed session revision readiness', () => {
     const [a, b] = await Promise.all([getRevisionContextForSession(session), getRevisionContextForSession(session)]);
     expect(scan).toHaveBeenCalledTimes(2);
     expect(a!.idState).toBe(b!.idState);
-    expect(allocateRevisionId(a!.idState)).toBe(1);
+    expect(allocateRevisionId(a!.idState)).toBe(FIRST_FREE);
   });
 
   for (const seedBefore of [false, true]) {
@@ -95,7 +106,7 @@ describe('managed session revision readiness', () => {
       });
       expect(response.success).toBe(false);
       expect(session.revisionIdState).toBe(identity);
-      expect(identity?.nextId ?? 1).toBe(1);
+      expect(identity?.nextId ?? FIRST_FREE).toBe(FIRST_FREE);
       expect(await session.doc.getMutationSnapshot()).toEqual(before);
       expect((await edit()).success).toBe(true);
       const ids = Array.from(session.doc.getDocumentXmlClone().getElementsByTagNameNS(OOXML.W_NS, 'ins')).map(el => Number(el.getAttribute('w:id')));
@@ -163,7 +174,7 @@ describe('managed session revision readiness', () => {
       return ok();
     })).rejects.toThrow('final invalidation failed');
     expect(session.revisionIdState).toBe(direct!.idState);
-    expect(direct!.idState.nextId).toBe(1);
+    expect(direct!.idState.nextId).toBe(FIRST_FREE);
     expect(session.editRevision).toBe(0);
     expect(session.doc.buildDocumentView().nodes).toHaveLength(1);
   });
@@ -202,17 +213,17 @@ describe('managed session revision readiness', () => {
       const ctx = await getRevisionContextForSession(candidate);
       candidate.doc.insertParagraph({ positionalAnchorNodeId: id, relativePosition: 'AFTER', newText: 'Conflict' }, ctx);
       const direct = await getRevisionContextForSession(session);
-      expect(allocateRevisionId(direct!.idState)).toBe(1);
+      expect(allocateRevisionId(direct!.idState)).toBe(FIRST_FREE);
       return ok();
     });
     expect(response).toMatchObject({ success: false, error: { code: 'REVISION_ID_CONFLICT' } });
     expect(session.doc.getParagraphTextById(id)).toBe('First');
-    expect(session.revisionIdState!.nextId).toBe(2);
+    expect(session.revisionIdState!.nextId).toBe(FIRST_FREE + 1);
     expect((await edit()).success).toBe(true);
     const xml = session.doc.getDocumentXmlClone();
     const wrappers = [...Array.from(xml.getElementsByTagNameNS(OOXML.W_NS, 'ins')), ...Array.from(xml.getElementsByTagNameNS(OOXML.W_NS, 'del'))];
     expect(wrappers.length).toBeGreaterThan(0);
-    expect(wrappers.every(el => Number(el.getAttribute('w:id')) > 1)).toBe(true);
+    expect(wrappers.every(el => Number(el.getAttribute('w:id')) > FIRST_FREE)).toBe(true);
   });
 
   for (const [part, root, container] of [
@@ -223,7 +234,9 @@ describe('managed session revision readiness', () => {
     ['word/letterhead.xml', 'hdr', ''],
     ['word/legal-footer.xml', 'ftr', ''],
   ] as const) {
-    test(`first tracked edit seeds above ${part} revisions and ignores unrelated IDs`, async () => {
+    // Every numeric w:id reserves (#1911): the note, endnote or comment id
+    // 9999 as well as the revision id 500.
+    test(`first tracked edit seeds above every numeric id in ${part}`, async () => {
       const kind = root === 'hdr' ? 'header' : root === 'ftr' ? 'footer' : null;
       const section = kind ? `<w:sectPr><w:${kind}Reference w:type="default" r:id="rStory"/></w:sectPr>` : '';
       const paragraph = '<w:p><w:ins w:id="500" w:author="Human"><w:r><w:t>Side</w:t></w:r></w:ins></w:p>';
@@ -237,7 +250,8 @@ describe('managed session revision readiness', () => {
       const xml = session.doc.getDocumentXmlClone();
       const wrappers = [...Array.from(xml.getElementsByTagNameNS(OOXML.W_NS, 'ins')), ...Array.from(xml.getElementsByTagNameNS(OOXML.W_NS, 'del'))];
       expect(wrappers.length).toBeGreaterThan(0);
-      expect(wrappers.every(el => Number(el.getAttribute('w:id')) > 500 && Number(el.getAttribute('w:id')) < 9999)).toBe(true);
+      const floor = container && root !== 'glossaryDocument' ? 9999 : 500;
+      expect(wrappers.every(el => Number(el.getAttribute('w:id')) > floor)).toBe(true);
     });
   }
 
@@ -267,5 +281,61 @@ describe('managed session revision readiness', () => {
     const ctx = await getRevisionContextForSession(session);
     expect(ctx!.idState.nextId).toBe(901);
     expect(await session.doc.getMutationSnapshot()).toEqual(before);
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+  test('a bookmark id above every revision id puts the first tracked edit above the bookmark', async () => {
+    const manager = new SessionManager({ defaultAiAuthor: 'Agent' });
+    managers.push(manager);
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'revision-readiness-bookmark-'));
+    dirs.push(dir);
+    const file = path.join(dir, 'input.docx');
+    const buffer = await buildDocxFromBodyXml(
+      '<w:p><w:r><w:t>First</w:t></w:r></w:p>'
+      + '<w:p><w:ins w:id="5" w:author="Human"><w:r><w:t>Prior</w:t></w:r></w:ins>'
+      + '<w:bookmarkStart w:id="300" w:name="mark"/><w:r><w:t>Marked</w:t></w:r><w:bookmarkEnd w:id="300"/></w:p>',
+    );
+    await fs.writeFile(file, buffer);
+    const session = await manager.createSession(buffer, 'input.docx', file);
+    const id = session.doc.buildDocumentView({ includeSemanticTags: false }).nodes[0]!.id;
+    const response = await replaceText(manager, {
+      file_path: file, target_paragraph_id: id, old_string: 'First', new_string: 'Next', instruction: 'Synthetic test',
+    });
+    expect(response.success).toBe(true);
+    const xml = session.doc.getDocumentXmlClone();
+    const numericIds = (localName: string) => Array.from(xml.getElementsByTagNameNS(OOXML.W_NS, localName))
+      .map(el => Number(el.getAttributeNS(OOXML.W_NS, 'id')));
+    const bookmarkIds = numericIds('bookmarkStart');
+    expect(bookmarkIds).toContain(300);
+    const fresh = [...Array.from(xml.getElementsByTagNameNS(OOXML.W_NS, 'ins')), ...Array.from(xml.getElementsByTagNameNS(OOXML.W_NS, 'del'))]
+      .filter(el => el.getAttributeNS(OOXML.W_NS, 'author') === 'Agent')
+      .map(el => Number(el.getAttributeNS(OOXML.W_NS, 'id')));
+    expect(fresh.length).toBeGreaterThan(0);
+    expect(fresh.every(value => value > Math.max(...bookmarkIds))).toBe(true);
+  });
+
+  test('a published fork carries the reserved identifiers it added and allocated', async () => {
+    const { manager, session, id } = await setup();
+    const active = (await getRevisionContextForSession(session))!.idState;
+    const reserved = active.reserved!;
+    const response = await manager.mutateSession(session, async candidate => {
+      const ctx = await getRevisionContextForSession(candidate);
+      expect(ctx!.idState).not.toBe(active);
+      reserveRevisionId(ctx!.idState, '1000000');
+      candidate.doc.insertParagraph({ positionalAnchorNodeId: id, relativePosition: 'AFTER', newText: 'Published' }, ctx);
+      return ok();
+    });
+    expect(response.success).toBe(true);
+    expect(session.revisionIdState).toBe(active);
+    expect(active.reserved).toBe(reserved);
+    expect(active.reserved!.has('1000000')).toBe(true);
+    const inserted = Array.from(session.doc.getDocumentXmlClone().getElementsByTagNameNS(OOXML.W_NS, 'ins'))
+      .map(el => el.getAttributeNS(OOXML.W_NS, 'id')!);
+    expect(inserted.length).toBeGreaterThan(0);
+    for (const value of inserted) expect(active.reserved!.has(value), value).toBe(true);
+    // The fork allocated above its reservation, and publication kept that.
+    expect(Math.min(...inserted.map(Number))).toBeGreaterThan(1000000);
+    expect(allocateRevisionId(active)).toBe(Math.max(...inserted.map(Number)) + 1);
   });
 });

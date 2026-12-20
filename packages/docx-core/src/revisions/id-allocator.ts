@@ -85,17 +85,16 @@ export class RevisionIdAllocator {
     const checkpoint = child.checkpoint;
     if (!state || !next || !checkpoint || !sameState(state, checkpoint)) return false;
     state.nextId = Math.max(state.nextId, next.nextId);
-    state.moveRangeIds.clear();
-    for (const [key, pair] of next.moveRangeIds) state.moveRangeIds.set(key, { ...pair });
+    // The fork started from a copy of this set (the checkpoint matched), so
+    // adding its identifiers in place leaves the union, under the same Set.
+    if (next.reserved) {
+      const reserved = (state.reserved ??= new Set());
+      for (const id of next.reserved) reserved.add(id);
+    }
     return true;
   }
 }
 
 function sameState(left: RevisionIdState, right: RevisionIdState): boolean {
-  if (left.nextId !== right.nextId || left.moveRangeIds.size !== right.moveRangeIds.size) return false;
-  for (const [key, pair] of left.moveRangeIds) {
-    const other = right.moveRangeIds.get(key);
-    if (!other || pair.sourceRangeId !== other.sourceRangeId || pair.destRangeId !== other.destRangeId) return false;
-  }
-  return true;
+  return left.nextId === right.nextId && left.reserved?.size === right.reserved?.size;
 }

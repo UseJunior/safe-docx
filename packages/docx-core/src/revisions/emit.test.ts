@@ -769,12 +769,11 @@ describe('range-marker id allocation', () => {
     const doc = emptyDocument();
     const ctx = escapeContext(3);
     const start = createMoveRangeStart(doc, 'moveFromRangeStart', 'm', ctx);
-    const before = { nextId: ctx.idState.nextId, moveRangeIds: new Map(ctx.idState.moveRangeIds) };
+    const before = structuredClone(ctx.idState);
     const end = createRevisionRangeEnd(doc, 'moveFromRangeEnd', Number(start.getAttributeNS(OOXML.W_NS, 'id')));
 
     expect(end.getAttributeNS(OOXML.W_NS, 'id')).toBe('3');
-    expect(ctx.idState.nextId).toBe(before.nextId);
-    expect(ctx.idState.moveRangeIds).toEqual(before.moveRangeIds);
+    expect(ctx.idState).toEqual(before);
   });
 });
 

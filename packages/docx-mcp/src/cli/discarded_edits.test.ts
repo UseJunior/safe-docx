@@ -197,24 +197,31 @@ describe('CLI mutating subcommands never report success for a discarded edit (#1
       let redlinePath!: string;
       let outPath!: string;
       let res!: Awaited<ReturnType<typeof runInProcess>>;
+      let delId!: string;
+      let insId!: string;
 
       {
         ({ inputPath: redlinePath } = await trackedFixture());
         const xml = await readDocumentXmlFromPath(redlinePath);
-        expect(xml).toMatch(/<w:del w:id="1"/);
-        expect(xml).toMatch(/<w:ins w:id="2"/);
+        // Revision ids come after every numeric w:id already in the document,
+        // the session's paragraph bookmarks included (#1911), so read them.
+        delId = /<w:del w:id="(\d+)"/.exec(xml)?.[1] ?? '';
+        insId = /<w:ins w:id="(\d+)"/.exec(xml)?.[1] ?? '';
+        expect(delId).not.toBe('');
+        expect(insId).not.toBe('');
+        expect(insId).not.toBe(delId);
         outPath = path.join(await createTrackedTempDir(), 'selective.docx');
       }
 
       res = await runInProcess([
-        'accept-ai-edits', redlinePath, '--revision-ids', '1', '-o', outPath, '--save-format', 'tracked',
+        'accept-ai-edits', redlinePath, '--revision-ids', delId, '-o', outPath, '--save-format', 'tracked',
       ]);
 
       {
         expect(res.failure, res.err.join('\n')).toBeUndefined();
         const xml = await readDocumentXmlFromPath(outPath);
-        expect(xml).not.toMatch(/<w:del w:id="1"/);
-        expect(xml).toMatch(/<w:ins w:id="2"/);
+        expect(xml).not.toContain(`<w:del w:id="${delId}"`);
+        expect(xml).toContain(`<w:ins w:id="${insId}"`);
       }
     },
   );

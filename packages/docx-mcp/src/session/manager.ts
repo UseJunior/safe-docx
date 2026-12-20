@@ -217,7 +217,8 @@ export async function getRevisionContextForSession(
     // scanned high-water mark survives failed/no-op candidates and publication.
     if (!session.aiAuthor) {
       state.nextId = template.idState.nextId;
-      state.moveRangeIds = structuredClone(template.idState.moveRangeIds);
+      if (template.idState.reserved) state.reserved = new Set(template.idState.reserved);
+      else delete state.reserved;
     } else {
       state.nextId = Math.max(state.nextId, template.idState.nextId);
     }
