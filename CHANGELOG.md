@@ -18,7 +18,8 @@
   document, including bookmark, comment and note ids, instead of above
   revision ids only. Values `01`, `+1` and `1` count as one id, and ids
   stay below 2^53. The `revisions` sub-entry adds `canonicalRevisionId`,
-  `reserveRevisionId` and `reserveRevisionIds`. (#1911)
+  `reserveRevisionId` and `reserveRevisionIds`, and its builders accept an
+  `{ id }` the caller already holds. (#1911)
 
 ## 0.29.0
 
