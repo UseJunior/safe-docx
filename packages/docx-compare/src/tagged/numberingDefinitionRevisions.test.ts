@@ -5,8 +5,10 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DocxDocument, parseXml } from '@usejunior/docx-core';
+import { DocxArchive, DocxDocument, parseXml } from '@usejunior/docx-core';
 import { compareDocumentsAtomizer } from './pipeline.js';
+import { revisionStoryPartPaths } from './revisionMarkup.js';
+import { duplicateRevisionIds, revisionIdOccurrences, type RevisionIdOccurrence } from '../testing/revisionIdUniqueness.js';
 import { trackNumberingDefinitionChanges } from './numberingDefinitionRevisions.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import { formatUnrepresentedChangeWarnings } from '../unrepresented-change-warnings.js';
@@ -399,6 +401,40 @@ describe('list definitions that differ between the two documents (#1644)', () =>
       const doc = await DocxDocument.load(result.document);
       const rejected = await doc.rejectAIEdits({ revisionIds: ['1'] });
       expect(rejected.result.propertyChangesReverted).toBe(1);
+    },
+  );
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  test(
+    'keeps revision identifiers unique across the stories, the styles part and the numbering part',
+    async () => {
+      // One comparison writes records into both definition parts and tracks a
+      // body edit: the numbering pass must hold the style pass's new
+      // identifiers, and both must hold the stories'.
+      const centered = (xml: string) => xml.replace(
+        '<w:qFormat/><w:rsid w:val="00FC693F"/></w:style>',
+        '<w:qFormat/><w:rsid w:val="00FC693F"/><w:pPr><w:jc w:val="center"/></w:pPr></w:style>');
+      const original = await build();
+      const revisedBase = await build(REVISE, '9', centered);
+      const zip = await JSZip.loadAsync(revisedBase);
+      const documentXml = await zip.file('word/document.xml')!.async('string');
+      expect(documentXml).toContain('$2,500,000.');
+      zip.file('word/document.xml', documentXml.replace('$2,500,000.', '$2,750,000.'));
+      const revised = await zip.generateAsync({ type: 'nodebuffer' });
+
+      const result = await compareDocumentsAtomizer(original, revised, OPTIONS);
+      const archive = await DocxArchive.load(result.document);
+      const definitionParts = ['word/styles.xml', NUMBERING];
+      const occurrences: RevisionIdOccurrence[] = [];
+      for (const part of [...await revisionStoryPartPaths(archive), ...definitionParts]) {
+        const xml = await archive.getFile(part);
+        if (xml) occurrences.push(...revisionIdOccurrences(xml, part));
+      }
+      for (const part of [...definitionParts, 'word/document.xml']) {
+        expect(occurrences.filter((occurrence) => occurrence.part === part).length, part).toBeGreaterThan(0);
+      }
+      expect(duplicateRevisionIds(occurrences)).toEqual([]);
     },
   );
 

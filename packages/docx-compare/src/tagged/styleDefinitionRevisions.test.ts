@@ -48,26 +48,31 @@ function stylesXml(side: StyleSide): string {
     `</w:styles>`;
 }
 
-/** A package whose story `styled` carries pStyle NoteText / rStyle NoteChar; `edit` changes one body word. */
-async function build(styles: StyleSide, styled: Story, edit: string, noteId = 1): Promise<Buffer> {
+/**
+ * A package whose story `styled` carries pStyle NoteText / rStyle NoteChar;
+ * `edit` changes one body word. Without `notes` the package has no footnotes
+ * or endnotes part, so nothing in it holds `w:id="0"`.
+ */
+async function build(styles: StyleSide, styled: Story, edit: string, noteId = 1, notes = true): Promise<Buffer> {
   const pStyle = '<w:pPr><w:pStyle w:val="NoteText"/></w:pPr>';
   const run = (text: string, on: boolean) => `<w:r>${on ? '<w:rPr><w:rStyle w:val="NoteChar"/></w:rPr>' : ''}<w:t>${text}</w:t></w:r>`;
   const body = `<w:p>${styled === 'body' ? pStyle : ''}${run('Styled body text', styled === 'body')}</w:p>` +
-    `<w:p><w:r><w:t>Plain ${edit}</w:t></w:r><w:r><w:footnoteReference w:id="${noteId}"/></w:r><w:r><w:endnoteReference w:id="${noteId}"/></w:r></w:p>`;
+    `<w:p><w:r><w:t>Plain ${edit}</w:t></w:r>` +
+    (notes ? `<w:r><w:footnoteReference w:id="${noteId}"/></w:r><w:r><w:endnoteReference w:id="${noteId}"/></w:r>` : '') + '</w:p>';
   const zip = await JSZip.loadAsync(await buildDocxFromBodyXml(body));
   const relType = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/';
   const rels = (await zip.file('word/_rels/document.xml.rels')!.async('string')).replace('</Relationships>',
-    `<Relationship Id="rIdFn" Type="${relType}footnotes" Target="footnotes.xml"/>` +
-    `<Relationship Id="rIdEn" Type="${relType}endnotes" Target="endnotes.xml"/>` +
+    (notes ? `<Relationship Id="rIdFn" Type="${relType}footnotes" Target="footnotes.xml"/>` +
+      `<Relationship Id="rIdEn" Type="${relType}endnotes" Target="endnotes.xml"/>` : '') +
     `<Relationship Id="rIdSt" Type="${relType}styles" Target="styles.xml"/></Relationships>`);
   zip.file('word/_rels/document.xml.rels', rels);
   const ct = 'application/vnd.openxmlformats-officedocument.wordprocessingml.';
   zip.file('[Content_Types].xml', (await zip.file('[Content_Types].xml')!.async('string')).replace('</Types>',
-    `<Override PartName="/word/footnotes.xml" ContentType="${ct}footnotes+xml"/>` +
-    `<Override PartName="/word/endnotes.xml" ContentType="${ct}endnotes+xml"/>` +
+    (notes ? `<Override PartName="/word/footnotes.xml" ContentType="${ct}footnotes+xml"/>` +
+      `<Override PartName="/word/endnotes.xml" ContentType="${ct}endnotes+xml"/>` : '') +
     `<Override PartName="/word/styles.xml" ContentType="${ct}styles+xml"/></Types>`));
   zip.file('word/styles.xml', stylesXml(styles));
-  for (const kind of ['footnote', 'endnote'] as const) {
+  for (const kind of notes ? ['footnote', 'endnote'] as const : []) {
     zip.file(`word/${kind}s.xml`, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:${kind}s xmlns:w="${W}">` +
       `<w:${kind} w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:${kind}>` +
       `<w:${kind} w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:${kind}>` +
@@ -165,26 +170,41 @@ describe('style references that resolve to different definitions on each side (#
     await expectProjections(result.document, original, revised);
   });
 
-  for (const spelling of [`w:id='5'`, 'w:id="+5"', 'w:id="005"', 'w:id="9007199254740991"']) {
-    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
-    test(`allocates an identifier above an existing ${spelling} record`, async () => {
-      const withRecord = async (docx: Buffer): Promise<Buffer> => {
-        const zip = await JSZip.loadAsync(docx);
-        const xml = await zip.file('word/styles.xml')!.async('string');
-        zip.file('word/styles.xml', xml.replace('<w:i/></w:rPr>',
-          `<w:i/><w:rPrChange ${spelling} w:author="Prior"><w:rPr/></w:rPrChange></w:rPr>`));
-        return zip.generateAsync({ type: 'nodebuffer' });
-      };
-      // Two new records beside the kept one: past 2^53 a Number increment repeats.
-      const original = await withRecord(await build({ ...ORIGINAL, fontSize: '20' }, 'footnote', 'same'));
-      const revised = await withRecord(await build({ ...ORIGINAL, fontSize: '24', jc: 'right' }, 'footnote', 'same'));
-      const result = await compareDocumentsAtomizer(original, revised, { moveDetection: { detectMoves: false } });
-      const root = parseXml(await stylesOf(result.document));
-      const ids = ['pPrChange', 'rPrChange'].flatMap((name) =>
-        Array.from(root.getElementsByTagNameNS(W, name)).map((record) => BigInt(record.getAttributeNS(W, 'id')!.replace(/^\+/u, ''))));
-      expect(ids).toHaveLength(3);
-      expect(new Set(ids).size).toBe(3);
-    });
+  for (const [spelling, kept] of [
+    [`w:id='5'`, 5n], ['w:id="+5"', 5n], ['w:id="005"', 5n], ['w:id="9007199254740991"', 9007199254740991n],
+  ] as const) {
+    // Without notes no separator holds w:id="0", so an allocation that
+    // started at 0 would hand it out.
+    for (const notes of [true, false]) {
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+      test(`allocates an identifier above an existing ${spelling} record${notes ? '' : ' in a package without notes'}`, async () => {
+        const withRecord = async (docx: Buffer): Promise<Buffer> => {
+          const zip = await JSZip.loadAsync(docx);
+          const xml = await zip.file('word/styles.xml')!.async('string');
+          zip.file('word/styles.xml', xml.replace('<w:i/></w:rPr>',
+            `<w:i/><w:rPrChange ${spelling} w:author="Prior"><w:rPr/></w:rPrChange></w:rPr>`));
+          return zip.generateAsync({ type: 'nodebuffer' });
+        };
+        // Two new records beside the kept one: past 2^53 a Number increment repeats.
+        const story = notes ? 'footnote' : 'body';
+        const original = await withRecord(await build({ ...ORIGINAL, fontSize: '20' }, story, 'same', 1, notes));
+        const revised = await withRecord(await build({ ...ORIGINAL, fontSize: '24', jc: 'right' }, story, 'same', 1, notes));
+        const result = await compareDocumentsAtomizer(original, revised, { moveDetection: { detectMoves: false } });
+        const root = parseXml(await stylesOf(result.document));
+        const ids = ['pPrChange', 'rPrChange'].flatMap((name) =>
+          Array.from(root.getElementsByTagNameNS(W, name)).map((record) => BigInt(record.getAttributeNS(W, 'id')!.replace(/^\+/u, ''))));
+        expect(ids).toHaveLength(3);
+        expect(new Set(ids).size).toBe(3);
+        // The kept record keeps its identifier; the two new ones are positive
+        // and Number-safe, also where they are filled in below the kept one.
+        const fresh = ids.filter((id) => id !== kept);
+        expect(fresh).toHaveLength(2);
+        for (const id of fresh) {
+          expect(id >= 1n, String(id)).toBe(true);
+          expect(id <= BigInt(Number.MAX_SAFE_INTEGER), String(id)).toBe(true);
+        }
+      });
+    }
   }
 
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
