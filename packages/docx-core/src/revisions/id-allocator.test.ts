@@ -1,6 +1,7 @@
 import { describe, expect, vi, test } from 'vitest';
 import { RevisionIdAllocator } from './id-allocator.js';
 import { allocateRevisionId, createRevisionIdState, inferStartingRevisionIdState, createRevisionContext, wrapSerializedContentWithDel } from './emit.js';
+import { reserveRevisionId } from './ids.js';
 import { parseXml, serializeXml } from '../primitives/xml.js';
 import { DocxDocument } from '../primitives/document.js';
 import { DocxZip } from '../primitives/zip.js';
@@ -19,7 +20,7 @@ describe('managed revision ID allocator', () => {
       ['word/footnotes.xml', 'footnotes', 'footnote', 500],
       ['word/endnotes.xml', 'endnotes', 'endnote', 700],
     ] as const) {
-      zip.writeText(part, `<w:${root} xmlns:w="${OOXML.W_NS}"><w:${container} w:id="99000"><w:p><w:ins w:id="${id}" w:author="Human"><w:r><w:t>Side</w:t></w:r></w:ins></w:p></w:${container}></w:${root}>`);
+      zip.writeText(part, `<w:${root} xmlns:w="${OOXML.W_NS}"><w:${container} w:id="1"><w:p><w:ins w:id="${id}" w:author="Human"><w:r><w:t>Side</w:t></w:r></w:ins></w:p></w:${container}></w:${root}>`);
     }
     zip.writeText('word/glossary/document.xml', `<w:glossaryDocument xmlns:w="${OOXML.W_NS}"><w:docParts><w:docPart><w:docPartBody><w:p><w:ins w:id="800" w:author="Human"><w:r><w:t>Glossary</w:t></w:r></w:ins></w:p></w:docPartBody></w:docPart></w:docParts></w:glossaryDocument>`);
     zip.writeText('word/letterhead.xml', `<w:hdr xmlns:w="${OOXML.W_NS}"><w:p><w:ins w:id="900" w:author="Human"><w:r><w:t>Selected</w:t></w:r></w:ins></w:p></w:hdr>`);
@@ -64,9 +65,10 @@ describe('managed revision ID allocator', () => {
     expect(inferStartingRevisionIdState(...recovered).nextId).toBe(701);
   });
 
-  test('foreign namespace and malformed revision IDs do not reserve managed IDs', async () => {
-    const doc = parseXml(`<root xmlns:w="${OOXML.W_NS}" xmlns:other="urn:other"><other:ins w:id="9000"/><w:ins w:id="invalid"/><w:del w:id="-2"/><w:bookmarkStart w:id="8000"/><w:ins w:id="7"/></root>`);
-    expect(inferStartingRevisionIdState(doc).nextId).toBe(8);
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  test('every numeric w:id reserves managed IDs; an id in another namespace or a non-integer does not', async () => {
+    const doc = parseXml(`<root xmlns:w="${OOXML.W_NS}" xmlns:other="urn:other"><w:ins other:id="9500"/><other:ins w:id="9000"/><w:ins w:id="invalid"/><w:del w:id="-2"/><w:bookmarkStart w:id="8000"/><w:ins w:id="7"/></root>`);
+    expect(inferStartingRevisionIdState(doc).nextId).toBe(9001);
     expect(inferStartingRevisionIdState(parseXml('<root/>')).nextId).toBe(1);
   });
 
@@ -115,10 +117,10 @@ describe('managed revision ID allocator', () => {
     const [active, candidate] = await Promise.all([pending, child.ensureReady()]);
     expect(candidate).not.toBe(active);
     expect(structuredClone(candidate)).toEqual(candidate);
-    candidate.moveRangeIds.set('move', { sourceRangeId: 50, destRangeId: 51 });
+    candidate.reserved = new Set(['50', '51']);
     candidate.nextId = 52;
     expect(active.nextId).toBe(50);
-    expect(active.moveRangeIds.size).toBe(0);
+    expect(active.reserved).toBeUndefined();
     expect(seed).toHaveBeenCalledTimes(1);
     // A fresh successful edit can reuse the unpublished, discarded IDs.
     const successful = allocator.fork();
@@ -128,27 +130,30 @@ describe('managed revision ID allocator', () => {
     expect(allocator.allocate()).toBe(51);
   });
 
-  test('publishes ready forks in place and preserves move-range reservations', async () => {
+  test('publishes ready forks in place, reserved identifiers included', async () => {
     const active = createRevisionIdState(70);
-    active.moveRangeIds.set('original', { sourceRangeId: 60, destRangeId: 61 });
+    reserveRevisionId(active, '60');
+    const reserved = active.reserved!;
     const allocator = new RevisionIdAllocator(async () => { throw new Error('must not seed'); }, active);
     const child = allocator.fork();
     const state = await child.ensureReady();
-    state.moveRangeIds.get('original')!.destRangeId = 62;
-    state.moveRangeIds.set('new', { sourceRangeId: child.allocate(), destRangeId: child.allocate() });
-    expect(active.moveRangeIds.get('original')!.destRangeId).toBe(61);
+    reserveRevisionId(state, '65');
+    expect([child.allocate(), child.allocate()]).toEqual([70, 71]);
+    expect(active.reserved).toEqual(new Set(['60']));
     expect(allocator.publish(child)).toBe(true);
     expect(allocator.readyState).toBe(active);
-    expect(active.moveRangeIds.get('original')!.destRangeId).toBe(62);
+    expect(active.reserved).toBe(reserved);
+    expect(active.reserved).toEqual(new Set(['60', '65', '70', '71']));
     expect(allocateRevisionId(active)).toBe(72);
   });
 
-  test('refuses a stale fork after a direct allocation or move reservation', async () => {
+  test('refuses a stale fork after a direct allocation or reservation', async () => {
     for (const mutate of [
       (state: ReturnType<typeof createRevisionIdState>) => { allocateRevisionId(state); },
-      (state: ReturnType<typeof createRevisionIdState>) => { state.moveRangeIds.set('direct', { sourceRangeId: 1, destRangeId: 2 }); },
+      (state: ReturnType<typeof createRevisionIdState>) => { reserveRevisionId(state, '1'); },
     ]) {
       const active = createRevisionIdState(80);
+      reserveRevisionId(active, '5');
       const allocator = new RevisionIdAllocator(async () => active, active);
       const child = allocator.fork();
       await child.ensureReady();
@@ -172,7 +177,8 @@ describe('managed revision ID allocator', () => {
       const before = serializeXml(doc);
       const allocator = new RevisionIdAllocator(async () => inferStartingRevisionIdState(doc));
       const ctx = createRevisionContext({ author: 'Agent', idState: await allocator.ensureReady() });
-      expect(wrapSerializedContentWithDel('<w:r><w:t>New</w:t></w:r>', ctx)).toContain('w:id="8"');
+      // The bookmark's identifier is reserved too.
+      expect(wrapSerializedContentWithDel('<w:r><w:t>New</w:t></w:r>', ctx)).toContain('w:id="9001"');
       expect(serializeXml(doc)).toBe(before);
       expect(Array.from(doc.getElementsByTagName('w:del')).map(el => el.getAttribute('w:id'))).toEqual(['7', '7']);
     },

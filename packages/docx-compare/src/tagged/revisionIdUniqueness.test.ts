@@ -28,6 +28,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { describe, expect, test } from 'vitest';
 import { acceptChanges, DocxArchive, OOXML, parseXml, rejectChanges, serializeXml } from '@usejunior/docx-core';
+import { compareDocuments } from '../index.js';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import {
   duplicateRevisionIdsInPackage,
@@ -358,6 +359,27 @@ describe('revision identifiers stay unique when the comparison splits or combine
       expect(revisionIdOccurrences((await partXml(output, 'word/document.xml'))!)
         .map(({ name, id }) => `${name}#${id}`)).not.toContain('rPrChange#71');
     }
+  });
+
+  // The comparison hands each identifier it picked to docx-core's builders as
+  // one the caller holds; a builder that allocated it again would refuse an
+  // identifier at or past 2^53, which the comparison picks above an input
+  // revision at 2^53 - 1.
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('publishes a comparison when an input revision holds the identifier 2^53 - 1', async () => {
+    const priorInsertion = paragraph(
+      `<w:ins w:id="${Number.MAX_SAFE_INTEGER}" w:author="Prior" w:date="2026-11-01T00:00:00Z">${run('Prior insertion')}</w:ins>`,
+    );
+    const original = await buildDocxFromBodyXml(priorInsertion + paragraph(run('Second paragraph stays.')));
+    const revised = await buildDocxFromBodyXml(
+      priorInsertion + paragraph(run('Second paragraph stays, changed.')) + paragraph(run('A new paragraph.')),
+    );
+    const result = await compareDocuments(original, revised, COMPARE_OPTIONS);
+    const ids = revisionIdOccurrences((await partXml(result.document, 'word/document.xml'))!).map(({ id }) => id);
+    expect(ids).toContain(String(Number.MAX_SAFE_INTEGER));
+    expect(ids.length, 'the comparison wrote revisions of its own').toBeGreaterThan(1);
+    expect(await duplicateRevisionIdsInPackage(result.document)).toEqual([]);
   });
 
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5

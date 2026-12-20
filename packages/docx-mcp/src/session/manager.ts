@@ -215,9 +215,14 @@ export async function getRevisionContextForSession(
     // Legacy explicit contexts without a managed AI author are caller-seeded.
     // Copy only their plain data into the detached candidate. The parent's
     // scanned high-water mark survives failed/no-op candidates and publication.
+    // The candidate takes the caller's state as given, reserved set or none,
+    // and not the scan's reservations, so these edits write the ids they
+    // wrote before #1911 (clear_formatting.test.ts pins id 1 beside the
+    // session's paragraph bookmark 1).
     if (!session.aiAuthor) {
       state.nextId = template.idState.nextId;
-      state.moveRangeIds = structuredClone(template.idState.moveRangeIds);
+      if (template.idState.reserved) state.reserved = new Set(template.idState.reserved);
+      else delete state.reserved;
     } else {
       state.nextId = Math.max(state.nextId, template.idState.nextId);
     }

@@ -149,9 +149,10 @@ describe('revision context helpers', () => {
     expect(session.revisionIdState?.nextId).toBe(501);
   });
 
-  test('ignores non-revision w:id attributes (e.g., <w:comment w:id>) in side parts', async () => {
-    // Comment IDs and revision IDs share an attribute name but occupy
-    // separate ID spaces — only revision-bearing elements should seed.
+  test('reserves non-revision w:id attributes (e.g., <w:comment w:id>) in side parts', async () => {
+    // Every numeric w:id reserves, not only revision ids (#1911). Word writes
+    // bookmarks, comments and revisions from one counter, so their ids never
+    // coincide, and a revision id above the comment's keeps that property.
     const mgr = new SessionManager({ defaultAiAuthor: 'SafeDocX' });
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'mgr-revision-nonrevid-test-'));
     tmpDirs.push(dir);
@@ -173,7 +174,7 @@ describe('revision context helpers', () => {
     const ctx = await getRevisionContextForSession(session);
 
     expect(ctx).toBeDefined();
-    expect(session.revisionIdState?.nextId).toBe(1);
+    expect(session.revisionIdState?.nextId).toBe(501);
   });
 
   test('initializes revision ids above pre-existing header w:id values', async () => {

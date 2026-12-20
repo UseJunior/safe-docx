@@ -769,12 +769,11 @@ describe('range-marker id allocation', () => {
     const doc = emptyDocument();
     const ctx = escapeContext(3);
     const start = createMoveRangeStart(doc, 'moveFromRangeStart', 'm', ctx);
-    const before = { nextId: ctx.idState.nextId, moveRangeIds: new Map(ctx.idState.moveRangeIds) };
+    const before = structuredClone(ctx.idState);
     const end = createRevisionRangeEnd(doc, 'moveFromRangeEnd', Number(start.getAttributeNS(OOXML.W_NS, 'id')));
 
     expect(end.getAttributeNS(OOXML.W_NS, 'id')).toBe('3');
-    expect(ctx.idState.nextId).toBe(before.nextId);
-    expect(ctx.idState.moveRangeIds).toEqual(before.moveRangeIds);
+    expect(ctx.idState).toEqual(before);
   });
 });
 
@@ -975,5 +974,37 @@ describe('dateless revision context', () => {
     addMove(destination!, 'To');
 
     validateAgainstTransitionalSchema(serializeXml(doc));
+  });
+});
+
+describe('builders given an identifier the caller holds', () => {
+  const builds: Array<[string, (doc: Document, ctx: ReturnType<typeof escapeContext>, id: number) => Element]> = [
+    ['createRevisionContainer', (doc, ctx, id) => createRevisionContainer(doc, 'ins', ctx, { id })],
+    ['createPropertyChangeRecord', (doc, ctx, id) => createPropertyChangeRecord(doc, 'pPrChange', ctx, { id })],
+    ['createMoveRangeStart', (doc, ctx, id) => createMoveRangeStart(doc, 'moveFromRangeStart', 'm', ctx, { id })],
+    ['createCustomXmlRangeStart', (doc, ctx, id) => createCustomXmlRangeStart(doc, 'customXmlInsRangeStart', ctx, { id })],
+    ['createTableGridChangeRecord', (doc, ctx, id) => createTableGridChangeRecord(doc, ctx, { id })],
+    ['buildRPrChangeElement', (doc, ctx, id) => buildRPrChangeElement(doc.createElementNS(OOXML.W_NS, 'w:rPr'), ctx, { id })],
+    ['buildTrPrChangeElement', (doc, ctx, id) => buildTrPrChangeElement(doc.createElementNS(OOXML.W_NS, 'w:trPr'), ctx, { id })],
+  ];
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.24
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.7
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.33
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.30
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.37
+  test.each(builds)('%s writes the held id and leaves the state untouched', (_name, build) => {
+    const doc = emptyDocument();
+    const ctx = escapeContext(7);
+    ctx.idState.reserved = new Set(['3']);
+    const before = structuredClone(ctx.idState);
+    const element = build(doc, ctx, 42);
+    expect(element.getAttributeNS(OOXML.W_NS, 'id')).toBe('42');
+    expect(ctx.idState).toEqual(before);
+    // Without one, the same builder allocates from the state as before.
+    expect(build(doc, ctx, undefined as unknown as number).getAttributeNS(OOXML.W_NS, 'id')).toBe('7');
+    expect(ctx.idState.nextId).toBe(8);
   });
 });

@@ -142,6 +142,7 @@ binding into a vendored normative schema. Source and test citations use
 | `ECMA-PART1-17-9-17` | w:numFmt numbering format | 5 | 1 | 17.9.17 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:numFmt` | packages/docx-core/src/generation/schema-enum-domains.ts; packages/docx-core/src/generation/emit/numbering-part.ts; packages/docx-core/src/generation/validate-spec.ts |
 | `ECMA-PART1-17-9-11` | w:lvlText numbering level text | 5 | 1 | 17.9.11 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:lvlText` | packages/docx-core/src/generation/emit/numbering-part.ts |
 | `ECMA-PART1-17-18-2` | ST_Border no-line border values | 5 | 1 | 17.18.2 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:ST_Border` | packages/docx-markdoc/src/create/theme.ts; packages/docx-markdoc/src/create/pull-docx.ts; packages/docx-markdoc/src/create/table-borders.test.ts |
+| `ECMA-PART1-17-18-10` | ST_DecimalNumber annotation identifiers | 5 | 1 | 17.18.10 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:ST_DecimalNumber` | packages/docx-core/src/revisions/ids.ts; packages/docx-core/src/revisions/ids.test.ts |
 | `ECMA-PART1-17-18-33` | ST_FtnEdn special footnote and endnote types | 5 | 1 | 17.18.33 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:ST_FtnEdn` | packages/docx-core/src/primitives/footnotes.ts; packages/docx-core/src/primitives/reserved_footnote_types.test.ts |
 | `ECMA-PART1-17-18-59` | ST_NumberFormat alphabetic list numbers | 5 | 1 | 17.18.59 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:ST_NumberFormat` | packages/docx-core/src/primitives/numbering.ts; packages/docx-core/src/generation/generation-cross-references.test.ts |
 | `ECMA-PART1-17-9-25` | w:start numbering level starting value | 5 | 1 | 17.9.25 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:start` | packages/docx-core/src/generation/emit/numbering-part.ts |
@@ -2310,6 +2311,22 @@ each edge without a line as `w:val="none"` instead of leaving the edge out,
 because an omitted `w:tblBorders` edge takes the table style's border
 (17.4.38). `pull` reads `nil` and `none` alike, and an omitted edge as no
 line only when no default table style declares a border (#1197).
+
+### ECMA-PART1-17-18-10 — ST_DecimalNumber annotation identifiers
+
+- **Edition:** ECMA-376 5
+- **Part / Section:** Part 1 § 17.18.10
+- **Canonical URL:** https://ecma-international.org/publications-and-standards/standards/ecma-376/
+- **Schema reference:** `spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:ST_DecimalNumber`
+- **Verified by:** packages/docx-core/src/revisions/ids.ts; packages/docx-core/src/revisions/ids.test.ts
+
+The type is "a whole decimal number (positive or negative)", a restriction
+of the XML Schema integer datatype, and `CT_Markup`'s `w:id` uses it. Bounded
+to reading annotation identifiers: `canonicalRevisionId` reads a `w:id` as an
+exact integer, so `1`, `01`, `+1` and a padded ` 1 ` are one identifier and a
+value that is not an integer reserves nothing. New revision identifiers are
+safe integers (below 2^53); larger identifiers already in a document are
+reserved but never handed out (#1911).
 
 ### ECMA-PART1-17-18-33 — ST_FtnEdn special footnote and endnote types
 

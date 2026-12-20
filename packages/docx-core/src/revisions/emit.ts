@@ -137,6 +137,13 @@ export function createRevisionContext(options: RevisionContextOptions): Revision
  * Use this when wrapping multiple sibling elements under one revision marker.
  * For single-element wrapping, prefer `wrapElementWithIns` / `wrapElementWithDel`.
  *
+ * `options.id` is an identifier the caller already holds, for example one
+ * allocated earlier from the same `ctx.idState` because the caller needed it
+ * before building the element (a range start and its end, or an identifier
+ * recorded elsewhere first). It is written as `String(id)` and nothing is
+ * allocated from `ctx.idState`; the caller is responsible for it being an
+ * allocated, unique identifier.
+ *
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
@@ -146,8 +153,9 @@ export function createRevisionContainer(
   doc: Document,
   kind: RevisionWrapperElementName,
   ctx: RevisionContext,
+  options?: { id?: number },
 ): Element {
-  return createRevisionElement(doc, kind, ctx);
+  return createRevisionElement(doc, kind, ctx, options?.id);
 }
 
 /**
@@ -197,6 +205,9 @@ type PropertyChangeRecordKind = (typeof PROPERTY_CHANGE_RECORD_KINDS)[number];
  * check: like `createRevisionContainer`, the function does not validate
  * `kind` at run time.
  *
+ * `options.id` is an identifier the caller already holds, written instead of
+ * an allocated one, as for `createRevisionContainer`.
+ *
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.30
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
@@ -211,8 +222,9 @@ export function createPropertyChangeRecord(
   doc: Document,
   kind: PropertyChangeRecordKind,
   ctx: RevisionContext,
+  options?: { id?: number },
 ): Element {
-  return createRevisionElement(doc, kind, ctx);
+  return createRevisionElement(doc, kind, ctx, options?.id);
 }
 
 // The kinds `createMoveRangeStart` accepts, typed from this list so that
@@ -262,6 +274,8 @@ type RevisionRangeEndKind = (typeof REVISION_RANGE_END_KINDS)[number];
  * id. The optional `w:colFirst`, `w:colLast` and `w:displacedByCustomXml`
  * attributes are not written. Like `createRevisionContainer`, the function
  * does not validate `kind` at run time: the type is the only check.
+ * `options.id` is a range id the caller already holds (the move relation's),
+ * written instead of an allocated one, as for `createRevisionContainer`.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.24
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.28
@@ -272,9 +286,10 @@ export function createMoveRangeStart(
   kind: MoveRangeStartKind,
   name: string,
   ctx: RevisionContext,
+  options?: { id?: number },
 ): Element {
   return createWmlElement(doc, kind, {
-    'w:id': String(allocateRevisionId(ctx.idState)),
+    'w:id': String(options?.id ?? allocateRevisionId(ctx.idState)),
     'w:name': name,
     'w:author': ctx.author,
     'w:date': ctx.date ?? DATELESS_MOVE_RANGE_START_DATE,
@@ -295,7 +310,9 @@ export function createMoveRangeStart(
  * The marker has no children. The caller places it and closes the range with
  * `createRevisionRangeEnd`, passing this marker's id. Like
  * `createRevisionContainer`, the function does not validate `kind` at run
- * time: the type is the only check.
+ * time: the type is the only check. `options.id` is an identifier the caller
+ * already holds, written instead of an allocated one, as for
+ * `createRevisionContainer`.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.5
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.7
@@ -307,8 +324,9 @@ export function createCustomXmlRangeStart(
   doc: Document,
   kind: CustomXmlRangeStartKind,
   ctx: RevisionContext,
+  options?: { id?: number },
 ): Element {
-  return createRevisionElement(doc, kind, ctx);
+  return createRevisionElement(doc, kind, ctx, options?.id);
 }
 
 /**
@@ -363,13 +381,19 @@ export function createRevisionRangeEnd(
  *
  * The record has no children. The caller builds the previous `w:tblGrid` and
  * appends it; the schema requires exactly that one child, so the record is
- * schema-invalid until it is appended.
+ * schema-invalid until it is appended. `options.id` is an identifier the
+ * caller already holds, written instead of an allocated one (`ctx` is then
+ * not read), as for `createRevisionContainer`.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.33
  * @see https://github.com/UseJunior/safe-docx/issues/1911
  */
-export function createTableGridChangeRecord(doc: Document, ctx: RevisionContext): Element {
-  return createWmlElement(doc, 'tblGridChange', { 'w:id': String(allocateRevisionId(ctx.idState)) });
+export function createTableGridChangeRecord(
+  doc: Document,
+  ctx: RevisionContext,
+  options?: { id?: number },
+): Element {
+  return createWmlElement(doc, 'tblGridChange', { 'w:id': String(options?.id ?? allocateRevisionId(ctx.idState)) });
 }
 
 /**
@@ -479,11 +503,17 @@ export function recordPPrChange(pPr: Element, oldPPr: Element | null, ctx: Revis
  * Build a `<w:trPrChange>` wrapper containing the previous row properties.
  *
  * The nested snapshot excludes children that are not valid in `CT_TrPrBase`.
+ * `options.id` is an identifier the caller already holds, written instead of
+ * an allocated one, as for `createRevisionContainer`.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.37
  */
-export function buildTrPrChangeElement(oldTrPr: Element | null, ctx: RevisionContext): Element {
-  const trPrChange = createPropertyChangeRecord(getOwnerDocument(oldTrPr), 'trPrChange', ctx);
+export function buildTrPrChangeElement(
+  oldTrPr: Element | null,
+  ctx: RevisionContext,
+  options?: { id?: number },
+): Element {
+  const trPrChange = createPropertyChangeRecord(getOwnerDocument(oldTrPr), 'trPrChange', ctx, options);
   const previousTrPr = buildTrPrBaseSnapshot(oldTrPr, getOwnerDocument(oldTrPr));
 
   trPrChange.appendChild(previousTrPr);
@@ -602,10 +632,15 @@ export function buildSectPrChangeElement(
  * stricter contract than the legacy reconstructor's per-child loop, which
  * would have passed a nested `w:rPrChange` through verbatim. The reconstructor
  * still uses its own per-child path; this helper is for new primitive code
- * (#136 onward).
+ * (#136 onward). `options.id` is an identifier the caller already holds,
+ * written instead of an allocated one, as for `createRevisionContainer`.
  */
-export function buildRPrChangeElement(oldRPr: Element | null, ctx: RevisionContext): Element {
-  const rPrChange = createPropertyChangeRecord(getOwnerDocument(oldRPr), 'rPrChange', ctx);
+export function buildRPrChangeElement(
+  oldRPr: Element | null,
+  ctx: RevisionContext,
+  options?: { id?: number },
+): Element {
+  const rPrChange = createPropertyChangeRecord(getOwnerDocument(oldRPr), 'rPrChange', ctx, options);
   const previousRPr = createWmlElement(getOwnerDocument(oldRPr), 'rPr');
 
   if (oldRPr) {
@@ -711,11 +746,11 @@ function getOwnerDocument(element: Element | null): Document {
 
 /**
  * The revision attributes in the order every builder writes them: `w:id`
- * (allocated here), `w:author`, then `w:date` when `ctx` has one.
+ * (`id`, or allocated here), `w:author`, then `w:date` when `ctx` has one.
  */
-function revisionAttributes(ctx: RevisionContext): Record<string, string> {
+function revisionAttributes(ctx: RevisionContext, id?: number): Record<string, string> {
   const attributes: Record<string, string> = {
-    'w:id': String(allocateRevisionId(ctx.idState)),
+    'w:id': String(id ?? allocateRevisionId(ctx.idState)),
     'w:author': ctx.author,
   };
   if (ctx.date !== undefined) attributes['w:date'] = ctx.date;
@@ -731,8 +766,9 @@ function createRevisionElement(
   doc: Document,
   tag: RevisionWrapperElementName | PropertyChangeRecordKind | CustomXmlRangeStartKind,
   ctx: RevisionContext,
+  id?: number,
 ): Element {
-  return createWmlElement(doc, tag, revisionAttributes(ctx));
+  return createWmlElement(doc, tag, revisionAttributes(ctx, id));
 }
 
 function createSerializedRevisionOpenTag(

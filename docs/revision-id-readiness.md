@@ -6,7 +6,10 @@ refuses calls while unseeded or seeding. A successful seed yields plain
 `RevisionIdState` for existing synchronous emitters. `createRevisionIdState()`
 and caller-supplied allocation callbacks keep their existing behavior.
 Legacy explicit contexts without a managed AI author remain caller-seeded: their
-plain counter is copied into the candidate. The scanned parent high-water mark
+plain counter is copied into the candidate. The candidate takes the caller's
+state as given, reserved set or none, and not the scan's reservations, so these
+edits keep the ids they wrote before #1911; a caller state without a reserved
+set throws at the 2^53 ceiling. The scanned parent high-water mark
 survives failure and publication, so later automatic edits cannot rewind it.
 
 The MCP session stores controllers outside cloneable session data. Mutation
@@ -25,7 +28,19 @@ The scan covers the current main story, footnotes, endnotes, comments, glossary,
 and relationship-selected headers and footers, including nonstandard filenames.
 Header/footer selection uses the same current main-story DOM snapshot, including
 unflushed section bindings, without writing that snapshot into the live archive.
-Only revision-bearing IDs reserve counter values. Malformed optional stories
+Every numeric `w:id` reserves a counter value, on any element: revisions,
+bookmarks, comments, notes and the rest. The first new revision id is above all
+of them, and later allocations skip every id already taken. ECMA-376 asks for
+a unique revision identifier and calls an annotation id unique within the
+document. Word saves bookmarks, comments and revisions from one counter: in the
+Word-saved files we scanned (about 70 distinct files), revision ids never
+coincided with bookmark or comment ids. Comparison output needs the same rule,
+because comparison issues bookmark ids from the allocator it uses for
+revisions. Values `01`, `+1` and `1` are one id. Ids at or past 2^53 are
+reserved but do not move the counter. Allocation returns safe integers only and
+starts again from 1, skipping taken ids, if the counter would pass 2^53. Before
+#1911 only revision-bearing ids reserved values, so a new revision could reuse
+a bookmark or comment id. Malformed optional stories
 retain the existing best-effort parse policy; they are not newly claimed as
 validated or editable. Readiness never rewrites source IDs or changes the
 [logical revision grouping policy](revision-id-policy.md).

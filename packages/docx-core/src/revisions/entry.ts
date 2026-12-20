@@ -55,8 +55,11 @@ export {
 export type { RevisionContext, RevisionContextOptions } from './emit.js';
 export {
   allocateRevisionId,
+  canonicalRevisionId,
   createRevisionIdState,
   inferStartingRevisionIdState,
+  reserveRevisionId,
+  reserveRevisionIds,
 } from './ids.js';
 export type { RevisionIdState } from './ids.js';
 export { RevisionIdAllocator } from './id-allocator.js';
