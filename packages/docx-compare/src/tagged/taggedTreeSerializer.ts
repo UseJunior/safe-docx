@@ -121,7 +121,8 @@ const PARAGRAPH_MARK_REVISION_LOCALS = REVISION_WRAPPER_ELEMENT_NAME_SET;
 export interface ComparisonRevision {
   id: number;
   author: string;
-  date: string;
+  /** The `w:date` to write, or `null` for none (see `formatRevisionDate`). */
+  date: string | null;
   /**
    * The attribute name this serialization marks its own revision records
    * with (see {@link COMPARISON_REVISION_ATTRIBUTE}). `serializeTaggedTree`

@@ -7,7 +7,7 @@ import { childElements, createWmlElement, getDirectChildrenByName, isW } from '.
 import { SafeDocxError } from './errors.js';
 import { OOXML } from './namespaces.js';
 import { inventoryTableOccupancy, TableOccupancyError } from './table_occupancy.js';
-import { allocateRevisionId, createRevisionContainer, type RevisionContext } from '../revisions/emit.js';
+import { createRevisionContainer, type RevisionContext } from '../revisions/emit.js';
 
 export type TableRowEditFeature =
   | 'gridSpan' | 'hMerge' | 'vMerge' | 'gridBefore' | 'gridAfter'
@@ -298,9 +298,7 @@ function cloneFilteredProperties(source: Element | undefined, localName: string,
 }
 
 function appendRevisionMarker(parent: Element, kind: 'ins' | 'del', ctx: RevisionContext): void {
-  const marker = createWmlElement(parent.ownerDocument!, kind, {
-    'w:id': String(allocateRevisionId(ctx.idState)), 'w:author': ctx.author, 'w:date': ctx.date,
-  });
+  const marker = createRevisionContainer(parent.ownerDocument!, kind, ctx);
   const change = getDirectChildrenByName(parent, 'trPrChange')[0];
   parent.insertBefore(marker, change ?? null);
 }
@@ -316,10 +314,7 @@ function ensureParagraphMarker(paragraph: Element, kind: 'ins' | 'del', ctx: Rev
       ?? null;
     pPr.insertBefore(rPr, before);
   }
-  const marker = createWmlElement(paragraph.ownerDocument!, kind, {
-    'w:id': String(allocateRevisionId(ctx.idState)), 'w:author': ctx.author, 'w:date': ctx.date,
-  });
-  rPr.insertBefore(marker, rPr.firstChild);
+  rPr.insertBefore(createRevisionContainer(paragraph.ownerDocument!, kind, ctx), rPr.firstChild);
 }
 
 function appendText(run: Element, text: string): void {

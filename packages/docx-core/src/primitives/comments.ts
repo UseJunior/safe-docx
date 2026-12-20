@@ -423,11 +423,13 @@ export async function addComment(
 /**
  * Resolve the `w:date` a new comment definition should carry. An explicit
  * `null` from the caller means "no `w:date`" and wins over `ctx.date`, exactly
- * as an explicit string does; `undefined` defers to the revision context and
- * then to the process clock inside `addCommentElement` (#961, #1103).
+ * as an explicit string does; `undefined` defers to the revision context, so
+ * a dateless context writes no `w:date` either, and without a context to the
+ * process clock inside `addCommentElement` (#961, #1103).
  */
 function resolveDefinitionDate(date: string | null | undefined, ctx?: RevisionContext): string | null | undefined {
-  return date === null ? null : (date ?? ctx?.date);
+  if (date !== undefined) return date;
+  return ctx ? ctx.date ?? null : undefined;
 }
 
 // ── Threaded replies ────────────────────────────────────────────────────

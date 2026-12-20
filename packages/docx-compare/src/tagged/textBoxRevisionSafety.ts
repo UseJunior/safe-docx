@@ -1,6 +1,5 @@
 import { createHash, RUN_PROPERTY_FRIENDLY_NAMES } from '@usejunior/docx-core';
 import {
-  formatDate,
   REVISION_WRAPPER_ELEMENT_NAME_SET,
   TRACKED_CHANGE_ELEMENT_NAMES,
 } from '@usejunior/docx-core/revisions';
@@ -65,6 +64,7 @@ import {
   createPropertyChangeRecordWith,
   createRunPropertyChangeRecord,
   createTrackChangeWrapper,
+  formatRevisionDate,
 } from './revisionWrapperEmission.js';
 
 const WORD_2010_NS = 'http://schemas.microsoft.com/office/word/2010/wordml';
@@ -4863,7 +4863,7 @@ async function spliceBodyTextBoxStory(
 export async function markTrackedTextBoxLifecycles(
   compared: Buffer,
   author: string,
-  date: Date,
+  date: Date | null,
   minimumRevisionId = 0,
   ancillaryPartPaths: readonly string[] = [],
 ): Promise<{ document: Buffer; insertedParagraphs: number; deletedParagraphs: number }> {
@@ -4911,7 +4911,7 @@ export async function markTrackedTextBoxLifecycles(
     ...preservedRoots,
   ]);
   state.nextId = Math.max(state.nextId, minimumRevisionId);
-  const dateString = formatDate(date);
+  const dateString = formatRevisionDate(date);
   let insertedParagraphs = 0;
   let deletedParagraphs = 0;
   for (const { path, document, trackedBoxes } of stories) {
@@ -4970,7 +4970,7 @@ function markLifecycleParagraph(
   paragraph: Element,
   markerTag: 'w:ins' | 'w:del',
   author: string,
-  dateString: string,
+  dateString: string | null,
   state: ReturnType<typeof createRevisionIdState>,
 ): void {
   addParagraphMarkRevisionMarker(
@@ -5022,7 +5022,7 @@ export async function markInsertedAncillaryStoryParagraphs(
   storyDocument: Buffer,
   preservedPackage: Buffer,
   author: string,
-  date: Date,
+  date: Date | null,
   minimumRevisionId = 0,
   options: LifecycleMarkingOptions = {},
 ): Promise<{ document: Buffer; markedParagraphs: number; markedRows: number; displacedParagraphs: number; displacedRows: number }> {
@@ -5052,7 +5052,7 @@ export async function markDeletedAncillaryStoryParagraphs(
   storyDocument: Buffer,
   preservedPackage: Buffer,
   author: string,
-  date: Date,
+  date: Date | null,
   minimumRevisionId = 0,
   options: LifecycleMarkingOptions = {},
 ): Promise<{ document: Buffer; markedParagraphs: number; markedRows: number; displacedParagraphs: number; displacedRows: number }> {
@@ -5130,7 +5130,7 @@ function trackFinalParagraphPropertiesAgainstBlank(
   body: Element,
   markerTag: 'w:ins' | 'w:del',
   author: string,
-  dateString: string,
+  dateString: string | null,
   state: ReturnType<typeof createRevisionIdState>,
 ): void {
   const paragraph = finalStoryParagraph(body);
@@ -5220,7 +5220,7 @@ function markLifecycleRow(
   row: Element,
   markerTag: 'w:ins' | 'w:del',
   author: string,
-  dateString: string,
+  dateString: string | null,
   state: ReturnType<typeof createRevisionIdState>,
 ): boolean {
   const document = row.ownerDocument!;
@@ -5485,7 +5485,7 @@ function finishReplacementFinalParagraph(
   deleted: Element | undefined,
   inserted: Element | undefined,
   author: string,
-  dateString: string,
+  dateString: string | null,
   state: ReturnType<typeof createRevisionIdState>,
 ): void {
   const isW = (element: Element | undefined, ...names: string[]): element is Element =>
@@ -5533,7 +5533,7 @@ function joinReplacementFinalParagraph(
   deleted: Element | undefined,
   inserted: Element | undefined,
   author: string,
-  dateString: string,
+  dateString: string | null,
   state: ReturnType<typeof createRevisionIdState>,
 ): void {
   const isW = (element: Element | undefined, ...names: string[]): element is Element =>
@@ -5631,7 +5631,7 @@ async function markLifecycleAncillaryStoryParagraphs(
   storyDocument: Buffer,
   preservedPackage: Buffer,
   author: string,
-  date: Date,
+  date: Date | null,
   minimumRevisionId: number,
   markerTag: 'w:ins' | 'w:del',
   options: LifecycleMarkingOptions = {},
@@ -5654,7 +5654,7 @@ async function markLifecycleAncillaryStoryParagraphs(
   }
   const state = createRevisionIdState(preservedRoots);
   state.nextId = Math.max(state.nextId, minimumRevisionId);
-  const dateString = formatDate(date);
+  const dateString = formatRevisionDate(date);
   // Nested text-box paragraphs are marked on their own; every other paragraph
   // in the story (direct, table cell, block-level sdt) is marked here and
   // counted as one represented range. Every table row, nested ones included,

@@ -1,25 +1,22 @@
-import { appendAll, compareCodeUnits, DocxArchive, OOXML, parseXml, serializeXml } from '@usejunior/docx-core';
+import { appendAll, compareCodeUnits, DocxArchive, OOXML, parseXml } from '@usejunior/docx-core';
 import type { UnrepresentedChange, UnrepresentedChangeKind, UnrepresentedNumberingChange } from '../compare-types.js';
-import { revisionStoryPartPaths } from './revisionMarkup.js';
 import { sectionIndexOf } from './picturePayload.js';
 import {
   SLOTS,
-  adoptMarkupCompatibility,
   canonical,
-  definitionPartPaths,
   children,
-  highestRevisionId,
   mainStoryRelatedPartPath,
   originalPropertyRecord,
   rejectedProperties,
   wChild,
+  writeDefinitionRecords,
+  type PendingDefinitionRecord,
   type PropertySlot,
   type StyleDefinitionRevisionOptions,
 } from './styleDefinitionRevisions.js';
 
 const W = OOXML.W_NS;
 const NUMBERING_RELATIONSHIP_TYPE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering';
-const XML_DECLARATION = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
 
 /** CT_Lvl children before `w:pPr`, in schema order; none of them takes a revision record. */
 const LEVEL_UNTRACKED_ORDER = [
@@ -124,8 +121,6 @@ function ensureLevelContainer(level: Element, slot: PropertySlot): Element {
   return container;
 }
 
-interface PendingRecord { level: Element; slot: PropertySlot; record: Element }
-
 interface Finding {
   kind: UnrepresentedChangeKind;
   detail: Omit<UnrepresentedNumberingChange, 'partPath'>;
@@ -139,8 +134,7 @@ function compareLevels(
   originalLevel: Element,
   comparedLevel: Element,
   comparedDocument: Document,
-  options: StyleDefinitionRevisionOptions,
-  pending: PendingRecord[],
+  pending: PendingDefinitionRecord[],
 ): string[] {
   const differing: string[] = [];
   const known = new Set([...LEVEL_UNTRACKED_ORDER, 'pPr', 'rPr']);
@@ -168,9 +162,9 @@ function compareLevels(
     const comparedProperties = wChild(comparedLevel, slot.container);
     if (rejectedProperties(originalProperties, slot) === rejectedProperties(comparedProperties, slot)) continue;
     pending.push({
-      level: comparedLevel,
+      host: comparedLevel,
       slot,
-      record: originalPropertyRecord(comparedDocument, originalProperties, comparedProperties, slot, options),
+      source: originalPropertyRecord(comparedDocument, originalProperties, comparedProperties, slot),
     });
   }
   return differing;
@@ -181,8 +175,7 @@ function compareLevelSets(
   originalHolder: Element,
   comparedHolder: Element,
   comparedDocument: Document,
-  options: StyleDefinitionRevisionOptions,
-  pending: PendingRecord[],
+  pending: PendingDefinitionRecord[],
   report: (kind: UnrepresentedChangeKind, ilvl: string | undefined, elements: string[]) => void,
 ): void {
   const originalLevels = keyed(originalHolder, 'lvl', 'ilvl');
@@ -207,7 +200,7 @@ function compareLevelSets(
       }
       continue;
     }
-    const differing = compareLevels(originalLevel, comparedLevel, comparedDocument, options, pending);
+    const differing = compareLevels(originalLevel, comparedLevel, comparedDocument, pending);
     if (differing.length > 0) report('changed', ilvl, differing);
   }
 }
@@ -309,7 +302,7 @@ export async function trackNumberingDefinitionChanges(
   const isNumbering = (root: Element) => root.namespaceURI === W && root.localName === 'numbering';
   if (!isNumbering(originalRoot) || !isNumbering(comparedRoot)) return unchanged;
 
-  const pending: PendingRecord[] = [];
+  const pending: PendingDefinitionRecord[] = [];
   const findings: Finding[] = [];
 
   const originalAbstracts = keyed(originalRoot, 'abstractNum', 'abstractNumId');
@@ -342,7 +335,7 @@ export async function trackNumberingDefinitionChanges(
       canonicalElement(wChild(originalAbstract, name)) !== canonicalElement(wChild(comparedAbstract, name)))
       .map((name) => `w:${name}`);
     if (differing.length > 0) report('changed', undefined, differing);
-    compareLevelSets(originalAbstract, comparedAbstract, comparedDocument, options, pending, report);
+    compareLevelSets(originalAbstract, comparedAbstract, comparedDocument, pending, report);
   }
 
   for (const [numId, comparedNum] of comparedNums) {
@@ -396,7 +389,7 @@ export async function trackNumberingDefinitionChanges(
         continue;
       }
       if (originalLevel && comparedLevel) {
-        appendAll(elements, compareLevels(originalLevel, comparedLevel, comparedDocument, options, pending));
+        appendAll(elements, compareLevels(originalLevel, comparedLevel, comparedDocument, pending));
       }
       if (elements.length > 0) report('changed', ilvl, elements);
     }
@@ -406,23 +399,9 @@ export async function trackNumberingDefinitionChanges(
 
   let document = compared;
   if (pending.length > 0) {
-    adoptMarkupCompatibility(originalRoot, comparedRoot, pending.map(({ record }) => record));
-    let maximum = await highestRevisionId(
-      comparedArchive,
-      [...await revisionStoryPartPaths(comparedArchive), ...await definitionPartPaths(comparedArchive), comparedPath],
-      new Map([[comparedPath, comparedRoot]]),
+    document = await writeDefinitionRecords(
+      comparedArchive, comparedPath, comparedDocument, originalRoot, pending, ensureLevelContainer, options,
     );
-    for (const { level, slot, record } of pending) {
-      const container = ensureLevelContainer(level, slot);
-      const stale = wChild(container, slot.change);
-      if (stale) container.removeChild(stale);
-      maximum += 1n;
-      record.setAttributeNS(W, 'w:id', maximum.toString());
-      container.appendChild(record);
-    }
-    const serialized = serializeXml(comparedDocument);
-    comparedArchive.setFile(comparedPath, serialized.startsWith('<?xml') ? serialized : XML_DECLARATION + serialized);
-    document = await comparedArchive.save();
   }
 
   const sectionIndexFor = numberingFindingLocator(comparedNums, await comparedArchive.getDocumentXml());

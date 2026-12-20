@@ -23,7 +23,8 @@ const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
 export interface NoteDefinitionComparisonOptions {
   author: string;
-  date: Date;
+  /** The revision date; `null` writes revisions without `w:date`. */
+  date: Date | null;
   formatDetection?: FormatDetectionSettings;
   /**
    * Receives the definition's content-control property changes (a changed

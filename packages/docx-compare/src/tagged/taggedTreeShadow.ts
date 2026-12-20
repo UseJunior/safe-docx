@@ -1,5 +1,6 @@
 import { createHash } from '@usejunior/docx-core';
-import { formatDate, REVISION_WRAPPER_ELEMENT_NAME_SET } from '@usejunior/docx-core/revisions';
+import { REVISION_WRAPPER_ELEMENT_NAME_SET } from '@usejunior/docx-core/revisions';
+import { formatRevisionDate } from './revisionWrapperEmission.js';
 import { XMLSerializer } from '@xmldom/xmldom';
 import {
   childElements,
@@ -47,7 +48,8 @@ export interface TaggedTreeShadowInput {
   revisedXml: string;
   legacyXml: string;
   author: string;
-  date: Date;
+  /** The revision date; `null` writes revisions without `w:date`. */
+  date: Date | null;
   fixtureIdentity?: string;
   detectFormatChanges?: boolean;
   detectMoves?: boolean;
@@ -667,7 +669,7 @@ export function buildTaggedTreePublication(
     constructed.tree,
     createPreservePlan(original, revised, constructed.tree, {
       author: input.author,
-      date: formatDate(input.date),
+      date: formatRevisionDate(input.date),
     }, input.minimumRevisionId),
     { moves: constructed.moves, retainComparisonRevisionMarkers: true, revisionGrouping: input.revisionGrouping },
   );

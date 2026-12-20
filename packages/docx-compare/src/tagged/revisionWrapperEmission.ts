@@ -9,7 +9,23 @@ import {
   createRevisionContext,
   createRevisionIdState,
   createTableGridChangeRecord,
+  formatDate,
 } from '@usejunior/docx-core/revisions';
+
+/**
+ * The `w:date` string the comparison writes for `date`, or `null` for a
+ * dateless comparison (`CompareOptions.date: null`). Every helper below takes
+ * the result: a string is written unchanged, and `null` builds the revision
+ * through a dateless docx-core revision context, which leaves `w:date` out
+ * (move-range start markers excepted: docx-core gives them the epoch date
+ * their schema type requires).
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+ */
+export function formatRevisionDate(date: Date | null): string | null {
+  return date === null ? null : formatDate(date);
+}
 
 /**
  * A fresh, empty `w:ins`, `w:del`, `w:moveFrom` or `w:moveTo` element in
@@ -19,9 +35,10 @@ import {
  * The identifier is the one the caller already holds (a comparison revision
  * or the comparison's own gap-filling allocator); the emitter's id state is
  * seeded with it and used for this one allocation. `date` is an already
- * formatted string and is written unchanged; the emitter would format a
+ * formatted string and is written unchanged, or `null`, which leaves
+ * `w:date` out (see {@link formatRevisionDate}); the emitter would format a
  * `Date` or substitute the current time for a missing one, which is why this
- * helper accepts a string only. The caller places the element and adds any
+ * helper accepts no `Date`. The caller places the element and adds any
  * private marker attributes after it.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
@@ -35,7 +52,7 @@ export function createTrackChangeWrapper(
   kind: 'ins' | 'del' | 'moveFrom' | 'moveTo',
   id: number,
   author: string,
-  date: string,
+  date: string | null,
 ): WmlElement {
   return createRevisionContainer(
     document,
@@ -64,7 +81,7 @@ export function createRunPropertyChangeRecord(
   snapshot: Element,
   id: number,
   author: string,
-  date: string,
+  date: string | null,
 ): WmlElement {
   return buildRPrChangeElement(
     snapshot,
@@ -90,7 +107,7 @@ export function createRowPropertyChangeRecord(
   rowProperties: Element,
   id: number,
   author: string,
-  date: string,
+  date: string | null,
 ): WmlElement {
   return buildTrPrChangeElement(
     rowProperties,
@@ -132,7 +149,7 @@ export function createPropertyChangeRecordWith(
   kind: Parameters<typeof createPropertyChangeRecord>[1],
   id: number,
   author: string,
-  date: string,
+  date: string | null,
 ): WmlElement {
   return createPropertyChangeRecord(
     document,
@@ -165,7 +182,7 @@ export function createMoveRangeStartWith(
   id: number,
   name: string,
   author: string,
-  date: string,
+  date: string | null,
 ): WmlElement {
   return createMoveRangeStart(
     document,
@@ -198,7 +215,7 @@ export function createCustomXmlRangeStartWith(
   kind: Parameters<typeof createCustomXmlRangeStart>[1],
   id: number,
   author: string,
-  date: string,
+  date: string | null,
 ): WmlElement {
   return createCustomXmlRangeStart(
     document,
@@ -222,10 +239,10 @@ export function createCustomXmlRangeStartWith(
  * @see https://github.com/UseJunior/safe-docx/issues/1911
  */
 export function createTableGridChangeRecordWith(document: Document, id: number): WmlElement {
-  // The builder reads only the id state; author and date are placeholders,
-  // given explicitly so that no current time is formatted.
+  // The builder reads only the id state; the author is a placeholder and the
+  // context is dateless, so that no current time is formatted.
   return createTableGridChangeRecord(
     document,
-    createRevisionContext({ author: '', date: '', idState: createRevisionIdState(id) }),
+    createRevisionContext({ author: '', date: null, idState: createRevisionIdState(id) }),
   ) as WmlElement;
 }

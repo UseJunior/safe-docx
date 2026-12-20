@@ -1,13 +1,14 @@
 /**
- * A comparison tells its own revisions from preserved ones exactly
+ * When identifiers collide across parts, revisions with the comparison's
+ * author and date keep theirs and other copies are renumbered
  * (production-hardening plan Step 3.1).
  *
- * When identifiers collide across parts, the comparison's own revisions keep
- * theirs and preserved copies are renumbered. It used to recognize its own by
- * author and date, so comparing a redline again with the same author and
- * date took the first run's revisions for its own. Every comparison now
- * stamps a placeholder date that occurs in neither input and replaces it at
- * the end; author and placeholder identify exactly what this run wrote.
+ * The comparison writes its revisions with their final date from the start
+ * (no placeholder date that is replaced at the end, #1911), so a redline
+ * compared again with the same author and date has preserved revisions that
+ * match too. That decides only which of two revisions sharing an identifier
+ * keeps it: every identifier in the published package is still unique, and
+ * the package reads the same either way.
  */
 
 import JSZip from 'jszip';
@@ -46,8 +47,8 @@ async function revisionElements(document: Buffer): Promise<Element[]> {
     REVISION_NAMES.has(element.localName ?? '') && element.getAttribute('w:id') !== null);
 }
 
-describe('the comparison recognizes its own revisions', () => {
-  test('a redline compared again with the same author and date: preserved revisions are not taken for new ones', async () => {
+describe('the comparison keeps the identifiers of revisions with its author and date', () => {
+  test('a redline compared again with the same author and date publishes unique identifiers and the real date', async () => {
     const [a, b, c] = await Promise.all([
       buildDocxFromBodyXml(paragraph('Alpha one stays.') + paragraph('Closing text.')),
       buildDocxFromBodyXml(paragraph('Alpha two stays.') + paragraph('Closing text.')),
@@ -62,14 +63,36 @@ describe('the comparison recognizes its own revisions', () => {
     const second = await compareDocuments(first.document, c, { author: AUTHOR, date: DATE });
     const main = captured.calls.at(-1)!;
     expect(main.keep).toBeDefined();
-    // Not one of the first run's revisions, same author and date, counts as the second run's own...
-    expect(preserved.filter((element) => main.keep!(element)).map((element) => `${element.localName}#${element.getAttribute('w:id')}`)).toEqual([]);
-    // ...while the second run's own revisions do.
+    // The second run's own revisions are kept first; so are the first run's,
+    // which carry the same author and date.
     expect((await revisionElements(main.document)).some((element) => main.keep!(element))).toBe(true);
+    expect(preserved.every((element) => main.keep!(element))).toBe(true);
 
     // The published package carries the real date only, and unique identifiers.
     const dates = new Set((await revisionElements(second.document)).map((element) => element.getAttribute('w:date')));
     expect(dates).toEqual(new Set(['2026-03-04T05:06:07Z']));
+    expect(await duplicateRevisionIdsInPackage(second.document)).toEqual([]);
+  }, 120_000);
+
+  test('under date: null, the revisions with the author and no date are the ones kept first', async () => {
+    const [a, b, c] = await Promise.all([
+      buildDocxFromBodyXml(paragraph('Alpha one stays.') + paragraph('Closing text.')),
+      buildDocxFromBodyXml(paragraph('Alpha two stays.') + paragraph('Closing text.')),
+      buildDocxFromBodyXml(paragraph('Alpha two stays.') + paragraph('Closing text, amended.')),
+    ]);
+    const first = await compareDocuments(a, b, { author: AUTHOR, date: DATE });
+    const preserved = await revisionElements(first.document);
+    expect(preserved.length).toBeGreaterThan(0);
+
+    captured.calls.length = 0;
+    const second = await compareDocuments(first.document, c, { author: AUTHOR, date: null });
+    const main = captured.calls.at(-1)!;
+    // The first run's revisions carry a date, so they are not taken for the second run's.
+    expect(preserved.filter((element) => main.keep!(element))).toEqual([]);
+    const published = await revisionElements(second.document);
+    expect(published.filter((element) => !element.hasAttribute('w:date')).length).toBeGreaterThan(0);
+    expect(published.filter((element) => !element.hasAttribute('w:date')).every((element) => main.keep!(element))).toBe(true);
+    expect(new Set(published.map((element) => element.getAttribute('w:date')).filter((date) => date))).toEqual(new Set(['2026-03-04T05:06:07Z']));
     expect(await duplicateRevisionIdsInPackage(second.document)).toEqual([]);
   }, 120_000);
 });
