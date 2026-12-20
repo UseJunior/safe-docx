@@ -500,6 +500,30 @@ describe('list definitions that differ between the two documents (#1644)', () =>
       expect(formatUnrepresentedChangeWarnings(result.unrepresentedChanges)[4]).toContain('list instance 12, level 0 (w:lvlOverride)');
     });
 
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+    test('writes each new record with id, author and date in order, and no date when there is none', async () => {
+      const originalBody = abstract('2', lvl('0', '<w:pPr><w:ind w:left="100"/></w:pPr><w:rPr><w:b/></w:rPr>'), 'CCCC0000') + num('9', bind('2'));
+      const revisedBody = abstract('2', lvl('0', '<w:pPr><w:ind w:left="200"/></w:pPr><w:rPr><w:i/></w:rPr>'), 'CCCC0000') + num('9', bind('2'));
+      const original = await build(() => part(originalBody));
+      const revised = await build(() => part(revisedBody));
+      for (const date of [RECORD_OPTIONS.date, null, undefined]) {
+        const result = await trackNumberingDefinitionChanges(original, revised, { author: 'Comparison', date });
+        const root = parseXml(await numberingOf(result.document));
+        const records = ['pPrChange', 'rPrChange'].flatMap((name) => Array.from(root.getElementsByTagNameNS(W, name)));
+        expect(records).toHaveLength(2);
+        const ids = records.map((record) => Number(record.getAttributeNS(W, 'id')));
+        expect(new Set(ids).size).toBe(2);
+        for (const record of records) {
+          expect(Array.from(record.attributes).map((attribute) => attribute.name)).toEqual(
+            date ? ['w:id', 'w:author', 'w:date'] : ['w:id', 'w:author'],
+          );
+          expect(record.getAttributeNS(W, 'author')).toBe('Comparison');
+          if (date) expect(record.getAttributeNS(W, 'date')).toBe('2026-01-01T00:00:00Z');
+        }
+      }
+    });
+
     test('returns the revised package untouched when there is nothing to compare', async () => {
       const same = abstract('0', lvl('0'), 'AAAA0000') + num('9', bind('0'));
       // Identical parts.

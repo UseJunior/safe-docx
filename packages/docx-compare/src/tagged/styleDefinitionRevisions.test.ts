@@ -210,6 +210,27 @@ describe('style references that resolve to different definitions on each side (#
     60000,
   );
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  test('writes new records with the comparison author and date, and without a date under date: null', async () => {
+    const original = await build(ORIGINAL, 'footnote', 'old');
+    const revised = await build(REVISED, 'footnote', 'new');
+    for (const date of [new Date('2026-03-04T05:06:07Z'), null]) {
+      const result = await compareDocumentsAtomizer(original, revised, { author: 'Style Author', date, moveDetection: { detectMoves: false } });
+      const styles = await expectProjections(result.document, original, revised);
+      const root = parseXml(styles);
+      const records = ['pPrChange', 'rPrChange'].flatMap((name) => Array.from(root.getElementsByTagNameNS(W, name)));
+      expect(records).toHaveLength(3);
+      for (const record of records) {
+        expect(Array.from(record.attributes).map((attribute) => attribute.name)).toEqual(
+          date ? ['w:id', 'w:author', 'w:date'] : ['w:id', 'w:author'],
+        );
+        expect(record.getAttributeNS(W, 'author')).toBe('Style Author');
+        if (date) expect(record.getAttributeNS(W, 'date')).toBe('2026-03-04T05:06:07Z');
+      }
+    }
+  }, 60000);
+
   test('records nothing when format detection is off', async () => {
     const original = await build(ORIGINAL, 'footnote', 'old');
     const revised = await build(REVISED, 'footnote', 'new');
