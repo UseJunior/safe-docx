@@ -151,7 +151,8 @@ describe('managed session revision readiness', () => {
       const scan = vi.spyOn(session.doc, 'getRevisionSeedDocuments');
       expect((await manager.mutateSession(session, async candidate => {
         const ctx = await getRevisionContextForSession(candidate, template);
-        expect(allocateRevisionId(ctx!.idState)).toBe(1);
+        // The caller's counter starts at 1, which the paragraph bookmark holds.
+        expect(allocateRevisionId(ctx!.idState)).toBe(FIRST_FREE);
         expect(template.idState.nextId).toBe(1);
         if (outcome === 'success') candidate.doc.insertParagraph({ positionalAnchorNodeId: id, relativePosition: 'AFTER', newText: 'Caller edit' }, ctx);
         return outcome === 'failure' ? err('INJECTED', 'discard caller state') : ok();
@@ -162,6 +163,21 @@ describe('managed session revision readiness', () => {
       expect(managed!.idState.nextId).toBe(78);
       expect(scan).toHaveBeenCalledTimes(1);
     }
+  });
+
+  test('legacy caller-seeded contexts keep both the scanned and the caller reservations', async () => {
+    const { session } = await setup();
+    session.aiAuthor = null;
+    const template = createRevisionContext({
+      author: 'Caller',
+      idState: createRevisionIdState(Number.MAX_SAFE_INTEGER),
+    });
+    reserveRevisionId(template.idState, String(FIRST_FREE));
+    const ctx = await getRevisionContextForSession(session, template);
+    // At the ceiling the state restarts from 1, skipping the bookmark's 1 and the caller's reservation.
+    expect([allocateRevisionId(ctx!.idState), allocateRevisionId(ctx!.idState)])
+      .toEqual([Number.MAX_SAFE_INTEGER, FIRST_FREE + 1]);
+    expect(template.idState.reserved).toEqual(new Set([String(FIRST_FREE)]));
   });
 
   test('failure during final candidate invalidation cannot publish tentative allocations', async () => {
