@@ -2131,7 +2131,7 @@ type: "insertion" | "deletion" | "move" | "format"
 
 ```ts
 author: string
-date: string
+date?: string | undefined
 idState: RevisionIdState
 ```
 
@@ -2139,7 +2139,7 @@ idState: RevisionIdState
 
 ```ts
 author: string
-date?: string | Date | undefined
+date?: string | Date | null | undefined
 idState?: RevisionIdState | undefined
 ```
 
@@ -5581,7 +5581,7 @@ ReadonlySet<string>
 
 ```ts
 author: string
-date: string
+date?: string | undefined
 idState: RevisionIdState
 ```
 
@@ -5589,7 +5589,7 @@ idState: RevisionIdState
 
 ```ts
 author: string
-date?: string | Date | undefined
+date?: string | Date | null | undefined
 idState?: RevisionIdState | undefined
 ```
 

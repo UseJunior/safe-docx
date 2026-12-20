@@ -1,7 +1,7 @@
 import { DocxArchive, OOXML, findRelatedPartPath, parseXml, serializeXml } from '@usejunior/docx-core';
-import { formatDate } from '@usejunior/docx-core/revisions';
 import type { UnrepresentedChange, UnrepresentedStyleChange } from '../compare-types.js';
-import { revisionStoryPartPaths } from './revisionMarkup.js';
+import { allocateRevisionId, createRevisionIdState, revisionStoryPartPaths, type RevisionIdState } from './revisionMarkup.js';
+import { createPropertyChangeRecordWith, formatRevisionDate } from './revisionWrapperEmission.js';
 
 const W = OOXML.W_NS;
 const STYLES_RELATIONSHIP_TYPE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles';
@@ -13,7 +13,8 @@ const XML_DECLARATION = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 
 export interface StyleDefinitionRevisionOptions {
   author: string;
-  date?: Date;
+  /** The records' `w:date`; `null` or left out writes records without one. */
+  date?: Date | null;
 }
 
 /**
@@ -128,26 +129,26 @@ function ensureContainer(host: Element, slot: PropertySlot): Element {
 }
 
 /**
- * The change record a revised property container gets so that Reject shows
- * the original's properties: the original's own record (with its author)
- * when the original carries one and the current properties are unchanged,
- * otherwise a new record holding the original's Reject projection. The
- * record's `w:id` is left for the caller to allocate.
+ * What a revised property container's change record is made from so that
+ * Reject shows the original's properties: the original's own record, when
+ * the original carries one and the current properties are unchanged
+ * (`carried`, imported with its author and date), otherwise the original's
+ * Reject projection (`snapshot`), for a new record built when its identifier
+ * is known ({@link writeDefinitionRecords}).
  */
+export type DefinitionRecordSource = { carried: Element } | { snapshot: Element };
+
+/** See {@link DefinitionRecordSource}. */
 export function originalPropertyRecord(
   comparedDocument: Document,
   originalProperties: Element | undefined,
   comparedProperties: Element | undefined,
   slot: PropertySlot,
-  options: StyleDefinitionRevisionOptions,
-): Element {
+): DefinitionRecordSource {
   const originalRecord = wChild(originalProperties, slot.change);
   if (originalRecord && canonical(originalProperties, slot.change) === canonical(comparedProperties, slot.change)) {
-    return comparedDocument.importNode(originalRecord, true) as Element;
+    return { carried: comparedDocument.importNode(originalRecord, true) as Element };
   }
-  const record = comparedDocument.createElementNS(W, `w:${slot.change}`);
-  record.setAttributeNS(W, 'w:author', options.author);
-  if (options.date) record.setAttributeNS(W, 'w:date', formatDate(options.date));
   const snapshot = comparedDocument.createElementNS(W, `w:${slot.container}`);
   const source = originalRecord ? wChild(originalRecord, slot.container) : originalProperties;
   for (const child of children(source)) {
@@ -156,8 +157,59 @@ export function originalPropertyRecord(
     carryCompatibilityBindings(child, copy);
     snapshot.appendChild(copy);
   }
-  record.appendChild(snapshot);
-  return record;
+  return { snapshot };
+}
+
+/** A record {@link writeDefinitionRecords} places in `host`'s `slot` container. */
+export interface PendingDefinitionRecord {
+  host: Element;
+  slot: PropertySlot;
+  source: DefinitionRecordSource;
+}
+
+/**
+ * Write the pending change records into the definition part at `partPath`
+ * (parsed as `partDocument`) and return the saved package. Each record
+ * replaces any record its container already holds. A carried record keeps its
+ * content and gets a new identifier; a new record is built by docx-core's
+ * property-change builder with the next identifier, `options.author` and
+ * `options.date`, and the snapshot appended. Identifiers come from
+ * {@link definitionRecordIdState}, so they stay unique across the package.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+ */
+export async function writeDefinitionRecords(
+  archive: DocxArchive,
+  partPath: string,
+  partDocument: Document,
+  originalRoot: Element,
+  pending: readonly PendingDefinitionRecord[],
+  ensureContainer: (host: Element, slot: PropertySlot) => Element,
+  options: StyleDefinitionRevisionOptions,
+): Promise<Buffer> {
+  const root = partDocument.documentElement;
+  adoptMarkupCompatibility(originalRoot, root, pending.map(({ source }) => 'carried' in source ? source.carried : source.snapshot));
+  const ids = await definitionRecordIdState(archive, partPath, root, pending.length);
+  const date = formatRevisionDate(options.date ?? null);
+  for (const { host, slot, source } of pending) {
+    const container = ensureContainer(host, slot);
+    const stale = wChild(container, slot.change);
+    if (stale) container.removeChild(stale);
+    const id = allocateRevisionId(ids);
+    let record: Element;
+    if ('carried' in source) {
+      record = source.carried;
+      record.setAttributeNS(W, 'w:id', String(id));
+    } else {
+      record = createPropertyChangeRecordWith(partDocument, slot.change, id, options.author, date);
+      record.appendChild(source.snapshot);
+    }
+    container.appendChild(record);
+  }
+  const serialized = serializeXml(partDocument);
+  archive.setFile(partPath, serialized.startsWith('<?xml') ? serialized : XML_DECLARATION + serialized);
+  return archive.save();
 }
 
 /** Markup Compatibility attributes whose values name namespace prefixes. */
@@ -309,35 +361,43 @@ export async function definitionPartPaths(archive: DocxArchive): Promise<string[
 }
 
 /**
- * The highest numeric `w:id` among the named parts, so a new record's
- * identifier stays unique across the package's revisions. A part in `live`
- * is read from that in-memory root instead of the archive. Read through the
- * parser so any legal spelling of the attribute (quote style, prefix, a
- * signed or zero-padded number) is counted by its value. Exact integers:
- * ST_DecimalNumber is xsd:integer, past Number's safe range.
+ * The identifier state new definition records in the part at `partPath`
+ * (read from `root`) are allocated from. Revision identifiers are unique
+ * across the package, so every numeric `w:id` in the stories and in the
+ * definition parts is held, read through the parser so any legal spelling of
+ * the attribute (quote style, prefix, a signed or zero-padded number) counts
+ * by its value. The first identifier is one above the highest held; when the
+ * `count` new identifiers would not fit below 2^53 there, allocation fills
+ * gaps from 1 instead, skipping every held identifier (ST_DecimalNumber is
+ * xsd:integer, and held identifiers can lie past Number's safe range).
  */
-export async function highestRevisionId(
+async function definitionRecordIdState(
   archive: DocxArchive,
-  paths: readonly string[],
-  live: ReadonlyMap<string, Element>,
-): Promise<bigint> {
+  partPath: string,
+  root: Element,
+  count: number,
+): Promise<RevisionIdState> {
+  const paths = [...await revisionStoryPartPaths(archive), ...await definitionPartPaths(archive), partPath];
+  const state = createRevisionIdState();
   let maximum = 0n;
   for (const path of new Set(paths)) {
-    const root = live.get(path) ?? await (async () => {
+    const partRoot = path === partPath ? root : await (async () => {
       const xml = await archive.getFile(path);
       return xml === null ? null : parseXml(xml).documentElement;
     })();
-    if (!root) continue;
-    for (const element of [root, ...Array.from(root.getElementsByTagName('*'))]) {
+    if (!partRoot) continue;
+    for (const element of [partRoot, ...Array.from(partRoot.getElementsByTagName('*'))]) {
       const value = element.getAttributeNS(W, 'id');
       if (!value) continue;
       const digits = value.trim().replace(/^\+/u, '');
       if (!/^-?\d+$/u.test(digits)) continue;
       const numeric = BigInt(digits);
+      state.usedRevisionIds.add(numeric.toString());
       if (numeric > maximum) maximum = numeric;
     }
   }
-  return maximum;
+  state.nextId = maximum < BigInt(Number.MAX_SAFE_INTEGER - count) ? Number(maximum) + 1 : 1;
+  return state;
 }
 
 export interface StyleDefinitionRevisionResult {
@@ -410,7 +470,7 @@ export async function styleDefinitionPass(
 
   const originalHosts = definitionHosts(originalRoot);
   const comparedHosts = definitionHosts(comparedRoot);
-  const pending: Array<{ host: Element; slot: PropertySlot; record: Element }> = [];
+  const pending: PendingDefinitionRecord[] = [];
   for (const [key, comparedHost] of comparedHosts) {
     const originalHost = originalHosts.get(key);
     if (!comparedHost || !originalHost) continue;
@@ -420,29 +480,14 @@ export async function styleDefinitionPass(
       const comparedProperties = wChild(comparedHost, slot.container);
       const target = rejectedProperties(originalProperties, slot);
       if (rejectedProperties(comparedProperties, slot) === target) continue;
-      const record = originalPropertyRecord(comparedDocument, originalProperties, comparedProperties, slot, options);
-      pending.push({ host: comparedHost, slot, record });
+      pending.push({ host: comparedHost, slot, source: originalPropertyRecord(comparedDocument, originalProperties, comparedProperties, slot) });
     }
   }
   if (pending.length === 0) return { document: compared, unrepresentedChanges, recordCount: 0 };
-  adoptMarkupCompatibility(originalRoot, comparedRoot, pending.map(({ record }) => record));
-
-  let maximum = await highestRevisionId(
-    comparedArchive,
-    [...await revisionStoryPartPaths(comparedArchive), ...await definitionPartPaths(comparedArchive), comparedPath],
-    new Map([[comparedPath, comparedRoot]]),
+  const document = await writeDefinitionRecords(
+    comparedArchive, comparedPath, comparedDocument, originalRoot, pending, ensureContainer, options,
   );
-  for (const { host, slot, record } of pending) {
-    const container = ensureContainer(host, slot);
-    const stale = wChild(container, slot.change);
-    if (stale) container.removeChild(stale);
-    maximum += 1n;
-    record.setAttributeNS(W, 'w:id', maximum.toString());
-    container.appendChild(record);
-  }
-  const serialized = serializeXml(comparedDocument);
-  comparedArchive.setFile(comparedPath, serialized.startsWith('<?xml') ? serialized : XML_DECLARATION + serialized);
-  return { document: await comparedArchive.save(), unrepresentedChanges, recordCount: pending.length };
+  return { document, unrepresentedChanges, recordCount: pending.length };
 }
 
 /**

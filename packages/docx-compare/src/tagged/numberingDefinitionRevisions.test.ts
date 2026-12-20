@@ -5,8 +5,10 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DocxDocument, parseXml } from '@usejunior/docx-core';
+import { DocxArchive, DocxDocument, parseXml } from '@usejunior/docx-core';
 import { compareDocumentsAtomizer } from './pipeline.js';
+import { revisionStoryPartPaths } from './revisionMarkup.js';
+import { duplicateRevisionIds, revisionIdOccurrences, type RevisionIdOccurrence } from '../testing/revisionIdUniqueness.js';
 import { trackNumberingDefinitionChanges } from './numberingDefinitionRevisions.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import { formatUnrepresentedChangeWarnings } from '../unrepresented-change-warnings.js';
@@ -402,6 +404,40 @@ describe('list definitions that differ between the two documents (#1644)', () =>
     },
   );
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  test(
+    'keeps revision identifiers unique across the stories, the styles part and the numbering part',
+    async () => {
+      // One comparison writes records into both definition parts and tracks a
+      // body edit: the numbering pass must hold the style pass's new
+      // identifiers, and both must hold the stories'.
+      const centered = (xml: string) => xml.replace(
+        '<w:qFormat/><w:rsid w:val="00FC693F"/></w:style>',
+        '<w:qFormat/><w:rsid w:val="00FC693F"/><w:pPr><w:jc w:val="center"/></w:pPr></w:style>');
+      const original = await build();
+      const revisedBase = await build(REVISE, '9', centered);
+      const zip = await JSZip.loadAsync(revisedBase);
+      const documentXml = await zip.file('word/document.xml')!.async('string');
+      expect(documentXml).toContain('$2,500,000.');
+      zip.file('word/document.xml', documentXml.replace('$2,500,000.', '$2,750,000.'));
+      const revised = await zip.generateAsync({ type: 'nodebuffer' });
+
+      const result = await compareDocumentsAtomizer(original, revised, OPTIONS);
+      const archive = await DocxArchive.load(result.document);
+      const definitionParts = ['word/styles.xml', NUMBERING];
+      const occurrences: RevisionIdOccurrence[] = [];
+      for (const part of [...await revisionStoryPartPaths(archive), ...definitionParts]) {
+        const xml = await archive.getFile(part);
+        if (xml) occurrences.push(...revisionIdOccurrences(xml, part));
+      }
+      for (const part of [...definitionParts, 'word/document.xml']) {
+        expect(occurrences.filter((occurrence) => occurrence.part === part).length, part).toBeGreaterThan(0);
+      }
+      expect(duplicateRevisionIds(occurrences)).toEqual([]);
+    },
+  );
+
   test('records and lists nothing when format detection is off', async () => {
     const original = await build();
     const revised = await build(REVISE);
@@ -498,6 +534,30 @@ describe('list definitions that differ between the two documents (#1644)', () =>
       // The override level's indent is recorded; nothing else is.
       expect(recordCount(await numberingOf(result.document))).toBe(1);
       expect(formatUnrepresentedChangeWarnings(result.unrepresentedChanges)[4]).toContain('list instance 12, level 0 (w:lvlOverride)');
+    });
+
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+    test('writes each new record with id, author and date in order, and no date when there is none', async () => {
+      const originalBody = abstract('2', lvl('0', '<w:pPr><w:ind w:left="100"/></w:pPr><w:rPr><w:b/></w:rPr>'), 'CCCC0000') + num('9', bind('2'));
+      const revisedBody = abstract('2', lvl('0', '<w:pPr><w:ind w:left="200"/></w:pPr><w:rPr><w:i/></w:rPr>'), 'CCCC0000') + num('9', bind('2'));
+      const original = await build(() => part(originalBody));
+      const revised = await build(() => part(revisedBody));
+      for (const date of [RECORD_OPTIONS.date, null, undefined]) {
+        const result = await trackNumberingDefinitionChanges(original, revised, { author: 'Comparison', date });
+        const root = parseXml(await numberingOf(result.document));
+        const records = ['pPrChange', 'rPrChange'].flatMap((name) => Array.from(root.getElementsByTagNameNS(W, name)));
+        expect(records).toHaveLength(2);
+        const ids = records.map((record) => Number(record.getAttributeNS(W, 'id')));
+        expect(new Set(ids).size).toBe(2);
+        for (const record of records) {
+          expect(Array.from(record.attributes).map((attribute) => attribute.name)).toEqual(
+            date ? ['w:id', 'w:author', 'w:date'] : ['w:id', 'w:author'],
+          );
+          expect(record.getAttributeNS(W, 'author')).toBe('Comparison');
+          if (date) expect(record.getAttributeNS(W, 'date')).toBe('2026-01-01T00:00:00Z');
+        }
+      }
     });
 
     test('returns the revised package untouched when there is nothing to compare', async () => {

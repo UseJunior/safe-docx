@@ -3,7 +3,9 @@
  * creates (#1495). ECMA-376 Part 1 §17.13.5.14 / §17.13.5.18: "If this
  * attribute is omitted, then no date information shall be associated with the
  * parent annotation type." Revisions already present in an input keep their
- * own dates.
+ * own dates. The comparison builds its revisions through a dateless docx-core
+ * revision context, which leaves `w:date` out and gives move-range start
+ * markers the epoch date their schema type requires.
  *
  * @see https://github.com/UseJunior/safe-docx/issues/1495
  */
@@ -18,10 +20,12 @@ import { DocxArchive, buildSyntheticDocx, parseXml } from '@usejunior/docx-core'
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 import { describe, expect, test } from 'vitest';
 import { compareDocuments, type CompareOptions } from './index.js';
-import { MOVE_RANGE_NEUTRAL_DATE } from './revisionDateOmission.js';
 import { acceptAllChanges, rejectAllChanges } from './tagged/trackChangesAcceptorAst.js';
 import { buildDocxWithDefaultFooter } from './testing/footer-story-fixture.js';
+import { buildDocxFromBodyXml } from './testing/ooxml-fixtures.js';
 
+/** The date docx-core's builders give a dateless move-range start marker (CT_MoveBookmark requires one). */
+const MOVE_RANGE_NEUTRAL_DATE = '1970-01-01T00:00:00Z';
 const FIXED_DATE = new Date('2026-03-04T05:06:07Z');
 const FIXED_STAMP = '2026-03-04T05:06:07Z';
 const PRIOR_STAMP = '2019-08-01T10:00:00Z';
@@ -89,6 +93,62 @@ async function footerPair(): Promise<{ original: Buffer; revised: Buffer }> {
     original: await buildDocxWithDefaultFooter('Body text stays the same here.', 'Confidential draft footer'),
     revised: await buildDocxWithDefaultFooter('Body text changes here.', 'Final executed footer'),
   };
+}
+
+const VML_NS = 'urn:schemas-microsoft-com:vml';
+const MOVE_RANGE_START_NAMES: ReadonlySet<string> = new Set(['moveFromRangeStart', 'moveToRangeStart']);
+const plainParagraph = (text: string): string => `<w:p><w:r><w:t xml:space="preserve">${text}</w:t></w:r></w:p>`;
+
+/** A VML text box added after an unchanged paragraph; its anchor paragraph keeps its text. */
+async function insertedTextBoxPair(): Promise<{ original: Buffer; revised: Buffer }> {
+  const lead = plainParagraph('The parties agree to the terms below.');
+  const box = '<w:p><w:r><w:t xml:space="preserve">Box: </w:t></w:r><w:r><w:pict>' +
+    '<v:shape id="tb1" style="width:200pt;height:50pt"><v:textbox><w:txbxContent>' +
+    plainParagraph('A brand new text box.') +
+    '</w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>';
+  const namespaces = { namespaces: { v: VML_NS } };
+  return {
+    original: await buildDocxFromBodyXml(lead + plainParagraph('Box: '), [], namespaces),
+    revised: await buildDocxFromBodyXml(lead + box, [], namespaces),
+  };
+}
+
+/** A footnote added to an unchanged paragraph. */
+async function insertedFootnotePair(): Promise<{ original: Buffer; revised: Buffer }> {
+  const paragraphs = ['The purchase price is ten dollars.', 'Governing law is Delaware.'];
+  return {
+    original: await buildSyntheticDocx({ paragraphs }),
+    revised: await buildSyntheticDocx({ paragraphs, footnoteOnParagraph: 0, footnoteText: 'A brand new footnote.' }),
+  };
+}
+
+/** The `w:ins` elements inside the main story's text-box content. */
+async function textBoxStoryInsertions(docx: Buffer): Promise<Element[]> {
+  const doc = parseXml(await (await DocxArchive.load(docx)).getDocumentXml());
+  return Array.from(doc.getElementsByTagNameNS(W_NS, 'txbxContent'))
+    .flatMap((content) => Array.from(content.getElementsByTagNameNS(W_NS, 'ins')));
+}
+
+/** The `w:ins` elements in the footnotes part. */
+async function footnoteInsertions(docx: Buffer): Promise<Element[]> {
+  const xml = await (await DocxArchive.load(docx)).getFile('word/footnotes.xml');
+  return xml === null ? [] : Array.from(parseXml(xml).getElementsByTagNameNS(W_NS, 'ins'));
+}
+
+/** Every element of every XML part that carries `w:date`. */
+async function datedElements(docx: Buffer): Promise<{ part: string; name: string; date: string }[]> {
+  const archive = await DocxArchive.load(docx);
+  const found: { part: string; name: string; date: string }[] = [];
+  for (const part of archive.listFiles().filter((name) => name.endsWith('.xml')).sort()) {
+    const xml = await archive.getFile(part);
+    if (xml === null) continue;
+    for (const element of Array.from(parseXml(xml).getElementsByTagName('*'))) {
+      if (element.hasAttributeNS(W_NS, 'date')) {
+        found.push({ part, name: element.localName ?? element.nodeName, date: element.getAttributeNS(W_NS, 'date') ?? '' });
+      }
+    }
+  }
+  return found;
 }
 
 async function runBoth(pair: { original: Buffer; revised: Buffer }, extra: CompareOptions = {}) {
@@ -178,6 +238,35 @@ describe('compareDocuments date: null', () => {
     400_000, // ~60 s locally; over 120 s under CI coverage instrumentation
   );
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  test(
+    'date: null leaves no w:date in any part for an inserted text box or an inserted footnote',
+    async () => {
+      // The text-box story and the note body are marked by their own
+      // lifecycle passes, apart from the main comparison; each must pass the
+      // caller's date on rather than the current time.
+      for (const [label, pair, storyRevisions] of [
+        ['text box', await insertedTextBoxPair(), textBoxStoryInsertions],
+        ['footnote', await insertedFootnotePair(), footnoteInsertions],
+      ] as const) {
+        {
+          const dateless = (await compareDocuments(pair.original, pair.revised, { date: null })).document;
+          expect((await storyRevisions(dateless)).length, label).toBeGreaterThan(0);
+          const unexpected = (await datedElements(dateless)).filter(({ name, date }) =>
+            !(MOVE_RANGE_START_NAMES.has(name) && date === MOVE_RANGE_NEUTRAL_DATE));
+          expect(unexpected, label).toEqual([]);
+        }
+        {
+          const dated = (await compareDocuments(pair.original, pair.revised, { date: FIXED_DATE })).document;
+          const marked = await storyRevisions(dated);
+          expect(marked.length, label).toBeGreaterThan(0);
+          for (const revision of marked) expect(revision.getAttributeNS(W_NS, 'date'), label).toBe(FIXED_STAMP);
+        }
+      }
+    },
+  );
+
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
   test(
@@ -196,7 +285,7 @@ describe('compareDocuments date: null', () => {
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
   test(
-    'a pre-existing date written with a character reference is not mistaken for a generated one',
+    'a pre-existing date written with a character reference is kept under date: null',
     async () => {
       const pair = await (async () => {
         const base = await notesPair();
@@ -217,7 +306,7 @@ describe('compareDocuments date: null', () => {
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
   test(
-    'an out-of-range character reference inside an XML comment does not break the collision scan',
+    'an out-of-range character reference inside an XML comment does not break a dateless comparison',
     async () => {
       const pair = await (async () => {
         const base = await footerPair();
@@ -234,7 +323,7 @@ describe('compareDocuments date: null', () => {
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
   test(
-    'an author whose name spells the placeholder date attribute is kept intact',
+    'an author whose name spells a date attribute is kept intact',
     async () => {
       const pair = await footerPair();
       const author = "Reviewer w:date='1901-01-01T00:00:00Z'";

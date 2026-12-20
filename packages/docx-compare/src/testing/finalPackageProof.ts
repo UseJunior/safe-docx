@@ -4,8 +4,8 @@
  *
  * The built-in publication gate (`tagged/pipeline.ts`) proves Accept/Reject
  * parity on the projected main story before header/footer and text-box
- * stories are spliced in, revision ids are renumbered package-wide, style
- * revisions are written and placeholder dates are stripped. This helper runs
+ * stories are spliced in, revision ids are renumbered package-wide and style
+ * revisions are written. This helper runs
  * after all of that, on the returned package:
  *
  * 1. Accept All of the output must reproduce the revised document, and Reject

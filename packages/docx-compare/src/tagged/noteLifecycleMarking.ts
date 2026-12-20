@@ -1,6 +1,6 @@
 import { XMLSerializer } from '@xmldom/xmldom';
 import { DocxArchive, OOXML, parseXml } from '@usejunior/docx-core';
-import { formatDate } from '@usejunior/docx-core/revisions';
+import { formatRevisionDate } from './revisionWrapperEmission.js';
 import { AncillaryStorySafetyError, canonicalNoteId } from './ancillaryFieldSafety.js';
 import { separateRepeatedNoteReferences } from './noteReferenceIdentity.js';
 import { createRevisionIdState, wrapRunWithTrackChange } from './revisionMarkup.js';
@@ -142,7 +142,7 @@ function markLifecycleNoteRuns(
   entry: Element,
   markerTag: 'w:ins' | 'w:del',
   author: string,
-  dateString: string,
+  dateString: string | null,
   state: ReturnType<typeof createRevisionIdState>,
 ): void {
   // Document order visits the carrier first. Its wrapper cannot own the
@@ -213,7 +213,8 @@ export async function markLifecycleNoteBodies(options: {
   /** Result note ID to pre-separation ID, per kind, for copied references. */
   noteReferenceSourceIds?: ReadonlyMap<'footnote' | 'endnote', ReadonlyMap<string, string>>;
   author: string;
-  date: Date;
+  /** The revision date; `null` writes revisions without `w:date`. */
+  date: Date | null;
   minimumRevisionId?: number;
 }): Promise<NoteLifecycleMarks> {
   const document = parseXml(options.documentXml);
@@ -273,7 +274,7 @@ export async function markLifecycleNoteBodies(options: {
   }
   const state = createRevisionIdState(preservedRoots);
   state.nextId = Math.max(state.nextId, options.minimumRevisionId ?? 0);
-  const dateString = formatDate(options.date);
+  const dateString = formatRevisionDate(options.date);
   for (const target of targets) {
     const marked = new Map<string, 'inserted' | 'deleted'>();
     marks.set(target.kind, marked);

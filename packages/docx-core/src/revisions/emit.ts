@@ -42,21 +42,42 @@ const SECTPR_BASE_ATTRIBUTE_NAMES = new Set([
 
 /**
  * Serialized metadata shared by tracked-change emitters.
+ *
+ * `date` is the `w:date` value every revision built from the context carries.
+ * A context without a date builds dateless revisions: `w:date` is optional on
+ * every revision whose schema type is `CT_TrackChange` or derives from it, so
+ * the builders leave the attribute out. The move-range start markers are the
+ * exception, because their type `CT_MoveBookmark` requires `w:date`; see
+ * `createMoveRangeStart`.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
  */
 export interface RevisionContext {
   author: string;
-  date: string;
+  date?: string;
   idState: RevisionIdState;
 }
 
 /**
  * Options for constructing a revision context.
+ *
+ * `date` is a `Date` (formatted with `formatDate`), an already formatted
+ * string (written as given), `null` for dateless revisions, or `undefined`
+ * for the current time.
  */
 export interface RevisionContextOptions {
   author: string;
-  date?: Date | string;
+  date?: Date | string | null;
   idState?: RevisionIdState;
 }
+
+/**
+ * The `w:date` a move-range start marker built from a dateless context
+ * carries. `CT_MoveBookmark` requires the attribute, so a dateless marker
+ * gets the Unix epoch, which records nothing about when the revision was made.
+ */
+const DATELESS_MOVE_RANGE_START_DATE = '1970-01-01T00:00:00Z';
 
 /**
  * Format a revision timestamp as OOXML-friendly ISO 8601.
@@ -78,9 +99,18 @@ export function escapeXmlAttr(text: string): string {
 
 /**
  * Create a reusable revision context for tracked-change emission.
+ *
+ * Without `options.date` the context carries the current time. With
+ * `date: null` it carries no date, and every builder in this module writes
+ * its revision without `w:date` (move-range start markers excepted, see
+ * `createMoveRangeStart`).
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
  */
 export function createRevisionContext(options: RevisionContextOptions): RevisionContext {
   const { author, date, idState = createRevisionIdState() } = options;
+  if (date === null) return { author, idState };
   return {
     author,
     date: typeof date === 'string' ? date : formatDate(date ?? new Date()),
@@ -96,7 +126,8 @@ export function createRevisionContext(options: RevisionContextOptions): Revision
  * As run-level containers all four kinds are `CT_RunTrackChange`, and the same
  * element names serve as paragraph-mark and table-row markers typed
  * `CT_TrackChange`, its base. Either way each carries the same `w:id`,
- * `w:author` and `w:date` attributes, set in that order. The id is allocated
+ * `w:author` and `w:date` attributes, set in that order; `w:date` is optional
+ * in both types and left out when `ctx` has no date. The id is allocated
  * from `ctx.idState`; the element is created on `doc`. The container has no
  * children and no move-range markers: the caller emits the
  * `w:moveFromRangeStart` / `w:moveFromRangeEnd` and `w:moveToRangeStart` /
@@ -146,7 +177,8 @@ type PropertyChangeRecordKind = (typeof PROPERTY_CHANGE_RECORD_KINDS)[number];
  *
  * The record carries the namespaced attributes `w:id`, `w:author` and
  * `w:date`, set in that order. The id is the next one allocated from
- * `ctx.idState` (one id per call); author and date come from `ctx`.
+ * `ctx.idState` (one id per call); author and date come from `ctx`. When
+ * `ctx` has no date, `w:date` is left out, which `CT_TrackChange` allows.
  *
  * The record has no children. The caller builds the snapshot of the previous
  * properties and appends it, so the snapshot rules stay with the caller. Until
@@ -218,7 +250,10 @@ type RevisionRangeEndKind = (typeof REVISION_RANGE_END_KINDS)[number];
  * The marker carries the namespaced attributes `w:id`, `w:name`, `w:author`
  * and `w:date`, set in that order. The id is the next one allocated from
  * `ctx.idState` (one id per call); author and date come from `ctx`; `name` is
- * written unchanged. The schema type `CT_MoveBookmark` requires all four. The
+ * written unchanged. The schema type `CT_MoveBookmark` requires all four, so
+ * unlike the other builders this one writes `w:date` even when `ctx` has no
+ * date: it is then the Unix epoch, `1970-01-01T00:00:00Z`, which records
+ * nothing about when the move was made. The
  * source and destination start markers of one move carry the same `name`,
  * which is how a consumer pairs them; the caller chooses it.
  *
@@ -242,7 +277,7 @@ export function createMoveRangeStart(
     'w:id': String(allocateRevisionId(ctx.idState)),
     'w:name': name,
     'w:author': ctx.author,
-    'w:date': ctx.date,
+    'w:date': ctx.date ?? DATELESS_MOVE_RANGE_START_DATE,
   });
 }
 
@@ -255,7 +290,7 @@ export function createMoveRangeStart(
  * The marker has the schema type `CT_TrackChange` and carries the namespaced
  * attributes `w:id`, `w:author` and `w:date`, set in that order. The id is
  * the next one allocated from `ctx.idState` (one id per call); author and
- * date come from `ctx`.
+ * date come from `ctx`, and `w:date` is left out when `ctx` has no date.
  *
  * The marker has no children. The caller places it and closes the range with
  * `createRevisionRangeEnd`, passing this marker's id. Like
@@ -589,7 +624,8 @@ export function buildRPrChangeElement(oldRPr: Element | null, ctx: RevisionConte
  * Wrap serialized OOXML content in a `<w:ins>` element.
  *
  * This keeps the reconstructor on its string-based emission path while sharing
- * revision metadata handling with the DOM-aware helpers above.
+ * revision metadata handling with the DOM-aware helpers above: the open tag
+ * carries `w:id`, `w:author` and, when `ctx` has a date, `w:date`.
  */
 export function wrapSerializedContentWithIns(content: string, ctx: RevisionContext): string {
   return `${createSerializedRevisionOpenTag('w:ins', ctx)}${content}</w:ins>`;
@@ -673,17 +709,23 @@ function getOwnerDocument(element: Element | null): Document {
   return element?.ownerDocument ?? SYNTHETIC_DOC;
 }
 
+/**
+ * The revision attributes in the order every builder writes them: `w:id`
+ * (allocated here), `w:author`, then `w:date` when `ctx` has one.
+ */
 function revisionAttributes(ctx: RevisionContext): Record<string, string> {
-  return {
+  const attributes: Record<string, string> = {
     'w:id': String(allocateRevisionId(ctx.idState)),
     'w:author': ctx.author,
-    'w:date': ctx.date,
   };
+  if (ctx.date !== undefined) attributes['w:date'] = ctx.date;
+  return attributes;
 }
 
 /**
  * The one place this module creates a DOM revision element: a `w:`-prefixed element in
- * the WordprocessingML namespace with `w:id`, `w:author` and `w:date`.
+ * the WordprocessingML namespace with `w:id`, `w:author` and, when `ctx` has a
+ * date, `w:date`.
  */
 function createRevisionElement(
   doc: Document,
@@ -697,8 +739,10 @@ function createSerializedRevisionOpenTag(
   tagName: 'w:ins' | 'w:del',
   ctx: RevisionContext,
 ): string {
-  const id = allocateRevisionId(ctx.idState);
-  return `<${tagName} w:id="${id}" w:author="${escapeXmlAttr(ctx.author)}" w:date="${escapeXmlAttr(ctx.date)}">`;
+  const attributes = Object.entries(revisionAttributes(ctx))
+    .map(([name, value]) => ` ${name}="${escapeXmlAttr(value)}"`)
+    .join('');
+  return `<${tagName}${attributes}>`;
 }
 
 function normalizeDeletionElement(element: Element): Element {

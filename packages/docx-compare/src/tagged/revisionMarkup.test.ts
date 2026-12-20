@@ -40,6 +40,10 @@ function paragraphXml(document: Document): string {
 
 const BODY_OPEN = `<w:body xmlns:w="${W_NS}">`;
 
+/** A date, an empty date, and none (`null`, a dateless comparison: no `w:date` at all). */
+const DATE_CASES = [['with a date', DATE], ['with an empty date', ''], ['without a date', null]] as const;
+const dateAttribute = (date: string | null): string => (date === null ? '' : ` w:date="${date}"`);
+
 describe('wrapRunWithTrackChange', () => {
   // The one case where moving wrapper construction to docx-core's emitter
   // changed output bytes: a part whose WordprocessingML prefix is not `w`.
@@ -72,18 +76,18 @@ describe('wrapRunWithTrackChange', () => {
     expect(revisionAttributes(formerOutput)).toEqual(revisionAttributes(serialised));
   });
 
-  for (const [label, date] of [['with a date', DATE], ['with an empty date', '']] as const) {
+  for (const [label, date] of DATE_CASES) {
     test(`wraps an inserted run ${label}`, () => {
       const document = documentWith('<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>New</w:t></w:r></w:p>');
       const state = createRevisionIdState();
       const run = firstElement(document, 'r');
       expect(wrapRunWithTrackChange({ run, tagName: 'w:ins', author: AUTHOR, dateStr: date, state })).toBe(true);
       expect(bodyXml(document)).toBe(
-        `${BODY_OPEN}<w:p><w:ins w:id="1" w:author="${AUTHOR}" w:date="${date}">` +
+        `${BODY_OPEN}<w:p><w:ins w:id="1" w:author="${AUTHOR}"${dateAttribute(date)}>` +
         '<w:r><w:rPr><w:b/></w:rPr><w:t>New</w:t></w:r></w:ins></w:p></w:body>',
       );
       expect(paragraphXml(document)).toBe(
-        `<w:p xmlns:w="${W_NS}"><w:ins w:id="1" w:author="${AUTHOR}" w:date="${date}">` +
+        `<w:p xmlns:w="${W_NS}"><w:ins w:id="1" w:author="${AUTHOR}"${dateAttribute(date)}>` +
         '<w:r><w:rPr><w:b/></w:rPr><w:t>New</w:t></w:r></w:ins></w:p>',
       );
       // A run is wrapped once.
@@ -105,7 +109,7 @@ describe('wrapRunWithTrackChange', () => {
         convertTextToDelText: true,
       });
       expect(paragraphXml(document)).toBe(
-        `<w:p xmlns:w="${W_NS}"><w:del w:id="1" w:author="${AUTHOR}" w:date="${date}">` +
+        `<w:p xmlns:w="${W_NS}"><w:del w:id="1" w:author="${AUTHOR}"${dateAttribute(date)}>` +
         '<w:r><w:delText xml:space="preserve"> Old </w:delText>' +
         '<w:delInstrText xml:space="preserve"> PAGE </w:delInstrText><w:delText>tail</w:delText></w:r>' +
         '</w:del></w:p>',
@@ -144,15 +148,41 @@ describe('wrapRunWithTrackChange', () => {
     // The allocator moves on past the ids it handed out.
     expect(allocateRevisionId(state)).toBe(5);
   });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.25
+  test.each([['w:moveFrom', DATE], ['w:moveTo', null]] as const)('wraps a run in %s through docx-core in the run\'s document', (tagName, date) => {
+    const document = documentWith('<w:p><w:r><w:t>moved</w:t></w:r></w:p>');
+    wrapRunWithTrackChange({ run: firstElement(document, 'r'), tagName, author: AUTHOR, dateStr: date, state: createRevisionIdState() });
+    const wrapper = firstElement(document, tagName.slice(2));
+    expect(wrapper.ownerDocument).toBe(document);
+    expect(paragraphXml(document)).toBe(
+      `<w:p xmlns:w="${W_NS}"><${tagName} w:id="1" w:author="${AUTHOR}"${dateAttribute(date)}>` +
+      `<w:r><w:t>moved</w:t></w:r></${tagName}></w:p>`,
+    );
+  });
 });
 
 describe('addParagraphMarkRevisionMarker', () => {
-  for (const [label, date] of [['with a date', DATE], ['with an empty date', '']] as const) {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  test('restamps an existing marker, and removes its date for a dateless comparison', () => {
+    for (const date of [DATE, null]) {
+      const document = documentWith(
+        '<w:p><w:pPr><w:rPr><w:ins w:id="7" w:author="Prior" w:date="2020-01-01T00:00:00Z"/></w:rPr></w:pPr></w:p>',
+      );
+      addParagraphMarkRevisionMarker(firstElement(document, 'p'), 'w:ins', AUTHOR, date, createRevisionIdState([document.documentElement]));
+      expect(paragraphXml(document)).toBe(
+        `<w:p xmlns:w="${W_NS}"><w:pPr><w:rPr><w:ins w:id="7" w:author="${AUTHOR}"${dateAttribute(date)}/></w:rPr></w:pPr></w:p>`,
+      );
+    }
+  });
+
+  for (const [label, date] of DATE_CASES) {
     test(`adds a marker to a paragraph with no properties ${label}`, () => {
       const document = documentWith('<w:p><w:r><w:t>x</w:t></w:r></w:p>');
       addParagraphMarkRevisionMarker(firstElement(document, 'p'), 'w:ins', AUTHOR, date, createRevisionIdState());
       expect(paragraphXml(document)).toBe(
-        `<w:p xmlns:w="${W_NS}"><w:pPr><w:rPr><w:ins w:id="1" w:author="${AUTHOR}" w:date="${date}"/>` +
+        `<w:p xmlns:w="${W_NS}"><w:pPr><w:rPr><w:ins w:id="1" w:author="${AUTHOR}"${dateAttribute(date)}/>` +
         '</w:rPr></w:pPr><w:r><w:t>x</w:t></w:r></w:p>',
       );
     });
@@ -164,7 +194,7 @@ describe('addParagraphMarkRevisionMarker', () => {
       addParagraphMarkRevisionMarker(firstElement(document, 'p'), 'w:del', AUTHOR, date, createRevisionIdState());
       expect(paragraphXml(document)).toBe(
         `<w:p xmlns:w="${W_NS}"><w:pPr><w:jc w:val="center"/>` +
-        `<w:rPr><w:del w:id="1" w:author="${AUTHOR}" w:date="${date}"/></w:rPr>` +
+        `<w:rPr><w:del w:id="1" w:author="${AUTHOR}"${dateAttribute(date)}/></w:rPr>` +
         '<w:pPrChange w:id="9" w:author="P"><w:pPr/></w:pPrChange></w:pPr></w:p>',
       );
     });
@@ -173,7 +203,7 @@ describe('addParagraphMarkRevisionMarker', () => {
       const document = documentWith('<w:p><w:pPr><w:rPr><w:b/><w:sz w:val="20"/></w:rPr></w:pPr></w:p>');
       addParagraphMarkRevisionMarker(firstElement(document, 'p'), 'w:ins', AUTHOR, date, createRevisionIdState());
       expect(paragraphXml(document)).toBe(
-        `<w:p xmlns:w="${W_NS}"><w:pPr><w:rPr><w:ins w:id="1" w:author="${AUTHOR}" w:date="${date}"/>` +
+        `<w:p xmlns:w="${W_NS}"><w:pPr><w:rPr><w:ins w:id="1" w:author="${AUTHOR}"${dateAttribute(date)}/>` +
         '<w:b/><w:sz w:val="20"/></w:rPr></w:pPr></w:p>',
       );
     });
@@ -187,7 +217,7 @@ describe('addParagraphMarkRevisionMarker', () => {
       expect(paragraphXml(document)).toBe(
         `<w:p xmlns:w="${W_NS}"><w:pPr><w:rPr>` +
         '<w:ins w:id="7" w:author="Prior" w:date="2020-01-01T00:00:00Z"/>' +
-        `<w:del w:id="1" w:author="${AUTHOR}" w:date="${date}"/><w:b/></w:rPr></w:pPr></w:p>`,
+        `<w:del w:id="1" w:author="${AUTHOR}"${dateAttribute(date)}/><w:b/></w:rPr></w:pPr></w:p>`,
       );
     });
 
@@ -198,7 +228,7 @@ describe('addParagraphMarkRevisionMarker', () => {
       const state = createRevisionIdState([document.documentElement]);
       addParagraphMarkRevisionMarker(firstElement(document, 'p'), 'w:ins', AUTHOR, date, state);
       expect(paragraphXml(document)).toBe(
-        `<w:p xmlns:w="${W_NS}"><w:pPr><w:rPr><w:ins w:id="2" w:author="${AUTHOR}" w:date="${date}"/>` +
+        `<w:p xmlns:w="${W_NS}"><w:pPr><w:rPr><w:ins w:id="2" w:author="${AUTHOR}"${dateAttribute(date)}/>` +
         '<w:b/><w:del w:id="1" w:author="Prior" w:date="2020-01-01T00:00:00Z"/></w:rPr></w:pPr></w:p>',
       );
     });

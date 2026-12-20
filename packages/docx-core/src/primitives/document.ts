@@ -34,7 +34,6 @@ import {
 } from './bookmarks.js';
 import { formatParagraphTextRange, getParagraphRuns, getParagraphText, replaceParagraphTextRange, type ReplacementControls, type ReplacementPart, type TextRangeRunFormat } from './text.js';
 import {
-  allocateRevisionId,
   createRevisionContainer,
   type RevisionContext,
 } from '../revisions/emit.js';
@@ -1555,12 +1554,7 @@ export class DocxDocument {
     function addParagraphInsertionMarker(paragraph: Element, revisionCtx: RevisionContext): void {
       const pPr = ensureParagraphProperties(paragraph);
       const rPr = ensureParagraphRunProperties(pPr);
-      const marker = createWmlElement(doc, 'ins', {
-        'w:id': String(allocateRevisionId(revisionCtx.idState)),
-        'w:author': revisionCtx.author,
-        'w:date': revisionCtx.date,
-      });
-      rPr.insertBefore(marker, rPr.firstChild);
+      rPr.insertBefore(createRevisionContainer(doc, 'ins', revisionCtx), rPr.firstChild);
     }
 
     function clearRunPropertyRevisionMarkup(run: Element): void {

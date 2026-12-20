@@ -13,7 +13,7 @@ import {
   OOXML,
 } from '@usejunior/docx-core';
 import { DocxArchive, XmlPartParseError, countOperation } from '@usejunior/docx-core';
-import { formatDate } from '@usejunior/docx-core/revisions';
+import { formatRevisionDate } from './revisionWrapperEmission.js';
 import type {
   CompareResult,
   CompareStats,
@@ -187,7 +187,6 @@ import {
   comparisonErrorInfo,
 } from '../errors.js';
 import { atComparisonBoundary } from '../boundary.js';
-import { choosePlaceholderRevisionDate, finalizePlaceholderRevisionDates } from '../revisionDateOmission.js';
 import { admitComparisonInputs, enforceParagraphLimit, type AdmittedComparisonInputs } from '../admission.js';
 import {
   documentWideKeyPartPaths,
@@ -222,7 +221,8 @@ function debugTaggedComparison(message: string, data?: unknown): void {
 
 export interface StandaloneTaggedPackageOptions {
   author: string;
-  date: Date;
+  /** The revision date; `null` writes revisions without `w:date`. */
+  date: Date | null;
   moveDetection: MoveDetectionSettings;
   formatDetection: FormatDetectionSettings;
   numbering: NumberingIntegrationOptions;
@@ -321,7 +321,7 @@ async function reconcileTaggedNotes(options: {
   resultArchive: DocxArchive;
   documentXml: string;
   author: string;
-  date: Date;
+  date: Date | null;
   formatDetection: FormatDetectionSettings;
   revisionGrouping?: import('../compare-types.js').RevisionGroupingPolicy;
   baseSide?: 'original' | 'revised';
@@ -492,15 +492,26 @@ function relationshipPartRelsPath(partPath: string): string {
 }
 
 /**
- * Whether a revision was written by this comparison, so its identifier stays
- * put when a preserved copy shares it. The comparison runs with a placeholder
- * date that occurs in neither input (see revisionDateOmission.ts), so author
- * and that date identify its own revisions exactly, even when an input holds
- * revisions of the same author and final date.
+ * Whether a revision carries this comparison's author and date (or, for a
+ * dateless comparison, no date), so its identifier stays put when another
+ * revision shares it. A preserved revision with the same author and date is
+ * taken for the comparison's own; that only decides which of two revisions
+ * sharing an identifier keeps it, and either way every identifier ends up
+ * unique, so the published document reads the same.
  */
-function comparisonRevisionPredicate(author: string, placeholderDate: Date): (element: Element) => boolean {
-  const stamp = formatDate(placeholderDate);
-  return (element) => element.getAttribute('w:author') === author && element.getAttribute('w:date') === stamp;
+function comparisonRevisionPredicate(author: string, date: Date | null): (element: Element) => boolean {
+  const stamp = formatRevisionDate(date);
+  return (element) => element.getAttribute('w:author') === author && (
+    stamp === null ? !element.hasAttribute('w:date') : element.getAttribute('w:date') === stamp
+  );
+}
+
+/**
+ * The revision date a comparison writes: `options.date`, `null` for none, or
+ * the current time when it is not set.
+ */
+function revisionDate(options: AtomizerOptions): Date | null {
+  return options.date === undefined ? new Date() : options.date;
 }
 
 /**
@@ -1212,8 +1223,8 @@ export interface AtomizerOptions {
   timeBudgetMs?: number;
   /** Author name for track changes. Default: "Comparison" */
   author?: string;
-  /** Timestamp for track changes. Default: current time */
-  date?: Date;
+  /** Timestamp for track changes; `null` writes revisions without `w:date`. Default: current time */
+  date?: Date | null;
   /** Move detection settings */
   moveDetection?: Partial<MoveDetectionSettings>;
   /** Format detection settings */
@@ -1886,7 +1897,7 @@ async function compareDocumentsTaggedCore(
   checkTimeBudget('story');
   const standalone = await buildTaggedPackage(original, revised, {
     author: options.author ?? 'Comparison',
-    date: options.date ?? new Date(),
+    date: revisionDate(options),
     moveDetection: {
       ...DEFAULT_MOVE_DETECTION_SETTINGS,
       ...options.moveDetection,
@@ -2205,7 +2216,7 @@ async function compareDocumentsTagged(
         inserted ? story.revised : story.original,
         outerResult.document,
         options.author ?? 'Comparison',
-        options.date ?? new Date(),
+        revisionDate(options),
         nextPackageRevisionId,
         { blankFinalParagraph: story.slotLifecycle, displacedStoryXml, allocatedDrawingIds, allocatedShapeIds },
       );
@@ -2298,7 +2309,7 @@ async function compareDocumentsTagged(
   const lifecycle = await markTrackedTextBoxLifecycles(
     withStoryComments,
     options.author ?? 'Comparison',
-    options.date ?? new Date(),
+    revisionDate(options),
     Math.max(nextPackageRevisionId, await firstAvailablePackageRevisionId(assembled)),
     textBoxPlan.lifecycleAncillaryPartPaths,
   );
@@ -2673,7 +2684,8 @@ async function planElision(
 /**
  * The comparison for inputs that have already passed admission, recording
  * degradations. compareDocuments calls it after admitting its inputs itself,
- * so each input is checked once; it passes `dateless` for `date: null`.
+ * so each input is checked once; it passes `dateless` for `date: null`, and
+ * every story then builds its revisions without `w:date`.
  *
  * Long runs of unchanged paragraphs are set aside first and put back after,
  * so memory and time follow the size of the changes rather than of the
@@ -2689,13 +2701,10 @@ export async function compareAdmittedDocuments(
   admitted: AdmittedComparisonInputs,
 ): Promise<TaggedCompareResult> {
   // One clock reading for the whole comparison, written by every story.
-  const finalDate = dateless ? null : options.date ?? new Date();
-  // Every story stamps the placeholder, which marks this comparison's own
-  // revisions until it becomes finalDate at the end.
-  const placeholder = await choosePlaceholderRevisionDate([original, revised]);
+  const date = dateless ? null : revisionDate(options);
   const compare = (left: Buffer, right: Buffer, overrides: Partial<AtomizerOptions> = {}) => recordDegradations(
     'word/document.xml',
-    () => runTaggedComparison(left, right, { ...options, date: placeholder, ...overrides }),
+    () => runTaggedComparison(left, right, { ...options, date, ...overrides }),
   );
   const plan = worthEliding(await planElision(original, revised, options), admitted);
   let compared: Awaited<ReturnType<typeof compare>> | undefined;
@@ -2759,11 +2768,7 @@ export async function compareAdmittedDocuments(
     compared = await compare(original, revised);
   }
   const { result, diagnostics } = compared;
-  const finalized = {
-    ...result,
-    document: await finalizePlaceholderRevisionDates(result.document, placeholder, finalDate),
-  };
-  return diagnostics ? { ...finalized, diagnostics } : finalized;
+  return diagnostics ? { ...result, diagnostics } : result;
 }
 
 async function runTaggedComparison(
@@ -2809,7 +2814,7 @@ async function runTaggedComparison(
       // share one, and Word refuses the package as corrupt.
       document: await removeDuplicateParagraphIds(await renumberDuplicateRevisionIdsAcrossParts(
         audited.document,
-        comparisonRevisionPredicate(options.author ?? 'Comparison', options.date!),
+        comparisonRevisionPredicate(options.author ?? 'Comparison', revisionDate(options)),
       )),
     };
     // A style reference both sides share resolves through the revised
@@ -2819,7 +2824,7 @@ async function runTaggedComparison(
     // formatting and list what no revision record can carry (#1644).
     let numberingChanges: UnrepresentedChange[] = [];
     if (options.formatDetection?.detectFormatChanges !== false) {
-      const recordOptions = { author: options.author ?? 'Comparison', date: options.date ?? new Date() };
+      const recordOptions = { author: options.author ?? 'Comparison', date: revisionDate(options) };
       // What no style revision record can carry is listed instead (#1593).
       const styles = await styleDefinitionPass(normalized.original, result.document, recordOptions);
       result.document = styles.document;
