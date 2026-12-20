@@ -7,6 +7,7 @@ import {
 } from '@usejunior/docx-core';
 import {
   buildSectPrBaseSnapshot,
+  createRevisionRangeEnd,
   REVISION_ID_ELEMENT_NAME_SET,
   REVISION_WRAPPER_ELEMENT_NAME_SET,
 } from '@usejunior/docx-core/revisions';
@@ -45,9 +46,12 @@ import {
 import { ComparisonError } from '../errors.js';
 import { appendAll, maxOf } from '@usejunior/docx-core';
 import {
+  createCustomXmlRangeStartWith,
+  createMoveRangeStartWith,
   createPropertyChangeRecordWith,
   createRowPropertyChangeRecord,
   createRunPropertyChangeRecord,
+  createTableGridChangeRecordWith,
   createTrackChangeWrapper,
 } from './revisionWrapperEmission.js';
 
@@ -1716,7 +1720,9 @@ const CONTAINER_RANGE_ATTRIBUTE = 'data-sdx-container-range';
  * that Word uses these ranges for content controls as well as custom XML. Word
  * places them inside `w:sdt` ([MS-OE376] §2.5.2.30(a)), which `CT_SdtBlock`
  * does not admit, so they go as block-level siblings, where `EG_RangeMarkupElements`
- * is allowed and both acceptors resolve them.
+ * is allowed and both acceptors resolve them. The markers are built by
+ * docx-core's revision builders (`createCustomXmlRangeStart`,
+ * `createRevisionRangeEnd`).
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.4
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.5
@@ -1732,17 +1738,20 @@ function emitContainerRangeMarkers(
   const stamped = [root, ...Array.from(root.getElementsByTagName('*'))]
     .filter((element) => element.hasAttribute(stampAttribute)) as WmlElement[];
   for (const container of stamped) {
-    const [kind, id] = container.getAttribute(stampAttribute)!.split(':') as ['ins' | 'del', string];
+    const [kind, stampedId] = container.getAttribute(stampAttribute)!.split(':') as ['ins' | 'del', string];
     container.removeAttribute(stampAttribute);
     const parent = container.parentNode;
     if (!parent || container === root) continue;
+    // markWholeBlockContainer stamps the template
+    // `${kind}:${allocateRevision().id}`, whose id part is a number, and the
+    // stamp attribute's name is private to this serialization, so the number
+    // read back is that id and is written again as the same string.
+    const id = Number(stampedId);
     const name = kind === 'ins' ? 'Ins' : 'Del';
-    const start = container.ownerDocument!.createElementNS(W_NS, `w:customXml${name}RangeStart`);
-    start.setAttributeNS(W_NS, 'w:id', id);
-    start.setAttributeNS(W_NS, 'w:author', attribution.author);
-    start.setAttributeNS(W_NS, 'w:date', attribution.date);
-    const end = container.ownerDocument!.createElementNS(W_NS, `w:customXml${name}RangeEnd`);
-    end.setAttributeNS(W_NS, 'w:id', id);
+    const start = createCustomXmlRangeStartWith(
+      container.ownerDocument!, `customXml${name}RangeStart`, id, attribution.author, attribution.date,
+    );
+    const end = createRevisionRangeEnd(container.ownerDocument!, `customXml${name}RangeEnd`, id);
     parent.insertBefore(start, container);
     parent.insertBefore(end, container.nextSibling);
   }
@@ -2909,6 +2918,8 @@ function refineSimpleRunGap(
  * Emit a tracked-move range boundary with the attributes admitted by its type.
  * Starts carry the shared pairing name and revision attribution; ends carry
  * only the range identity inherited from `CT_MarkupRange`.
+ * Both are built by docx-core's revision builders (`createMoveRangeStart`,
+ * `createRevisionRangeEnd`) with the range id the move relation holds.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.23
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.24
@@ -2923,15 +2934,10 @@ function moveMarker(
   boundary: 'Start' | 'End',
   attribution: Omit<ComparisonRevision, 'id'>,
 ): WmlElement {
-  const marker = owner.createElementNS(W_NS, `w:move${direction}Range${boundary}`) as WmlElement;
   const id = direction === 'From' ? relation.sourceRangeId : relation.destinationRangeId;
-  marker.setAttributeNS(W_NS, 'w:id', String(id));
-  if (boundary === 'Start') {
-    marker.setAttributeNS(W_NS, 'w:name', relation.name);
-    marker.setAttributeNS(W_NS, 'w:author', attribution.author);
-    marker.setAttributeNS(W_NS, 'w:date', attribution.date);
-  }
-  return marker;
+  return boundary === 'Start'
+    ? createMoveRangeStartWith(owner, `move${direction}RangeStart`, id, relation.name, attribution.author, attribution.date)
+    : createRevisionRangeEnd(owner, `move${direction}RangeEnd`, id) as WmlElement;
 }
 
 function renumberOriginalBookmarkRanges(
@@ -3197,12 +3203,9 @@ function emitNode(
       comparison: (localName, document) => {
         if (localName === 'tblGridChange') {
           // CT_TblGridChange extends CT_Markup, not CT_TrackChange: it
-          // carries `w:id` only, so it is not one of docx-core's
-          // property-change record kinds.
-          const change = document.createElementNS(W_NS, `w:${localName}`) as WmlElement;
-          const revision = allocateRevision();
-          change.setAttributeNS(W_NS, 'w:id', String(revision.id));
-          return change;
+          // carries `w:id` only, so it has its own docx-core builder and no
+          // author, date or comparison mark.
+          return createTableGridChangeRecordWith(document, allocateRevision().id);
         }
         const revision = allocateRevision();
         const change = createPropertyChangeRecordWith(document, localName, revision.id, revision.author, revision.date);

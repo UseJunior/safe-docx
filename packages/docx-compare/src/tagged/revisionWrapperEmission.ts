@@ -2,10 +2,13 @@ import type { WmlElement } from '@usejunior/docx-core';
 import {
   buildRPrChangeElement,
   buildTrPrChangeElement,
+  createCustomXmlRangeStart,
+  createMoveRangeStart,
   createPropertyChangeRecord,
   createRevisionContainer,
   createRevisionContext,
   createRevisionIdState,
+  createTableGridChangeRecord,
 } from '@usejunior/docx-core/revisions';
 
 /**
@@ -135,5 +138,94 @@ export function createPropertyChangeRecordWith(
     document,
     kind,
     createRevisionContext({ author, date, idState: createRevisionIdState(id) }),
+  ) as WmlElement;
+}
+
+/**
+ * A move range start marker (`w:moveFromRangeStart` or `w:moveToRangeStart`,
+ * by `kind`) in `document`, built by docx-core's `createMoveRangeStart` with
+ * the namespaced `w:id`, `w:name`, `w:author` and `w:date` attributes in that
+ * order and no children. The optional `w:colFirst`, `w:colLast` and
+ * `w:displacedByCustomXml` attributes are not written.
+ *
+ * `name` pairs the source and destination ranges of one move and is written
+ * unchanged. The identifier is the range id the move relation already holds;
+ * the emitter's id state is seeded with it and used for this one allocation,
+ * so it is written as `String(id)`. The date string is handled as in
+ * {@link createTrackChangeWrapper}. The caller places the marker and closes
+ * the range with docx-core's `createRevisionRangeEnd`, passing the same id.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.24
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.28
+ * @see https://github.com/UseJunior/safe-docx/issues/1911
+ */
+export function createMoveRangeStartWith(
+  document: Document,
+  kind: Parameters<typeof createMoveRangeStart>[1],
+  id: number,
+  name: string,
+  author: string,
+  date: string,
+): WmlElement {
+  return createMoveRangeStart(
+    document,
+    kind,
+    name,
+    createRevisionContext({ author, date, idState: createRevisionIdState(id) }),
+  ) as WmlElement;
+}
+
+/**
+ * A custom XML revision range start marker (`w:customXmlInsRangeStart`,
+ * `w:customXmlDelRangeStart`, `w:customXmlMoveFromRangeStart` or
+ * `w:customXmlMoveToRangeStart`, by `kind`) in `document`, built by
+ * docx-core's `createCustomXmlRangeStart` with the namespaced `w:id`,
+ * `w:author` and `w:date` attributes in that order and no children.
+ *
+ * The identifier is the one the caller already allocated for the range; it
+ * is handled, with the date string, as in {@link createTrackChangeWrapper}
+ * and written as `String(id)`. The caller places the marker and closes the
+ * range with docx-core's `createRevisionRangeEnd`, passing the same id.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.5
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.7
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.9
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.11
+ * @see https://github.com/UseJunior/safe-docx/issues/1911
+ */
+export function createCustomXmlRangeStartWith(
+  document: Document,
+  kind: Parameters<typeof createCustomXmlRangeStart>[1],
+  id: number,
+  author: string,
+  date: string,
+): WmlElement {
+  return createCustomXmlRangeStart(
+    document,
+    kind,
+    createRevisionContext({ author, date, idState: createRevisionIdState(id) }),
+  ) as WmlElement;
+}
+
+/**
+ * An empty `w:tblGridChange` record in `document`, built by docx-core's
+ * `createTableGridChangeRecord` with one namespaced attribute, `w:id`,
+ * written as `String(id)`. `CT_TblGridChange` is based on `CT_Markup`, so the
+ * record carries no author and no date, and this helper takes none.
+ *
+ * The identifier is the one the caller already allocated; the emitter's id
+ * state is seeded with it and used for this one allocation. The caller
+ * appends the previous `w:tblGrid` (the schema requires exactly that one
+ * child) and places the record.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.33
+ * @see https://github.com/UseJunior/safe-docx/issues/1911
+ */
+export function createTableGridChangeRecordWith(document: Document, id: number): WmlElement {
+  // The builder reads only the id state; author and date are placeholders,
+  // given explicitly so that no current time is formatted.
+  return createTableGridChangeRecord(
+    document,
+    createRevisionContext({ author: '', date: '', idState: createRevisionIdState(id) }),
   ) as WmlElement;
 }

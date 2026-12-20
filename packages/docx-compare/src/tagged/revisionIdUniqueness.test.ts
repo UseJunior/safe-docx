@@ -260,6 +260,42 @@ describe('revision identifiers stay unique when the comparison splits or combine
     });
   }
 
+  for (const [shape, container] of [
+    ['content control', `<w:sdt><w:sdtPr/><w:sdtContent>${paragraph(run('Inside the control'))}</w:sdtContent></w:sdt>`],
+    ['custom XML element', `<w:customXml w:element="sample">${paragraph(run('Inside the element'))}</w:customXml>`],
+  ] as const) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.4
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.5
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.6
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.7
+    test(`gives the custom XML range around a whole inserted or deleted ${shape} one integer identifier of its own`, async () => {
+      // A kept paragraph with a pending record puts an input identifier in the document too.
+      const plain = await buildDocxFromBodyXml(paragraph(pendingRun('Kept text')) + paragraph(run('After')));
+      const withContainer = await buildDocxFromBodyXml(paragraph(pendingRun('Kept text')) + container + paragraph(run('After')));
+      for (const [kind, original, revised] of [['Ins', plain, withContainer], ['Del', withContainer, plain]] as const) {
+        const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+        expect(await duplicateRevisionIdsInPackage(result.document)).toEqual([]);
+        const xml = (await partXml(result.document, 'word/document.xml'))!;
+        const document = parseXml(xml);
+        const starts = Array.from(document.getElementsByTagNameNS(W_NS, `customXml${kind}RangeStart`));
+        const ends = Array.from(document.getElementsByTagNameNS(W_NS, `customXml${kind}RangeEnd`));
+        expect(starts, `${kind} range starts`).toHaveLength(1);
+        expect(ends, `${kind} range ends`).toHaveLength(1);
+        const id = starts[0]!.getAttributeNS(W_NS, 'id');
+        // ST_DecimalNumber: an integer, written as the comparison allocated it.
+        expect(Number.isSafeInteger(Number(id)) && Number(id) >= 0 && String(Number(id)) === id,
+          `customXml${kind}RangeStart w:id "${id}" is a non-negative integer`).toBe(true);
+        expect(ends[0]!.getAttributeNS(W_NS, 'id'), 'the range end repeats the start identifier').toBe(id);
+        const others = revisionIdOccurrences(xml)
+          .filter((occurrence) => occurrence.name !== `customXml${kind}RangeStart`);
+        expect(others.length, 'the comparison wrote other revisions').toBeGreaterThan(0);
+        expect(others.map((occurrence) => occurrence.id), 'no other revision shares the range identifier')
+          .not.toContain(id);
+      }
+    });
+  }
+
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
   test('renumbers a repeated revision and the range end that closes it, keeping the first copy', async () => {
