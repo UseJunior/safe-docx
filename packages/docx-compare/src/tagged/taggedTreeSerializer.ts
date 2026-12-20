@@ -2276,20 +2276,6 @@ function wrapPreserved(node: WmlElement, stack: readonly RevisionProvenance[]): 
   return current;
 }
 
-/**
- * Split content at an alignment boundary while retaining every enclosing prior
- * revision on every fragment. This is deliberately model-level: callers pass
- * detached fragment elements and receive detached, independently wrapped
- * fragments, so no source DOM is mutated.
- */
-export function splitWithPreservedProvenance(
-  source: WmlElement,
-  fragments: readonly WmlElement[],
-): WmlElement[] {
-  const stack = revisionProvenance(source);
-  return fragments.map((fragment) => wrapPreserved(cloneElement(fragment), stack));
-}
-
 function moveFor(node: TaggedNode, moves: readonly TaggedMoveRelation[]): TaggedMoveRelation | undefined {
   return moves.find((move) => move.source === node || move.destination === node);
 }
@@ -3821,21 +3807,6 @@ export function resolveTaggedRevisionAttributions(
 }
 
 /**
- * Compose independently aligned text-box or ancillary stories as IR subtrees.
- * The input parent is not mutated, keeping story recursion additive in Stage A.
- *
- * The appended stories are not descendants of the parent's representatives,
- * so the private-name choice in `unusedPrivateAttributeNames` (in
- * `privateAttributeNames.ts`) does not walk them. Do not serialize a composed
- * tree whose inputs may carry the comparator's private attribute names unless
- * that choice is extended to all representatives. It has no production caller
- * today (tests only).
- */
-export function composeTaggedStories(parent: TaggedNode, stories: readonly TaggedNode[]): TaggedNode {
-  return { ...parent, children: [...parent.children, ...stories] } as TaggedNode;
-}
-
-/**
  * Certify exactly one balanced range in each direction for every logical move.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.23
@@ -3922,11 +3893,4 @@ export function verifySerializedMoveRanges(
     }
   }
   return violations;
-}
-
-/** Return the side representative stack retained by the plan. */
-export function preservedStack(plan: PreservePlan, node: TaggedNode, side: Side): readonly RevisionProvenance[] {
-  const entry = plan.entries.get(node);
-  if (!entry) throw new Error('TaggedNode is absent from PreservePlan');
-  return side === 'original' ? entry.originalStack : entry.revisedStack;
 }
