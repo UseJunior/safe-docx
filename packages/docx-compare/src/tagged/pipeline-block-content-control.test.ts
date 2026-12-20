@@ -232,6 +232,40 @@ describe('block content-control revision publication', () => {
   });
 
   // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.4
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.6
+  test('keeps an unknown attribute on a whole inserted or deleted container and brackets it once', async () => {
+    const note = 'xmlns:x="urn:example:note" x:note="keep"';
+    for (const [name, xml] of [
+      ['sdt', `<w:sdt ${note}><w:sdtPr/><w:sdtContent>${paragraph('Inside')}</w:sdtContent></w:sdt>`],
+      ['customXml', `<w:customXml w:element="sample" ${note}>${paragraph('Inside')}</w:customXml>`],
+    ] as const) {
+      const plain = await buildDocxFromBodyXml(paragraph('Outside'));
+      const withBlock = await buildDocxFromBodyXml(paragraph('Outside') + xml);
+      for (const [original, revised, range] of [
+        [plain, withBlock, 'customXmlInsRangeStart'],
+        [withBlock, plain, 'customXmlDelRangeStart'],
+      ] as const) {
+        const result = await compareDocuments(original, revised);
+        const document = parseXml(await (await DocxArchive.load(result.document)).getDocumentXml());
+        const containers = Array.from(document.getElementsByTagNameNS(W_MAIN, name));
+        expect(containers, `${name} ${range}`).toHaveLength(1);
+        const container = containers[0]!;
+        expect(container.getAttributeNS('urn:example:note', 'note'), `${name} ${range}`).toBe('keep');
+        const ownAttributes = Array.from(container.attributes).map((attribute) => attribute.name)
+          .filter((attribute) => !attribute.startsWith('xmlns'));
+        expect(ownAttributes.sort(), `${name} ${range}`)
+          .toEqual(name === 'sdt' ? ['x:note'] : ['w:element', 'x:note']);
+        const starts = Array.from(document.getElementsByTagNameNS(W_MAIN, range));
+        expect(starts, `${name} ${range}`).toHaveLength(1);
+        let previous = container.previousSibling;
+        while (previous && previous.nodeType !== 1) previous = previous.previousSibling;
+        expect(previous, `${name} ${range}`).toBe(starts[0]);
+      }
+    }
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.29
   // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.31
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
