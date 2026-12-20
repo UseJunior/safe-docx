@@ -1662,15 +1662,23 @@ function markWholeTable(
 }
 
 /**
+ * The whole inserted or deleted block containers one serialization tracked,
+ * each with the kind and revision id of the custom XML markup range that
+ * brackets it. Kept beside the emitted tree for that serialization only.
+ */
+type ContainerRangeRecords = Map<WmlElement, { kind: 'ins' | 'del'; id: number }>;
+
+/**
  * Track a whole inserted or deleted block-level `w:sdt` or `w:customXml`.
  *
  * Neither container may be a child of `w:ins`/`w:del`, so, as Word does for an
  * inserted content control, the container stays live and its content carries
  * the revision: every paragraph's mark and runs, and every row of a contained
  * table. Nested block containers are walked the same way. The outermost
- * container is stamped so `emitContainerRangeMarkers` brackets it with a custom
- * XML markup insertion or deletion range, which Accept/Reject resolve by
- * keeping or unwrapping the container, so no emptied shell is left (#1471).
+ * container is recorded in `containerRanges` so `emitContainerRangeMarkers`
+ * brackets it with a custom XML markup insertion or deletion range, which
+ * Accept/Reject resolve by keeping or unwrapping the container, so no emptied
+ * shell is left (#1471).
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.5.2.29
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
@@ -1686,12 +1694,10 @@ function markWholeBlockContainer(
   kind: 'ins' | 'del',
   allocateRevision: () => ComparisonRevision,
   operationIds: readonly string[],
-  stampAttribute: string,
+  containerRanges: ContainerRangeRecords,
   outermost = true,
 ): WmlElement {
-  if (outermost) {
-    container.setAttribute(stampAttribute, `${kind}:${allocateRevision().id}`);
-  }
+  if (outermost) containerRanges.set(container, { kind, id: allocateRevision().id });
   const content = container.localName === 'sdt'
     ? childElements(container)
       .filter((child) => child.namespaceURI === W_NS && child.localName === 'sdtContent')
@@ -1704,17 +1710,14 @@ function markWholeBlockContainer(
     } else if (child.localName === 'tbl') {
       markWholeTable(child, kind, allocateRevision(), allocateRevision, operationIds);
     } else if (isBlockContainer(child)) {
-      markWholeBlockContainer(child, kind, allocateRevision, operationIds, stampAttribute, false);
+      markWholeBlockContainer(child, kind, allocateRevision, operationIds, containerRanges, false);
     }
   }
   return container;
 }
 
-/** Private stamp `markWholeBlockContainer` leaves on a whole inserted or deleted container. */
-const CONTAINER_RANGE_ATTRIBUTE = 'data-sdx-container-range';
-
 /**
- * Bracket every stamped whole inserted or deleted block container with
+ * Bracket every recorded whole inserted or deleted block container with
  * `w:customXmlInsRangeStart`/`End` or `w:customXmlDelRangeStart`/`End`: the
  * start and end tags of the container were inserted or deleted with revisions
  * enabled. [MS-OE376] (notes on Part 4 §2.13.5.5(a) and §2.13.5.7(b)) records
@@ -1734,20 +1737,15 @@ const CONTAINER_RANGE_ATTRIBUTE = 'data-sdx-container-range';
 function emitContainerRangeMarkers(
   root: WmlElement,
   attribution: Omit<ComparisonRevision, 'id'>,
-  stampAttribute: string,
+  containerRanges: ContainerRangeRecords,
 ): void {
-  const stamped = [root, ...Array.from(root.getElementsByTagName('*'))]
-    .filter((element) => element.hasAttribute(stampAttribute)) as WmlElement[];
-  for (const container of stamped) {
-    const [kind, stampedId] = container.getAttribute(stampAttribute)!.split(':') as ['ins' | 'del', string];
-    container.removeAttribute(stampAttribute);
-    const parent = container.parentNode;
-    if (!parent || container === root) continue;
-    // markWholeBlockContainer stamps the template
-    // `${kind}:${allocateRevision().id}`, whose id part is a number, and the
-    // stamp attribute's name is private to this serialization, so the number
-    // read back is that id and is written again as the same string.
-    const id = Number(stampedId);
+  for (const [container, { kind, id }] of containerRanges) {
+    // The story root has no siblings to hold a range, and a container the
+    // emitted story does not hold is not published.
+    let ancestor = container.parentNode;
+    while (ancestor && ancestor !== root) ancestor = ancestor.parentNode;
+    if (!ancestor) continue;
+    const parent = container.parentNode!;
     const name = kind === 'ins' ? 'Ins' : 'Del';
     const start = createCustomXmlRangeStartWith(
       container.ownerDocument!, `customXml${name}RangeStart`, id, attribution.author, attribution.date,
@@ -3170,7 +3168,7 @@ function emitNode(
   originalBookmarkIds: Map<string, string>,
   splitBookmarkIds: ReadonlySet<string>,
   revisionGrouping: RevisionGroupingPolicy,
-  containerRangeAttribute: string,
+  containerRanges: ContainerRangeRecords,
 ): WmlElement {
   const nodeRevision = allocateRevision();
   const base = cloneElement(representative(node, node.tag === 'original' ? 'original' : node.tag === 'revised' ? 'revised' : bothSide)!);
@@ -3244,7 +3242,7 @@ function emitNode(
         if (child.paragraphJoin.members[0] === child) {
           appendAll(emitted, emitParagraphJoin(child.paragraphJoin, (part) => emitNode(
             part, plan, 'revised', moves, allocateRevision, allocateBookmarkId,
-            originalBookmarkIds, splitBookmarkIds, revisionGrouping, containerRangeAttribute,
+            originalBookmarkIds, splitBookmarkIds, revisionGrouping, containerRanges,
           ), allocateRevision));
         }
         continue;
@@ -3339,7 +3337,7 @@ function emitNode(
                 index: end,
                 side: candidate.tag,
                 offset: textLength[candidate.tag],
-                build: () => emitNode(candidate, plan, 'revised', moves, allocateRevision, allocateBookmarkId, originalBookmarkIds, splitBookmarkIds, revisionGrouping, containerRangeAttribute),
+                build: () => emitNode(candidate, plan, 'revised', moves, allocateRevision, allocateBookmarkId, originalBookmarkIds, splitBookmarkIds, revisionGrouping, containerRanges),
               });
               end++;
               continue;
@@ -3388,9 +3386,9 @@ function emitNode(
       if (relation) {
         const direction = relation.source === child ? 'From' : 'To';
         emitted.push(moveMarker(base.ownerDocument!, relation, direction, 'Start', plan.comparison));
-        emitted.push(emitNode(child, plan, 'revised', moves, allocateRevision, allocateBookmarkId, originalBookmarkIds, splitBookmarkIds, revisionGrouping, containerRangeAttribute));
+        emitted.push(emitNode(child, plan, 'revised', moves, allocateRevision, allocateBookmarkId, originalBookmarkIds, splitBookmarkIds, revisionGrouping, containerRanges));
         emitted.push(moveMarker(base.ownerDocument!, relation, direction, 'End', plan.comparison));
-      } else emitted.push(emitNode(child, plan, 'revised', moves, allocateRevision, allocateBookmarkId, originalBookmarkIds, splitBookmarkIds, revisionGrouping, containerRangeAttribute));
+      } else emitted.push(emitNode(child, plan, 'revised', moves, allocateRevision, allocateBookmarkId, originalBookmarkIds, splitBookmarkIds, revisionGrouping, containerRanges));
     }
     replaceElementChildren(base, tableChildrenInSchemaOrder(base, rowChildrenInSchemaOrder(base, emitted)));
     if (tableGridRecord === 'comparison' || tableGridRecord === 'preserved') {
@@ -3463,7 +3461,7 @@ function emitNode(
     }
     if (isBlockContainer(base)) {
       return wrapPreserved(markWholeBlockContainer(
-        base, 'del', allocateRevision, operationProvenance(node), containerRangeAttribute,
+        base, 'del', allocateRevision, operationProvenance(node), containerRanges,
       ), entry.originalStack);
     }
     return wrapPreserved(wrapRevision(
@@ -3503,7 +3501,7 @@ function emitNode(
     }
     if (isBlockContainer(base)) {
       return wrapPreserved(markWholeBlockContainer(
-        base, 'ins', allocateRevision, operationProvenance(node), containerRangeAttribute,
+        base, 'ins', allocateRevision, operationProvenance(node), containerRanges,
       ), entry.revisedStack);
     }
     return wrapPreserved(wrapRevision(
@@ -3598,7 +3596,7 @@ export function serializeTaggedTreeWithMarkers(
   const representatives = tree.tag === 'both' ? [tree.original, tree.revised] : [tree.node];
   const privateAttributes = unusedPrivateAttributeNames(
     representatives,
-    [CONTAINER_RANGE_ATTRIBUTE, COMPARISON_REVISION_ATTRIBUTE, COMPARISON_FORMAT_FRAGMENT_ATTRIBUTE, OPERATION_PROVENANCE_ATTRIBUTE],
+    [COMPARISON_REVISION_ATTRIBUTE, COMPARISON_FORMAT_FRAGMENT_ATTRIBUTE, OPERATION_PROVENANCE_ATTRIBUTE],
   );
   const comparisonRevisionAttribute = privateAttributes[COMPARISON_REVISION_ATTRIBUTE];
   const formatFragmentAttribute = privateAttributes[COMPARISON_FORMAT_FRAGMENT_ATTRIBUTE];
@@ -3674,7 +3672,7 @@ export function serializeTaggedTreeWithMarkers(
   };
   findSplitBookmarkIds(tree);
   const revisionGrouping = options.revisionGrouping ?? DEFAULT_COMPARE_REVISION_GROUPING;
-  const containerRangeAttribute = privateAttributes[CONTAINER_RANGE_ATTRIBUTE];
+  const containerRanges: ContainerRangeRecords = new Map();
   const emitted = emitNode(
     tree,
     plan,
@@ -3685,9 +3683,9 @@ export function serializeTaggedTreeWithMarkers(
     originalBookmarkIds,
     splitBookmarkIds,
     revisionGrouping,
-    containerRangeAttribute,
+    containerRanges,
   );
-  emitContainerRangeMarkers(emitted, plan.comparison, containerRangeAttribute);
+  emitContainerRangeMarkers(emitted, plan.comparison, containerRanges);
   splitRunsAroundRevisionWrappers(emitted, allocateRevision);
   splitLayeredRunFormatting(emitted, {
     isComparisonRecord: (record) => record.hasAttribute(comparisonRevisionAttribute),
