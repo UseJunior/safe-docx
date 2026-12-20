@@ -6,10 +6,8 @@
  * for these names is an element of `roots`, a descendant of one, a clone of
  * one, or an element the caller creates. Under that precondition an attribute
  * an input already carries is never read as one of the comparator's own
- * marks; it stays an unknown attribute like any other (#1953). A tree built by
- * `composeTaggedStories` (in `taggedTreeSerializer.ts`) breaks it for a
- * serialization. For inputs that carry none of these names, each chosen name
- * is its base.
+ * marks; it stays an unknown attribute like any other (#1953). For inputs that
+ * carry none of these names, each chosen name is its base.
  *
  * @see https://github.com/UseJunior/safe-docx/issues/1953
  */

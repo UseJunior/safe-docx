@@ -5,15 +5,12 @@ import fc from 'fast-check';
 import { XMLSerializer } from '@xmldom/xmldom';
 import { parseXml } from '@usejunior/docx-core';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
-import { project, type BothNode, type TaggedNode } from './taggedTree.js';
+import { type BothNode, type TaggedNode } from './taggedTree.js';
 import {
   COMPARISON_REVISION_ATTRIBUTE,
-  composeTaggedStories,
   createPreservePlan,
-  preservedStack,
   resolveTaggedRevisionAttributions,
   serializeTaggedTree,
-  splitWithPreservedProvenance,
 } from './taggedTreeSerializer.js';
 import { constructTaggedTree } from './taggedTreeConstruction.js';
 import { buildTaggedTreePublication } from './taggedTreeShadow.js';
@@ -138,36 +135,12 @@ describe('tagged-tree shadow serializer', () => {
         author: 'Comparator', date: '2026-08-14T12:00:00Z',
       });
       await expect(plan.comparison.id).toBe(3);
-      expect(preservedStack(plan, tree.children[0]!, 'original')).toEqual([
+      expect(plan.entries.get(tree.children[0]!)?.originalStack).toEqual([
         { kind: 'w:ins', id: '1', author: 'Alice', date: '2026-08-01T00:00:00Z' },
       ]);
-      expect(preservedStack(plan, tree.children[1]!, 'revised')).toEqual([
+      expect(plan.entries.get(tree.children[1]!)?.revisedStack).toEqual([
         { kind: 'w:ins', id: '2', author: 'Bob', date: '2026-08-02T00:00:00Z' },
       ]);
-    },
-  );
-
-  test(
-    'copies the complete ordered multi-author stack onto every fragment',
-    async () => {
-      const root = documentBody(
-        '<w:ins w:id="1" w:author="Alice" w:date="2026-08-01T00:00:00Z">' +
-        '<w:del w:id="2" w:author="Bob" w:date="2026-08-02T00:00:00Z">' +
-        '<w:r><w:t>contract</w:t></w:r></w:del></w:ins>',
-      );
-      const source = root.getElementsByTagNameNS(W_NS, 'r')[0]!;
-      const fragment = (value: string): Element => documentBody(`<w:r><w:t>${value}</w:t></w:r>`)
-        .getElementsByTagNameNS(W_NS, 'r')[0]!;
-      let fragments: Element[] = [];
-
-      fragments = splitWithPreservedProvenance(source, [fragment('con'), fragment('tract')]);
-      {
-        expect(fragments).toHaveLength(2);
-        for (const wrapped of fragments) {
-          expect(wrapped.getAttributeNS(W_NS, 'author')).toBe('Alice');
-          expect(wrapped.getElementsByTagNameNS(W_NS, 'del')[0]?.getAttributeNS(W_NS, 'author')).toBe('Bob');
-        }
-      }
     },
   );
 
@@ -322,24 +295,6 @@ describe('tagged-tree shadow serializer', () => {
       }));
       return text(rejectAllChanges(output)) === oldText && text(acceptAllChanges(output)) === newText;
     }), { numRuns: 100 });
-  });
-
-  test('composes nested story subtrees without mutating the outer tree', () => {
-    const original = documentBody('<w:p><w:r><w:t>outer</w:t></w:r></w:p>');
-    const revised = documentBody('<w:p><w:r><w:t>outer</w:t></w:r></w:p>');
-    const storyOriginal = documentBody('<w:p><w:r><w:t>old story</w:t></w:r></w:p>');
-    const storyRevised = documentBody('<w:p><w:r><w:t>new story</w:t></w:r></w:p>');
-    const outer: BothNode = { tag: 'both', original, revised, children: [], opaque: true };
-    const story: BothNode = {
-      tag: 'both', original: storyOriginal, revised: storyRevised, children: [
-        { tag: 'original', node: elementChildren(storyOriginal)[0]!, children: [], opaque: true },
-        { tag: 'revised', node: elementChildren(storyRevised)[0]!, children: [], opaque: true },
-      ],
-    };
-    const composed = composeTaggedStories(outer, [story]);
-    expect(outer.children).toEqual([]);
-    expect(project(composed, 'original')?.children[0]?.element).toBe(storyOriginal);
-    expect(project(composed, 'revised')?.children[0]?.element).toBe(storyRevised);
   });
 
   test('parameterizes the package skeleton side without changing tracked projections', () => {
