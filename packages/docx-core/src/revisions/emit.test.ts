@@ -26,6 +26,7 @@ import {
   wrapElementWithDel,
   wrapElementWithIns,
   wrapSerializedContentWithDel,
+  wrapSerializedContentWithIns,
 } from './emit.js';
 
 
@@ -835,6 +836,143 @@ describe('range markers validate against the Transitional schema', () => {
     previousGrid.appendChild(previousColumn);
     record.appendChild(previousGrid);
     grid.appendChild(record);
+
+    validateAgainstTransitionalSchema(serializeXml(doc));
+  });
+});
+
+/**
+ * A context built with `date: null` builds dateless revisions: every builder
+ * that writes `w:date` leaves it out, except the move-range start markers,
+ * whose schema type requires it and which get the Unix epoch.
+ */
+describe('dateless revision context', () => {
+  const datelessContext = (startId = 7) =>
+    createRevisionContext({ author: 'Reviewer', date: null, idState: createRevisionIdState(startId) });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('date: null gives a context without a date; undefined still means now', () => {
+    const dateless = datelessContext();
+    expect('date' in dateless).toBe(false);
+    expect(dateless.author).toBe('Reviewer');
+    expect(dateless.idState.nextId).toBe(7);
+
+    const before = Date.now();
+    const now = createRevisionContext({ author: 'Reviewer' });
+    expect(now.date).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+    expect(Date.parse(now.date!)).toBeGreaterThanOrEqual(Math.floor(before / 1000) * 1000);
+    expect(createRevisionContext({ author: 'Reviewer', date: new Date(0) }).date).toBe('1970-01-01T00:00:00Z');
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.25
+  test.each(['ins', 'del', 'moveFrom', 'moveTo'] as const)('createRevisionContainer writes w:%s with id and author only', (kind) => {
+    const container = createRevisionContainer(emptyDocument(), kind, datelessContext());
+    expect(attributeTriples(container)).toEqual([
+      [OOXML.W_NS, 'w:id', '7'],
+      [OOXML.W_NS, 'w:author', 'Reviewer'],
+    ]);
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  test.each(PROPERTY_CHANGE_RECORD_KINDS)('createPropertyChangeRecord writes w:%s with id and author only', (kind) => {
+    const record = createPropertyChangeRecord(emptyDocument(), kind, datelessContext());
+    expect(attributeTriples(record)).toEqual([
+      [OOXML.W_NS, 'w:id', '7'],
+      [OOXML.W_NS, 'w:author', 'Reviewer'],
+    ]);
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.5
+  test.each(CUSTOM_XML_RANGE_START_KINDS)('createCustomXmlRangeStart writes w:%s with id and author only', (kind) => {
+    const marker = createCustomXmlRangeStart(emptyDocument(), kind, datelessContext());
+    expect(attributeTriples(marker)).toEqual([
+      [OOXML.W_NS, 'w:id', '7'],
+      [OOXML.W_NS, 'w:author', 'Reviewer'],
+    ]);
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.24
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.28
+  test.each(MOVE_RANGE_START_KINDS)('createMoveRangeStart writes w:%s with the epoch date the schema requires', (kind) => {
+    const marker = createMoveRangeStart(emptyDocument(), kind, 'm1', datelessContext());
+    expect(attributeTriples(marker)).toEqual([
+      [OOXML.W_NS, 'w:id', '7'],
+      [OOXML.W_NS, 'w:name', 'm1'],
+      [OOXML.W_NS, 'w:author', 'Reviewer'],
+      [OOXML.W_NS, 'w:date', '1970-01-01T00:00:00Z'],
+    ]);
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.36
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.37
+  test('the snapshot builders and wrappers write no w:date', () => {
+    const run = parseFragment('<w:r><w:t>x</w:t></w:r>');
+    const ctx = datelessContext(1);
+    const built = [
+      wrapElementWithIns(run, ctx),
+      wrapElementWithDel(run, ctx),
+      buildPPrChangeElement(parseFragment('<w:pPr><w:jc w:val="center"/></w:pPr>'), ctx),
+      buildRPrChangeElement(parseFragment('<w:rPr><w:b/></w:rPr>'), ctx),
+      buildTrPrChangeElement(parseFragment('<w:trPr><w:jc w:val="center"/></w:trPr>'), ctx),
+      buildTcPrChangeElement(parseFragment('<w:tcPr><w:noWrap/></w:tcPr>'), ctx),
+      buildSectPrChangeElement(parseFragment('<w:sectPr><w:titlePg/></w:sectPr>'), ctx),
+    ];
+    expect(built.map((element) => element.getAttributeNS(OOXML.W_NS, 'id'))).toEqual(['1', '2', '3', '4', '5', '6', '7']);
+    for (const element of built) {
+      expect(element.hasAttributeNS(OOXML.W_NS, 'date')).toBe(false);
+      expect(element.getAttributeNS(OOXML.W_NS, 'author')).toBe('Reviewer');
+    }
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('the serialized wrappers write no w:date', () => {
+    const ctx = datelessContext(1);
+    expect(wrapSerializedContentWithIns('<w:r><w:t>new</w:t></w:r>', ctx)).toBe(
+      '<w:ins w:id="1" w:author="Reviewer"><w:r><w:t>new</w:t></w:r></w:ins>',
+    );
+    expect(wrapSerializedContentWithDel('<w:r><w:t>gone</w:t></w:r>', ctx)).toBe(
+      '<w:del w:id="2" w:author="Reviewer"><w:r><w:delText>gone</w:delText></w:r></w:del>',
+    );
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.24
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.28
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  test('a dateless document built with the builders validates', () => {
+    const doc = parseXml(
+      `<w:document xmlns:w="${OOXML.W_NS}"><w:body>` +
+        `<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:t>kept</w:t></w:r></w:p><w:p/><w:p/></w:body></w:document>`,
+    );
+    const [first, source, destination] = childElements(childElements(doc.documentElement)[0]!);
+    const ctx = datelessContext(1);
+    const pPr = childElements(first!)[0]!;
+    pPr.appendChild(buildPPrChangeElement(parseFragment('<w:pPr><w:jc w:val="left"/></w:pPr>'), ctx));
+    const run = childElements(first!)[1]!;
+    first!.replaceChild(wrapElementWithIns(run, ctx), run);
+    const addMove = (paragraph: Element, side: 'From' | 'To') => {
+      const start = createMoveRangeStart(doc, `move${side}RangeStart`, 'm1', ctx);
+      const container = createRevisionContainer(doc, `move${side}`, ctx);
+      const moved = doc.createElementNS(OOXML.W_NS, 'w:r');
+      const text = doc.createElementNS(OOXML.W_NS, 'w:t');
+      text.appendChild(doc.createTextNode('moved'));
+      moved.appendChild(text);
+      container.appendChild(moved);
+      paragraph.appendChild(start);
+      paragraph.appendChild(container);
+      paragraph.appendChild(createRevisionRangeEnd(doc, `move${side}RangeEnd`, Number(start.getAttributeNS(OOXML.W_NS, 'id'))));
+    };
+    addMove(source!, 'From');
+    addMove(destination!, 'To');
 
     validateAgainstTransitionalSchema(serializeXml(doc));
   });

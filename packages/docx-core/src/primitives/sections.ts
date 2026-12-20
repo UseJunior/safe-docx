@@ -7,8 +7,8 @@ import {
 import { childElements, createWmlElement, getDirectChildrenByName, isW } from './dom-helpers.js';
 import { OOXML, W } from './namespaces.js';
 import {
-  allocateRevisionId,
   buildSectPrChangeElement,
+  createRevisionContainer,
   type RevisionContext,
 } from '../revisions/emit.js';
 
@@ -535,11 +535,7 @@ function addParagraphInsertionMarker(
   ctx: RevisionContext,
 ): void {
   const rPr = createWmlElement(doc, W.rPr);
-  rPr.appendChild(createWmlElement(doc, 'ins', {
-    'w:id': String(allocateRevisionId(ctx.idState)),
-    'w:author': ctx.author,
-    'w:date': ctx.date,
-  }));
+  rPr.appendChild(createRevisionContainer(doc, 'ins', ctx));
   pPr.insertBefore(rPr, pPr.firstChild);
 }
 

@@ -1848,6 +1848,44 @@ describe('comments — edge cases and branch coverage', () => {
       expect(commentEls[3]!.getAttribute('w:date')).toBe(frozenClock);
     });
 
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.2
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+    test('a dateless revision context writes no w:date on the definition or on the tracked body markup', async () => {
+      let zip: DocxZip;
+      let doc: Document;
+      let paragraph: Element;
+      let commentEls: Element[];
+
+      // A context built with date: null stands for "no date" exactly as an
+      // explicit params.date of null does; it does not fall back to the clock.
+      const ctx = createRevisionContext({ author: 'SafeDocX AI', date: null, idState: createRevisionIdState() });
+
+      ({ zip, doc, p: paragraph } = await setupWithComment());
+
+      {
+        await withDeterministicMetadata([0.1357, 0.2468], async () => {
+          const root = await addComment(doc, zip, {
+            paragraphEl: paragraph, start: 0, end: 5, author: 'Reviewer', initials: 'RV', text: 'Dateless',
+          }, ctx);
+          await addCommentReply(doc, zip, {
+            parentCommentId: root.commentId, author: 'Responder', initials: 'RS', text: 'Dateless reply',
+          }, ctx);
+        });
+
+        const commentsDoc = parseXml(await zip.readText('word/comments.xml'));
+        commentEls = Array.from(commentsDoc.getElementsByTagNameNS(W_NS, W.comment)) as Element[];
+      }
+
+      expect(commentEls).toHaveLength(2);
+      expect(commentEls.map((el) => el.hasAttribute('w:date'))).toEqual([false, false]);
+      const insertions = Array.from(doc.getElementsByTagNameNS(W_NS, 'ins'));
+      expect(insertions.length).toBeGreaterThan(0);
+      for (const insertion of insertions) {
+        expect(insertion.getAttribute('w:author')).toBe('SafeDocX AI');
+        expect(insertion.hasAttribute('w:date')).toBe(false);
+      }
+    });
+
     test('preserves the legacy untracked body behavior when ctx is omitted for addComment, addCommentReply, and deleteComment', async () => {
       let zip: DocxZip;
       let doc: Document;
