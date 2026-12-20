@@ -7,7 +7,6 @@ import {
   createPropertyChangeRecord,
   createRevisionContainer,
   createRevisionContext,
-  createRevisionIdState,
   createTableGridChangeRecord,
   formatDate,
 } from '@usejunior/docx-core/revisions';
@@ -33,8 +32,9 @@ export function formatRevisionDate(date: Date | null): string | null {
  * `w:author` and `w:date` attributes in that order.
  *
  * The identifier is the one the caller already holds (a comparison revision
- * or the comparison's own gap-filling allocator); the emitter's id state is
- * seeded with it and used for this one allocation. `date` is an already
+ * or the comparison's own gap-filling allocator) and is passed to the emitter
+ * as a held id, so it is written as `String(id)` and nothing is allocated,
+ * whatever its value. `date` is an already
  * formatted string and is written unchanged, or `null`, which leaves
  * `w:date` out (see {@link formatRevisionDate}); the emitter would format a
  * `Date` or substitute the current time for a missing one, which is why this
@@ -57,7 +57,8 @@ export function createTrackChangeWrapper(
   return createRevisionContainer(
     document,
     kind,
-    createRevisionContext({ author, date, idState: createRevisionIdState(id) }),
+    createRevisionContext({ author, date }),
+    { id },
   ) as WmlElement;
 }
 
@@ -85,7 +86,8 @@ export function createRunPropertyChangeRecord(
 ): WmlElement {
   return buildRPrChangeElement(
     snapshot,
-    createRevisionContext({ author, date, idState: createRevisionIdState(id) }),
+    createRevisionContext({ author, date }),
+    { id },
   ) as WmlElement;
 }
 
@@ -111,7 +113,8 @@ export function createRowPropertyChangeRecord(
 ): WmlElement {
   return buildTrPrChangeElement(
     rowProperties,
-    createRevisionContext({ author, date, idState: createRevisionIdState(id) }),
+    createRevisionContext({ author, date }),
+    { id },
   ) as WmlElement;
 }
 
@@ -154,7 +157,8 @@ export function createPropertyChangeRecordWith(
   return createPropertyChangeRecord(
     document,
     kind,
-    createRevisionContext({ author, date, idState: createRevisionIdState(id) }),
+    createRevisionContext({ author, date }),
+    { id },
   ) as WmlElement;
 }
 
@@ -167,8 +171,8 @@ export function createPropertyChangeRecordWith(
  *
  * `name` pairs the source and destination ranges of one move and is written
  * unchanged. The identifier is the range id the move relation already holds;
- * the emitter's id state is seeded with it and used for this one allocation,
- * so it is written as `String(id)`. The date string is handled as in
+ * it is passed to the emitter as a held id, so it is written as `String(id)`
+ * and nothing is allocated. The date string is handled as in
  * {@link createTrackChangeWrapper}. The caller places the marker and closes
  * the range with docx-core's `createRevisionRangeEnd`, passing the same id.
  *
@@ -188,7 +192,8 @@ export function createMoveRangeStartWith(
     document,
     kind,
     name,
-    createRevisionContext({ author, date, idState: createRevisionIdState(id) }),
+    createRevisionContext({ author, date }),
+    { id },
   ) as WmlElement;
 }
 
@@ -220,7 +225,8 @@ export function createCustomXmlRangeStartWith(
   return createCustomXmlRangeStart(
     document,
     kind,
-    createRevisionContext({ author, date, idState: createRevisionIdState(id) }),
+    createRevisionContext({ author, date }),
+    { id },
   ) as WmlElement;
 }
 
@@ -230,8 +236,8 @@ export function createCustomXmlRangeStartWith(
  * written as `String(id)`. `CT_TblGridChange` is based on `CT_Markup`, so the
  * record carries no author and no date, and this helper takes none.
  *
- * The identifier is the one the caller already allocated; the emitter's id
- * state is seeded with it and used for this one allocation. The caller
+ * The identifier is the one the caller already allocated, passed to the
+ * emitter as a held id, so nothing is allocated. The caller
  * appends the previous `w:tblGrid` (the schema requires exactly that one
  * child) and places the record.
  *
@@ -239,10 +245,12 @@ export function createCustomXmlRangeStartWith(
  * @see https://github.com/UseJunior/safe-docx/issues/1911
  */
 export function createTableGridChangeRecordWith(document: Document, id: number): WmlElement {
-  // The builder reads only the id state; the author is a placeholder and the
-  // context is dateless, so that no current time is formatted.
+  // With a held id the builder reads nothing from the context; the author is
+  // a placeholder and the context is dateless, so that no current time is
+  // formatted.
   return createTableGridChangeRecord(
     document,
-    createRevisionContext({ author: '', date: null, idState: createRevisionIdState(id) }),
+    createRevisionContext({ author: '', date: null }),
+    { id },
   ) as WmlElement;
 }
