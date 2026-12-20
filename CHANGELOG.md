@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **Breaking change (TypeScript)** — in `@usejunior/docx-core`,
+  `RevisionContext.date` is now optional (`string | undefined`). Code that
+  reads it as a `string` must handle `undefined`. The new
+  `createRevisionContext({ author, date: null })` builds revisions without
+  `w:date`; move-range start markers, whose schema type requires the
+  attribute, get `1970-01-01T00:00:00Z`. Leaving `date` out still uses the
+  current time. Comparison's `date: null` option now writes its dateless
+  revisions through this context. (#1911)
+
 ## 0.29.0
 
 - **Breaking change** — `docx-markdoc create` now skips PDF rendering by
