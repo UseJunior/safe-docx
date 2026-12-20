@@ -412,6 +412,8 @@ export async function trackNumberingDefinitionChanges(
       [...await revisionStoryPartPaths(comparedArchive), ...await definitionPartPaths(comparedArchive), comparedPath],
       new Map([[comparedPath, comparedRoot]]),
     );
+    // Each record from `originalPropertyRecord` gets its id here, after its
+    // author and date (see that function for why it is not docx-core's builder).
     for (const { level, slot, record } of pending) {
       const container = ensureLevelContainer(level, slot);
       const stale = wChild(container, slot.change);

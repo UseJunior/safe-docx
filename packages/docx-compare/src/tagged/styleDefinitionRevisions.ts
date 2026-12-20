@@ -145,6 +145,12 @@ export function originalPropertyRecord(
   if (originalRecord && canonical(originalProperties, slot.change) === canonical(comparedProperties, slot.change)) {
     return comparedDocument.importNode(originalRecord, true) as Element;
   }
+  // Built here rather than with docx-core's `createPropertyChangeRecord`
+  // (#1911): `w:date` is written only when a date is given, and `w:id` is set
+  // last, by the caller, once the part's highest id is known. The builder
+  // always writes a date and allocates the id first, so using it would add a
+  // date to dateless output and change the attribute order in styles.xml and
+  // numbering.xml. The owner chose to keep this writer as it is.
   const record = comparedDocument.createElementNS(W, `w:${slot.change}`);
   record.setAttributeNS(W, 'w:author', options.author);
   if (options.date) record.setAttributeNS(W, 'w:date', formatDate(options.date));
@@ -432,6 +438,8 @@ export async function styleDefinitionPass(
     [...await revisionStoryPartPaths(comparedArchive), ...await definitionPartPaths(comparedArchive), comparedPath],
     new Map([[comparedPath, comparedRoot]]),
   );
+  // Each record from `originalPropertyRecord` gets its id here, after its
+  // author and date (see that function for why it is not docx-core's builder).
   for (const { host, slot, record } of pending) {
     const container = ensureContainer(host, slot);
     const stale = wChild(container, slot.change);
