@@ -3,7 +3,9 @@
  * creates (#1495). ECMA-376 Part 1 §17.13.5.14 / §17.13.5.18: "If this
  * attribute is omitted, then no date information shall be associated with the
  * parent annotation type." Revisions already present in an input keep their
- * own dates.
+ * own dates. The comparison builds its revisions through a dateless docx-core
+ * revision context, which leaves `w:date` out and gives move-range start
+ * markers the epoch date their schema type requires.
  *
  * @see https://github.com/UseJunior/safe-docx/issues/1495
  */
@@ -18,10 +20,11 @@ import { DocxArchive, buildSyntheticDocx, parseXml } from '@usejunior/docx-core'
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 import { describe, expect, test } from 'vitest';
 import { compareDocuments, type CompareOptions } from './index.js';
-import { MOVE_RANGE_NEUTRAL_DATE } from './revisionDateOmission.js';
 import { acceptAllChanges, rejectAllChanges } from './tagged/trackChangesAcceptorAst.js';
 import { buildDocxWithDefaultFooter } from './testing/footer-story-fixture.js';
 
+/** The date docx-core's builders give a dateless move-range start marker (CT_MoveBookmark requires one). */
+const MOVE_RANGE_NEUTRAL_DATE = '1970-01-01T00:00:00Z';
 const FIXED_DATE = new Date('2026-03-04T05:06:07Z');
 const FIXED_STAMP = '2026-03-04T05:06:07Z';
 const PRIOR_STAMP = '2019-08-01T10:00:00Z';
@@ -196,7 +199,7 @@ describe('compareDocuments date: null', () => {
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
   test(
-    'a pre-existing date written with a character reference is not mistaken for a generated one',
+    'a pre-existing date written with a character reference is kept under date: null',
     async () => {
       const pair = await (async () => {
         const base = await notesPair();
@@ -217,7 +220,7 @@ describe('compareDocuments date: null', () => {
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
   test(
-    'an out-of-range character reference inside an XML comment does not break the collision scan',
+    'an out-of-range character reference inside an XML comment does not break a dateless comparison',
     async () => {
       const pair = await (async () => {
         const base = await footerPair();
@@ -234,7 +237,7 @@ describe('compareDocuments date: null', () => {
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
   test(
-    'an author whose name spells the placeholder date attribute is kept intact',
+    'an author whose name spells a date attribute is kept intact',
     async () => {
       const pair = await footerPair();
       const author = "Reviewer w:date='1901-01-01T00:00:00Z'";

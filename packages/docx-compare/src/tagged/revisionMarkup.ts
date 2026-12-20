@@ -9,42 +9,15 @@ import {
   wrapElement,
 } from '@usejunior/docx-core';
 import {
-  createRevisionContainer,
-  createRevisionContext,
-  createRevisionIdState as createEmitterRevisionIdState,
   REVISION_ANNOTATION_ELEMENT_NAMES,
   REVISION_WRAPPER_ELEMENT_NAMES,
 } from '@usejunior/docx-core/revisions';
+import { createTrackChangeWrapper } from './revisionWrapperEmission.js';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const SYNTHETIC_DOC = parseXml(
   '<root xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"/>',
 );
-
-/**
- * A fresh `w:ins` / `w:del` wrapper in `document`, built by docx-core's
- * emitter. The identifier is the one the comparison's own allocator chose
- * (gap-filling, skipping identifiers already held): the emitter's state is
- * seeded with it and used for this one allocation.
- *
- * When the prefix `w` is not bound to WordprocessingML where the wrapper is
- * inserted (a part that uses another prefix), the serializer has to declare
- * it on the wrapper, and it writes that declaration before the namespaced
- * `w:id`, `w:author` and `w:date`. The parsed result is the same either way.
- */
-function createTrackChangeWrapper(
-  document: Document,
-  kind: 'ins' | 'del',
-  id: number,
-  author: string,
-  date: string,
-): Element {
-  return createRevisionContainer(
-    document,
-    kind,
-    createRevisionContext({ author, date, idState: createEmitterRevisionIdState(id) }),
-  );
-}
 
 function createRevisionElement(tag: string, attrs?: Record<string, string>): Element {
   const element = SYNTHETIC_DOC.createElementNS(
@@ -364,7 +337,8 @@ export interface WrapRunOptions {
   run: Element;
   tagName: TrackChangeTag;
   author: string;
-  dateStr: string;
+  /** The `w:date` to write, or `null` for none (see `formatRevisionDate`). */
+  dateStr: string | null;
   state: RevisionIdState;
   convertTextToDelText?: boolean;
 }
@@ -381,12 +355,8 @@ export function wrapRunWithTrackChange(options: WrapRunOptions): boolean {
   if (state.wrappedRuns.has(run) || !run.parentNode) return false;
 
   if (convertTextToDelText) convertToDeletedText(run);
-  const id = allocateRevisionId(state);
-  // docx-core's emitter has no move kinds; a move wrapper (no caller asks
-  // for one today) is still built here.
-  const wrapper = tagName === 'w:ins' || tagName === 'w:del'
-    ? createTrackChangeWrapper(run.ownerDocument!, tagName === 'w:ins' ? 'ins' : 'del', id, author, dateStr)
-    : createRevisionElement(tagName, { 'w:id': String(id), 'w:author': author, 'w:date': dateStr });
+  const kind = tagName.slice(2) as 'ins' | 'del' | 'moveFrom' | 'moveTo';
+  const wrapper = createTrackChangeWrapper(run.ownerDocument!, kind, allocateRevisionId(state), author, dateStr);
   wrapElement(run, wrapper);
   state.wrappedRuns.add(run);
   return true;
@@ -396,7 +366,7 @@ export function addParagraphMarkRevisionMarker(
   paragraph: Element,
   markerTag: 'w:ins' | 'w:del',
   author: string,
-  dateStr: string,
+  dateStr: string | null,
   state: RevisionIdState,
 ): void {
   let paragraphProperties = findChildByTagName(paragraph, 'w:pPr');
@@ -418,7 +388,8 @@ export function addParagraphMarkRevisionMarker(
 
   if (existingMarker) {
     existingMarker.setAttribute('w:author', author);
-    existingMarker.setAttribute('w:date', dateStr);
+    if (dateStr === null) existingMarker.removeAttribute('w:date');
+    else existingMarker.setAttribute('w:date', dateStr);
     if (!existingMarker.getAttribute('w:id')) {
       existingMarker.setAttribute('w:id', String(allocateRevisionId(state)));
     }

@@ -13,7 +13,8 @@ const XML_DECLARATION = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 
 export interface StyleDefinitionRevisionOptions {
   author: string;
-  date?: Date;
+  /** The records' `w:date`; `null` or left out writes records without one. */
+  date?: Date | null;
 }
 
 /**

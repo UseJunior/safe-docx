@@ -38,7 +38,7 @@ const XML_NS = 'http://www.w3.org/XML/1998/namespace';
 export interface ReadableGroupingRevision {
   id: number;
   author: string;
-  date: string;
+  date: string | null;
 }
 
 export interface ReadableSemanticGroupingOptions {
