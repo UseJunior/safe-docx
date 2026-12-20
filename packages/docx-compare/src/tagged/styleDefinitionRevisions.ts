@@ -438,8 +438,10 @@ export async function styleDefinitionPass(
     [...await revisionStoryPartPaths(comparedArchive), ...await definitionPartPaths(comparedArchive), comparedPath],
     new Map([[comparedPath, comparedRoot]]),
   );
-  // Each record from `originalPropertyRecord` gets its id here, after its
-  // author and date (see that function for why it is not docx-core's builder).
+  // Each record gets its id here. A record `originalPropertyRecord` built
+  // gets it after its author and date (see that function for why it is not
+  // docx-core's builder); an original record carried over keeps its attribute
+  // order and has its id replaced.
   for (const { host, slot, record } of pending) {
     const container = ensureContainer(host, slot);
     const stale = wChild(container, slot.change);
