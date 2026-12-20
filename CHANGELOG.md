@@ -17,7 +17,8 @@
 - New tracked changes get ids above every numeric `w:id` already in the
   document, including bookmark, comment and note ids, instead of above
   revision ids only. Values `01`, `+1` and `1` count as one id, and ids
-  stay below 2^53. The `revisions` sub-entry adds `canonicalRevisionId`,
+  stay below 2^53. A bare unprefixed `id` attribute is no longer read as
+  a `w:id`. The `revisions` sub-entry adds `canonicalRevisionId`,
   `reserveRevisionId` and `reserveRevisionIds`, and its builders accept an
   `{ id }` the caller already holds. (#1911)
 

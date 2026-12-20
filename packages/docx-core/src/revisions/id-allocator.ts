@@ -95,6 +95,9 @@ export class RevisionIdAllocator {
   }
 }
 
+// Comparing set sizes stands in for comparing the sets because `reserved`
+// only ever grows: nothing removes an identifier from it, so two states with
+// one origin and the same size hold the same identifiers.
 function sameState(left: RevisionIdState, right: RevisionIdState): boolean {
   return left.nextId === right.nextId && left.reserved?.size === right.reserved?.size;
 }

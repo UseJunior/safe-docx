@@ -10,7 +10,6 @@ import { type DocxSession } from '../session/manager.js';
 import { checkFormattingConvention, type ConventionWarning } from './formatting_convention.js';
 import { err, type ToolResponse } from './types.js';
 
-
 export function cloneRevisionContext(ctx: RevisionContext | undefined): RevisionContext | undefined {
   if (!ctx) return undefined;
   return {
