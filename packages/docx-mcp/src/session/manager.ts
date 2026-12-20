@@ -212,16 +212,17 @@ export async function getRevisionContextForSession(
   const unpublished = session.revisionIdState === null;
   const state = await revisionAllocator(session).ensureReady();
   if (unpublished && template) {
-    // Legacy explicit contexts without a managed AI author are caller-seeded:
-    // the candidate takes their counter, and the ids the scan reserved stay
-    // reserved alongside any the caller's state holds, so allocation still
-    // skips taken ids and restarts below 2^53. Only plain data is copied into
-    // the detached candidate. The parent's scanned high-water mark survives
-    // failed/no-op candidates and publication.
+    // Legacy explicit contexts without a managed AI author are caller-seeded.
+    // Copy only their plain data into the detached candidate. The parent's
+    // scanned high-water mark survives failed/no-op candidates and publication.
+    // The candidate takes the caller's state as given, reserved set or none,
+    // and not the scan's reservations, so these edits write the ids they
+    // wrote before #1911 (clear_formatting.test.ts pins id 1 beside the
+    // session's paragraph bookmark 1).
     if (!session.aiAuthor) {
       state.nextId = template.idState.nextId;
-      const reserved = (state.reserved ??= new Set());
-      for (const id of template.idState.reserved ?? []) reserved.add(id);
+      if (template.idState.reserved) state.reserved = new Set(template.idState.reserved);
+      else delete state.reserved;
     } else {
       state.nextId = Math.max(state.nextId, template.idState.nextId);
     }

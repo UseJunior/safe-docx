@@ -151,8 +151,7 @@ describe('managed session revision readiness', () => {
       const scan = vi.spyOn(session.doc, 'getRevisionSeedDocuments');
       expect((await manager.mutateSession(session, async candidate => {
         const ctx = await getRevisionContextForSession(candidate, template);
-        // The caller's counter starts at 1, which the paragraph bookmark holds.
-        expect(allocateRevisionId(ctx!.idState)).toBe(FIRST_FREE);
+        expect(allocateRevisionId(ctx!.idState)).toBe(1);
         expect(template.idState.nextId).toBe(1);
         if (outcome === 'success') candidate.doc.insertParagraph({ positionalAnchorNodeId: id, relativePosition: 'AFTER', newText: 'Caller edit' }, ctx);
         return outcome === 'failure' ? err('INJECTED', 'discard caller state') : ok();
@@ -165,7 +164,7 @@ describe('managed session revision readiness', () => {
     }
   });
 
-  test('legacy caller-seeded contexts keep both the scanned and the caller reservations', async () => {
+  test('legacy caller-seeded contexts take the caller state as given, not the scanned reservations', async () => {
     const { session } = await setup();
     session.aiAuthor = null;
     const template = createRevisionContext({
@@ -174,9 +173,10 @@ describe('managed session revision readiness', () => {
     });
     reserveRevisionId(template.idState, String(FIRST_FREE));
     const ctx = await getRevisionContextForSession(session, template);
-    // At the ceiling the state restarts from 1, skipping the bookmark's 1 and the caller's reservation.
-    expect([allocateRevisionId(ctx!.idState), allocateRevisionId(ctx!.idState)])
-      .toEqual([Number.MAX_SAFE_INTEGER, FIRST_FREE + 1]);
+    // At the ceiling the state restarts from 1: the caller's reservation is
+    // skipped, the scanned paragraph bookmark (1) is not.
+    expect([allocateRevisionId(ctx!.idState), allocateRevisionId(ctx!.idState), allocateRevisionId(ctx!.idState)])
+      .toEqual([Number.MAX_SAFE_INTEGER, 1, FIRST_FREE + 1]);
     expect(template.idState.reserved).toEqual(new Set([String(FIRST_FREE)]));
   });
 

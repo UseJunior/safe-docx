@@ -97,7 +97,9 @@ export class RevisionIdAllocator {
 
 // Comparing set sizes stands in for comparing the sets because `reserved`
 // only ever grows: nothing removes an identifier from it, so two states with
-// one origin and the same size hold the same identifiers.
+// one origin and the same size hold the same identifiers. (docx-mcp's
+// caller-seeded session contexts replace the set, but only in a session whose
+// state has never been handed out or published.)
 function sameState(left: RevisionIdState, right: RevisionIdState): boolean {
   return left.nextId === right.nextId && left.reserved?.size === right.reserved?.size;
 }

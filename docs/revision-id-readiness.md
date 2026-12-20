@@ -6,9 +6,10 @@ refuses calls while unseeded or seeding. A successful seed yields plain
 `RevisionIdState` for existing synchronous emitters. `createRevisionIdState()`
 and caller-supplied allocation callbacks keep their existing behavior.
 Legacy explicit contexts without a managed AI author remain caller-seeded: their
-plain counter is copied into the candidate. The ids the scan reserved stay
-reserved, together with any in the caller's state, so allocation skips taken
-ids there too. The scanned parent high-water mark
+plain counter is copied into the candidate. The candidate takes the caller's
+state as given, reserved set or none, and not the scan's reservations, so these
+edits keep the ids they wrote before #1911; a caller state without a reserved
+set throws at the 2^53 ceiling. The scanned parent high-water mark
 survives failure and publication, so later automatic edits cannot rewind it.
 
 The MCP session stores controllers outside cloneable session data. Mutation
