@@ -21,7 +21,9 @@ export interface RevisionIdState {
 /**
  * Create a revision ID allocator.
  *
- * @param startId - First ID to allocate. Defaults to `1`.
+ * @param startId - First ID to try. Defaults to `1`. A value below 1, `NaN`
+ *   or a fraction starts at 1: {@link allocateRevisionId} returns positive
+ *   safe integers only.
  */
 export function createRevisionIdState(startId: number = 1): RevisionIdState {
   return { nextId: startId };
@@ -98,7 +100,8 @@ export function reserveRevisionIds(state: RevisionIdState, ...roots: Node[]): vo
  * identifier at or above `state.nextId` that is not reserved. The identifier
  * is recorded as reserved when the state has a set.
  *
- * Every identifier returned is a safe integer. When `nextId` would pass
+ * Every identifier returned is a safe integer of at least 1; a `nextId`
+ * below 1, `NaN` or a fraction is read as 1. When `nextId` would pass
  * `Number.MAX_SAFE_INTEGER`, a state with a reserved set restarts from 1 and
  * fills the lowest free identifiers; a state without one cannot tell which
  * identifiers are free and throws a `RangeError` instead of repeating one.
@@ -106,6 +109,8 @@ export function reserveRevisionIds(state: RevisionIdState, ...roots: Node[]): vo
 export function allocateRevisionId(state: RevisionIdState): number {
   const { reserved } = state;
   let id = state.nextId;
+  // Unsafe integers and Infinity are past the ceiling, handled below.
+  if (!(id >= 1) || (Number.isFinite(id) && !Number.isInteger(id))) id = 1;
   let restarted = false;
   for (;;) {
     if (!Number.isSafeInteger(id)) {

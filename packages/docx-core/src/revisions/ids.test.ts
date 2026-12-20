@@ -128,3 +128,18 @@ describe('allocateRevisionId at the 2^53 ceiling', () => {
     expect(state.nextId).toBe(MAX + 1);
   });
 });
+
+describe('allocateRevisionId below 1', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.18.10
+  test.each([0, -1, -MAX, Number.NaN, 0.5, 2.5])(
+    'a counter of %s starts at 1, with a reserved set or without',
+    (start) => {
+      const bare = createRevisionIdState(start);
+      expect([allocateRevisionId(bare), allocateRevisionId(bare)]).toEqual([1, 2]);
+      const seeded = createRevisionIdState(start);
+      reserveRevisionId(seeded, '1');
+      seeded.nextId = start;
+      expect([allocateRevisionId(seeded), allocateRevisionId(seeded)]).toEqual([2, 3]);
+    },
+  );
+});
