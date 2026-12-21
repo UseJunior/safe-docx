@@ -18,9 +18,10 @@
  * does not come back exactly once and unchanged, the caller compares the
  * full documents instead.
  *
- * Revision identifiers are the one visible difference: the comparison
- * allocates them from a counter that advances for every element it
- * considers, so they depend on how much unchanged content was compared.
+ * The identifiers of revisions, and of bookmarks the comparison creates, are
+ * the one visible difference: the comparison allocates them from a counter
+ * that advances for every element it considers, so they depend on how much
+ * unchanged content was compared.
  * `w:id` only has to be unique, and the identifiers the set-aside blocks
  * hold stay reserved, so none is reused.
  *
@@ -449,9 +450,10 @@ function elidedRuns(
 
 /**
  * The marker paragraph for run `n`, reserving the identifiers its blocks
- * hold: each revision-numbering `w:id` through an inert element, and the
- * run's highest bookmark id through a hidden bookmark, since the comparison
- * numbers new bookmarks after the highest bookmark id it sees.
+ * hold: each numeric `w:id` through an inert element, and the run's highest
+ * bookmark id through a hidden bookmark, since an original bookmark whose id
+ * the revised document gives to another name is renumbered after the highest
+ * bookmark id seen (see `disambiguateOriginalBookmarkIds`).
  */
 function markerParagraph(n: number, reservedIds: readonly string[], highestBookmarkId: number | undefined): string {
   const reserves = reservedIds

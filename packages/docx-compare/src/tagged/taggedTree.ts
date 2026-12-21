@@ -132,36 +132,6 @@ export function revisionProvenance(element: WmlElement): RevisionProvenance[] {
 }
 
 /**
- * First safe ID for comparison revisions after examining both preserved inputs.
- * Existing IDs are never reused, even when the two documents contain different
- * authors or revision kinds with the same decimal identifier.
- */
-/** Every numeric `w:id` in either input, canonicalized as a decimal string. */
-export function usedRevisionIds(originalRoot: WmlElement, revisedRoot: WmlElement): Set<string> {
-  const used = new Set<string>();
-  for (const root of [originalRoot, revisedRoot]) {
-    const elements = [root, ...Array.from(root.getElementsByTagName('*'))];
-    for (const element of elements) {
-      const rawId = element.getAttribute('w:id');
-      if (rawId === null || !/^[+-]?\d+$/.test(rawId.trim())) continue;
-      try {
-        used.add(BigInt(rawId.trim()).toString());
-      } catch {
-        // Ignore values outside BigInt's grammar, matching the live allocator.
-      }
-    }
-  }
-  return used;
-}
-
-export function nextRevisionId(originalRoot: WmlElement, revisedRoot: WmlElement): number {
-  const used = usedRevisionIds(originalRoot, revisedRoot);
-  let next = 1;
-  while (used.has(String(next))) next++;
-  return next;
-}
-
-/**
  * Fields shared by every tagged node.
  *
  * `opaque` marks a subtree the IR deliberately does not model: the element is

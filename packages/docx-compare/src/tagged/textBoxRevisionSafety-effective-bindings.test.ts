@@ -961,8 +961,8 @@ describe('the paragraph-mark run-property change record of a joined final paragr
     const withoutBoundary = packageWith(head + paragraph('One end') + paragraph('Two'), '<w:sectPr/>', [footer0]);
     return Promise.all(direction === 'removed' ? [withBoundary, withoutBoundary] : [withoutBoundary, withBoundary]);
   };
-  const attributes = 'w:id=26{W} w:author=Comparison{W} w:date=2026-11-10T00:00:00Z{W}';
-  const attributesText = 'w:id="26" w:author="Comparison" w:date="2026-11-10T00:00:00Z"';
+  const attributes = 'w:id=25{W} w:author=Comparison{W} w:date=2026-11-10T00:00:00Z{W}';
+  const attributesText = 'w:id="25" w:author="Comparison" w:date="2026-11-10T00:00:00Z"';
   const glyphShapes = `w:b{W} w14:ligatures{${W14_NS}} o:rPrChange{${OTHER_NS}}`;
   const glyphRecord = (declaration: string): string =>
     `<w:rPrChange ${declaration}${attributesText}><w:rPr>${glyphs}</w:rPr></w:rPrChange>`;
@@ -1130,47 +1130,47 @@ describe('the paragraph-property change record of a joined final paragraph (#191
       // The mark's own record is allocated first.
       label: 'a removed boundary, a deleted half with a wide range of properties and a formatted mark',
       direction: 'removed', footer0: '<w:pPr><w:jc w:val="center"/></w:pPr>', footer1: `<w:pPr>${wide}<w:rPr><w:b/></w:rPr></w:pPr>`,
-      shapes: [`w:pPr>w:pPrChange ${attributes(27)} | w:pPr ${wideShapes}`],
-      texts: [`<w:pPrChange ${attributesText(27)}><w:pPr>${wide}</w:pPr></w:pPrChange>`],
+      shapes: [`w:pPr>w:pPrChange ${attributes(26)} | w:pPr ${wideShapes}`],
+      texts: [`<w:pPrChange ${attributesText(26)}><w:pPr>${wide}</w:pPr></w:pPrChange>`],
     },
     {
       label: 'an inserted boundary, a deleted half with a wide range of properties and a formatted mark',
       direction: 'inserted', footer0: `<w:pPr>${wide}<w:rPr><w:b/></w:rPr></w:pPr>`, footer1: '<w:pPr><w:jc w:val="center"/></w:pPr>',
-      shapes: [`w:pPr>w:pPrChange ${attributes(27)} | w:pPr ${wideShapes}`],
-      texts: [`<w:pPrChange ${attributesText(27)}><w:pPr>${wide}</w:pPr></w:pPrChange>`],
+      shapes: [`w:pPr>w:pPrChange ${attributes(26)} | w:pPr ${wideShapes}`],
+      texts: [`<w:pPrChange ${attributesText(26)}><w:pPr>${wide}</w:pPr></w:pPrChange>`],
     },
     {
       label: 'a removed boundary, an inserted half without properties',
       direction: 'removed', footer0: '', footer1: right,
-      shapes: [`w:pPr>w:pPrChange ${attributes(26)} | w:pPr w:jc{W}`],
-      texts: [`<w:pPrChange ${attributesText(26)}><w:pPr><w:jc w:val="right"/></w:pPr></w:pPrChange>`],
+      shapes: [`w:pPr>w:pPrChange ${attributes(25)} | w:pPr w:jc{W}`],
+      texts: [`<w:pPrChange ${attributesText(25)}><w:pPr><w:jc w:val="right"/></w:pPr></w:pPrChange>`],
     },
     {
       label: 'a removed boundary, a deleted half without properties (empty snapshot)',
       direction: 'removed', footer0: right, footer1: '',
-      shapes: [`w:pPr>w:pPrChange ${attributes(26)} | w:pPr`],
-      texts: [`<w:pPrChange ${attributesText(26)}><w:pPr/></w:pPrChange>`],
+      shapes: [`w:pPr>w:pPrChange ${attributes(25)} | w:pPr`],
+      texts: [`<w:pPrChange ${attributesText(25)}><w:pPr/></w:pPrChange>`],
     },
     {
       label: 'a removed boundary, a deleted half with empty properties (empty snapshot)',
       direction: 'removed', footer0: right, footer1: '<w:pPr/>',
-      shapes: [`w:pPr>w:pPrChange ${attributes(26)} | w:pPr`],
-      texts: [`<w:pPrChange ${attributesText(26)}><w:pPr/></w:pPrChange>`],
+      shapes: [`w:pPr>w:pPrChange ${attributes(25)} | w:pPr`],
+      texts: [`<w:pPrChange ${attributesText(25)}><w:pPr/></w:pPrChange>`],
     },
     {
       // The comparison does not take the x:pPr for the inserted half's
       // properties; it adds a w:pPr of its own, which receives the record.
       label: 'an inserted boundary, an inserted half whose x:pPr rebinds w',
       direction: 'inserted', footer0: right, footer1: `<x:pPr xmlns:x="${W_NS}" xmlns:w="${OTHER_NS}"><x:jc x:val="center"/></x:pPr>`,
-      shapes: [`w:pPr>w:pPrChange ${attributes(26)} | w:pPr w:jc{W}`],
-      texts: [`<w:pPrChange ${attributesText(26)}><w:pPr><w:jc w:val="right"/></w:pPr></w:pPrChange>`],
+      shapes: [`w:pPr>w:pPrChange ${attributes(25)} | w:pPr w:jc{W}`],
+      texts: [`<w:pPrChange ${attributesText(25)}><w:pPr><w:jc w:val="right"/></w:pPr></w:pPrChange>`],
     },
     {
       // Likewise the deleted half's x:pPr is not taken for its properties.
       label: 'a removed boundary, a deleted half whose properties use the prefix x',
       direction: 'removed', footer0: right, footer1: `<x:pPr xmlns:x="${W_NS}"><x:jc x:val="center"/><x:rPr><x:b/></x:rPr></x:pPr>`,
-      shapes: [`w:pPr>w:pPrChange ${attributes(26)} | w:pPr`],
-      texts: [`<w:pPrChange ${attributesText(26)}><w:pPr/></w:pPrChange>`],
+      shapes: [`w:pPr>w:pPrChange ${attributes(25)} | w:pPr`],
+      texts: [`<w:pPrChange ${attributesText(25)}><w:pPr/></w:pPrChange>`],
     },
     {
       label: 'a removed boundary, a deleted half with a section break (no record)',
@@ -1227,9 +1227,9 @@ describe('the paragraph-property change record of a joined final paragraph (#191
       // (CT_ParaRPr), never as a direct child of `w:pPr`.
       label: 'a WordprocessingML w:rPrChange directly in w:pPr',
       footer1: '<w:pPr><w:jc w:val="center"/><w:rPrChange w:id="5" w:author="Earlier" w:date="2025-01-01T00:00:00Z"><w:rPr/></w:rPrChange></w:pPr>',
-      shapes: [`w:pPr>w:pPrChange ${attributes(26)} | w:pPr w:jc{W} w:rPrChange{W}`],
-      texts: [`<w:pPrChange ${attributesText(26)}><w:pPr><w:jc w:val="center"/><w:rPrChange w:id="5" w:author="Earlier" w:date="2025-01-01T00:00:00Z"><w:rPr/></w:rPrChange></w:pPr></w:pPrChange>`],
-      outside: '2070def5f408f6ae2890ad92a35ec1a362ed9f4f6721142c36559d5b639d3b22',
+      shapes: [`w:pPr>w:pPrChange ${attributes(25)} | w:pPr w:jc{W} w:rPrChange{W}`],
+      texts: [`<w:pPrChange ${attributesText(25)}><w:pPr><w:jc w:val="center"/><w:rPrChange w:id="5" w:author="Earlier" w:date="2025-01-01T00:00:00Z"><w:rPr/></w:rPrChange></w:pPr></w:pPrChange>`],
+      outside: '2e7173db88c8fea528b61a76b75821f291d5e3128a887afa7a6026b1afa7bd07',
     },
     {
       // CT_PPr (wml.xsd) has no wildcard: elements named w:rPr, w:sectPr,
@@ -1237,9 +1237,9 @@ describe('the paragraph-property change record of a joined final paragraph (#191
       // are not WordprocessingML elements and are not allowed there.
       label: 'elements named w:rPr, w:sectPr, w:pPrChange and w:rPrChange in another namespace',
       footer1: `<w:pPr><w:jc w:val="center"/><w:rPr xmlns:w="${OTHER_NS}"/><w:sectPr xmlns:w="${OTHER_NS}"/><w:pPrChange xmlns:w="${OTHER_NS}"/><w:rPrChange xmlns:w="${OTHER_NS}"/></w:pPr>`,
-      shapes: [`w:pPr>w:pPrChange ${attributes(26)} | w:pPr w:jc{W} w:rPr{${OTHER_NS}} w:sectPr{${OTHER_NS}} w:pPrChange{${OTHER_NS}} w:rPrChange{${OTHER_NS}}`],
-      texts: [`<w:pPrChange ${attributesText(26)}><w:pPr><w:jc w:val="center"/><w:rPr xmlns:w="${OTHER_NS}"><w:del xmlns:w="${W_NS}" w:id="22" w:author="Comparison" w:date="2026-11-10T00:00:00Z"/></w:rPr><w:sectPr xmlns:w="${OTHER_NS}"/><w:pPrChange xmlns:w="${OTHER_NS}"/><w:rPrChange xmlns:w="${OTHER_NS}"/></w:pPr></w:pPrChange>`],
-      outside: '2070def5f408f6ae2890ad92a35ec1a362ed9f4f6721142c36559d5b639d3b22',
+      shapes: [`w:pPr>w:pPrChange ${attributes(25)} | w:pPr w:jc{W} w:rPr{${OTHER_NS}} w:sectPr{${OTHER_NS}} w:pPrChange{${OTHER_NS}} w:rPrChange{${OTHER_NS}}`],
+      texts: [`<w:pPrChange ${attributesText(25)}><w:pPr><w:jc w:val="center"/><w:rPr xmlns:w="${OTHER_NS}"><w:del xmlns:w="${W_NS}" w:id="21" w:author="Comparison" w:date="2026-11-10T00:00:00Z"/></w:rPr><w:sectPr xmlns:w="${OTHER_NS}"/><w:pPrChange xmlns:w="${OTHER_NS}"/><w:rPrChange xmlns:w="${OTHER_NS}"/></w:pPr></w:pPrChange>`],
+      outside: '2e7173db88c8fea528b61a76b75821f291d5e3128a887afa7a6026b1afa7bd07',
     },
   ];
   for (const { label, footer1, shapes, texts, outside } of INVALID) {

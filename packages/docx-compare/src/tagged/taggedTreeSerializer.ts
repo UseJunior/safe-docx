@@ -6,10 +6,16 @@ import {
   WML,
 } from '@usejunior/docx-core';
 import {
+  allocateRevisionId,
   buildSectPrBaseSnapshot,
+  canonicalRevisionId,
+  createRevisionIdState,
   createRevisionRangeEnd,
   REVISION_ID_ELEMENT_NAME_SET,
   REVISION_WRAPPER_ELEMENT_NAME_SET,
+  reserveRevisionId,
+  reserveRevisionIds,
+  type RevisionIdState,
 } from '@usejunior/docx-core/revisions';
 import { alignKeyedSequences, tokenizeComparisonText } from '../textAlignment.js';
 import type { RevisionAttribution, RevisionGroupingPolicy } from '../compare-types.js';
@@ -32,7 +38,6 @@ import {
   type TableLevelRecordFactory,
 } from './tableLevelProperties.js';
 import {
-  nextRevisionId,
   paragraphJoinParts,
   PROPERTY_SCOPE_ELEMENT,
   representative,
@@ -44,7 +49,7 @@ import {
   type TaggedNode,
 } from './taggedTree.js';
 import { ComparisonError } from '../errors.js';
-import { appendAll, maxOf } from '@usejunior/docx-core';
+import { appendAll } from '@usejunior/docx-core';
 import {
   createCustomXmlRangeStartWith,
   createMoveRangeStartWith,
@@ -155,21 +160,30 @@ export interface PreservePlanEntry {
 /**
  * Pre-serializer proof object for PRESERVE behavior.
  *
- * The ordered stacks are captured before cloning severs parent links. The
- * comparison identifier is allocated after scanning both roots, so the
- * serializer cannot accidentally reuse an identifier owned by a prior author.
+ * The ordered stacks are captured before cloning severs parent links. Every
+ * comparison identifier comes from `revisionIds`, docx-core's state, which
+ * reserves every `w:id` in both roots, so the serializer cannot reuse an
+ * identifier owned by a prior author.
  */
 export interface PreservePlan {
-  comparison: ComparisonRevision;
+  /** Author, date and mark attributes of every revision the serialization writes. */
+  comparison: Omit<ComparisonRevision, 'id'>;
+  /** The story's identifier state, shared with tagged-tree construction. */
+  revisionIds: RevisionIdState;
   entries: ReadonlyMap<TaggedNode, PreservePlanEntry>;
 }
 
+/**
+ * `revisionIds` is the state construction allocated the move-range ids from;
+ * without it the plan starts a new state that reserves every `w:id` in both
+ * roots.
+ */
 export function createPreservePlan(
   originalRoot: WmlElement,
   revisedRoot: WmlElement,
   tree: TaggedNode,
   attribution: Omit<ComparisonRevision, 'id'>,
-  minimumRevisionId = 0,
+  revisionIds?: RevisionIdState,
 ): PreservePlan {
   const entries = new Map<TaggedNode, PreservePlanEntry>();
   const represented = new Set<Element>();
@@ -207,13 +221,11 @@ export function createPreservePlan(
     paragraphJoinParts(node).forEach(visit);
   };
   visit(tree);
-  return {
-    comparison: {
-      id: Math.max(nextRevisionId(originalRoot, revisedRoot), minimumRevisionId),
-      ...attribution,
-    },
-    entries,
-  };
+  if (!revisionIds) {
+    revisionIds = createRevisionIdState();
+    reserveRevisionIds(revisionIds, originalRoot, revisedRoot);
+  }
+  return { comparison: { ...attribution }, revisionIds, entries };
 }
 
 function cloneElement(element: WmlElement): WmlElement {
@@ -1161,6 +1173,18 @@ function ensureMoveParagraphRevisionSessionIds(body: WmlElement, seed: number): 
 }
 
 /**
+ * Whether `element`'s `w:id` is one this serialization allocated, read in
+ * the canonical form docx-core reserves input identifiers in. An integer
+ * spelling such as `01` is reserved, so never allocated; a value that is not
+ * an integer (`1.0`), which reservation ignores, is never taken for a
+ * generated `1`.
+ */
+function carriesGeneratedRevisionId(element: WmlElement, generatedRevisionIds: ReadonlySet<number>): boolean {
+  const id = canonicalRevisionId(element.getAttributeNS(W_NS, 'id') ?? '');
+  return id !== null && generatedRevisionIds.has(Number(id));
+}
+
+/**
  * Give a terminal-crossing whole-paragraph move the break ownership emitted by Word.
  *
  * A middle-to-middle relocation can move the paragraph mark with its content.
@@ -1188,10 +1212,7 @@ function normalizeTerminalWholeParagraphMoveOwnership(
     return !!paragraphProperties && childElements(paragraphProperties)
       .some((child) => child.namespaceURI === W_NS && child.localName === 'sectPr');
   };
-  const isGenerated = (marker: WmlElement): boolean => {
-    const id = Number(marker.getAttributeNS(W_NS, 'id'));
-    return Number.isSafeInteger(id) && generatedRevisionIds.has(id);
-  };
+  const isGenerated = (marker: WmlElement): boolean => carriesGeneratedRevisionId(marker, generatedRevisionIds);
   const canOwn = (
     paragraph: WmlElement,
     replaced?: WmlElement,
@@ -1448,10 +1469,8 @@ function normalizeWholeParagraphRevisionBoundaries(
     collect(scope);
     return revisions;
   };
-  const revisionWasGenerated = (element: WmlElement): boolean => {
-    const id = Number(element.getAttributeNS(W_NS, 'id'));
-    return Number.isSafeInteger(id) && generatedRevisionIds.has(id);
-  };
+  const revisionWasGenerated = (element: WmlElement): boolean =>
+    carriesGeneratedRevisionId(element, generatedRevisionIds);
   const paragraphProperties = (paragraph: WmlElement): WmlElement | undefined =>
     childElements(paragraph).find((child) => child.localName === 'pPr');
   const carriesSection = (paragraph: WmlElement): boolean => {
@@ -1511,8 +1530,7 @@ function normalizeWholeParagraphRevisionBoundaries(
     const markProperties = pPr && childElements(pPr).find((child) => child.localName === 'rPr');
     const marker = markProperties && childElements(markProperties).find((child) => {
       if (child.localName !== 'del' && child.localName !== 'ins') return false;
-      const id = Number(child.getAttributeNS(W_NS, 'id'));
-      return Number.isSafeInteger(id) && generatedRevisionIds.has(id);
+      return carriesGeneratedRevisionId(child, generatedRevisionIds);
     });
     const content = childElements(paragraph).filter((child) =>
       child !== pPr && !RANGE_BOUNDARY_LOCALS.has(child.localName));
@@ -3613,34 +3631,24 @@ export function serializeTaggedTreeWithMarkers(
       operationAttribute: operationProvenanceAttribute,
     },
   };
-  // getElementsByTagNameNS reports descendants only, so a representative that is
-  // itself a revision wrapper would go uncounted and its authored ID could be
-  // reissued to a generated revision. Include each root alongside its descendants.
-  const usedRevisionIds = representatives.flatMap((root) => [
-    root,
-    ...[...REVISION_ID_ELEMENT_NAME_SET].flatMap((localName) =>
-      Array.from(root.getElementsByTagNameNS(W_NS, localName))),
-  ]).filter((element) =>
-    element.namespaceURI === W_NS && REVISION_ID_ELEMENT_NAME_SET.has(element.localName))
-    .map((element) => Number(element.getAttributeNS(W_NS, 'id')))
-    .filter((id) => Number.isSafeInteger(id) && id >= 0);
-  let nextId = Math.max(
-    plan.comparison.id,
-    ...((options.moves ?? []).flatMap((move) => [move.sourceRangeId, move.destinationRangeId])),
-    ...usedRevisionIds,
-  ) + 1;
+  // One docx-core identifier state per story, from construction (move ranges)
+  // through every revision and bookmark written here. A plan made without the
+  // construction's state still skips the range ids the relations hold.
+  const { revisionIds } = plan;
+  for (const move of options.moves ?? []) {
+    reserveRevisionId(revisionIds, String(move.sourceRangeId));
+    reserveRevisionId(revisionIds, String(move.destinationRangeId));
+  }
   const generatedRevisionIds = new Set<number>();
   const allocateRevision = (): ComparisonRevision => {
-    const revision = { ...plan.comparison, id: nextId++ };
+    const revision = { ...plan.comparison, id: allocateRevisionId(revisionIds) };
     generatedRevisionIds.add(revision.id);
     return revision;
   };
-  const usedBookmarkIds = representatives.flatMap((root) => [
-    ...Array.from(root.getElementsByTagNameNS(W_NS, 'bookmarkStart')),
-    ...Array.from(root.getElementsByTagNameNS(W_NS, 'bookmarkEnd')),
-  ]).map((element) => Number(element.getAttributeNS(W_NS, 'id')))
-    .filter((id) => Number.isSafeInteger(id) && id >= 0);
-  let nextBookmarkId = maxOf(-1, usedBookmarkIds) + 1;
+  // A bookmark this serialization creates (a renamed original range or a
+  // split counterpart) takes its identifier from the same state, so it shares
+  // none with an input annotation, a move range or a revision written here.
+  const allocateBookmarkId = (): number => allocateRevisionId(revisionIds);
   const originalBookmarkIds = new Map<string, string>();
   // When one endpoint of an original range is side-only but its counterpart is
   // aligned on both sides, the aligned marker cannot remain unconditional: it
@@ -3679,7 +3687,7 @@ export function serializeTaggedTreeWithMarkers(
     options.baseSide ?? 'revised',
     options.moves ?? [],
     allocateRevision,
-    () => nextBookmarkId++,
+    allocateBookmarkId,
     originalBookmarkIds,
     splitBookmarkIds,
     revisionGrouping,

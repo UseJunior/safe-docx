@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'vitest';
 import fc from 'fast-check';
 import { el } from '../testing/dom-test-helpers.js';
+import { allocateRevisionId, createRevisionIdState, reserveRevisionIds } from '@usejunior/docx-core/revisions';
 import {
   assertTaggedTree,
-  nextRevisionId,
   project,
   revisionProvenance,
   ProjectionContractError,
@@ -291,7 +291,11 @@ describe('side-tagged comparison tree', () => {
 
       originalProvenance = revisionProvenance(originalText);
       revisedProvenance = revisionProvenance(revisedText);
-      firstAllocatedId = nextRevisionId(original, revised);
+      // The comparison's identifiers come from docx-core's state, which
+      // reserves every input `w:id` and allocates above the highest.
+      const ids = createRevisionIdState();
+      reserveRevisionIds(ids, original, revised);
+      firstAllocatedId = allocateRevisionId(ids);
 
       expect(originalProvenance).toEqual([
         { kind: 'w:ins', id: '17', author: 'Original Author', date: '2024-01-01T00:00:00Z' },
@@ -302,7 +306,7 @@ describe('side-tagged comparison tree', () => {
         { kind: 'w:ins', id: '42', author: 'Revised Author', date: '2024-02-01T00:00:00Z' },
       ]);
 
-      expect(firstAllocatedId).toBe(1);
+      expect(firstAllocatedId).toBe(43);
     },
   );
 });

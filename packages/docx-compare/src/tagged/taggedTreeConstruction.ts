@@ -6,7 +6,6 @@ import {
   findParagraphByBookmarkId,
   getParagraphRuns,
 } from '@usejunior/docx-core';
-import { buildSectPrBaseSnapshot } from '@usejunior/docx-core/revisions';
 import type { RevisionAttributionRange } from '../compare-types.js';
 import { getChangedPropertyNames } from '../propertyNaming.js';
 import { alignKeyedSequences, tokenizeComparisonText } from '../textAlignment.js';
@@ -15,6 +14,13 @@ import {
   normalizedWordSequence,
   wordSequenceSimilarity,
 } from '../textSimilarity.js';
+import {
+  allocateRevisionId,
+  buildSectPrBaseSnapshot,
+  createRevisionIdState,
+  reserveRevisionIds,
+  type RevisionIdState,
+} from '@usejunior/docx-core/revisions';
 import { computeNumberingIdentities, numberingListMembership } from './numberingIntegration.js';
 import { detectParagraphJoins } from './paragraphJoinDetection.js';
 import { rowShape } from './tableTopologyGuard.js';
@@ -24,8 +30,6 @@ import {
   tableLevelPropertyOf,
 } from './tableLevelProperties.js';
 import {
-  nextRevisionId,
-  usedRevisionIds,
   PROPERTY_SCOPE_ELEMENT,
   revisionProvenance,
   subtreeSignature,
@@ -1102,8 +1106,13 @@ export interface TaggedTreeConstructionOptions {
   revisedStylesXml?: string;
   /** @internal Markdoc operation ranges to retain as tagged-node provenance. */
   revisionAttributionRanges?: readonly RevisionAttributionRange[];
-  /** @internal First package-wide ID available to generated comparison revisions. */
-  minimumRevisionId?: number;
+  /**
+   * @internal The docx-core identifier state move-range ids are allocated
+   * from, which the serializer then writes the story's other revisions from.
+   * It must already reserve every `w:id` in both inputs. Default: a new state
+   * that does.
+   */
+  revisionIds?: RevisionIdState;
   /** @internal Fuzzy-move assignment-cell cap. Default: MAX_FUZZY_MOVE_ASSIGNMENT_CELLS. */
   maxFuzzyMoveAssignmentCells?: number;
 }
@@ -1878,17 +1887,15 @@ export function constructTaggedTree(
   const violations = verifyTaggedTree(original, revised, tree);
   if (violations.length > 0) throw new Error(`constructed tagged tree violates P1-P5: ${violations[0]!.detail}`);
   carryOperationProvenance(tree, original, revised, settings.revisionAttributionRanges);
-  // Move range IDs share the annotation ID space with every input `w:id`, so
-  // skip IDs already present instead of counting up blindly from the first
-  // gap: sparse input IDs would otherwise yield duplicate range IDs.
-  const usedIds = usedRevisionIds(original, revised);
-  let nextRangeId = Math.max(nextRevisionId(original, revised), options.minimumRevisionId ?? 0);
-  const allocateRangeId = (): number => {
-    while (usedIds.has(String(nextRangeId))) nextRangeId++;
-    return nextRangeId++;
-  };
+  // Move range ids come from docx-core's state, which skips every input `w:id`.
+  let revisionIds = options.revisionIds;
+  if (!revisionIds) {
+    revisionIds = createRevisionIdState();
+    reserveRevisionIds(revisionIds, original, revised);
+  }
+  const ids = revisionIds;
   const moves = settings.detectMoves
-    ? classifyMoves(tree, allocateRangeId, settings)
+    ? classifyMoves(tree, () => allocateRevisionId(ids), settings)
     : [];
   const moveViolations = verifyMoveRelations(moves, tree);
   if (moveViolations.length > 0) throw new Error(`constructed move relation is invalid: ${moveViolations[0]!.detail}`);
