@@ -515,8 +515,8 @@
           },
           {
             "path": "word/footer1.xml",
-            "bytes": 2827,
-            "sha256": "bdeaf652a210e43324fbe01edcf845e51f157accf61b7e973061c2818bd1e28e",
+            "bytes": 2959,
+            "sha256": "052c2894a4d6498765b67f6b5813c1568ca6341976456b3805b430e3f84d52d1",
             "kind": "xml"
           },
           {
@@ -734,8 +734,8 @@
           "insertedAtoms": 3266,
           "deletedAtoms": 1440,
           "modifiedParagraphs": 89,
-          "formatChanges": 18,
-          "formatChangeAtoms": 50,
+          "formatChanges": 19,
+          "formatChangeAtoms": 61,
           "insertedTableRows": 0,
           "deletedTableRows": 0,
           "moves": 2,

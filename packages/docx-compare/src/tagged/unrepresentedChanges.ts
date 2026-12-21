@@ -2,6 +2,7 @@ import { createHash } from '@usejunior/docx-core';
 import { selectedSettingsEntry } from './settingsPart.js';
 import {
   auditSectPr,
+  type SectPrBinding,
   DocxArchive,
   childElements,
   getLeafText,
@@ -14,7 +15,7 @@ import type {
 } from '../compare-types.js';
 import { representative, subtreeSignature, type TaggedNode } from './taggedTree.js';
 import { isBlockContainer } from './blockContainer.js';
-import { isWordSaveMarker } from './wordSaveMarkers.js';
+import { isRsidAttribute, isWordSaveId, isWordSaveMarker } from './wordSaveMarkers.js';
 import { UnsupportedBlockContainerRevisionError } from './taggedTreeSerializer.js';
 import { XMLSerializer } from '@xmldom/xmldom';
 import { extractRoundTripComparisonText } from '../fieldComparisonSemantics.js';
@@ -28,80 +29,16 @@ import {
 import { createResolvedStoryReader, type ResolvedStoryReader } from './storyRelationshipIdentity.js';
 import { canonicalNode } from './opaquePassthrough.js';
 import { rethrowIfAborting } from '../errors.js';
+import { MC_NAMESPACE } from '../markupCompatibility.js';
+import {
+  comparableCompatibilityValue,
+  elementsOf,
+  isPrefixListAttribute,
+  namespacesInUse,
+} from './compatibilityAttributes.js';
 
 const REVISION_TAGS = new Set(['sectPrChange']);
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-const MC_NS = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
-
-/**
- * A markup-compatibility attribute (Requires, Ignorable, ProcessContent,
- * MustUnderstand, ...) names namespaces by prefix, so its value is compared
- * with each prefix resolved: rebinding a prefix changes which mc:Choice Word
- * selects even when no other character differs (Codex round 15).
- */
-function isPrefixListAttribute(element: Element, attribute: Attr): boolean {
-  if (attribute.namespaceURI === MC_NS) return true;
-  // mc:Choice carries Requires unqualified.
-  return !attribute.namespaceURI && element.namespaceURI === MC_NS && localName(element) === 'Choice' &&
-    (attribute.localName ?? attribute.name) === 'Requires';
-}
-
-function resolvedMarkupCompatibilityValue(element: Element, value: string): string {
-  return value.trim().split(/\s+/u).filter(Boolean).map((token) => {
-    const [prefix = '', ...rest] = token.split(':');
-    const uri = element.lookupNamespaceURI(prefix) ?? `unbound:${prefix}`;
-    return rest.length > 0 ? `{${uri}}${rest.join(':')}` : `{${uri}}`;
-  }).join(' ');
-}
-
-/**
- * The namespaces that `elements` use in an element or attribute name.
- * `w14:paraId` and `w14:textId` are left out, as they are from story
- * identity: Word rewrites them on every save.
- */
-function namespacesInUse(elements: Iterable<Element>): Set<string> {
-  const namespaces = new Set<string>();
-  for (const element of elements) {
-    if (element.namespaceURI) namespaces.add(element.namespaceURI);
-    for (const attribute of Array.from(element.attributes)) {
-      if (attribute.namespaceURI && !isParagraphSessionId(attribute)) namespaces.add(attribute.namespaceURI);
-    }
-  }
-  return namespaces;
-}
-
-const elementsOf = (root: Element): Element[] => [root, ...Array.from(root.getElementsByTagName('*'))];
-
-/**
- * A markup-compatibility attribute's value in the form two parts are compared
- * by, or undefined when the attribute says nothing about the compared markup.
- *
- * `mc:Ignorable` only declares namespaces, and declaring one affects only the
- * elements and attributes in it (Part 3 §7.2 and §9.2). Each release of Word
- * lists every extension namespace it knows, used or not, so the attribute is
- * compared as the set of namespaces it declares among those `inUse`: order,
- * repetition and the prefix chosen do not count. A prefix bound to nothing
- * is non-conformant (Part 3 §7.2) and always counts. Every other attribute
- * keeps its whole value.
- *
- * @see https://github.com/UseJunior/safe-docx/issues/1977
- */
-function comparableCompatibilityValue(
-  element: Element,
-  attribute: Attr,
-  inUse: ReadonlySet<string>,
-): string | undefined {
-  if (attribute.namespaceURI !== MC_NS || attribute.localName !== 'Ignorable') {
-    return resolvedMarkupCompatibilityValue(element, attribute.value);
-  }
-  const declared = new Set<string>();
-  for (const prefix of attribute.value.trim().split(/\s+/u).filter(Boolean)) {
-    const uri = element.lookupNamespaceURI(prefix);
-    if (!uri) declared.add(`{unbound:${prefix}}`);
-    else if (inUse.has(uri)) declared.add(`{${uri}}`);
-  }
-  return declared.size > 0 ? [...declared].sort().join(' ') : undefined;
-}
 
 /**
  * Report aligned content controls whose `w:sdtPr`/`w:sdtEndPr` differ.
@@ -294,9 +231,9 @@ function canonicalElement(element: Element, ignorableInUse?: ReadonlySet<string>
     if (!attr || attr.name === 'xmlns' || attr.name.startsWith('xmlns:')) continue;
     // Only WordprocessingML editing-session ids; an attribute of another
     // namespace that happens to start with rsid is data (Codex round 12).
-    if (attr.namespaceURI === W_NS && attr.localName?.startsWith('rsid')) continue;
+    if (isRsidAttribute(attr)) continue;
     attrs.push(`${attr.namespaceURI ?? ''}|${attr.localName ?? attr.name}=${attr.value}`);
-    if (ignorableInUse && attr.namespaceURI === MC_NS && attr.localName === 'Ignorable') {
+    if (ignorableInUse && attr.namespaceURI === MC_NAMESPACE && attr.localName === 'Ignorable') {
       attrs.push(`declares=${comparableCompatibilityValue(element, attr, ignorableInUse) ?? ''}`);
     }
   }
@@ -340,7 +277,9 @@ async function readSections(archive: DocxArchive): Promise<SectionState[]> {
         // An mc:Ignorable that differs only as written is listed here and
         // dropped by `subtractRepresentedPackageChanges`: the publication gate
         // in between accepts a renumbered header/footer reference only on a
-        // slot this pass lists (`sectionDivergenceIsReported`).
+        // slot this pass lists (`sectionDivergenceIsReported`). A slot whose
+        // list was aligned beforehand reaches the gate through
+        // `respelledStorySlots`.
         content: canonicalElement(storyRoot, namespacesInUse(elementsOf(storyRoot))),
       });
     }
@@ -402,15 +341,53 @@ export async function detectUnrepresentedChanges(
   return changes;
 }
 
+/**
+ * The slots holding an original part that was given the revised part's
+ * `mc:Ignorable` list (`alignIgnorableLists`), less those `listed` already
+ * names. The parts are not the same bytes, so where the save also renumbered
+ * the reference, the publication gate has to be told that the two differ
+ * only as written (`sectionDivergenceIsReported`).
+ *
+ * `alike` slots show the same story with relationships resolved, so the
+ * inputs give nothing to report. They are for the gate, and are reported only
+ * where the finished redline does not show that story on both sides
+ * (`subtractRepresentedPackageChanges`). In a `changed` slot something the
+ * markup only names, such as a link's target, differs, and that is reported.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+ * @see https://github.com/UseJunior/safe-docx/issues/1984
+ */
+export async function respelledStorySlots(
+  original: DocxArchive,
+  revised: DocxArchive,
+  respelledParts: ReadonlySet<string>,
+  listed: readonly UnrepresentedChange[],
+): Promise<{ alike: UnrepresentedChange[]; changed: UnrepresentedChange[] }> {
+  const slots: { alike: UnrepresentedChange[]; changed: UnrepresentedChange[] } = { alike: [], changed: [] };
+  if (respelledParts.size === 0) return slots;
+  const bindingsOf = async (archive: DocxArchive): Promise<SectPrBinding[]> =>
+    auditSectPr(await archive.getDocumentXml(), await archive.getFile('word/_rels/document.xml.rels')).bindings;
+  const readStory = createResolvedStoryReader();
+  const storyOf = async (archive: DocxArchive, path: string): Promise<string | undefined> => {
+    const xml = await archive.getFile(path);
+    return xml === null ? undefined : (await readStory(archive, path, normalizedStoryXml(xml)))?.semantic;
+  };
+  const revisedBindings = await bindingsOf(revised);
+  for (const { kind, role, sectionOrdinal, targetPath } of await bindingsOf(original)) {
+    const opposite = revisedBindings.find((candidate) =>
+      candidate.kind === kind && candidate.role === role && candidate.sectionOrdinal === sectionOrdinal);
+    if (!opposite || !respelledParts.has(targetPath) || listed.some((change) =>
+      change.scope === kind && change.role === role && change.sectionIndex === sectionOrdinal)) continue;
+    const story = await storyOf(original, targetPath);
+    const same = story !== undefined && story === await storyOf(revised, opposite.targetPath);
+    slots[same ? 'alike' : 'changed'].push({ scope: kind, kind: 'changed', sectionIndex: sectionOrdinal, role });
+  }
+  return slots;
+}
+
 type PackageChangeScope = 'section' | 'header' | 'footer';
 
-const WORD_2010_NS = 'http://schemas.microsoft.com/office/word/2010/wordml';
 const XML_NS = 'http://www.w3.org/XML/1998/namespace';
-/** `w14:paraId` and `w14:textId`: ids Word assigns to a paragraph per save, not content. */
-function isParagraphSessionId(attribute: Attr): boolean {
-  const name = attribute.localName ?? attribute.name;
-  return attribute.namespaceURI === WORD_2010_NS && (name === 'paraId' || name === 'textId');
-}
 /** Elements whose whitespace-only text is content, not indentation. */
 const TEXT_BEARING = new Set(['t', 'delText', 'instrText', 'delInstrText']);
 
@@ -488,7 +465,7 @@ function snapshotCoversLiveProperties(live: Element, snapshot: Element): boolean
     for (let index = 0; index < current.attributes.length; index++) {
       const attribute = current.attributes.item(index)!;
       if (attribute.name === 'xmlns' || attribute.name.startsWith('xmlns:')) continue;
-      if (attribute.localName?.startsWith('rsid')) continue;
+      if (isRsidAttribute(attribute)) continue;
       if (!prior.hasAttributeNS(attribute.namespaceURI, attribute.localName ?? attribute.name)) return false;
     }
     const used = new Map<string, number>();
@@ -560,11 +537,9 @@ function normalizedStoryXml(xml: string): string {
       element.textContent = trimXmlWhitespace(element.textContent ?? '');
     }
     for (const attribute of Array.from(element.attributes)) {
-      const name = attribute.localName ?? attribute.name;
       if (
-        (attribute.namespaceURI === W_NS && name.startsWith('rsid')) ||
-        isParagraphSessionId(attribute) ||
-        (wordText && attribute.namespaceURI === XML_NS && name === 'space')
+        isWordSaveId(attribute) ||
+        (wordText && attribute.namespaceURI === XML_NS && (attribute.localName ?? attribute.name) === 'space')
       ) {
         element.removeAttributeNode(attribute);
       }
@@ -659,9 +634,11 @@ function normalizedStoryXml(xml: string): string {
 interface StoryIdentity {
   absent: boolean;
   identity: string;
+  /** The rest of the package that decides how the story looks (`storyFormattingEnvironment`). */
+  formatting: string;
 }
 
-const ABSENT_STORY: StoryIdentity = { absent: true, identity: 'absent' };
+const ABSENT_STORY: StoryIdentity = { absent: true, identity: 'absent', formatting: '' };
 
 /**
  * Whether two slots show the same story. A missing part matches only a
@@ -673,6 +650,11 @@ const ABSENT_STORY: StoryIdentity = { absent: true, identity: 'absent' };
 function sameStory(left: StoryIdentity, right: StoryIdentity): boolean {
   if (left.absent || right.absent) return left.absent && right.absent;
   return left.identity === right.identity;
+}
+
+/** `sameStory`, and the rest of the package makes the two look the same. */
+function sameStoryAndLook(left: StoryIdentity, right: StoryIdentity): boolean {
+  return sameStory(left, right) && left.formatting === right.formatting;
 }
 
 interface PackageProjectionView {
@@ -727,7 +709,7 @@ async function packageProjectionView(
           // An unresolvable reference gets an identity nothing else has.
           const resolved = (await readStory(source.archive, path, normalizedStoryXml(projected)))?.semantic
             ?? `unresolved:${label}:${path}`;
-          return { absent: false, identity: `${resolved}\nformatting:${formatting}` };
+          return { absent: false, identity: resolved, formatting };
         })();
         identities.set(path, identity);
       }
@@ -1131,7 +1113,7 @@ function environmentCanonicalXml(node: Node, dropSessionIds: boolean, inUse: Rea
   for (let index = 0; index < element.attributes.length; index++) {
     const attr = element.attributes.item(index);
     if (!attr || attr.name === 'xmlns' || attr.name.startsWith('xmlns:')) continue;
-    if (dropSessionIds && attr.namespaceURI === W_NS && attr.localName?.startsWith('rsid')) continue;
+    if (dropSessionIds && isRsidAttribute(attr)) continue;
     const value = isPrefixListAttribute(element, attr) ? comparableCompatibilityValue(element, attr, inUse) : attr.value;
     if (value === undefined) continue;
     attrs.push(`${attr.namespaceURI ?? ''}|${attr.localName ?? attr.name}=${JSON.stringify(value)}`);
@@ -1359,7 +1341,7 @@ async function storySlotMatches(
   if (left.displayed === right.displayed) {
     // Shown or not, the slot's story must match, so a latent part (a first
     // page story without w:titlePg) is not lost either.
-    if (!sameStory(await actual.storyIdentity(left.targetPath), await expected.storyIdentity(right.targetPath))) {
+    if (!sameStoryAndLook(await actual.storyIdentity(left.targetPath), await expected.storyIdentity(right.targetPath))) {
       return false;
     }
   } else {
@@ -1380,7 +1362,7 @@ async function storySlotMatches(
   for (let index = 0; index < actualPages.length; index++) {
     if (
       actualPages[index]!.page !== expectedPages[index]!.page ||
-      !sameStory(
+      !sameStoryAndLook(
         await actual.storyIdentity(actualPages[index]!.slot.targetPath),
         await expected.storyIdentity(expectedPages[index]!.slot.targetPath),
       )
@@ -1389,6 +1371,24 @@ async function storySlotMatches(
     }
   }
   return true;
+}
+
+/**
+ * Whether `actual` has the story `expected` has in the slot `change` names.
+ * Only that slot counts: another slot of the section, or a style or settings
+ * change elsewhere, is reported on its own.
+ */
+async function slotStoryMatches(
+  actual: PackageProjectionView,
+  expected: PackageProjectionView,
+  change: UnrepresentedChange,
+): Promise<boolean> {
+  if (!actual.bindings || !expected.bindings || !change.role || (change.scope !== 'header' && change.scope !== 'footer')) return false;
+  const slot = { sectionOrdinal: change.sectionIndex, kind: change.scope, role: change.role };
+  const left = effectiveStorySlot(actual.bindings, slot);
+  const right = effectiveStorySlot(expected.bindings, slot);
+  return left !== undefined && right !== undefined &&
+    sameStory(await actual.storyIdentity(left.targetPath), await expected.storyIdentity(right.targetPath));
 }
 
 /**
@@ -1423,6 +1423,11 @@ async function storySlotMatches(
  * note stories (`readableStoriesIdentity`), so the field reads the same
  * content on each side.
  *
+ * `alike` names slots whose stories are the same in both inputs
+ * (`respelledStorySlots`). One is added to the result only when a projection
+ * shows another story there, or cannot be aligned to tell: a section that
+ * loses its own header after an added break shows the previous section's.
+ *
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
  * @conformance ECMA-376 edition 5, Part 1 § 17.10.5
  * @conformance ECMA-376 edition 5, Part 1 § 17.10.2
@@ -1436,12 +1441,14 @@ export async function subtractRepresentedPackageChanges(input: {
   revised: PackageProjectionSource;
   compared: PackageProjectionSource;
   changes: readonly UnrepresentedChange[];
+  alike?: readonly UnrepresentedChange[];
   scopes: ReadonlySet<PackageChangeScope>;
 }): Promise<UnrepresentedChange[]> {
   const inScope = (change: UnrepresentedChange): boolean =>
     (change.scope === 'section' || change.scope === 'header' || change.scope === 'footer') &&
     input.scopes.has(change.scope);
-  if (!input.changes.some(inScope)) return [...input.changes];
+  const alike = input.alike ?? [];
+  if (!input.changes.some(inScope) && alike.length === 0) return [...input.changes];
   const readStory = createResolvedStoryReader();
   const [original, revised, rejected, accepted] = await Promise.all([
     packageProjectionView(input.original, rejectAllChanges, 'original', readStory),
@@ -1459,7 +1466,7 @@ export async function subtractRepresentedPackageChanges(input: {
     rejected.sections.length !== originalCount ||
     accepted.sections.length !== revisedCount
   ) {
-    return [...input.changes];
+    return [...input.changes, ...alike];
   }
 
   // A section that exists on one side only has no counterpart index on the
@@ -1510,6 +1517,9 @@ export async function subtractRepresentedPackageChanges(input: {
   const kept: UnrepresentedChange[] = [];
   for (const change of input.changes) {
     if (!inScope(change) || !(await represented(change))) kept.push(change);
+  }
+  for (const change of alike) {
+    if (!(await slotStoryMatches(rejected, original, change)) || !(await slotStoryMatches(accepted, revised, change))) kept.push(change);
   }
   return kept;
 }

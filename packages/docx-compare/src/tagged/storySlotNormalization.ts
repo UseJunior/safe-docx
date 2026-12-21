@@ -75,13 +75,13 @@ import {
   type StoryKind,
   type StoryRole,
 } from './effectiveStoryBindings.js';
+import { alignIgnorableLists } from './ignorableListAlignment.js';
 import { owningRelationshipsPath } from './storyRelationshipIdentity.js';
 import { currentTimeBudget } from '../timeBudget.js';
 
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const PACKAGE_RELATIONSHIPS_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const CONTENT_TYPES_NS = 'http://schemas.openxmlformats.org/package/2006/content-types';
-const W14_NS = 'http://schemas.microsoft.com/office/word/2010/wordml';
 const DOCUMENT_RELATIONSHIPS_PATH = 'word/_rels/document.xml.rels';
 const CONTENT_TYPES_PATH = '[Content_Types].xml';
 
@@ -115,6 +115,8 @@ export interface StorySlotNormalization {
   original: Buffer;
   revised: Buffer;
   slots: NormalizedStorySlot[];
+  /** Original parts that took the revised `mc:Ignorable` list (`alignIgnorableLists`), copies included. */
+  respelledParts: Set<string>;
 }
 
 interface SideState {
@@ -214,8 +216,8 @@ function blankStoryXml(kind: StoryKind, counterpartXml: string | null): string {
 function copiedStoryXml(xml: string): string {
   const document = parseXml(xml);
   for (const element of Array.from(document.getElementsByTagNameNS(OOXML.W_NS, 'p'))) {
-    element.removeAttributeNS(W14_NS, 'paraId');
-    element.removeAttributeNS(W14_NS, 'textId');
+    element.removeAttributeNS(OOXML.W14_NS, 'paraId');
+    element.removeAttributeNS(OOXML.W14_NS, 'textId');
   }
   return serializer.serializeToString(document);
 }
@@ -266,9 +268,10 @@ function addContentTypeOverride(contentTypesXml: string, partPath: string, kind:
 
 /**
  * Add, on each side, an explicit reference for every slot that only the
- * other side names, to a part showing what the slot already showed. Returns
- * the inputs unchanged when nothing needs it or the documents cannot be
- * aligned by section position.
+ * other side names, to a part showing what the slot already showed, and give
+ * an original part the revised `mc:Ignorable` list where the two read the
+ * same (`alignIgnorableLists`, #1984). Returns the inputs unchanged when
+ * nothing needs it or the documents cannot be aligned by section position.
  */
 export async function normalizeExplicitStorySlots(
   original: Buffer,
@@ -283,7 +286,7 @@ export async function normalizeExplicitStorySlots(
     // refused anything that is not a readable package; any other error here
     // is a defect and propagates.
     if (!(error instanceof XmlPartParseError) && !isUnattributedXmlParseError(error)) throw error;
-    return { original, revised, slots: [] };
+    return { original, revised, slots: [], respelledParts: new Set() };
   }
 }
 
@@ -375,20 +378,46 @@ function alignSections(original: SideState, revised: SideState): Array<[number, 
   return pairs;
 }
 
+/** For each original part, the revised parts that aligned sections show in the same slot. */
+function partsShownOpposite(
+  original: SideState,
+  revised: SideState,
+  alignedSections: ReadonlyArray<readonly [number, number]>,
+): Map<string, Set<string>> {
+  const shown = new Map<string, Set<string>>();
+  for (const [originalOrdinal, revisedOrdinal] of alignedSections) {
+    for (const kind of STORY_KINDS) {
+      for (const role of STORY_ROLES) {
+        const left = effectiveStorySlot(original.bindings, { sectionOrdinal: originalOrdinal, kind, role })?.targetPath;
+        const right = effectiveStorySlot(revised.bindings, { sectionOrdinal: revisedOrdinal, kind, role })?.targetPath;
+        if (left === undefined || right === undefined) continue;
+        shown.set(left, (shown.get(left) ?? new Set<string>()).add(right));
+      }
+    }
+  }
+  return shown;
+}
+
 async function normalizeReadableStorySlots(
   original: Buffer,
   revised: Buffer,
   loaded?: { original: DocxArchive; revised: DocxArchive },
 ): Promise<StorySlotNormalization> {
-  const unchanged: StorySlotNormalization = { original, revised, slots: [] };
   // Packages already loaded in the state of `original` and `revised` (by the
   // even/odd alignment, #1665) are read as they are.
   const [originalState, revisedState] = await Promise.all([
     sideState(original, loaded?.original),
     sideState(revised, loaded?.revised),
   ]);
-  if (!originalState || !revisedState) return unchanged;
+  if (!originalState || !revisedState) return { original, revised, slots: [], respelledParts: new Set() };
   const alignedSections = alignSections(originalState, revisedState);
+  const respelledParts = await alignIgnorableLists(
+    originalState.archive,
+    revisedState.archive,
+    partsShownOpposite(originalState, revisedState, alignedSections),
+  );
+  if (respelledParts.size > 0) original = await originalState.archive.save();
+  const unchanged: StorySlotNormalization = { original, revised, slots: [], respelledParts };
 
   const pending: Array<{
     side: 'original' | 'revised';
@@ -562,5 +591,10 @@ async function normalizeReadableStorySlots(
     original: await finish(originalState, original, 'original'),
     revised: await finish(revisedState, revised, 'revised'),
     slots,
+    respelledParts: new Set([
+      ...respelledParts,
+      ...slots.filter((slot) => slot.side === 'original' && slot.copiedFrom !== undefined && respelledParts.has(slot.copiedFrom))
+        .map((slot) => slot.partPath),
+    ]),
   };
 }

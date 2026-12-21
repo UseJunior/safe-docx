@@ -355,18 +355,23 @@ export async function buildDocxWithDefaultHeaderXml(bodyXml: string, headerInner
 /**
  * As {@link buildDocxWithDefaultHeaderXml}, for a default header or footer
  * holding `storyInnerXml`. The part's root declares the `w` namespace and
- * carries `rootAttributes` (raw XML, each with a leading space).
+ * carries `rootAttributes` (raw XML, each with a leading space);
+ * `documentRoot` sets the main document's.
  */
 export async function buildDocxWithDefaultStoryXml(
   bodyXml: string,
   kind: 'header' | 'footer',
   storyInnerXml: string,
   rootAttributes = '',
+  documentRoot: MinimalDocumentNamespaceOptions = {},
 ): Promise<Buffer> {
   const relationshipsNs = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
   const id = kind === 'header' ? 'rIdHeader' : 'rIdFooter';
   const root = kind === 'header' ? 'hdr' : 'ftr';
-  const base = await buildDocxFromBodyXml(bodyXml, [], { namespaces: { r: relationshipsNs } });
+  const base = await buildDocxFromBodyXml(bodyXml, [], {
+    ...documentRoot,
+    namespaces: { ...documentRoot.namespaces, r: relationshipsNs },
+  });
   const zip = await JSZip.loadAsync(base);
   const documentXml = await zip.file('word/document.xml')!.async('string');
   zip.file('word/document.xml', documentXml.replace(

@@ -68,7 +68,7 @@ describe('story-slot normalization', () => {
   test('an unparseable part leaves the inputs unchanged', async () => {
     const [original, revised] = await footnotePair();
     vi.spyOn(DocxArchive, 'load').mockRejectedValueOnce(new XmlPartParseError('word/header1.xml', new Error('injected')));
-    await expect(normalizeExplicitStorySlots(original, revised)).resolves.toEqual({ original, revised, slots: [] });
+    await expect(normalizeExplicitStorySlots(original, revised)).resolves.toEqual({ original, revised, slots: [], respelledParts: new Set() });
   });
 
   test('an unexpected error propagates', async () => {

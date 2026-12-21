@@ -10,7 +10,7 @@
 
 import { createHash } from '@usejunior/docx-core';
 import { getLeafText, childElements, NODE_TYPE } from '@usejunior/docx-core';
-import { contentChildren, isWordSaveMarker } from './wordSaveMarkers.js';
+import { contentChildren, isRsidAttribute, isWordSaveMarker } from './wordSaveMarkers.js';
 
 const SAFE_RUN_CHILD_TAGS = new Set([
   'w:rPr',
@@ -20,7 +20,6 @@ const SAFE_RUN_CHILD_TAGS = new Set([
   'w:cr',
   'w:delText',
 ]);
-const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
 function sha1(content: string): string {
   return createHash('sha1').update(content, 'utf8').digest('hex');
@@ -38,13 +37,6 @@ function hashElementDeep(element: Element): string {
   if (leafText !== undefined) parts.push(leafText);
   for (const child of childElements(element)) parts.push(hashElementDeep(child));
   return sha1([tagName, ...parts].join('|'));
-}
-
-function isRsidAttribute(attr: Attr): boolean {
-  if (attr.namespaceURI) {
-    return attr.namespaceURI === W_NS && (attr.localName ?? '').startsWith('rsid');
-  }
-  return attr.name.startsWith('w:rsid');
 }
 
 function nonRsidAttributes(element: Element): Attr[] {
