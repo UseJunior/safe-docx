@@ -392,6 +392,23 @@ describe('tagged publication range statistics', () => {
     expect(publication.stats).toMatchObject({ moves: 0, movedParagraphs: 0, moveFromRanges: 0, moveToRanges: 0 });
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.38
+  test('does not count a move for content control properties, which are never written as moved', () => {
+    // The properties pair as a move, but no revision may hold them: they are
+    // written live and reported as an unrepresented change.
+    const properties = '<w:sdtPr><w:alias w:val="Party"/><w:tag w:val="party"/></w:sdtPr>';
+    const control = (text: string, held = ''): string =>
+      `<w:p><w:sdt>${held}<w:sdtContent><w:r><w:t>${text}</w:t></w:r></w:sdtContent></w:sdt></w:p>`;
+    const publication = publish(
+      control('first control', properties) + control('second control'),
+      control('first control') + control('second control', properties),
+    );
+
+    expect(publication.moves).toHaveLength(1);
+    expect(generatedElements(publication, 'moveFromRangeStart')).toHaveLength(0);
+    expect(publication.stats).toMatchObject({ moves: 0, movedParagraphs: 0, moveFromRanges: 0, moveToRanges: 0 });
+  });
+
   test('counts a generated move once beside a preserved input move of the same name', () => {
     // The input already carries a tracked move named like a generated one.
     const priorMove = '<w:p><w:moveFromRangeStart w:id="1" w:name="taggedMove1" w:author="Prior" w:date="2026-01-01T00:00:00Z"/>'

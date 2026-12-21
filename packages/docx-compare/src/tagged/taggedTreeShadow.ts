@@ -560,8 +560,9 @@ function consumeSerializedRangeStats(
  * Count detected moves from the serialized story. Each relation pairs one
  * source with one destination, so a move counts once here and never as an
  * insertion or deletion (#940). A relation counts only when both of its named
- * range starts (matched by allocated id and name) were emitted: a relation
- * whose content serializes to nothing is not a visible move.
+ * range starts (matched by allocated id and name) were emitted: content
+ * that no revision may hold, such as a content control's properties, can pair
+ * as a move and still be written live, with no move range.
  */
 function deriveMoveStats(
   document: Document,
