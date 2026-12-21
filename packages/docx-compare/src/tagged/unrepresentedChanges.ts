@@ -54,6 +54,55 @@ function resolvedMarkupCompatibilityValue(element: Element, value: string): stri
 }
 
 /**
+ * The namespaces that `elements` use in an element or attribute name.
+ * `w14:paraId` and `w14:textId` are left out, as they are from story
+ * identity: Word rewrites them on every save.
+ */
+function namespacesInUse(elements: Iterable<Element>): Set<string> {
+  const namespaces = new Set<string>();
+  for (const element of elements) {
+    if (element.namespaceURI) namespaces.add(element.namespaceURI);
+    for (const attribute of Array.from(element.attributes)) {
+      if (attribute.namespaceURI && !isParagraphSessionId(attribute)) namespaces.add(attribute.namespaceURI);
+    }
+  }
+  return namespaces;
+}
+
+const elementsOf = (root: Element): Element[] => [root, ...Array.from(root.getElementsByTagName('*'))];
+
+/**
+ * A markup-compatibility attribute's value in the form two parts are compared
+ * by, or undefined when the attribute says nothing about the compared markup.
+ *
+ * `mc:Ignorable` only declares namespaces, and declaring one affects only the
+ * elements and attributes in it (Part 3 §7.2 and §9.2). Each release of Word
+ * lists every extension namespace it knows, used or not, so the attribute is
+ * compared as the set of namespaces it declares among those `inUse`: order,
+ * repetition and the prefix chosen do not count. A prefix bound to nothing
+ * is non-conformant (Part 3 §7.2) and always counts. Every other attribute
+ * keeps its whole value.
+ *
+ * @see https://github.com/UseJunior/safe-docx/issues/1977
+ */
+function comparableCompatibilityValue(
+  element: Element,
+  attribute: Attr,
+  inUse: ReadonlySet<string>,
+): string | undefined {
+  if (attribute.namespaceURI !== MC_NS || attribute.localName !== 'Ignorable') {
+    return resolvedMarkupCompatibilityValue(element, attribute.value);
+  }
+  const declared = new Set<string>();
+  for (const prefix of attribute.value.trim().split(/\s+/u).filter(Boolean)) {
+    const uri = element.lookupNamespaceURI(prefix);
+    if (!uri) declared.add(`{unbound:${prefix}}`);
+    else if (inUse.has(uri)) declared.add(`{${uri}}`);
+  }
+  return declared.size > 0 ? [...declared].sort().join(' ') : undefined;
+}
+
+/**
  * Report aligned content controls whose `w:sdtPr`/`w:sdtEndPr` differ.
  *
  * `CT_SdtPr` admits no revision particle, so tagged construction carries the
@@ -233,7 +282,11 @@ function hasAncestor(element: Element, ancestorLocalName: string): boolean {
   return false;
 }
 
-function canonicalElement(element: Element): string {
+/**
+ * With `ignorableInUse`, `mc:Ignorable` counts both as written and by the
+ * namespaces it declares among those, so a rebound prefix also differs.
+ */
+function canonicalElement(element: Element, ignorableInUse?: ReadonlySet<string>): string {
   const attrs: string[] = [];
   for (let index = 0; index < element.attributes.length; index++) {
     const attr = element.attributes.item(index);
@@ -242,11 +295,14 @@ function canonicalElement(element: Element): string {
     // namespace that happens to start with rsid is data (Codex round 12).
     if (attr.namespaceURI === W_NS && attr.localName?.startsWith('rsid')) continue;
     attrs.push(`${attr.namespaceURI ?? ''}|${attr.localName ?? attr.name}=${attr.value}`);
+    if (ignorableInUse && attr.namespaceURI === MC_NS && attr.localName === 'Ignorable') {
+      attrs.push(`declares=${comparableCompatibilityValue(element, attr, ignorableInUse) ?? ''}`);
+    }
   }
   attrs.sort();
   const children = childElements(element)
     .filter((child) => !REVISION_TAGS.has(localName(child)))
-    .map(canonicalElement);
+    .map((child) => canonicalElement(child, ignorableInUse));
   return `${element.namespaceURI ?? ''}|${localName(element)}[${attrs.join(',')}]` +
     `{${children.join('')}}(${getLeafText(element) ?? ''})`;
 }
@@ -280,7 +336,11 @@ async function readSections(archive: DocxArchive): Promise<SectionState[]> {
       slots.set(`${binding.kind}:${binding.role}`, {
         kind: binding.kind,
         role: binding.role,
-        content: canonicalElement(storyRoot),
+        // An mc:Ignorable that differs only as written is listed here and
+        // dropped by `subtractRepresentedPackageChanges`: the publication gate
+        // in between accepts a renumbered header/footer reference only on a
+        // slot this pass lists (`sectionDivergenceIsReported`).
+        content: canonicalElement(storyRoot, namespacesInUse(elementsOf(storyRoot))),
       });
     }
     return { properties: canonicalElement(propertyClone), slots };
@@ -345,6 +405,11 @@ type PackageChangeScope = 'section' | 'header' | 'footer';
 
 const WORD_2010_NS = 'http://schemas.microsoft.com/office/word/2010/wordml';
 const XML_NS = 'http://www.w3.org/XML/1998/namespace';
+/** `w14:paraId` and `w14:textId`: ids Word assigns to a paragraph per save, not content. */
+function isParagraphSessionId(attribute: Attr): boolean {
+  const name = attribute.localName ?? attribute.name;
+  return attribute.namespaceURI === WORD_2010_NS && (name === 'paraId' || name === 'textId');
+}
 /** Elements Word writes and drops freely that show nothing on a page. */
 const STORY_IDENTITY_NOISE = new Set(['proofErr', 'lastRenderedPageBreak']);
 /** Elements whose whitespace-only text is content, not indentation. */
@@ -370,25 +435,32 @@ function sectionPropertySignature(section: Element): string {
     const name = localName(child);
     if (name === 'headerReference' || name === 'footerReference') clone.removeChild(child);
   }
+  const ancestors: Element[] = [];
+  for (let ancestor = section.parentNode; ancestor && ancestor.nodeType === 1; ancestor = ancestor.parentNode) {
+    ancestors.push(ancestor as Element);
+  }
+  // A namespace no element or attribute of the section or its ancestors is in
+  // does not change how the section is read, wherever else the part uses it.
+  const inUse = namespacesInUse([...elementsOf(section), ...ancestors]);
   // A detached clone loses the namespace declarations of its ancestors, so
   // markup-compatibility prefixes are resolved on the live element (Codex
   // round 16).
-  const compatibility = [section, ...Array.from(section.getElementsByTagName('*'))]
-    .filter((element) => !hasAncestorElement(element, section, (ancestor) =>
-      ancestor.namespaceURI === W_NS && (localName(ancestor) === 'headerReference' || localName(ancestor) === 'footerReference')))
-    .flatMap((element) => Array.from(element.attributes)
-      .filter((attribute) => isPrefixListAttribute(element, attribute))
-      .map((attribute) => `${localName(element)}@${attribute.localName ?? attribute.name}=${resolvedMarkupCompatibilityValue(element, attribute.value)}`));
+  const compatibilityOf = (element: Element, label: string): string[] => Array.from(element.attributes)
+    .filter((attribute) => isPrefixListAttribute(element, attribute))
+    .flatMap((attribute) => {
+      const value = comparableCompatibilityValue(element, attribute, inUse);
+      return value === undefined ? [] : [`${label}@${attribute.localName ?? attribute.name}=${value}`];
+    });
   // Ignorable, ProcessContent and MustUnderstand declared on an ancestor
   // (w:document, w:body) govern how the section's markup is processed too
   // (Codex round 20).
-  for (let ancestor = section.parentNode; ancestor && ancestor.nodeType === 1; ancestor = ancestor.parentNode) {
-    const element = ancestor as Element;
-    for (const attribute of Array.from(element.attributes)) {
-      if (!isPrefixListAttribute(element, attribute)) continue;
-      compatibility.push(`^${localName(element)}@${attribute.localName ?? attribute.name}=${resolvedMarkupCompatibilityValue(element, attribute.value)}`);
-    }
-  }
+  const compatibility = [
+    ...elementsOf(section)
+      .filter((element) => !hasAncestorElement(element, section, (ancestor) =>
+        ancestor.namespaceURI === W_NS && (localName(ancestor) === 'headerReference' || localName(ancestor) === 'footerReference')))
+      .flatMap((element) => compatibilityOf(element, localName(element))),
+    ...ancestors.flatMap((ancestor) => compatibilityOf(ancestor, `^${localName(ancestor)}`)),
+  ];
   return `${canonicalElement(clone)}${compatibility.length > 0 ? `|mc:${compatibility.join(';')}` : ''}`;
 }
 
@@ -479,6 +551,7 @@ function trimXmlWhitespace(text: string): string {
 function normalizedStoryXml(xml: string): string {
   const document = parseXml(xml);
   const root = document.documentElement;
+  const inUse = namespacesInUse(elementsOf(root));
   const visit = (element: Element): void => {
     // Without xml:space="preserve", Word drops a text element's leading and
     // trailing XML white space (space, tab, CR, LF), so only the text it shows
@@ -491,7 +564,7 @@ function normalizedStoryXml(xml: string): string {
       const name = attribute.localName ?? attribute.name;
       if (
         (attribute.namespaceURI === W_NS && name.startsWith('rsid')) ||
-        (attribute.namespaceURI === WORD_2010_NS && (name === 'paraId' || name === 'textId')) ||
+        isParagraphSessionId(attribute) ||
         (wordText && attribute.namespaceURI === XML_NS && name === 'space')
       ) {
         element.removeAttributeNode(attribute);
@@ -499,7 +572,9 @@ function normalizedStoryXml(xml: string): string {
     }
     for (const attribute of Array.from(element.attributes)) {
       if (!isPrefixListAttribute(element, attribute)) continue;
-      attribute.value = resolvedMarkupCompatibilityValue(element, attribute.value);
+      const value = comparableCompatibilityValue(element, attribute, inUse);
+      if (value === undefined) element.removeAttributeNode(attribute);
+      else attribute.value = value;
     }
     for (const child of Array.from(element.childNodes)) {
       if (child.nodeType === 1) {
@@ -1047,9 +1122,9 @@ async function storyFieldsShowVolatileProperties(archive: DocxArchive, storyPart
  * and text node kept in order. WordprocessingML editing-session ids
  * (`w:rsid*`) are left out only in parts whose role carries them; custom XML
  * is compared as it is, since a bound control can show any attribute or text
- * in it (Codex rounds 12 and 13).
+ * in it (Codex rounds 12 and 13). `inUse` holds the namespaces the part uses.
  */
-function environmentCanonicalXml(node: Node, dropSessionIds: boolean): string {
+function environmentCanonicalXml(node: Node, dropSessionIds: boolean, inUse: ReadonlySet<string>): string {
   if (node.nodeType === 3 || node.nodeType === 4) return `"${JSON.stringify(node.nodeValue ?? '')}"`;
   if (node.nodeType !== 1) return '';
   const element = node as Element;
@@ -1058,11 +1133,12 @@ function environmentCanonicalXml(node: Node, dropSessionIds: boolean): string {
     const attr = element.attributes.item(index);
     if (!attr || attr.name === 'xmlns' || attr.name.startsWith('xmlns:')) continue;
     if (dropSessionIds && attr.namespaceURI === W_NS && attr.localName?.startsWith('rsid')) continue;
-    const value = isPrefixListAttribute(element, attr) ? resolvedMarkupCompatibilityValue(element, attr.value) : attr.value;
+    const value = isPrefixListAttribute(element, attr) ? comparableCompatibilityValue(element, attr, inUse) : attr.value;
+    if (value === undefined) continue;
     attrs.push(`${attr.namespaceURI ?? ''}|${attr.localName ?? attr.name}=${JSON.stringify(value)}`);
   }
   attrs.sort();
-  const children = Array.from(element.childNodes).map((child) => environmentCanonicalXml(child, dropSessionIds)).join('');
+  const children = Array.from(element.childNodes).map((child) => environmentCanonicalXml(child, dropSessionIds, inUse)).join('');
   return `<${element.namespaceURI ?? ''}|${localName(element)}[${attrs.join(',')}]{${children}}>`;
 }
 
@@ -1256,7 +1332,7 @@ async function storyFormattingEnvironment(
             if (VOLATILE_DOCUMENT_PROPERTIES.has(localName(element))) root.removeChild(element);
           }
         }
-        entry = environmentCanonicalXml(root, sessionIdParts.has(path));
+        entry = environmentCanonicalXml(root, sessionIdParts.has(path), namespacesInUse(elementsOf(root)));
       } catch (error) {
         rethrowIfAborting(error);
         entry = `bytes:${createHash('sha256').update(bytes).digest('hex')}`;
