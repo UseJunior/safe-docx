@@ -14,7 +14,7 @@ const CORE_EXPORTS = {
 };
 
 // `core` has wildcard keys, so every fixture lists them as known gaps unless it says otherwise.
-const wildcardGaps = (map) => Object.keys(map).filter((k) => k.includes('*')).map((key) => ({ package: 'core', gap: 'wildcard-export', key }));
+const wildcardGaps = (map) => Object.entries(map).filter(([key]) => key.includes('*')).map(([key, target]) => ({ package: 'core', gap: 'wildcard-export', key, target }));
 
 function fixture(files, { coreExports = CORE_EXPORTS, gaps = wildcardGaps(coreExports) } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'subpath-imports-'));
@@ -68,17 +68,34 @@ test('a wildcard-only import fails, even where the wildcard key is a known gap',
 
 test('a manifest gap fails unless it is listed, and a listed gap that is gone fails too', () => {
   const plain = { '.': './i.js' };
-  const wildcard = { package: 'core', gap: 'wildcard-export', key: './dist/*', removedBy: 'step 2' };
+  const wildcard = { package: 'core', gap: 'wildcard-export', key: './dist/*', target: './dist/*', removedBy: 'step 2' };
   const withWildcard = { ...plain, './dist/*': './dist/*' };
   const unlisted = check(fixture({}, { coreExports: withWildcard, gaps: [] }));
   assert.equal(unlisted.code, 1);
-  assert.match(unlisted.err, /packages\/core\/package\.json: wildcard-export "\.\/dist\/\*": not a known gap/);
+  assert.match(unlisted.err, /packages\/core\/package\.json: wildcard-export "\.\/dist\/\*": "\.\/dist\/\*": not a known gap/);
   assert.equal(check(fixture({}, { coreExports: withWildcard, gaps: [wildcard] })).code, 0);
   const stale = check(fixture({}, { coreExports: plain, gaps: [wildcard] }));
   assert.equal(stale.code, 1);
-  assert.match(stale.err, /wildcard-export "\.\/dist\/\*": no longer exists; delete its entry/);
+  assert.match(stale.err, /wildcard-export "\.\/dist\/\*": "\.\/dist\/\*": no longer exists; delete its entry/);
   // A second wildcard key is its own gap.
   assert.equal(check(fixture({}, { coreExports: { ...withWildcard, './src/*': './src/*' }, gaps: [wildcard] })).code, 1);
+});
+
+test('a wildcard key pointed at another target is a new gap, and its old entry is stale', () => {
+  const entry = { package: 'core', gap: 'wildcard-export', key: './dist/*', target: './dist/*' };
+  for (const target of ['./*', { import: './dist/*', default: './*' }]) {
+    const r = check(fixture({}, { coreExports: { '.': './i.js', './dist/*': target }, gaps: [entry] }));
+    assert.equal(r.code, 1);
+    assert.ok(r.err.includes(`wildcard-export "./dist/*": ${JSON.stringify(target)}: not a known gap`), r.err);
+    assert.match(r.err, /wildcard-export "\.\/dist\/\*": "\.\/dist\/\*": no longer exists/);
+  }
+});
+
+test('a duplicate gap entry is a configuration error, whatever its removedBy says', () => {
+  const [entry] = wildcardGaps(CORE_EXPORTS);
+  const r = check(fixture({}, { gaps: [...wildcardGaps(CORE_EXPORTS), { ...entry, removedBy: 'step 9' }] }));
+  assert.equal(r.code, 2);
+  assert.match(r.err, /package-surface-gaps\.json: duplicate entry: packages\/core\/package\.json: wildcard-export/);
 });
 
 test('a published package needs an exports map; an unpublished one must be private', () => {

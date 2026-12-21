@@ -35,7 +35,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PUBLISH_DIRS } from '../../../scripts/check-release-isolation.mjs';
-import { entrySpecifiers, importEveryEntrySource } from './packed-entries.mjs';
+import { entrySpecifiers, importEveryEntrySource, retry } from './packed-entries.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const tsc = join(repoRoot, 'node_modules', 'typescript', 'bin', 'tsc');
@@ -43,6 +43,9 @@ const esbuild = join(repoRoot, 'node_modules', '.bin', 'esbuild');
 const typeRoots = join(repoRoot, 'node_modules', '@types');
 const work = mkdtempSync(join(tmpdir(), 'docx-compare-packed-'));
 const results = [];
+// Seconds to wait before retrying an npm install, for the whole run: a registry
+// blip is retried, an outage costs one minute. Nothing else is retried.
+const installRetries = [20, 40];
 
 function run(command, args, cwd) {
   return execFileSync(command, args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
@@ -62,7 +65,7 @@ function project(name, tarballs, packageJson = {}) {
   const dir = join(work, name);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'package.json'), JSON.stringify({ name, private: true, type: 'module', ...packageJson }));
-  run('npm', ['install', '--no-audit', '--no-fund', '--silent', '--prefer-offline', '--fetch-retries=5', ...tarballs], dir);
+  retry(() => run('npm', ['install', '--no-audit', '--no-fund', '--loglevel=error', '--prefer-offline', ...tarballs], dir), installRetries);
   return dir;
 }
 

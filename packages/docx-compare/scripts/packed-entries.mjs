@@ -1,4 +1,4 @@
-/** Which imports a published package offers, and a program that tries them all (check-packed-consumers.mjs, consumer 5). */
+/** The parts of check-packed-consumers.mjs that packed-entries.test.mjs tests on their own. */
 
 import { normaliseExports } from '../../../scripts/check_package_subpath_imports.mjs';
 
@@ -35,4 +35,22 @@ export function importEveryEntrySource(specifiers) {
     "if (failed.length) throw new Error('entries that cannot be imported:\\n' + failed.join('\\n'));",
     '',
   ].join('\n');
+}
+
+const pause = (seconds) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, seconds * 1000);
+
+/**
+ * Run `action`; while it throws, wait for the next of `delays` (seconds) and
+ * run it again, and throw its last error when none is left. Delays are used
+ * up, so calls that share one array share its retries.
+ */
+export function retry(action, delays, wait = pause) {
+  for (;;) {
+    try {
+      return action();
+    } catch (error) {
+      if (!delays.length) throw error;
+      wait(delays.shift());
+    }
+  }
 }

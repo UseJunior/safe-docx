@@ -40,14 +40,16 @@
  *
  * It also checks each manifest (#1912). These are gaps:
  *   - `wildcard-export`: a package's `exports` has a `*` key, which makes
- *     files public that nobody chose to publish;
+ *     files public that nobody chose to publish. Its entry records the key and
+ *     its target, so a key pointed at more files is a new gap;
  *   - `no-exports-map`: a published package (one in PUBLISH_DIRS of
  *     check-release-isolation.mjs) has no `exports`, so every file in its
  *     tarball can be imported;
  *   - `unpublished-not-private`: a package is not in PUBLISH_DIRS and not
  *     marked `"private": true`, so nothing says which of the two it is.
  * A gap fails unless scripts/package-surface-gaps.json lists it. A listed gap
- * that no longer exists fails too, so whoever closes one deletes its entry.
+ * that no longer exists fails too, so whoever closes one deletes its entry. A
+ * duplicate entry is a configuration error.
  *
  * It also fails a named import or re-export, in docx-compare, docx-mcp or
  * docx-markdoc, of a name that `@usejunior/docx-core/revisions` exports, when
@@ -192,13 +194,13 @@ export function resolveSubpath(exportsMap, subpath, form = 'import') {
   return { status: 'blocked', key };
 }
 
-/** The gaps in the workspace's manifests (see the header), as { package, gap, key? }. */
+/** The gaps in the workspace's manifests (see the header), as { package, gap, key?, target? }. */
 export function manifestGaps(packages, publishDirs) {
   const gaps = [];
   for (const { dir, private: isPrivate, exports: map } of packages.values()) {
     const published = publishDirs.includes(`packages/${dir}`);
-    for (const key of Object.keys(map ?? {})) {
-      if (key.includes('*')) gaps.push({ package: dir, gap: 'wildcard-export', key });
+    for (const [key, target] of Object.entries(map ?? {})) {
+      if (key.includes('*')) gaps.push({ package: dir, gap: 'wildcard-export', key, target });
     }
     if (published && map === undefined) gaps.push({ package: dir, gap: 'no-exports-map' });
     if (!published && !isPrivate) gaps.push({ package: dir, gap: 'unpublished-not-private' });
@@ -210,9 +212,11 @@ export function manifestGaps(packages, publishDirs) {
 function gapFailures(root, packages, publishDirs) {
   const file = path.join(root, GAPS_REL);
   const listed = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')).entries : [];
-  const describe = (g) => `packages/${g.package}/package.json: ${g.gap}${g.key ? ` "${g.key}"` : ''}`;
+  const describe = (g) => `packages/${g.package}/package.json: ${g.gap}${g.key ? ` "${g.key}": ${JSON.stringify(g.target)}` : ''}`;
   const found = manifestGaps(packages, publishDirs).map(describe);
   const known = listed.map(describe);
+  const duplicate = known.find((g, i) => known.indexOf(g) !== i);
+  if (duplicate) throw new ConfigError(`${GAPS_REL}: duplicate entry: ${duplicate}`);
   return [
     ...found.filter((g) => !known.includes(g)).map((g) => `${g}: not a known gap in ${GAPS_REL}`),
     ...known.filter((g) => !found.includes(g)).map((g) => `${g}: no longer exists; delete its entry from ${GAPS_REL}`),
@@ -396,8 +400,10 @@ export function run(argv, { log = console.log, error = console.error, publishDir
     }
   }
   let analysis;
+  let failures;
   try {
     analysis = analyze(root);
+    failures = gapFailures(root, analysis.packages, publishDirs);
   } catch (err) {
     if (err instanceof ConfigError || err.code === 'ENOENT') {
       error(`package-subpath-imports: ${err.message}`);
@@ -405,10 +411,9 @@ export function run(argv, { log = console.log, error = console.error, publishDir
     }
     throw err;
   }
-  const { packages, fileCount, results, revisionRootImports } = analysis;
+  const { fileCount, results, revisionRootImports } = analysis;
   const where = (r) => `${r.file}:${r.line}: ${r.spec}`;
   const keysOf = (r) => `available keys of ${r.name}: ${r.keys.join(', ')}`;
-  const failures = gapFailures(root, packages, publishDirs);
   for (const r of results) {
     if (r.status === 'missing') failures.push(`${where(r)}: no "exports" key matches; ${keysOf(r)}`);
     else if (r.status === 'blocked') failures.push(`${where(r)}: key "${r.key}" has no target for ${r.form} (null or no matching condition); ${keysOf(r)}`);

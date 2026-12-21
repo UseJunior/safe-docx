@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { entrySpecifiers, importEveryEntrySource } from './packed-entries.mjs';
+import { entrySpecifiers, importEveryEntrySource, retry } from './packed-entries.mjs';
 
 test('every exports key is an entry, wildcard keys apart', () => {
   assert.deepEqual(
@@ -46,4 +46,20 @@ test('the program passes on good entries and names every bad one', () => {
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('retry waits between attempts, throws the last error, and shares its delays between calls', () => {
+  const waited = [];
+  const delays = [20, 40];
+  let calls = 0;
+  const failing = (times) => () => {
+    calls += 1;
+    if (calls <= times) throw new Error(`attempt ${calls}`);
+    return 'installed';
+  };
+  assert.equal(retry(failing(1), delays, (s) => waited.push(s)), 'installed');
+  assert.deepEqual([calls, waited], [2, [20]]);
+  calls = 0;
+  assert.throws(() => retry(failing(9), delays, (s) => waited.push(s)), /attempt 2/);
+  assert.deepEqual([calls, waited], [2, [20, 40]]);
 });
