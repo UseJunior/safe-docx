@@ -115,23 +115,47 @@ describe('comparison revision identifiers (#1911)', () => {
 
   // A moved paragraph's bookmark is kept at the destination and renamed at
   // the source under a new identifier, from the state the move ranges and
-  // revisions use. Counted up from the inputs' highest bookmark identifier
-  // instead, it would take the first move range's.
+  // revisions use. The moved bookmark holds identifier 1, so a separate
+  // allocator that starts at 1 would repeat it, and one that starts above the
+  // inputs' highest bookmark identifier would take the first move range's, 2.
   for (const { label, date } of [{ label: 'dated', date: OPTIONS.date }, { label: 'dateless', date: null }]) {
     // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
     test(`gives a bookmark it creates no identifier that a ${label} move range or revision holds`, async () => {
-      const moved = `<w:p><w:bookmarkStart w:id="50" w:name="Moved"/><w:r><w:t xml:space="preserve">${SENTENCES[1]}</w:t></w:r><w:bookmarkEnd w:id="50"/></w:p>`;
+      const moved = `<w:p><w:bookmarkStart w:id="1" w:name="Moved"/><w:r><w:t xml:space="preserve">${SENTENCES[1]}</w:t></w:r><w:bookmarkEnd w:id="1"/></w:p>`;
       const [first, , third, fourth] = SENTENCES.map(paragraph);
       const original = await buildDocxFromBodyXml(`${moved}${first}${third}${fourth}`);
       const revised = await buildDocxFromBodyXml(`${first}${third}${moved}${paragraph(edit(SENTENCES[3]!))}`);
       const result = await compareDocuments(original, revised, { ...OPTIONS, date, detectMoves: true });
       const markers = await idMarkers(result.document);
-      const bookmarkIds = new Set(ofKinds(markers, BOOKMARK_LOCALS).map((marker) => marker.id));
-      expect(bookmarkIds.size).toBeGreaterThan(1);
+      const idsOf = (local: string): string[] =>
+        markers.filter((marker) => marker.local === local).map((marker) => marker.id).sort();
+      const bookmarkIds = new Set(idsOf('bookmarkStart'));
+      expect(idsOf('bookmarkStart')).toHaveLength(2);
+      expect(bookmarkIds.size).toBe(2);
+      expect(idsOf('bookmarkEnd')).toEqual(idsOf('bookmarkStart'));
       expect(markers.some((marker) => marker.local === 'moveFromRangeStart')).toBe(true);
       expect(revisionIds(markers).filter((id) => bookmarkIds.has(id))).toEqual([]);
     });
   }
+
+  // `1.0` is not an integer, so nothing reserves it and the comparison still
+  // allocates 1. Read as the number 1, the earlier reviewer's paragraph
+  // deletion would pass for one this comparison wrote, whose mark may move to
+  // the paragraph before it, and Accept All or Reject All would then resolve
+  // a different paragraph break than the reviewer deleted.
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.18.10
+  test('leaves an earlier paragraph deletion with identifier 1.0 on its own paragraph', async () => {
+    const earlier = 'w:author="Earlier" w:date="2024-06-01T00:00:00Z"';
+    const pending = `<w:p><w:pPr><w:rPr><w:del w:id="1.0" ${earlier}/></w:rPr></w:pPr><w:del w:id="2.0" ${earlier}><w:r><w:delText xml:space="preserve">${SENTENCES[1]}</w:delText></w:r></w:del></w:p>`;
+    const original = await buildDocxFromBodyXml(`${paragraph(SENTENCES[0]!)}${pending}${paragraph(SENTENCES[2]!)}`);
+    const revised = await buildDocxFromBodyXml(`${paragraph(SENTENCES[0]!)}${pending}${paragraph(edit(SENTENCES[2]!))}`);
+    const result = await compareDocuments(original, revised, OPTIONS);
+    const document = parseXml(await (await DocxArchive.load(result.document)).getDocumentXml());
+    const marked = Array.from(document.getElementsByTagNameNS(W_NS, 'p')).filter((candidate) =>
+      Array.from(candidate.getElementsByTagNameNS(W_NS, 'del')).some((del) => del.getAttributeNS(W_NS, 'id') === '1.0'));
+    expect(marked.map((candidate) => candidate.textContent)).toEqual([SENTENCES[1]]);
+  });
 
   // Read before the story is finalized, where repeated revision identifiers
   // are renumbered: that repair would hide two revisions written with one
