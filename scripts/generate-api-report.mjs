@@ -5,7 +5,8 @@
  * The report lists every entry of package.json `exports` as written, then
  * every export of each entry with its kind and its full signature
  * (functions), member list (interfaces, classes) or type (aliases, values).
- * A package without `exports` is reported by its `main`. The file is checked
+ * A class, function or value that an entry exports only as a type is marked
+ * `type-only`: a caller cannot use it at run time. A package without `exports` is reported by its `main`. The file is checked
  * in, so any change to the public surface appears as a reviewable diff, and
  * `--check` (run by each package's `npm run lint`) fails when it is stale.
  *
@@ -241,19 +242,19 @@ export function renderApiReport(packageRoot) {
   ];
   const namesByPath = new Map();
   const bindingsByPath = new Map();
-  /** Resolved declaration identity plus value/type meaning of an export. */
-  const binding = (exported) => {
+  /**
+   * Resolved declaration identity plus value/type meaning of an export. An
+   * export can be type-only for an entry (`export type { X }`, anywhere in the
+   * re-export chain) although it resolves to a symbol that has a value, so the
+   * value meaning is read from the entry's module namespace.
+   */
+  const binding = (exported, namespace) => {
     const symbol = exported.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(exported) : exported;
-    // `export type { X }` / `export { type X }` make X type-only for this
-    // entry even though it resolves to the same symbol as a value export.
-    const typeOnly = (exported.declarations ?? []).some((declaration) =>
-      (ts.isExportSpecifier(declaration) && (declaration.isTypeOnly || declaration.parent.parent.isTypeOnly))
-      || (ts.isImportSpecifier?.(declaration) && declaration.isTypeOnly));
     const meaning = [
-      !typeOnly && symbol.flags & ts.SymbolFlags.Value ? 'value' : '',
+      checker.getPropertyOfType(namespace, exported.name) ? 'value' : '',
       symbol.flags & ts.SymbolFlags.Type ? 'type' : '',
     ].filter(Boolean).join('+');
-    return { symbol, meaning };
+    return { symbol, meaning, typeOnly: Boolean(symbol.flags & ts.SymbolFlags.Value) && !meaning.startsWith('value') };
   };
   entryPoints.forEach(({ exportPath }, index) => {
     const additionsOver = ADDITIONS_OVER[exportPath];
@@ -263,7 +264,9 @@ export function renderApiReport(packageRoot) {
     if (!moduleSymbol) throw new ConfigError(`cannot resolve module exports for ${sourcePath}`);
     const exportedSymbols = checker.getExportsOfModule(moduleSymbol);
     namesByPath.set(exportPath, new Set(exportedSymbols.map((exported) => exported.name)));
-    bindingsByPath.set(exportPath, new Map(exportedSymbols.map((exported) => [exported.name, binding(exported)])));
+    const namespace = checker.getTypeOfSymbolAtLocation(moduleSymbol, source);
+    const ownBindings = new Map(exportedSymbols.map((exported) => [exported.name, binding(exported, namespace)]));
+    bindingsByPath.set(exportPath, ownBindings);
     let shown = exportedSymbols;
     const heading = exportPath === '.' ? '' : `# Subpath \`${exportPath}\`\n\n`;
     if (heading) out.push(heading.trimEnd(), '');
@@ -283,7 +286,6 @@ export function renderApiReport(packageRoot) {
       // A shared name can still be bound to something else (a local export
       // shadowing a star re-export): compare resolved symbols, not names.
       const baseBindings = bindingsByPath.get(additionsOver);
-      const ownBindings = bindingsByPath.get(exportPath);
       const differing = [...base].filter((name) => own.has(name)).sort().filter((name) => {
         const a = baseBindings.get(name);
         const b = ownBindings.get(name);
@@ -302,7 +304,8 @@ export function renderApiReport(packageRoot) {
       .sort(byName);
     out.push(`Exports: ${entries.length}`, '');
     for (const entry of entries) {
-      out.push(`## \`${entry.name}\` (${entry.kind})`, '', '```ts', ...entry.lines, '```', '');
+      const kind = `${entry.kind}${ownBindings.get(entry.name).typeOnly ? ', type-only' : ''}`;
+      out.push(`## \`${entry.name}\` (${kind})`, '', '```ts', ...entry.lines, '```', '');
     }
   });
   // A type an entry does not export prints as import("<absolute path>"); write

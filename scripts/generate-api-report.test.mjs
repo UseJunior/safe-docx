@@ -47,6 +47,29 @@ test('--check fails without a report, passes after --write, and fails when an ex
   assert.match(cli(root, '--check').out, /under ## `greet` \(function\)/);
 });
 
+test('--check fails when a value export becomes type-only, in every spelling', (t) => {
+  const { root, write } = fixture(t, { exports: { '.': './dist/index.js' } }, {
+    'src/index.ts': "export { Archive } from './archive.js';\nexport type { Options } from './archive.js';\n",
+    'src/archive.ts': 'export class Archive { open(): void {} }\nexport interface Options { a: number }\n',
+    'src/types.ts': "export type { Archive } from './archive.js';\n",
+  });
+  assert.equal(cli(root, '--write').code, 0);
+  assert.ok(!renderApiReport(root).includes('type-only'));
+  const options = "export type { Options } from './archive.js';\n";
+  for (const spelling of [
+    `export type { Archive } from './archive.js';\n${options}`,
+    `export { type Archive } from './archive.js';\n${options}`,
+    `import type { Archive } from './archive.js';\nexport { Archive };\n${options}`,
+    `export { Archive } from './types.js';\n${options}`,
+    "export type * from './archive.js';\n",
+  ]) {
+    write('src/index.ts', spelling);
+    const r = cli(root, '--check');
+    assert.equal(r.code, 1, spelling);
+    assert.match(r.out, /committed: ## `Archive` \(class\)\n {2}generated: ## `Archive` \(class, type-only\)/);
+  }
+});
+
 test('every exports key is reported, and ./node by what it adds to the root', (t) => {
   const report = renderApiReport(fixture(t, {
     exports: {
