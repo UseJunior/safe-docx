@@ -377,9 +377,9 @@ function validateTextBodies(ast: Node, issues: ValidationIssue[]): void {
         }
       }
     }
-    if (node.tag === 'change' || node.tag === 'insert-before' || node.tag === 'insert-after') {
+    if (holdsStateBlocks(node)) {
       if (node.children.some((child) => child.type !== 'tag')) {
-        issues.push(issue('TEXT_OUTSIDE_STATE', 'Put all operative text inside before/after state blocks.', node));
+        issues.push(issue('TEXT_OUTSIDE_STATE', 'Put all operative text inside before/after state blocks. Write each state on one line, as {% after %}Text.{% /after %}, or put its opening and closing tags on their own lines.', node));
       }
     }
   }
@@ -614,6 +614,101 @@ function revisedProjectionWithRunFormats(node: Node, issues: ValidationIssue[]):
   return { text, spans, retainedSpans };
 }
 
+/** An edit whose operative text sits in `{% before %}`/`{% after %}` state blocks. */
+function holdsStateBlocks(node: Node): boolean {
+  return node.type === 'tag' && (node.tag === 'change' || node.tag === 'insert-before' || node.tag === 'insert-after');
+}
+
+const ONE_LINE_STATE = /\{%\s*(before|after)\s*%\}([\s\S]*?)\{%\s*\/\1\s*%\}/gu;
+
+/**
+ * Reads `{% after %}Text.{% /after %}` as the state block it means. Markdoc
+ * parses a tag that shares its line with text as inline content, so a one-line
+ * state arrives inside a paragraph instead of as a child of the edit. Replace
+ * such a paragraph with its states, each shaped like the multi-line form.
+ *
+ * The paragraph is replaced only when its source holds nothing but states and
+ * the white space between them. Any other paragraph stays where it is, and
+ * validateTextBodies reports it as TEXT_OUTSIDE_STATE.
+ *
+ * @see https://github.com/UseJunior/safe-docx/issues/1975
+ */
+function liftOneLineStates(ast: Node, source: string): void {
+  const lines = source.split(/\r\n?|\n/u);
+  for (const node of ast.children) {
+    if (!holdsStateBlocks(node)) continue;
+    node.children = node.children.flatMap((child) => {
+      if (child.type !== 'paragraph' || !child.location) return [child];
+      return oneLineStates(child, lines.slice(child.location.start.line, child.location.end.line).join('\n')) ?? [child];
+    });
+  }
+}
+
+/**
+ * Rejects a line the parser drops. Markdown takes a link definition
+ * (`[name]: target`) out of the text and leaves no node for it, so an author's
+ * line would vanish without an error, and a body holding nothing else would
+ * read as empty, which deletes the paragraph.
+ */
+function rejectDroppedLines(ast: Node, source: string, issues: ValidationIssue[]): void {
+  const lines = source.split(/\r\n?|\n/u);
+  for (const node of ast.children) {
+    if (node.type !== 'tag') continue;
+    const covered = new Set<number>();
+    for (const child of [node, ...node.walk()]) {
+      // `lines` holds [start, end) pairs: one for each of a tag's own tags, one for any other block.
+      for (let pair = 0; pair + 1 < child.lines.length; pair += 2) {
+        for (let line = child.lines[pair]!; line < child.lines[pair + 1]!; line += 1) covered.add(line);
+      }
+    }
+    for (let line = Math.min(...node.lines); line < Math.max(...node.lines); line += 1) {
+      if (covered.has(line) || !lines[line]?.trim()) continue;
+      issues.push({
+        code: 'UNSUPPORTED_TEXT_SYNTAX',
+        message: 'Markdown reads this line as a link definition and drops it. Remove it, or write \\[ for its first bracket to keep it as text.',
+        line: line + 1,
+      });
+    }
+  }
+}
+
+function oneLineStates(paragraph: Node, source: string): Node[] | undefined {
+  // The source decides, not the parsed text: there `&#32;` is already a space.
+  if (/[^ \t\n]/u.test(source.replace(ONE_LINE_STATE, ''))) return undefined;
+  const bodies = Array.from(source.matchAll(ONE_LINE_STATE), (match) => match[2]!);
+  // A tag that ends or starts its line is the multi-line form, half written.
+  if (bodies.some((body) => /^\s*\n|\n\s*$/u.test(body))) return undefined;
+  const states = paragraph.children.flatMap((inline) => inline.children).filter((child) => child.type === 'tag');
+  if (states.length !== bodies.length || states.some((state) => state.tag !== 'before' && state.tag !== 'after')) return undefined;
+  for (const [index, state] of states.entries()) {
+    trimEdges(state.children, bodies[index]!);
+    if (state.children.length === 0) continue;
+    const inline = new Markdoc.Ast.Node('inline', {}, state.children);
+    const block = new Markdoc.Ast.Node('paragraph', {}, [inline]);
+    inline.location = state.location;
+    block.location = state.location;
+    state.children = [block];
+  }
+  return states;
+}
+
+/**
+ * Drops the literal white space Markdown strips from the edges of a paragraph.
+ * An encoded edge space (`&#32;`, which import writes) is text and stays.
+ */
+function trimEdges(nodes: Node[], source: string): void {
+  const trim = (node: Node | undefined, literal: number, side: 'start' | 'end'): void => {
+    if (literal === 0 || node?.type !== 'text') return;
+    const text = String(node.attributes.content ?? '');
+    const blank = text.length - (side === 'start' ? text.trimStart() : text.trimEnd()).length;
+    const count = Math.min(literal, blank);
+    node.attributes.content = side === 'start' ? text.slice(count) : text.slice(0, text.length - count);
+    if (node.attributes.content === '') nodes.splice(nodes.indexOf(node), 1);
+  };
+  trim(nodes[0], source.length - source.trimStart().length, 'start');
+  trim(nodes.at(-1), source.length - source.trimEnd().length, 'end');
+}
+
 export function parseMarkdoc(source: string): ValidationResult {
   const ast = Markdoc.parse(source);
   const issues: ValidationIssue[] = Markdoc.validate(ast, markdocConfig)
@@ -629,6 +724,9 @@ export function parseMarkdoc(source: string): ValidationResult {
   // The channel stays because `warnings` is part of the public
   // ValidationResult shape and `requireMarkdoc` forwards it to `onWarning`.
   const warnings: ValidationIssue[] = [];
+  // After Markdoc.validate, which reads the errors on the nodes this replaces.
+  rejectDroppedLines(ast, source, issues);
+  liftOneLineStates(ast, source);
   validateTextBodies(ast, issues);
 
   let descriptor: MarkdocEditIR['source'] | undefined;

@@ -136,7 +136,13 @@ Operative text must use plain text or the declared `run-format` syntax.
 Markdown links, emphasis, and arbitrary nested tags are rejected instead of
 silently losing their meaning. Paragraph changes use one before/after text
 block. Insertions may contain multiple paragraphs separated by blank lines;
-those boundaries are preserved in the DOCX. Rationale, requirement, and waiver
+those boundaries are preserved in the DOCX. Write a state on one line, as
+`{% after %}Text.{% /after %}`, or put its opening and closing tags on their
+own lines. Both give the same edit. Use the second form for a state of several
+paragraphs, or for text that ends in a backslash or shows a state tag. Text on
+its tag's line is never read as a Markdown block, so `- item` is plain text
+there and is rejected on its own line. Text beside a state block, outside its tags, is rejected with
+`TEXT_OUTSIDE_STATE`. Rationale, requirement, and waiver
 bodies likewise use one plain-text block; multiple Markdown blocks are rejected
 rather than concatenated.
 
