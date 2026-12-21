@@ -46,6 +46,7 @@ import {
   type SectPrBindingRole,
 } from '@usejunior/docx-core';
 import { extractRoundTripComparisonText } from '../fieldComparisonSemantics.js';
+import { WORD_SAVE_MARKER_NAMES } from './wordSaveMarkers.js';
 
 export type StoryKind = SectPrBindingKind;
 export type StoryRole = SectPrBindingRole;
@@ -314,9 +315,9 @@ const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationship
 
 /** Elements that show nothing on their own in an otherwise empty story. */
 const BLANK_STRUCTURE = new Set([
-  'hdr', 'ftr', 'p', 'r', 't', 'tab', 'lastRenderedPageBreak',
+  'hdr', 'ftr', 'p', 'r', 't', 'tab', ...WORD_SAVE_MARKER_NAMES,
   'sdt', 'sdtContent', 'customXml', 'smartTag', 'hyperlink',
-  'bookmarkStart', 'bookmarkEnd', 'proofErr', 'permStart', 'permEnd',
+  'bookmarkStart', 'bookmarkEnd', 'permStart', 'permEnd',
   'tbl', 'tblGrid', 'gridCol', 'tr', 'tc', 'trPr',
 ]);
 /** Property containers whose descendants are formatting, not content. */

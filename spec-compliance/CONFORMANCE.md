@@ -30,7 +30,7 @@ binding into a vendored normative schema. Source and test citations use
 | `ECMA-PART1-17-13-6-2` | Bookmark start | 5 | 1 | 17.13.6.2 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:bookmarkStart` | packages/docx-core/src/integration/advanced-revision-classification.test.ts; packages/docx-core/src/generation/emit/paragraph.ts; packages/docx-core/src/generation/structural-checks.ts; packages/docx-core/src/generation/bookmark-names.ts; packages/docx-core/src/generation/generation-cross-references.test.ts; packages/docx-markdoc/src/create/cross-references.test.ts |
 | `ECMA-PART1-17-13-7-1` | Permission range end | 5 | 1 | 17.13.7.1 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:permEnd` | packages/docx-core/src/integration/advanced-revision-classification.test.ts |
 | `ECMA-PART1-17-13-7-2` | Permission range start | 5 | 1 | 17.13.7.2 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:permStart` | packages/docx-core/src/integration/advanced-revision-classification.test.ts |
-| `ECMA-PART1-17-13-8-1` | Proofing error anchors | 5 | 1 | 17.13.8.1 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:proofErr` | packages/docx-compare/src/tagged/taggedTreeSerializer.ts |
+| `ECMA-PART1-17-13-8-1` | Proofing error anchors | 5 | 1 | 17.13.8.1 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:proofErr` | packages/docx-compare/src/tagged/wordSaveMarkers.ts; packages/docx-compare/src/tagged/pipeline-word-save-markers.test.ts |
 | `ECMA-PART1-17-11-14` | w:footnoteReference identifier vs display number | 5 | 1 | 17.11.14 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:footnoteReference` | packages/docx-core/src/footnotes.ts; packages/docx-core/src/footnotes.test.ts |
 | `ECMA-PART1-17-11-1` | w:continuationSeparator continuation separator note | 5 | 1 | 17.11.1 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:continuationSeparator` | packages/docx-core/src/primitives/footnote-shapes.ts; packages/docx-core/src/generation/generation-footnotes.test.ts |
 | `ECMA-PART1-17-11-7` | w:endnoteReference identifier binding | 5 | 1 | 17.11.7 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:endnoteReference` | packages/docx-compare/src/tagged/pipeline.ts; packages/docx-compare/src/tagged/ancillaryNoteComparison.ts; packages/docx-compare/src/tagged/inlineFootnoteAnchorPair.ts; packages/docx-compare/src/tagged/noteReferenceIdentity.test.ts |
@@ -188,6 +188,7 @@ binding into a vendored normative schema. Source and test citations use
 | `ECMA-PART1-17-3-3-32` | Tab character run content (w:tab) | 5 | 1 | 17.3.3.32 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:tab` | packages/docx-compare/src/fieldComparisonSemantics.ts; packages/docx-compare/src/tagged/trackChangesAcceptorAst.ts; packages/docx-compare/src/tagged/pipeline.ts; packages/docx-compare/src/tagged/taggedTreeSerializer.ts; packages/docx-compare/src/tagged/publicationGateLayoutTopology.test.ts; packages/docx-markdoc/src/create/theme.ts; packages/docx-markdoc/src/create/readback.ts; packages/docx-markdoc/src/create/paragraph-tab-stops.test.ts |
 | `ECMA-PART1-17-3-3-1` | Break run content (w:br) | 5 | 1 | 17.3.3.1 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:br` | packages/docx-compare/src/fieldComparisonSemantics.ts; packages/docx-compare/src/tagged/trackChangesAcceptorAst.ts; packages/docx-compare/src/tagged/pipeline.ts; packages/docx-compare/src/tagged/publicationGateLayoutTopology.test.ts |
 | `ECMA-PART1-17-3-3-4` | Carriage return run content (w:cr) | 5 | 1 | 17.3.3.4 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:cr` | packages/docx-compare/src/fieldComparisonSemantics.ts; packages/docx-compare/src/tagged/trackChangesAcceptorAst.ts; packages/docx-compare/src/tagged/pipeline.ts; packages/docx-compare/src/tagged/publicationGateLayoutTopology.test.ts |
+| `ECMA-PART1-17-3-3-13` | Position of last calculated page break (w:lastRenderedPageBreak) | 5 | 1 | 17.3.3.13 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:lastRenderedPageBreak` | packages/docx-compare/src/tagged/wordSaveMarkers.ts; packages/docx-compare/src/tagged/pipeline-word-save-markers.test.ts |
 | `ECMA-PART1-17-3-3-18` | Non-breaking hyphen run content (w:noBreakHyphen) | 5 | 1 | 17.3.3.18 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:noBreakHyphen` | packages/docx-compare/src/fieldComparisonSemantics.ts; packages/docx-compare/src/tagged/trackChangesAcceptorAst.ts; packages/docx-compare/src/tagged/pipeline.ts; packages/docx-compare/src/tagged/publicationGateLayoutTopology.test.ts |
 | `ECMA-PART1-17-3-3-29` | Optional hyphen run content (w:softHyphen) | 5 | 1 | 17.3.3.29 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:softHyphen` | packages/docx-compare/src/fieldComparisonSemantics.ts; packages/docx-compare/src/tagged/trackChangesAcceptorAst.ts; packages/docx-compare/src/tagged/pipeline.ts; packages/docx-compare/src/tagged/publicationGateLayoutTopology.test.ts |
 | `ECMA-PART1-2-1` | Document conformance class (WML Strict) refused at load | 5 | 1 | 2.1 | `spec-compliance/ecma-376/schemas/strict/wml.xsd#element:document` | packages/docx-core/src/primitives/conformance.ts; packages/docx-core/test-primitives/conformance_gate.test.ts; packages/docx-compare/src/tagged/conformanceGate.test.ts |
@@ -594,13 +595,18 @@ it enforces the permission represented by this marker.
 - **Part / Section:** Part 1 § 17.13.8.1
 - **Canonical URL:** https://ecma-international.org/publications-and-standards/standards/ecma-376/
 - **Schema reference:** `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:proofErr`
-- **Verified by:** packages/docx-compare/src/tagged/taggedTreeSerializer.ts
+- **Verified by:** packages/docx-compare/src/tagged/wordSaveMarkers.ts; packages/docx-compare/src/tagged/pipeline-word-save-markers.test.ts
 
-`w:proofErr` anchors mark spelling or grammar proofing state. They are
-consumer-rewritable metadata and carry no document content, so safe-docx
-treats a paragraph whose only children are proofing anchors as an empty
-paragraph for comparison. Tagged publication retains the sampled anchors as
-non-content metadata.
+Part 1 §17.13.8.1 defines `w:proofErr` as the start or end anchor of one
+spelling or grammar error an application found. The anchors show no reader
+anything, and Word rewrites them on save, so the comparison never reports one
+as a tracked change and matches the content on either side as if they were not
+there. A paragraph holding only anchors compares as an empty one.
+
+In a paragraph both documents have, the output keeps the revised document's
+anchors and drops the original's, so Reject All does not bring the original's
+back. A paragraph only one document has, a moved paragraph, and tracked
+changes already in an input keep their anchors.
 
 ### ECMA-PART1-17-11-14 — w:footnoteReference identifier vs display number
 
@@ -2985,6 +2991,21 @@ same U+000B as a text-wrapping break: dropping or adding it fails the text
 checks, and re-spelling it as `w:br` does not.
 The claim is bounded to the comparison publication gate's text projection: it says a dropped or
 added element changes the projection, not how the character is laid out or rendered.
+
+### ECMA-PART1-17-3-3-13 — Position of last calculated page break (w:lastRenderedPageBreak)
+
+- **Edition:** ECMA-376 5
+- **Part / Section:** Part 1 § 17.3.3.13
+- **Canonical URL:** https://ecma-international.org/publications-and-standards/standards/ecma-376/
+- **Schema reference:** `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:lastRenderedPageBreak`
+- **Verified by:** packages/docx-compare/src/tagged/wordSaveMarkers.ts; packages/docx-compare/src/tagged/pipeline-word-save-markers.test.ts
+
+Part 1 §17.3.3.13 defines `w:lastRenderedPageBreak` as the position where a
+page ended when an application that paginates last saved the document. It
+records a past layout and breaks no page itself, so the comparison treats it
+as it treats a proofing anchor (§17.13.8.1): it never makes, splits or counts
+as a tracked change, and a paragraph both documents have keeps only the
+revised document's page positions.
 
 ### ECMA-PART1-17-3-3-18 — Non-breaking hyphen run content (w:noBreakHyphen)
 

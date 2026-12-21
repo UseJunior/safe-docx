@@ -378,9 +378,8 @@ describe('tagged publication range statistics', () => {
     expect(emitted.getElementsByTagNameNS(W_NS, 'moveTo')).toHaveLength(1);
   });
 
-  test('does not count a move relation that emits no move markup', () => {
-    // A relocated layout-only w:lastRenderedPageBreak pairs as a move relation
-    // but serializes to nothing, so it is not a visible move.
+  test('does not take a relocated w:lastRenderedPageBreak for a move', () => {
+    // Where Word last ended a page is not content, so it is never a move candidate.
     const publication = publish(
       '<w:p><w:r><w:lastRenderedPageBreak/><w:t>first stable paragraph</w:t></w:r></w:p>'
         + paragraph('second stable paragraph'),
@@ -388,12 +387,12 @@ describe('tagged publication range statistics', () => {
         + '<w:p><w:r><w:lastRenderedPageBreak/><w:t>second stable paragraph</w:t></w:r></w:p>',
     );
 
-    expect(publication.moves).toHaveLength(1);
+    expect(publication.moves).toHaveLength(0);
     expectRetainedMarkersAndStatsAliasesAgree(publication);
     expect(publication.stats).toMatchObject({ moves: 0, movedParagraphs: 0, moveFromRanges: 0, moveToRanges: 0 });
   });
 
-  test('does not credit a preserved input move that reuses a generated move name', () => {
+  test('counts a generated move once beside a preserved input move of the same name', () => {
     // The input already carries a tracked move named like a generated one.
     const priorMove = '<w:p><w:moveFromRangeStart w:id="1" w:name="taggedMove1" w:author="Prior" w:date="2026-01-01T00:00:00Z"/>'
       + '<w:moveFrom w:id="2" w:author="Prior" w:date="2026-01-01T00:00:00Z"><w:r><w:t>prior moved text</w:t></w:r></w:moveFrom>'
@@ -401,15 +400,14 @@ describe('tagged publication range statistics', () => {
       + '<w:p><w:moveToRangeStart w:id="3" w:name="taggedMove1" w:author="Prior" w:date="2026-01-01T00:00:00Z"/>'
       + '<w:moveTo w:id="4" w:author="Prior" w:date="2026-01-01T00:00:00Z"><w:r><w:t>prior moved text</w:t></w:r></w:moveTo>'
       + '<w:moveToRangeEnd w:id="3"/></w:p>';
+    const moved = 'this complete paragraph moves away to a new place';
     const publication = publish(
-      priorMove + '<w:p><w:r><w:lastRenderedPageBreak/><w:t>first stable paragraph</w:t></w:r></w:p>'
-        + paragraph('second stable paragraph'),
-      priorMove + paragraph('first stable paragraph')
-        + '<w:p><w:r><w:lastRenderedPageBreak/><w:t>second stable paragraph</w:t></w:r></w:p>',
+      priorMove + paragraph(moved) + paragraph('stable paragraph'),
+      priorMove + paragraph('stable paragraph') + paragraph(moved),
     );
 
-    expect(publication.moves.map((move) => move.name)).toContain('taggedMove1');
-    expect(publication.stats).toMatchObject({ moves: 0, movedParagraphs: 0, moveFromRanges: 0, moveToRanges: 0 });
+    expect(publication.moves.map((move) => move.name)).toEqual(['taggedMove1']);
+    expect(publication.stats).toMatchObject({ moves: 1, movedParagraphs: 1, moveFromRanges: 2, moveToRanges: 2 });
   });
 
   test('allocates move range IDs around sparse input IDs', () => {
@@ -421,12 +419,11 @@ describe('tagged publication range statistics', () => {
       + '<w:p><w:moveToRangeStart w:id="4" w:name="taggedMove2" w:author="Prior" w:date="2026-01-01T00:00:00Z"/>'
       + '<w:moveTo w:id="9" w:author="Prior" w:date="2026-01-01T00:00:00Z"><w:r><w:t>prior moved text</w:t></w:r></w:moveTo>'
       + '<w:moveToRangeEnd w:id="4"/></w:p>';
-    const moved = 'this complete paragraph moves away to a new place';
+    const moved = ['this complete paragraph moves away to a new place', 'another whole clause relocates along with it'];
+    const stable = paragraph('first stable paragraph') + paragraph('second stable paragraph') + paragraph('third stable paragraph');
     const publication = publish(
-      priorMove + '<w:p><w:r><w:lastRenderedPageBreak/><w:t>first stable paragraph</w:t></w:r></w:p>'
-        + paragraph(moved) + paragraph('second stable paragraph'),
-      priorMove + paragraph('first stable paragraph')
-        + '<w:p><w:r><w:lastRenderedPageBreak/><w:t>second stable paragraph</w:t></w:r></w:p>' + paragraph(moved),
+      priorMove + moved.map(paragraph).join('') + stable,
+      priorMove + stable + moved.map(paragraph).join(''),
     );
     const emitted = parseXml(publication.xml);
     const rangeIds = ['moveFromRangeStart', 'moveToRangeStart'].flatMap((localName) =>
@@ -438,7 +435,7 @@ describe('tagged publication range statistics', () => {
     expect(publication.moves.flatMap((move) => [move.sourceRangeId, move.destinationRangeId]))
       .not.toEqual(expect.arrayContaining([4]));
     expect(new Set(rangeIds).size).toBe(rangeIds.length);
-    expect(publication.stats).toMatchObject({ moves: 1, movedParagraphs: 1, moveFromRanges: 2, moveToRanges: 2 });
+    expect(publication.stats).toMatchObject({ moves: 2, movedParagraphs: 2, moveFromRanges: 4, moveToRanges: 4 });
   });
 
   /**

@@ -2,6 +2,7 @@ import { XMLSerializer } from '@xmldom/xmldom';
 import { type DocxArchive, parseXml } from '@usejunior/docx-core';
 import { AncillaryStorySafetyError, canonicalNoteId } from './ancillaryFieldSafety.js';
 import { rethrowIfAborting } from '../errors.js';
+import { WORD_SAVE_MARKER_NAMES } from './wordSaveMarkers.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const W14 = 'http://schemas.microsoft.com/office/word/2010/wordml';
@@ -112,7 +113,7 @@ export async function separateRepeatedNoteReferences(archive: DocxArchive, xml: 
       // Duplicating scoped annotations or fields needs its own identity policy.
       // Do not turn a reader repair into duplicated bookmarks/comments/revisions.
       const safe = new Set(['footnote', 'endnote', 'p', 'pPr', 'r', 'rPr', 't', 'footnoteRef', 'endnoteRef',
-        'tab', 'ptab', 'br', 'cr', 'noBreakHyphen', 'softHyphen', 'sym', 'proofErr', 'lastRenderedPageBreak']);
+        'tab', 'ptab', 'br', 'cr', 'noBreakHyphen', 'softHyphen', 'sym', ...WORD_SAVE_MARKER_NAMES]);
       const scoped = /^(?:bookmark|comment|perm|move|customXml|sdt|fld|instrText|delInstrText|ins$|del$|delText$|drawing$|pict$|object$|hyperlink$|footnoteReference$|endnoteReference$|sectPr$|annotationRef$)|Change$/u;
       for (const element of [note!, ...Array.from(note!.getElementsByTagName('*'))]) {
         let property = false;

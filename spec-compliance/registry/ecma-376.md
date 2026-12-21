@@ -466,14 +466,19 @@ part: 1
 section: "17.13.8.1"
 url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
 schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:proofErr
-verifiedBy: packages/docx-compare/src/tagged/taggedTreeSerializer.ts
+verifiedBy: packages/docx-compare/src/tagged/wordSaveMarkers.ts; packages/docx-compare/src/tagged/pipeline-word-save-markers.test.ts
 ```
 
-`w:proofErr` anchors mark spelling or grammar proofing state. They are
-consumer-rewritable metadata and carry no document content, so safe-docx
-treats a paragraph whose only children are proofing anchors as an empty
-paragraph for comparison. Tagged publication retains the sampled anchors as
-non-content metadata.
+Part 1 §17.13.8.1 defines `w:proofErr` as the start or end anchor of one
+spelling or grammar error an application found. The anchors show no reader
+anything, and Word rewrites them on save, so the comparison never reports one
+as a tracked change and matches the content on either side as if they were not
+there. A paragraph holding only anchors compares as an empty one.
+
+In a paragraph both documents have, the output keeps the revised document's
+anchors and drops the original's, so Reject All does not bring the original's
+back. A paragraph only one document has, a moved paragraph, and tracked
+changes already in an input keep their anchors.
 
 ## [ECMA-PART1-17-11-14] w:footnoteReference identifier vs display number
 
@@ -3347,6 +3352,24 @@ same U+000B as a text-wrapping break: dropping or adding it fails the text
 checks, and re-spelling it as `w:br` does not.
 The claim is bounded to the comparison publication gate's text projection: it says a dropped or
 added element changes the projection, not how the character is laid out or rendered.
+
+## [ECMA-PART1-17-3-3-13] Position of last calculated page break (w:lastRenderedPageBreak)
+
+```yaml
+edition: 5
+part: 1
+section: "17.3.3.13"
+url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
+schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:lastRenderedPageBreak
+verifiedBy: packages/docx-compare/src/tagged/wordSaveMarkers.ts; packages/docx-compare/src/tagged/pipeline-word-save-markers.test.ts
+```
+
+Part 1 §17.3.3.13 defines `w:lastRenderedPageBreak` as the position where a
+page ended when an application that paginates last saved the document. It
+records a past layout and breaks no page itself, so the comparison treats it
+as it treats a proofing anchor (§17.13.8.1): it never makes, splits or counts
+as a tracked change, and a paragraph both documents have keeps only the
+revised document's page positions.
 
 ## [ECMA-PART1-17-3-3-18] Non-breaking hyphen run content (w:noBreakHyphen)
 

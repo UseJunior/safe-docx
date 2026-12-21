@@ -25,11 +25,13 @@ import { computeNumberingIdentities, numberingListMembership } from './numbering
 import { detectParagraphJoins } from './paragraphJoinDetection.js';
 import { rowShape } from './tableTopologyGuard.js';
 import { isBlockContainer } from './blockContainer.js';
+import { contentChildren, isWordSaveMarker } from './wordSaveMarkers.js';
 import {
   isTableLevelPropertyElement,
   tableLevelPropertyOf,
 } from './tableLevelProperties.js';
 import {
+  contentSignature,
   PROPERTY_SCOPE_ELEMENT,
   revisionProvenance,
   subtreeSignature,
@@ -130,7 +132,7 @@ function alignmentSubtreeSignature(element: WmlElement): string {
     element.localName ?? element.tagName,
     semanticAttributeSignature(element),
     ownText,
-    childElements(element).map((child) => alignmentSubtreeSignature(child)),
+    contentChildren(element).map((child) => alignmentSubtreeSignature(child)),
   ]);
 }
 
@@ -178,20 +180,20 @@ export function alignmentKey(
     if (instructions.length === 1) {
       return JSON.stringify(['field-instruction', (instructions[0]!.textContent ?? '').trim().replace(/\s+/gu, ' ')]);
     }
-    runControlSignature = childElements(element)
+    runControlSignature = contentChildren(element)
       .filter((child) => !['rPr', 't', 'delText'].includes(child.localName))
-      .map((child) => subtreeSignature(child))
+      .map((child) => contentSignature(child))
       .join('|');
   }
   const formattingOnlyEmptyParagraph = element.localName === 'p' &&
     text.length === 0 &&
-    childElements(element).every((child) => child.localName === 'pPr');
+    contentChildren(element).every((child) => child.localName === 'pPr');
   const provenanceSensitive = new Set([
     'bookmarkStart', 'bookmarkEnd', 'commentRangeStart', 'commentRangeEnd',
     'moveFromRangeStart', 'moveFromRangeEnd', 'moveToRangeStart', 'moveToRangeEnd',
   ]).has(element.localName);
   // Empty structural records (bookmark/range boundaries, field characters,
-  // proofing markers, etc.) derive their identity from attributes and child
+  // etc.) derive their identity from attributes and child
   // topology. Treating them as interchangeable aligns unrelated IDs as a
   // `both` node and leaks the revised marker into Reject All.
   return JSON.stringify([
@@ -216,12 +218,12 @@ export function alignmentKey(
 }
 
 function runNonTextContentSignature(run: WmlElement): string {
-  return childElements(run)
+  return contentChildren(run)
     .filter((child) => !(
       child.namespaceURI === run.namespaceURI &&
-      ['rPr', 't', 'delText', 'lastRenderedPageBreak'].includes(child.localName)
+      ['rPr', 't', 'delText'].includes(child.localName)
     ))
-    .map((child) => subtreeSignature(child))
+    .map((child) => contentSignature(child))
     .join('|');
 }
 
@@ -429,7 +431,7 @@ export const MAX_FUZZY_MOVE_ASSIGNMENT_CELLS = 1_000_000;
  */
 function isPlainTextRun(element: WmlElement): boolean {
   if (element.localName !== 'r' || (element.textContent ?? '').length === 0) return false;
-  const content = childElements(element).filter((child) => child.localName !== 'rPr');
+  const content = contentChildren(element).filter((child) => child.localName !== 'rPr');
   return content.length === 1 && content[0]!.localName === 't';
 }
 
@@ -1149,8 +1151,8 @@ function constructBoth(
       propertyDelta: options.detectFormatChanges ? propertyDelta(original, revised) : undefined,
     };
   }
-  const originalChildren = childElements(original);
-  const revisedChildren = childElements(revised);
+  const originalChildren = contentChildren(original);
+  const revisedChildren = contentChildren(revised);
   const cellKeys = isTableRow(original) && isTableRow(revised) &&
       !rowProfile(original).wrappedCells && !rowProfile(revised).wrappedCells &&
       rowProfile(original).shape === rowProfile(revised).shape
@@ -1216,7 +1218,7 @@ function constructBoth(
       (left.namespaceURI ?? '') === (right.namespaceURI ?? '') &&
       (left.localName ?? left.tagName) === (right.localName ?? right.tagName) &&
       semanticAttributeSignature(left) === semanticAttributeSignature(right) &&
-      (childElements(left).length > 0 || childElements(right).length > 0) &&
+      (contentChildren(left).length > 0 || contentChildren(right).length > 0) &&
       canRecursivelyAlignContent(left, right) &&
       (left.localName !== 'r' || (
         left.textContent === right.textContent &&
@@ -1406,11 +1408,37 @@ function constructBoth(
     tag: 'both',
     original,
     revised,
-    children,
+    children: withWordSaveMarkers(children, original, revised),
     propertyDelta: options.detectFormatChanges ? propertyDelta(original, revised) : undefined,
     ...(exceptionsDelta ? { rowExceptionsDelta: exceptionsDelta } : {}),
     ...(gridDelta ? { gridDelta } : {}),
   };
+}
+
+/**
+ * Add both sides' save markers to children aligned without them, each before
+ * the sibling of its own side it precedes, so either projection still holds
+ * every child of its input in order. A marker is never matched to another.
+ */
+function withWordSaveMarkers(aligned: TaggedNode[], original: WmlElement, revised: WmlElement): TaggedNode[] {
+  const pending = { original: childElements(original), revised: childElements(revised) };
+  if (![...pending.original, ...pending.revised].some(isWordSaveMarker)) return aligned;
+  const children: TaggedNode[] = [];
+  const at = { original: 0, revised: 0 };
+  const addMarkers = (side: 'original' | 'revised'): void => {
+    for (; isWordSaveMarker(pending[side][at[side]]); at[side]++) {
+      children.push({ tag: side, node: pending[side][at[side]]!, children: [], opaque: true });
+    }
+  };
+  for (const child of aligned) {
+    const sides = child.tag === 'both' ? ['original', 'revised'] as const : [child.tag];
+    sides.forEach(addMarkers);
+    children.push(child);
+    for (const side of sides) at[side]++;
+  }
+  addMarkers('original');
+  addMarkers('revised');
+  return children;
 }
 
 function paragraphsIn(root: WmlElement): WmlElement[] {
@@ -1507,6 +1535,7 @@ function collectSideOnly(
   // Split/merge members are already related to their counterparts (#873).
   if (node.tag !== 'both' && node.paragraphJoin) return;
   const ownElement = node.tag === 'both' ? node.original : node.node;
+  if (isWordSaveMarker(ownElement)) return;
   // Range boundaries describe their enclosing content; moving an individual
   // zero-width marker creates a second range vocabulary around the marker and
   // duplicates IDs after projection. Only content-bearing nodes are moves.
@@ -1760,7 +1789,7 @@ function classifyMoves(
     collectMoveCandidates(tree);
   const revisedBySignature = new Map<string, Array<TaggedMoveCandidate<RevisedNode>>>();
   for (const candidate of revisedCandidates) {
-    const signature = subtreeSignature(candidate.node.node);
+    const signature = contentSignature(candidate.node.node);
     const bucket = revisedBySignature.get(signature) ?? [];
     bucket.push(candidate);
     revisedBySignature.set(signature, bucket);
@@ -1768,7 +1797,7 @@ function classifyMoves(
   const relations: TaggedMoveRelation[] = [];
   const bound = new Set<TaggedNode>();
   for (const source of originalCandidates) {
-    const bucket = revisedBySignature.get(subtreeSignature(source.node.node));
+    const bucket = revisedBySignature.get(contentSignature(source.node.node));
     const destinationIndex = bucket?.findIndex((candidate) =>
       !source.paragraphOwner || candidate.paragraphOwner !== source.paragraphOwner);
     const destination = destinationIndex === undefined || destinationIndex < 0
@@ -1911,11 +1940,11 @@ export function verifyGlobalEqualContentInvariant(
   const bound = new Set(moves.flatMap((move) => [move.source, move.destination]));
   const revisedBySignature = new Map<string, Array<TaggedMoveCandidate<RevisedNode>>>();
   for (const candidate of revised) {
-    const signature = subtreeSignature(candidate.node.node);
+    const signature = contentSignature(candidate.node.node);
     revisedBySignature.set(signature, [...(revisedBySignature.get(signature) ?? []), candidate]);
   }
   return originals.flatMap((candidate) => {
-    const peers = revisedBySignature.get(subtreeSignature(candidate.node.node));
+    const peers = revisedBySignature.get(contentSignature(candidate.node.node));
     const peerIndex = peers?.findIndex((peer) =>
       !candidate.paragraphOwner || peer.paragraphOwner !== candidate.paragraphOwner);
     if (peerIndex === undefined || peerIndex < 0) return [];

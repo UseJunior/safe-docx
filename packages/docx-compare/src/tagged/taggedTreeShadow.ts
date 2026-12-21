@@ -34,6 +34,7 @@ import { appendAll } from '@usejunior/docx-core';
 import { weightedLcsPairs } from '../weightedAlignment.js';
 import { anchorLcsPairs, internKeys } from './anchorAlignment.js';
 import { recordDegradation } from '../degradations.js';
+import { contentChildren, isContentlessRun, isWordSaveMarker } from './wordSaveMarkers.js';
 
 export type TaggedTreeDivergenceClass = 'projection-inequivalent' | 'projection-equivalent';
 
@@ -222,7 +223,7 @@ function comparisonAtomKeys(
       return;
     }
     flushText();
-    if (children.every((child) => child.localName === 'pPr')) push('__emptyParagraph__\0');
+    if (contentChildren(current).every((child) => child.localName === 'pPr' || isContentlessRun(child))) push('__emptyParagraph__\0');
     else children.forEach(visit);
     flushText();
   };
@@ -460,7 +461,7 @@ function countModifiedParagraphs(document: Document, comparisonRevisionAttribute
     if (paragraph) markRevised.add(paragraph);
   }
   for (const run of Array.from(document.getElementsByTagNameNS(WORDPROCESSINGML_NAMESPACE, 'r'))) {
-    if (!childElements(run).some((child) => child.localName !== 'rPr')) continue;
+    if (isContentlessRun(run)) continue;
     const paragraph = nearestParagraph(run.parentNode);
     if (!paragraph) continue;
     let flag = UNCHANGED;
@@ -509,7 +510,7 @@ function consumeRefinedFormatChanges(
   const members = new Set<Element>(marked);
   for (const run of marked) {
     let previous = run.previousSibling;
-    while (previous && previous.nodeType !== 1) previous = previous.previousSibling;
+    while (previous && (previous.nodeType !== 1 || isWordSaveMarker(previous))) previous = previous.previousSibling;
     if (!previous || !members.has(previous as Element)) changes++;
     atoms += comparisonAtomKeys(run).length;
   }
@@ -518,19 +519,21 @@ function consumeRefinedFormatChanges(
 }
 
 const ZERO_WIDTH_RANGE_MARKERS = new Set([
-  'bookmarkStart', 'bookmarkEnd', 'commentRangeStart', 'commentRangeEnd', 'permStart', 'permEnd', 'proofErr',
+  'bookmarkStart', 'bookmarkEnd', 'commentRangeStart', 'commentRangeEnd', 'permStart', 'permEnd',
 ]);
 
 /**
- * A wrapper that holds only zero-width range markers: a bookmark or comment
- * boundary inside an edited span, which shows nothing and is not a
- * human-facing range (#1023). An empty paragraph-mark revision is not one.
+ * A wrapper that holds only zero-width range markers (a bookmark or comment
+ * boundary inside an edited span), Word's save markers and runs without
+ * content: it shows nothing and is not a human-facing range (#1023). An empty
+ * paragraph-mark revision is not one.
  */
 function holdsOnlyRangeMarkers(element: Element): boolean {
   const children = Array.from(element.childNodes);
   return children.length > 0 && children.every((child) =>
     child.nodeType === 1 && (child as Element).namespaceURI === WORDPROCESSINGML_NAMESPACE
-    && ZERO_WIDTH_RANGE_MARKERS.has((child as Element).localName));
+    && (ZERO_WIDTH_RANGE_MARKERS.has((child as Element).localName)
+      || isWordSaveMarker(child) || isContentlessRun(child as Element)));
 }
 
 function consumeSerializedRangeStats(
@@ -558,8 +561,7 @@ function consumeSerializedRangeStats(
  * source with one destination, so a move counts once here and never as an
  * insertion or deletion (#940). A relation counts only when both of its named
  * range starts (matched by allocated id and name) were emitted: a relation
- * whose content serializes to nothing
- * (for example a layout-only `w:lastRenderedPageBreak`) is not a visible move.
+ * whose content serializes to nothing is not a visible move.
  */
 function deriveMoveStats(
   document: Document,

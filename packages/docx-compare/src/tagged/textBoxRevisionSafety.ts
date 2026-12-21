@@ -19,6 +19,7 @@ import {
   type SectPrBinding,
 } from '@usejunior/docx-core';
 import { canonicalNode } from './opaquePassthrough.js';
+import { removeWordSaveMarkers } from './wordSaveMarkers.js';
 import { createResolvedStoryReader, owningRelationshipsPath } from './storyRelationshipIdentity.js';
 import {
   groupElementsByTagNameNS,
@@ -1581,6 +1582,7 @@ function ordinaryStoryScaffoldRoot(
   const document = parseXml(xml);
   const root = document.documentElement.cloneNode(true) as Element;
   removeFormattingWhitespace(root);
+  removeWordSaveMarkers(root);
   // Markdoc's package-wide _bk_ reservation marks admitted side paragraphs.
   // Exclude matched internal pairs wherever they occur in this selected part;
   // foreign-named bookmarks and all non-bookmark scaffold remain significant.
