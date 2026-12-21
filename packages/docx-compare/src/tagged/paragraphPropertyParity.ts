@@ -26,6 +26,7 @@
 
 import { childElements, findAllByTagName } from '@usejunior/docx-core';
 import { REVISION_WRAPPER_ELEMENT_NAME_SET } from '@usejunior/docx-core/revisions';
+import { isWordSaveMarker } from './wordSaveMarkers.js';
 import { parseDocumentXml, serializeToXml } from './xmlToWmlElement.js';
 import {
   acceptAllChanges,
@@ -362,7 +363,7 @@ const RANGE_MARKERS = new Set([
   'moveFromRangeStart', 'moveFromRangeEnd', 'moveToRangeStart', 'moveToRangeEnd',
   'customXmlInsRangeStart', 'customXmlInsRangeEnd', 'customXmlDelRangeStart', 'customXmlDelRangeEnd',
   'customXmlMoveFromRangeStart', 'customXmlMoveFromRangeEnd', 'customXmlMoveToRangeStart', 'customXmlMoveToRangeEnd',
-  'permStart', 'permEnd', 'proofErr',
+  'permStart', 'permEnd',
 ]);
 
 /** Tag both paragraphs of every merge into a story's last paragraph mark. */
@@ -386,7 +387,8 @@ function markFinalMarkMerges(root: Element, projection: 'accept' | 'reject'): bo
     // it revision-free, and any other change there stays measured.
     if (markRevisions(last).some((child) => isW(child, MARK_REVISIONS_AND_CHANGES))) continue;
     const content = (Array.from(last.childNodes) as ChildNode[]).filter((child) =>
-      child.nodeType === 1 && !isW(child, new Set(['pPr'])) && !isW(child, RANGE_MARKERS));
+      child.nodeType === 1 && !isWordSaveMarker(child) &&
+      !isW(child, new Set(['pPr'])) && !isW(child, RANGE_MARKERS));
     if (content.length === 0 || !content.every((child) => isW(child, removedContent))) continue;
     for (const tagged of [paragraph, last]) {
       tagged.setAttributeNS(TERMINAL_RESIDUE_NAMESPACE, FINAL_MARK_MERGE_ATTRIBUTE, '1');

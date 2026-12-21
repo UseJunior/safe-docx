@@ -68,9 +68,8 @@ function isW(node: Node, localName: string): boolean {
 }
 
 /**
- * A run whose only children are an optional leading `w:rPr`, exactly one text
- * element of the given vocabulary, and any number of `w:lastRenderedPageBreak`
- * pagination-cache markers (not authored content). Returns the text element.
+ * A run whose only children are an optional leading `w:rPr` and exactly one
+ * text element of the given vocabulary. Returns the text element.
  */
 function plainTextRunText(
   run: Node,
@@ -91,7 +90,7 @@ function plainTextRunText(
       change.getAttribute(generatedPropertyChangeAttribute) !== '1')) return undefined;
     index = 1;
   }
-  const content = children.slice(index).filter((child) => !isW(child, 'lastRenderedPageBreak'));
+  const content = children.slice(index);
   if (content.length !== 1) return undefined;
   const text = content[0]!;
   return isW(text, textLocalName) ? text : undefined;
@@ -224,11 +223,6 @@ function splitEqualRun(run: WmlElement): { original: WmlElement; revised: WmlEle
     } else {
       original.removeChild(originalProperties);
     }
-  }
-  // The pagination cache belongs to the revised rendering; omitting it from
-  // the original-only copy is projection-neutral.
-  for (const marker of childElements(original).filter((child) => isW(child, 'lastRenderedPageBreak'))) {
-    original.removeChild(marker);
   }
   renameText(original, 't', 'w:delText');
   return { original, revised };

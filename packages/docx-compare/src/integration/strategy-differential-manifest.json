@@ -420,14 +420,14 @@
         "strategy": "tagged-tree",
         "projections": {
           "accept": {
-            "xmlSha256": "f698f96cbd63b50075e2085fa3b73f6d231b246bf88868dd361c12fe0dd4d77d",
+            "xmlSha256": "be6dc5a6f8f9e3878c8aeffa60f2f3ded3ea8fdd9a61d7977c33cdc3e04add8b",
             "textSha256": "97c196cd5e2a64c7fc89d3bcfed44be264fc2989b33fa9e09786f5c8c52e3e05",
             "sourceTextSha256": "97c196cd5e2a64c7fc89d3bcfed44be264fc2989b33fa9e09786f5c8c52e3e05",
             "matchesSourceText": true,
             "firstDifference": null
           },
           "reject": {
-            "xmlSha256": "55b00e5aa93f3ecdf71813f1c0fc5193b1b1718a6896b2354ea40e3c226ade0c",
+            "xmlSha256": "98025589d37854ba066b39452f1c994d663417c87f594a18f66fd81af912118d",
             "textSha256": "f6c16bacb61bcd8cec2839c4cb671b4bee8576d7695bf20cc3af6451702cfd4a",
             "sourceTextSha256": "f6c16bacb61bcd8cec2839c4cb671b4bee8576d7695bf20cc3af6451702cfd4a",
             "matchesSourceText": true,
@@ -497,8 +497,8 @@
           },
           {
             "path": "word/document.xml",
-            "bytes": 892517,
-            "sha256": "532c6b9726abf784a386967d36915fdb937988aa9a3ad088c90b514be2216d7b",
+            "bytes": 853597,
+            "sha256": "15d743aeb5d20518c567fb94d9cded0aeffc9c4cf84a038a8c964eb4c350844b",
             "kind": "xml"
           },
           {
@@ -546,7 +546,7 @@
           {
             "path": "word/footer3.xml",
             "bytes": 3570,
-            "sha256": "8c1740f300c3ee32380eb1def479041661c60ed577b22e0966bb912fd8fbadbd",
+            "sha256": "664a1551614c2cbc5e6ec767a10216d700bae95ccc240e592d6f76c8c217c94f",
             "kind": "xml"
           },
           {
@@ -588,7 +588,7 @@
           {
             "path": "word/footnotes.xml",
             "bytes": 28778,
-            "sha256": "5a57ce8c9221cbd21ca82ceb1984c55b19d9e8f1de3c3244f2cf04848c043dfa",
+            "sha256": "031ff8efd6bd57ac894283515725bc514df5e625b188088d07504c7d7a8f95cd",
             "kind": "xml"
           },
           {
@@ -642,13 +642,13 @@
           {
             "path": "word/header2.xml",
             "bytes": 2649,
-            "sha256": "a0a5e19ee34b3af962a8e2c898c427060ae146cfbfe9a36c81920dfc9645c8bd",
+            "sha256": "585e4874895c3d5c195286c06b509c807e208820b8ada725f67e1cf4e4a06104",
             "kind": "xml"
           },
           {
             "path": "word/header3.xml",
             "bytes": 2670,
-            "sha256": "6e8e9cbadc7b739cef304f78190a97be44102fde9d63a7a32198ea0a24d87700",
+            "sha256": "21a660709228c0268a79b60ffa67a8027ad0560f11e54a09827b5ebb71976108",
             "kind": "xml"
           },
           {
@@ -726,14 +726,14 @@
         ],
         "stats": {
           "atomMetricVersion": "tagged-token-v1",
-          "insertions": 312,
-          "deletions": 287,
-          "modifications": 158,
-          "insertedRanges": 312,
-          "deletedRanges": 287,
+          "insertions": 217,
+          "deletions": 195,
+          "modifications": 89,
+          "insertedRanges": 217,
+          "deletedRanges": 195,
           "insertedAtoms": 3266,
           "deletedAtoms": 1440,
-          "modifiedParagraphs": 158,
+          "modifiedParagraphs": 89,
           "formatChanges": 18,
           "formatChangeAtoms": 50,
           "insertedTableRows": 0,
@@ -1469,7 +1469,7 @@
             "firstDifference": null
           },
           "reject": {
-            "xmlSha256": "08e27615cf2379861534c6d6a9303f50b891c5b0e0728cf514ae74234d32358c",
+            "xmlSha256": "39ed2dab1ed97da1c2670b92f1ec44ac32fd5b6bd5241670cd3e826c6493f59f",
             "textSha256": "f0b3e43b082b628387e94d73a3db1d9357ddd30e443b044dfa8b8cb9a241405c",
             "sourceTextSha256": "f0b3e43b082b628387e94d73a3db1d9357ddd30e443b044dfa8b8cb9a241405c",
             "matchesSourceText": true,
@@ -1533,8 +1533,8 @@
           },
           {
             "path": "word/document.xml",
-            "bytes": 432248,
-            "sha256": "348ecbfe87027e83ccc5523db3cb2bcf7c44cb25a877afb5abef6d7f68787661",
+            "bytes": 429136,
+            "sha256": "989c0fdb4c702dff7511f5c6b1a29bbf3760f09c3946dcac9960dab59d2315a5",
             "kind": "xml"
           },
           {
@@ -1576,14 +1576,14 @@
         ],
         "stats": {
           "atomMetricVersion": "tagged-token-v1",
-          "insertions": 27,
-          "deletions": 10,
-          "modifications": 8,
-          "insertedRanges": 27,
-          "deletedRanges": 10,
+          "insertions": 23,
+          "deletions": 7,
+          "modifications": 7,
+          "insertedRanges": 23,
+          "deletedRanges": 7,
           "insertedAtoms": 36,
           "deletedAtoms": 105,
-          "modifiedParagraphs": 8,
+          "modifiedParagraphs": 7,
           "formatChanges": 1,
           "formatChangeAtoms": 1,
           "insertedTableRows": 0,
@@ -2725,7 +2725,7 @@
             "firstDifference": null
           },
           "reject": {
-            "xmlSha256": "e94d768f217ac56dc048665b19b278789c455e011238ebc62f7d3b0cc44b473b",
+            "xmlSha256": "5d930d3f59f7ba361b3871d17bfa85645c7db16e5cf7ac69765f0b74a66444c5",
             "textSha256": "9ff29fc90eeff2dfebe4cfab4fe56e73e9798f307768e8d6d237869091dfbe72",
             "sourceTextSha256": "9ff29fc90eeff2dfebe4cfab4fe56e73e9798f307768e8d6d237869091dfbe72",
             "matchesSourceText": true,
@@ -2838,7 +2838,7 @@
           {
             "path": "word/document.xml",
             "bytes": 568987,
-            "sha256": "2b653f37692f8f5b1041ee78de62aadac454833e60fdee7cbfd5216a9ae0c0e1",
+            "sha256": "84388adaceb22035ec233df8955be247d9eaa12e0f6b2657a8449a92b5043d04",
             "kind": "xml"
           },
           {
@@ -2915,8 +2915,8 @@
           },
           {
             "path": "word/footnotes.xml",
-            "bytes": 243213,
-            "sha256": "a41f8f7e5f504e75d0808dbb72458c074c45f70221dc56331c90df2e06acd3b1",
+            "bytes": 243199,
+            "sha256": "da64ebe274d1045817ba9f95283120f6895df3d8afafc321660b6a6ebc1a2800",
             "kind": "xml"
           },
           {

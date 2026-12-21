@@ -10,6 +10,7 @@ import { refuseUnreportedBlockContainer } from './unrepresentedChanges.js';
 import type { RevisionGroupingPolicy, UnrepresentedChange } from '../compare-types.js';
 import { compareSourceProjectedFormattingFidelity } from './formattingFidelity.js';
 import { premergeAdjacentRuns } from './premergeRuns.js';
+import { isWordSaveMarker, liftMarkersOutOfRuns } from './wordSaveMarkers.js';
 import {
   backfillParentReferences,
   findBody,
@@ -74,6 +75,14 @@ function prepareDefinition(entry: Element): string {
   return serializer.serializeToString(root);
 }
 
+/** The blocks of a definition's story, with the markers its merged runs carried back between runs. */
+function definitionBlocks(xml: string): Element[] {
+  const body = parseXml(xml).getElementsByTagName('w:body').item(0);
+  if (!body) throw new NoteDefinitionComparisonDeclinedError('it emitted no story body');
+  liftMarkersOutOfRuns(body);
+  return Array.from(body.childNodes).filter((node): node is Element => node.nodeType === 1);
+}
+
 const INLINE_REFERENCE_CONTAINERS = new Set(['hyperlink', 'fldSimple']);
 const INLINE_REFERENCE_MARKERS = new Set([
   'fldChar',
@@ -106,7 +115,7 @@ function inlineReferenceSignature(xml: string): string {
   };
   const visit = (element: Element): void => {
     for (let child = element.firstChild; child; child = child.nextSibling) {
-      if (child.nodeType !== 1) continue;
+      if (child.nodeType !== 1 || isWordSaveMarker(child)) continue;
       const node = child as Element;
       const name = node.namespaceURI === W_NS ? node.localName : '';
       const parentName = element.namespaceURI === W_NS ? element.localName : '';
@@ -219,10 +228,7 @@ export function compareNoteDefinitions(
     blockPropertySignature(originalXml) === blockPropertySignature(revisedXml) &&
     compareSourceProjectedFormattingFidelity(originalXml, revisedXml, revisedXml).reject.score === 1
   ) {
-    const unchangedBody = parseXml(revisedXml).getElementsByTagName('w:body').item(0);
-    if (!unchangedBody) throw new NoteDefinitionComparisonDeclinedError('it emitted no story body');
-    return Array.from(unchangedBody.childNodes)
-      .filter((node): node is Element => node.nodeType === 1);
+    return definitionBlocks(revisedXml);
   }
   const publication = buildTaggedTreePublication({
     originalXml,
@@ -255,10 +261,7 @@ export function compareNoteDefinitions(
   options.unrepresentedChanges?.push(
     ...publication.unrepresentedChanges.filter((change) => change.scope === 'contentControl'),
   );
-  const comparedBody = parseXml(comparedXml).getElementsByTagName('w:body').item(0);
-  if (!comparedBody) throw new NoteDefinitionComparisonDeclinedError('it emitted no story body');
-  return Array.from(comparedBody.childNodes)
-    .filter((node): node is Element => node.nodeType === 1);
+  return definitionBlocks(comparedXml);
 }
 
 export interface CorrespondingNotePair {

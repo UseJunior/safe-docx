@@ -89,7 +89,8 @@ describe('Issue #456 — proofErr-only paragraph atomization', () => {
       {
         const rejected = rejectAllChanges(xml);
         expect(documentParagraphCount(rejected)).toBe(3);
-        expect(countTag(rejected, 'w:proofErr')).toBe(2);
+        // Only the revised document's markers are kept in a paragraph both hold.
+        expect(countTag(rejected, 'w:proofErr')).toBe(0);
       }
     });
 
@@ -138,10 +139,10 @@ describe('Issue #456 — proofErr-only paragraph atomization', () => {
 });
 
 describe('Issue #456 — tagged default source projections', () => {
-  test('proofErr-only identity/add/remove cases project exactly to their source sides', async () => {
+  test('proofErr-only identity/add/remove cases project to their source sides', async () => {
     const cases = [
       { original: proofErrFixture, revised: proofErrFixture, acceptParagraphs: 3, acceptProof: 2, rejectParagraphs: 3, rejectProof: 2 },
-      { original: proofErrFixture, revised: strippedFixture, acceptParagraphs: 3, acceptProof: 0, rejectParagraphs: 3, rejectProof: 2 },
+      { original: proofErrFixture, revised: strippedFixture, acceptParagraphs: 3, acceptProof: 0, rejectParagraphs: 3, rejectProof: 0 },
       { original: proofErrFixture, revised: withoutMiddleFixture, acceptParagraphs: 2, acceptProof: 0, rejectParagraphs: 3, rejectProof: 2 },
       { original: withoutMiddleFixture, revised: proofErrFixture, acceptParagraphs: 3, acceptProof: 2, rejectParagraphs: 2, rejectProof: 0 },
     ];

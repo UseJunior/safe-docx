@@ -3,6 +3,7 @@ import { childElements, countOperation, isW } from '@usejunior/docx-core';
 import { alignKeyedSequences, tokenizeComparisonText } from '../textAlignment.js';
 import { revisionProvenance, verifyTaggedTree, type BothNode } from './taggedTree.js';
 import { recordDegradation } from '../degradations.js';
+import { contentChildren, isWordSaveMarker } from './wordSaveMarkers.js';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const W14_NS = 'http://schemas.microsoft.com/office/word/2010/wordml';
@@ -22,7 +23,7 @@ const MIN_MEMBER_WORD_CONTAINMENT = 0.5;
 const BLOCKED_PROPERTY_DESCENDANTS = [
   'sectPr', 'pPrChange', 'rPrChange', 'ins', 'del', 'moveFrom', 'moveTo', 'numberingChange',
 ];
-const ZERO_WIDTH_CHILDREN = new Set(['bookmarkStart', 'bookmarkEnd', 'proofErr']);
+const ZERO_WIDTH_CHILDREN = new Set(['bookmarkStart', 'bookmarkEnd']);
 
 interface Piece {
   element: WmlElement;
@@ -70,7 +71,7 @@ function plainRunText(run: WmlElement): string | undefined {
     }
     if (child.localName === 't') text += child.textContent ?? '';
     else if (child.localName === 'tab') text += '\t';
-    else if (child.localName !== 'lastRenderedPageBreak') return undefined;
+    else if (!isWordSaveMarker(child)) return undefined;
   }
   return text;
 }
@@ -103,7 +104,7 @@ function eligibleParagraph(element: WmlElement): EligibleParagraph | undefined {
       text += runText;
       continue;
     }
-    if (!ZERO_WIDTH_CHILDREN.has(child.localName)) return undefined;
+    if (!ZERO_WIDTH_CHILDREN.has(child.localName) && !isWordSaveMarker(child)) return undefined;
     pieces.push({ element: child, start: text.length, end: text.length });
   }
   const words = new Set(text.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? []);
@@ -191,7 +192,7 @@ function joinSeams(
 }
 
 function splitPlainRun(run: WmlElement, cuts: readonly number[]): WmlElement[] | undefined {
-  const content = childElements(run).filter((child) => child.localName !== 'rPr');
+  const content = contentChildren(run).filter((child) => child.localName !== 'rPr');
   if (content.length !== 1 || !isW(content[0]!, 't')) return undefined;
   if (cuts.length === 0) return [run.cloneNode(true) as WmlElement];
   const runProperties = childElements(run).find((child) => child.localName === 'rPr');
@@ -201,6 +202,7 @@ function splitPlainRun(run: WmlElement, cuts: readonly number[]): WmlElement[] |
   for (let index = 0; index + 1 < bounds.length; index++) {
     const piece = run.cloneNode(false) as WmlElement;
     if (runProperties) piece.appendChild(runProperties.cloneNode(true));
+    if (index === 0) for (const marker of childElements(run).filter(isWordSaveMarker)) piece.appendChild(marker.cloneNode(true));
     const t = run.ownerDocument!.createElementNS(W_NS, 'w:t') as WmlElement;
     t.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve');
     t.textContent = text.slice(bounds[index]!, bounds[index + 1]!);

@@ -3,11 +3,14 @@
  *
  * Adjacent runs with the same formatting may be merged before comparison so
  * source fragmentation does not create artificial change boundaries. Revision
- * save identifiers are bookkeeping and therefore do not prevent a merge.
+ * save identifiers are bookkeeping and therefore do not prevent a merge, and
+ * neither do Word's save markers: one between two merged runs is carried inside
+ * the merged run, for `liftMarkersOutOfRuns` to put back between runs.
  */
 
 import { createHash } from '@usejunior/docx-core';
 import { getLeafText, childElements, NODE_TYPE } from '@usejunior/docx-core';
+import { contentChildren, isWordSaveMarker } from './wordSaveMarkers.js';
 
 const SAFE_RUN_CHILD_TAGS = new Set([
   'w:rPr',
@@ -16,7 +19,6 @@ const SAFE_RUN_CHILD_TAGS = new Set([
   'w:br',
   'w:cr',
   'w:delText',
-  'w:lastRenderedPageBreak',
 ]);
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -83,7 +85,7 @@ function hasNonWhitespaceDirectText(element: Element): boolean {
 
 function runIsSafeToMerge(run: Element): boolean {
   if (run.tagName !== 'w:r' || hasNonWhitespaceDirectText(run)) return false;
-  for (const child of childElements(run)) {
+  for (const child of contentChildren(run)) {
     if (!SAFE_RUN_CHILD_TAGS.has(child.tagName)) return false;
     if (child.tagName !== 'w:rPr' && childElements(child).length > 0) return false;
   }
@@ -110,8 +112,11 @@ function mergeAdjacentRunsInChildren(parent: Element): number {
     const children = childElements(parent);
     for (let index = 0; index < children.length - 1; index++) {
       const left = children[index]!;
-      const right = children[index + 1]!;
-      if (left.tagName !== 'w:r' || right.tagName !== 'w:r' || !canMergeRuns(left, right)) continue;
+      let next = index + 1;
+      while (next < children.length && isWordSaveMarker(children[next])) next++;
+      const right = children[next];
+      if (left.tagName !== 'w:r' || right?.tagName !== 'w:r' || !canMergeRuns(left, right)) continue;
+      for (const marker of children.slice(index + 1, next)) left.appendChild(marker);
       mergeRunInto(left, right);
       parent.removeChild(right);
       merges++;

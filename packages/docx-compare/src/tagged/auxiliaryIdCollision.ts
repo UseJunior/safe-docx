@@ -41,6 +41,7 @@ import { XMLSerializer } from '@xmldom/xmldom';
 import { parseXml } from '@usejunior/docx-core';
 import type { DocxArchive } from '@usejunior/docx-core';
 import { isReservedNoteEntry } from './reservedNoteEntry.js';
+import { serializeWithoutWordSaveMarkers } from './wordSaveMarkers.js';
 
 const serializer = new XMLSerializer();
 
@@ -331,14 +332,15 @@ export async function renumberCollidingAuxiliaryIds(
       // Reserved entries are never cited and settings.xml names them by id;
       // renumbering one leaves that id dangling.
       if (isReservedNoteEntry(originalEntry) || isReservedNoteEntry(revisedEntry)) continue;
-      // Both parts went through the same parse, so serialization is a
+      // Both parts went through the same parse, so serialization, less the
+      // markers Word rewrites on every save, is a
       // canonical-enough content identity. xmldom preserves source attribute
       // order, so two byte-different but semantically identical entries DO
       // mismatch — intentionally accepted: a false mismatch only costs an
       // unnecessary renumber (both definitions ship as a delete/insert
       // anchor pair), never a wrong binding.
       if (
-        serializer.serializeToString(originalEntry) === serializer.serializeToString(revisedEntry) &&
+        serializeWithoutWordSaveMarkers(originalEntry) === serializeWithoutWordSaveMarkers(revisedEntry) &&
         !(isNote && (
           bindsAnyComment(originalEntry, collidingCommentIds) ||
           resolvedRelationshipTargets(originalEntry, originalRels) !==
@@ -515,8 +517,8 @@ export async function restampCollidingCommentParaIds(
     if (
       originalOwnerEntries.length === 1 &&
       revisedOwnerEntries.length === 1 &&
-      serializer.serializeToString(originalOwnerEntries[0]!) ===
-        serializer.serializeToString(revisedOwnerEntries[0]!)
+      serializeWithoutWordSaveMarkers(originalOwnerEntries[0]!) ===
+        serializeWithoutWordSaveMarkers(revisedOwnerEntries[0]!)
     ) {
       continue;
     }

@@ -27,6 +27,7 @@ import { childElements, CorrelationStatus } from '@usejunior/docx-core';
 import { ComparisonError } from '../errors.js';
 import { compareCodeUnits } from '@usejunior/docx-core';
 import { appendAll } from '@usejunior/docx-core';
+import { contentChildren } from './wordSaveMarkers.js';
 
 /** The two input documents a comparison projects back to. */
 export type Side = 'original' | 'revised';
@@ -442,12 +443,23 @@ export function elementSignature(element: WmlElement): string {
  * processing instructions do not participate. Content that depends on those
  * distinctions surviving must not be modeled as opaque payload here.
  */
-export function subtreeSignature(element: WmlElement): string {
+export function subtreeSignature(
+  element: WmlElement,
+  childrenOf: (element: WmlElement) => WmlElement[] = childElements,
+): string {
   const parts: string[] = [elementSignature(element)];
-  for (const child of childElements(element)) {
-    parts.push(subtreeSignature(child));
+  for (const child of childrenOf(element)) {
+    parts.push(subtreeSignature(child, childrenOf));
   }
   return parts.join(SIGNATURE_SEPARATOR);
+}
+
+/**
+ * {@link subtreeSignature} without Word's save markers, for deciding whether
+ * two subtrees match. The projection proof uses the exact one.
+ */
+export function contentSignature(element: WmlElement): string {
+  return subtreeSignature(element, contentChildren);
 }
 
 /** Signature of a projected subtree, mirroring {@link subtreeSignature}. */
@@ -539,7 +551,7 @@ export function verifyProjection(
   // projection must reproduce are a *sequence*, so when the same set comes back
   // in a different order the defect is the order — recursing first would report
   // it as a pile of content mismatches deeper down and name the wrong thing.
-  const inputSignatures = inputChildren.map(subtreeSignature);
+  const inputSignatures = inputChildren.map((child) => subtreeSignature(child));
   const projectedSignatures = projected.children.map(projectedSubtreeSignature);
   const sameSequence =
     inputSignatures.length === projectedSignatures.length &&

@@ -383,6 +383,17 @@ describe('restampCollidingCommentParaIds', () => {
     expect(result).toEqual([]);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.8.1
+  test('leaves a comment whose copies differ only by a w:proofErr untouched', async () => {
+    const plain = comment('1', 'same text', '0A0A0A0A');
+    const marked = plain.replace('<w:r>', '<w:proofErr w:type="spellStart"/><w:r>');
+    const original = await archiveWith({ 'word/comments.xml': commentsPart(plain) });
+    const revised = await archiveWith({ 'word/comments.xml': commentsPart(marked) });
+
+    expect(await renumberCollidingAuxiliaryIds(original, revised)).toEqual([]);
+    expect(await restampCollidingCommentParaIds(original, revised)).toEqual([]);
+  });
+
   test('leaves an identical single-owner comment paraId untouched', async () => {
     let original: DocxArchive;
     let revised: DocxArchive;

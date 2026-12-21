@@ -14,6 +14,7 @@ import type {
 } from '../compare-types.js';
 import { representative, subtreeSignature, type TaggedNode } from './taggedTree.js';
 import { isBlockContainer } from './blockContainer.js';
+import { isWordSaveMarker } from './wordSaveMarkers.js';
 import { UnsupportedBlockContainerRevisionError } from './taggedTreeSerializer.js';
 import { XMLSerializer } from '@xmldom/xmldom';
 import { extractRoundTripComparisonText } from '../fieldComparisonSemantics.js';
@@ -301,7 +302,7 @@ function canonicalElement(element: Element, ignorableInUse?: ReadonlySet<string>
   }
   attrs.sort();
   const children = childElements(element)
-    .filter((child) => !REVISION_TAGS.has(localName(child)))
+    .filter((child) => !REVISION_TAGS.has(localName(child)) && !isWordSaveMarker(child))
     .map((child) => canonicalElement(child, ignorableInUse));
   return `${element.namespaceURI ?? ''}|${localName(element)}[${attrs.join(',')}]` +
     `{${children.join('')}}(${getLeafText(element) ?? ''})`;
@@ -410,8 +411,6 @@ function isParagraphSessionId(attribute: Attr): boolean {
   const name = attribute.localName ?? attribute.name;
   return attribute.namespaceURI === WORD_2010_NS && (name === 'paraId' || name === 'textId');
 }
-/** Elements Word writes and drops freely that show nothing on a page. */
-const STORY_IDENTITY_NOISE = new Set(['proofErr', 'lastRenderedPageBreak']);
 /** Elements whose whitespace-only text is content, not indentation. */
 const TEXT_BEARING = new Set(['t', 'delText', 'instrText', 'delInstrText']);
 
@@ -579,7 +578,7 @@ function normalizedStoryXml(xml: string): string {
     for (const child of Array.from(element.childNodes)) {
       if (child.nodeType === 1) {
         const childElement = child as Element;
-        if (childElement.namespaceURI === W_NS && STORY_IDENTITY_NOISE.has(localName(childElement))) {
+        if (isWordSaveMarker(childElement)) {
           element.removeChild(child);
           continue;
         }

@@ -1,6 +1,7 @@
 import {
   classifyFieldInstruction as classifySharedFieldInstruction,
 } from '@usejunior/docx-core';
+import { isWordSaveMarker } from './wordSaveMarkers.js';
 
 const XMLNS_NS = 'http://www.w3.org/2000/xmlns/';
 
@@ -10,7 +11,7 @@ function isXmlnsAttribute(attribute: Attr): boolean {
     attribute.name.startsWith('xmlns:');
 }
 
-/** Expanded-name canonical subtree form used by preservation safety checks. */
+/** Expanded-name canonical subtree form, without Word's save markers, used by preservation safety checks. */
 export function canonicalNode(node: Node): string {
   if (node.nodeType === 1) {
     const element = node as Element;
@@ -24,7 +25,8 @@ export function canonicalNode(node: Node): string {
       );
     }
     attributes.sort();
-    const children = Array.from(element.childNodes).map(canonicalNode);
+    const children = Array.from(element.childNodes)
+      .filter((child) => !isWordSaveMarker(child)).map(canonicalNode);
     return `E{${element.namespaceURI ?? ''}}${element.localName ?? element.tagName}` +
       `[${attributes.join(',')}](${children.join('')})`;
   }

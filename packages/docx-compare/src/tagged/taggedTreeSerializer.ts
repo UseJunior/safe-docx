@@ -33,6 +33,15 @@ import { getChangedPropertyNames } from '../propertyNaming.js';
 import { collectMoveContentIssues, placeParagraphMarkRevisionMarker } from './revisionMarkup.js';
 import { groupReadableSemanticRevisions } from './readableSemanticGrouping.js';
 import { isBlockContainer } from './blockContainer.js';
+import {
+  cloneWithoutSetAsideMarkers,
+  contentChildren,
+  isWordSaveMarker,
+  placeSetAsideMarkers,
+  setAsideMarkers,
+  setAsideParagraph,
+  type SetAsideMarker,
+} from './wordSaveMarkers.js';
 import { unusedPrivateAttributeNames } from './privateAttributeNames.js';
 import { paragraphMarkSignature, paragraphPropertySignature } from './paragraphPropertyParity.js';
 import { followingBlockKind } from './trackChangesAcceptorAst.js';
@@ -248,8 +257,14 @@ export function createPreservePlan(
   };
 }
 
+/** Copy an input element, leaving out the save markers set aside with a paragraph around it. */
 function cloneElement(element: WmlElement): WmlElement {
-  return element.cloneNode(true) as WmlElement;
+  return cloneWithoutSetAsideMarkers(element);
+}
+
+/** A run's own content: neither its properties nor Word's save markers. */
+function runContent(run: WmlElement): WmlElement[] {
+  return contentChildren(run).filter((child) => child.localName !== 'rPr');
 }
 
 function replaceElementChildren(target: WmlElement, children: readonly WmlElement[]): void {
@@ -1705,6 +1720,12 @@ function markWholeTable(
 type ContainerRangeRecords = Map<WmlElement, { kind: 'ins' | 'del'; id: number }>;
 
 /**
+ * The revised document's save markers of each written paragraph both
+ * documents have, put back once nothing else will change the paragraph.
+ */
+type SetAsideMarkerRecords = Map<WmlElement, SetAsideMarker[]>;
+
+/**
  * Track a whole inserted or deleted block-level `w:sdt` or `w:customXml`.
  *
  * Neither container may be a child of `w:ins`/`w:del`, so, as Word does for an
@@ -2320,8 +2341,8 @@ function refineRunReplacement(
       new XMLSerializer().serializeToString(originalProperties) !==
         new XMLSerializer().serializeToString(revisedProperties))
   ) return undefined;
-  const originalContent = childElements(original).filter((child) => child.localName !== 'rPr');
-  const revisedContent = childElements(revised).filter((child) => child.localName !== 'rPr');
+  const originalContent = runContent(original);
+  const revisedContent = runContent(revised);
   if (
     originalContent.length > 1 &&
     originalContent.length === revisedContent.length &&
@@ -2433,7 +2454,7 @@ function simpleTextRun(node: TaggedNode, side: Side): WmlElement | undefined {
   const run = representative(node, side);
   if (run?.localName !== 'r') return undefined;
   if (revisionProvenance(run).length > 0) return undefined;
-  const content = childElements(run).filter((child) => child.localName !== 'rPr');
+  const content = runContent(run);
   return content.filter((child) => child.localName === 't').length === 1 &&
     content.every((child) => child.localName === 't' || child.localName === 'tab')
     ? run
@@ -2657,7 +2678,7 @@ function isGapRangeMarker(node: TaggedNode): boolean {
   if (!element || element.namespaceURI !== W_NS) return false;
   if (GAP_RANGE_MARKERS.has(element.localName)) return true;
   if (element.localName !== 'r' || revisionProvenance(element).length > 0) return false;
-  const content = childElements(element).filter((child) => child.localName !== 'rPr');
+  const content = runContent(element);
   return content.length === 1 && content[0]!.localName === 'commentReference';
 }
 
@@ -2720,7 +2741,7 @@ function refineSimpleRunGap(
     return true;
   };
   const hasAuxiliaryContent = [...originals, ...revised].some((run) =>
-    childElements(run).some((child) => !['rPr', 't'].includes(child.localName)));
+    runContent(run).some((child) => child.localName !== 't'));
   /**
    * Equal `w:t` text whose runs also carry tabs (#1026). The text is common,
    * but each tab is placed by its own side: at every text offset the tabs
@@ -3189,6 +3210,7 @@ function emitNode(
   splitBookmarkIds: ReadonlySet<string>,
   revisionGrouping: RevisionGroupingPolicy,
   containerRanges: ContainerRangeRecords,
+  setAside: SetAsideMarkerRecords,
 ): WmlElement {
   const nodeRevision = allocateRevision();
   const base = cloneElement(representative(node, node.tag === 'original' ? 'original' : node.tag === 'revised' ? 'revised' : bothSide)!);
@@ -3228,8 +3250,26 @@ function emitNode(
     const publishedTableLevel = new Set<string>();
     let tablePropertiesRecord: 'none' | 'unchanged' | 'preserved' | 'comparison' = 'none';
     let tableGridRecord: typeof tablePropertiesRecord | 'unchanged' | 'preserved' | 'comparison' = 'none';
-    for (let index = 0; index < node.children.length; index++) {
-      const child = node.children[index]!;
+    // Save markers never stand between siblings that are written together.
+    // Those not set aside with a paragraph (between blocks, or inside an
+    // input's own revision) are written live in place; the original's go.
+    const siblings: TaggedNode[] = [];
+    const liveMarkers: Array<{ before: number; marker: WmlElement }> = [];
+    for (const child of node.children) {
+      const element = representative(child, child.tag === 'original' ? 'original' : 'revised')!;
+      if (!isWordSaveMarker(element)) siblings.push(child);
+      else if (child.tag !== 'original' && !setAsideParagraph(element)) {
+        liveMarkers.push({ before: siblings.length, marker: element });
+      }
+    }
+    const writeMarkersBefore = (index: number): void => {
+      while (liveMarkers.length > 0 && liveMarkers[0]!.before <= index) {
+        emitted.push(cloneElement(liveMarkers.shift()!.marker));
+      }
+    };
+    for (let index = 0; index < siblings.length; index++) {
+      writeMarkersBefore(index);
+      const child = siblings[index]!;
       const childElement = representative(child, child.tag === 'original' ? 'original' : 'revised');
       if (node.tag === 'both' && isTableLevelPropertyElement(childElement)) {
         // w:tblPr, w:tblGrid and w:tblPrEx take no w:ins/w:del among their
@@ -3262,16 +3302,9 @@ function emitNode(
         if (child.paragraphJoin.members[0] === child) {
           appendAll(emitted, emitParagraphJoin(child.paragraphJoin, (part) => emitNode(
             part, plan, 'revised', moves, allocateRevision, allocateBookmarkId,
-            originalBookmarkIds, splitBookmarkIds, revisionGrouping, containerRanges,
+            originalBookmarkIds, splitBookmarkIds, revisionGrouping, containerRanges, setAside,
           ), allocateRevision));
         }
-        continue;
-      }
-      if (childElement?.namespaceURI === W_NS && childElement.localName === 'lastRenderedPageBreak') {
-        // This pagination cache marker is not authored content and cannot be
-        // nested in w:ins/w:del inside a run. Keep the revised marker live;
-        // omitting an original-only marker is projection-semantically neutral.
-        if (child.tag !== 'original') emitted.push(cloneElement(childElement));
         continue;
       }
       if (
@@ -3321,13 +3354,13 @@ function emitNode(
           continue;
         }
       }
-      const atomicField = emitAtomicRetargetedField(node.children, index, plan, allocateRevision);
+      const atomicField = emitAtomicRetargetedField(siblings, index, plan, allocateRevision);
       if (atomicField) {
         appendAll(emitted, atomicField.emitted);
         index = atomicField.end - 1;
         continue;
       }
-      const sideOnlyField = emitAtomicSideOnlyField(node.children, index, plan, allocateRevision);
+      const sideOnlyField = emitAtomicSideOnlyField(siblings, index, plan, allocateRevision);
       if (sideOnlyField) {
         emitted.push(sideOnlyField.emitted);
         index = sideOnlyField.end - 1;
@@ -3347,8 +3380,8 @@ function emitNode(
           const provenanceByRun = new Map<WmlElement, readonly string[]>();
           const markers: Array<GapRangeMarker & { index: number }> = [];
           const textLength = { original: 0, revised: 0 };
-          while (end < node.children.length) {
-            const candidate = node.children[end]!;
+          while (end < siblings.length) {
+            const candidate = siblings[end]!;
             if (candidate.tag === 'both' || moveFor(candidate, moves)) break;
             const run = simpleTextRun(candidate, candidate.tag);
             if (!run) {
@@ -3357,7 +3390,7 @@ function emitNode(
                 index: end,
                 side: candidate.tag,
                 offset: textLength[candidate.tag],
-                build: () => emitNode(candidate, plan, 'revised', moves, allocateRevision, allocateBookmarkId, originalBookmarkIds, splitBookmarkIds, revisionGrouping, containerRanges),
+                build: () => emitNode(candidate, plan, 'revised', moves, allocateRevision, allocateBookmarkId, originalBookmarkIds, splitBookmarkIds, revisionGrouping, containerRanges, setAside),
               });
               end++;
               continue;
@@ -3392,7 +3425,7 @@ function emitNode(
         }
         if (refinedGap) continue;
       }
-      const next = node.children[index + 1];
+      const next = siblings[index + 1];
       if (child.tag === 'original' && next?.tag === 'revised' &&
           !moveFor(child, moves) && !moveFor(next, moves)) {
         const refined = refineRunReplacement(child, next, allocateRevision, revisionGrouping, operationAttribute(plan));
@@ -3406,16 +3439,20 @@ function emitNode(
       if (relation) {
         const direction = relation.source === child ? 'From' : 'To';
         emitted.push(moveMarker(base.ownerDocument!, relation, direction, 'Start', plan.comparison));
-        emitted.push(emitNode(child, plan, 'revised', moves, allocateRevision, allocateBookmarkId, originalBookmarkIds, splitBookmarkIds, revisionGrouping, containerRanges));
+        emitted.push(emitNode(child, plan, 'revised', moves, allocateRevision, allocateBookmarkId, originalBookmarkIds, splitBookmarkIds, revisionGrouping, containerRanges, setAside));
         emitted.push(moveMarker(base.ownerDocument!, relation, direction, 'End', plan.comparison));
-      } else emitted.push(emitNode(child, plan, 'revised', moves, allocateRevision, allocateBookmarkId, originalBookmarkIds, splitBookmarkIds, revisionGrouping, containerRanges));
+      } else emitted.push(emitNode(child, plan, 'revised', moves, allocateRevision, allocateBookmarkId, originalBookmarkIds, splitBookmarkIds, revisionGrouping, containerRanges, setAside));
     }
+    writeMarkersBefore(siblings.length);
     replaceElementChildren(base, tableChildrenInSchemaOrder(base, rowChildrenInSchemaOrder(base, emitted)));
     if (tableGridRecord === 'comparison' || tableGridRecord === 'preserved') {
       addGridRevisionCompanions(base, tableLevelRecords);
     } else if (tablePropertiesRecord === 'comparison' || tablePropertiesRecord === 'preserved') {
       addRowExceptionRevisionCompanions(base, tableLevelRecords);
     }
+  }
+  if (node.tag === 'both' && base.namespaceURI === W_NS && base.localName === 'p') {
+    setAside.set(base, setAsideMarkers(node.revised));
   }
   if (node.tag === 'both') {
     splitSharedBookmarkBoundaries(
@@ -3683,6 +3720,7 @@ export function serializeTaggedTreeWithMarkers(
   findSplitBookmarkIds(tree);
   const revisionGrouping = options.revisionGrouping ?? DEFAULT_COMPARE_REVISION_GROUPING;
   const containerRanges: ContainerRangeRecords = new Map();
+  const setAside: SetAsideMarkerRecords = new Map();
   const emitted = emitNode(
     tree,
     plan,
@@ -3694,6 +3732,7 @@ export function serializeTaggedTreeWithMarkers(
     splitBookmarkIds,
     revisionGrouping,
     containerRanges,
+    setAside,
   );
   emitContainerRangeMarkers(emitted, plan.comparison, containerRanges);
   splitRunsAroundRevisionWrappers(emitted, allocateRevision);
@@ -3720,6 +3759,7 @@ export function serializeTaggedTreeWithMarkers(
       operationProvenanceAttribute,
     });
   }
+  for (const [paragraph, markers] of setAside) placeSetAsideMarkers(paragraph, markers);
   if (!options.retainComparisonRevisionMarkers) {
     for (const element of [emitted, ...Array.from(emitted.getElementsByTagName('*'))]) {
       element.removeAttribute(comparisonRevisionAttribute);
