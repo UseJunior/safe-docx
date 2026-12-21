@@ -1103,8 +1103,8 @@ describe('paragraph-property change record of a header attached or dropped (#191
         texts: [`<w:pPrChange ${attributesText(8)}><w:pPr><w:jc w:val="center"/><w:rPrChange w:id="5" w:author="Earlier" w:date="2025-01-01T00:00:00Z"><w:rPr/></w:rPrChange></w:pPr></w:pPrChange>`],
       },
       outside: {
-        attached: '645617f4fbf456461a7ab6dcc884ca3e92580c93daf8a396986342dc369cea77',
-        dropped: 'b5c685b2d3f392ab5262014f1d58a4903a0fa35a4498a54598af559a4f358177',
+        attached: '0ed9191f21918a1435987007c38ecabeefa44a54d25231bab7e87c7795bf1374',
+        dropped: 'd278b61533428c411e8daa7d7b4dc8f30b61f107295743ff2925e5fa96569018',
       },
     },
     {
@@ -1122,8 +1122,8 @@ describe('paragraph-property change record of a header attached or dropped (#191
         texts: [`<w:pPrChange ${attributesText(7)}><w:pPr><w:jc w:val="center"/><w:rPr xmlns:w="${OTHER_NS}"><w:del xmlns:w="${W_NS}" w:id="5" w:author="Comparison" w:date="2026-11-13T00:00:00Z"/></w:rPr><w:sectPr xmlns:w="${OTHER_NS}"/><w:pPrChange xmlns:w="${OTHER_NS}"/><w:rPrChange xmlns:w="${OTHER_NS}"/></w:pPr></w:pPrChange>`],
       },
       outside: {
-        attached: '24b903a39f4f0b283af65f93265a1b8e0d7dcfaf66c069ae315f37a2f3eaf237',
-        dropped: '64cdf008c21ade4b63503146632e0ebcea9840064cdabfd284b6bd5e398f1d60',
+        attached: '2e0bdb1047b1be7e0728effa46d314f9b023f3799d6f95c7072de274945698b6',
+        dropped: 'ea1b0a2ab063af51bdbd2badbb6b0d2dbe836f0a933649fb91e9840cb356bd72',
       },
     },
   ];

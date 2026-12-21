@@ -15,6 +15,7 @@ import type {
 } from '../compare-types.js';
 import { representative, subtreeSignature, type TaggedNode } from './taggedTree.js';
 import { isBlockContainer } from './blockContainer.js';
+import { canonicalizeRuns } from './runContent.js';
 import { isRsidAttribute, isWordSaveId, isWordSaveMarker } from './wordSaveMarkers.js';
 import { UnsupportedBlockContainerRevisionError } from './taggedTreeSerializer.js';
 import { XMLSerializer } from '@xmldom/xmldom';
@@ -387,7 +388,6 @@ export async function respelledStorySlots(
 
 type PackageChangeScope = 'section' | 'header' | 'footer';
 
-const XML_NS = 'http://www.w3.org/XML/1998/namespace';
 /** Elements whose whitespace-only text is content, not indentation. */
 const TEXT_BEARING = new Set(['t', 'delText', 'instrText', 'delInstrText']);
 
@@ -516,33 +516,20 @@ function trimXmlWhitespace(text: string): string {
 
 /**
  * Story XML in a form that does not depend on how the comparison split runs:
- * revision-session ids (`w:rsid*`, `w14:paraId`, `w14:textId`), `xml:space`
- * on WordprocessingML text (once the white space Word drops is trimmed),
- * proofing marks and indentation between WordprocessingML elements are
- * dropped, adjacent runs with the same
- * properties are joined and adjacent text in a run is merged. Every property,
- * field, drawing and bookmark stays, so a formatting or structural difference
- * still tells two stories apart.
+ * revision-session ids (`w:rsid*`, `w14:paraId`, `w14:textId`), proofing marks
+ * and indentation between WordprocessingML elements are dropped, and runs take
+ * one form for any division, their text only what it shows
+ * (`canonicalizeRuns`). Every property, field, drawing and bookmark stays, so
+ * a formatting or structural difference still tells two stories apart.
  */
 function normalizedStoryXml(xml: string): string {
   const document = parseXml(xml);
   const root = document.documentElement;
   const inUse = namespacesInUse(elementsOf(root));
   const visit = (element: Element): void => {
-    // Without xml:space="preserve", Word drops a text element's leading and
-    // trailing XML white space (space, tab, CR, LF), so only the text it shows
-    // is compared. A no-break or other Unicode space is text and stays.
     const wordText = element.namespaceURI === W_NS && TEXT_BEARING.has(localName(element));
-    if (wordText && element.getAttributeNS(XML_NS, 'space') !== 'preserve') {
-      element.textContent = trimXmlWhitespace(element.textContent ?? '');
-    }
     for (const attribute of Array.from(element.attributes)) {
-      if (
-        isWordSaveId(attribute) ||
-        (wordText && attribute.namespaceURI === XML_NS && (attribute.localName ?? attribute.name) === 'space')
-      ) {
-        element.removeAttributeNode(attribute);
-      }
+      if (isWordSaveId(attribute)) element.removeAttributeNode(attribute);
     }
     for (const attribute of Array.from(element.attributes)) {
       if (!isPrefixListAttribute(element, attribute)) continue;
@@ -577,54 +564,7 @@ function normalizedStoryXml(xml: string): string {
         element.removeChild(child);
       }
     }
-    if (isW(element, 'r')) {
-      let previous: Element | undefined;
-      for (const child of childElements(element)) {
-        if (previous && isW(previous, 't') && isW(child, 't')) {
-          previous.textContent = (previous.textContent ?? '') + (child.textContent ?? '');
-          element.removeChild(child);
-          continue;
-        }
-        previous = child;
-      }
-      return;
-    }
-    let previousRun: Element | undefined;
-    let previousProperties: string | undefined;
-    for (const child of childElements(element)) {
-      if (!isW(child, 'r')) {
-        previousRun = undefined;
-        continue;
-      }
-      const properties = childElements(child).find((candidate) => isW(candidate, 'rPr'));
-      // Runs join only when their own attributes and properties agree.
-      const runAttributes = Array.from(child.attributes)
-        .map((attribute) => `${attribute.namespaceURI ?? ''}|${attribute.localName ?? attribute.name}=${attribute.value}`)
-        .sort()
-        .join(',');
-      const signature = `${runAttributes}#${properties ? canonicalElement(properties) : ''}`;
-      const content = childElements(child).filter((candidate) => candidate !== properties);
-      if (content.length === 0) {
-        element.removeChild(child);
-        continue;
-      }
-      if (previousRun && previousProperties === signature) {
-        for (const node of content) previousRun.appendChild(node);
-        element.removeChild(child);
-        let previousText: Element | undefined;
-        for (const node of childElements(previousRun)) {
-          if (previousText && isW(node, 't')) {
-            previousText.textContent = (previousText.textContent ?? '') + (node.textContent ?? '');
-            previousRun.removeChild(node);
-            continue;
-          }
-          previousText = isW(node, 't') ? node : undefined;
-        }
-        continue;
-      }
-      previousRun = child;
-      previousProperties = signature;
-    }
+    canonicalizeRuns(element);
   };
   visit(root);
   return new XMLSerializer().serializeToString(document);

@@ -11,6 +11,7 @@
 import { DocxArchive, parseXml } from '@usejunior/docx-core';
 import { describe, expect, test } from 'vitest';
 import { buildDocxFromBodyXml, completeField } from '../testing/ooxml-fixtures.js';
+import { storyReading } from '../testing/wordSaveMarkerOracle.js';
 import { compareDocumentsAtomizer } from './pipeline.js';
 import {
   acceptAllChanges,
@@ -245,8 +246,8 @@ describe('run segmentation independence (#743)', () => {
       { stable: run('alpha', '').replace('</w:t>', '</w:t><w:br/>'), inserted: 'alpha ' },
       { stable: completeField(' PAGE ', '1'), inserted: ' PAGE 1 ' },
     ]);
-    // A run of two text elements whose formatting also changes keeps its
-    // anchor and is reported as a format change, not deleted and reinserted.
+    // Text held in two elements of one run is redlined as text held in one
+    // is: how a run holds its text decides nothing (#1979).
     const multiText = '<w:r><w:t>al</w:t><w:t>pha</w:t></w:r>';
     const multiTextBold = '<w:r><w:rPr><w:b/></w:rPr><w:t>al</w:t><w:t>pha</w:t></w:r>';
 
@@ -259,13 +260,17 @@ describe('run segmentation independence (#743)', () => {
       paragraph(multiText, run(' beta')),
       paragraph(run('alpha '), multiTextBold, run(' beta')),
     );
+    const singleResult = await compare(
+      paragraph(run('alpha'), run(' beta')),
+      paragraph(run('alpha '), run('alpha', '<w:b/>'), run(' beta')),
+    );
 
     {
       for (const compared of results) {
         expect(compared.stats).toMatchObject({ insertions: 1, deletions: 0, formatChanges: 0 });
       }
       expect(multiTextResult.stats).toMatchObject({ insertions: 1, deletions: 0 });
-      expect(parseXml(multiTextResult.xml).getElementsByTagNameNS(W_NS, 'rPrChange')).toHaveLength(1);
+      expect(storyReading(multiTextResult.xml)).toEqual(storyReading(singleResult.xml));
     }
   });
 

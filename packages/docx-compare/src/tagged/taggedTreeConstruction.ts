@@ -8,7 +8,7 @@ import {
 } from '@usejunior/docx-core';
 import type { RevisionAttributionRange } from '../compare-types.js';
 import { getChangedPropertyNames } from '../propertyNaming.js';
-import { alignKeyedSequences, tokenizeComparisonText } from '../textAlignment.js';
+import { alignKeyedSequences } from '../textAlignment.js';
 import {
   countWhitespaceWords,
   normalizedWordSequence,
@@ -25,6 +25,18 @@ import { computeNumberingIdentities, numberingListMembership } from './numbering
 import { detectParagraphJoins } from './paragraphJoinDetection.js';
 import { rowShape } from './tableTopologyGuard.js';
 import { isBlockContainer } from './blockContainer.js';
+import {
+  contentPieces,
+  contentString,
+  contentTokens,
+  holdsOnlySelfContained,
+  readingSignature,
+  runContent,
+  runFormatting,
+  semanticAttributeSignature,
+  type ContentPiece,
+  type ContentToken,
+} from './runContent.js';
 import { contentChildren, isWordSaveMarker } from './wordSaveMarkers.js';
 import {
   isTableLevelPropertyElement,
@@ -47,7 +59,6 @@ import {
   type TaggedNode,
 } from './taggedTree.js';
 import { recordDegradation } from '../degradations.js';
-import { compareCodeUnits } from '@usejunior/docx-core';
 import { appendAll } from '@usejunior/docx-core';
 import { currentTimeBudget } from '../timeBudget.js';
 import { anchorLcsPairs, internKeys, preferenceIsUniform } from './anchorAlignment.js';
@@ -90,52 +101,6 @@ function bookmarkStartFor(element: WmlElement): WmlElement | undefined {
   );
   return id ? starts.get(id) : undefined;
 }
-function semanticAttributeSignature(element: WmlElement): string {
-  // `xml:space="preserve"` only matters when the text has leading or trailing
-  // whitespace; elsewhere it is a serialization choice that differs between
-  // producers and must not make identical text unalignable (#743).
-  const insignificantSpace = ['t', 'delText', 'instrText', 'delInstrText'].includes(element.localName ?? '') &&
-    !/^\s|\s$/u.test(element.textContent ?? '');
-  return JSON.stringify(Array.from(element.attributes)
-    .filter((attribute) => {
-      if (attribute.namespaceURI === 'http://www.w3.org/2000/xmlns/') return false;
-      if (insignificantSpace && attribute.namespaceURI === 'http://www.w3.org/XML/1998/namespace' &&
-          attribute.localName === 'space') return false;
-      if (attribute.namespaceURI === 'http://schemas.openxmlformats.org/wordprocessingml/2006/main' &&
-          (attribute.localName ?? '').startsWith('rsid')) return false;
-      if (attribute.namespaceURI === 'http://schemas.microsoft.com/office/word/2010/wordml' &&
-          ['paraId', 'textId'].includes(attribute.localName ?? '')) return false;
-      return true;
-    })
-    .map((attribute) => [attribute.namespaceURI ?? '', attribute.localName ?? attribute.name, attribute.value])
-    .sort(([leftNamespace, leftName], [rightNamespace, rightName]) =>
-      compareCodeUnits(`${leftNamespace}:${leftName}`, `${rightNamespace}:${rightName}`)));
-}
-/**
- * The identity of a subtree for alignment: subtreeSignature's structure and
- * text, but with each element's attributes read through
- * semanticAttributeSignature, so revision-session stamps (w:rsid*,
- * w14:paraId/textId) do not decide identity. subtreeSignature itself stays
- * exact: the projection proof needs it. Without this, two copies of a
- * textless run that differ only in w:rsidRPr (a footnote citation in a
- * re-saved document) failed to align, were emitted as deleted plus inserted,
- * and cited one note twice, which Word refuses as corrupt
- * (nvca-coi-2024-to-2025).
- */
-function alignmentSubtreeSignature(element: WmlElement): string {
-  let ownText = '';
-  for (let child = element.firstChild; child; child = child.nextSibling) {
-    if (child.nodeType === 3 || child.nodeType === 4) ownText += child.nodeValue ?? '';
-  }
-  return JSON.stringify([
-    element.namespaceURI ?? '',
-    element.localName ?? element.tagName,
-    semanticAttributeSignature(element),
-    ownText,
-    contentChildren(element).map((child) => alignmentSubtreeSignature(child)),
-  ]);
-}
-
 export function alignmentKey(
   element: WmlElement,
   numberingIdentities: ReadonlyMap<WmlElement, string>,
@@ -180,10 +145,7 @@ export function alignmentKey(
     if (instructions.length === 1) {
       return JSON.stringify(['field-instruction', (instructions[0]!.textContent ?? '').trim().replace(/\s+/gu, ' ')]);
     }
-    runControlSignature = contentChildren(element)
-      .filter((child) => !['rPr', 't', 'delText'].includes(child.localName))
-      .map((child) => contentSignature(child))
-      .join('|');
+    runControlSignature = runNonTextContentSignature(element);
   }
   const formattingOnlyEmptyParagraph = element.localName === 'p' &&
     text.length === 0 &&
@@ -201,7 +163,7 @@ export function alignmentKey(
     element.localName ?? element.tagName,
     text,
     text.length === 0 && element.localName !== 'sectPr' && !formattingOnlyEmptyParagraph
-      ? alignmentSubtreeSignature(element)
+      ? readingSignature(element)
       : '',
     provenanceSensitive
       ? revisionProvenance(element).map(({ kind, id, author, date }) => [kind, id, author, date])
@@ -217,12 +179,10 @@ export function alignmentKey(
   ]);
 }
 
+/** What a run holds besides its properties and text. */
 function runNonTextContentSignature(run: WmlElement): string {
-  return contentChildren(run)
-    .filter((child) => !(
-      child.namespaceURI === run.namespaceURI &&
-      ['rPr', 't', 'delText'].includes(child.localName)
-    ))
+  return runContent(run)
+    .filter((child) => !(child.namespaceURI === run.namespaceURI && ['t', 'delText'].includes(child.localName)))
     .map((child) => contentSignature(child))
     .join('|');
 }
@@ -239,8 +199,14 @@ function canRecursivelyAlignContent(original: WmlElement, revised: WmlElement): 
   if (original.localName === 'p') {
     return paragraphMarkIsInserted(original) === paragraphMarkIsInserted(revised);
   }
-  return original.localName !== 'r' ||
-    runNonTextContentSignature(original) === runNonTextContentSignature(revised);
+  if (original.localName !== 'r') return true;
+  const left = runContent(original);
+  const right = runContent(revised);
+  // The same text in one element here and two there has no element to pair
+  // with element; the run gap reads it as one text (#1979).
+  return runNonTextContentSignature(original) === runNonTextContentSignature(revised) && left.length === right.length &&
+    (original.textContent !== revised.textContent ||
+      left.every((child, index) => child.textContent === right[index]!.textContent));
 }
 
 /**
@@ -399,17 +365,18 @@ function tableGridDelta(original: WmlElement, revised: WmlElement): PropertyDelt
 }
 
 /**
- * Restrict text-run anchors to pairs that the container's text alignment also
- * pairs. Run alignment keys compare whole run text, so when the two inputs
- * split identical text into different runs, a short run such as `" "` or a
+ * Restrict run anchors to pairs that the container's content alignment also
+ * pairs. Run alignment keys compare whole runs, so when the two inputs divide
+ * identical content into different runs, a short run such as `" "`, a tab or a
  * repeated word can match an unrelated run elsewhere in the paragraph. That
- * stray anchor forces the text between it and its true counterpart into a
+ * stray anchor forces the content between it and its true counterpart into a
  * delete-plus-insert, and carries a format revision whenever the two runs'
- * properties differ. An anchor is rejected when the segmentation-independent
- * token alignment of the container text places any of its characters
- * somewhere other than the partner run's matching character.
+ * properties differ. An anchor is rejected when the token alignment of the
+ * container's content, which does not depend on how runs are divided, places
+ * any of its pieces somewhere other than the partner run's matching place.
  *
  * @see https://github.com/UseJunior/safe-docx/issues/743
+ * @see https://github.com/UseJunior/safe-docx/issues/1979
  */
 const MAX_RUN_ANCHOR_ALIGNMENT_CELLS = 4_000_000;
 
@@ -423,24 +390,12 @@ const MAX_RUN_ANCHOR_ALIGNMENT_CELLS = 4_000_000;
  */
 export const MAX_FUZZY_MOVE_ASSIGNMENT_CELLS = 1_000_000;
 
-/**
- * A run of one text element (and optional rPr): the only run the serializer's
- * gap refinement can re-align once its anchor is rejected. A run with several
- * text elements, a tab, break, field code, or other content falls back to a
- * whole-run delete-plus-insert, so its anchor is kept.
- */
-function isPlainTextRun(element: WmlElement): boolean {
-  if (element.localName !== 'r' || (element.textContent ?? '').length === 0) return false;
-  const content = contentChildren(element).filter((child) => child.localName !== 'rPr');
-  return content.length === 1 && content[0]!.localName === 't';
-}
-
 /** Content that gap refinement can step over or re-align (#1022, #743). */
 const REFINABLE_GAP_MARKERS = new Set([
   'bookmarkStart', 'bookmarkEnd', 'commentRangeStart', 'commentRangeEnd',
 ]);
 function isRefinableGapContent(element: WmlElement): boolean {
-  return isPlainTextRun(element) || REFINABLE_GAP_MARKERS.has(element.localName ?? '');
+  return holdsOnlySelfContained(element) || REFINABLE_GAP_MARKERS.has(element.localName ?? '');
 }
 
 /**
@@ -504,64 +459,50 @@ function pairGaps(
   return gaps;
 }
 
-function textConsistentRunAnchors(
+function contentConsistentRunAnchors(
   original: readonly WmlElement[],
   revised: readonly WmlElement[],
 ): ((originalIndex: number, revisedIndex: number) => boolean) | undefined {
-  if (!original.some(isPlainTextRun) || !revised.some(isPlainTextRun)) return undefined;
-  const formatting = (element: WmlElement): string => {
-    if (element.localName !== 'r') return element.localName ?? element.tagName;
-    const properties = childElements(element).find((child) => child.localName === 'rPr');
-    return properties ? subtreeSignature(properties) : '';
+  // A run with nothing in it anchors nothing.
+  const anchorable = (element: WmlElement): boolean => holdsOnlySelfContained(element) && runContent(element).length > 0;
+  if (!original.some(anchorable) || !revised.some(anchorable)) return undefined;
+  const formatting = ({ piece: { owner } }: ContentToken): string =>
+    owner.localName === 'r' ? runFormatting(owner) : owner.localName ?? owner.tagName;
+  const piecesByOwner = (pieces: readonly ContentPiece[]): Map<WmlElement, ContentPiece[]> => {
+    const owned = new Map<WmlElement, ContentPiece[]>();
+    for (const piece of pieces) owned.set(piece.owner, [...(owned.get(piece.owner) ?? []), piece]);
+    return owned;
   };
-  const offsets = (elements: readonly WmlElement[]): { text: string; starts: number[] } => {
-    const starts: number[] = [];
-    let text = '';
-    for (const element of elements) {
-      starts.push(text.length);
-      text += element.textContent ?? '';
-    }
-    return { text, starts };
-  };
-  const left = offsets(original);
-  const right = offsets(revised);
-  interface Token { value: string; start: number; formatting: string }
-  const tokens = (
-    elements: readonly WmlElement[],
-    side: { text: string; starts: number[] },
-  ): Token[] => {
-    let start = 0;
-    let owner = 0;
-    return tokenizeComparisonText(side.text).map((value) => {
-      while (owner + 1 < elements.length && side.starts[owner + 1]! <= start) owner++;
-      const token = { value, start, formatting: formatting(elements[owner]!) };
-      start += value.length;
-      return token;
-    });
-  };
-  const leftTokens = tokens(original, left);
-  const rightTokens = tokens(revised, right);
-  const identical = (a: Token, b: Token): boolean => a.value === b.value && a.formatting === b.formatting;
+  const leftPieces = contentPieces(original);
+  const rightPieces = contentPieces(revised);
+  const leftByOwner = piecesByOwner(leftPieces);
+  const rightByOwner = piecesByOwner(rightPieces);
+  const leftTokens = contentTokens(leftPieces);
+  const rightTokens = contentTokens(rightPieces);
+  const leftFormatting = leftTokens.map(formatting);
+  const rightFormatting = rightTokens.map(formatting);
+  const identical = (left: number, right: number): boolean =>
+    leftTokens[left]!.value === rightTokens[right]!.value && leftFormatting[left] === rightFormatting[right];
   // Aligned character offsets, in both directions.
   const forward = new Map<number, number>();
   const backward = new Map<number, number>();
   const mapToken = (leftIndex: number, rightIndex: number): void => {
     const leftToken = leftTokens[leftIndex]!;
     const rightToken = rightTokens[rightIndex]!;
-    for (let offset = 0; offset < leftToken.value.length; offset++) {
+    for (let offset = 0; offset < leftToken.length; offset++) {
       forward.set(leftToken.start + offset, rightToken.start + offset);
       backward.set(rightToken.start + offset, leftToken.start + offset);
     }
   };
   let prefix = 0;
   while (prefix < leftTokens.length && prefix < rightTokens.length &&
-      identical(leftTokens[prefix]!, rightTokens[prefix]!)) {
+      identical(prefix, prefix)) {
     mapToken(prefix, prefix);
     prefix++;
   }
   let suffix = 0;
   while (suffix < leftTokens.length - prefix && suffix < rightTokens.length - prefix &&
-      identical(leftTokens[leftTokens.length - 1 - suffix]!, rightTokens[rightTokens.length - 1 - suffix]!)) {
+      identical(leftTokens.length - 1 - suffix, rightTokens.length - 1 - suffix)) {
     mapToken(leftTokens.length - 1 - suffix, rightTokens.length - 1 - suffix);
     suffix++;
   }
@@ -581,28 +522,36 @@ function textConsistentRunAnchors(
   const middle = alignKeyedSequences(
     leftMiddle.map((token) => token.value),
     rightMiddle.map((token) => token.value),
-    { original: leftMiddle.map((token) => token.formatting), revised: rightMiddle.map((token) => token.formatting) },
+    {
+      original: leftFormatting.slice(prefix, leftTokens.length - suffix),
+      revised: rightFormatting.slice(prefix, rightTokens.length - suffix),
+    },
   );
   for (const match of middle.matches) mapToken(prefix + match.originalIndex, prefix + match.revisedIndex);
   return (originalIndex, revisedIndex) => {
     const originalElement = original[originalIndex]!;
-    if (!isPlainTextRun(originalElement) || !isPlainTextRun(revised[revisedIndex]!)) return true;
-    const text = originalElement.textContent ?? '';
-    const originalStart = left.starts[originalIndex]!;
-    const revisedStart = right.starts[revisedIndex]!;
+    const revisedElement = revised[revisedIndex]!;
+    if (!anchorable(originalElement) || !anchorable(revisedElement)) return true;
+    const originalPieces = leftByOwner.get(originalElement) ?? [];
+    const originalStart = originalPieces[0]?.start ?? 0;
+    const revisedStart = rightByOwner.get(revisedElement)?.[0]?.start ?? 0;
     // Characters inside changed tokens align with nothing and do not decide;
-    // a character the text alignment places anywhere else rejects the pair.
+    // a character the content alignment places anywhere else rejects the pair.
     // Whitespace tokens merge across run boundaries, so where a space falls in
     // one is arbitrary: whitespace decides only for a whitespace-only run.
-    const whitespaceOnly = text.trim() === '';
-    for (let offset = 0; offset < text.length; offset++) {
-      if (!whitespaceOnly && /\s/u.test(text[offset]!)) continue;
-      const revisedOffset = forward.get(originalStart + offset);
-      if (revisedOffset !== undefined && revisedOffset !== revisedStart + offset) return false;
-      const originalOffset = backward.get(revisedStart + offset);
-      if (originalOffset !== undefined && originalOffset !== originalStart + offset) return false;
-    }
-    return true;
+    const whitespaceOnly = originalPieces.every(({ isText, text }) => isText && text.trim() === '');
+    return originalPieces.every(({ start, length, text }) => {
+      for (let index = 0; index < length; index++) {
+        if (!whitespaceOnly && /\s/u.test(text[index] ?? '')) continue;
+        const originalAt = start + index;
+        const revisedAt = revisedStart + originalAt - originalStart;
+        const aligned = forward.get(originalAt);
+        if (aligned !== undefined && aligned !== revisedAt) return false;
+        const alignedBack = backward.get(revisedAt);
+        if (alignedBack !== undefined && alignedBack !== originalAt) return false;
+      }
+      return true;
+    });
   };
 }
 
@@ -688,10 +637,10 @@ function lcsPairs(
   });
   if (uniform) preferred = undefined;
   const textOnly = anchorPairs(interned.original, interned.revised, undefined, preferred);
-  const consistentAnchor = textConsistentRunAnchors(original, revised);
-  // With no plain text run on either side every anchor is consistent, and the
-  // second alignment would repeat the first.
-  if (!consistentAnchor) return textOnly;
+  const consistentAnchor = contentConsistentRunAnchors(original, revised);
+  // When every anchor is consistent, as with no self-contained run on either
+  // side, the second alignment would repeat the first.
+  if (!consistentAnchor || textOnly.every(([i, j]) => consistentAnchor(i, j))) return textOnly;
   const consistent = anchorPairs(interned.original, interned.revised, consistentAnchor, preferred);
   // Use the text-consistent anchors only when every gap they change can be
   // re-aligned by gap refinement; otherwise a rejected anchor would turn
@@ -1622,15 +1571,26 @@ function moveCandidates<T extends OriginalNode | RevisedNode>(
   owners: ReadonlyMap<TaggedNode, BothNode>,
 ): TaggedMoveCandidate<T>[] {
   const candidates: TaggedMoveCandidate<T>[] = [];
+  const paragraphContent = new Map<WmlElement, string>();
+  const contentOf = (paragraph: WmlElement): string => {
+    let content = paragraphContent.get(paragraph);
+    if (content === undefined) {
+      content = contentString(Array.from(paragraph.getElementsByTagNameNS(WML_NAMESPACE, 'r')) as WmlElement[]);
+      paragraphContent.set(paragraph, content);
+    }
+    return content;
+  };
   nodes.forEach((node, order) => {
     if (!moveCandidateIsSafe(node)) return;
     const paragraphOwner = owners.get(node);
-    // A run split by a format-only edit still belongs to its text-identical
-    // paragraph. Global exact/fuzzy matching must not steal it for a repeated
-    // phrase in a neighbor before the serializer refines the local run gap.
+    // A run whose content the other side of its paragraph still holds has not
+    // left the paragraph: that content is divided into other runs there.
+    // Global matching must not steal it for a repeated phrase, or a tab, in a
+    // neighbor before the serializer refines the local run gap (#1414).
     // Whole-paragraph relocations have no paired paragraph owner.
-    if (isPlainTextRun(node.node) && paragraphOwner &&
-        paragraphOwner.original.textContent === paragraphOwner.revised.textContent) return;
+    if (paragraphOwner && holdsOnlySelfContained(node.node) &&
+        contentOf(paragraphOwner[node.tag === 'original' ? 'revised' : 'original'])
+          .includes(contentString([node.node]))) return;
     if (candidates.some((candidate) => candidate.node.node.contains(node.node))) return;
     candidates.push({
       node,

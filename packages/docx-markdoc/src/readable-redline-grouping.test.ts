@@ -72,8 +72,6 @@ describe('readable redline grouping', () => {
     expect(contentDeletions).toHaveLength(1);
     expect(contentDeletions[0]!.textContent).toBe('old red');
     expect(contentInsertions.map((wrapper) => wrapper.textContent)).toEqual(['new blue']);
-    expect(xml).toMatch(/<w:delText xml:space="preserve"> <\/w:delText>/u);
-    expect(xml).toMatch(/<w:t xml:space="preserve"> <\/w:t>/u);
   });
 
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14

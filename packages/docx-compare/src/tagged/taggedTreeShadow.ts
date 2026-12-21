@@ -164,8 +164,9 @@ interface ParagraphAtomStream {
 
 /**
  * Adjacent `w:t` leaves are tokenized as one text stream within a paragraph,
- * so the keys do not depend on how identical text is split into runs
- * (#1142). Any other leaf, every paragraph boundary, and the start and end of
+ * and adjacent `w:instrText` leaves are one field instruction, so the keys do
+ * not depend on how identical content is split into runs (#1142, #1979). Any
+ * other leaf, every paragraph boundary, and the start and end of
  * every `isolated` subtree end the stream, so an isolated subtree (moved
  * content) is weighed exactly as it is on its own. With a `stream` target,
  * each whitespace token is emitted as one key per character.
@@ -177,6 +178,7 @@ function comparisonAtomKeys(
 ): string[] {
   const keys = stream?.keys ?? [];
   let text = '';
+  let instruction = '';
   let whitespaceTokens = 0;
   let isolatedDepth = 0;
   const push = (key: string, whitespaceToken = -1): void => {
@@ -193,7 +195,9 @@ function comparisonAtomKeys(
         push(`t\0${token}`);
       }
     }
+    if (instruction) push(`instrText\0${instruction}`);
     text = '';
+    instruction = '';
   };
   const visit = (current: Element): void => {
     if (isolated.has(current)) {
@@ -209,7 +213,13 @@ function comparisonAtomKeys(
   const visitContent = (current: Element): void => {
     if (COMPARISON_LEAF_NAMES.has(current.localName)) {
       if (current.localName === 't') {
+        if (instruction) flushText();
         text += current.textContent ?? '';
+        return;
+      }
+      if (current.localName === 'instrText') {
+        if (text) flushText();
+        instruction += current.textContent ?? '';
         return;
       }
       flushText();

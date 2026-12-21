@@ -189,7 +189,7 @@ function setText(text: Element, value: string): void {
  * it, except a run carrying its own `w:rPrChange`, which would then be two
  * format changes: the marker goes before that run instead.
  */
-export function liftMarkersOutOfRuns(root: Element): void {
+function liftMarkersOutOfRuns(root: Element): void {
   for (const marker of Array.from(root.getElementsByTagNameNS(OOXML.W_NS, 'proofErr'))) {
     const run = marker.parentNode as Element;
     if (run.namespaceURI !== OOXML.W_NS || run.localName !== 'r') continue;

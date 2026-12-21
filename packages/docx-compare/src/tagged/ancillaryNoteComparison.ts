@@ -9,8 +9,7 @@ import { buildTaggedTreePublication } from './taggedTreeShadow.js';
 import { refuseUnreportedBlockContainer } from './unrepresentedChanges.js';
 import type { RevisionGroupingPolicy, UnrepresentedChange } from '../compare-types.js';
 import { compareSourceProjectedFormattingFidelity } from './formattingFidelity.js';
-import { premergeAdjacentRuns } from './premergeRuns.js';
-import { isWordSaveMarker, liftMarkersOutOfRuns } from './wordSaveMarkers.js';
+import { isWordSaveMarker } from './wordSaveMarkers.js';
 import {
   backfillParentReferences,
   findBody,
@@ -71,15 +70,13 @@ function prepareDefinition(entry: Element): string {
   backfillParentReferences(root);
   const body = findBody(root);
   if (!body) throw new NoteDefinitionComparisonDeclinedError('its story could not be built');
-  premergeAdjacentRuns(body);
   return serializer.serializeToString(root);
 }
 
-/** The blocks of a definition's story, with the markers its merged runs carried back between runs. */
+/** The blocks of a definition's story. */
 function definitionBlocks(xml: string): Element[] {
   const body = parseXml(xml).getElementsByTagName('w:body').item(0);
   if (!body) throw new NoteDefinitionComparisonDeclinedError('it emitted no story body');
-  liftMarkersOutOfRuns(body);
   return Array.from(body.childNodes).filter((node): node is Element => node.nodeType === 1);
 }
 
