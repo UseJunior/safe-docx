@@ -11,7 +11,9 @@
     "dev": "tsc -p tsconfig.build.json --watch",
     "test": "node ../../node_modules/vitest/vitest.mjs",
     "test:run": "node ../../node_modules/vitest/vitest.mjs run",
-    "lint": "tsc --noEmit",
+    "check:api-report": "node ../../scripts/generate-api-report.mjs --check",
+    "generate:api-report": "node ../../scripts/generate-api-report.mjs --write",
+    "lint": "tsc --noEmit && npm run check:api-report",
     "test:e2e": "node ../../node_modules/vitest/vitest.mjs run src/__tests__/e2e/"
   },
   "dependencies": {

@@ -32,13 +32,22 @@
  *     condition falls through, and only an explicit `null` blocks.
  * Results:
  *   - exact key: passes;
- *   - wildcard-only (matched only through a `*` key such as `./dist/*`):
- *     counted, and fails for a package named with `--forbid-wildcard`
- *     (manifest name, or directory name under packages/);
+ *   - wildcard-only (matched only through a `*` key such as `./dist/*`): fails;
  *   - package without `exports`: there is no exports-map restriction (the
  *     file must still exist, which this check does not test), so these are
  *     counted as informational, not failures;
  *   - no matching key, a blocked target or an invalid target: fails.
+ *
+ * It also checks each manifest (#1912). These are gaps:
+ *   - `wildcard-export`: a package's `exports` has a `*` key, which makes
+ *     files public that nobody chose to publish;
+ *   - `no-exports-map`: a published package (one in PUBLISH_DIRS of
+ *     check-release-isolation.mjs) has no `exports`, so every file in its
+ *     tarball can be imported;
+ *   - `unpublished-not-private`: a package is not in PUBLISH_DIRS and not
+ *     marked `"private": true`, so nothing says which of the two it is.
+ * A gap fails unless scripts/package-surface-gaps.json lists it. A listed gap
+ * that no longer exists fails too, so whoever closes one deletes its entry.
  *
  * It also fails a named import or re-export, in docx-compare, docx-mcp or
  * docx-markdoc, of a name that `@usejunior/docx-core/revisions` exports, when
@@ -52,11 +61,12 @@
  *
  * Exit codes: 0 clean, 1 failures, 2 usage or configuration error.
  *
- *   node scripts/check_package_subpath_imports.mjs [--root DIR] [--forbid-wildcard PKG]... [--verbose]
+ *   node scripts/check_package_subpath_imports.mjs [--root DIR] [--verbose]
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { PUBLISH_DIRS } from './check-release-isolation.mjs';
 import { extractImports, loadTypeScript, toPosix, walk } from './check_dependency_direction.mjs';
 
 const SCOPE = '@usejunior/';
@@ -74,11 +84,12 @@ const FENCE_LANGS = new Map([
   ['ts', 'x.ts'], ['typescript', 'x.ts'], ['tsx', 'x.tsx'], ['mts', 'x.mts'], ['cts', 'x.cts'],
   ['js', 'x.js'], ['javascript', 'x.js'], ['jsx', 'x.jsx'], ['mjs', 'x.mjs'], ['cjs', 'x.cjs'],
 ]);
-const USAGE = 'usage: check_package_subpath_imports.mjs [--root DIR] [--forbid-wildcard PACKAGE]... [--verbose]';
+const USAGE = 'usage: check_package_subpath_imports.mjs [--root DIR] [--verbose]';
+const GAPS_REL = 'scripts/package-surface-gaps.json';
 
 class ConfigError extends Error {}
 
-/** Workspace packages by name: directory and parsed `exports` (undefined when absent). */
+/** Workspace packages by name: directory, `private` flag and parsed `exports` (undefined when absent). */
 export function loadPackages(root) {
   const pkgsDir = path.join(root, 'packages');
   const byName = new Map();
@@ -91,7 +102,7 @@ export function loadPackages(root) {
     } catch (err) {
       throw new ConfigError(`cannot read ${manifest}: ${err.message}`);
     }
-    if (pkg.name) byName.set(pkg.name, { dir, exports: normaliseExports(pkg.exports, pkg.name) });
+    if (pkg.name) byName.set(pkg.name, { dir, private: pkg.private === true, exports: normaliseExports(pkg.exports, pkg.name) });
   }
   return byName;
 }
@@ -179,6 +190,33 @@ export function resolveSubpath(exportsMap, subpath, form = 'import') {
   if (typeof result === 'string') return { status: capture === undefined ? 'exact' : 'wildcard', key };
   if (result && result.invalid) return { status: 'invalid', key, reason: result.invalid };
   return { status: 'blocked', key };
+}
+
+/** The gaps in the workspace's manifests (see the header), as { package, gap, key? }. */
+export function manifestGaps(packages, publishDirs) {
+  const gaps = [];
+  for (const { dir, private: isPrivate, exports: map } of packages.values()) {
+    const published = publishDirs.includes(`packages/${dir}`);
+    for (const key of Object.keys(map ?? {})) {
+      if (key.includes('*')) gaps.push({ package: dir, gap: 'wildcard-export', key });
+    }
+    if (published && map === undefined) gaps.push({ package: dir, gap: 'no-exports-map' });
+    if (!published && !isPrivate) gaps.push({ package: dir, gap: 'unpublished-not-private' });
+  }
+  return gaps;
+}
+
+/** Failure lines for gaps that are not listed and for listed gaps that no longer exist. */
+function gapFailures(root, packages, publishDirs) {
+  const file = path.join(root, GAPS_REL);
+  const listed = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')).entries : [];
+  const describe = (g) => `packages/${g.package}/package.json: ${g.gap}${g.key ? ` "${g.key}"` : ''}`;
+  const found = manifestGaps(packages, publishDirs).map(describe);
+  const known = listed.map(describe);
+  return [
+    ...found.filter((g) => !known.includes(g)).map((g) => `${g}: not a known gap in ${GAPS_REL}`),
+    ...known.filter((g) => !found.includes(g)).map((g) => `${g}: no longer exists; delete its entry from ${GAPS_REL}`),
+  ];
 }
 
 /** Split `@usejunior/name/sub/path` into the package name and `./sub/path`; null for a bare name. */
@@ -345,14 +383,12 @@ export function analyze(root) {
   return { packages, fileCount: new Set(units.map((u) => u.abs)).size, results, revisionRootImports };
 }
 
-export function run(argv, { log = console.log, error = console.error } = {}) {
+export function run(argv, { log = console.log, error = console.error, publishDirs = PUBLISH_DIRS } = {}) {
   let root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-  const forbid = [];
   let verbose = false;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--root' && argv[i + 1]) root = path.resolve(argv[++i]);
-    else if (a === '--forbid-wildcard' && argv[i + 1]) forbid.push(argv[++i]);
     else if (a === '--verbose') verbose = true;
     else {
       error(USAGE);
@@ -370,36 +406,21 @@ export function run(argv, { log = console.log, error = console.error } = {}) {
     throw err;
   }
   const { packages, fileCount, results, revisionRootImports } = analysis;
-  const forbidden = new Set();
-  for (const f of forbid) {
-    const byDir = [...packages].find(([, p]) => p.dir === f)?.[0];
-    const name = packages.has(f) ? f : byDir ?? (packages.has(SCOPE + f) ? SCOPE + f : null);
-    if (!name) {
-      error(`package-subpath-imports: --forbid-wildcard ${f}: not a workspace package`);
-      return 2;
-    }
-    forbidden.add(name);
-  }
   const where = (r) => `${r.file}:${r.line}: ${r.spec}`;
   const keysOf = (r) => `available keys of ${r.name}: ${r.keys.join(', ')}`;
-  const failures = [];
+  const failures = gapFailures(root, packages, publishDirs);
   for (const r of results) {
     if (r.status === 'missing') failures.push(`${where(r)}: no "exports" key matches; ${keysOf(r)}`);
     else if (r.status === 'blocked') failures.push(`${where(r)}: key "${r.key}" has no target for ${r.form} (null or no matching condition); ${keysOf(r)}`);
     else if (r.status === 'invalid') failures.push(`${where(r)}: key "${r.key}": ${r.reason}; ${keysOf(r)}`);
-    else if (r.status === 'wildcard' && forbidden.has(r.name)) {
-      failures.push(`${where(r)}: matches only the wildcard key "${r.key}", forbidden by --forbid-wildcard; ${keysOf(r)}`);
-    }
+    else if (r.status === 'wildcard') failures.push(`${where(r)}: matches only the wildcard key "${r.key}"; ${keysOf(r)}`);
   }
   for (const r of revisionRootImports) {
     failures.push(`${r.file}:${r.line}: ${r.spec}: import ${r.names.join(', ')} from '@usejunior/docx-core/revisions' instead (#1911)`);
   }
   const count = (s) => results.filter((r) => r.status === s).length;
   if (verbose) {
-    for (const r of results) {
-      if (r.status === 'wildcard') log(`wildcard-only: ${where(r)} (key "${r.key}")`);
-      else if (r.status === 'no-exports') log(`no exports field (informational): ${where(r)}`);
-    }
+    for (const r of results) if (r.status === 'no-exports') log(`no exports field (informational): ${where(r)}`);
   }
   for (const f of failures) error(f);
   log(

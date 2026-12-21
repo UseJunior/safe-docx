@@ -1,0 +1,12 @@
+{
+  "$comment": "Known gaps in the workspace manifests, checked by scripts/check_package_subpath_imports.mjs (#1912). An entry lets that gap pass; the check fails when a gap is missing here and when an entry's gap no longer exists. `removedBy` names the step of #1912 that closes the gap and must delete the entry.",
+  "entries": [
+    { "package": "docx-core", "gap": "wildcard-export", "key": "./dist/*", "removedBy": "step 2" },
+    { "package": "docx-markdoc", "gap": "no-exports-map", "removedBy": "step 6" },
+    { "package": "docx-mcp", "gap": "no-exports-map", "removedBy": "step 6" },
+    { "package": "google-docs-core", "gap": "no-exports-map", "removedBy": "step 6" },
+    { "package": "odf-core", "gap": "no-exports-map", "removedBy": "step 6" },
+    { "package": "docx-release-verifier", "gap": "unpublished-not-private", "removedBy": "step 6" },
+    { "package": "docx-render-verifier", "gap": "unpublished-not-private", "removedBy": "step 6" }
+  ]
+}

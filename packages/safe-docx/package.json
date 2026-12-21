@@ -15,7 +15,9 @@
   },
   "scripts": {
     "build": "node -e \"console.log('safe-docx wrapper package: no build step required')\"",
-    "lint": "node -e \"process.exit(0)\"",
+    "check:api-report": "node ../../scripts/generate-api-report.mjs --check",
+    "generate:api-report": "node ../../scripts/generate-api-report.mjs --write",
+    "lint": "npm run check:api-report",
     "test": "npm run test:run",
     "test:run": "npm run build -w @usejunior/docx-mcp && npm run test:built --",
     "test:built": "node ./bin/safe-docx.js --help > /dev/null",

@@ -12,8 +12,8 @@
     "test": "node ../../node_modules/vitest/vitest.mjs",
     "test:run": "node ../../node_modules/vitest/vitest.mjs run",
     "test:coverage": "node ../../node_modules/vitest/vitest.mjs run --coverage --maxWorkers=1 --coverage.reporter=text-summary --coverage.reporter=json-summary --coverage.reporter=lcov",
-    "check:api-report": "node scripts/generate-api-report.mjs --check",
-    "generate:api-report": "node scripts/generate-api-report.mjs --write",
+    "check:api-report": "node ../../scripts/generate-api-report.mjs --check",
+    "generate:api-report": "node ../../scripts/generate-api-report.mjs --write",
     "lint": "tsc --noEmit && npm run check:api-report"
   },
   "dependencies": {

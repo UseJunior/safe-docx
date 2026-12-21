@@ -175,6 +175,13 @@ jobs:
       - name: Check package subpath imports against exports maps
         if: env.CI_RUN_HEAVY == 'true'
         run: npm run check:package-subpath-imports
+      # The reports themselves are checked by each package's lint, above.
+      - name: Test the public API report generator
+        if: env.CI_RUN_HEAVY == 'true'
+        run: npm run test:api-report
+      - name: Check consumers of the packed tarballs
+        if: env.CI_RUN_HEAVY == 'true'
+        run: npm run check:packed-consumers -w @usejunior/docx-compare
       - name: Check for raw control bytes in source
         if: env.CI_RUN_HEAVY == 'true'
         run: npm run check:control-bytes

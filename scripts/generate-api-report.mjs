@@ -1,51 +1,44 @@
+#!/usr/bin/env node
 /**
- * Shared generator for the per-package public API reports
- * (packages/<name>/API_REPORT.md).
+ * Public API report of a published package (packages/<name>/API_REPORT.md).
  *
- * The report lists every export of each package entry with its kind and its
- * full signature (functions), member list (interfaces, classes) or type
- * (aliases, values). It is read from TypeScript source with the compiler API,
- * so it needs no build of the package itself; a package whose source imports
- * another workspace package resolves that import through the other package's
- * built declarations. The file is checked in, so any change to the public
- * surface appears as a reviewable diff, and `--check` (run by each package's
- * `npm run lint`) fails when the report is stale.
+ * The report lists every entry of package.json `exports` as written, then
+ * every export of each entry with its kind and its full signature
+ * (functions), member list (interfaces, classes) or type (aliases, values).
+ * A package without `exports` is reported by its `main`. The file is checked
+ * in, so any change to the public surface appears as a reviewable diff, and
+ * `--check` (run by each package's `npm run lint`) fails when it is stale.
  *
- * Each package keeps a small scripts/generate-api-report.mjs that names its
- * entries and calls runApiReportCli.
+ * Entries are read from TypeScript source with the compiler API: a target
+ * ./dist/<x>.js maps to src/<x>.ts, and a hand-written ./<x>.js to the
+ * ./<x>.d.ts beside it. An entry that maps to no file is a configuration
+ * error. Imports of another workspace package resolve through that package's
+ * built declarations, so run `npm run build` first.
+ *
+ * A wildcard entry (`./dist/*`) is not itemised; its header line gives the
+ * number of modules it exposes, so removing one shows as a diff.
+ *
+ * Runs in the package directory (npm scripts do):
+ *
+ *   node ../../scripts/generate-api-report.mjs --write
+ *   node ../../scripts/generate-api-report.mjs --check
+ *
+ * Exit codes: 0 current or written, 1 stale or missing report, 2 usage or
+ * configuration error.
  */
 
-import { readFile, writeFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
-import { createRequire } from 'node:module';
+import fs from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { loadTypeScript } from './check_dependency_direction.mjs';
+import { normaliseExports } from './check_package_subpath_imports.mjs';
 
-const FAIL_PREFIX = 'api-report';
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const REPORT = 'API_REPORT.md';
 
-function fail(message, code = 1) {
-  process.stderr.write(`${FAIL_PREFIX}: ${message}\n`);
-  process.exit(code);
-}
+class ConfigError extends Error {}
 
-/** Configuration errors (an entry that cannot be mapped, a bad option) exit 2. */
-export function failConfig(message) {
-  fail(message, 2);
-}
-
-/**
- * Load the TypeScript compiler the way the calling package would resolve it,
- * so the report is produced by the same compiler version as its typecheck.
- */
-function loadTypeScript(packageRoot) {
-  return createRequire(resolve(packageRoot, 'package.json'))('typescript');
-}
-
-/**
- * `detailed` (opt-in; docx-core uses it) adds what the original format left
- * out: public static class members, interface call/construct/index
- * signatures, and overloads kept in declaration order within a member. It is
- * off by default so existing reports keep their exact bytes.
- */
-function makeDescriber(ts, detailed = false) {
+function makeDescriber(ts) {
   const FORMAT = ts.TypeFormatFlags.NoTruncation | ts.TypeFormatFlags.WriteArrayAsGenericType;
 
   function isPublicMember(symbol) {
@@ -88,14 +81,12 @@ function makeDescriber(ts, detailed = false) {
       const readonly = isReadonly(property) ? 'readonly ' : '';
       lines.push(`${prefix}${readonly}${property.name}${optional}: ${checker.typeToString(propertyType, declaration, FORMAT)}`);
     }
-    if (!detailed) return groups.flatMap((group) => group.lines).sort();
     // Sort members by name; keep each member's overloads in declaration order.
     return groups.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)).flatMap((group) => group.lines);
   }
 
-  /** Call, construct and index signatures of an interface (detailed mode only). */
+  /** Call, construct and index signatures of an interface. */
   function signatureLines(checker, type) {
-    if (!detailed) return [];
     return [
       ...checker.getSignaturesOfType(type, ts.SignatureKind.Call)
         .map((signature) => `call ${checker.signatureToString(signature, undefined, FORMAT)}`),
@@ -120,7 +111,7 @@ function makeDescriber(ts, detailed = false) {
           ...constructorType.getConstructSignatures().map((signature) =>
             `constructor${checker.signatureToString(signature, undefined, FORMAT)}`),
           ...memberLines(checker, instanceType, declaration),
-          ...(detailed ? memberLines(checker, constructorType, declaration, 'static ') : []),
+          ...memberLines(checker, constructorType, declaration, 'static '),
         ],
       };
     }
@@ -149,21 +140,85 @@ function makeDescriber(ts, detailed = false) {
 
 const byName = (a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 
+/** Modules a `./dist/*` export exposes: one emitted .js per compiled source file. */
+function wildcardModuleCount(ts, packageRoot) {
+  const configPath = resolve(packageRoot, 'tsconfig.build.json');
+  const { config, error } = ts.readConfigFile(configPath, ts.sys.readFile);
+  if (error) throw new ConfigError(ts.flattenDiagnosticMessageText(error.messageText, '\n'));
+  const parsed = ts.parseJsonConfigFileContent(config, ts.sys, packageRoot, undefined, configPath);
+  return parsed.fileNames.filter((file) => !file.endsWith('.d.ts')).length;
+}
+
 /**
- * Render the report text.
- *
- * @param {object} options
- * @param {string} options.packageRoot absolute path of the package
- * @param {string} options.packageName e.g. `@usejunior/docx-compare`
- * @param {Array<{exportPath: string, source: string, additionsOver?: string}>} options.entryPoints
- *   `source` is relative to packageRoot. With `additionsOver`, the entry is
- *   rendered as the exports it adds to that other entry (which it must fully
- *   re-export); a root export it drops is listed as missing.
- * @param {string[]} [options.extraHeaderLines] lines added after the preamble
+ * The string a target resolves to with no special condition: the target
+ * itself, or its `default` branch (searched recursively). `.` may have a
+ * `node` branch that points at node.js; the default branch is the portable entry.
  */
-export function renderApiReport({ packageRoot, packageName, entryPoints, extraHeaderLines = [], detailed = false }) {
+function defaultTarget(target) {
+  if (typeof target === 'string') return target;
+  if (target && typeof target === 'object' && !Array.isArray(target)) return defaultTarget(target.default);
+  return null;
+}
+
+/** The file that declares a target's exports, relative to the package; null when there is none. */
+function sourceFor(packageRoot, target) {
+  const built = /^\.\/dist\/(.+)\.js$/.exec(target ?? '');
+  const source = built ? `src/${built[1]}.ts` : target?.replace(/^\.\/(.+)\.js$/, '$1.d.ts');
+  return source && source !== target && fs.existsSync(resolve(packageRoot, source)) ? source : null;
+}
+
+/** Every key of "exports" with each condition path and its target, in manifest order. */
+function exportLines(target, key, conditions = []) {
+  if (target === null || typeof target === 'string') {
+    const path = conditions.length ? ` [${conditions.join(' > ')}]` : '';
+    return [`- \`${key}\`${path} → \`${target === null ? 'null' : target}\``];
+  }
+  if (Array.isArray(target)) return target.flatMap((item, index) => exportLines(item, key, [...conditions, `#${index}`]));
+  return Object.entries(target).flatMap(([condition, value]) => exportLines(value, key, [...conditions, condition]));
+}
+
+/** Entries re-exporting another entry are listed by what they add to it; the other one comes first in `exports`. */
+const ADDITIONS_OVER = { './node': '.' };
+
+/** The report's header lines and its itemised entries, from a package.json. */
+function readEntries(ts, packageRoot, manifest) {
+  const exportsMap = normaliseExports(manifest.exports, manifest.name);
+  const entryPoints = [];
+  for (const [exportPath, target] of Object.entries(exportsMap ?? { '.': `./${manifest.main.replace(/^\.\//, '')}` })) {
+    if (exportPath.includes('*') || exportPath === './package.json') continue;
+    const source = sourceFor(packageRoot, defaultTarget(target));
+    if (!source) throw new ConfigError(`${manifest.name}: export ${exportPath} (${JSON.stringify(target)}) does not map to a source file`);
+    entryPoints.push({ exportPath, source });
+  }
+  const names = entryPoints.map((entry) => `\`${entry.exportPath}\``).join(', ');
+  if (!exportsMap) {
+    return { entryPoints, header: [`package.json has no "exports", so every file in the tarball can be imported. Entry, from "main" (\`${manifest.main}\`): ${names}.`, ''] };
+  }
+  const wildcards = Object.keys(exportsMap).filter((key) => key.includes('*'));
+  return {
+    entryPoints,
+    header: [
+      'package.json "exports", as written:',
+      '',
+      ...Object.entries(exportsMap).flatMap(([key, target]) => exportLines(target, key)),
+      '',
+      `Entries, from package.json "exports": ${names}.`,
+      '',
+      wildcards.length
+        ? `Wildcard exports, not itemised here: ${wildcards
+          .map((key) => `\`${key}\` → \`${typeof exportsMap[key] === 'string' ? exportsMap[key] : JSON.stringify(exportsMap[key])}\``).join(', ')} (${wildcardModuleCount(ts, packageRoot)} modules).`
+        : 'Wildcard exports: none.',
+      '',
+    ],
+  };
+}
+
+/** Render the report text of the package at `packageRoot` (an absolute path). */
+export function renderApiReport(packageRoot) {
   const ts = loadTypeScript(packageRoot);
-  const describe = makeDescriber(ts, detailed);
+  const manifest = JSON.parse(fs.readFileSync(resolve(packageRoot, 'package.json'), 'utf8'));
+  const { entryPoints, header } = readEntries(ts, packageRoot, manifest);
+  const describe = makeDescriber(ts);
   const sources = entryPoints.map((entry) => resolve(packageRoot, entry.source));
   const program = ts.createProgram(sources, {
     module: ts.ModuleKind.NodeNext,
@@ -174,7 +229,7 @@ export function renderApiReport({ packageRoot, packageName, entryPoints, extraHe
   });
   const checker = program.getTypeChecker();
   const out = [
-    `# \`${packageName}\` public API report`,
+    `# \`${manifest.name}\` public API report`,
     '',
     '<!-- Generated by scripts/generate-api-report.mjs. Do not edit by hand. -->',
     '',
@@ -182,7 +237,7 @@ export function renderApiReport({ packageRoot, packageName, entryPoints, extraHe
     'signature or members. A change to this file is a change to the public',
     'surface: review it as one.',
     '',
-    ...extraHeaderLines,
+    ...header,
   ];
   const namesByPath = new Map();
   const bindingsByPath = new Map();
@@ -200,11 +255,12 @@ export function renderApiReport({ packageRoot, packageName, entryPoints, extraHe
     ].filter(Boolean).join('+');
     return { symbol, meaning };
   };
-  entryPoints.forEach(({ exportPath, additionsOver }, index) => {
+  entryPoints.forEach(({ exportPath }, index) => {
+    const additionsOver = ADDITIONS_OVER[exportPath];
     const sourcePath = sources[index];
     const source = program.getSourceFile(sourcePath);
     const moduleSymbol = source && checker.getSymbolAtLocation(source);
-    if (!moduleSymbol) fail(`cannot resolve module exports for ${sourcePath}`);
+    if (!moduleSymbol) throw new ConfigError(`cannot resolve module exports for ${sourcePath}`);
     const exportedSymbols = checker.getExportsOfModule(moduleSymbol);
     namesByPath.set(exportPath, new Set(exportedSymbols.map((exported) => exported.name)));
     bindingsByPath.set(exportPath, new Map(exportedSymbols.map((exported) => [exported.name, binding(exported)])));
@@ -213,7 +269,7 @@ export function renderApiReport({ packageRoot, packageName, entryPoints, extraHe
     if (heading) out.push(heading.trimEnd(), '');
     if (additionsOver !== undefined) {
       const base = namesByPath.get(additionsOver);
-      if (!base) fail(`entry ${exportPath} names additionsOver ${additionsOver}, which must be listed before it`);
+      if (!base) throw new ConfigError(`export ${exportPath} is listed as additions over ${additionsOver}, which package.json must export before it`);
       const own = namesByPath.get(exportPath);
       const missing = [...base].filter((name) => !own.has(name)).sort();
       shown = exportedSymbols.filter((exported) => !base.has(exported.name));
@@ -249,9 +305,10 @@ export function renderApiReport({ packageRoot, packageName, entryPoints, extraHe
       out.push(`## \`${entry.name}\` (${entry.kind})`, '', '```ts', ...entry.lines, '```', '');
     }
   });
-  // A type the package does not export prints as import("<absolute path>");
-  // write package-relative paths so the report is the same on every machine.
-  return `${out.join('\n').trimEnd()}\n`.split(packageRoot).join('.');
+  // A type an entry does not export prints as import("<absolute path>"); write
+  // paths relative to the package or the repository, so the report is the same
+  // on every machine.
+  return `${out.join('\n').trimEnd()}\n`.replaceAll(packageRoot, '.').replaceAll(`${repoRoot}/`, '');
 }
 
 /** First line that differs between two texts, for a readable --check failure. */
@@ -267,27 +324,37 @@ function firstDifference(expected, actual) {
   return '';
 }
 
-/** Parse --write / --check from argv and write or verify API_REPORT.md. */
-export async function runApiReportCli(options, argv = process.argv.slice(2)) {
-  const mode = argv[0] ?? '--check';
-  const reportPath = resolve(options.packageRoot, 'API_REPORT.md');
-  const regenerate = `npm run generate:api-report -w ${options.packageName}`;
-  if (mode !== '--write' && mode !== '--check') fail(`unknown mode ${mode}; use --write or --check`);
-  const report = renderApiReport(options);
-  if (mode === '--write') {
-    await writeFile(reportPath, report);
-    process.stdout.write(`api-report: wrote ${reportPath}\n`);
-    return;
+/** Write or verify API_REPORT.md of the package at `packageRoot`; returns the exit code. */
+export function run(argv, { packageRoot = process.cwd(), log = console.log, error = console.error } = {}) {
+  const [mode, ...rest] = argv;
+  if ((mode !== '--write' && mode !== '--check') || rest.length) {
+    error('usage: generate-api-report.mjs --write | --check');
+    return 2;
   }
-  let current = '';
+  let report;
   try {
-    // A checkout with CRLF line endings must not read as a stale report.
-    current = (await readFile(reportPath, 'utf8')).replace(/\r\n/g, '\n');
-  } catch {
-    fail(`API_REPORT.md is missing; run \`${regenerate}\``);
+    report = renderApiReport(packageRoot);
+  } catch (err) {
+    if (!(err instanceof ConfigError)) throw err;
+    error(`api-report: ${err.message}`);
+    return 2;
   }
-  if (current !== report) {
-    fail(`API_REPORT.md is stale: the public surface changed. Review the change, then run \`${regenerate}\`\n${firstDifference(current, report)}`);
+  const reportPath = resolve(packageRoot, REPORT);
+  if (mode === '--write') {
+    fs.writeFileSync(reportPath, report);
+    log(`api-report: wrote ${reportPath}`);
+    return 0;
   }
-  process.stdout.write('api-report: API_REPORT.md is current\n');
+  // A checkout with CRLF line endings must not read as a stale report.
+  const current = fs.existsSync(reportPath) ? fs.readFileSync(reportPath, 'utf8').replace(/\r\n/g, '\n') : '';
+  if (current === report) {
+    log(`api-report: ${REPORT} is current`);
+    return 0;
+  }
+  error(`api-report: ${REPORT} is ${current ? 'stale: the public surface changed' : 'missing'}. Review the change, then run \`npm run generate:api-report\` in ${packageRoot}\n${firstDifference(current, report)}`);
+  return 1;
+}
+
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  process.exitCode = run(process.argv.slice(2));
 }

@@ -4,9 +4,10 @@
  * Gate 7, OpenSpec task 4.5). Workspace builds resolve sibling packages from
  * source, so they cannot show what a published package gets wrong: a file
  * missing from `files`, an export-map path that does not exist, declarations
- * that need types the consumer lacks. This packs docx-core and docx-compare
- * as npm would publish them, installs the tarballs into fresh projects, and
- * checks four consumers:
+ * that need types the consumer lacks. This packs every published package
+ * (PUBLISH_DIRS in scripts/check-release-isolation.mjs) as npm would publish
+ * it, installs the tarballs into fresh projects, and checks five consumers.
+ * The first four install only docx-core and docx-compare:
  *
  *   1. Node, TypeScript, `@types/node`, `skipLibCheck: false`: imports the
  *      root, `./node` and `./markdoc`, type-checks, then runs a comparison
@@ -16,6 +17,10 @@
  *   3. Browser runtime: the root entry bundled by esbuild for the browser and
  *      run in a VM context with no `process` and no `Buffer`.
  *   4. docx-markdoc's sources type-checked against the tarballs.
+ *   5. Every entry of every published package: a program that imports each
+ *      key of each installed package's `exports` (the root for a package
+ *      without the map), type-checked and then run on Node. A wildcard key
+ *      is named in the result, not imported.
  *
  * Needs the workspace built (`npm run build`) and network access for the
  * tarballs' third-party dependencies.
@@ -24,11 +29,13 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { PUBLISH_DIRS } from '../../../scripts/check-release-isolation.mjs';
+import { entrySpecifiers, importEveryEntrySource } from './packed-entries.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const tsc = join(repoRoot, 'node_modules', 'typescript', 'bin', 'tsc');
@@ -55,7 +62,7 @@ function project(name, tarballs, packageJson = {}) {
   const dir = join(work, name);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'package.json'), JSON.stringify({ name, private: true, type: 'module', ...packageJson }));
-  run('npm', ['install', '--no-audit', '--no-fund', '--silent', ...tarballs], dir);
+  run('npm', ['install', '--no-audit', '--no-fund', '--silent', '--prefer-offline', '--fetch-retries=5', ...tarballs], dir);
   return dir;
 }
 
@@ -66,8 +73,10 @@ function writeTsconfig(dir, compilerOptions, include) {
 try {
   const packDir = join(work, 'pack');
   mkdirSync(packDir);
-  run('npm', ['pack', '-w', '@usejunior/docx-core', '-w', '@usejunior/docx-compare', '--pack-destination', packDir, '--silent'], repoRoot);
-  const tarballs = readdirSync(packDir).map((file) => join(packDir, file));
+  // The prepack scripts only rebuild the workspace, which is already built.
+  const packed = JSON.parse(run('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', packDir, ...PUBLISH_DIRS.map((dir) => `./${dir}`)], repoRoot));
+  const tarballOf = new Map(packed.map(({ name, filename }) => [name, join(packDir, filename)]));
+  const tarballs = ['@usejunior/docx-core', '@usejunior/docx-compare'].map((name) => tarballOf.get(name));
 
   check('Node consumer (types, skipLibCheck false, run)', () => {
     const dir = project('node-consumer', tarballs);
@@ -147,6 +156,22 @@ try {
     cpSync(join(source, 'tsconfig.build.json'), join(dir, 'tsconfig.build.json'));
     run(process.execPath, [tsc, '-p', 'tsconfig.build.json', '--noEmit', '--typeRoots', typeRoots, '--types', 'node'], dir);
     return 'clean';
+  });
+
+  check('Every entry of every published package (types, run)', () => {
+    const dir = project('every-entry', [...tarballOf.values()]);
+    const packages = [...tarballOf.keys()].map((name) =>
+      entrySpecifiers(JSON.parse(readFileSync(join(dir, 'node_modules', name, 'package.json'), 'utf8'))));
+    const entries = packages.flatMap((item) => item.entries);
+    const wildcards = packages.flatMap((item) => item.wildcards);
+    writeFileSync(join(dir, 'main.ts'), importEveryEntrySource(entries));
+    writeTsconfig(dir, {
+      target: 'ES2022', module: 'NodeNext', moduleResolution: 'NodeNext', strict: true,
+      typeRoots: [typeRoots], types: ['node'], skipLibCheck: false,
+    }, ['main.ts']);
+    run(process.execPath, [tsc, '-p', '.'], dir);
+    run(process.execPath, ['main.js'], dir);
+    return `${entries.length} entries of ${packages.length} packages${wildcards.length ? `; not imported: ${wildcards.join(', ')}` : ''}`;
   });
 } finally {
   rmSync(work, { recursive: true, force: true });

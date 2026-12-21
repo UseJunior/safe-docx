@@ -13,7 +13,10 @@ const CORE_EXPORTS = {
   './internal/*': null,
 };
 
-function fixture(files, { coreExports = CORE_EXPORTS } = {}) {
+// `core` has wildcard keys, so every fixture lists them as known gaps unless it says otherwise.
+const wildcardGaps = (map) => Object.keys(map).filter((k) => k.includes('*')).map((key) => ({ package: 'core', gap: 'wildcard-export', key }));
+
+function fixture(files, { coreExports = CORE_EXPORTS, gaps = wildcardGaps(coreExports) } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'subpath-imports-'));
   const write = (rel, body) => {
     fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
@@ -21,17 +24,20 @@ function fixture(files, { coreExports = CORE_EXPORTS } = {}) {
   };
   write('package.json', '{"name":"root","private":true}');
   write('packages/core/package.json', JSON.stringify({ name: '@usejunior/core', exports: coreExports }));
-  write('packages/loose/package.json', JSON.stringify({ name: '@usejunior/loose', main: 'dist/index.js' }));
-  write('packages/loose-dir/package.json', JSON.stringify({ name: '@usejunior/other-name', exports: { '.': './i.js', './dist/*': './dist/*' } }));
+  write('packages/loose/package.json', JSON.stringify({ name: '@usejunior/loose', private: true, main: 'dist/index.js' }));
+  write('packages/loose-dir/package.json', JSON.stringify({ name: '@usejunior/other-name', private: true, exports: { '.': './i.js' } }));
+  write('scripts/package-surface-gaps.json', JSON.stringify({ entries: gaps }));
   write('packages/core/src/index.ts', 'export const x = 1;\n');
   for (const [rel, body] of Object.entries(files)) write(rel, body);
   return root;
 }
 
-function check(root, ...args) {
+const PUBLISHED = ['packages/core'];
+
+function check(root, { args = [], publishDirs = PUBLISHED } = {}) {
   const out = [];
   const err = [];
-  const code = run(['--root', root, ...args], { log: (s) => out.push(s), error: (s) => err.push(s) });
+  const code = run(['--root', root, ...args], { log: (s) => out.push(s), error: (s) => err.push(s), publishDirs });
   return { code, out: out.join('\n'), err: err.join('\n') };
 }
 
@@ -53,16 +59,37 @@ test('an exact key passes', () => {
   assert.match(r.out, /1 exact, 0 wildcard-only/);
 });
 
-test('a wildcard-only import is counted, and fails under --forbid-wildcard', () => {
-  const root = fixture({ 'packages/loose/src/a.ts': "import { x } from '@usejunior/core/dist/foo/bar.js';\n" });
-  const plain = check(root);
-  assert.equal(plain.code, 0);
-  assert.match(plain.out, /0 exact, 1 wildcard-only/);
-  for (const name of ['@usejunior/core', 'core']) {
-    const forbidden = check(root, '--forbid-wildcard', name);
-    assert.equal(forbidden.code, 1);
-    assert.match(forbidden.err, /packages\/loose\/src\/a\.ts:1: @usejunior\/core\/dist\/foo\/bar\.js: matches only the wildcard key "\.\/dist\/\*"/);
-  }
+test('a wildcard-only import fails, even where the wildcard key is a known gap', () => {
+  const r = check(fixture({ 'packages/loose/src/a.ts': "import { x } from '@usejunior/core/dist/foo/bar.js';\n" }));
+  assert.equal(r.code, 1);
+  assert.match(r.err, /packages\/loose\/src\/a\.ts:1: @usejunior\/core\/dist\/foo\/bar\.js: matches only the wildcard key "\.\/dist\/\*"/);
+  assert.match(r.out, /0 exact, 1 wildcard-only/);
+});
+
+test('a manifest gap fails unless it is listed, and a listed gap that is gone fails too', () => {
+  const plain = { '.': './i.js' };
+  const wildcard = { package: 'core', gap: 'wildcard-export', key: './dist/*', removedBy: 'step 2' };
+  const withWildcard = { ...plain, './dist/*': './dist/*' };
+  const unlisted = check(fixture({}, { coreExports: withWildcard, gaps: [] }));
+  assert.equal(unlisted.code, 1);
+  assert.match(unlisted.err, /packages\/core\/package\.json: wildcard-export "\.\/dist\/\*": not a known gap/);
+  assert.equal(check(fixture({}, { coreExports: withWildcard, gaps: [wildcard] })).code, 0);
+  const stale = check(fixture({}, { coreExports: plain, gaps: [wildcard] }));
+  assert.equal(stale.code, 1);
+  assert.match(stale.err, /wildcard-export "\.\/dist\/\*": no longer exists; delete its entry/);
+  // A second wildcard key is its own gap.
+  assert.equal(check(fixture({}, { coreExports: { ...withWildcard, './src/*': './src/*' }, gaps: [wildcard] })).code, 1);
+});
+
+test('a published package needs an exports map; an unpublished one must be private', () => {
+  const published = check(fixture({}), { publishDirs: ['packages/core', 'packages/loose'] });
+  assert.equal(published.code, 1);
+  assert.match(published.err, /packages\/loose\/package\.json: no-exports-map: not a known gap/);
+
+  const neither = check(fixture({}), { publishDirs: [] });
+  assert.equal(neither.code, 1);
+  assert.match(neither.err, /packages\/core\/package\.json: unpublished-not-private: not a known gap/);
+  assert.doesNotMatch(neither.err, /loose/);
 });
 
 test('a package without "exports" is informational, not a failure', () => {
@@ -95,8 +122,7 @@ test('a null target blocks the subpath', () => {
 });
 
 test('usage and configuration errors exit 2', () => {
-  assert.equal(check(fixture({}), '--bogus').code, 2);
-  assert.equal(check(fixture({}), '--forbid-wildcard', 'nobody').code, 2);
+  assert.equal(check(fixture({}), { args: ['--bogus'] }).code, 2);
   assert.equal(check(fixture({}, { coreExports: { '.': './a.js', import: './b.js' } })).code, 2);
 });
 
@@ -152,13 +178,6 @@ test('every source file inside a package is scanned, not only src/', () => {
   const r = check(fixture({ 'packages/loose/benchmarks/run.mjs': "import '@usejunior/core/nope';\n" }));
   assert.equal(r.code, 1);
   assert.match(r.err, /packages\/loose\/benchmarks\/run\.mjs:1: @usejunior\/core\/nope/);
-});
-
-test('--forbid-wildcard takes the directory name as well as the manifest name', () => {
-  const root = fixture({ 'packages/core/src/a.ts': "import '@usejunior/other-name/dist/a.js';\n" });
-  assert.equal(check(root, '--forbid-wildcard', 'loose-dir').code, 1);
-  assert.equal(check(root, '--forbid-wildcard', '@usejunior/other-name').code, 1);
-  assert.equal(check(root, '--forbid-wildcard', 'other-name-typo').code, 2);
 });
 
 test('a Markdown fence marked subpath-check-ignore is skipped', () => {
