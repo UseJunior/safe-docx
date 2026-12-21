@@ -6,15 +6,28 @@
  * §7.2 and §9.2). An entry the markup does not use therefore changes nothing,
  * while one it does use decides what a reader without that extension sees.
  *
+ * The same holds for an edited header or footer: such an entry decides nothing
+ * about the edit, so it is tracked as it is when the two lists agree.
+ *
  * @conformance ECMA-376 edition 5, Part 1 § 17.10.5
  * @conformance ECMA-376 edition 5, Part 1 § 17.10.2
  * @see https://github.com/UseJunior/safe-docx/issues/1977
+ * @see https://github.com/UseJunior/safe-docx/issues/1984
  */
 
 import { describe, expect, test } from 'vitest';
 import { DocxArchive, OOXML, parseXml } from '@usejunior/docx-core';
 import { compareDocuments, type UnrepresentedChange } from '../index.js';
-import { buildDocxFromBodyXml, buildDocxWithDefaultStoryXml } from '../testing/ooxml-fixtures.js';
+import { elementsOf, isPrefixListAttribute, prefixListTokens } from './compatibilityAttributes.js';
+import { UnsupportedTextBoxRevisionError } from './textBoxRevisionSafety.js';
+import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
+import {
+  buildDocxFromBodyXml,
+  buildDocxWithDefaultStoryXml,
+  COMPLETE_PAGE_FIELD,
+  paragraphWithField,
+  paragraphWithText,
+} from '../testing/ooxml-fixtures.js';
 
 const MC_NS = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -239,5 +252,322 @@ describe('mc:Ignorable of the document a section sits in (#1977)', () => {
     };
     expect(await listedChanges(await markBody(await build(12240, ['x', 'y'])), await markBody(await build(11906, ['x']))))
       .toEqual([FIRST_SECTION]);
+  });
+});
+
+describe('an edited header or footer whose mc:Ignorable differs (#1984)', () => {
+  type Kind = 'header' | 'footer';
+  const DRAWING = {
+    v: 'urn:schemas-microsoft-com:vml',
+    o: 'urn:schemas-microsoft-com:office:office',
+    wp: 'http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing',
+    a: 'http://schemas.openxmlformats.org/drawingml/2006/main',
+    wps: 'http://schemas.microsoft.com/office/word/2010/wordprocessingShape',
+  };
+  /** The roots two releases of Word write: the newer declares and lists more. */
+  const OLDER: Root = {
+    declared: { ...DRAWING, wpc: 'http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas', w14: W14_NS,
+      wp14: 'http://schemas.microsoft.com/office/word/2010/wordprocessingDrawing' },
+    ignorable: 'w14 wp14',
+  };
+  const NEWER: Root = {
+    declared: {
+      cx: 'http://schemas.microsoft.com/office/drawing/2014/chartex',
+      aink: 'http://schemas.microsoft.com/office/drawing/2016/ink',
+      oel: 'http://schemas.microsoft.com/office/2019/extlst',
+      ...OLDER.declared,
+      w15: W15_NS,
+      w16cex: 'http://schemas.microsoft.com/office/word/2018/wordml/cex',
+      w16cid: 'http://schemas.microsoft.com/office/word/2016/wordml/cid',
+      w16: 'http://schemas.microsoft.com/office/word/2018/wordml',
+      w16du: W16DU_NS,
+      w16sdtdh: 'http://schemas.microsoft.com/office/word/2020/wordml/sdtdatahash',
+      w16se: 'http://schemas.microsoft.com/office/word/2015/wordml/symex',
+    },
+    ignorable: 'w14 w15 w16se w16cid w16 w16cex w16sdtdh w16du wp14',
+  };
+
+  const cell = (text: string): string => `<w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>${paragraphWithText(text)}</w:tc>`;
+  const table = (...rows: string[][]): string =>
+    '<w:tbl><w:tblPr><w:tblW w:w="6000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/></w:tblGrid>' +
+    `${rows.map((cells) => `<w:tr>${cells.map(cell).join('')}</w:tr>`).join('')}</w:tbl>`;
+  /** Word's text box: DrawingML in `mc:Choice`, the same box in VML in `mc:Fallback`. `choice` adds attributes to `mc:Choice`. */
+  const textBox = (text: string, choice = ''): string => {
+    const story = `<w:txbxContent>${paragraphWithText(text)}</w:txbxContent>`;
+    return `<w:p><w:r><mc:AlternateContent><mc:Choice${choice} Requires="wps"><w:drawing><wp:inline>` +
+      '<wp:extent cx="1905000" cy="635000"/><wp:docPr id="1" name="Text Box 1"/>' +
+      `<a:graphic><a:graphicData uri="${DRAWING.wps}"><wps:wsp><wps:cNvSpPr txBox="1"/><wps:spPr/>` +
+      `<wps:txbx>${story}</wps:txbx><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:inline></w:drawing></mc:Choice>` +
+      `<mc:Fallback><w:pict><v:shape id="box1" o:spid="_x0000_s1026" type="#_x0000_t202" style="width:150pt;height:50pt">` +
+      `<v:textbox>${story}</v:textbox></v:shape></w:pict></mc:Fallback></mc:AlternateContent></w:r></w:p>`;
+  };
+  const ONE = paragraphWithText('Draft one');
+  const TWO = paragraphWithText('Draft two');
+  const EDITS: ReadonlyArray<{ name: string; before: string; after: string }> = [
+    { name: 'a paragraph', before: ONE, after: TWO },
+    {
+      name: 'text beside a page number',
+      before: paragraphWithField('Draft one, page ', COMPLETE_PAGE_FIELD, ''),
+      after: paragraphWithField('Draft two, page ', COMPLETE_PAGE_FIELD, ''),
+    },
+    { name: 'a table cell', before: table(['Company', 'Acme one']), after: table(['Company', 'Acme two']) },
+    { name: 'a table by one row', before: table(['Company', 'Acme']), after: table(['Company', 'Acme'], ['Phone', '555 0100']) },
+    { name: 'text beside a text box', before: ONE + textBox('Box'), after: TWO + textBox('Box') },
+    { name: 'text in a text box', before: ONE + textBox('Box one'), after: ONE + textBox('Box two') },
+    { name: 'text by adding a text box', before: ONE, after: TWO + textBox('Box') },
+    { name: 'text by removing a text box', before: ONE + textBox('Box'), after: TWO },
+  ];
+
+  const build = (kind: Kind, content: string, root: Root, documentRoot = root): Promise<Buffer> =>
+    buildDocxWithDefaultStoryXml(BODY, kind, content, rootAttributes(root), {
+      namespaces: documentRoot.declared,
+      ignorablePrefixes: (documentRoot.ignorable ?? '').split(' ').filter(Boolean),
+    });
+  const paragraphsOf = (xml: string): string[] =>
+    Array.from(parseXml(xml).getElementsByTagNameNS(OOXML.W_NS, 'p')).map((paragraph) => paragraph.textContent ?? '');
+  const partOf = async (document: Buffer, kind: Kind): Promise<string> =>
+    (await (await DocxArchive.load(document)).getFile(`word/${kind}1.xml`))!;
+
+  interface Outcome { stats: unknown; listed: UnrepresentedChange[]; xml: string }
+  /** Compare, holding the emitted part to both inputs and to its own namespace declarations. */
+  const compared = async (kind: Kind, original: Buffer, revised: Buffer): Promise<Outcome> => {
+    const result = await compareDocuments(original, revised, COMPARE_OPTIONS);
+    const xml = await partOf(result.document, kind);
+    expect(paragraphsOf(acceptAllChanges(xml))).toEqual(paragraphsOf(await partOf(revised, kind)));
+    expect(paragraphsOf(rejectAllChanges(xml))).toEqual(paragraphsOf(await partOf(original, kind)));
+    expect(unboundPrefixes(xml)).toEqual([]);
+    return { stats: result.stats, listed: result.unrepresentedChanges ?? [], xml };
+  };
+  /** Prefixes the part names in a markup-compatibility attribute without declaring them: Word calls the file corrupt. */
+  const unboundPrefixes = (xml: string): string[] => elementsOf(parseXml(xml).documentElement!).flatMap((element) =>
+    Array.from(element.attributes).filter((attribute) => isPrefixListAttribute(element, attribute))
+      .flatMap((attribute) => prefixListTokens(attribute.value))
+      .filter((token) => !element.lookupNamespaceURI(token.split(':')[0]!)));
+  const ignorableOf = (xml: string): string | null => parseXml(xml).documentElement!.getAttributeNS(MC_NS, 'Ignorable');
+
+  for (const kind of ['header', 'footer'] as const) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+    test(`${kind}: an edit is tracked when a newer Word lists one namespace the part does not use`, async () => {
+      const agreeing = await compared(kind,
+        await build(kind, ONE, { declared: WORD, ignorable: 'w14' }), await build(kind, TWO, { declared: WORD, ignorable: 'w14' }));
+      const differing = await compared(kind,
+        await build(kind, ONE, { declared: WORD, ignorable: 'w14' }), await build(kind, TWO, { declared: WORD, ignorable: 'w14 w15' }));
+      expect(differing.stats).toEqual(agreeing.stats);
+      expect(differing.stats).toMatchObject({ insertions: 1, deletions: 1 });
+      expect(differing.listed).toEqual([]);
+    });
+
+    for (const { name, before, after } of EDITS) {
+      for (const [direction, originalRoot, revisedRoot] of [
+        ['a newer Word saved the revision', OLDER, NEWER],
+        ['an older Word saved the revision', NEWER, OLDER],
+      ] as const) {
+        // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+        // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+        test(`${kind}: changing ${name} is tracked as with agreeing roots when ${direction}`, async () => {
+          const agreeing = await compared(kind, await build(kind, before, revisedRoot), await build(kind, after, revisedRoot));
+          const differing = await compared(kind, await build(kind, before, originalRoot), await build(kind, after, revisedRoot));
+          expect(agreeing.stats).not.toMatchObject({ insertions: 0, deletions: 0 });
+          expect(differing.stats).toEqual(agreeing.stats);
+          expect(differing.listed).toEqual([]);
+          expect(ignorableOf(differing.xml)).toBe(revisedRoot.ignorable);
+        });
+      }
+    }
+  }
+
+  // The main document's list says nothing about the header, which has its own.
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  test('an edit is tracked when only the main documents\' lists differ', async () => {
+    const { stats, listed } = await compared('header', await build('header', ONE, OLDER), await build('header', TWO, OLDER, NEWER));
+    expect(stats).toMatchObject({ insertions: 1, deletions: 1 });
+    expect(listed).toEqual([]);
+  });
+
+  // The deleted run keeps its extension mark under the revised part's root.
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  test('extension markup a deletion carries stays declared and ignorable when the prefix changed', async () => {
+    const marked = (text: string, prefix: string): string => `<w:p><w:r ${prefix}:mark="1"><w:t>${text}</w:t></w:r></w:p>`;
+    const { xml, listed } = await compared('header',
+      await build('header', marked('First', 'x') + ONE, { declared: { x: EXTENSION }, ignorable: 'x' }),
+      await build('header', TWO, { declared: { ...WORD, ext: EXTENSION }, ignorable: 'w14 ext' }));
+    expect(listed).toEqual([]);
+    const root = parseXml(xml).documentElement!;
+    const ignorable = new Set(prefixListTokens(ignorableOf(xml)!).map((prefix) => root.lookupNamespaceURI(prefix)));
+    expect(ignorable.has(EXTENSION)).toBe(true);
+    expect(elementsOf(root).filter((element) => element.hasAttributeNS(EXTENSION, 'mark')).length).toBeGreaterThan(0);
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  test('an edit is tracked when the revised part lists no namespace at all', async () => {
+    const { stats, listed, xml } = await compared('header',
+      await build('header', ONE, { declared: WORD, ignorable: 'w14 w15' }), await build('header', TWO, { declared: WORD }));
+    expect(stats).toMatchObject({ insertions: 1, deletions: 1 });
+    expect(listed).toEqual([]);
+    expect(ignorableOf(xml)).toBeNull();
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  test('an edit is tracked when Word also gave the paragraph a new text id', async () => {
+    const identified = (paragraph: string, textId: string): string =>
+      paragraph.replace('<w:p>', `<w:p w14:paraId="1A2B3C4D" w14:textId="${textId}">`);
+    const { stats, listed } = await compared('header',
+      await build('header', identified(ONE, '77777777'), OLDER), await build('header', identified(TWO, '5E6F7A8B'), NEWER));
+    expect(stats).toMatchObject({ insertions: 1, deletions: 1 });
+    expect(listed).toEqual([]);
+  });
+
+  // The save gave the header's relationship a new id: the unchanged header is
+  // then accepted as the same one only while its slot is known to differ.
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  test('an unchanged header whose relationship was renumbered is neither refused nor listed', async () => {
+    const renumbered = await DocxArchive.load(await build('header', ONE.replace('<w:r>', '<w:r w:rsidR="00A1B2C3">'), NEWER));
+    for (const path of ['word/document.xml', 'word/_rels/document.xml.rels']) {
+      renumbered.setFile(path, (await renumbered.getFile(path))!.replace('rIdHeader', 'rIdRenumbered'));
+    }
+    const { stats, listed } = await compared('header', await build('header', ONE, OLDER), await renumbered.save());
+    expect(stats).toMatchObject({ insertions: 0, deletions: 0 });
+    expect(listed).toEqual([]);
+  });
+
+  /** `buffer` with the package file `path` holding `content`. */
+  async function withFile(buffer: Buffer, path: string, content: string): Promise<Buffer> {
+    const archive = await DocxArchive.load(buffer);
+    archive.setFile(path, content);
+    return archive.save();
+  }
+
+  // Real documents saved years apart: the text of a header is the same, while
+  // its list and parts elsewhere in the package are not.
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  test('an unchanged header is not listed because another part of the package changed', async () => {
+    const [original, revised] = await Promise.all([[OLDER, 'one'], [NEWER, 'two']].map(async ([root, data]) =>
+      withFile(await build('header', ONE, root as Root), 'customXml/item1.xml', `<data>${data as string}</data>`)));
+    const { stats, listed } = await compared('header', original!, revised!);
+    expect(stats).toMatchObject({ insertions: 0, deletions: 0 });
+    expect(listed).toEqual([]);
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.22
+  test('a header whose link leads elsewhere is still listed', async () => {
+    const link = `<w:p><w:hyperlink xmlns:r="${R_NS}" r:id="rIdLink"><w:r><w:t>Terms</w:t></w:r></w:hyperlink></w:p>`;
+    const [original, revised] = await Promise.all([[OLDER, 'one'], [NEWER, 'two']].map(async ([root, page]) =>
+      withFile(await build('header', link, root as Root), 'word/_rels/header1.xml.rels',
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        `<Relationship Id="rIdLink" Type="${R_NS}/hyperlink" Target="https://example.com/${page as string}" TargetMode="External"/></Relationships>`)));
+    const { listed } = await compared('header', original!, revised!);
+    expect(listed).toEqual([{ scope: 'header', kind: 'changed', sectionIndex: 0, role: 'default' }]);
+  });
+
+  const USED: ReadonlyArray<{ name: string; before: string; after: string; original: Root; revised: Root }> = [
+    {
+      name: 'a run property of the edited text uses',
+      before: '<w:p><w:r><w:rPr><w14:glow w14:rad="63500"/></w:rPr><w:t>Draft one</w:t></w:r></w:p>',
+      after: TWO,
+      original: { declared: WORD, ignorable: 'w14 w15' },
+      revised: { declared: WORD, ignorable: 'w15' },
+    },
+    {
+      name: 'only a paragraph id uses',
+      before: ONE.replace('<w:p>', '<w:p w14:paraId="1A2B3C4D">'),
+      after: TWO.replace('<w:p>', '<w:p w14:paraId="1A2B3C4D">'),
+      original: { declared: WORD, ignorable: 'w14 w15' },
+      revised: { declared: WORD, ignorable: 'w15' },
+    },
+    {
+      name: 'only the revised part uses',
+      before: ONE,
+      after: TWO.replace('<w:r>', '<w:r x:mark="1">'),
+      original: { declared: { x: EXTENSION }, ignorable: 'x' },
+      revised: { declared: { x: EXTENSION } },
+    },
+    {
+      name: 'the part uses, listed under a prefix bound elsewhere in the original',
+      before: ONE.replace('<w:r>', '<w:r y:mark="1">'),
+      after: TWO.replace('<w:r>', '<w:r y:mark="1">'),
+      original: { declared: { x: OTHER_EXTENSION, y: EXTENSION }, ignorable: 'y' },
+      revised: { declared: { x: EXTENSION, y: EXTENSION }, ignorable: 'x' },
+    },
+  ];
+  for (const { name, before, after, original, revised } of USED) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+    test(`the part is still listed when the lists differ for a namespace ${name}`, async () => {
+      for (const kind of ['header', 'footer'] as const) {
+        const revisedPackage = await build(kind, after, revised);
+        const result = await compareDocuments(await build(kind, before, original), revisedPackage, COMPARE_OPTIONS);
+        expect(result.unrepresentedChanges).toEqual([{ scope: kind, kind: 'changed', sectionIndex: 0, role: 'default' }]);
+        expect(paragraphsOf(await partOf(result.document, kind))).toEqual(paragraphsOf(await partOf(revisedPackage, kind)));
+      }
+    });
+  }
+
+  describe('a prefix the original names that the revised root does not declare', () => {
+    const { wps: _wps, ...withoutShapes } = NEWER.declared;
+    const revised = (): Promise<Buffer> => build('header', TWO, { ...NEWER, declared: withoutShapes });
+
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+    test('the comparison is refused rather than published with an undeclared prefix', async () => {
+      await expect(compareDocuments(await build('header', ONE + textBox('Box'), OLDER), await revised(), COMPARE_OPTIONS))
+        .rejects.toThrow(UnsupportedTextBoxRevisionError);
+    });
+
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+    test('the box is tracked when its own markup declares the prefix', async () => {
+      const box = textBox('Box', ` xmlns:wps="${DRAWING.wps}"`);
+      const { listed, stats } = await compared('header', await build('header', ONE + box, OLDER), await revised());
+      expect(listed).toEqual([]);
+      expect(stats).not.toMatchObject({ deletions: 0 });
+    });
+  });
+
+  describe('across an added section break', () => {
+    /** Two sections, each showing its own header part under its own root. */
+    const twoSections = async (stories: ReadonlyArray<readonly [content: string, root: Root]>): Promise<Buffer> => {
+      const archive = await DocxArchive.load(await build('header', ...stories[0]!));
+      const reference = '<w:headerReference w:type="default" r:id="rIdHeader"/>';
+      const second = stories[1];
+      archive.setDocumentXml((await archive.getDocumentXml())
+        .replace('<w:body>', `<w:body><w:p><w:pPr><w:sectPr>${reference}</w:sectPr></w:pPr></w:p>`)
+        .replace(`<w:sectPr>${reference}</w:sectPr></w:body>`, `<w:sectPr>${second ? reference.replace('rIdHeader', 'rIdSecond') : reference}</w:sectPr></w:body>`));
+      if (second) {
+        archive.setFile('word/header2.xml', await partOf(await build('header', ...second), 'header'));
+        archive.setFile('word/_rels/document.xml.rels', (await archive.getFile('word/_rels/document.xml.rels'))!
+          .replace('</Relationships>', `<Relationship Id="rIdSecond" Type="${R_NS}/header" Target="header2.xml"/></Relationships>`));
+      }
+      return archive.save();
+    };
+
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+    test('an unchanged header is not reported as deleted and inserted', async () => {
+      const agreeing = await compared('header', await build('header', ONE, NEWER), await twoSections([[ONE, NEWER]]));
+      const { stats, listed, xml } = await compared('header', await build('header', ONE, OLDER), await twoSections([[ONE, NEWER]]));
+      expect(listed).toEqual([]);
+      expect(stats).toEqual(agreeing.stats);
+      expect(parseXml(xml).getElementsByTagNameNS(OOXML.W_NS, 'ins').length).toBe(0);
+    });
+
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+    test('an edited header with a new text id is tracked', async () => {
+      const { listed, xml } = await compared('header',
+        await build('header', ONE.replace('<w:p>', '<w:p w14:textId="77777777">'), OLDER),
+        await twoSections([[TWO.replace('<w:p>', '<w:p w14:textId="5E6F7A8B">'), NEWER]]));
+      expect(parseXml(xml).getElementsByTagNameNS(OOXML.W_NS, 'delText').item(0)?.textContent).toBe('one');
+      expect(listed).toEqual([]);
+    });
+
+    // One original part becomes two: it can take their list only when they share one.
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+    test('a header split between two sections is tracked or listed in each, whether or not the new parts\' lists agree', async () => {
+      const original = await twoSections([[ONE, OLDER]]);
+      for (const secondRoot of [NEWER, { ...NEWER, ignorable: 'w14 wp14 w15' }]) {
+        const result = await compareDocuments(original, await twoSections([[ONE, NEWER], [TWO, secondRoot]]), COMPARE_OPTIONS);
+        const second = parseXml((await (await DocxArchive.load(result.document)).getFile('word/header2.xml'))!);
+        const redlined = second.getElementsByTagNameNS(OOXML.W_NS, 'ins').length > 0;
+        const listed = (result.unrepresentedChanges ?? []).some((change) => change.scope === 'header' && change.sectionIndex === 1);
+        expect(redlined || listed).toBe(true);
+      }
+    });
   });
 });

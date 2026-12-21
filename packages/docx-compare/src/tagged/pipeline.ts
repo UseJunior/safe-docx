@@ -54,6 +54,7 @@ import {
 import {
   detectUnrepresentedChanges,
   refuseUnreportedBlockContainer,
+  respelledStorySlots,
   subtractRepresentedPackageChanges,
 } from './unrepresentedChanges.js';
 import { normalizeExplicitStorySlots, reportSlotChangesAgainstInputs } from './storySlotNormalization.js';
@@ -244,6 +245,8 @@ export interface StandaloneTaggedPackageOptions {
   onOriginalBookmarkRenames?: (renames: ReadonlyMap<string, string>) => void;
   /** @internal The keys the body's children are aligned by (#1740). */
   onBodyAlignmentKeys?: (original: readonly string[], revised: readonly string[]) => void;
+  /** @internal Original header/footer parts whose `mc:Ignorable` list was aligned with the revised part's (#1984). */
+  respelledStoryParts?: ReadonlySet<string>;
   /** @internal First package-wide ID available to generated comparison revisions. */
   minimumRevisionId?: number;
   /**
@@ -590,10 +593,17 @@ async function buildTaggedPackage(
   // An unchanged note renumbered by an earlier insertion or deletion keeps
   // one live reference (#1387).
   await alignRenumberedNoteIds(originalArchive, revisedArchive);
-  const packageUnrepresentedChanges = await detectUnrepresentedChanges(
+  const detectedPackageChanges = await detectUnrepresentedChanges(
     originalArchive,
     revisedArchive,
   );
+  const respelledSlots = await respelledStorySlots(
+    originalArchive,
+    revisedArchive,
+    options.respelledStoryParts ?? new Set(),
+    detectedPackageChanges,
+  );
+  const packageUnrepresentedChanges = [...detectedPackageChanges, ...respelledSlots.changed];
   // Colliding revised-side note IDs are renumbered in place; reconciliation
   // later pairs aligned anchors from the emitted markup, not from this list.
   await renumberCollidingAuxiliaryIds(
@@ -911,6 +921,8 @@ async function buildTaggedPackage(
     changes: unrepresentedChanges,
     scopes: SECTION_SCOPE,
   });
+  // What the gate may read as known to differ, though not all of it is reported.
+  const admittedChanges = [...reportedChanges, ...respelledSlots.alike];
   // A deleted story can still be bound until its tracked deletion is
   // assembled. Only the outer package can defer this vote to a final proof.
   const reportedStoryBindingsOnly = deferStoryCheck && formattingFidelity.accept.score !== 1 && [formattingFidelity.accept, formattingFidelity.reject].every((report) =>
@@ -919,14 +931,14 @@ async function buildTaggedPackage(
     !report.unalignedActualParagraphs && (report.score === 1 || report.divergences.length > 0) &&
     report.divergences.every((entry) =>
       (report === formattingFidelity.reject || STORY_SCOPE_BY_REFERENCE_PROPERTY[entry.property] !== undefined) &&
-      sectionDivergenceIsReported(entry, reportedChanges, report === formattingFidelity.reject ? {
+      sectionDivergenceIsReported(entry, admittedChanges, report === formattingFidelity.reject ? {
         projectedSectionCount: countSections(rejectedOriginalXml),
         revisedSectionCount: countSections(acceptedRevisedXml),
       } : undefined)),
   ) && (formattingFidelity.accept.divergences.length > 0 || formattingFidelity.reject.divergences.length > 0);
   const drift = locatedRejectFormatting(
     formattingFidelity, publicationSafety.rejectPropertyIndexes ?? [],
-    rejectedOriginalXml, acceptedRevisedXml, reportedChanges,
+    rejectedOriginalXml, acceptedRevisedXml, admittedChanges,
   );
   const locatedProperties = drift !== undefined && (publicationSafety.rejectPropertyIndexes?.length ?? 0) > 0 &&
     publicationSafety.failedChecks.every((name) => name === 'rejectParagraphProperties');
@@ -1244,6 +1256,8 @@ export interface AtomizerOptions {
   onOriginalBookmarkRenames?: StandaloneTaggedPackageOptions['onOriginalBookmarkRenames'];
   /** @internal The keys the body's children are aligned by (#1740). */
   onBodyAlignmentKeys?: StandaloneTaggedPackageOptions['onBodyAlignmentKeys'];
+  /** @internal Original header/footer parts whose `mc:Ignorable` list was aligned with the revised part's (#1984). */
+  respelledStoryParts?: StandaloneTaggedPackageOptions['respelledStoryParts'];
   /** @internal Test seam for exercising fail-safe publication without malformed fixtures. */
   taggedTreePublicationSafetyEvaluator?: typeof evaluateSafetyChecks;
   /** @internal Test seam for exercising the final formatting-fidelity gate. */
@@ -1931,6 +1945,7 @@ async function compareDocumentsTaggedCore(
     bookmarkNameReservations,
     onOriginalBookmarkRenames: options.onOriginalBookmarkRenames,
     onBodyAlignmentKeys: options.onBodyAlignmentKeys,
+    respelledStoryParts: options.respelledStoryParts,
     minimumRevisionId,
     guardTableTopology,
     representPicturePayloadSwaps,
@@ -2816,9 +2831,16 @@ async function runTaggedComparison(
     const audited = await withPicturePayloadAudit(
       normalized.original,
       normalized.revised,
-      await compareDocumentsTagged(normalized.original, normalized.revised, options, blankSlotParts, (failure) => {
-        deferredStoryFailure = failure;
-      }, displacedCopyPartPaths),
+      await compareDocumentsTagged(
+        normalized.original,
+        normalized.revised,
+        { ...options, respelledStoryParts: normalized.respelledParts },
+        blankSlotParts,
+        (failure) => {
+          deferredStoryFailure = failure;
+        },
+        displacedCopyPartPaths,
+      ),
     );
     checkTimeBudget('renumber');
     // Revision identifiers are unique across the document, not per part (#1466).

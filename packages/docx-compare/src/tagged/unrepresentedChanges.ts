@@ -2,6 +2,7 @@ import { createHash } from '@usejunior/docx-core';
 import { selectedSettingsEntry } from './settingsPart.js';
 import {
   auditSectPr,
+  type SectPrBinding,
   DocxArchive,
   childElements,
   getLeafText,
@@ -28,80 +29,17 @@ import {
 import { createResolvedStoryReader, type ResolvedStoryReader } from './storyRelationshipIdentity.js';
 import { canonicalNode } from './opaquePassthrough.js';
 import { rethrowIfAborting } from '../errors.js';
+import { MC_NAMESPACE } from '../markupCompatibility.js';
+import {
+  comparableCompatibilityValue,
+  elementsOf,
+  isParagraphSessionId,
+  isPrefixListAttribute,
+  namespacesInUse,
+} from './compatibilityAttributes.js';
 
 const REVISION_TAGS = new Set(['sectPrChange']);
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-const MC_NS = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
-
-/**
- * A markup-compatibility attribute (Requires, Ignorable, ProcessContent,
- * MustUnderstand, ...) names namespaces by prefix, so its value is compared
- * with each prefix resolved: rebinding a prefix changes which mc:Choice Word
- * selects even when no other character differs (Codex round 15).
- */
-function isPrefixListAttribute(element: Element, attribute: Attr): boolean {
-  if (attribute.namespaceURI === MC_NS) return true;
-  // mc:Choice carries Requires unqualified.
-  return !attribute.namespaceURI && element.namespaceURI === MC_NS && localName(element) === 'Choice' &&
-    (attribute.localName ?? attribute.name) === 'Requires';
-}
-
-function resolvedMarkupCompatibilityValue(element: Element, value: string): string {
-  return value.trim().split(/\s+/u).filter(Boolean).map((token) => {
-    const [prefix = '', ...rest] = token.split(':');
-    const uri = element.lookupNamespaceURI(prefix) ?? `unbound:${prefix}`;
-    return rest.length > 0 ? `{${uri}}${rest.join(':')}` : `{${uri}}`;
-  }).join(' ');
-}
-
-/**
- * The namespaces that `elements` use in an element or attribute name.
- * `w14:paraId` and `w14:textId` are left out, as they are from story
- * identity: Word rewrites them on every save.
- */
-function namespacesInUse(elements: Iterable<Element>): Set<string> {
-  const namespaces = new Set<string>();
-  for (const element of elements) {
-    if (element.namespaceURI) namespaces.add(element.namespaceURI);
-    for (const attribute of Array.from(element.attributes)) {
-      if (attribute.namespaceURI && !isParagraphSessionId(attribute)) namespaces.add(attribute.namespaceURI);
-    }
-  }
-  return namespaces;
-}
-
-const elementsOf = (root: Element): Element[] => [root, ...Array.from(root.getElementsByTagName('*'))];
-
-/**
- * A markup-compatibility attribute's value in the form two parts are compared
- * by, or undefined when the attribute says nothing about the compared markup.
- *
- * `mc:Ignorable` only declares namespaces, and declaring one affects only the
- * elements and attributes in it (Part 3 §7.2 and §9.2). Each release of Word
- * lists every extension namespace it knows, used or not, so the attribute is
- * compared as the set of namespaces it declares among those `inUse`: order,
- * repetition and the prefix chosen do not count. A prefix bound to nothing
- * is non-conformant (Part 3 §7.2) and always counts. Every other attribute
- * keeps its whole value.
- *
- * @see https://github.com/UseJunior/safe-docx/issues/1977
- */
-function comparableCompatibilityValue(
-  element: Element,
-  attribute: Attr,
-  inUse: ReadonlySet<string>,
-): string | undefined {
-  if (attribute.namespaceURI !== MC_NS || attribute.localName !== 'Ignorable') {
-    return resolvedMarkupCompatibilityValue(element, attribute.value);
-  }
-  const declared = new Set<string>();
-  for (const prefix of attribute.value.trim().split(/\s+/u).filter(Boolean)) {
-    const uri = element.lookupNamespaceURI(prefix);
-    if (!uri) declared.add(`{unbound:${prefix}}`);
-    else if (inUse.has(uri)) declared.add(`{${uri}}`);
-  }
-  return declared.size > 0 ? [...declared].sort().join(' ') : undefined;
-}
 
 /**
  * Report aligned content controls whose `w:sdtPr`/`w:sdtEndPr` differ.
@@ -296,7 +234,7 @@ function canonicalElement(element: Element, ignorableInUse?: ReadonlySet<string>
     // namespace that happens to start with rsid is data (Codex round 12).
     if (attr.namespaceURI === W_NS && attr.localName?.startsWith('rsid')) continue;
     attrs.push(`${attr.namespaceURI ?? ''}|${attr.localName ?? attr.name}=${attr.value}`);
-    if (ignorableInUse && attr.namespaceURI === MC_NS && attr.localName === 'Ignorable') {
+    if (ignorableInUse && attr.namespaceURI === MC_NAMESPACE && attr.localName === 'Ignorable') {
       attrs.push(`declares=${comparableCompatibilityValue(element, attr, ignorableInUse) ?? ''}`);
     }
   }
@@ -340,7 +278,9 @@ async function readSections(archive: DocxArchive): Promise<SectionState[]> {
         // An mc:Ignorable that differs only as written is listed here and
         // dropped by `subtractRepresentedPackageChanges`: the publication gate
         // in between accepts a renumbered header/footer reference only on a
-        // slot this pass lists (`sectionDivergenceIsReported`).
+        // slot this pass lists (`sectionDivergenceIsReported`). A slot whose
+        // list was aligned beforehand reaches the gate through
+        // `respelledStorySlots`.
         content: canonicalElement(storyRoot, namespacesInUse(elementsOf(storyRoot))),
       });
     }
@@ -402,15 +342,52 @@ export async function detectUnrepresentedChanges(
   return changes;
 }
 
+/**
+ * The slots holding an original part that was given the revised part's
+ * `mc:Ignorable` list (`alignIgnorableLists`), less those `listed` already
+ * names. The parts are not the same bytes, so where the save also renumbered
+ * the reference, the publication gate has to be told that the two differ
+ * only as written (`sectionDivergenceIsReported`).
+ *
+ * `alike` slots show the same story with relationships resolved: they are for
+ * the gate alone, since nothing a reader sees changed. In a `changed` slot
+ * something the markup only names, such as a link's target, differs, and that
+ * is reported.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+ * @see https://github.com/UseJunior/safe-docx/issues/1984
+ */
+export async function respelledStorySlots(
+  original: DocxArchive,
+  revised: DocxArchive,
+  respelledParts: ReadonlySet<string>,
+  listed: readonly UnrepresentedChange[],
+): Promise<{ alike: UnrepresentedChange[]; changed: UnrepresentedChange[] }> {
+  const slots: { alike: UnrepresentedChange[]; changed: UnrepresentedChange[] } = { alike: [], changed: [] };
+  if (respelledParts.size === 0) return slots;
+  const bindingsOf = async (archive: DocxArchive): Promise<SectPrBinding[]> =>
+    auditSectPr(await archive.getDocumentXml(), await archive.getFile('word/_rels/document.xml.rels')).bindings;
+  const readStory = createResolvedStoryReader();
+  const storyOf = async (archive: DocxArchive, path: string): Promise<string | undefined> => {
+    const xml = await archive.getFile(path);
+    return xml === null ? undefined : (await readStory(archive, path, normalizedStoryXml(xml)))?.semantic;
+  };
+  const revisedBindings = await bindingsOf(revised);
+  for (const { kind, role, sectionOrdinal, targetPath } of await bindingsOf(original)) {
+    const opposite = revisedBindings.find((candidate) =>
+      candidate.kind === kind && candidate.role === role && candidate.sectionOrdinal === sectionOrdinal);
+    if (!opposite || !respelledParts.has(targetPath) || listed.some((change) =>
+      change.scope === kind && change.role === role && change.sectionIndex === sectionOrdinal)) continue;
+    const story = await storyOf(original, targetPath);
+    const same = story !== undefined && story === await storyOf(revised, opposite.targetPath);
+    slots[same ? 'alike' : 'changed'].push({ scope: kind, kind: 'changed', sectionIndex: sectionOrdinal, role });
+  }
+  return slots;
+}
+
 type PackageChangeScope = 'section' | 'header' | 'footer';
 
-const WORD_2010_NS = 'http://schemas.microsoft.com/office/word/2010/wordml';
 const XML_NS = 'http://www.w3.org/XML/1998/namespace';
-/** `w14:paraId` and `w14:textId`: ids Word assigns to a paragraph per save, not content. */
-function isParagraphSessionId(attribute: Attr): boolean {
-  const name = attribute.localName ?? attribute.name;
-  return attribute.namespaceURI === WORD_2010_NS && (name === 'paraId' || name === 'textId');
-}
 /** Elements whose whitespace-only text is content, not indentation. */
 const TEXT_BEARING = new Set(['t', 'delText', 'instrText', 'delInstrText']);
 

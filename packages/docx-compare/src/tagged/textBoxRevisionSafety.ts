@@ -18,6 +18,7 @@ import {
   parseXml,
   type SectPrBinding,
 } from '@usejunior/docx-core';
+import { elementsOf, isParagraphSessionId } from './compatibilityAttributes.js';
 import { canonicalNode } from './opaquePassthrough.js';
 import { isWordSaveMarker, removeWordSaveMarkers } from './wordSaveMarkers.js';
 import { createResolvedStoryReader, owningRelationshipsPath } from './storyRelationshipIdentity.js';
@@ -1256,6 +1257,12 @@ function storyDocumentXmlFromPartRoot(
   if (partXml) {
     const part = parseXml(partXml);
     copyNamespaceDeclarations(part.documentElement, document.documentElement);
+    // The story is read under its own part's mc:Ignorable. The main
+    // document's list may differ between the two packages while the parts'
+    // agree, which would read as a story difference (#1984).
+    document.documentElement.removeAttributeNS(MC_NS, 'Ignorable');
+    const ignorable = part.documentElement.getAttributeNodeNS(MC_NS, 'Ignorable');
+    if (ignorable) document.documentElement.setAttributeNS(MC_NS, ignorable.name, ignorable.value);
     for (const child of Array.from(part.documentElement.childNodes)) {
       body.appendChild(document.importNode(child, true));
     }
@@ -1574,6 +1581,19 @@ function ordinaryStoryScaffoldFingerprint(
   return canonicalNode(ordinaryStoryScaffoldRoot(xml, options));
 }
 
+/**
+ * Drop `w14:paraId` and `w14:textId`. Word assigns a paragraph a new text id
+ * when its text is edited, and the redline carries the revised one, so an id
+ * left in place would read as a story Reject All does not restore (#1984).
+ */
+function removeParagraphSessionIds(root: Element): void {
+  for (const element of elementsOf(root)) {
+    for (const attribute of Array.from(element.attributes)) {
+      if (isParagraphSessionId(attribute)) element.removeAttributeNode(attribute);
+    }
+  }
+}
+
 /** The scaffold `ordinaryStoryScaffoldFingerprint` canonicalizes, as an element tree. */
 function ordinaryStoryScaffoldRoot(
   xml: string,
@@ -1583,6 +1603,7 @@ function ordinaryStoryScaffoldRoot(
   const root = document.documentElement.cloneNode(true) as Element;
   removeFormattingWhitespace(root);
   removeWordSaveMarkers(root);
+  removeParagraphSessionIds(root);
   // Markdoc's package-wide _bk_ reservation marks admitted side paragraphs.
   // Exclude matched internal pairs wherever they occur in this selected part;
   // foreign-named bookmarks and all non-bookmark scaffold remain significant.
@@ -1935,6 +1956,7 @@ function ordinaryStoryContentFingerprint(xml: string): string {
   for (const textBox of Array.from(root.getElementsByTagNameNS(OOXML.W_NS, 'txbxContent'))) {
     while (textBox.firstChild) textBox.removeChild(textBox.firstChild);
   }
+  removeParagraphSessionIds(root);
   return canonicalNode(root);
 }
 
