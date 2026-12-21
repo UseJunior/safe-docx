@@ -9,9 +9,10 @@
  * tagged tree so its projections still reproduce each input exactly. A
  * paragraph present in both documents is written without them, and the
  * revised document's are put back last, at the text position they held
- * ({@link placeSetAsideMarkers}); the original's are dropped. A wholly
- * inserted, deleted or moved paragraph, and content inside an input's own
- * tracked change, keeps its markers where they are.
+ * ({@link placeSetAsideMarkers}); the original's are dropped. The same holds
+ * inside a tracked change both inputs already have: the revised document's
+ * copy of it is written with the markers that copy holds. A wholly inserted,
+ * deleted or moved paragraph keeps its markers where they are.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.8.1
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.3.13
@@ -59,7 +60,7 @@ const BLOCK_PARENTS = new Set(['tc', 'tr', 'tbl', 'txbxContent', 'body']);
 /**
  * The paragraph a marker is set aside with: the nearest one around it.
  * Undefined for a marker standing between blocks, and for one inside an
- * input's own tracked change, which is left as its author's revision holds it.
+ * input's own tracked change, which is written in place with that change.
  */
 export function setAsideParagraph(marker: Element): Element | undefined {
   for (let node = marker.parentNode; node?.nodeType === 1; node = node.parentNode) {
@@ -88,10 +89,18 @@ export interface SetAsideMarker {
   marker: Element;
   /** Content units of the paragraph's accepted reading before the marker. */
   offset: number;
+  /**
+   * The type of the field character that follows the marker with no content
+   * between them. It tells a marker before a field from one inside the
+   * field's result, which stand at the same offset.
+   */
+  beforeFieldCharacter?: string;
 }
 
 /** Run children that take no position: field and comment plumbing a redline may repeat, hoist or drop. */
 const UNPOSITIONED = new Set(['rPr', 'fldChar', 'instrText', 'delText', 'delInstrText', 'commentReference']);
+const fieldCharacterType = (child: Element): string | undefined =>
+  child.localName === 'fldChar' ? child.getAttributeNS(OOXML.W_NS, 'fldCharType') ?? undefined : undefined;
 const contentLength = (child: Element): number =>
   UNPOSITIONED.has(child.localName) || isWordSaveMarker(child) ? 0
     : child.localName === 't' ? (child.textContent ?? '').length : 1;
@@ -112,7 +121,15 @@ export function setAsideMarkers(paragraph: Element): SetAsideMarker[] {
   const read = (element: Element): void => {
     if (isWordSaveMarker(element)) {
       if (setAsideParagraph(element) === paragraph) markers.push({ marker: element, offset });
-    } else offset += contentLength(element);
+      return;
+    }
+    const type = fieldCharacterType(element);
+    for (let index = markers.length - 1; type && index >= 0; index--) {
+      const waiting = markers[index]!;
+      if (waiting.offset !== offset || waiting.beforeFieldCharacter) break;
+      waiting.beforeFieldCharacter = type;
+    }
+    offset += contentLength(element);
   };
   visitAccepted(paragraph, (element) => {
     if (element.localName === 'r') childElements(element as WmlElement).forEach(read);
@@ -155,7 +172,11 @@ export function liftMarkersOutOfRuns(root: Element): void {
 /**
  * Put set-aside markers back into the written `paragraph`, each before the
  * content it preceded. One inside inserted text stays inside that insertion,
- * so the insertion remains one range.
+ * so the insertion remains one range. One that preceded a field character goes
+ * before the next field character of that type at its offset, or before the
+ * next content when the redline wrote none there.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.16.18
  */
 export function placeSetAsideMarkers(paragraph: Element, markers: readonly SetAsideMarker[]): void {
   if (markers.length === 0) return;
@@ -167,8 +188,11 @@ export function placeSetAsideMarkers(paragraph: Element, markers: readonly SetAs
     lastRun = run;
     for (let content of childElements(run) as Element[]) {
       const end = position + contentLength(content);
-      for (; next < markers.length && markers[next]!.offset < end; next++) {
-        const { marker, offset } = markers[next]!;
+      for (; next < markers.length; next++) {
+        const { marker, offset, beforeFieldCharacter } = markers[next]!;
+        const precedesField = offset === position && beforeFieldCharacter !== undefined &&
+          beforeFieldCharacter === fieldCharacterType(content);
+        if (offset >= end && !precedesField) break;
         if (offset > position) {
           const value = content.textContent ?? '';
           const rest = content.cloneNode(false) as Element;

@@ -605,8 +605,10 @@ there. A paragraph holding only anchors compares as an empty one.
 
 In a paragraph both documents have, the output keeps the revised document's
 anchors and drops the original's, so Reject All does not bring the original's
-back. A paragraph only one document has, a moved paragraph, and tracked
-changes already in an input keep their anchors.
+back. The same holds inside a tracked change both documents already have. An
+anchor before a field stays before it, and one inside the field's result stays
+inside. A paragraph only one document has and a moved paragraph keep their
+anchors.
 
 ### ECMA-PART1-17-11-14 — w:footnoteReference identifier vs display number
 

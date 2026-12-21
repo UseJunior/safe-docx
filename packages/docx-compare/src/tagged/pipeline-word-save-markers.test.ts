@@ -23,7 +23,9 @@ import {
 import { redlineReading, withoutWordSaveMarkers, type RedlineReading } from '../testing/wordSaveMarkerOracle.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import { alignmentKey } from './taggedTreeConstruction.js';
-import { isWordSaveMarker } from './wordSaveMarkers.js';
+import { isBlankStoryPart } from './effectiveStoryBindings.js';
+import { isMarkedFinalMarkMerge, projectWithSurvivingMarkProperties } from './paragraphPropertyParity.js';
+import { isWordSaveMarker, placeSetAsideMarkers, setAsideMarkers } from './wordSaveMarkers.js';
 
 const W_NS = OOXML.W_NS;
 const COMPARE_OPTIONS = { author: 'Comparison', date: new Date('2026-12-20T00:00:00Z') };
@@ -132,7 +134,10 @@ async function compareBodies({ original, revised }: Pair): Promise<{ xml: string
     await buildDocxFromBodyXml(revised + UNCHANGED_PARAGRAPH),
     COMPARE_OPTIONS,
   );
-  return { xml: await (await DocxArchive.load(result.document)).getDocumentXml(), stats: result.stats };
+  const xml = await (await DocxArchive.load(result.document)).getDocumentXml();
+  // A w:proofErr belongs between runs, never inside one.
+  expect(elements(parseXml(xml), 'proofErr').filter((element) => (element.parentNode as Element).localName === 'r')).toEqual([]);
+  return { xml, stats: result.stats };
 }
 
 /** Every statistic that is not zero, by name. */
@@ -163,6 +168,18 @@ function markerPositions(xml: string): string[][] {
       return MARKER_NAMES.includes(child.localName) ? [`${child.localName}@${offset}`] : [];
     });
   });
+}
+
+/**
+ * Each paragraph as one line: its text, with markers, tabs and field
+ * characters where they stand. `<`, `=` and `>` are a field's begin, separate
+ * and end; `~` is a `w:proofErr` and `#` a `w:lastRenderedPageBreak`.
+ */
+function readingOrder(xml: string): string[] {
+  const signs: Record<string, string> = { proofErr: '~', lastRenderedPageBreak: '#', tab: '|', begin: '<', separate: '=', end: '>' };
+  return elements(parseXml(xml), 'p').map((element) => elements(element, '*').map((child) =>
+    child.localName === 't' ? child.textContent ?? ''
+      : signs[child.localName === 'fldChar' ? child.getAttributeNS(W_NS, 'fldCharType') ?? '' : child.localName] ?? '').join(''));
 }
 
 /** The tracked changes around each marker, by kind. */
@@ -242,6 +259,121 @@ describe('a paragraph made from two', () => {
   });
 });
 
+describe('a marker does not stand in the way of other content', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.8.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  test('a spelling error that ends where two merged paragraphs meet ends in the first', async () => {
+    const [first, second] = ['The quick brown foxes ', 'jump over every lazy dog here.'];
+    const { xml } = await compareBodies({
+      name: 'merge',
+      original: paragraph(run(first)) + paragraph(run(second)),
+      revised: paragraph(run('The quick brown '), marker('spellStart'), run('foxes '), marker('spellEnd'), run(second)),
+    });
+    expect(readingOrder(xml).slice(0, 2)).toEqual(['The quick brown ~foxes ~', second]);
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.8.1
+  test('a new header with a marker between its paragraphs is tracked as inserted', async () => {
+    const header = paragraph(run('Draft')) + marker('gramStart') + paragraph(run('Confidential')) + marker('gramEnd');
+    const result = await compareDocuments(
+      await buildDocxFromBodyXml(UNCHANGED_PARAGRAPH),
+      await buildDocxWithDefaultStoryXml(UNCHANGED_PARAGRAPH, 'header', header),
+      COMPARE_OPTIONS,
+    );
+    const xml = (await (await DocxArchive.load(result.document)).getFile('word/header1.xml'))!;
+    expect(revisions(xml).filter((entry) => entry !== 'ins:')).toEqual(['ins:Draft', 'ins:Confidential']);
+    expect(result.unrepresentedChanges ?? []).toEqual([]);
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.13
+  test('a run holding a page end keeps both of its layers of format changes', async () => {
+    // In an earlier author's insertion the page end stays in its run.
+    const prior = '<w:rPrChange w:id="71" w:author="Earlier" w:date="2024-06-01T00:00:00Z"><w:rPr><w:i/></w:rPr></w:rPrChange>';
+    const body = (properties: string): string => paragraph(run('Agreed: '),
+      '<w:ins w:id="70" w:author="Earlier" w:date="2024-06-01T00:00:00Z"><w:sdt><w:sdtContent>' +
+      `<w:r><w:rPr>${properties}</w:rPr>${PAGE}<w:t>added words</w:t></w:r></w:sdtContent></w:sdt></w:ins>`);
+    const { xml } = await compareBodies({ name: 'layers', original: body(prior), revised: body('<w:b/>') });
+    expect(revisions(xml).filter((entry) => entry.startsWith('del'))).toEqual(['del:added words']);
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.8.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  test('a last paragraph holding a marker and deleted text still merges into the one before', () => {
+    const revision = 'w:id="70" w:author="Earlier" w:date="2024-06-01T00:00:00Z"';
+    const xml = `<w:document xmlns:w="${W_NS}"><w:body>` +
+      paragraph(`<w:pPr><w:rPr><w:del ${revision}/></w:rPr></w:pPr>`, run('Kept')) +
+      paragraph(marker('gramStart'), `<w:del ${revision}><w:r><w:delText>gone</w:delText></w:r></w:del>`, marker('gramEnd')) +
+      '</w:body></w:document>';
+    const merged = elements(parseXml(projectWithSurvivingMarkProperties(xml, 'accept', { markFinalMarkMerges: true })), 'p');
+    expect(merged.map((element) => [element.textContent, isMarkedFinalMarkMerge(element)])).toEqual([['Kept', true]]);
+  });
+});
+
+describe('a marker beside a field or a tab stays on its side of it', () => {
+  const fieldCharacter = (type: 'begin' | 'separate' | 'end'): string => `<w:r><w:fldChar w:fldCharType="${type}"/></w:r>`;
+  const field = (...result: string[]): string => [
+    fieldCharacter('begin'), '<w:r><w:instrText xml:space="preserve"> REF _Ref1 \\h </w:instrText></w:r>',
+    fieldCharacter('separate'), ...result, fieldCharacter('end'),
+  ].join('');
+  const plain = paragraph(run('Hello '), field(run('Sec 1')), run(' world'));
+  for (const [kind, sign, mark] of [
+    ['a spelling marker', '~', marker('spellStart')],
+    ['a page end', '#', `<w:r>${PAGE}</w:r>`],
+  ] as const) {
+    for (const [place, expected, revised] of [
+      ['before the field', `Hello ${sign}<=Sec 1> wurld`, paragraph(run('Hello '), mark, field(run('Sec 1')), run(' wurld'))],
+      ['first in the result', `Hello <=${sign}Sec 1> wurld`, paragraph(run('Hello '), field(mark, run('Sec 1')), run(' wurld'))],
+      ['last in the result', `Hello <=Sec 1${sign}> wurld`, paragraph(run('Hello '), field(run('Sec 1'), mark), run(' wurld'))],
+      ['after the field', `Hello <=Sec 1>${sign} wurld`, paragraph(run('Hello '), field(run('Sec 1')), mark, run(' wurld'))],
+      ['between two fields', `Hello <=Sec 1>${sign}<=Sec 1> wurld`, paragraph(run('Hello '), field(run('Sec 1')), mark, field(run('Sec 1')), run(' wurld'))],
+      ['before a field with no result', `Hello ${sign}<=> wurld`, paragraph(run('Hello '), mark, field(), run(' wurld'))],
+    ] as const) {
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.8.1
+      // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.13
+      // @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+      test(`${kind} ${place}`, async () => {
+        const { xml } = await compareBodies({ name: place, original: plain, revised });
+        expect(readingOrder(acceptAllChanges(xml))[0]).toBe(expected);
+      });
+    }
+  }
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.8.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.32
+  test('spelling markers before and after a tab', async () => {
+    const { xml } = await compareBodies({
+      name: 'tab',
+      original: paragraph(run('Iten'), '<w:r><w:tab/></w:r>', run('Clams')),
+      revised: paragraph(
+        marker('spellStart'), run('Item'), marker('spellEnd'), '<w:r><w:tab/></w:r>',
+        marker('spellStart'), run('Claims'), marker('spellEnd'),
+      ),
+    });
+    expect(readingOrder(acceptAllChanges(xml))[0]).toBe('~Item~|~Claims~');
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.8.1
+  test('a text divided beside a space keeps the space', () => {
+    const written = elements(parseXml(asBody('<w:p><w:r><w:t>The quick fox</w:t></w:r></w:p>')), 'p')[0]!;
+    const source = elements(parseXml(asBody(paragraph(run('The'), marker('spellStart'), run(' quick fox')))), 'p')[0]!;
+    placeSetAsideMarkers(written, setAsideMarkers(source));
+    expect(elements(written, 't').map((text) => [text.textContent, text.getAttribute('xml:space')]))
+      .toEqual([['The', null], [' quick fox', 'preserve']]);
+  });
+});
+
+describe('a header holding only markers', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.8.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.13
+  test('is a blank one', () => {
+    const header = (content: string): string => `<w:hdr xmlns:w="${W_NS}">${content}</w:hdr>`;
+    expect([MARKERS_ALONE, paragraph(run('Draft'))].map((content) => isBlankStoryPart(header(content)))).toEqual([true, false]);
+  });
+});
+
 describe('sequence matching pairs siblings by a key that steps over markers', () => {
   // Refinement repairs a wrong pair in a small gap, but not in one past its size limit.
   const key = (xml: string, name: string): string => alignmentKey(elements(parseXml(asBody(xml)), name)[0]!, new Map());
@@ -313,6 +445,16 @@ describe("a marker inside an input's own tracked change", () => {
         ]);
       expect(read(xml)).toEqual(read(asBody(body(''))));
       expect(revisions(xml).filter((entry) => /closing|signing|on|at/u.test(entry)).length).toBeGreaterThan(0);
+    });
+
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.8.1
+    test(`drops the markers only the original's copy of an earlier w:${kind} holds`, async () => {
+      const unmarked = content.replaceAll(marker('spellStart'), '').replaceAll(marker('spellEnd'), '');
+      const body = (held: string): string => paragraph(run('The parties agree '), earlier(kind, held), run(' on closing.'));
+      const { xml, stats } = await compareBodies({ name: kind, original: body(content), revised: body(unmarked) });
+      expect(elements(parseXml(xml), 'proofErr')).toEqual([]);
+      expect({ revisions: revisions(xml), statistics: nonZeroStatistics(stats) })
+        .toEqual({ revisions: revisions(asBody(body(unmarked))), statistics: {} });
     });
   }
 });

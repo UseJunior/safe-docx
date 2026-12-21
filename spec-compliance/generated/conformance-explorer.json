@@ -1864,7 +1864,7 @@
       },
       "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
       "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:proofErr",
-      "claimRationale": "Part 1 §17.13.8.1 defines `w:proofErr` as the start or end anchor of one\nspelling or grammar error an application found. The anchors show no reader\nanything, and Word rewrites them on save, so the comparison never reports one\nas a tracked change and matches the content on either side as if they were not\nthere. A paragraph holding only anchors compares as an empty one.\n\nIn a paragraph both documents have, the output keeps the revised document's\nanchors and drops the original's, so Reject All does not bring the original's\nback. A paragraph only one document has, a moved paragraph, and tracked\nchanges already in an input keep their anchors.",
+      "claimRationale": "Part 1 §17.13.8.1 defines `w:proofErr` as the start or end anchor of one\nspelling or grammar error an application found. The anchors show no reader\nanything, and Word rewrites them on save, so the comparison never reports one\nas a tracked change and matches the content on either side as if they were not\nthere. A paragraph holding only anchors compares as an empty one.\n\nIn a paragraph both documents have, the output keeps the revised document's\nanchors and drops the original's, so Reject All does not bring the original's\nback. The same holds inside a tracked change both documents already have. An\nanchor before a field stays before it, and one inside the field's result stays\ninside. A paragraph only one document has and a moved paragraph keep their\nanchors.",
       "evidence": [
         {
           "kind": "source",
