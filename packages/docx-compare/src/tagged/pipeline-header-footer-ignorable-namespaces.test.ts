@@ -226,4 +226,18 @@ describe('mc:Ignorable of the document a section sits in (#1977)', () => {
     expect(await listedChanges(await build(12240, ['x', 'y'], extension), await build(11906, ['x'], extension)))
       .toEqual([FIRST_SECTION]);
   });
+
+  // The section's own markup uses neither extension: only an element it sits in does.
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test('the section is listed when the document stops ignoring a namespace only w:body uses', async () => {
+    const markBody = async (document: Buffer): Promise<Buffer> => {
+      const archive = await DocxArchive.load(document);
+      const xml = await archive.getDocumentXml();
+      expect(xml).toContain('<w:body>');
+      archive.setDocumentXml(xml.replace('<w:body>', '<w:body y:mark="1">'));
+      return archive.save();
+    };
+    expect(await listedChanges(await markBody(await build(12240, ['x', 'y'])), await markBody(await build(11906, ['x']))))
+      .toEqual([FIRST_SECTION]);
+  });
 });
