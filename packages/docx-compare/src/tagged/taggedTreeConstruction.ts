@@ -192,10 +192,10 @@ export function alignmentKey(
     'bookmarkStart', 'bookmarkEnd', 'commentRangeStart', 'commentRangeEnd',
     'moveFromRangeStart', 'moveFromRangeEnd', 'moveToRangeStart', 'moveToRangeEnd',
   ]).has(element.localName);
-  // Empty structural records (bookmark/range boundaries, field characters,
-  // etc.) derive their identity from attributes and child
-  // topology. Treating them as interchangeable aligns unrelated IDs as a
-  // `both` node and leaks the revised marker into Reject All.
+  // Empty structural records (bookmark and range boundaries, field characters
+  // and the like) take their identity from their attributes and children.
+  // Treating them as interchangeable aligns unrelated IDs as a `both` node
+  // and leaks the revised marker into Reject All.
   return JSON.stringify([
     element.namespaceURI ?? '',
     element.localName ?? element.tagName,

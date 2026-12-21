@@ -4,7 +4,7 @@ import { canonicalNoteId } from './ancillaryFieldSafety.js';
 import { currentTimeBudget } from '../timeBudget.js';
 import { isReservedNoteEntry } from './reservedNoteEntry.js';
 import { rethrowIfAborting } from '../errors.js';
-import { serializeWithoutWordSaveMarkers, WORD_SAVE_MARKER_NAMES } from './wordSaveMarkers.js';
+import { removeWordSaveMarkers, WORD_SAVE_MARKER_NAMES } from './wordSaveMarkers.js';
 
 const W = OOXML.W_NS;
 const serializer = new XMLSerializer();
@@ -76,7 +76,8 @@ function definitionKey(entry: Element, relationships: Map<string, { key: string;
   };
   visit(copy);
   if (!comparable) return `<never matching ${neverMatchingSerial++}>`;
-  return JSON.stringify([serializeWithoutWordSaveMarkers(copy), resolved]);
+  removeWordSaveMarkers(copy);
+  return JSON.stringify([serializer.serializeToString(copy), resolved]);
 }
 
 async function readRelationships(archive: DocxArchive, kind: NoteKind): Promise<Map<string, { key: string; external: boolean }> | undefined> {

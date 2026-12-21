@@ -1,5 +1,6 @@
 import { XMLSerializer } from '@xmldom/xmldom';
 import { childElements, type WmlElement } from '@usejunior/docx-core';
+import { contentChildren } from './wordSaveMarkers.js';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const XML_NS = 'http://www.w3.org/XML/1998/namespace';
@@ -10,7 +11,7 @@ const XML_NS = 'http://www.w3.org/XML/1998/namespace';
  * structure) that two copies would duplicate.
  */
 const REPEATABLE_RUN_CONTENT = new Set([
-  'rPr', 't', 'tab', 'br', 'cr', 'noBreakHyphen', 'softHyphen', 'sym', 'ptab', 'lastRenderedPageBreak',
+  'rPr', 't', 'tab', 'br', 'cr', 'noBreakHyphen', 'softHyphen', 'sym', 'ptab',
 ]);
 
 /** Containers whose content model admits `w:ins` / `w:del` beside a run (EG_PContent). */
@@ -123,7 +124,7 @@ export function splitLayeredRunFormatting(
     const revisedRecords = childElements(properties).filter((child) => isW(child, 'rPrChange') && child !== record);
     if (!originalRecord && revisedRecords.length === 0) continue;
     const parent = run.parentNode as WmlElement | null;
-    const repeatable = childElements(run).every((child) =>
+    const repeatable = contentChildren(run).every((child) =>
       child.namespaceURI === W_NS && REPEATABLE_RUN_CONTENT.has(child.localName));
     if (!parent || !repeatable || !RUN_REVISION_PARENTS.has(parent.localName) || parent.namespaceURI !== W_NS) {
       // The original's record restores its rejected formatting; without one,

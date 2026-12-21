@@ -19,7 +19,7 @@ import {
   type SectPrBinding,
 } from '@usejunior/docx-core';
 import { canonicalNode } from './opaquePassthrough.js';
-import { removeWordSaveMarkers } from './wordSaveMarkers.js';
+import { isWordSaveMarker, removeWordSaveMarkers } from './wordSaveMarkers.js';
 import { createResolvedStoryReader, owningRelationshipsPath } from './storyRelationshipIdentity.js';
 import {
   groupElementsByTagNameNS,
@@ -3134,9 +3134,9 @@ function holdsLifecycleTrackableBlocks(partXml: string): boolean {
   if (root.getElementsByTagNameNS(OOXML.W_NS, 'dataBinding').length > 0) return false;
   const trackable = (container: Element): boolean => {
     const blocks = directChildElements(container).filter((element) =>
-      element.namespaceURI !== OOXML.W_NS ||
-      !['bookmarkStart', 'bookmarkEnd', 'permStart', 'permEnd', 'proofErr', 'sdtPr', 'sdtEndPr', 'customXmlPr']
-        .includes(element.localName));
+      !isWordSaveMarker(element) && (element.namespaceURI !== OOXML.W_NS ||
+      !['bookmarkStart', 'bookmarkEnd', 'permStart', 'permEnd', 'sdtPr', 'sdtEndPr', 'customXmlPr']
+        .includes(element.localName)));
     return blocks.every((element) => {
       if (element.namespaceURI !== OOXML.W_NS) return false;
       if (element.localName === 'p' || element.localName === 'tbl') return true;
