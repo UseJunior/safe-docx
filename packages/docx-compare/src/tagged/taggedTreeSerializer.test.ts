@@ -136,7 +136,7 @@ describe('tagged-tree shadow serializer', () => {
         author: 'Comparator', date: '2026-08-14T12:00:00Z',
       });
       // The first comparison identifier is above both inputs' identifiers.
-      await expect(allocateRevisionId(plan.revisionIds)).toBe(3);
+      await expect(allocateRevisionId(plan.comparison.context.idState)).toBe(3);
       expect(plan.entries.get(tree.children[0]!)?.originalStack).toEqual([
         { kind: 'w:ins', id: '1', author: 'Alice', date: '2026-08-01T00:00:00Z' },
       ]);

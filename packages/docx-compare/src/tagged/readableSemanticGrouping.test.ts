@@ -20,6 +20,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { XMLSerializer } from '@xmldom/xmldom';
 import { buildSyntheticDocx, DocxArchive, OOXML, parseXml } from '@usejunior/docx-core';
+import { createRevisionContext } from '@usejunior/docx-core/revisions';
 import { buildDocxFromBodyXml, completeField } from '../testing/ooxml-fixtures.js';
 import { compareDocuments, type CompareRevisionGrouping } from '../index.js';
 import {
@@ -521,8 +522,9 @@ describe('readable semantic grouping: created wrappers (#1911)', () => {
       `<${prefix}:r><${prefix}:t xml:space="preserve"> </${prefix}:t></${prefix}:r>${wrapper(2, 'two')}</${prefix}:p>`,
     );
     let next = 40;
+    const context = createRevisionContext({ author: 'Comparator', date: '2026-11-10T00:00:00Z' });
     expect(groupReadableSemanticRevisions(document.documentElement as never, {
-      allocateRevision: () => ({ id: next++, author: 'Comparator', date: '2026-11-10T00:00:00Z' }),
+      allocateRevision: () => ({ id: next++, context }),
       comparisonRevisionAttribute: 'data-cmp',
       operationProvenanceAttribute: 'data-op',
     })).toBe(1);

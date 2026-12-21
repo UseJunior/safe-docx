@@ -29,7 +29,7 @@ import { XMLSerializer } from '@xmldom/xmldom';
 import type { WmlElement } from '@usejunior/docx-core';
 import { childElements } from '@usejunior/docx-core';
 import { appendAll } from '@usejunior/docx-core';
-import { createTrackChangeWrapper } from './revisionWrapperEmission.js';
+import { createRevisionContainer, type RevisionContext } from '@usejunior/docx-core/revisions';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const XML_NS = 'http://www.w3.org/XML/1998/namespace';
@@ -37,8 +37,8 @@ const XML_NS = 'http://www.w3.org/XML/1998/namespace';
 /** Revision metadata for a wrapper the grouping has to create. */
 export interface ReadableGroupingRevision {
   id: number;
-  author: string;
-  date: string | null;
+  /** docx-core's revision context the wrapper is built from, with `id`. */
+  context: RevisionContext;
 }
 
 export interface ReadableSemanticGroupingOptions {
@@ -271,7 +271,7 @@ function emptyWrapper(
     return reuse;
   }
   const revision = options.allocateRevision();
-  const wrapper = createTrackChangeWrapper(owner, kind, revision.id, revision.author, revision.date);
+  const wrapper = createRevisionContainer(owner, kind, revision.context, { id: revision.id }) as WmlElement;
   wrapper.setAttribute(options.comparisonRevisionAttribute, '1');
   return wrapper;
 }

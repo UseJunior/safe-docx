@@ -4,7 +4,6 @@ import {
   REVISION_WRAPPER_ELEMENT_NAME_SET,
   reserveRevisionIds,
 } from '@usejunior/docx-core/revisions';
-import { formatRevisionDate } from './revisionWrapperEmission.js';
 import { XMLSerializer } from '@xmldom/xmldom';
 import {
   childElements,
@@ -678,7 +677,7 @@ export function buildTaggedTreePublication(
     constructed.tree,
     createPreservePlan(original, revised, constructed.tree, {
       author: input.author,
-      date: formatRevisionDate(input.date),
+      date: input.date,
     }, revisionIds),
     { moves: constructed.moves, retainComparisonRevisionMarkers: true, revisionGrouping: input.revisionGrouping },
   );

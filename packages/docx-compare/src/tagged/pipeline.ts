@@ -13,7 +13,6 @@ import {
   OOXML,
 } from '@usejunior/docx-core';
 import { DocxArchive, XmlPartParseError, countOperation } from '@usejunior/docx-core';
-import { formatRevisionDate } from './revisionWrapperEmission.js';
 import type {
   CompareResult,
   CompareStats,
@@ -151,6 +150,7 @@ import {
 import {
   allocateRevisionId,
   createRevisionIdState,
+  formatDate,
   reserveRevisionId,
   reserveRevisionIds,
 } from '@usejunior/docx-core/revisions';
@@ -505,7 +505,7 @@ function relationshipPartRelsPath(partPath: string): string {
  * unique, so the published document reads the same.
  */
 function comparisonRevisionPredicate(author: string, date: Date | null): (element: Element) => boolean {
-  const stamp = formatRevisionDate(date);
+  const stamp = date === null ? null : formatDate(date);
   return (element) => element.getAttribute('w:author') === author && (
     stamp === null ? !element.hasAttribute('w:date') : element.getAttribute('w:date') === stamp
   );
