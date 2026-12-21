@@ -151,6 +151,11 @@ import {
 import {
   allocateRevisionId,
   createRevisionIdState,
+  reserveRevisionId,
+  reserveRevisionIds,
+} from '@usejunior/docx-core/revisions';
+import {
+  holdsAnnotationIds,
   renumberDuplicateRevisionIds,
   renumberDuplicateRevisionIdsAcrossParts,
 } from './revisionMarkup.js';
@@ -535,10 +540,10 @@ function finalizeTaggedDocumentXml(
 ): string {
   const document = parseXml(documentXml);
   const root = document.documentElement;
-  const revisionIds = createRevisionIdState([root]);
   // A nested story's identifiers start above every identifier the package
   // already holds, so a repair here cannot reuse one from another part.
-  revisionIds.nextId = Math.max(revisionIds.nextId, minimumRevisionId);
+  const revisionIds = createRevisionIdState(minimumRevisionId);
+  reserveRevisionIds(revisionIds, root);
   enforceConsumerCompatibility(
     root,
     () => allocateRevisionId(revisionIds),
@@ -1868,22 +1873,31 @@ export function evaluateSafetyChecks(
   };
 }
 
-/** Build the authoritative result through the sole revised-base tagged construction. */
+/**
+ * The first identifier above every `w:id` written with the `w` prefix in the
+ * package's `word/*.xml` parts, by docx-core's reservation rule (canonical
+ * value; an identifier at or past 2^53 does not count). A text scan rather
+ * than a parse, because it runs once per nested story: an identifier it
+ * misses (another prefix) is still made unique by
+ * {@link renumberDuplicateRevisionIdsAcrossParts} at the end.
+ *
+ * {@link holdsAnnotationIds} selects the parts.
+ */
 async function firstAvailablePackageRevisionId(document: Buffer): Promise<number> {
   const archive = await DocxArchive.load(document);
-  let maximum = -1;
+  const state = createRevisionIdState();
   for (const path of archive.listFiles()) {
-    if (!/^word\/.*\.xml$/u.test(path)) continue;
+    if (!holdsAnnotationIds(path)) continue;
     const xml = await archive.getFile(path);
     if (!xml) continue;
-    for (const match of xml.matchAll(/\bw:id\s*=\s*["'](\d+)["']/gu)) {
-      const value = Number(match[1]);
-      if (Number.isSafeInteger(value)) maximum = Math.max(maximum, value);
+    for (const match of xml.matchAll(/\bw:id\s*=\s*(?:"([^"]*)"|'([^']*)')/gu)) {
+      reserveRevisionId(state, match[1] ?? match[2]!);
     }
   }
-  return maximum + 1;
+  return state.nextId;
 }
 
+/** Build the authoritative result through the sole revised-base tagged construction. */
 async function compareDocumentsTaggedCore(
   original: Buffer,
   revised: Buffer,

@@ -9,10 +9,16 @@ import {
   wrapElement,
 } from '@usejunior/docx-core';
 import {
+  allocateRevisionId,
+  canonicalRevisionId,
+  createRevisionContainer,
+  createRevisionContext,
+  createRevisionIdState,
   REVISION_ANNOTATION_ELEMENT_NAMES,
   REVISION_WRAPPER_ELEMENT_NAMES,
+  reserveRevisionIds,
+  type RevisionContext,
 } from '@usejunior/docx-core/revisions';
-import { createTrackChangeWrapper } from './revisionWrapperEmission.js';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const SYNTHETIC_DOC = parseXml(
@@ -30,61 +36,38 @@ function createRevisionElement(tag: string, attrs?: Record<string, string>): Ele
   return element;
 }
 
-export interface RevisionIdState {
-  nextId: number;
-  /** Canonical decimal identities already present or allocated in this output. */
-  usedRevisionIds: Set<string>;
-  /** Track which run elements have already been wrapped. */
+/**
+ * What one lifecycle-marking pass (a note, text-box or header/footer story
+ * marked inserted or deleted whole) writes its revisions with, and the runs it
+ * has already wrapped.
+ */
+export interface RevisionMarkingPass {
+  /**
+   * docx-core's revision context: the author, the `w:date` (none for a
+   * dateless comparison) and the identifier state every revision of the pass
+   * is allocated from.
+   */
+  context: RevisionContext;
+  /** Runs this pass has wrapped: a run is wrapped once per pass. */
   wrappedRuns: Set<Element>;
 }
 
-export function createRevisionIdState(preservedRoots: readonly Element[] = []): RevisionIdState {
-  const state: RevisionIdState = {
-    nextId: 1,
-    usedRevisionIds: new Set(),
-    wrappedRuns: new Set(),
-  };
-  for (const root of preservedRoots) seedRevisionIdsFromMarkup(state, root);
-  return state;
-}
-
-function canonicalDecimalId(value: string): string | null {
-  const collapsed = value.trim();
-  if (!/^[+-]?\d+$/.test(collapsed)) return null;
-  try {
-    return BigInt(collapsed).toString();
-  } catch {
-    return null;
-  }
-}
-
 /**
- * Reserve every numeric `w:id` in markup that can survive into the comparison
- * output. Numeric aliases such as `1`, `01`, and `+1` reserve one identity.
- *
- * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.23
- * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.24
- * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.27
- * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.28
- * @see https://github.com/UseJunior/safe-docx/issues/446
+ * A marking pass whose identifiers start above every numeric `w:id` under
+ * `reservedRoots` and at or above `floor` (an identifier the package already
+ * holds up to, from parts that are not parsed here). `date` is written as
+ * docx-core's revision context writes it: a `Date` formatted, a string as
+ * given, `null` for none.
  */
-export function seedRevisionIdsFromMarkup(state: RevisionIdState, root: Element): void {
-  const visit = (element: Element): void => {
-    const rawId = element.getAttribute('w:id');
-    if (rawId !== null) {
-      const canonical = canonicalDecimalId(rawId);
-      if (canonical !== null) state.usedRevisionIds.add(canonical);
-    }
-    for (const child of childElements(element)) visit(child);
-  };
-  visit(root);
-}
-
-export function allocateRevisionId(state: RevisionIdState): number {
-  while (state.usedRevisionIds.has(String(state.nextId))) state.nextId++;
-  const id = state.nextId++;
-  state.usedRevisionIds.add(String(id));
-  return id;
+export function createRevisionMarkingPass(
+  author: string,
+  date: Date | string | null,
+  reservedRoots: readonly Node[],
+  floor = 1,
+): RevisionMarkingPass {
+  const idState = createRevisionIdState(floor);
+  reserveRevisionIds(idState, ...reservedRoots);
+  return { context: createRevisionContext({ author, date, idState }), wrappedRuns: new Set() };
 }
 
 /** Elements that each carry one revision identifier; see `REVISION_ANNOTATION_ELEMENT_NAMES`. */
@@ -111,7 +94,7 @@ export function collectRevisionAnnotations(root: Element): Array<{ element: Elem
     if (element.namespaceURI === W_NS) {
       const name = element.localName;
       const raw = element.getAttributeNS(W_NS, 'id') ?? '';
-      const id = canonicalDecimalId(raw) ?? raw;
+      const id = canonicalRevisionId(raw) ?? raw;
       if (REVISION_ANNOTATION_LOCAL_NAMES.has(name)) {
         const entry = { element, ends: [] as Element[] };
         out.push(entry);
@@ -176,7 +159,7 @@ interface IdentifiedAnnotation {
 function revisionAnnotationsWithIds(root: Element): IdentifiedAnnotation[] {
   return collectRevisionAnnotations(root).flatMap(({ element, ends }) => {
     const raw = element.getAttributeNS(W_NS, 'id');
-    return raw === null ? [] : [{ element, ends, id: canonicalDecimalId(raw) ?? raw }];
+    return raw === null ? [] : [{ element, ends, id: canonicalRevisionId(raw) ?? raw }];
   });
 }
 
@@ -215,6 +198,20 @@ const XML_DECLARATION = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 
 const MAIN_STORY_PART = 'word/document.xml';
 const PACKAGE_RELATIONSHIPS_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
+/** The web settings part, the main document's or the glossary's. */
+const WEB_SETTINGS_PART = /\/webSettings\d*\.xml$/iu;
+
+/**
+ * Whether a package part's `w:id` values count when a new revision identifier
+ * is picked: every `word/*.xml` part except web settings. The `w:div`
+ * identifiers there describe HTML div elements, not annotations, and Word
+ * writes them as large random numbers, so counting them would lift every new
+ * revision identifier toward 2^31.
+ */
+export function holdsAnnotationIds(path: string): boolean {
+  return /^word\/.*\.xml$/u.test(path) && !WEB_SETTINGS_PART.test(path);
+}
+
 /** Conventional names of the story parts other than the main story. */
 const REVISION_STORY_PART = /^word\/(header\d*|footer\d*|footnotes|endnotes|comments)\.xml$/u;
 /** Relationship types of the main story's parts that hold their own stories. */
@@ -267,26 +264,16 @@ export async function renumberDuplicateRevisionIdsAcrossParts(
 ): Promise<Buffer> {
   const archive = await DocxArchive.load(document);
   const parts: Array<{ path: string; root: Element }> = [];
-  const state = createRevisionIdState();
   for (const path of await revisionStoryPartPaths(archive)) {
     const xml = await archive.getFile(path);
     if (xml === null) continue;
-    const root = parseXml(xml).documentElement;
-    seedRevisionIdsFromMarkup(state, root);
-    parts.push({ path, root });
+    parts.push({ path, root: parseXml(xml).documentElement });
   }
-  // Fresh identifiers go above the largest one held, counting only those a
-  // number can hold exactly: an identifier at or past 2^53 cannot collide
-  // with one allocated below it, and the reservation set compares exact
-  // decimal strings. If even the largest exact identifier leaves too little
-  // room, allocation fills gaps from 1 instead; it still skips every held one.
+  // docx-core's state: fresh identifiers go above every numeric `w:id` the
+  // parts hold and skip every held one, restarting from 1 at the 2^53 ceiling.
+  const state = createRevisionIdState();
+  reserveRevisionIds(state, ...parts.map(({ root }) => root));
   const annotations = parts.flatMap(({ root }) => revisionAnnotationsWithIds(root));
-  let maximum = 0;
-  for (const id of state.usedRevisionIds) {
-    const value = Number(id);
-    if (Number.isSafeInteger(value) && value > maximum) maximum = value;
-  }
-  state.nextId = maximum < Number.MAX_SAFE_INTEGER - annotations.length ? maximum + 1 : 1;
   // One pass over every part in order, so the comparison's own revisions keep
   // their identifiers against a copy in any part.
   const renumbered = renumberAnnotations(annotations, () => allocateRevisionId(state), { keep });
@@ -322,38 +309,26 @@ export type TrackChangeTag = 'w:ins' | 'w:del' | 'w:moveFrom' | 'w:moveTo';
 export interface WrapRunOptions {
   run: Element;
   tagName: TrackChangeTag;
-  author: string;
-  /** The `w:date` to write, or `null` for none (see `formatRevisionDate`). */
-  dateStr: string | null;
-  state: RevisionIdState;
+  /** The pass the wrapper belongs to: its author, date and identifiers. */
+  pass: RevisionMarkingPass;
   convertTextToDelText?: boolean;
 }
 
 export function wrapRunWithTrackChange(options: WrapRunOptions): boolean {
-  const {
-    run,
-    tagName,
-    author,
-    dateStr,
-    state,
-    convertTextToDelText = false,
-  } = options;
-  if (state.wrappedRuns.has(run) || !run.parentNode) return false;
+  const { run, tagName, pass, convertTextToDelText = false } = options;
+  if (pass.wrappedRuns.has(run) || !run.parentNode) return false;
 
   if (convertTextToDelText) convertToDeletedText(run);
   const kind = tagName.slice(2) as 'ins' | 'del' | 'moveFrom' | 'moveTo';
-  const wrapper = createTrackChangeWrapper(run.ownerDocument!, kind, allocateRevisionId(state), author, dateStr);
-  wrapElement(run, wrapper);
-  state.wrappedRuns.add(run);
+  wrapElement(run, createRevisionContainer(run.ownerDocument!, kind, pass.context));
+  pass.wrappedRuns.add(run);
   return true;
 }
 
 export function addParagraphMarkRevisionMarker(
   paragraph: Element,
   markerTag: 'w:ins' | 'w:del',
-  author: string,
-  dateStr: string | null,
-  state: RevisionIdState,
+  pass: RevisionMarkingPass,
 ): void {
   let paragraphProperties = findChildByTagName(paragraph, 'w:pPr');
   if (!paragraphProperties) {
@@ -372,24 +347,19 @@ export function addParagraphMarkRevisionMarker(
     paragraphProperties.insertBefore(runProperties, insertBefore);
   }
 
+  const { context } = pass;
   if (existingMarker) {
-    existingMarker.setAttribute('w:author', author);
-    if (dateStr === null) existingMarker.removeAttribute('w:date');
-    else existingMarker.setAttribute('w:date', dateStr);
+    existingMarker.setAttribute('w:author', context.author);
+    if (context.date === undefined) existingMarker.removeAttribute('w:date');
+    else existingMarker.setAttribute('w:date', context.date);
     if (!existingMarker.getAttribute('w:id')) {
-      existingMarker.setAttribute('w:id', String(allocateRevisionId(state)));
+      existingMarker.setAttribute('w:id', String(allocateRevisionId(context.idState)));
     }
     placeParagraphMarkRevisionMarker(runProperties, existingMarker, markerTag);
     return;
   }
 
-  const marker = createTrackChangeWrapper(
-    paragraph.ownerDocument!,
-    markerTag === 'w:ins' ? 'ins' : 'del',
-    allocateRevisionId(state),
-    author,
-    dateStr,
-  );
+  const marker = createRevisionContainer(paragraph.ownerDocument!, markerTag === 'w:ins' ? 'ins' : 'del', context);
   placeParagraphMarkRevisionMarker(runProperties, marker, markerTag);
 }
 

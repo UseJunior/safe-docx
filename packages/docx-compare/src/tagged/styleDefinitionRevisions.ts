@@ -1,7 +1,14 @@
 import { DocxArchive, OOXML, findRelatedPartPath, parseXml, serializeXml } from '@usejunior/docx-core';
 import type { UnrepresentedChange, UnrepresentedStyleChange } from '../compare-types.js';
-import { allocateRevisionId, createRevisionIdState, revisionStoryPartPaths, type RevisionIdState } from './revisionMarkup.js';
-import { createPropertyChangeRecordWith, formatRevisionDate } from './revisionWrapperEmission.js';
+import {
+  allocateRevisionId,
+  createPropertyChangeRecord,
+  createRevisionContext,
+  createRevisionIdState,
+  reserveRevisionIds,
+  type RevisionIdState,
+} from '@usejunior/docx-core/revisions';
+import { revisionStoryPartPaths } from './revisionMarkup.js';
 
 const W = OOXML.W_NS;
 const STYLES_RELATIONSHIP_TYPE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles';
@@ -190,19 +197,21 @@ export async function writeDefinitionRecords(
 ): Promise<Buffer> {
   const root = partDocument.documentElement;
   adoptMarkupCompatibility(originalRoot, root, pending.map(({ source }) => 'carried' in source ? source.carried : source.snapshot));
-  const ids = await definitionRecordIdState(archive, partPath, root, pending.length);
-  const date = formatRevisionDate(options.date ?? null);
+  const context = createRevisionContext({
+    author: options.author,
+    date: options.date ?? null,
+    idState: await definitionRecordIdState(archive, partPath, root),
+  });
   for (const { host, slot, source } of pending) {
     const container = ensureContainer(host, slot);
     const stale = wChild(container, slot.change);
     if (stale) container.removeChild(stale);
-    const id = allocateRevisionId(ids);
     let record: Element;
     if ('carried' in source) {
       record = source.carried;
-      record.setAttributeNS(W, 'w:id', String(id));
+      record.setAttributeNS(W, 'w:id', String(allocateRevisionId(context.idState)));
     } else {
-      record = createPropertyChangeRecordWith(partDocument, slot.change, id, options.author, date);
+      record = createPropertyChangeRecord(partDocument, slot.change, context);
       record.appendChild(source.snapshot);
     }
     container.appendChild(record);
@@ -364,39 +373,26 @@ export async function definitionPartPaths(archive: DocxArchive): Promise<string[
  * The identifier state new definition records in the part at `partPath`
  * (read from `root`) are allocated from. Revision identifiers are unique
  * across the package, so every numeric `w:id` in the stories and in the
- * definition parts is held, read through the parser so any legal spelling of
- * the attribute (quote style, prefix, a signed or zero-padded number) counts
- * by its value. The first identifier is one above the highest held; when the
- * `count` new identifiers would not fit below 2^53 there, allocation fills
- * gaps from 1 instead, skipping every held identifier (ST_DecimalNumber is
- * xsd:integer, and held identifiers can lie past Number's safe range).
+ * definition parts is reserved through docx-core's rule, read through the
+ * parser so any legal spelling of the attribute (quote style, prefix, a
+ * signed or zero-padded number) counts by its value: identifiers go above the
+ * highest one held below 2^53 and restart from 1, skipping every held one, at
+ * the ceiling.
  */
 async function definitionRecordIdState(
   archive: DocxArchive,
   partPath: string,
   root: Element,
-  count: number,
 ): Promise<RevisionIdState> {
   const paths = [...await revisionStoryPartPaths(archive), ...await definitionPartPaths(archive), partPath];
   const state = createRevisionIdState();
-  let maximum = 0n;
   for (const path of new Set(paths)) {
     const partRoot = path === partPath ? root : await (async () => {
       const xml = await archive.getFile(path);
       return xml === null ? null : parseXml(xml).documentElement;
     })();
-    if (!partRoot) continue;
-    for (const element of [partRoot, ...Array.from(partRoot.getElementsByTagName('*'))]) {
-      const value = element.getAttributeNS(W, 'id');
-      if (!value) continue;
-      const digits = value.trim().replace(/^\+/u, '');
-      if (!/^-?\d+$/u.test(digits)) continue;
-      const numeric = BigInt(digits);
-      state.usedRevisionIds.add(numeric.toString());
-      if (numeric > maximum) maximum = numeric;
-    }
+    if (partRoot) reserveRevisionIds(state, partRoot);
   }
-  state.nextId = maximum < BigInt(Number.MAX_SAFE_INTEGER - count) ? Number(maximum) + 1 : 1;
   return state;
 }
 

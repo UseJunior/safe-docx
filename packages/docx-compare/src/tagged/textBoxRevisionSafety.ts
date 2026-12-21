@@ -1,5 +1,8 @@
 import { createHash, RUN_PROPERTY_FRIENDLY_NAMES } from '@usejunior/docx-core';
 import {
+  buildRPrChangeElement,
+  createPropertyChangeRecord,
+  createRevisionContainer,
   REVISION_WRAPPER_ELEMENT_NAME_SET,
   TRACKED_CHANGE_ELEMENT_NAMES,
 } from '@usejunior/docx-core/revisions';
@@ -49,8 +52,9 @@ import {
 } from './sectionAlignedStoryPairing.js';
 import {
   addParagraphMarkRevisionMarker,
-  allocateRevisionId,
-  createRevisionIdState,
+  createRevisionMarkingPass,
+  holdsAnnotationIds,
+  type RevisionMarkingPass,
   wrapRunWithTrackChange,
 } from './revisionMarkup.js';
 import { importRelationshipTarget } from './relationshipIdCollision.js';
@@ -60,12 +64,6 @@ import type { UnrepresentedChange, UnrepresentedDrawingChange } from '../compare
 import { ComparisonError } from '../errors.js';
 import { compareCodeUnits } from '@usejunior/docx-core';
 import { appendAll, maxOf } from '@usejunior/docx-core';
-import {
-  createPropertyChangeRecordWith,
-  createRunPropertyChangeRecord,
-  createTrackChangeWrapper,
-  formatRevisionDate,
-} from './revisionWrapperEmission.js';
 
 const WORD_2010_NS = 'http://schemas.microsoft.com/office/word/2010/wordml';
 const VML_NS = 'urn:schemas-microsoft-com:vml';
@@ -4897,7 +4895,7 @@ export async function markTrackedTextBoxLifecycles(
   const preservedRoots: Element[] = [];
   const marked = new Set(stories.map(({ path }) => path));
   for (const path of archive.listFiles()) {
-    if (!/^word\/.*\.xml$/u.test(path) || marked.has(path)) continue;
+    if (!holdsAnnotationIds(path) || marked.has(path)) continue;
     const xml = await archive.getFile(path);
     if (!xml) continue;
     try {
@@ -4906,12 +4904,10 @@ export async function markTrackedTextBoxLifecycles(
       // Non-WordprocessingML extension parts are irrelevant to revision IDs.
     }
   }
-  const state = createRevisionIdState([
+  const pass = createRevisionMarkingPass(author, date, [
     ...stories.map(({ document }) => document.documentElement),
     ...preservedRoots,
-  ]);
-  state.nextId = Math.max(state.nextId, minimumRevisionId);
-  const dateString = formatRevisionDate(date);
+  ], minimumRevisionId);
   let insertedParagraphs = 0;
   let deletedParagraphs = 0;
   for (const { path, document, trackedBoxes } of stories) {
@@ -4920,7 +4916,7 @@ export async function markTrackedTextBoxLifecycles(
       const markerTag = anchorRevisionWrapper(textBox) === 'ins' ? 'w:ins' : 'w:del';
       const paragraphs = Array.from(textBox.getElementsByTagNameNS(OOXML.W_NS, 'p'));
       for (const paragraph of paragraphs) {
-        markLifecycleParagraph(paragraph, markerTag, author, dateString, state);
+        markLifecycleParagraph(paragraph, markerTag, pass);
       }
       if (!rendered.has(textBox)) continue;
       if (markerTag === 'w:ins') insertedParagraphs += paragraphs.length;
@@ -4969,17 +4965,9 @@ function hasRevisionWrapperAncestor(element: Element, stopAt: Element): boolean 
 function markLifecycleParagraph(
   paragraph: Element,
   markerTag: 'w:ins' | 'w:del',
-  author: string,
-  dateString: string | null,
-  state: ReturnType<typeof createRevisionIdState>,
+  pass: RevisionMarkingPass,
 ): void {
-  addParagraphMarkRevisionMarker(
-    paragraph,
-    markerTag,
-    author,
-    dateString,
-    state,
-  );
+  addParagraphMarkRevisionMarker(paragraph, markerTag, pass);
   // A simple field is paragraph content, which a run revision cannot hold,
   // and a reader shows its result whether or not the field caches one (a
   // footer's bare `<w:fldSimple w:instr="PAGE"/>` shows the page number).
@@ -5001,9 +4989,7 @@ function markLifecycleParagraph(
     wrapRunWithTrackChange({
       run,
       tagName: markerTag,
-      author,
-      dateStr: dateString,
-      state,
+      pass,
       convertTextToDelText: markerTag === 'w:del',
     });
   }
@@ -5129,9 +5115,7 @@ function finalStoryParagraph(container: Element): Element | undefined {
 function trackFinalParagraphPropertiesAgainstBlank(
   body: Element,
   markerTag: 'w:ins' | 'w:del',
-  author: string,
-  dateString: string | null,
-  state: ReturnType<typeof createRevisionIdState>,
+  pass: RevisionMarkingPass,
 ): void {
   const paragraph = finalStoryParagraph(body);
   if (!paragraph) return;
@@ -5170,11 +5154,11 @@ function trackFinalParagraphPropertiesAgainstBlank(
       if (markerTag === 'w:del') {
         for (const element of formatting) prior.appendChild(element);
       }
-      container.appendChild(createRunPropertyChangeRecord(prior, allocateRevisionId(state), author, dateString));
+      container.appendChild(buildRPrChangeElement(prior, pass.context));
       return;
     }
     // The only other record is the paragraph properties' w:pPrChange.
-    const change = createPropertyChangeRecordWith(document, 'pPrChange', allocateRevisionId(state), author, dateString);
+    const change = createPropertyChangeRecord(document, 'pPrChange', pass.context);
     const prior = document.createElementNS(OOXML.W_NS, `w:${priorName}`);
     if (markerTag === 'w:del') {
       for (const element of formatting) prior.appendChild(element);
@@ -5219,9 +5203,7 @@ function trackFinalParagraphPropertiesAgainstBlank(
 function markLifecycleRow(
   row: Element,
   markerTag: 'w:ins' | 'w:del',
-  author: string,
-  dateString: string | null,
-  state: ReturnType<typeof createRevisionIdState>,
+  pass: RevisionMarkingPass,
 ): boolean {
   const document = row.ownerDocument!;
   const isW = (element: Element, ...names: string[]): boolean =>
@@ -5235,7 +5217,7 @@ function markLifecycleRow(
     row.insertBefore(properties, after ?? null);
   }
   if (directChildElements(properties).some((element) => isW(element, kind))) return false;
-  const marker = createTrackChangeWrapper(document, kind, allocateRevisionId(state), author, dateString);
+  const marker = createRevisionContainer(document, kind, pass.context);
   const boundary = directChildElements(properties).find((element) =>
     kind === 'ins' ? isW(element, 'del', 'trPrChange') : isW(element, 'trPrChange'));
   properties.insertBefore(marker, boundary ?? null);
@@ -5484,9 +5466,7 @@ function finishReplacementFinalParagraph(
   body: Element,
   deleted: Element | undefined,
   inserted: Element | undefined,
-  author: string,
-  dateString: string | null,
-  state: ReturnType<typeof createRevisionIdState>,
+  pass: RevisionMarkingPass,
 ): void {
   const isW = (element: Element | undefined, ...names: string[]): element is Element =>
     !!element && element.namespaceURI === OOXML.W_NS && names.includes(element.localName);
@@ -5499,7 +5479,7 @@ function finishReplacementFinalParagraph(
     if (directChildElements(mark).length === 0) properties.removeChild(mark);
   };
   if (isW(deleted, 'p') && isW(inserted, 'p')) {
-    joinReplacementFinalParagraph(deleted, inserted, author, dateString, state);
+    joinReplacementFinalParagraph(deleted, inserted, pass);
   } else if (isW(deleted, 'p')) {
     // After the inserted half's closing table, in whatever holds it.
     if (inserted?.parentNode && inserted.parentNode !== body) {
@@ -5508,10 +5488,10 @@ function finishReplacementFinalParagraph(
       body.insertBefore(deleted, end);
     }
     unmark(deleted, 'del');
-    trackFinalParagraphPropertiesAgainstBlank(body, 'w:del', author, dateString, state);
+    trackFinalParagraphPropertiesAgainstBlank(body, 'w:del', pass);
   } else if (isW(inserted, 'p')) {
     unmark(inserted, 'ins');
-    trackFinalParagraphPropertiesAgainstBlank(body, 'w:ins', author, dateString, state);
+    trackFinalParagraphPropertiesAgainstBlank(body, 'w:ins', pass);
   }
 }
 
@@ -5532,9 +5512,7 @@ function finishReplacementFinalParagraph(
 function joinReplacementFinalParagraph(
   deleted: Element | undefined,
   inserted: Element | undefined,
-  author: string,
-  dateString: string | null,
-  state: ReturnType<typeof createRevisionIdState>,
+  pass: RevisionMarkingPass,
 ): void {
   const isW = (element: Element | undefined, ...names: string[]): element is Element =>
     !!element && element.namespaceURI === OOXML.W_NS && names.includes(element.localName);
@@ -5562,7 +5540,7 @@ function joinReplacementFinalParagraph(
     mark ? directChildElements(mark).filter((element) => !isW(element, 'ins', 'del')) : [];
   const fingerprint = (elements: Element[]): string => elements.map(canonicalNode).join('');
   const change = (prior: Element[]): Element => {
-    const record = createPropertyChangeRecordWith(document, 'pPrChange', allocateRevisionId(state), author, dateString);
+    const record = createPropertyChangeRecord(document, 'pPrChange', pass.context);
     const snapshot = document.createElementNS(OOXML.W_NS, 'w:pPr');
     for (const element of prior) snapshot.appendChild(document.importNode(element, true));
     record.appendChild(snapshot);
@@ -5587,7 +5565,7 @@ function joinReplacementFinalParagraph(
     }
     const snapshot = document.createElementNS(OOXML.W_NS, 'w:rPr');
     for (const element of priorMark) snapshot.appendChild(document.importNode(element, true));
-    mark.appendChild(createRunPropertyChangeRecord(snapshot, allocateRevisionId(state), author, dateString));
+    mark.appendChild(buildRPrChangeElement(snapshot, pass.context));
   }
   if (mark && directChildElements(mark).length === 0) insertedProperties.removeChild(mark);
   // CT_PPr: the CT_PPrBase properties and the mark's w:rPr, then w:pPrChange.
@@ -5643,7 +5621,7 @@ async function markLifecycleAncillaryStoryParagraphs(
   const preservedArchive = await DocxArchive.load(preservedPackage);
   const preservedRoots: Element[] = [document.documentElement];
   for (const path of preservedArchive.listFiles()) {
-    if (!/^word\/.*\.xml$/u.test(path)) continue;
+    if (!holdsAnnotationIds(path)) continue;
     const xml = await preservedArchive.getFile(path);
     if (!xml) continue;
     try {
@@ -5652,9 +5630,7 @@ async function markLifecycleAncillaryStoryParagraphs(
       // Non-WordprocessingML extension parts are irrelevant to revision IDs.
     }
   }
-  const state = createRevisionIdState(preservedRoots);
-  state.nextId = Math.max(state.nextId, minimumRevisionId);
-  const dateString = formatRevisionDate(date);
+  const pass = createRevisionMarkingPass(author, date, preservedRoots, minimumRevisionId);
   // Nested text-box paragraphs are marked on their own; every other paragraph
   // in the story (direct, table cell, block-level sdt) is marked here and
   // counted as one represented range. Every table row, nested ones included,
@@ -5670,19 +5646,19 @@ async function markLifecycleAncillaryStoryParagraphs(
       ]) {
         if (hasAncestorBelow(paragraph, body, 'txbxContent')) continue;
         paragraphs += 1;
-        markLifecycleParagraph(paragraph, tag, author, dateString, state);
+        markLifecycleParagraph(paragraph, tag, pass);
         for (const textBox of Array.from(
           paragraph.getElementsByTagNameNS(OOXML.W_NS, 'txbxContent'),
         )) {
           for (const nestedParagraph of Array.from(
             textBox.getElementsByTagNameNS(OOXML.W_NS, 'p'),
           )) {
-            markLifecycleParagraph(nestedParagraph, tag, author, dateString, state);
+            markLifecycleParagraph(nestedParagraph, tag, pass);
           }
         }
       }
       for (const row of Array.from(block.getElementsByTagNameNS(OOXML.W_NS, 'tr'))) {
-        if (markLifecycleRow(row, tag, author, dateString, state)) rows += 1;
+        if (markLifecycleRow(row, tag, pass)) rows += 1;
       }
     }
     return { paragraphs, rows };
@@ -5738,10 +5714,10 @@ async function markLifecycleAncillaryStoryParagraphs(
     const [deletedClosing, insertedClosing] = markerTag === 'w:del'
       ? [storyClosing, closing(imported)]
       : [closing(imported), storyClosing];
-    finishReplacementFinalParagraph(body, deletedClosing, insertedClosing, author, dateString, state);
+    finishReplacementFinalParagraph(body, deletedClosing, insertedClosing, pass);
   }
   if (options.blankFinalParagraph) {
-    trackFinalParagraphPropertiesAgainstBlank(body, markerTag, author, dateString, state);
+    trackFinalParagraphPropertiesAgainstBlank(body, markerTag, pass);
   }
   archive.setDocumentXml(serializer.serializeToString(document));
   return {

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
-import { createRevisionIdState, wrapRunWithTrackChange } from './revisionMarkup.js';
+import { createRevisionMarkingPass, wrapRunWithTrackChange } from './revisionMarkup.js';
 import fc from 'fast-check';
 import { XMLSerializer } from '@xmldom/xmldom';
 import { parseXml } from '@usejunior/docx-core';
@@ -50,9 +50,9 @@ describe('tagged-tree shadow serializer', () => {
       `<w:p>${completeField(' REF Target ', 'Inside')}</w:p></w:txbxContent></wps:txbx><wps:bodyPr/></wps:wsp>` +
       '</a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>',
     );
-    const state = createRevisionIdState();
+    const pass = createRevisionMarkingPass('T', '2026-09-15T00:00:00Z', []);
     const remove = (run: Element) => wrapRunWithTrackChange({
-      run, state, author: 'T', dateStr: '2026-09-15T00:00:00Z', tagName: 'w:del', convertTextToDelText: true,
+      run, pass, tagName: 'w:del', convertTextToDelText: true,
     });
     expect(remove(body.getElementsByTagNameNS(W_NS, 'r')[0]!)).toBe(true);
     for (const [live, deleted] of [['instrText', 'delInstrText'], ['t', 'delText']] as const) {
@@ -2393,9 +2393,9 @@ describe('serializer paragraph-property change records (#1911)', () => {
     // The kept w:rPrChange holds id 9, so the pending w:ins is renumbered.
     expect(paragraphSummary(sameDocument)).toEqual([
       'Same|jc=center|mark=|pPrChange=12[jc=left,rPrChange#9]|wrappers=',
-      'Tail pending|jc=|mark=|pPrChange=|wrappers=ins#1',
+      'Tail pending|jc=|mark=|pPrChange=|wrappers=ins#13',
     ]);
-    expect(sha256(sameDocument)).toBe('534ff712bab43c1b4f6afaff39c1cfe098703ae841393c8b98f212572ae24c23');
+    expect(sha256(sameDocument)).toBe('5b9d5027810a8e5a7a496bc3117f41ac8603a3e915c28df2548d6b50596dbd21');
     const differentDocuments = await documentXml(
       paragraph('Same', `${left}${rPrChangeWithId(9)}`) + pending(4),
       paragraph('Same', center) + pending(9),
@@ -2403,9 +2403,10 @@ describe('serializer paragraph-property change records (#1911)', () => {
     expect(paragraphSummary(differentDocuments)).toEqual([
       'Same|jc=center|mark=|pPrChange=12[jc=left,rPrChange#9]|wrappers=',
       // The original's pending w:ins keeps id 4. The revised document's would
-      // collide with the kept w:rPrChange's id 9, so it is renumbered to 1.
-      'Tail pendingpending|jc=|mark=|pPrChange=|wrappers=del#18>ins#4,ins#19>ins#1',
+      // collide with the kept w:rPrChange's id 9, so it is renumbered above
+      // every id the story holds.
+      'Tail pendingpending|jc=|mark=|pPrChange=|wrappers=del#18>ins#4,ins#19>ins#20',
     ]);
-    expect(sha256(differentDocuments)).toBe('8f4e2255890f8896b2bc15d0d61b1b3a2a7433c625e599a4a66db00b1cde3a88');
+    expect(sha256(differentDocuments)).toBe('aaf70b6a5fdd0d97de1a0332570e61ded29736822eb17a48548706a8efc560e6');
   });
 });

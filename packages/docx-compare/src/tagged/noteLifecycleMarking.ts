@@ -1,9 +1,13 @@
 import { XMLSerializer } from '@xmldom/xmldom';
 import { DocxArchive, OOXML, parseXml } from '@usejunior/docx-core';
-import { formatRevisionDate } from './revisionWrapperEmission.js';
 import { AncillaryStorySafetyError, canonicalNoteId } from './ancillaryFieldSafety.js';
 import { separateRepeatedNoteReferences } from './noteReferenceIdentity.js';
-import { createRevisionIdState, wrapRunWithTrackChange } from './revisionMarkup.js';
+import {
+  createRevisionMarkingPass,
+  holdsAnnotationIds,
+  type RevisionMarkingPass,
+  wrapRunWithTrackChange,
+} from './revisionMarkup.js';
 import { recordDegradation } from '../degradations.js';
 
 const serializer = new XMLSerializer();
@@ -141,9 +145,7 @@ const INSERTION_WRAPPERS = new Set(['ins', 'moveTo']);
 function markLifecycleNoteRuns(
   entry: Element,
   markerTag: 'w:ins' | 'w:del',
-  author: string,
-  dateString: string | null,
-  state: ReturnType<typeof createRevisionIdState>,
+  pass: RevisionMarkingPass,
 ): void {
   // Document order visits the carrier first. Its wrapper cannot own the
   // deleted text or instruction runs in a nested text box story.
@@ -164,9 +166,7 @@ function markLifecycleNoteRuns(
     wrapRunWithTrackChange({
       run: outermostEarlierDeletion ?? run,
       tagName: markerTag,
-      author,
-      dateStr: dateString,
-      state,
+      pass,
       convertTextToDelText: markerTag === 'w:del',
     });
   }
@@ -258,7 +258,7 @@ export async function markLifecycleNoteBodies(options: {
 
   const preservedRoots: Element[] = [document.documentElement];
   for (const path of options.archive.listFiles()) {
-    if (!/^word\/.*\.xml$/u.test(path) || path === 'word/document.xml') continue;
+    if (!holdsAnnotationIds(path) || path === 'word/document.xml') continue;
     const target = targets.find(candidate => candidate.part === path);
     if (target) {
       preservedRoots.push(target.notes.documentElement);
@@ -272,9 +272,7 @@ export async function markLifecycleNoteBodies(options: {
       // Non-WordprocessingML extension parts are irrelevant to revision IDs.
     }
   }
-  const state = createRevisionIdState(preservedRoots);
-  state.nextId = Math.max(state.nextId, options.minimumRevisionId ?? 0);
-  const dateString = formatRevisionDate(options.date);
+  const pass = createRevisionMarkingPass(options.author, options.date, preservedRoots, options.minimumRevisionId);
   for (const target of targets) {
     const marked = new Map<string, 'inserted' | 'deleted'>();
     marks.set(target.kind, marked);
@@ -284,7 +282,7 @@ export async function markLifecycleNoteBodies(options: {
       // orphaned footnote), and LibreOffice merges the anchor's body paragraph
       // into the next one on Accept/Reject when a styled note paragraph's mark
       // carries the revision. So every run must carry the lifecycle itself.
-      markLifecycleNoteRuns(entry, markerTag, options.author, dateString, state);
+      markLifecycleNoteRuns(entry, markerTag, pass);
       marked.set(id, markerTag === 'w:ins' ? 'inserted' : 'deleted');
     }
     options.archive.setFile(target.part, serializer.serializeToString(target.notes));
