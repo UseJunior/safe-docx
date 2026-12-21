@@ -18,11 +18,11 @@ import {
   parseXml,
   type SectPrBinding,
 } from '@usejunior/docx-core';
-import { elementsOf, isParagraphSessionId } from './compatibilityAttributes.js';
 import { canonicalNode } from './opaquePassthrough.js';
-import { isWordSaveMarker, removeWordSaveMarkers } from './wordSaveMarkers.js';
+import { isWordSaveMarker, removeWordSaveIds, removeWordSaveMarkers } from './wordSaveMarkers.js';
 import { createResolvedStoryReader, owningRelationshipsPath } from './storyRelationshipIdentity.js';
 import {
+  MC_NAMESPACE,
   groupElementsByTagNameNS,
   type MarkupCompatibilityGroup,
 } from '../markupCompatibility.js';
@@ -67,9 +67,7 @@ import { ComparisonError } from '../errors.js';
 import { compareCodeUnits } from '@usejunior/docx-core';
 import { appendAll, maxOf } from '@usejunior/docx-core';
 
-const WORD_2010_NS = 'http://schemas.microsoft.com/office/word/2010/wordml';
 const VML_NS = 'urn:schemas-microsoft-com:vml';
-const MC_NS = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
 const RELATIONSHIPS_NS =
   'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const PACKAGE_RELATIONSHIPS_NS =
@@ -254,7 +252,7 @@ export interface TextBoxStoryComparisonPlan {
 
 function textBoxParagraphId(textBox: Element): string | undefined {
   const paragraph = textBox.getElementsByTagNameNS(OOXML.W_NS, 'p').item(0) as Element | null;
-  return paragraph?.getAttributeNS(WORD_2010_NS, 'paraId') || undefined;
+  return paragraph?.getAttributeNS(OOXML.W14_NS, 'paraId') || undefined;
 }
 
 /**
@@ -490,7 +488,7 @@ function hasAlternateContentAncestor(textBox: Element): boolean {
   while (node?.nodeType === 1) {
     const element = node as Element;
     if (
-      element.namespaceURI === MC_NS &&
+      element.namespaceURI === MC_NAMESPACE &&
       element.localName === 'AlternateContent'
     ) {
       return true;
@@ -753,13 +751,13 @@ function textBoxStorageRoot(copies: readonly Element[]): Element | undefined {
     let candidate = container;
     if (
       branch?.nodeType === 1 &&
-      branch.namespaceURI === MC_NS &&
+      branch.namespaceURI === MC_NAMESPACE &&
       (branch.localName === 'Choice' || branch.localName === 'Fallback')
     ) {
       const alternate = branch.parentNode as Element | null;
       if (
         alternate?.nodeType !== 1 ||
-        alternate.namespaceURI !== MC_NS ||
+        alternate.namespaceURI !== MC_NAMESPACE ||
         alternate.localName !== 'AlternateContent'
       ) {
         return undefined;
@@ -772,10 +770,10 @@ function textBoxStorageRoot(copies: readonly Element[]): Element | undefined {
   if (!root) return undefined;
   const stored = ownTextBoxes(root);
   if (stored.length !== copies.length || !stored.every((copy) => copies.includes(copy))) return undefined;
-  if (root.namespaceURI === MC_NS) {
+  if (root.namespaceURI === MC_NAMESPACE) {
     const branchesHoldOnlyTheBox = directChildElements(root).every((branch) => {
       const children = directChildElements(branch);
-      return branch.namespaceURI === MC_NS &&
+      return branch.namespaceURI === MC_NAMESPACE &&
         (branch.localName === 'Choice' || branch.localName === 'Fallback') &&
         children.length === 1 &&
         copies.some((copy) => drawingContainer(copy) === children[0]);
@@ -1260,9 +1258,9 @@ function storyDocumentXmlFromPartRoot(
     // The story is read under its own part's mc:Ignorable. The main
     // document's list may differ between the two packages while the parts'
     // agree, which would read as a story difference (#1984).
-    document.documentElement.removeAttributeNS(MC_NS, 'Ignorable');
-    const ignorable = part.documentElement.getAttributeNodeNS(MC_NS, 'Ignorable');
-    if (ignorable) document.documentElement.setAttributeNS(MC_NS, ignorable.name, ignorable.value);
+    document.documentElement.removeAttributeNS(MC_NAMESPACE, 'Ignorable');
+    const ignorable = part.documentElement.getAttributeNodeNS(MC_NAMESPACE, 'Ignorable');
+    if (ignorable) document.documentElement.setAttributeNS(MC_NAMESPACE, ignorable.name, ignorable.value);
     for (const child of Array.from(part.documentElement.childNodes)) {
       body.appendChild(document.importNode(child, true));
     }
@@ -1530,7 +1528,7 @@ function admittedPlainParagraphForScaffold(paragraph: Element): boolean {
   for (const element of Array.from(paragraph.getElementsByTagName('*'))) {
     if (
       (element.namespaceURI === OOXML.W_NS && unsupported.has(element.localName))
-      || (element.namespaceURI === MC_NS && element.localName === 'AlternateContent')
+      || (element.namespaceURI === MC_NAMESPACE && element.localName === 'AlternateContent')
     ) return false;
   }
   return true;
@@ -1581,19 +1579,6 @@ function ordinaryStoryScaffoldFingerprint(
   return canonicalNode(ordinaryStoryScaffoldRoot(xml, options));
 }
 
-/**
- * Drop `w14:paraId` and `w14:textId`. Word assigns a paragraph a new text id
- * when its text is edited, and the redline carries the revised one, so an id
- * left in place would read as a story Reject All does not restore (#1984).
- */
-function removeParagraphSessionIds(root: Element): void {
-  for (const element of elementsOf(root)) {
-    for (const attribute of Array.from(element.attributes)) {
-      if (isParagraphSessionId(attribute)) element.removeAttributeNode(attribute);
-    }
-  }
-}
-
 /** The scaffold `ordinaryStoryScaffoldFingerprint` canonicalizes, as an element tree. */
 function ordinaryStoryScaffoldRoot(
   xml: string,
@@ -1603,7 +1588,7 @@ function ordinaryStoryScaffoldRoot(
   const root = document.documentElement.cloneNode(true) as Element;
   removeFormattingWhitespace(root);
   removeWordSaveMarkers(root);
-  removeParagraphSessionIds(root);
+  removeWordSaveIds(root);
   // Markdoc's package-wide _bk_ reservation marks admitted side paragraphs.
   // Exclude matched internal pairs wherever they occur in this selected part;
   // foreign-named bookmarks and all non-bookmark scaffold remain significant.
@@ -1757,7 +1742,7 @@ function isTrackableScaffoldRow(row: Element): boolean {
   if (!directChildElements(row).every((child) => isWordElement(child, 'trPr', 'tc') || cellLevelControl(child))) return false;
   if (rowCarriesRevision(row)) return false;
   return !Array.from(row.getElementsByTagName('*')).some((element) =>
-    (element.namespaceURI === MC_NS && element.localName === 'AlternateContent')
+    (element.namespaceURI === MC_NAMESPACE && element.localName === 'AlternateContent')
     || (element.namespaceURI === OOXML.W_NS && UNTRACKABLE_ROW_CONTENT.has(element.localName)));
 }
 
@@ -1956,7 +1941,7 @@ function ordinaryStoryContentFingerprint(xml: string): string {
   for (const textBox of Array.from(root.getElementsByTagNameNS(OOXML.W_NS, 'txbxContent'))) {
     while (textBox.firstChild) textBox.removeChild(textBox.firstChild);
   }
-  removeParagraphSessionIds(root);
+  removeWordSaveIds(root);
   return canonicalNode(root);
 }
 
@@ -5317,8 +5302,8 @@ function stripDisplayNeutralMarkup(root: Element, options: { finalParagraphAfter
       element.parentNode?.removeChild(element);
       continue;
     }
-    element.removeAttributeNS(WORD_2010_NS, 'paraId');
-    element.removeAttributeNS(WORD_2010_NS, 'textId');
+    element.removeAttributeNS(OOXML.W14_NS, 'paraId');
+    element.removeAttributeNS(OOXML.W14_NS, 'textId');
     // A drawing's `wp:docPr/@id` only keeps drawings unique in the document;
     // a copy takes a fresh one (`renumberCopiedDrawings`).
     if (element.namespaceURI === WORDPROCESSING_DRAWING_NS && element.localName === 'docPr') {

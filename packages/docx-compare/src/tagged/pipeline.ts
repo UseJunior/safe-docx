@@ -272,6 +272,8 @@ export interface StandaloneTaggedPackageResult {
   formattingFidelity: ProjectedFormattingFidelity;
   revisionAttributions?: RevisionAttribution[];
   unrepresentedChanges?: UnrepresentedChange[];
+  /** See `TaggedCompareResult.respelledSlots`. */
+  respelledSlots?: UnrepresentedChange[];
 }
 
 /**
@@ -975,6 +977,7 @@ async function buildTaggedPackage(
     revisionAttributions,
     unrepresentedChanges:
       changes.length > 0 ? changes : undefined,
+    respelledSlots: respelledSlots.alike,
   };
 }
 
@@ -1266,6 +1269,8 @@ export interface AtomizerOptions {
 
 /** Internal tagged result metadata used by attribution-aware callers. */
 export interface TaggedCompareResult extends CompareResult {
+  /** Aligned header/footer slots still to be checked in the finished redline (`respelledStorySlots`). @internal */
+  respelledSlots?: UnrepresentedChange[];
   /** Exact tagged revision ranges requested through private attribution input. @internal */
   revisionAttributions?: RevisionAttribution[];
 }
@@ -1955,6 +1960,7 @@ async function compareDocumentsTaggedCore(
     stats: standalone.stats,
     engine: 'tagged-tree',
     unrepresentedChanges: standalone.unrepresentedChanges,
+    respelledSlots: standalone.respelledSlots,
     ancillaryFieldEvidence: standalone.ancillaryFieldEvidence,
     revisionAttributions: standalone.revisionAttributions,
   };
@@ -2529,16 +2535,18 @@ async function compareDocumentsTagged(
  * represents, judged on the spliced stories through the section alignment
  * (`subtractRepresentedPackageChanges`). Text-box and section-aligned story
  * redlines are in place only now, so this is the first point at which a
- * header/footer entry can be checked against them (#1427, #1030).
+ * header/footer entry can be checked against them (#1427, #1030), and at
+ * which a slot held back for this check can be listed (`respelledStorySlots`).
  *
  * @see https://github.com/UseJunior/safe-docx/issues/1427
  */
 async function withRepresentedPackageChangesRemoved(
   original: Buffer,
   revised: Buffer,
-  result: TaggedCompareResult,
+  { respelledSlots = [], ...result }: TaggedCompareResult,
 ): Promise<TaggedCompareResult> {
-  if (!result.unrepresentedChanges?.some((change) => (PACKAGE_SCOPES as ReadonlySet<string>).has(change.scope))) {
+  const changes = result.unrepresentedChanges ?? [];
+  if (respelledSlots.length === 0 && !changes.some((change) => (PACKAGE_SCOPES as ReadonlySet<string>).has(change.scope))) {
     return result;
   }
   const [originalArchive, revisedArchive, comparedArchive] = await Promise.all([
@@ -2550,7 +2558,8 @@ async function withRepresentedPackageChangesRemoved(
     original: { archive: originalArchive },
     revised: { archive: revisedArchive },
     compared: { archive: comparedArchive },
-    changes: result.unrepresentedChanges,
+    changes,
+    alike: respelledSlots,
     scopes: PACKAGE_SCOPES,
   });
   return { ...result, unrepresentedChanges: kept.length > 0 ? kept : undefined };

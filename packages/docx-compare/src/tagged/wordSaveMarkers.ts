@@ -14,10 +14,15 @@
  * copy of it is written with the markers that copy holds. A wholly inserted,
  * deleted or moved paragraph keeps its markers where they are.
  *
+ * Beside them are the ids Word writes on save ({@link isWordSaveId}):
+ * attributes, which stay in the output but never decide whether two header or
+ * footer stories match.
+ *
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.8.1
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.3.13
  * @see https://github.com/UseJunior/safe-docx/issues/1976
  * @see https://github.com/UseJunior/safe-docx/issues/1977
+ * @see https://github.com/UseJunior/safe-docx/issues/1984
  */
 
 import { XMLSerializer } from '@xmldom/xmldom';
@@ -28,6 +33,41 @@ export const WORD_SAVE_MARKER_NAMES: readonly string[] = ['proofErr', 'lastRende
 export function isWordSaveMarker(node: Node | null | undefined): boolean {
   return node?.nodeType === 1 && (node as Element).namespaceURI === OOXML.W_NS &&
     WORD_SAVE_MARKER_NAMES.includes((node as Element).localName);
+}
+
+const W14_PARAGRAPH_IDS: readonly string[] = ['paraId', 'textId'];
+
+/**
+ * Whether this is a revision-save identifier (`w:rsidR`, `w:rsidRDefault`,
+ * `w:rsidP`, ...): the editing session that last touched the element. Only
+ * the WordprocessingML attribute counts; one of another namespace whose name
+ * starts the same way is data. An attribute set without a namespace is judged
+ * by its qualified name.
+ */
+export function isRsidAttribute(attribute: Attr): boolean {
+  return attribute.namespaceURI
+    ? attribute.namespaceURI === OOXML.W_NS && (attribute.localName ?? '').startsWith('rsid')
+    : attribute.name.startsWith('w:rsid');
+}
+
+/** `w14:paraId` and `w14:textId`: the ids Word gives a paragraph, `textId` anew when its text is edited. */
+export function isParagraphSessionId(attribute: Attr): boolean {
+  return attribute.namespaceURI === OOXML.W14_NS && W14_PARAGRAPH_IDS.includes(attribute.localName ?? attribute.name);
+}
+
+/**
+ * The ids Word writes on save. They record who edited what and when, and show
+ * a reader nothing, so they never decide whether two stories match.
+ */
+export const isWordSaveId = (attribute: Attr): boolean => isRsidAttribute(attribute) || isParagraphSessionId(attribute);
+
+/** Drop the ids Word writes on save from `root` and everything in it. */
+export function removeWordSaveIds(root: Element): void {
+  for (const element of [root, ...Array.from(root.getElementsByTagName('*'))]) {
+    for (const attribute of Array.from(element.attributes)) {
+      if (isWordSaveId(attribute)) element.removeAttributeNode(attribute);
+    }
+  }
 }
 
 /** The child elements a comparison reads: every one but Word's save markers. */

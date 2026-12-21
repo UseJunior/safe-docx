@@ -82,7 +82,6 @@ import { currentTimeBudget } from '../timeBudget.js';
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const PACKAGE_RELATIONSHIPS_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const CONTENT_TYPES_NS = 'http://schemas.openxmlformats.org/package/2006/content-types';
-const W14_NS = 'http://schemas.microsoft.com/office/word/2010/wordml';
 const DOCUMENT_RELATIONSHIPS_PATH = 'word/_rels/document.xml.rels';
 const CONTENT_TYPES_PATH = '[Content_Types].xml';
 
@@ -217,8 +216,8 @@ function blankStoryXml(kind: StoryKind, counterpartXml: string | null): string {
 function copiedStoryXml(xml: string): string {
   const document = parseXml(xml);
   for (const element of Array.from(document.getElementsByTagNameNS(OOXML.W_NS, 'p'))) {
-    element.removeAttributeNS(W14_NS, 'paraId');
-    element.removeAttributeNS(W14_NS, 'textId');
+    element.removeAttributeNS(OOXML.W14_NS, 'paraId');
+    element.removeAttributeNS(OOXML.W14_NS, 'textId');
   }
   return serializer.serializeToString(document);
 }

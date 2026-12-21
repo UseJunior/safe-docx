@@ -7,20 +7,14 @@
  */
 
 import { MC_NAMESPACE } from '../markupCompatibility.js';
+import { isParagraphSessionId } from './wordSaveMarkers.js';
 
-const WORD_2010_NS = 'http://schemas.microsoft.com/office/word/2010/wordml';
 
 /** The tokens of a whitespace-separated prefix list such as `mc:Ignorable` or `Requires`. */
 export const prefixListTokens = (value: string): string[] => value.trim().split(/\s+/u).filter(Boolean);
 
 /** `root` and every element in it. */
 export const elementsOf = (root: Element): Element[] => [root, ...Array.from(root.getElementsByTagName('*'))];
-
-/** `w14:paraId` and `w14:textId`: ids Word assigns to a paragraph per save, not content. */
-export function isParagraphSessionId(attribute: Attr): boolean {
-  const name = attribute.localName ?? attribute.name;
-  return attribute.namespaceURI === WORD_2010_NS && (name === 'paraId' || name === 'textId');
-}
 
 /**
  * A markup-compatibility attribute (Requires, Ignorable, ProcessContent,

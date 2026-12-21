@@ -88,8 +88,11 @@ function takeList(original: Element, revised: Element): boolean {
 /**
  * Align the list of each original part in `shown` with the revised parts it
  * is shown opposite, in the original's archive. Returns the parts rewritten.
- * A part shown opposite revised parts whose lists differ from each other has
- * no one list to take and is left alone.
+ * Where one part is shown opposite several, it must read the same as each. If
+ * their lists differ from each other it takes the first one's, so that at least
+ * that story compares; a story opposite another list is reported, as it would
+ * be with no list taken. A part that already has the list of one of them keeps
+ * it.
  */
 export async function alignIgnorableLists(
   original: DocxArchive,
@@ -106,7 +109,7 @@ export async function alignIgnorableLists(
     const root = document.documentElement!;
     const opposite = revisedXmls.map((xml) => parseXml(xml).documentElement!);
     const lists = new Set(opposite.map((each) => ignorableOf(each)?.value));
-    if (lists.size !== 1 || lists.has(ignorableOf(root)?.value)) continue;
+    if (lists.has(ignorableOf(root)?.value)) continue;
     if (!opposite.every((each) => readsTheSame(root, each)) || !takeList(root, opposite[0]!)) continue;
     original.setFile(originalPath, new XMLSerializer().serializeToString(document));
     respelled.add(originalPath);
