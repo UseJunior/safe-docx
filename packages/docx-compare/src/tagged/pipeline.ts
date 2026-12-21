@@ -13,7 +13,6 @@ import {
   OOXML,
 } from '@usejunior/docx-core';
 import { DocxArchive, XmlPartParseError, countOperation } from '@usejunior/docx-core';
-import { formatRevisionDate } from './revisionWrapperEmission.js';
 import type {
   CompareResult,
   CompareStats,
@@ -151,6 +150,12 @@ import {
 import {
   allocateRevisionId,
   createRevisionIdState,
+  formatDate,
+  reserveRevisionId,
+  reserveRevisionIds,
+} from '@usejunior/docx-core/revisions';
+import {
+  holdsAnnotationIds,
   renumberDuplicateRevisionIds,
   renumberDuplicateRevisionIdsAcrossParts,
 } from './revisionMarkup.js';
@@ -500,7 +505,7 @@ function relationshipPartRelsPath(partPath: string): string {
  * unique, so the published document reads the same.
  */
 function comparisonRevisionPredicate(author: string, date: Date | null): (element: Element) => boolean {
-  const stamp = formatRevisionDate(date);
+  const stamp = date === null ? null : formatDate(date);
   return (element) => element.getAttribute('w:author') === author && (
     stamp === null ? !element.hasAttribute('w:date') : element.getAttribute('w:date') === stamp
   );
@@ -535,10 +540,10 @@ function finalizeTaggedDocumentXml(
 ): string {
   const document = parseXml(documentXml);
   const root = document.documentElement;
-  const revisionIds = createRevisionIdState([root]);
   // A nested story's identifiers start above every identifier the package
   // already holds, so a repair here cannot reuse one from another part.
-  revisionIds.nextId = Math.max(revisionIds.nextId, minimumRevisionId);
+  const revisionIds = createRevisionIdState(minimumRevisionId);
+  reserveRevisionIds(revisionIds, root);
   enforceConsumerCompatibility(
     root,
     () => allocateRevisionId(revisionIds),
@@ -1868,22 +1873,31 @@ export function evaluateSafetyChecks(
   };
 }
 
-/** Build the authoritative result through the sole revised-base tagged construction. */
+/**
+ * The first identifier above every `w:id` written with the `w` prefix in the
+ * package's `word/*.xml` parts, by docx-core's reservation rule (canonical
+ * value; an identifier at or past 2^53 does not count). A text scan rather
+ * than a parse, because it runs once per nested story: an identifier it
+ * misses (another prefix) is still made unique by
+ * {@link renumberDuplicateRevisionIdsAcrossParts} at the end.
+ *
+ * {@link holdsAnnotationIds} selects the parts.
+ */
 async function firstAvailablePackageRevisionId(document: Buffer): Promise<number> {
   const archive = await DocxArchive.load(document);
-  let maximum = -1;
+  const state = createRevisionIdState();
   for (const path of archive.listFiles()) {
-    if (!/^word\/.*\.xml$/u.test(path)) continue;
+    if (!holdsAnnotationIds(path)) continue;
     const xml = await archive.getFile(path);
     if (!xml) continue;
-    for (const match of xml.matchAll(/\bw:id\s*=\s*["'](\d+)["']/gu)) {
-      const value = Number(match[1]);
-      if (Number.isSafeInteger(value)) maximum = Math.max(maximum, value);
+    for (const match of xml.matchAll(/\bw:id\s*=\s*(?:"([^"]*)"|'([^']*)')/gu)) {
+      reserveRevisionId(state, match[1] ?? match[2]!);
     }
   }
-  return maximum + 1;
+  return state.nextId;
 }
 
+/** Build the authoritative result through the sole revised-base tagged construction. */
 async function compareDocumentsTaggedCore(
   original: Buffer,
   revised: Buffer,

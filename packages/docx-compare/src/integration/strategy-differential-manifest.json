@@ -107,8 +107,8 @@
           },
           {
             "path": "word/document.xml",
-            "bytes": 1740,
-            "sha256": "6a09a11d43d39c62b0e2ebb2d310f5daaadafdc1d2bd3b95ad7b94a576c0a3cf",
+            "bytes": 1739,
+            "sha256": "9dfeff6cb83e1d3bf6318e83584fd2c16e955cb258979ad4d0a2b5f4664f3289",
             "kind": "xml"
           },
           {
@@ -259,7 +259,7 @@
           {
             "path": "word/document.xml",
             "bytes": 481,
-            "sha256": "76c9555e89799a3e8a2506b0ea7c3811c0fa795a7eb7b03d496b9047b5487943",
+            "sha256": "93407a614bfcc85635b9d12c5096801c9f0f8d9d6178334d02c215d6693c6978",
             "kind": "xml"
           },
           {
@@ -420,14 +420,14 @@
         "strategy": "tagged-tree",
         "projections": {
           "accept": {
-            "xmlSha256": "c4429ffd5334f648195d874dd3fe0c7cb37d48c631123ba5724a0bb74390c968",
+            "xmlSha256": "f698f96cbd63b50075e2085fa3b73f6d231b246bf88868dd361c12fe0dd4d77d",
             "textSha256": "97c196cd5e2a64c7fc89d3bcfed44be264fc2989b33fa9e09786f5c8c52e3e05",
             "sourceTextSha256": "97c196cd5e2a64c7fc89d3bcfed44be264fc2989b33fa9e09786f5c8c52e3e05",
             "matchesSourceText": true,
             "firstDifference": null
           },
           "reject": {
-            "xmlSha256": "5b9ee7e662bcc4a145883e3ee78c734057c52a7830d5a2b4f7f2ab6941f137b8",
+            "xmlSha256": "55b00e5aa93f3ecdf71813f1c0fc5193b1b1718a6896b2354ea40e3c226ade0c",
             "textSha256": "f6c16bacb61bcd8cec2839c4cb671b4bee8576d7695bf20cc3af6451702cfd4a",
             "sourceTextSha256": "f6c16bacb61bcd8cec2839c4cb671b4bee8576d7695bf20cc3af6451702cfd4a",
             "matchesSourceText": true,
@@ -497,8 +497,8 @@
           },
           {
             "path": "word/document.xml",
-            "bytes": 892397,
-            "sha256": "fb0699c08d92e5f586de7ed82db54a632859d23abfff5a913caa7ad47a75aec7",
+            "bytes": 892517,
+            "sha256": "532c6b9726abf784a386967d36915fdb937988aa9a3ad088c90b514be2216d7b",
             "kind": "xml"
           },
           {
@@ -545,8 +545,8 @@
           },
           {
             "path": "word/footer3.xml",
-            "bytes": 3605,
-            "sha256": "06a68d7cee235633fdfb9813449075794dcbbe5a0d03b9bee49f46cc3a3c0ef1",
+            "bytes": 3570,
+            "sha256": "8c1740f300c3ee32380eb1def479041661c60ed577b22e0966bb912fd8fbadbd",
             "kind": "xml"
           },
           {
@@ -587,8 +587,8 @@
           },
           {
             "path": "word/footnotes.xml",
-            "bytes": 28703,
-            "sha256": "6201deb8415e0910c8a9bef8afbd6ab616869e7ee455b86957387121f24f1baa",
+            "bytes": 28778,
+            "sha256": "5a57ce8c9221cbd21ca82ceb1984c55b19d9e8f1de3c3244f2cf04848c043dfa",
             "kind": "xml"
           },
           {
@@ -641,14 +641,14 @@
           },
           {
             "path": "word/header2.xml",
-            "bytes": 2659,
-            "sha256": "649df13c10f0ebaef2be4cb80c3c4aaedbbbf5e49dbdd9046c0b04cd7ac8c421",
+            "bytes": 2649,
+            "sha256": "a0a5e19ee34b3af962a8e2c898c427060ae146cfbfe9a36c81920dfc9645c8bd",
             "kind": "xml"
           },
           {
             "path": "word/header3.xml",
-            "bytes": 2680,
-            "sha256": "914d6c0d580d0b0d914f52f83de972c237a4c75a11d86260c34d8f002650062c",
+            "bytes": 2670,
+            "sha256": "6e8e9cbadc7b739cef304f78190a97be44102fde9d63a7a32198ea0a24d87700",
             "kind": "xml"
           },
           {
@@ -1037,8 +1037,8 @@
           },
           {
             "path": "word/document.xml",
-            "bytes": 1355,
-            "sha256": "115f789859ac3daadc4443f026d9651d79dde6db1b4cdff81240d0244ab0ecd9",
+            "bytes": 1354,
+            "sha256": "08a3be3776857820c625cd2585b2c7d3032c80dce857450a6faa0bca7b84e347",
             "kind": "xml"
           },
           {
@@ -1534,7 +1534,7 @@
           {
             "path": "word/document.xml",
             "bytes": 432248,
-            "sha256": "a41d522fa98f410dda29c4fb070d6a4e6acad02402a9df194c332c8934087433",
+            "sha256": "348ecbfe87027e83ccc5523db3cb2bcf7c44cb25a877afb5abef6d7f68787661",
             "kind": "xml"
           },
           {
@@ -1763,7 +1763,7 @@
           {
             "path": "word/document.xml",
             "bytes": 699,
-            "sha256": "a2155410070569a4e0536abd6f1d9f2887d72b8a6633dec86f95b6b4fa7e2de3",
+            "sha256": "894ad7b2208816d6f6c8bb2e738da4b5e521d4acea71f414403df8277cd39acf",
             "kind": "xml"
           },
           {
@@ -1914,7 +1914,7 @@
           {
             "path": "word/document.xml",
             "bytes": 674,
-            "sha256": "158773c20ae0aef33f15e8345ecc088b4ef080a25f6dd3e48d333f5edec7a3a7",
+            "sha256": "e6a89a1952ea043cbfd0372d588ba058378125b5bb1a0c1d225b63507594d0e0",
             "kind": "xml"
           },
           {
@@ -2064,8 +2064,8 @@
           },
           {
             "path": "word/document.xml",
-            "bytes": 1198,
-            "sha256": "e6fbdbb356d1ff11d094c54fa6e987c10d249818c46c10c594f97a375d2265f6",
+            "bytes": 1197,
+            "sha256": "e8b6e6816eb2735393e83b809cbf6212161dc21c6a043d41bdc1fe5092f3b6e6",
             "kind": "xml"
           },
           {
@@ -2249,7 +2249,7 @@
           {
             "path": "word/document.xml",
             "bytes": 1990,
-            "sha256": "c78e95a838a2a57f033b33ac2a3e76ec788bc943a913a12cca0696c72a27aac1",
+            "sha256": "d253e44ecada6152df776856ccfda2fc5e96ef7c4a69b59476420b19355ee1ad",
             "kind": "xml"
           },
           {
@@ -2418,7 +2418,7 @@
           {
             "path": "word/document.xml",
             "bytes": 641,
-            "sha256": "038f5e0040b6e4b804d8abff319888afad5c757ceb752e1b458dc7c2d695b668",
+            "sha256": "e466c1526deba1c194ab73f8d41156f7de7da3e8aa48abc8873d747bb76a4292",
             "kind": "xml"
           },
           {
@@ -2569,7 +2569,7 @@
           {
             "path": "word/document.xml",
             "bytes": 1633,
-            "sha256": "4d40461dad0a00a92241aaa4945c51e65e7123476af17472b4f2169caa26e3e8",
+            "sha256": "0e47ed4b6c378d8f43c1757cbf2542b93567816f1167baeac0ecf25f0418219a",
             "kind": "xml"
           },
           {
@@ -2725,7 +2725,7 @@
             "firstDifference": null
           },
           "reject": {
-            "xmlSha256": "991404cfeffbb95b44f9ce7a2d6b70e6d63a8f3e216b27ec8dd72403d6a28565",
+            "xmlSha256": "e94d768f217ac56dc048665b19b278789c455e011238ebc62f7d3b0cc44b473b",
             "textSha256": "9ff29fc90eeff2dfebe4cfab4fe56e73e9798f307768e8d6d237869091dfbe72",
             "sourceTextSha256": "9ff29fc90eeff2dfebe4cfab4fe56e73e9798f307768e8d6d237869091dfbe72",
             "matchesSourceText": true,
@@ -2838,7 +2838,7 @@
           {
             "path": "word/document.xml",
             "bytes": 568987,
-            "sha256": "a6e556142e118e9cf9a95e79c90ef29ed4e32d3ffb3b5571c218299f4b3552c1",
+            "sha256": "2b653f37692f8f5b1041ee78de62aadac454833e60fdee7cbfd5216a9ae0c0e1",
             "kind": "xml"
           },
           {
@@ -2915,8 +2915,8 @@
           },
           {
             "path": "word/footnotes.xml",
-            "bytes": 243119,
-            "sha256": "97a14de1a6c02c3c49933dabf33e23c3997a8ab3c56f250669580718601730bd",
+            "bytes": 243213,
+            "sha256": "a41f8f7e5f504e75d0808dbb72458c074c45f70221dc56331c90df2e06acd3b1",
             "kind": "xml"
           },
           {
@@ -3154,7 +3154,7 @@
             "firstDifference": null
           },
           "reject": {
-            "xmlSha256": "b5b3db75b93a33c9f86d32ececfba45197ffd33675bb0bbd29c10f0a101a5ae6",
+            "xmlSha256": "f26a6cc948ddc69887c706b751965577dbbbb5409842d62044c8b42fd1ec0742",
             "textSha256": "ead0799c60ab7059999d1ee49a501a1fedc2861f0c2ba3ba982d749b0402b96c",
             "sourceTextSha256": "ead0799c60ab7059999d1ee49a501a1fedc2861f0c2ba3ba982d749b0402b96c",
             "matchesSourceText": true,
@@ -3194,8 +3194,8 @@
           },
           {
             "path": "word/document.xml",
-            "bytes": 334782,
-            "sha256": "337eb04262e20d18a6982192404576e0e19f96e79b1c5148e4a1af5e039ef4f1",
+            "bytes": 334784,
+            "sha256": "e6317edf8a20fe9ad7ec182b947723e85c98e39e10b210839c737a75cafbae25",
             "kind": "xml"
           },
           {
@@ -3505,7 +3505,7 @@
             "firstDifference": null
           },
           "reject": {
-            "xmlSha256": "ca83fc2b9e587d9bfd77a448ec55650b1c0752370a8170aad59ac0e639475a2b",
+            "xmlSha256": "41401cf0a14cba04d938e73e29c9fca72d3485814f20a5efc9451c41bfdb6437",
             "textSha256": "d22f72831a32c3bdfce372608d4d3ed957dd20594ba711e63dfd72772f5ae7b7",
             "sourceTextSha256": "d22f72831a32c3bdfce372608d4d3ed957dd20594ba711e63dfd72772f5ae7b7",
             "matchesSourceText": true,
@@ -3563,8 +3563,8 @@
           },
           {
             "path": "word/document.xml",
-            "bytes": 568583,
-            "sha256": "19543d4f0f81f145e113e966cb4d5dccc00e4530a47663a10a957a594423fe50",
+            "bytes": 568587,
+            "sha256": "d7f5d4ed0485deb9d25bdea6ac278866b636ac784ec8c12b7308bfdbe4ed8c07",
             "kind": "xml"
           },
           {
@@ -3846,7 +3846,7 @@
           {
             "path": "word/document.xml",
             "bytes": 26497,
-            "sha256": "e0127714b1ffa1b08729a9eef77159f66617f49cc663a15b59d8d2affa4723c4",
+            "sha256": "e51b24f2dde8811b8f6f6c995809d8792b9fdf63840c3bbf8dceacc976de15e6",
             "kind": "xml"
           },
           {
@@ -4063,7 +4063,7 @@
             "firstDifference": null
           },
           "reject": {
-            "xmlSha256": "2a960976df30e523aa6f0b28433c3b27844108d65395e1299b1a683f745d8e87",
+            "xmlSha256": "0ca235184586694355954678b44ed6a9500106655c07372a25b404e3618ed188",
             "textSha256": "6fc93e84b35c0c396e61cccd6c7d9792281107c6f2b5aa64c02ecabe93f7540b",
             "sourceTextSha256": "6fc93e84b35c0c396e61cccd6c7d9792281107c6f2b5aa64c02ecabe93f7540b",
             "matchesSourceText": true,
@@ -4175,8 +4175,8 @@
           },
           {
             "path": "word/document.xml",
-            "bytes": 293933,
-            "sha256": "9acf7e186a2cc062bbc48b20922d3b896b21390e85caeb2a789c2c59c81ad55e",
+            "bytes": 293937,
+            "sha256": "4f29a710d5658e68ac1b80351c2393c566731ed0330f3f1db2f18ae683b2ad55",
             "kind": "xml"
           },
           {
@@ -4414,14 +4414,14 @@
         "strategy": "tagged-tree",
         "projections": {
           "accept": {
-            "xmlSha256": "c8ba3383ac1dff39add5660eeb4f48c2a174de36ca6ef178753a556129b2edf1",
+            "xmlSha256": "ec16607e6a6d8e9c7e9824287fbc8d635bcdc749a4d7114eb51be643af540db7",
             "textSha256": "717f95238c38c63ff13ed1158d897d7f6c2aa3d7da9190a6f19203a140fd00f7",
             "sourceTextSha256": "717f95238c38c63ff13ed1158d897d7f6c2aa3d7da9190a6f19203a140fd00f7",
             "matchesSourceText": true,
             "firstDifference": null
           },
           "reject": {
-            "xmlSha256": "1c992fabd7d01914cb1e9e6c24ad2e398a15b702cda36920445243f944c627b2",
+            "xmlSha256": "b6d7c5dfe2344c3c3a2f42d85baab9989f13ef7e5e23e0545d148d7c4ec94075",
             "textSha256": "fc797aa399edd9b2d49a37283f709a368da07074fe4f525e4ca893c086cb694a",
             "sourceTextSha256": "fc797aa399edd9b2d49a37283f709a368da07074fe4f525e4ca893c086cb694a",
             "matchesSourceText": true,
@@ -4479,8 +4479,8 @@
           },
           {
             "path": "word/document.xml",
-            "bytes": 387321,
-            "sha256": "f1f95322233dec8e3be34b100ab9e6dd82ca21ff178fe5754a79503932c2246f",
+            "bytes": 387325,
+            "sha256": "3301c3cca936b2226c031fc061030afd4213b76f35d640a8dbaa96046b707c8c",
             "kind": "xml"
           },
           {
@@ -4545,8 +4545,8 @@
           },
           {
             "path": "word/footnotes.xml",
-            "bytes": 128771,
-            "sha256": "4d7ee2bf01368ab40a2a4ba7913dd32965a7d686dff2abcdcce6fe4a218734b8",
+            "bytes": 128775,
+            "sha256": "54d0e8f25cbd4d402c9a2c39761e30767c3f7852e6188c3341736d3d437c0486",
             "kind": "xml"
           },
           {
@@ -4736,7 +4736,7 @@
             "firstDifference": null
           },
           "reject": {
-            "xmlSha256": "27c9b6a461b7f750c9e4ca15bae15df524a33b0387cf7aadad26f7b6efd505e1",
+            "xmlSha256": "29a38f53be47865e47b2bda6a87541ace7e093125d14d73607f821100df1aaac",
             "textSha256": "b5ddc19f73d0061eb611c3005fc9af7f5bdcf76a6cd21cc814550feb9e941a1f",
             "sourceTextSha256": "b5ddc19f73d0061eb611c3005fc9af7f5bdcf76a6cd21cc814550feb9e941a1f",
             "matchesSourceText": true,
@@ -4849,7 +4849,7 @@
           {
             "path": "word/document.xml",
             "bytes": 375128,
-            "sha256": "61cc00d192a48b117fde8db54869f3fd77b6d2fb31f9f13bd7212a032cae8f4c",
+            "sha256": "54e7f8edcf5edcf5ac42368f6abc462cdf99eff94655144114de0440e3c76f0e",
             "kind": "xml"
           },
           {
@@ -4903,7 +4903,7 @@
           {
             "path": "word/footnotes.xml",
             "bytes": 75008,
-            "sha256": "9a67d22b8f4af6bc31908721f6c84e953f6434742af1c36ff0fe4360b95abd4a",
+            "sha256": "1c863bfcd03e86dcea3d33ea8ea5855d4a4bbc28ea7f4c19f04235c6b9153510",
             "kind": "xml"
           },
           {
@@ -5093,7 +5093,7 @@
           {
             "path": "word/document.xml",
             "bytes": 1153,
-            "sha256": "dfddaf8c5a71744d3281be3006f4f5188a424a711bab302bc31605043b0171b6",
+            "sha256": "afcbf4bfc25093e043c9637ce627017e76ac173e6b697cfc85edd333bf91791a",
             "kind": "xml"
           },
           {
@@ -5331,7 +5331,7 @@
           {
             "path": "word/document.xml",
             "bytes": 932,
-            "sha256": "654b9e53acb4f7c1683a5bf8f9b725a19cfc480742235fb6b60c57ed8279c331",
+            "sha256": "e9cf37739acbdb74e19ed5a45e7c3e676ce2e680a9ffd61359e222710c459ce7",
             "kind": "xml"
           }
         ],

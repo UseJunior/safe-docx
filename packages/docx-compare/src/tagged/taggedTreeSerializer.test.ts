@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
-import { createRevisionIdState, wrapRunWithTrackChange } from './revisionMarkup.js';
+import { createRevisionMarkingPass, wrapRunWithTrackChange } from './revisionMarkup.js';
 import fc from 'fast-check';
 import { XMLSerializer } from '@xmldom/xmldom';
 import { parseXml } from '@usejunior/docx-core';
+import { allocateRevisionId } from '@usejunior/docx-core/revisions';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import { type BothNode, type TaggedNode } from './taggedTree.js';
 import {
@@ -50,9 +51,9 @@ describe('tagged-tree shadow serializer', () => {
       `<w:p>${completeField(' REF Target ', 'Inside')}</w:p></w:txbxContent></wps:txbx><wps:bodyPr/></wps:wsp>` +
       '</a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>',
     );
-    const state = createRevisionIdState();
+    const pass = createRevisionMarkingPass('T', '2026-09-15T00:00:00Z', []);
     const remove = (run: Element) => wrapRunWithTrackChange({
-      run, state, author: 'T', dateStr: '2026-09-15T00:00:00Z', tagName: 'w:del', convertTextToDelText: true,
+      run, pass, tagName: 'w:del', convertTextToDelText: true,
     });
     expect(remove(body.getElementsByTagNameNS(W_NS, 'r')[0]!)).toBe(true);
     for (const [live, deleted] of [['instrText', 'delInstrText'], ['t', 'delText']] as const) {
@@ -134,7 +135,8 @@ describe('tagged-tree shadow serializer', () => {
       plan = createPreservePlan(original, revised, tree, {
         author: 'Comparator', date: '2026-08-14T12:00:00Z',
       });
-      await expect(plan.comparison.id).toBe(3);
+      // The first comparison identifier is above both inputs' identifiers.
+      await expect(allocateRevisionId(plan.comparison.context.idState)).toBe(3);
       expect(plan.entries.get(tree.children[0]!)?.originalStack).toEqual([
         { kind: 'w:ins', id: '1', author: 'Alice', date: '2026-08-01T00:00:00Z' },
       ]);
@@ -1396,35 +1398,35 @@ describe('serializer revision wrapper attributes (#1911)', () => {
       original: paragraph('Alpha beta'),
       revised: paragraph('Alpha gamma'),
       prefixes: ['w', 'x'],
-      expected: (declare) => [`p>w:del ${declare}${meta(4)}`, `p>w:ins ${declare}${meta(5)}`],
+      expected: (declare) => [`p>w:del ${declare}${meta(3)}`, `p>w:ins ${declare}${meta(4)}`],
     },
     {
       label: 'inserted paragraph',
       original: paragraph('A'),
       revised: paragraph('A') + paragraph('Brand new'),
       prefixes: ['w', 'x'],
-      expected: (declare) => [`rPr>w:ins ${meta(6)}`, `p>w:ins ${declare}${meta(7)}`],
+      expected: (declare) => [`rPr>w:ins ${meta(5)}`, `p>w:ins ${declare}${meta(6)}`],
     },
     {
       label: 'deleted paragraph',
       original: paragraph('A') + paragraph('Gone away'),
       revised: paragraph('A'),
       prefixes: ['w', 'x'],
-      expected: (declare) => [`rPr>w:del ${meta(6)}`, `p>w:del ${declare}${meta(7)}`],
+      expected: (declare) => [`rPr>w:del ${meta(5)}`, `p>w:del ${declare}${meta(6)}`],
     },
     {
       label: 'deleted table row',
       original: `<w:tbl>${row}</w:tbl>`,
       revised: '<w:tbl/>',
       prefixes: ['w', 'x'],
-      expected: (declare) => [`trPr>w:del ${meta(4)}`, `p>w:del ${declare}${meta(6)}`],
+      expected: (declare) => [`trPr>w:del ${meta(3)}`, `p>w:del ${declare}${meta(5)}`],
     },
     {
       label: 'inserted table row',
       original: '<w:tbl/>',
       revised: `<w:tbl>${row}</w:tbl>`,
       prefixes: ['w', 'x'],
-      expected: (declare) => [`trPr>w:ins ${meta(4)}`, `rPr>w:ins ${meta(5)}`, `p>w:ins ${declare}${meta(6)}`],
+      expected: (declare) => [`trPr>w:ins ${meta(3)}`, `rPr>w:ins ${meta(4)}`, `p>w:ins ${declare}${meta(5)}`],
     },
     // A row that already has row properties: its marker goes under the
     // part's own `trPr`, so in a part with another prefix the marker itself
@@ -1435,14 +1437,14 @@ describe('serializer revision wrapper attributes (#1911)', () => {
       original: `<w:tbl>${rowWithProperties}</w:tbl>`,
       revised: '<w:tbl/>',
       prefixes: ['w', 'x'],
-      expected: (declare) => [`trPr>w:del ${declare}${meta(4)}`, `p>w:del ${declare}${meta(6)}`],
+      expected: (declare) => [`trPr>w:del ${declare}${meta(3)}`, `p>w:del ${declare}${meta(5)}`],
     },
     {
       label: 'inserted table row with row properties',
       original: '<w:tbl/>',
       revised: `<w:tbl>${rowWithProperties}</w:tbl>`,
       prefixes: ['w', 'x'],
-      expected: (declare) => [`trPr>w:ins ${declare}${meta(4)}`, `rPr>w:ins ${meta(5)}`, `p>w:ins ${declare}${meta(6)}`],
+      expected: (declare) => [`trPr>w:ins ${declare}${meta(3)}`, `rPr>w:ins ${meta(4)}`, `p>w:ins ${declare}${meta(5)}`],
     },
     {
       label: 'moved paragraphs',
@@ -1464,14 +1466,14 @@ describe('serializer revision wrapper attributes (#1911)', () => {
       original: paragraph('One') + paragraph('Two'),
       revised: paragraph('One', sectionBreak) + paragraph('Two'),
       prefixes: ['w'],
-      expected: () => [`rPr>w:ins ${meta(6)}`, `rPr>w:del ${meta(7)}`],
+      expected: () => [`rPr>w:ins ${meta(5)}`, `rPr>w:del ${meta(6)}`],
     },
     {
       label: 'removed section break',
       original: paragraph('One', sectionBreak) + paragraph('Two'),
       revised: paragraph('One') + paragraph('Two'),
       prefixes: ['w'],
-      expected: () => [`rPr>w:ins ${meta(6)}`, `rPr>w:del ${meta(7)}`],
+      expected: () => [`rPr>w:ins ${meta(5)}`, `rPr>w:del ${meta(6)}`],
     },
   ];
 
@@ -1490,8 +1492,8 @@ describe('serializer revision wrapper attributes (#1911)', () => {
   test('pins the serialised run wrappers in a part with another prefix', () => {
     expect(serialize(paragraph('Alpha beta'), paragraph('Alpha gamma'), 'x')).toBe(
       `<x:body xmlns:x="${W_NS}"><x:p><x:r><x:t xml:space="preserve">Alpha </x:t></x:r>` +
-      `<w:del xmlns:w="${W_NS}" w:id="4" w:author="Comparator" w:date="${DATE}"><x:r><w:delText>beta</w:delText></x:r></w:del>` +
-      `<w:ins xmlns:w="${W_NS}" w:id="5" w:author="Comparator" w:date="${DATE}"><x:r><x:t>gamma</x:t></x:r></w:ins></x:p></x:body>`,
+      `<w:del xmlns:w="${W_NS}" w:id="3" w:author="Comparator" w:date="${DATE}"><x:r><w:delText>beta</w:delText></x:r></w:del>` +
+      `<w:ins xmlns:w="${W_NS}" w:id="4" w:author="Comparator" w:date="${DATE}"><x:r><x:t>gamma</x:t></x:r></w:ins></x:p></x:body>`,
     );
   });
 
@@ -1529,7 +1531,7 @@ describe('serializer revision wrapper attributes (#1911)', () => {
       xParagraph('One', `<w:pPr>${mark}</w:pPr>`) + xParagraph('Two'),
       xParagraph('One', `<w:pPr>${mark}<x:sectPr><x:pgSz x:w="10000" x:h="15840"/></x:sectPr></w:pPr>`) + xParagraph('Two'),
     );
-    expect(wrappers(output)).toEqual([`rPr>w:ins ${W_DECLARATION} ${meta(6)}`, `rPr>w:del ${meta(7)}`]);
+    expect(wrappers(output)).toEqual([`rPr>w:ins ${W_DECLARATION} ${meta(5)}`, `rPr>w:del ${meta(6)}`]);
     expect(Array.from(parseXml(output).getElementsByTagNameNS(W_NS, '*'))
       .filter((element) => element.localName === 'ins' || element.localName === 'del')
       .map((element) => [
@@ -1541,10 +1543,10 @@ describe('serializer revision wrapper attributes (#1911)', () => {
         `w:rPr>w:del w:id{${W_NS}} w:author{${W_NS}} w:date{${W_NS}}`,
       ]);
     expect(output).toContain(
-      `<x:rPr xmlns:w="${OTHER_NS}"><w:ins xmlns:w="${W_NS}" w:id="6" w:author="Comparator" w:date="${DATE}"/><x:b/></x:rPr>`,
+      `<x:rPr xmlns:w="${OTHER_NS}"><w:ins xmlns:w="${W_NS}" w:id="5" w:author="Comparator" w:date="${DATE}"/><x:b/></x:rPr>`,
     );
     expect(output).toContain(
-      `<w:p><w:pPr><w:rPr><w:del w:id="7" w:author="Comparator" w:date="${DATE}"/><x:b xmlns:x="${W_NS}"/></w:rPr></w:pPr></w:p>`,
+      `<w:p><w:pPr><w:rPr><w:del w:id="6" w:author="Comparator" w:date="${DATE}"/><x:b xmlns:x="${W_NS}"/></w:rPr></w:pPr></w:p>`,
     );
   });
 });
@@ -1626,22 +1628,22 @@ describe('serializer paragraph-mark run-property change records (#1911)', () => 
       label: 'a changed paragraph mark whose original formatting has w14 and foreign children',
       original: paragraph('Same', `<w:rPr>${glyphs}</w:rPr>`),
       revised: paragraph('Same', '<w:rPr><w:i/></w:rPr>'),
-      shapes: [`w:rPr>w:rPrChange ${attributes(3)} | w:rPr ${glyphShapes}`],
-      texts: [`<w:rPrChange ${attributesText(3)}><w:rPr>${glyphs}</w:rPr></w:rPrChange>`],
+      shapes: [`w:rPr>w:rPrChange ${attributes(2)} | w:rPr ${glyphShapes}`],
+      texts: [`<w:rPrChange ${attributesText(2)}><w:rPr>${glyphs}</w:rPr></w:rPrChange>`],
     },
     {
       label: 'a paragraph mark that gains formatting (empty snapshot)',
       original: paragraph('Same'),
       revised: paragraph('Same', '<w:rPr><w:b/></w:rPr>'),
-      shapes: [`w:rPr>w:rPrChange ${attributes(3)} | w:rPr`],
-      texts: [`<w:rPrChange ${attributesText(3)}><w:rPr/></w:rPrChange>`],
+      shapes: [`w:rPr>w:rPrChange ${attributes(2)} | w:rPr`],
+      texts: [`<w:rPrChange ${attributesText(2)}><w:rPr/></w:rPrChange>`],
     },
     {
       label: 'a changed paragraph mark under a mark that rebinds w',
       original: paragraph('Same', '<w:rPr><w:b/></w:rPr>'),
       revised: paragraph('Same', reboundMark('<x:i/>')),
-      shapes: [`x:rPr>w:rPrChange xmlns:w=${W_NS}{xmlns} ${attributes(3)} | w:rPr w:b{W}`],
-      texts: [`<w:rPrChange xmlns:w="${W_NS}" ${attributesText(3)}><w:rPr><w:b/></w:rPr></w:rPrChange>`],
+      shapes: [`x:rPr>w:rPrChange xmlns:w=${W_NS}{xmlns} ${attributes(2)} | w:rPr w:b{W}`],
+      texts: [`<w:rPrChange xmlns:w="${W_NS}" ${attributesText(2)}><w:rPr><w:b/></w:rPr></w:rPrChange>`],
     },
     {
       // The original's pending record is kept as written; no new record is built.
@@ -1655,22 +1657,22 @@ describe('serializer paragraph-mark run-property change records (#1911)', () => 
       label: 'a deleted paragraph before a table whose mark formats differently from its predecessor',
       original: paragraph(keep) + paragraph('Gone paragraph text here', `<w:rPr>${glyphs}</w:rPr>`) + table,
       revised: paragraph(keep) + table,
-      shapes: [`w:rPr>w:rPrChange ${attributes(14)} | w:rPr ${glyphShapes}`],
-      texts: [`<w:rPrChange ${attributesText(14)}><w:rPr>${glyphs}</w:rPr></w:rPrChange>`],
+      shapes: [`w:rPr>w:rPrChange ${attributes(13)} | w:rPr ${glyphShapes}`],
+      texts: [`<w:rPrChange ${attributesText(13)}><w:rPr>${glyphs}</w:rPr></w:rPrChange>`],
     },
     {
       label: 'a deleted paragraph before a table whose mark rebinds w',
       original: paragraph(keep) + paragraph('Gone paragraph text here', reboundMark('<x:b/>')) + table,
       revised: paragraph(keep) + table,
-      shapes: [`x:rPr>w:rPrChange xmlns:w=${W_NS}{xmlns} ${attributes(14)} | w:rPr x:b{W}`],
-      texts: [`<w:rPrChange xmlns:w="${W_NS}" ${attributesText(14)}><w:rPr><x:b/></w:rPr></w:rPrChange>`],
+      shapes: [`x:rPr>w:rPrChange xmlns:w=${W_NS}{xmlns} ${attributes(13)} | w:rPr x:b{W}`],
+      texts: [`<w:rPrChange xmlns:w="${W_NS}" ${attributesText(13)}><w:rPr><x:b/></w:rPr></w:rPrChange>`],
     },
     {
       label: 'an inserted paragraph with a note reference before a table whose mark formats differently from its predecessor',
       original: paragraph(keep, '<w:rPr><w:i/></w:rPr>') + table,
       revised: paragraph(keep, '<w:rPr><w:i/></w:rPr>') + noteParagraph('Brand new paragraph text', '<w:rPr><w:b/></w:rPr>') + table,
-      shapes: [`w:rPr>w:rPrChange ${attributes(15)} | w:rPr w:i{W}`],
-      texts: [`<w:rPrChange ${attributesText(15)}><w:rPr><w:i/></w:rPr></w:rPrChange>`],
+      shapes: [`w:rPr>w:rPrChange ${attributes(14)} | w:rPr w:i{W}`],
+      texts: [`<w:rPrChange ${attributesText(14)}><w:rPr><w:i/></w:rPr></w:rPrChange>`],
     },
   ];
 
@@ -1692,9 +1694,9 @@ describe('serializer paragraph-mark run-property change records (#1911)', () => 
   test('pins which records carry the comparison mark before it is stripped', () => {
     const bold = '<w:rPr><w:b/></w:rPr>';
     expect(recordShapes(serialize(paragraph('Same', bold), paragraph('Same', '<w:rPr><w:i/></w:rPr>'), true)))
-      .toEqual([`w:rPr>w:rPrChange ${attributes(3)} ${COMPARISON_REVISION_ATTRIBUTE}=1{null} | w:rPr w:b{W}`]);
+      .toEqual([`w:rPr>w:rPrChange ${attributes(2)} ${COMPARISON_REVISION_ATTRIBUTE}=1{null} | w:rPr w:b{W}`]);
     expect(recordShapes(serialize(paragraph(keep) + paragraph('Gone paragraph text here', bold) + table, paragraph(keep) + table, true)))
-      .toEqual([`w:rPr>w:rPrChange ${attributes(14)} | w:rPr w:b{W}`]);
+      .toEqual([`w:rPr>w:rPrChange ${attributes(13)} | w:rPr w:b{W}`]);
   });
 });
 
@@ -1787,37 +1789,37 @@ describe('serializer grid-companion row-property change records (#1911)', () => 
     {
       label: 'a row without w:trPr (the record goes into a new one)',
       pair: widened(row('', 'Alpha')),
-      shapes: [`w:trPr>w:trPrChange ${attributes(16)} | w:trPr`],
-      texts: [`<w:trPr><w:trPrChange ${attributesText(16)}><w:trPr/></w:trPrChange></w:trPr>`],
+      shapes: [`w:trPr>w:trPrChange ${attributes(15)} | w:trPr`],
+      texts: [`<w:trPr><w:trPrChange ${attributesText(15)}><w:trPr/></w:trPrChange></w:trPr>`],
     },
     {
       label: 'a row whose properties hold w14 and foreign-namespace children',
       pair: widened(row(`<w:trPr>${glyphs}</w:trPr>`, 'Alpha')),
-      shapes: [`w:trPr>w:trPrChange ${attributes(16)} | w:trPr w:cantSplit{W} w14:extra{${W14_NS}} o:extra{${OTHER_NS}}`],
-      texts: [`<w:trPr>${glyphs}<w:trPrChange ${attributesText(16)}><w:trPr>${glyphs}</w:trPr></w:trPrChange></w:trPr>`],
+      shapes: [`w:trPr>w:trPrChange ${attributes(15)} | w:trPr w:cantSplit{W} w14:extra{${W14_NS}} o:extra{${OTHER_NS}}`],
+      texts: [`<w:trPr>${glyphs}<w:trPrChange ${attributesText(15)}><w:trPr>${glyphs}</w:trPr></w:trPrChange></w:trPr>`],
     },
     {
       label: 'an inserted row (its w:ins row marker stays out of the snapshot)',
       pair: widened(row('', 'Alpha'), row('', 'Alpha') + row('<w:trPr><w:cantSplit/></w:trPr>', 'Inserted row text')),
       shapes: [
-        `w:trPr>w:trPrChange ${attributes(22)} | w:trPr`,
-        `w:trPr>w:trPrChange ${attributes(23)} | w:trPr w:cantSplit{W}`,
+        `w:trPr>w:trPrChange ${attributes(21)} | w:trPr`,
+        `w:trPr>w:trPrChange ${attributes(22)} | w:trPr w:cantSplit{W}`,
       ],
       texts: [
-        `<w:trPr><w:trPrChange ${attributesText(22)}><w:trPr/></w:trPrChange></w:trPr>`,
-        `<w:trPr><w:cantSplit/>${marker('ins', 14)}<w:trPrChange ${attributesText(23)}><w:trPr><w:cantSplit/></w:trPr></w:trPrChange></w:trPr>`,
+        `<w:trPr><w:trPrChange ${attributesText(21)}><w:trPr/></w:trPrChange></w:trPr>`,
+        `<w:trPr><w:cantSplit/>${marker('ins', 13)}<w:trPrChange ${attributesText(22)}><w:trPr><w:cantSplit/></w:trPr></w:trPrChange></w:trPr>`,
       ],
     },
     {
       label: 'a deleted row (its w:del row marker stays out of the snapshot)',
       pair: widened(row('', 'Alpha') + row('<w:trPr><w:cantSplit/></w:trPr>', 'Deleted row text'), row('', 'Alpha')),
       shapes: [
-        `w:trPr>w:trPrChange ${attributes(22)} | w:trPr`,
-        `w:trPr>w:trPrChange ${attributes(23)} | w:trPr w:cantSplit{W}`,
+        `w:trPr>w:trPrChange ${attributes(21)} | w:trPr`,
+        `w:trPr>w:trPrChange ${attributes(22)} | w:trPr w:cantSplit{W}`,
       ],
       texts: [
-        `<w:trPr><w:trPrChange ${attributesText(22)}><w:trPr/></w:trPrChange></w:trPr>`,
-        `<w:trPr><w:cantSplit/>${marker('del', 14)}<w:trPrChange ${attributesText(23)}><w:trPr><w:cantSplit/></w:trPr></w:trPrChange></w:trPr>`,
+        `<w:trPr><w:trPrChange ${attributesText(21)}><w:trPr/></w:trPrChange></w:trPr>`,
+        `<w:trPr><w:cantSplit/>${marker('del', 13)}<w:trPrChange ${attributesText(22)}><w:trPr><w:cantSplit/></w:trPr></w:trPrChange></w:trPr>`,
       ],
     },
     {
@@ -1836,27 +1838,27 @@ describe('serializer grid-companion row-property change records (#1911)', () => 
     {
       label: 'identical row properties written with another prefix (x:trPr on both sides)',
       pair: widened(xRow('', '<x:trPr><x:cantSplit/></x:trPr>', 'Alpha')),
-      shapes: [`x:trPr>w:trPrChange ${attributes(14)} | w:trPr x:cantSplit{W}`],
-      texts: [`<x:trPr><x:cantSplit/><w:trPrChange ${attributesText(14)}><w:trPr><x:cantSplit/></w:trPr></w:trPrChange></x:trPr>`],
+      shapes: [`x:trPr>w:trPrChange ${attributes(13)} | w:trPr x:cantSplit{W}`],
+      texts: [`<x:trPr><x:cantSplit/><w:trPrChange ${attributesText(13)}><w:trPr><x:cantSplit/></w:trPr></w:trPrChange></x:trPr>`],
     },
     {
       // `w` names another namespace on the row, so the record declares it.
       label: 'identical x:trPr in a row that rebinds w (the record declares w itself)',
       pair: widened(xRow(` xmlns:w="${OTHER_NS}"`, '<x:trPr><x:cantSplit/></x:trPr>', 'Alpha')),
-      shapes: [`x:trPr>w:trPrChange ${declaration} ${attributes(14)} | w:trPr x:cantSplit{W}`],
-      texts: [`<x:trPr><x:cantSplit/><w:trPrChange ${declarationText} ${attributesText(14)}><w:trPr><x:cantSplit/></w:trPr></w:trPrChange></x:trPr>`],
+      shapes: [`x:trPr>w:trPrChange ${declaration} ${attributes(13)} | w:trPr x:cantSplit{W}`],
+      texts: [`<x:trPr><x:cantSplit/><w:trPrChange ${declarationText} ${attributesText(13)}><w:trPr><x:cantSplit/></w:trPr></w:trPrChange></x:trPr>`],
     },
     {
       label: 'identical x:trPr that rebinds w itself (the record declares w itself)',
       pair: widened(xRow('', `<x:trPr xmlns:w="${OTHER_NS}"><x:cantSplit/></x:trPr>`, 'Alpha')),
-      shapes: [`x:trPr>w:trPrChange ${declaration} ${attributes(14)} | w:trPr x:cantSplit{W}`],
-      texts: [`<x:trPr xmlns:w="${OTHER_NS}"><x:cantSplit/><w:trPrChange ${declarationText} ${attributesText(14)}><w:trPr><x:cantSplit/></w:trPr></w:trPrChange></x:trPr>`],
+      shapes: [`x:trPr>w:trPrChange ${declaration} ${attributes(13)} | w:trPr x:cantSplit{W}`],
+      texts: [`<x:trPr xmlns:w="${OTHER_NS}"><x:cantSplit/><w:trPrChange ${declarationText} ${attributesText(13)}><w:trPr><x:cantSplit/></w:trPr></w:trPrChange></x:trPr>`],
     },
     {
       label: 'an x:tr without row properties (the function creates w:trPr)',
       pair: widened(xRow('', '', 'Alpha')),
-      shapes: [`w:trPr>w:trPrChange ${attributes(12)} | w:trPr`],
-      texts: [`<w:trPr><w:trPrChange ${attributesText(12)}><w:trPr/></w:trPrChange></w:trPr>`],
+      shapes: [`w:trPr>w:trPrChange ${attributes(11)} | w:trPr`],
+      texts: [`<w:trPr><w:trPrChange ${attributesText(11)}><w:trPr/></w:trPrChange></w:trPr>`],
     },
     {
       // Two records: a changed allocation count or order renumbers the second.
@@ -1866,12 +1868,12 @@ describe('serializer grid-companion row-property change records (#1911)', () => 
         xRow(` xmlns:w="${OTHER_NS}"`, '', 'Beta'),
       ),
       shapes: [
-        `x:trPr>w:trPrChange ${declaration} ${attributes(20)} | w:trPr x:cantSplit{W}`,
-        `w:trPr>w:trPrChange ${attributes(21)} | w:trPr`,
+        `x:trPr>w:trPrChange ${declaration} ${attributes(19)} | w:trPr x:cantSplit{W}`,
+        `w:trPr>w:trPrChange ${attributes(20)} | w:trPr`,
       ],
       texts: [
-        `<x:trPr><x:cantSplit/><w:trPrChange ${declarationText} ${attributesText(20)}><w:trPr><x:cantSplit/></w:trPr></w:trPrChange></x:trPr>`,
-        `<w:trPr ${declarationText}><w:trPrChange ${attributesText(21)}><w:trPr/></w:trPrChange></w:trPr>`,
+        `<x:trPr><x:cantSplit/><w:trPrChange ${declarationText} ${attributesText(19)}><w:trPr><x:cantSplit/></w:trPr></w:trPrChange></x:trPr>`,
+        `<w:trPr ${declarationText}><w:trPrChange ${attributesText(20)}><w:trPr/></w:trPrChange></w:trPr>`,
       ],
     },
   ];
@@ -1907,9 +1909,9 @@ describe('serializer grid-companion row-property change records (#1911)', () => 
   test('pins the comparison mark on the record before it is stripped', () => {
     const output = serialize(...widened(row('<w:trPr><w:cantSplit/></w:trPr>', 'Alpha')), true);
     expect(recordShapes(output))
-      .toEqual([`w:trPr>w:trPrChange ${attributes(16)} ${COMPARISON_REVISION_ATTRIBUTE}=1{null} | w:trPr w:cantSplit{W}`]);
+      .toEqual([`w:trPr>w:trPrChange ${attributes(15)} ${COMPARISON_REVISION_ATTRIBUTE}=1{null} | w:trPr w:cantSplit{W}`]);
     expect(rowPropertyTexts(output))
-      .toEqual([`<w:trPr><w:cantSplit/><w:trPrChange ${attributesText(16)} ${COMPARISON_REVISION_ATTRIBUTE}="1"><w:trPr><w:cantSplit/></w:trPr></w:trPrChange></w:trPr>`]);
+      .toEqual([`<w:trPr><w:cantSplit/><w:trPrChange ${attributesText(15)} ${COMPARISON_REVISION_ATTRIBUTE}="1"><w:trPr><w:cantSplit/></w:trPr></w:trPrChange></w:trPr>`]);
   });
 });
 
@@ -2050,40 +2052,40 @@ describe('serializer paragraph-property change records (#1911)', () => {
     {
       label: 'changed properties with a wide range of children, numbering and a mark',
       original: paragraph('Same', `${wide}<w:rPr><w:b/></w:rPr>`), revised: paragraph('Same', center),
-      shapes: [`w:pPr>w:pPrChange ${attributes(3)} | w:pPr ${wideShapes}`],
-      texts: [record(3, wideText)],
+      shapes: [`w:pPr>w:pPrChange ${attributes(2)} | w:pPr ${wideShapes}`],
+      texts: [record(2, wideText)],
     },
     {
       label: 'properties added to a paragraph without any (empty snapshot)',
       original: paragraph('Same'), revised: paragraph('Same', center),
-      shapes: [`w:pPr>w:pPrChange ${attributes(3)} | w:pPr`],
-      texts: [record(3, '')],
+      shapes: [`w:pPr>w:pPrChange ${attributes(2)} | w:pPr`],
+      texts: [record(2, '')],
     },
     {
       label: 'properties added to a paragraph with an empty w:pPr (empty snapshot)',
       original: '<w:p><w:pPr/><w:r><w:t>Same</w:t></w:r></w:p>', revised: paragraph('Same', center),
-      shapes: [`w:pPr>w:pPrChange ${attributes(3)} | w:pPr`],
-      texts: [record(3, '')],
+      shapes: [`w:pPr>w:pPrChange ${attributes(2)} | w:pPr`],
+      texts: [record(2, '')],
     },
     {
       label: 'properties removed',
       original: paragraph('Same', center), revised: paragraph('Same'),
-      shapes: [`w:pPr>w:pPrChange ${attributes(3)} | w:pPr w:jc{W}`],
-      texts: [record(3, center)],
+      shapes: [`w:pPr>w:pPrChange ${attributes(2)} | w:pPr w:jc{W}`],
+      texts: [record(2, center)],
     },
     {
       label: 'a section-break paragraph whose base properties changed',
       original: paragraph('Same', `${left}${section}`) + paragraph('After'),
       revised: paragraph('Same', `${center}${section}`) + paragraph('After'),
-      shapes: [`w:pPr>w:pPrChange ${attributes(3)} | w:pPr w:jc{W}`],
-      texts: [record(3, left)],
+      shapes: [`w:pPr>w:pPrChange ${attributes(2)} | w:pPr w:jc{W}`],
+      texts: [record(2, left)],
     },
     {
       label: 'a section-break paragraph whose base properties and section changed',
       original: paragraph('Same', `${left}${section}`) + paragraph('After'),
       revised: paragraph('Same', `${center}<w:sectPr><w:pgSz w:w="15840" w:h="12240" w:orient="landscape"/></w:sectPr>`) + paragraph('After'),
-      shapes: [`w:pPr>w:pPrChange ${attributes(3)} | w:pPr w:jc{W}`],
-      texts: [record(3, left)],
+      shapes: [`w:pPr>w:pPrChange ${attributes(2)} | w:pPr w:jc{W}`],
+      texts: [record(2, left)],
     },
     {
       // The original's pending record is kept as written; no new record is built.
@@ -2103,27 +2105,27 @@ describe('serializer paragraph-property change records (#1911)', () => {
     {
       label: 'original properties written with the prefix x',
       original: paragraph('Same', `<x:jc xmlns:x="${W_NS}" x:val="left"/><x:rPr xmlns:x="${W_NS}"><x:b/></x:rPr>`), revised: paragraph('Same', center),
-      shapes: [`w:pPr>w:pPrChange ${attributes(3)} | w:pPr x:jc{W}`],
-      texts: [record(3, `<x:jc xmlns:x="${W_NS}" x:val="left"/>`)],
+      shapes: [`w:pPr>w:pPrChange ${attributes(2)} | w:pPr x:jc{W}`],
+      texts: [record(2, `<x:jc xmlns:x="${W_NS}" x:val="left"/>`)],
     },
     {
       // Left out by local name on both sides of the change.
       label: 'original properties with elements named w:sectPr and w:rPr in another namespace',
       original: paragraph('Same', `${left}<w:sectPr xmlns:w="${OTHER_NS}"/><w:rPr xmlns:w="${OTHER_NS}"/>`), revised: paragraph('Same', center),
-      shapes: [`w:pPr>w:pPrChange ${attributes(3)} | w:pPr w:jc{W}`],
-      texts: [record(3, left)],
+      shapes: [`w:pPr>w:pPrChange ${attributes(2)} | w:pPr w:jc{W}`],
+      texts: [record(2, left)],
     },
     {
       label: 'a deleted paragraph before a table with a wide range of properties and a mark',
       original: paragraph(keep, center) + paragraph(gone, `${wideBase}<w:rPr><w:b/></w:rPr>`) + table, revised: paragraph(keep, center) + table,
-      shapes: [`w:pPr>w:pPrChange ${attributes(14)} | w:pPr ${wideBaseShapes}`],
-      texts: [record(14, wideBaseText)],
+      shapes: [`w:pPr>w:pPrChange ${attributes(13)} | w:pPr ${wideBaseShapes}`],
+      texts: [record(13, wideBaseText)],
     },
     {
       label: 'a deleted paragraph before a table without properties (empty snapshot)',
       original: paragraph(keep, center) + paragraph(gone) + table, revised: paragraph(keep, center) + table,
-      shapes: [`w:pPr>w:pPrChange ${attributes(14)} | w:pPr`],
-      texts: [record(14, '')],
+      shapes: [`w:pPr>w:pPrChange ${attributes(13)} | w:pPr`],
+      texts: [record(13, '')],
     },
     {
       // A numbered paragraph's properties are not transferred.
@@ -2141,28 +2143,28 @@ describe('serializer paragraph-property change records (#1911)', () => {
       label: 'a deleted paragraph before a table whose x:pPr rebinds w',
       original: paragraph(keep, center) + `<w:p>${reboundProperties(right.replace(/w:/g, 'x:'))}<x:r xmlns:x="${W_NS}"><x:t>${gone}</x:t></x:r></w:p>` + table,
       revised: paragraph(keep, center) + table,
-      shapes: [`x:pPr>w:pPrChange xmlns:w=${W_NS}{xmlns} ${attributes(14)} | w:pPr x:jc{W}`],
-      texts: [record(14, '<x:jc x:val="right"/>', `xmlns:w="${W_NS}" `)],
+      shapes: [`x:pPr>w:pPrChange xmlns:w=${W_NS}{xmlns} ${attributes(13)} | w:pPr x:jc{W}`],
+      texts: [record(13, '<x:jc x:val="right"/>', `xmlns:w="${W_NS}" `)],
     },
     {
       label: 'an inserted paragraph with a note reference before a table, a predecessor with a wide range of properties',
       original: paragraph(keep, wideBase) + table, revised: paragraph(keep, wideBase) + noteParagraph(fresh, center) + table,
-      shapes: [`w:pPr>w:pPrChange ${attributes(15)} | w:pPr ${wideBaseShapes}`],
-      texts: [record(15, wideBaseText)],
+      shapes: [`w:pPr>w:pPrChange ${attributes(14)} | w:pPr ${wideBaseShapes}`],
+      texts: [record(14, wideBaseText)],
     },
     {
       // The predecessor's own (comparison) record restores its original
       // properties, which become the inserted paragraph's snapshot.
       label: 'an inserted paragraph with a note reference before a table, a predecessor whose properties changed',
       original: paragraph(keep, left) + table, revised: paragraph(keep, right) + noteParagraph(fresh, center) + table,
-      shapes: [`w:pPr>w:pPrChange ${attributes(4)} | w:pPr w:jc{W}`, `w:pPr>w:pPrChange ${attributes(15)} | w:pPr w:jc{W}`],
-      texts: [record(4, left), record(15, left)],
+      shapes: [`w:pPr>w:pPrChange ${attributes(3)} | w:pPr w:jc{W}`, `w:pPr>w:pPrChange ${attributes(14)} | w:pPr w:jc{W}`],
+      texts: [record(3, left), record(14, left)],
     },
     {
       label: 'an inserted paragraph with a note reference before a table, a predecessor without properties (empty snapshot)',
       original: paragraph(keep) + table, revised: paragraph(keep) + noteParagraph(fresh, center) + table,
-      shapes: [`w:pPr>w:pPrChange ${attributes(15)} | w:pPr`],
-      texts: [record(15, '')],
+      shapes: [`w:pPr>w:pPrChange ${attributes(14)} | w:pPr`],
+      texts: [record(14, '')],
     },
     {
       // A predecessor with a pending record of another author is not merged into.
@@ -2219,11 +2221,11 @@ describe('serializer paragraph-property change records (#1911)', () => {
       paragraph('Same', left),
       `<w:p><w:pPr xmlns:w="${OTHER_NS}"><w:jc w:val="center"/></w:pPr><w:r><w:t>Same</w:t></w:r></w:p>`,
     );
-    expect(recordShapes(output)).toEqual([`w:pPr>w:pPrChange xmlns:w=${W_NS}{xmlns} ${attributes(3)} | w:pPr w:jc{W}`]);
-    expect(recordTexts(output)).toEqual([record(3, left, `xmlns:w="${W_NS}" `)]);
+    expect(recordShapes(output)).toEqual([`w:pPr>w:pPrChange xmlns:w=${W_NS}{xmlns} ${attributes(2)} | w:pPr w:jc{W}`]);
+    expect(recordTexts(output)).toEqual([record(2, left, `xmlns:w="${W_NS}" `)]);
     expect(output).toBe(
       `<w:body xmlns:w="${W_NS}"><w:p><w:pPr xmlns:w="${OTHER_NS}"><w:jc w:val="center"/>` +
-      `${record(3, left, `xmlns:w="${W_NS}" `)}</w:pPr><w:r><w:t>Same</w:t></w:r></w:p></w:body>`,
+      `${record(2, left, `xmlns:w="${W_NS}" `)}</w:pPr><w:r><w:t>Same</w:t></w:r></w:p></w:body>`,
     );
   });
 
@@ -2236,11 +2238,11 @@ describe('serializer paragraph-property change records (#1911)', () => {
   test('pins which records carry the comparison mark before it is stripped', () => {
     const mark = `${COMPARISON_REVISION_ATTRIBUTE}=1{null}`;
     expect(recordShapes(serialize(paragraph('Same', left), paragraph('Same', center), true)))
-      .toEqual([`w:pPr>w:pPrChange ${attributes(3)} ${mark} | w:pPr w:jc{W}`]);
+      .toEqual([`w:pPr>w:pPrChange ${attributes(2)} ${mark} | w:pPr w:jc{W}`]);
     expect(recordShapes(serialize(paragraph(keep, center) + paragraph(gone, right) + table, paragraph(keep, center) + table, true)))
-      .toEqual([`w:pPr>w:pPrChange ${attributes(14)} | w:pPr w:jc{W}`]);
+      .toEqual([`w:pPr>w:pPrChange ${attributes(13)} | w:pPr w:jc{W}`]);
     expect(recordShapes(serialize(paragraph(keep, left) + table, paragraph(keep, right) + noteParagraph(fresh, center) + table, true)))
-      .toEqual([`w:pPr>w:pPrChange ${attributes(4)} ${mark} | w:pPr w:jc{W}`, `w:pPr>w:pPrChange ${attributes(15)} | w:pPr w:jc{W}`]);
+      .toEqual([`w:pPr>w:pPrChange ${attributes(3)} ${mark} | w:pPr w:jc{W}`, `w:pPr>w:pPrChange ${attributes(14)} | w:pPr w:jc{W}`]);
   });
 
   /** sha256 of {@link outsideRecordContent}. */
@@ -2272,24 +2274,24 @@ describe('serializer paragraph-property change records (#1911)', () => {
       // `w` is bound to another namespace is not allowed there.
       label: 'changed properties with an element named w:rPrChange in another namespace',
       original: paragraph('Same', `${left}${foreignRPrChange}`), revised: paragraph('Same', center),
-      shapes: [`w:pPr>w:pPrChange ${attributes(3)} | w:pPr w:jc{W} w:rPrChange{${OTHER_NS}}`],
-      texts: [record(3, `${left}${foreignRPrChange}`)],
-      outside: 'b7ffc040bbfd18abc1a424e2b95fbdee6219d6258a28d39c04d17a0f492e4a76',
+      shapes: [`w:pPr>w:pPrChange ${attributes(2)} | w:pPr w:jc{W} w:rPrChange{${OTHER_NS}}`],
+      texts: [record(2, `${left}${foreignRPrChange}`)],
+      outside: '5d57db8c4e7920609b1155ad99b10d04984f24e9e2161622ecf8a012d884fd25',
     },
     {
       label: 'a deleted paragraph before a table with an element named w:rPrChange in another namespace',
       original: paragraph(keep, center) + paragraph(gone, `${right}${foreignRPrChange}`) + table, revised: paragraph(keep, center) + table,
-      shapes: [`w:pPr>w:pPrChange ${attributes(14)} | w:pPr w:jc{W} w:rPrChange{${OTHER_NS}}`],
-      texts: [record(14, `${right}${foreignRPrChange}`)],
-      outside: 'd9fda4d026e22bc3a50340e5990ed1a9a210cab2568ce24fa4ab91181d8227db',
+      shapes: [`w:pPr>w:pPrChange ${attributes(13)} | w:pPr w:jc{W} w:rPrChange{${OTHER_NS}}`],
+      texts: [record(13, `${right}${foreignRPrChange}`)],
+      outside: '4d3ff2d898bffe17ba9eff48eeec019615e2d12766e7dd13b32691aa7346d4d6',
     },
     {
       label: 'an inserted paragraph before a table, a predecessor with an element named w:rPrChange in another namespace',
       original: paragraph(keep, `${left}${foreignRPrChange}`) + table,
       revised: paragraph(keep, `${left}${foreignRPrChange}`) + noteParagraph(fresh, center) + table,
-      shapes: [`w:pPr>w:pPrChange ${attributes(15)} | w:pPr w:jc{W} w:rPrChange{${OTHER_NS}}`],
-      texts: [record(15, `${left}${foreignRPrChange}`)],
-      outside: '83f4f1aa8c60788981868d69a7665f5b5475c6f41516e7371000161a551ce1dc',
+      shapes: [`w:pPr>w:pPrChange ${attributes(14)} | w:pPr w:jc{W} w:rPrChange{${OTHER_NS}}`],
+      texts: [record(14, `${left}${foreignRPrChange}`)],
+      outside: 'ec66878487241c20eeb39463cb4760ab4a28e794bd405e526ea231b419545414',
     },
   ];
   for (const { label, original, revised, shapes, texts, outside } of INVALID) {
@@ -2393,9 +2395,9 @@ describe('serializer paragraph-property change records (#1911)', () => {
     // The kept w:rPrChange holds id 9, so the pending w:ins is renumbered.
     expect(paragraphSummary(sameDocument)).toEqual([
       'Same|jc=center|mark=|pPrChange=12[jc=left,rPrChange#9]|wrappers=',
-      'Tail pending|jc=|mark=|pPrChange=|wrappers=ins#1',
+      'Tail pending|jc=|mark=|pPrChange=|wrappers=ins#13',
     ]);
-    expect(sha256(sameDocument)).toBe('534ff712bab43c1b4f6afaff39c1cfe098703ae841393c8b98f212572ae24c23');
+    expect(sha256(sameDocument)).toBe('5b9d5027810a8e5a7a496bc3117f41ac8603a3e915c28df2548d6b50596dbd21');
     const differentDocuments = await documentXml(
       paragraph('Same', `${left}${rPrChangeWithId(9)}`) + pending(4),
       paragraph('Same', center) + pending(9),
@@ -2403,9 +2405,10 @@ describe('serializer paragraph-property change records (#1911)', () => {
     expect(paragraphSummary(differentDocuments)).toEqual([
       'Same|jc=center|mark=|pPrChange=12[jc=left,rPrChange#9]|wrappers=',
       // The original's pending w:ins keeps id 4. The revised document's would
-      // collide with the kept w:rPrChange's id 9, so it is renumbered to 1.
-      'Tail pendingpending|jc=|mark=|pPrChange=|wrappers=del#18>ins#4,ins#19>ins#1',
+      // collide with the kept w:rPrChange's id 9, so it is renumbered above
+      // every id the story holds.
+      'Tail pendingpending|jc=|mark=|pPrChange=|wrappers=del#18>ins#4,ins#19>ins#20',
     ]);
-    expect(sha256(differentDocuments)).toBe('8f4e2255890f8896b2bc15d0d61b1b3a2a7433c625e599a4a66db00b1cde3a88');
+    expect(sha256(differentDocuments)).toBe('aaf70b6a5fdd0d97de1a0332570e61ded29736822eb17a48548706a8efc560e6');
   });
 });

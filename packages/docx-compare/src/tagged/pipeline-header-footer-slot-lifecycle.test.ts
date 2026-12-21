@@ -783,7 +783,7 @@ describe('row markers of a header table attached or dropped (#1911)', { timeout:
         // The first row gains a fresh w:trPr (which declares w in an x part);
         // the second row's own x:trPr leaves the declaration to the marker.
         const declare = prefix === 'w' ? '' : `xmlns:w=${W_NS} `;
-        expect(await rowMarkers(result.document)).toEqual([`${kind} ${meta(10)}`, `${kind} ${declare}${meta(11)}`]);
+        expect(await rowMarkers(result.document)).toEqual([`${kind} ${meta(9)}`, `${kind} ${declare}${meta(10)}`]);
       });
     }
   }
@@ -853,8 +853,8 @@ describe('paragraph-mark run-property change record of a header attached or drop
     w: `<w:rPr>${glyphs('<w:b/>')}</w:rPr>`,
     rebound: `<x:rPr xmlns:x="${W_NS}" xmlns:w="${OTHER_NS}">${glyphs('<x:b/>')}</x:rPr>`,
   };
-  const attributes = 'w:id=8{W} w:author=Comparison{W} w:date=2026-11-13T00:00:00Z{W}';
-  const attributesText = 'w:id="8" w:author="Comparison" w:date="2026-11-13T00:00:00Z"';
+  const attributes = 'w:id=7{W} w:author=Comparison{W} w:date=2026-11-13T00:00:00Z{W}';
+  const attributesText = 'w:id="7" w:author="Comparison" w:date="2026-11-13T00:00:00Z"';
   const declaration = `xmlns:w=${W_NS}{xmlns} `;
   const declarationText = `xmlns:w="${W_NS}" `;
   const EXPECTED: Record<keyof typeof MARKS, Record<'attached' | 'dropped', { shapes: string[]; texts: string[] }>> = {
@@ -1012,22 +1012,22 @@ describe('paragraph-property change record of a header attached or dropped (#191
   const EXPECTED: Record<string, Record<'attached' | 'dropped', { shapes: string[]; texts: string[] }>> = {
     wide: {
       attached: {
-        shapes: [`word/header1.xml w:pPr>w:pPrChange ${attributes(9)} | w:pPr`],
-        texts: [`<w:pPrChange ${attributesText(9)}><w:pPr/></w:pPrChange>`],
-      },
-      dropped: {
-        shapes: [`word/header2.xml w:pPr>w:pPrChange ${attributes(9)} | w:pPr ${wideShapes}`],
-        texts: [`<w:pPrChange ${attributesText(9)}><w:pPr>${wide}</w:pPr></w:pPrChange>`],
-      },
-    },
-    section: {
-      attached: {
         shapes: [`word/header1.xml w:pPr>w:pPrChange ${attributes(8)} | w:pPr`],
         texts: [`<w:pPrChange ${attributesText(8)}><w:pPr/></w:pPrChange>`],
       },
       dropped: {
-        shapes: [`word/header2.xml w:pPr>w:pPrChange ${attributes(8)} | w:pPr w:jc{W}`],
-        texts: [`<w:pPrChange ${attributesText(8)}><w:pPr><w:jc w:val="center"/></w:pPr></w:pPrChange>`],
+        shapes: [`word/header2.xml w:pPr>w:pPrChange ${attributes(8)} | w:pPr ${wideShapes}`],
+        texts: [`<w:pPrChange ${attributesText(8)}><w:pPr>${wide}</w:pPr></w:pPrChange>`],
+      },
+    },
+    section: {
+      attached: {
+        shapes: [`word/header1.xml w:pPr>w:pPrChange ${attributes(7)} | w:pPr`],
+        texts: [`<w:pPrChange ${attributesText(7)}><w:pPr/></w:pPrChange>`],
+      },
+      dropped: {
+        shapes: [`word/header2.xml w:pPr>w:pPrChange ${attributes(7)} | w:pPr w:jc{W}`],
+        texts: [`<w:pPrChange ${attributesText(7)}><w:pPr><w:jc w:val="center"/></w:pPr></w:pPrChange>`],
       },
     },
     pending: {
@@ -1100,11 +1100,11 @@ describe('paragraph-property change record of a header attached or dropped (#191
       },
       dropped: {
         shapes: [`word/header2.xml w:pPr>w:pPrChange ${attributes(8)} | w:pPr w:jc{W} w:rPrChange{W}`],
-        texts: [`<w:pPrChange ${attributesText(8)}><w:pPr><w:jc w:val="center"/><w:rPrChange w:id="9" w:author="Earlier" w:date="2025-01-01T00:00:00Z"><w:rPr/></w:rPrChange></w:pPr></w:pPrChange>`],
+        texts: [`<w:pPrChange ${attributesText(8)}><w:pPr><w:jc w:val="center"/><w:rPrChange w:id="5" w:author="Earlier" w:date="2025-01-01T00:00:00Z"><w:rPr/></w:rPrChange></w:pPr></w:pPrChange>`],
       },
       outside: {
-        attached: '95b9a4f138e5db86673346559698db802d9dc0a06ae6d9fd671ac28cb8d59c16',
-        dropped: '4270bdc7cd4af835f0c99cfa4ffd5789941ecbf7ccbffd36d342986e9dd592cd',
+        attached: '645617f4fbf456461a7ab6dcc884ca3e92580c93daf8a396986342dc369cea77',
+        dropped: 'b5c685b2d3f392ab5262014f1d58a4903a0fa35a4498a54598af559a4f358177',
       },
     },
     {
@@ -1114,16 +1114,16 @@ describe('paragraph-property change record of a header attached or dropped (#191
       label: 'elements named w:rPr, w:sectPr, w:pPrChange and w:rPrChange in another namespace',
       properties: `<w:pPr><w:jc w:val="center"/><w:rPr xmlns:w="${OTHER_NS}"/><w:sectPr xmlns:w="${OTHER_NS}"/><w:pPrChange xmlns:w="${OTHER_NS}"/><w:rPrChange xmlns:w="${OTHER_NS}"/></w:pPr>`,
       attached: {
-        shapes: [`word/header1.xml w:pPr>w:pPrChange ${attributes(8)} | w:pPr`],
-        texts: [`<w:pPrChange ${attributesText(8)}><w:pPr/></w:pPrChange>`],
+        shapes: [`word/header1.xml w:pPr>w:pPrChange ${attributes(7)} | w:pPr`],
+        texts: [`<w:pPrChange ${attributesText(7)}><w:pPr/></w:pPrChange>`],
       },
       dropped: {
-        shapes: [`word/header2.xml w:pPr>w:pPrChange ${attributes(8)} | w:pPr w:jc{W} w:rPr{${OTHER_NS}} w:sectPr{${OTHER_NS}} w:pPrChange{${OTHER_NS}} w:rPrChange{${OTHER_NS}}`],
-        texts: [`<w:pPrChange ${attributesText(8)}><w:pPr><w:jc w:val="center"/><w:rPr xmlns:w="${OTHER_NS}"><w:del xmlns:w="${W_NS}" w:id="6" w:author="Comparison" w:date="2026-11-13T00:00:00Z"/></w:rPr><w:sectPr xmlns:w="${OTHER_NS}"/><w:pPrChange xmlns:w="${OTHER_NS}"/><w:rPrChange xmlns:w="${OTHER_NS}"/></w:pPr></w:pPrChange>`],
+        shapes: [`word/header2.xml w:pPr>w:pPrChange ${attributes(7)} | w:pPr w:jc{W} w:rPr{${OTHER_NS}} w:sectPr{${OTHER_NS}} w:pPrChange{${OTHER_NS}} w:rPrChange{${OTHER_NS}}`],
+        texts: [`<w:pPrChange ${attributesText(7)}><w:pPr><w:jc w:val="center"/><w:rPr xmlns:w="${OTHER_NS}"><w:del xmlns:w="${W_NS}" w:id="5" w:author="Comparison" w:date="2026-11-13T00:00:00Z"/></w:rPr><w:sectPr xmlns:w="${OTHER_NS}"/><w:pPrChange xmlns:w="${OTHER_NS}"/><w:rPrChange xmlns:w="${OTHER_NS}"/></w:pPr></w:pPrChange>`],
       },
       outside: {
-        attached: '8b83c70e9d5f2ad3ef7253d8ef05461784bb9a04f093c7510c913a1be1f247ec',
-        dropped: 'e8bc83e0459735fceee070d2eb15675e0862741bd8082a43867377250eea3b1e',
+        attached: '24b903a39f4f0b283af65f93265a1b8e0d7dcfaf66c069ae315f37a2f3eaf237',
+        dropped: '64cdf008c21ade4b63503146632e0ebcea9840064cdabfd284b6bd5e398f1d60',
       },
     },
   ];

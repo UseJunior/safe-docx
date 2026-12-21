@@ -6,10 +6,25 @@ import {
   WML,
 } from '@usejunior/docx-core';
 import {
+  allocateRevisionId,
+  buildRPrChangeElement,
   buildSectPrBaseSnapshot,
+  buildTrPrChangeElement,
+  canonicalRevisionId,
+  createCustomXmlRangeStart,
+  createMoveRangeStart,
+  createPropertyChangeRecord,
+  createRevisionContainer,
+  createRevisionContext,
+  createRevisionIdState,
   createRevisionRangeEnd,
+  createTableGridChangeRecord,
   REVISION_ID_ELEMENT_NAME_SET,
   REVISION_WRAPPER_ELEMENT_NAME_SET,
+  reserveRevisionId,
+  reserveRevisionIds,
+  type RevisionContext,
+  type RevisionIdState,
 } from '@usejunior/docx-core/revisions';
 import { alignKeyedSequences, tokenizeComparisonText } from '../textAlignment.js';
 import type { RevisionAttribution, RevisionGroupingPolicy } from '../compare-types.js';
@@ -32,7 +47,6 @@ import {
   type TableLevelRecordFactory,
 } from './tableLevelProperties.js';
 import {
-  nextRevisionId,
   paragraphJoinParts,
   PROPERTY_SCOPE_ELEMENT,
   representative,
@@ -44,16 +58,7 @@ import {
   type TaggedNode,
 } from './taggedTree.js';
 import { ComparisonError } from '../errors.js';
-import { appendAll, maxOf } from '@usejunior/docx-core';
-import {
-  createCustomXmlRangeStartWith,
-  createMoveRangeStartWith,
-  createPropertyChangeRecordWith,
-  createRowPropertyChangeRecord,
-  createRunPropertyChangeRecord,
-  createTableGridChangeRecordWith,
-  createTrackChangeWrapper,
-} from './revisionWrapperEmission.js';
+import { appendAll } from '@usejunior/docx-core';
 
 /**
  * A requested attribution range the comparison cannot express as one
@@ -118,11 +123,26 @@ const RANGE_BOUNDARY_LOCALS = new Set([
 /** Tracked-change markers `CT_ParaRPr` admits on a paragraph mark, at most one of. */
 const PARAGRAPH_MARK_REVISION_LOCALS = REVISION_WRAPPER_ELEMENT_NAME_SET;
 
-export interface ComparisonRevision {
-  id: number;
+/**
+ * Who made the comparison's revisions and when: `date` is a `Date`, an
+ * already formatted `w:date` string written as given, or `null` for a
+ * dateless comparison, which leaves `w:date` out (docx-core's
+ * `createRevisionContext` reads it).
+ */
+export interface ComparisonAttribution {
   author: string;
-  /** The `w:date` to write, or `null` for none (see `formatRevisionDate`). */
-  date: string | null;
+  date: Date | string | null;
+}
+
+export interface ComparisonRevision {
+  /** The `w:id` every record built for this revision carries. */
+  id: number;
+  /**
+   * docx-core's revision context: author, date (absent when dateless) and the
+   * story's identifier state `id` came from. Records are built from it with
+   * `{ id }`, so a builder allocates nothing.
+   */
+  context: RevisionContext;
   /**
    * The attribute name this serialization marks its own revision records
    * with (see {@link COMPARISON_REVISION_ATTRIBUTE}). `serializeTaggedTree`
@@ -155,21 +175,32 @@ export interface PreservePlanEntry {
 /**
  * Pre-serializer proof object for PRESERVE behavior.
  *
- * The ordered stacks are captured before cloning severs parent links. The
- * comparison identifier is allocated after scanning both roots, so the
- * serializer cannot accidentally reuse an identifier owned by a prior author.
+ * The ordered stacks are captured before cloning severs parent links. Every
+ * comparison identifier comes from the context's identifier state, docx-core's,
+ * which reserves every `w:id` in both roots, so the serializer cannot reuse an
+ * identifier owned by a prior author.
  */
 export interface PreservePlan {
-  comparison: ComparisonRevision;
+  /**
+   * The revision context (author, date and the story's identifier state,
+   * shared with tagged-tree construction) and mark attributes of every
+   * revision the serialization writes.
+   */
+  comparison: Omit<ComparisonRevision, 'id'>;
   entries: ReadonlyMap<TaggedNode, PreservePlanEntry>;
 }
 
+/**
+ * `revisionIds` is the state construction allocated the move-range ids from;
+ * without it the plan starts a new state that reserves every `w:id` in both
+ * roots.
+ */
 export function createPreservePlan(
   originalRoot: WmlElement,
   revisedRoot: WmlElement,
   tree: TaggedNode,
-  attribution: Omit<ComparisonRevision, 'id'>,
-  minimumRevisionId = 0,
+  attribution: ComparisonAttribution,
+  revisionIds?: RevisionIdState,
 ): PreservePlan {
   const entries = new Map<TaggedNode, PreservePlanEntry>();
   const represented = new Set<Element>();
@@ -207,11 +238,12 @@ export function createPreservePlan(
     paragraphJoinParts(node).forEach(visit);
   };
   visit(tree);
+  if (!revisionIds) {
+    revisionIds = createRevisionIdState();
+    reserveRevisionIds(revisionIds, originalRoot, revisedRoot);
+  }
   return {
-    comparison: {
-      id: Math.max(nextRevisionId(originalRoot, revisedRoot), minimumRevisionId),
-      ...attribution,
-    },
+    comparison: { context: createRevisionContext({ author: attribution.author, date: attribution.date, idState: revisionIds }) },
     entries,
   };
 }
@@ -361,7 +393,7 @@ function createRevisionWrapper(
   revision: ComparisonRevision,
   operationIds: readonly string[],
 ): WmlElement {
-  const wrapper = createTrackChangeWrapper(owner.ownerDocument!, kind, revision.id, revision.author, revision.date);
+  const wrapper = createRevisionContainer(owner.ownerDocument!, kind, revision.context, { id: revision.id }) as WmlElement;
   markComparisonRevision(wrapper, revision);
   markOperationProvenance(wrapper, revision, operationIds);
   return wrapper;
@@ -865,7 +897,7 @@ function markParagraphMarkRevision(
   const equivalentPrior = kind === 'ins' ? ['ins', 'moveTo'] : kind === 'del' ? ['del', 'moveFrom'] : [kind];
   if (childElements(paraRPr).some((child) =>
     child.namespaceURI === W_NS && equivalentPrior.includes(child.localName))) return;
-  const marker = createTrackChangeWrapper(paragraph.ownerDocument!, kind, revision.id, revision.author, revision.date);
+  const marker = createRevisionContainer(paragraph.ownerDocument!, kind, revision.context, { id: revision.id }) as WmlElement;
   markComparisonRevision(marker, revision);
   placeParagraphMarkRevisionMarker(paraRPr, marker, `w:${kind}`);
 }
@@ -893,9 +925,7 @@ function markWholeParagraph(
   const newContentWrapper = (): WmlElement => {
     const wrapperRevision = emittedContentWrapper ? allocateRevision() : contentRevision;
     emittedContentWrapper = true;
-    const created = createTrackChangeWrapper(
-      paragraph.ownerDocument!, kind, wrapperRevision.id, revision.author, revision.date,
-    );
+    const created = createRevisionContainer(paragraph.ownerDocument!, kind, wrapperRevision.context, { id: wrapperRevision.id }) as WmlElement;
     markComparisonRevision(created, wrapperRevision);
     markOperationProvenance(created, wrapperRevision, operationIds);
     return created;
@@ -1161,6 +1191,18 @@ function ensureMoveParagraphRevisionSessionIds(body: WmlElement, seed: number): 
 }
 
 /**
+ * Whether `element`'s `w:id` is one this serialization allocated, read in
+ * the canonical form docx-core reserves input identifiers in. An integer
+ * spelling such as `01` is reserved, so never allocated; a value that is not
+ * an integer (`1.0`), which reservation ignores, is never taken for a
+ * generated `1`.
+ */
+function carriesGeneratedRevisionId(element: WmlElement, generatedRevisionIds: ReadonlySet<number>): boolean {
+  const id = canonicalRevisionId(element.getAttributeNS(W_NS, 'id') ?? '');
+  return id !== null && generatedRevisionIds.has(Number(id));
+}
+
+/**
  * Give a terminal-crossing whole-paragraph move the break ownership emitted by Word.
  *
  * A middle-to-middle relocation can move the paragraph mark with its content.
@@ -1188,10 +1230,7 @@ function normalizeTerminalWholeParagraphMoveOwnership(
     return !!paragraphProperties && childElements(paragraphProperties)
       .some((child) => child.namespaceURI === W_NS && child.localName === 'sectPr');
   };
-  const isGenerated = (marker: WmlElement): boolean => {
-    const id = Number(marker.getAttributeNS(W_NS, 'id'));
-    return Number.isSafeInteger(id) && generatedRevisionIds.has(id);
-  };
+  const isGenerated = (marker: WmlElement): boolean => carriesGeneratedRevisionId(marker, generatedRevisionIds);
   const canOwn = (
     paragraph: WmlElement,
     replaced?: WmlElement,
@@ -1376,7 +1415,7 @@ function transferMergeProperties(
   }
   // Part of the same whole-paragraph revision, not a format change of its
   // own, so it carries no comparison-revision mark.
-  const change = createPropertyChangeRecordWith(document, 'pPrChange', revision.id, revision.author, revision.date);
+  const change = createPropertyChangeRecord(document, 'pPrChange', revision.context, { id: revision.id }) as WmlElement;
   change.appendChild(snapshot);
   containerProperties.appendChild(change);
 }
@@ -1429,7 +1468,7 @@ function transferMergeMarkRunProperties(
   }
   // Part of the same whole-paragraph revision, not a format change of its
   // own, so it carries no comparison-revision mark.
-  containerMark.appendChild(createRunPropertyChangeRecord(snapshot, revision.id, revision.author, revision.date));
+  containerMark.appendChild(buildRPrChangeElement(snapshot, revision.context, { id: revision.id }) as WmlElement);
 }
 
 function normalizeWholeParagraphRevisionBoundaries(
@@ -1448,10 +1487,8 @@ function normalizeWholeParagraphRevisionBoundaries(
     collect(scope);
     return revisions;
   };
-  const revisionWasGenerated = (element: WmlElement): boolean => {
-    const id = Number(element.getAttributeNS(W_NS, 'id'));
-    return Number.isSafeInteger(id) && generatedRevisionIds.has(id);
-  };
+  const revisionWasGenerated = (element: WmlElement): boolean =>
+    carriesGeneratedRevisionId(element, generatedRevisionIds);
   const paragraphProperties = (paragraph: WmlElement): WmlElement | undefined =>
     childElements(paragraph).find((child) => child.localName === 'pPr');
   const carriesSection = (paragraph: WmlElement): boolean => {
@@ -1511,8 +1548,7 @@ function normalizeWholeParagraphRevisionBoundaries(
     const markProperties = pPr && childElements(pPr).find((child) => child.localName === 'rPr');
     const marker = markProperties && childElements(markProperties).find((child) => {
       if (child.localName !== 'del' && child.localName !== 'ins') return false;
-      const id = Number(child.getAttributeNS(W_NS, 'id'));
-      return Number.isSafeInteger(id) && generatedRevisionIds.has(id);
+      return carriesGeneratedRevisionId(child, generatedRevisionIds);
     });
     const content = childElements(paragraph).filter((child) =>
       child !== pPr && !RANGE_BOUNDARY_LOCALS.has(child.localName));
@@ -1593,7 +1629,7 @@ function markWholeTableRow(
   const existing = childElements(trPr).some((child) =>
     child.namespaceURI === W_NS && child.localName === kind);
   if (!existing) {
-    const marker = createTrackChangeWrapper(row.ownerDocument!, kind, revision.id, revision.author, revision.date);
+    const marker = createRevisionContainer(row.ownerDocument!, kind, revision.context, { id: revision.id }) as WmlElement;
     markComparisonRevision(marker, revision);
     const boundary = childElements(trPr).find((child) =>
       kind === 'ins'
@@ -1747,9 +1783,7 @@ function emitContainerRangeMarkers(
     if (!ancestor) continue;
     const parent = container.parentNode!;
     const name = kind === 'ins' ? 'Ins' : 'Del';
-    const start = createCustomXmlRangeStartWith(
-      container.ownerDocument!, `customXml${name}RangeStart`, id, attribution.author, attribution.date,
-    );
+    const start = createCustomXmlRangeStart(container.ownerDocument!, `customXml${name}RangeStart`, attribution.context, { id }) as WmlElement;
     const end = createRevisionRangeEnd(container.ownerDocument!, `customXml${name}RangeEnd`, id);
     parent.insertBefore(start, container);
     parent.insertBefore(end, container.nextSibling);
@@ -1837,9 +1871,7 @@ function applyPropertyDelta(
       node.appendChild(cloneElement(priorRecord));
       return;
     }
-    const change = createPropertyChangeRecordWith(
-      node.ownerDocument!, 'sectPrChange', revision.id, revision.author, revision.date,
-    );
+    const change = createPropertyChangeRecord(node.ownerDocument!, 'sectPrChange', revision.context, { id: revision.id }) as WmlElement;
     markComparisonRevision(change, revision);
     change.appendChild(snapshot);
     node.appendChild(change);
@@ -1875,13 +1907,7 @@ function applyPropertyDelta(
   }
   // Only the run and paragraph-mark scopes reach this point, and both record
   // a `w:rPrChange`: every other scope returned above.
-  const change = createPropertyChangeRecordWith(
-    property.ownerDocument!,
-    CHANGE_ELEMENT_BY_SCOPE[delta.scope].slice(2) as 'rPrChange',
-    revision.id,
-    revision.author,
-    revision.date,
-  );
+  const change = createPropertyChangeRecord(property.ownerDocument!, CHANGE_ELEMENT_BY_SCOPE[delta.scope].slice(2) as 'rPrChange', revision.context, { id: revision.id }) as WmlElement;
   markComparisonRevision(change, revision);
   // A property addition still needs a typed, empty old-value snapshot.  A
   // self-closing *PrChange element is ambiguous to consumers (and gives the
@@ -1933,7 +1959,7 @@ function resolveSingleRowOrCellRecord(
     return;
   }
   const document = property.ownerDocument!;
-  const change = createPropertyChangeRecordWith(document, changeLocalName, revision.id, revision.author, revision.date);
+  const change = createPropertyChangeRecord(document, changeLocalName, revision.context, { id: revision.id }) as WmlElement;
   markComparisonRevision(change, revision);
   const snapshot = document.createElementNS(property.namespaceURI, property.tagName) as WmlElement;
   if (projectionSource) {
@@ -2063,7 +2089,7 @@ function buildSectionBoundaryParagraph(
   }
   // The break is still one section-property revision in the statistics, so
   // the mark carries no comparison-revision marker.
-  const marker = createTrackChangeWrapper(document, 'del', revision.id, revision.author, revision.date);
+  const marker = createRevisionContainer(document, 'del', revision.context, { id: revision.id }) as WmlElement;
   placeParagraphMarkRevisionMarker(mark, marker, 'w:del');
   properties.appendChild(mark);
   // The original section's pending w:sectPrChange stays as written: it
@@ -2143,7 +2169,7 @@ function applyParagraphPropertyDelta(
           if (child.localName !== 'rPrChange') snapshot.appendChild(cloneElement(child));
         }
       }
-      const markChange = createRunPropertyChangeRecord(snapshot, revision.id, revision.author, revision.date);
+      const markChange = buildRPrChangeElement(snapshot, revision.context, { id: revision.id }) as WmlElement;
       markComparisonRevision(markChange, revision);
       return markChange;
     });
@@ -2162,9 +2188,7 @@ function applyParagraphPropertyDelta(
     element ? new XMLSerializer().serializeToString(buildSectPrBaseSnapshot(element, paragraph.ownerDocument!)) : '';
   if (splitsSectionBoundary) {
     const markRevision = allocateRevision!();
-    const marker = createTrackChangeWrapper(
-      paragraph.ownerDocument!, 'ins', markRevision.id, markRevision.author, markRevision.date,
-    );
+    const marker = createRevisionContainer(paragraph.ownerDocument!, 'ins', markRevision.context, { id: markRevision.id }) as WmlElement;
     placeParagraphMarkRevisionMarker(ensureMark(), marker, 'w:ins');
     sectionBoundaryParagraphs.set(
       paragraph,
@@ -2173,9 +2197,7 @@ function applyParagraphPropertyDelta(
   } else if (serialize(liveSection) !== serialize(originalSection)) {
     const section = liveSection ?? paragraph.ownerDocument!.createElementNS(W_NS, 'w:sectPr') as WmlElement;
     if (!liveSection) live.appendChild(section);
-    const change = createPropertyChangeRecordWith(
-      paragraph.ownerDocument!, 'sectPrChange', revision.id, revision.author, revision.date,
-    );
+    const change = createPropertyChangeRecord(paragraph.ownerDocument!, 'sectPrChange', revision.context, { id: revision.id }) as WmlElement;
     markComparisonRevision(change, revision);
     change.appendChild(comparisonSectionSnapshot(originalSection, liveSection, paragraph.ownerDocument!));
     section.appendChild(change);
@@ -2203,9 +2225,7 @@ function applyParagraphPropertyDelta(
   if (!splitsSectionBoundary || preservedParagraphRecord ||
     paragraphBaseSignature(live) !== paragraphBaseSignature(original)) {
     placeSinglePropertyRevision(live, 'pPrChange', preservedParagraphRecord, true, () => {
-      const pPrChange = createPropertyChangeRecordWith(
-        paragraph.ownerDocument!, 'pPrChange', revision.id, revision.author, revision.date,
-      );
+      const pPrChange = createPropertyChangeRecord(paragraph.ownerDocument!, 'pPrChange', revision.context, { id: revision.id }) as WmlElement;
       markComparisonRevision(pPrChange, revision);
       const snapshot = paragraph.ownerDocument!.createElementNS(W_NS, 'w:pPr') as WmlElement;
       if (original) {
@@ -2921,7 +2941,7 @@ function moveMarker(
 ): WmlElement {
   const id = direction === 'From' ? relation.sourceRangeId : relation.destinationRangeId;
   return boundary === 'Start'
-    ? createMoveRangeStartWith(owner, `move${direction}RangeStart`, id, relation.name, attribution.author, attribution.date)
+    ? createMoveRangeStart(owner, `move${direction}RangeStart`, relation.name, attribution.context, { id }) as WmlElement
     : createRevisionRangeEnd(owner, `move${direction}RangeEnd`, id) as WmlElement;
 }
 
@@ -3186,20 +3206,20 @@ function emitNode(
       : directPropertyTag;
     const tableLevelRecords: TableLevelRecordFactory = {
       comparison: (localName, document) => {
+        const revision = allocateRevision();
         if (localName === 'tblGridChange') {
           // CT_TblGridChange extends CT_Markup, not CT_TrackChange: it
           // carries `w:id` only, so it has its own docx-core builder and no
           // author, date or comparison mark.
-          return createTableGridChangeRecordWith(document, allocateRevision().id);
+          return createTableGridChangeRecord(document, revision.context, { id: revision.id }) as WmlElement;
         }
-        const revision = allocateRevision();
-        const change = createPropertyChangeRecordWith(document, localName, revision.id, revision.author, revision.date);
+        const change = createPropertyChangeRecord(document, localName, revision.context, { id: revision.id }) as WmlElement;
         markComparisonRevision(change, revision);
         return change;
       },
       rowPropertiesChange: (rowProperties) => {
         const revision = allocateRevision();
-        const change = createRowPropertyChangeRecord(rowProperties, revision.id, revision.author, revision.date);
+        const change = buildTrPrChangeElement(rowProperties, revision.context, { id: revision.id }) as WmlElement;
         markComparisonRevision(change, revision);
         return change;
       },
@@ -3613,34 +3633,24 @@ export function serializeTaggedTreeWithMarkers(
       operationAttribute: operationProvenanceAttribute,
     },
   };
-  // getElementsByTagNameNS reports descendants only, so a representative that is
-  // itself a revision wrapper would go uncounted and its authored ID could be
-  // reissued to a generated revision. Include each root alongside its descendants.
-  const usedRevisionIds = representatives.flatMap((root) => [
-    root,
-    ...[...REVISION_ID_ELEMENT_NAME_SET].flatMap((localName) =>
-      Array.from(root.getElementsByTagNameNS(W_NS, localName))),
-  ]).filter((element) =>
-    element.namespaceURI === W_NS && REVISION_ID_ELEMENT_NAME_SET.has(element.localName))
-    .map((element) => Number(element.getAttributeNS(W_NS, 'id')))
-    .filter((id) => Number.isSafeInteger(id) && id >= 0);
-  let nextId = Math.max(
-    plan.comparison.id,
-    ...((options.moves ?? []).flatMap((move) => [move.sourceRangeId, move.destinationRangeId])),
-    ...usedRevisionIds,
-  ) + 1;
+  // One docx-core identifier state per story, from construction (move ranges)
+  // through every revision and bookmark written here. A plan made without the
+  // construction's state still skips the range ids the relations hold.
+  const revisionIds = plan.comparison.context.idState;
+  for (const move of options.moves ?? []) {
+    reserveRevisionId(revisionIds, String(move.sourceRangeId));
+    reserveRevisionId(revisionIds, String(move.destinationRangeId));
+  }
   const generatedRevisionIds = new Set<number>();
   const allocateRevision = (): ComparisonRevision => {
-    const revision = { ...plan.comparison, id: nextId++ };
+    const revision = { ...plan.comparison, id: allocateRevisionId(revisionIds) };
     generatedRevisionIds.add(revision.id);
     return revision;
   };
-  const usedBookmarkIds = representatives.flatMap((root) => [
-    ...Array.from(root.getElementsByTagNameNS(W_NS, 'bookmarkStart')),
-    ...Array.from(root.getElementsByTagNameNS(W_NS, 'bookmarkEnd')),
-  ]).map((element) => Number(element.getAttributeNS(W_NS, 'id')))
-    .filter((id) => Number.isSafeInteger(id) && id >= 0);
-  let nextBookmarkId = maxOf(-1, usedBookmarkIds) + 1;
+  // A bookmark this serialization creates (a renamed original range or a
+  // split counterpart) takes its identifier from the same state, so it shares
+  // none with an input annotation, a move range or a revision written here.
+  const allocateBookmarkId = (): number => allocateRevisionId(revisionIds);
   const originalBookmarkIds = new Map<string, string>();
   // When one endpoint of an original range is side-only but its counterpart is
   // aligned on both sides, the aligned marker cannot remain unconditional: it
@@ -3679,7 +3689,7 @@ export function serializeTaggedTreeWithMarkers(
     options.baseSide ?? 'revised',
     options.moves ?? [],
     allocateRevision,
-    () => nextBookmarkId++,
+    allocateBookmarkId,
     originalBookmarkIds,
     splitBookmarkIds,
     revisionGrouping,

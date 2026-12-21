@@ -3,7 +3,6 @@ import fc from 'fast-check';
 import { el } from '../testing/dom-test-helpers.js';
 import {
   assertTaggedTree,
-  nextRevisionId,
   project,
   revisionProvenance,
   ProjectionContractError,
@@ -267,31 +266,29 @@ describe('side-tagged comparison tree', () => {
   );
 
   test(
-    'aligned content retains each side revision nesting and reserves non-colliding IDs',
+    'aligned content retains each side revision nesting',
     async () => {
       const originalText = el('w:t', {}, undefined, 'shared');
       const revisedText = el('w:t', {}, undefined, 'shared');
-      const original = el('w:body', {}, [
+      el('w:body', {}, [
         el('w:ins', { 'w:id': '17', 'w:author': 'Original Author', 'w:date': '2024-01-01T00:00:00Z' }, [
           el('w:del', { 'w:id': '18', 'w:author': 'Second Original Author', 'w:date': '2024-01-02T00:00:00Z' }, [
             el('w:r', {}, [originalText]),
           ]),
         ]),
       ]);
-      const revised = el('w:body', {}, [
+      el('w:body', {}, [
         el('w:ins', { 'w:id': '42', 'w:author': 'Revised Author', 'w:date': '2024-02-01T00:00:00Z' }, [
           el('w:r', {}, [revisedText]),
         ]),
       ]);
       let originalProvenance: ReturnType<typeof revisionProvenance> = [];
       let revisedProvenance: ReturnType<typeof revisionProvenance> = [];
-      let firstAllocatedId = 0;
 
       expect(originalText.textContent).toBe(revisedText.textContent);
 
       originalProvenance = revisionProvenance(originalText);
       revisedProvenance = revisionProvenance(revisedText);
-      firstAllocatedId = nextRevisionId(original, revised);
 
       expect(originalProvenance).toEqual([
         { kind: 'w:ins', id: '17', author: 'Original Author', date: '2024-01-01T00:00:00Z' },
@@ -301,8 +298,6 @@ describe('side-tagged comparison tree', () => {
       expect(revisedProvenance).toEqual([
         { kind: 'w:ins', id: '42', author: 'Revised Author', date: '2024-02-01T00:00:00Z' },
       ]);
-
-      expect(firstAllocatedId).toBe(1);
     },
   );
 });

@@ -1,6 +1,9 @@
 import { createHash } from '@usejunior/docx-core';
-import { REVISION_WRAPPER_ELEMENT_NAME_SET } from '@usejunior/docx-core/revisions';
-import { formatRevisionDate } from './revisionWrapperEmission.js';
+import {
+  createRevisionIdState,
+  REVISION_WRAPPER_ELEMENT_NAME_SET,
+  reserveRevisionIds,
+} from '@usejunior/docx-core/revisions';
 import { XMLSerializer } from '@xmldom/xmldom';
 import {
   childElements,
@@ -642,6 +645,11 @@ export function buildTaggedTreePublication(
 ): TaggedTreePublication {
   const original = parseXml(input.originalXml).documentElement;
   const revised = parseXml(input.revisedXml).documentElement;
+  // One identifier state for the story, from move ranges through every
+  // revision the serializer writes: above every `w:id` in both inputs, and at
+  // or above the first identifier the rest of the package leaves free.
+  const revisionIds = createRevisionIdState(input.minimumRevisionId);
+  reserveRevisionIds(revisionIds, original, revised);
   const constructed = constructTaggedTree(original, revised, {
     detectFormatChanges: input.detectFormatChanges,
     detectMoves: input.detectMoves,
@@ -654,7 +662,7 @@ export function buildTaggedTreePublication(
     originalStylesXml: input.originalStylesXml,
     revisedStylesXml: input.revisedStylesXml,
     revisionAttributionRanges: input.revisionAttributionRanges,
-    minimumRevisionId: input.minimumRevisionId,
+    revisionIds,
     onBodyAlignmentKeys: input.onBodyAlignmentKeys,
   });
   const leftOutTables: UnrepresentedChange[] = [];
@@ -669,8 +677,8 @@ export function buildTaggedTreePublication(
     constructed.tree,
     createPreservePlan(original, revised, constructed.tree, {
       author: input.author,
-      date: formatRevisionDate(input.date),
-    }, input.minimumRevisionId),
+      date: input.date,
+    }, revisionIds),
     { moves: constructed.moves, retainComparisonRevisionMarkers: true, revisionGrouping: input.revisionGrouping },
   );
   const { comparisonRevisionAttribute, formatFragmentAttribute, operationProvenanceAttribute } = serialized;
