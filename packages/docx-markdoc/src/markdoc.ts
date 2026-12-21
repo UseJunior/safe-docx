@@ -644,12 +644,40 @@ function liftOneLineStates(ast: Node, source: string): void {
   }
 }
 
+/**
+ * Rejects a line the parser drops. Markdown takes a link definition
+ * (`[name]: target`) out of the text and leaves no node for it, so an author's
+ * line would vanish without an error, and a body holding nothing else would
+ * read as empty, which deletes the paragraph.
+ */
+function rejectDroppedLines(ast: Node, source: string, issues: ValidationIssue[]): void {
+  const lines = source.split(/\r\n?|\n/u);
+  for (const node of ast.children) {
+    if (node.type !== 'tag') continue;
+    const covered = new Set<number>();
+    for (const child of [node, ...node.walk()]) {
+      // `lines` holds [start, end) pairs: one for each of a tag's own tags, one for any other block.
+      for (let pair = 0; pair + 1 < child.lines.length; pair += 2) {
+        for (let line = child.lines[pair]!; line < child.lines[pair + 1]!; line += 1) covered.add(line);
+      }
+    }
+    for (let line = Math.min(...node.lines); line < Math.max(...node.lines); line += 1) {
+      if (covered.has(line) || !lines[line]?.trim()) continue;
+      issues.push({
+        code: 'UNSUPPORTED_TEXT_SYNTAX',
+        message: 'Markdown reads this line as a link definition and drops it. Remove it, or write \\[ for its first bracket to keep it as text.',
+        line: line + 1,
+      });
+    }
+  }
+}
+
 function oneLineStates(paragraph: Node, source: string): Node[] | undefined {
   // The source decides, not the parsed text: there `&#32;` is already a space.
   if (/[^ \t\n]/u.test(source.replace(ONE_LINE_STATE, ''))) return undefined;
   const bodies = Array.from(source.matchAll(ONE_LINE_STATE), (match) => match[2]!);
   // A tag that ends or starts its line is the multi-line form, half written.
-  if (bodies.some((body) => /^[ \t]*\n|\n[ \t]*$/u.test(body))) return undefined;
+  if (bodies.some((body) => /^\s*\n|\n\s*$/u.test(body))) return undefined;
   const states = paragraph.children.flatMap((inline) => inline.children).filter((child) => child.type === 'tag');
   if (states.length !== bodies.length || states.some((state) => state.tag !== 'before' && state.tag !== 'after')) return undefined;
   for (const [index, state] of states.entries()) {
@@ -697,6 +725,7 @@ export function parseMarkdoc(source: string): ValidationResult {
   // ValidationResult shape and `requireMarkdoc` forwards it to `onWarning`.
   const warnings: ValidationIssue[] = [];
   // After Markdoc.validate, which reads the errors on the nodes this replaces.
+  rejectDroppedLines(ast, source, issues);
   liftOneLineStates(ast, source);
   validateTextBodies(ast, issues);
 

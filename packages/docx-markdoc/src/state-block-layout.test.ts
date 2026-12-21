@@ -81,8 +81,30 @@ describe('one-line before/after state blocks', () => {
     expect(codes(markdoc)).toContain('TEXT_OUTSIDE_STATE');
   });
 
-  it('rejects a state whose text starts on the line after its tag', () => {
+  it('rejects a one-line state with a line break just inside a tag', () => {
     expect(codes(change('{% before %}Old.{% /before %} {% after %}', 'New.{% /after %}'))).toContain('TEXT_OUTSIDE_STATE');
+    expect(codes(change('{% before %}Old.{% /before %}', '{% after %}New.', '\u00a0{% /after %}'))).toContain('TEXT_OUTSIDE_STATE');
+  });
+
+  it('rejects a link definition, which Markdown would drop, wherever it stands in an edit', () => {
+    const definition = '[lost]: http://lost.example "words"';
+    const states = ['{% before %}Old.{% /before %}', '{% after %}New.{% /after %}'];
+    const multiLineStates = ['{% before %}', 'Old.', '{% /before %}', '{% after %}', 'New.', '{% /after %}'];
+    for (const [markdoc, line] of [
+      [change(definition, ...states), 4],
+      [change(...states, '', definition), 7],
+      [change(states[0]!, '', definition, '', states[1]!), 6],
+      [insert('insert-after', definition, states[1]!), 4],
+      [change(definition, ...multiLineStates), 4],
+      [change(...multiLineStates.slice(0, 4), definition, '{% /after %}'), 8],
+    ] as const) {
+      expect(parseMarkdoc(markdoc).issues, markdoc).toEqual(expect.arrayContaining([
+        expect.objectContaining({ code: 'UNSUPPORTED_TEXT_SYNTAX', line, message: expect.stringContaining('link definition') }),
+      ]));
+    }
+    const kept = '\\[kept]: http://kept.example';
+    expect(edits(change('{% before %}', 'Old.', '{% /before %}', '{% after %}', kept, '{% /after %}')).scaffold[0]!.revisedText)
+      .toBe('[kept]: http://kept.example');
   });
 
   it('rejects states wrapped in Markdown and names the accepted layouts', () => {
