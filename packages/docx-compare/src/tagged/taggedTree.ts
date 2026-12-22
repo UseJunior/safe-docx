@@ -27,7 +27,7 @@ import { childElements, CorrelationStatus } from '@usejunior/docx-core';
 import { ComparisonError } from '../errors.js';
 import { compareCodeUnits } from '@usejunior/docx-core';
 import { appendAll } from '@usejunior/docx-core';
-import { isPrefixListAttribute, resolvedPrefixList } from './compatibilityAttributes.js';
+import { comparableAttributeValue } from './compatibilityAttributes.js';
 import { contentChildren } from './wordSaveMarkers.js';
 
 /** The two input documents a comparison projects back to. */
@@ -419,8 +419,7 @@ export function elementSignature(element: WmlElement): string {
     // its prefixes are bound to, which the declarations left out above
     // decide: the same Requires="feat" selects the Choice under one binding
     // and the Fallback under another (#1980).
-    const value = isPrefixListAttribute(element, attr) ? resolvedPrefixList(element, attr.value) : attr.value;
-    attrs.push([attr.namespaceURI ?? '', attr.localName ?? attr.name, value]);
+    attrs.push([attr.namespaceURI ?? '', attr.localName ?? attr.name, comparableAttributeValue(element, attr)]);
   }
   attrs.sort((a, b) => (a[0] === b[0] ? compareCodeUnits(a[1], b[1]) : compareCodeUnits(a[0], b[0])));
 

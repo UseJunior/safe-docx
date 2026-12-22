@@ -11,7 +11,13 @@ function isXmlnsAttribute(attribute: Attr): boolean {
     attribute.name.startsWith('xmlns:');
 }
 
-/** Expanded-name canonical subtree form, without Word's save markers, used by preservation safety checks. */
+/**
+ * Expanded-name canonical subtree form, without Word's save markers, used by
+ * preservation safety checks. Attribute values are kept as written, prefix
+ * lists such as an `mc:Choice`'s `Requires` included: most of its callers pass
+ * detached copies, which have lost their ancestors' namespace declarations,
+ * so a prefix could not be resolved the same way on both sides.
+ */
 export function canonicalNode(node: Node): string {
   if (node.nodeType === 1) {
     const element = node as Element;

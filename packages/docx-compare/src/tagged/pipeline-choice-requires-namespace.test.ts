@@ -16,9 +16,9 @@
 
 import { describe, expect, test } from 'vitest';
 import { DocxArchive, OOXML, parseXml } from '@usejunior/docx-core';
-import { compareDocuments, type CompareStats } from '../index.js';
+import { compareDocuments, comparisonErrorInfo, type CompareStats } from '../index.js';
 import { isUnselectedAlternateContentDescendant, MC_NAMESPACE } from '../markupCompatibility.js';
-import { buildDocxFromBodyXml, buildDocxWithNoteXml } from '../testing/ooxml-fixtures.js';
+import { buildDocxFromBodyXml, buildDocxWithDefaultStoryXml, buildDocxWithNoteXml } from '../testing/ooxml-fixtures.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 
 const W_NS = OOXML.W_NS;
@@ -195,4 +195,79 @@ describe('a body paragraph whose Choice requires a prefix bound to another names
       }).toEqual({ statistics: {}, revisions: [], listed: [] });
     });
   }
+});
+
+/** A package whose default header or footer holds `content` under a root that binds `bindings`. */
+async function storyPackage(kind: 'header' | 'footer', content: string, bindings: Record<string, string>): Promise<Buffer> {
+  const declarations = Object.entries(bindings).map(([prefix, uri]) => ` xmlns:${prefix}="${uri}"`).join('');
+  const archive = await DocxArchive.load(await buildDocxWithDefaultStoryXml(BODY, kind, content, declarations));
+  // Name the part's content type, as Word does.
+  const contentTypes = (await archive.getFile('[Content_Types].xml'))!;
+  archive.setFile('[Content_Types].xml', contentTypes.replace('</Types>',
+    `<Override PartName="/word/${kind}1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.${kind}+xml"/></Types>`));
+  return archive.save();
+}
+
+describe('a header or footer whose root rebinds the prefix its Choice requires', () => {
+  for (const kind of ['header', 'footer'] as const) {
+    // A header or footer that reads differently is tracked where its story
+    // can be compared and listed where it cannot. These parts differ only in
+    // their root's declarations, so they are listed: the redline carries the
+    // revised part, and Reject All cannot show the original's Choice.
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+    test(`${kind}: the ${kind} is listed`, async () => {
+      const content = alternate({}, 'a');
+      const original = await storyPackage(kind, content, { a: OOXML.W14_NS });
+      const revised = await storyPackage(kind, content, { a: UNRECOGNIZED });
+      const result = await compareDocuments(original, revised, COMPARE_OPTIONS);
+      expect(result.unrepresentedChanges ?? []).toEqual([{ scope: kind, kind: 'changed', sectionIndex: 0, role: 'default' }]);
+    });
+
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+    test(`${kind}: the same namespace under another prefix is no change`, async () => {
+      const original = await storyPackage(kind, alternate({}, 'a'), { a: OOXML.W14_NS });
+      const revised = await storyPackage(kind, alternate({}, 'b'), { b: OOXML.W14_NS });
+      const result = await compareDocuments(original, revised, COMPARE_OPTIONS);
+      const storyXml = (await (await DocxArchive.load(result.document)).getFile(`word/${kind}1.xml`))!;
+      expect({ revisions: revisions(storyXml), listed: result.unrepresentedChanges ?? [] }).toEqual({ revisions: [], listed: [] });
+    });
+  }
+});
+
+describe('an original prefix bound to nothing that the revised document binds', () => {
+  // XML cannot unbind a prefix inside its scope, so the original's reading
+  // (the Fallback) cannot be carried into the revised part. The input breaks
+  // Part 3 §7.6, and the comparison refuses it as malformed.
+  const refusal = (promise: Promise<unknown>) => promise.then(
+    () => undefined,
+    (error: unknown) => comparisonErrorInfo(error),
+  );
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.25
+  test('body: the comparison is refused', async () => {
+    const original = await buildDocxFromBodyXml(alternate({}, 'a'));
+    const revised = await buildDocxFromBodyXml(alternate({}, 'a'), [], { namespaces: { a: OOXML.W14_NS } });
+    expect(await refusal(compareDocuments(original, revised, COMPARE_OPTIONS)))
+      .toEqual({ code: 'MARKUP_COMPATIBILITY_PREFIX_UNBOUND', family: 'ComparisonInputError' });
+  });
+
+  for (const kind of KINDS) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.11.10
+    test(`${kind}: the comparison is refused`, async () => {
+      const original = await buildDocxWithNoteXml(BODY, kind, alternate({}, 'a'));
+      const revised = await buildDocxWithNoteXml(BODY, kind, alternate({}, 'a'), [], { a: OOXML.W14_NS });
+      expect(await refusal(compareDocuments(original, revised, COMPARE_OPTIONS)))
+        .toEqual({ code: 'MARKUP_COMPATIBILITY_PREFIX_UNBOUND', family: 'ComparisonInputError' });
+    });
+  }
+
+  // Bound in the revised Choice itself, not in a scope the original content
+  // is written into, the prefix stays unbound in the deleted original.
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.25
+  test('body: a binding local to the revised Choice is carried', async () => {
+    const { result, documentXml } = await compareBodies(UNBOUND_THEN_BOUND);
+    expect(nonZeroStatistics(result.stats)).not.toEqual({});
+    expect(bodyText(rejectAllChanges(documentXml))).toBe('Fallback');
+    expect(bodyText(acceptAllChanges(documentXml))).toBe('Choice');
+  });
 });

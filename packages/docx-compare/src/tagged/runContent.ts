@@ -15,7 +15,7 @@
 
 import { compareCodeUnits, OOXML, type WmlElement } from '@usejunior/docx-core';
 import { tokenizeComparisonText } from '../textAlignment.js';
-import { isPrefixListAttribute, resolvedPrefixList } from './compatibilityAttributes.js';
+import { comparableAttributeValue } from './compatibilityAttributes.js';
 import { contentSignature } from './taggedTree.js';
 import { contentChildren, isWordSaveId } from './wordSaveMarkers.js';
 
@@ -168,7 +168,7 @@ export function semanticAttributeSignature(element: WmlElement): string {
     .map((attribute) => [
       attribute.namespaceURI ?? '',
       attribute.localName ?? attribute.name,
-      isPrefixListAttribute(element, attribute) ? resolvedPrefixList(element, attribute.value) : attribute.value,
+      comparableAttributeValue(element, attribute),
     ])
     .sort(([leftNamespace, leftName], [rightNamespace, rightName]) =>
       compareCodeUnits(`${leftNamespace}:${leftName}`, `${rightNamespace}:${rightName}`)));

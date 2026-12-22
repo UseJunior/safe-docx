@@ -13,6 +13,7 @@ import {
   pagerefComparisonIdentity,
 } from '../fieldComparisonSemantics.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
+import { comparableAttributeValue } from './compatibilityAttributes.js';
 
 const serializer = new XMLSerializer();
 const CACHE_SENTINEL = '__safe_docx_pageref_cache__';
@@ -142,7 +143,7 @@ function cacheInsensitiveFingerprint(paragraph: Element): string | undefined {
           )
           .map(
             (attribute) =>
-              `${attribute.namespaceURI ?? ''}:${attribute.localName}=${attribute.value}`,
+              `${attribute.namespaceURI ?? ''}:${attribute.localName}=${comparableAttributeValue(element, attribute)}`,
           )
           .sort()
           .join('|');

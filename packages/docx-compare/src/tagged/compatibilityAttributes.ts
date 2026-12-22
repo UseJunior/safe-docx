@@ -7,6 +7,7 @@
  */
 
 import { compareCodeUnits } from '@usejunior/docx-core';
+import { ComparisonInputError } from '../errors.js';
 import { MC_NAMESPACE } from '../markupCompatibility.js';
 import { isParagraphSessionId } from './wordSaveMarkers.js';
 
@@ -55,6 +56,18 @@ export function resolvedPrefixList(element: Element, value: string): string {
     return `{${boundNamespace(element, prefix)}}${rest.join(':')}`;
   }));
   return [...names].sort(compareCodeUnits).join(' ');
+}
+
+/**
+ * An attribute's value as two elements are compared by: a prefix list by the
+ * namespaces it names (`resolvedPrefixList`), any other attribute as written.
+ * Every comparison that leaves namespace declarations out reads attribute
+ * values through this, so a rebound prefix still counts.
+ *
+ * @see https://github.com/UseJunior/safe-docx/issues/1980
+ */
+export function comparableAttributeValue(element: Element, attribute: Attr): string {
+  return isPrefixListAttribute(element, attribute) ? resolvedPrefixList(element, attribute.value) : attribute.value;
 }
 
 /**
@@ -120,6 +133,13 @@ export function comparableCompatibilityValue(
  * declaration added here travels with the element and changes nothing it
  * reads as.
  *
+ * A prefix the original binds to nothing cannot be carried where the revised
+ * root binds it: XML cannot unbind a prefix inside its scope, so Reject All
+ * would read the revised binding. Such a list breaks Part 3 (§7.2 to §7.4,
+ * §7.6: every prefix shall be bound in scope), and the comparison refuses it
+ * as malformed input (`MARKUP_COMPATIBILITY_PREFIX_UNBOUND`) rather than
+ * publish a Reject All that reads differently from the original.
+ *
  * @see https://github.com/UseJunior/safe-docx/issues/1980
  */
 export function declarePrefixListBindings(original: Element, revisedRoot: Element): void {
@@ -128,11 +148,28 @@ export function declarePrefixListBindings(original: Element, revisedRoot: Elemen
       if (!isPrefixListAttribute(element, attribute)) continue;
       for (const token of prefixListTokens(attribute.value)) {
         const prefix = token.split(':')[0]!;
-        const namespace = prefix ? element.lookupNamespaceURI(prefix) : null;
-        if (namespace && namespace !== revisedRoot.lookupNamespaceURI(prefix)) {
+        if (!prefix) continue;
+        const namespace = element.lookupNamespaceURI(prefix);
+        const revisedNamespace = revisedRoot.lookupNamespaceURI(prefix);
+        if (!namespace && revisedNamespace) throw unboundPrefixError(element, attribute, prefix);
+        if (namespace && namespace !== revisedNamespace) {
           element.setAttributeNS(XMLNS_NAMESPACE, `xmlns:${prefix}`, namespace);
         }
       }
     }
   }
+}
+
+function unboundPrefixError(element: Element, attribute: Attr, prefix: string): ComparisonInputError {
+  const name = attribute.localName ?? attribute.name;
+  return new ComparisonInputError(
+    'MARKUP_COMPATIBILITY_PREFIX_UNBOUND',
+    `The original document's ${element.localName} ${name} attribute names the prefix "${prefix}", which is bound ` +
+      'to no namespace there but to one in the revised document, so Reject All could not show the original.',
+    {
+      hint: 'Every prefix a markup-compatibility attribute names must be bound to a namespace (ECMA-376 Part 3 §7). ' +
+        'Declare the prefix, or remove it from the list, in the original document.',
+      detail: { side: 'original', element: element.localName, attribute: name, prefix },
+    },
+  );
 }
