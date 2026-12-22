@@ -288,6 +288,27 @@ function mergeRootIgnorablePrefixes(
   return prefixes;
 }
 
+/** A relationships part holding one hyperlink relationship per fixture. */
+function hyperlinkRelationshipsXml(hyperlinkRels: readonly HyperlinkRelFixture[]): string {
+  const relationships = hyperlinkRels
+    .map((rel) => {
+      const external = rel.external ?? true;
+      const mode = external ? ` TargetMode="External"` : '';
+      return (
+        `<Relationship Id="${escapeXmlAttr(rel.id)}"` +
+        ` Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink"` +
+        ` Target="${escapeXmlAttr(rel.target)}"${mode}/>`
+      );
+    })
+    .join('');
+  return (
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+    `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+    `${relationships}` +
+    `</Relationships>`
+  );
+}
+
 export async function buildDocxFromBodyXml(
   bodyXml: string,
   hyperlinkRels: HyperlinkRelFixture[] = [],
@@ -316,23 +337,7 @@ export async function buildDocxFromBodyXml(
     `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>` +
     `</Relationships>`;
 
-  const hyperlinkRelsXml = hyperlinkRels
-    .map((rel) => {
-      const external = rel.external ?? true;
-      const mode = external ? ` TargetMode="External"` : '';
-      return (
-        `<Relationship Id="${escapeXmlAttr(rel.id)}"` +
-        ` Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink"` +
-        ` Target="${escapeXmlAttr(rel.target)}"${mode}/>`
-      );
-    })
-    .join('');
-
-  const docRelsXml =
-    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
-    `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
-    `${hyperlinkRelsXml}` +
-    `</Relationships>`;
+  const docRelsXml = hyperlinkRelationshipsXml(hyperlinkRels);
 
   const zip = new JSZip();
   zip.file('[Content_Types].xml', contentTypesXml, { createFolders: false });
@@ -397,11 +402,14 @@ export async function buildDocxWithDefaultStoryXml(
  * `kind`, and a footnotes or endnotes part holding the two separator notes and
  * note 1 with `noteInnerXml` (the children of the `w:footnote` or `w:endnote`).
  * `buildSyntheticDocx` escapes its note text; this builder takes raw XML.
+ * `noteHyperlinkRels` gives the notes part hyperlink relationships, and its
+ * root the `r` prefix, so an `r:id` in the note resolves.
  */
 export async function buildDocxWithNoteXml(
   bodyXml: string,
   kind: 'footnote' | 'endnote',
   noteInnerXml: string,
+  noteHyperlinkRels: readonly HyperlinkRelFixture[] = [],
 ): Promise<Buffer> {
   const relationshipsNs = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
   const reference = `<w:r><w:${kind}Reference w:id="1"/></w:r>`;
@@ -421,9 +429,13 @@ export async function buildDocxWithNoteXml(
       + `<Relationship Id="rIdNotes" Type="${relationshipsNs}/${kind}s" Target="${part}"/></Relationships>`,
     { createFolders: false },
   );
+  if (noteHyperlinkRels.length > 0) {
+    zip.file(`word/_rels/${part}.rels`, hyperlinkRelationshipsXml(noteHyperlinkRels), { createFolders: false });
+  }
+  const rootPrefixes = noteHyperlinkRels.length > 0 ? ` xmlns:r="${relationshipsNs}"` : '';
   zip.file(
     `word/${part}`,
-    `<?xml version="1.0"?><w:${kind}s xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">`
+    `<?xml version="1.0"?><w:${kind}s xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"${rootPrefixes}>`
       + `<w:${kind} w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:${kind}>`
       + `<w:${kind} w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:${kind}>`
       + `<w:${kind} w:id="1">${noteInnerXml}</w:${kind}></w:${kind}s>`,

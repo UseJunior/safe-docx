@@ -1552,9 +1552,12 @@ describe('header/footer fields that read other stories after a section-count cha
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
   // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
   // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
-  test('a footnote bookmark whose end moves without a tracked change keeps the NUMPAGES footer listed', async () => {
+  test('a footnote bookmark whose end moves is tracked in the note, so the NUMPAGES footer is not listed', async () => {
     // Swapping only the end ids changes what REF A and REF B read; ids are
     // allocation for the formatting comparison but pair starts with ends.
+    // The note no longer reads the same, so it is compared in place and the
+    // move is tracked there (#1980): each projection holds its own side's
+    // bookmarks, and the footer's REF fields read the same as in each input.
     const footer: Part = {
       id: 'rIdF', kind: 'footer', target: 'footer1.xml',
       contentXml: '<w:p><w:fldSimple w:instr=" NUMPAGES "><w:r><w:t>2</w:t></w:r></w:fldSimple><w:fldSimple w:instr=" REF A "><w:r><w:t>X</w:t></w:r></w:fldSimple></w:p>',
@@ -1572,8 +1575,28 @@ describe('header/footer fields that read other stories after a section-count cha
 
     const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
-    expect(result.unrepresentedChanges).toEqual(expect.arrayContaining([
-      expect.objectContaining({ scope: 'footer', sectionIndex: 1 }),
-    ]));
+    expect(result.unrepresentedChanges ?? []).toEqual([]);
+    /** The text each named bookmark ends after, in a footnotes part. */
+    const bookmarkEnds = (xml: string): Record<string, string> => {
+      const names = new Map<string, string>();
+      const ends: Record<string, string> = {};
+      let text = '';
+      const visit = (node: Node): void => {
+        if (node.nodeType !== 1) return;
+        const element = node as Element;
+        if (element.localName === 't') text += element.textContent ?? '';
+        if (element.localName === 'bookmarkStart') names.set(element.getAttributeNS(W_NS, 'id')!, element.getAttributeNS(W_NS, 'name')!);
+        if (element.localName === 'bookmarkEnd') ends[names.get(element.getAttributeNS(W_NS, 'id')!)!] = text;
+        Array.from(element.childNodes).forEach(visit);
+      };
+      visit(parseXml(xml).documentElement!);
+      return ends;
+    };
+    const footnotes = async (docx: Buffer): Promise<string> => (await (await DocxArchive.load(docx)).getFile('word/footnotes.xml'))!;
+    const compared = await footnotes(result.document);
+    expect(bookmarkEnds(rejectAllChanges(compared))).toEqual(bookmarkEnds(await footnotes(original)));
+    expect(bookmarkEnds(acceptAllChanges(compared))).toEqual(bookmarkEnds(await footnotes(revised)));
+    expect(bookmarkEnds(await footnotes(original))).toEqual({ A: 'X', B: 'XY' });
+    expect(bookmarkEnds(await footnotes(revised))).toEqual({ A: 'XY', B: 'X' });
   });
 });
