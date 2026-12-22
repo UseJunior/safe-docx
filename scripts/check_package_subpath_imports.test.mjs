@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { run, resolveSubpath, resolveTarget, normaliseExports, markdownFences } from './check_package_subpath_imports.mjs';
+import { run, mayImportUnpublishedEntry, resolveSubpath, resolveTarget, normaliseExports, markdownFences } from './check_package_subpath_imports.mjs';
 
 const CORE_EXPORTS = {
   '.': { types: './dist/index.d.ts', default: './dist/index.js' },
@@ -281,4 +281,53 @@ test('an array entry with no matching condition falls through; only null blocks'
   const blocked = fixture({ 'packages/loose/src/a.ts': "import '@usejunior/core/x';\n" },
     { coreExports: { '.': './i.js', './x': { node: [{ browser: './b.js' }, null], default: './index.js' } } });
   assert.equal(check(blocked).code, 1);
+});
+
+test('only test code may import an entry that is left out of the tarball', () => {
+  const manifest = JSON.stringify({
+    name: '@usejunior/docx-core',
+    private: true,
+    exports: { '.': './dist/index.js', './testing': './dist/testing/entry.js' },
+  });
+  const load = "import { x } from '@usejunior/docx-core/testing';\n";
+  const tree = (files) => check(fixture({ 'packages/docx-core/package.json': manifest, ...files }));
+  const allowed = tree({
+    'packages/loose/src/a.test.ts': load,
+    'packages/loose/src/testing/fixture.ts': load,
+    'packages/loose/src/integration/fixture.ts': load,
+    'packages/loose/benchmarks/run.mjs': load,
+    'packages/loose/scripts/check.mjs': load,
+    'scripts/oracle.mjs': "await import('@usejunior/docx-core/testing');\n",
+  });
+  assert.equal(allowed.code, 0, allowed.err);
+  assert.match(allowed.out, /6 exact/);
+  const refused = {
+    'packages/loose/src/a.ts': load,
+    'packages/loose/src/b.ts': "export type T = import('@usejunior/docx-core/testing').T;\n",
+    'packages/docx-core/src/index.ts': "export * from '@usejunior/docx-core/testing';\n",
+    'site/src/page.ts': load,
+    'examples/run.mts': load,
+    'examples/run.test.ts': load,
+    'packages/loose/README.md': `\`\`\`ts\n${load}\`\`\`\n`,
+    'docs/guide.md': `\`\`\`ts\n${load}\`\`\`\n`,
+  };
+  const r = tree(refused);
+  assert.equal(r.code, 1);
+  for (const file of Object.keys(refused)) {
+    assert.match(r.err, new RegExp(`${file.replaceAll('.', '\\.')}:\\d+: @usejunior/docx-core/testing: this entry is left out`));
+  }
+  assert.match(r.out, /8 failing/);
+});
+
+test('the test-code rule reads the path from the repository root, and a shipped file is never test code', () => {
+  for (const rel of [
+    'packages/a/src/x.spec.ts', 'packages/a/test-primitives/x.ts', 'packages/a/vitest.config.ts',
+    'packages/a/src/benchmark/runner.ts', 'packages/a/src/integration/deep/x.ts', 'scripts/lib/x.mjs',
+  ]) assert.equal(mayImportUnpublishedEntry(rel), true, rel);
+  for (const rel of [
+    'packages/a/index.js', 'packages/a/bin/benchmark/x.js', 'packages/a/src/tools/integration/x.ts',
+    'packages/a/src/integration.ts', 'packages/a/README.md', 'site/tests/x.test.ts', 'skills/a/scripts/x.mjs', 'docs/fixtures/x.ts',
+  ]) assert.equal(mayImportUnpublishedEntry(rel), false, rel);
+  const shipped = new Set(['packages/a/scripts/cli.mjs', 'packages/a/src/benchmark/cli.js']);
+  for (const rel of shipped) assert.equal(mayImportUnpublishedEntry(rel, shipped), false, rel);
 });

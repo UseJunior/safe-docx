@@ -4,7 +4,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DocxArchive, DocxDocument, parseXml, buildSyntheticDocx, buildDocxFromParts } from '@usejunior/docx-core';
+import { DocxArchive, DocxDocument, parseXml } from '@usejunior/docx-core';
+import { buildSyntheticDocx, buildDocxFromParts } from '@usejunior/docx-core/testing';
 import JSZip from 'jszip';
 import { XMLSerializer } from '@xmldom/xmldom';
 import { compareDocuments, acceptAllChanges, rejectAllChanges, extractTextWithParagraphs } from '../index.js';
@@ -764,7 +765,7 @@ reader('LibreOffice note-bearing paragraph projections', () => {
   for (const kind of ['footnote', 'endnote'] as const) {
     // @conformance ECMA-376 edition 5, Part 1 § 17.11.14
     test(`keeps five edited and unchanged inline ${kind} bodies attached to their own anchors`, async () => {
-      const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
+      const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
       const original = await fiveAlignedNotes(kind, false), revised = await fiveAlignedNotes(kind, true);
       const result = await compareDocuments(original, revised);
       const states = await runLibreOfficeOracle([
@@ -792,7 +793,7 @@ reader('LibreOffice note-bearing paragraph projections', () => {
   for (const [name, options, detectMoves] of readerCases) {
     // @conformance ECMA-376 edition 5, Part 1 § 17.11.7
     test(`binds ${name} on both reader projections`, async () => {
-      const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
+      const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
       const original = await alignedNotes(false, options), revised = await alignedNotes(true, options);
       const compared = await compareDocuments(original, revised, { detectMoves });
       const states = await runLibreOfficeOracle([
@@ -813,7 +814,7 @@ reader('LibreOffice note-bearing paragraph projections', () => {
   }
   // @conformance ECMA-376 edition 5, Part 1 § 17.11.14
   test('keeps a lone stable footnote beside a moved endnote on both reader projections', async () => {
-    const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
+    const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
     const original = await inlineFootnoteAndMovedEndnote(false, true, false, false);
     const revised = await inlineFootnoteAndMovedEndnote(true, true, false, false);
     const compared = await compareDocuments(original, revised, { detectMoves: true });
@@ -832,7 +833,7 @@ reader('LibreOffice note-bearing paragraph projections', () => {
   for (const mixed of [false, true]) for (const lexical of [false, true]) for (const detectMoves of [false, true]) {
     // @conformance ECMA-376 edition 5, Part 1 § 17.11.14
     test(`resolves edited footnote ${mixed ? 'beside a moved endnote' : 'alone'} with lexical=${lexical}, moves=${detectMoves}`, async () => {
-      const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
+      const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
       const original = await inlineFootnoteAndMovedEndnote(false, mixed, lexical);
       const revised = await inlineFootnoteAndMovedEndnote(true, mixed, lexical);
       const compared = await compareDocuments(original, revised, { detectMoves });
@@ -852,7 +853,7 @@ reader('LibreOffice note-bearing paragraph projections', () => {
     }, 180_000);
   }
   test('restores outline numbering and paragraph formatting on both reader projections', async () => {
-    const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
+    const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
     const numbered = async (revised: boolean) => {
       const tail = 'unchanged final paragraph after every numbered item';
       const archive = await DocxArchive.load(await buildSyntheticDocx({
@@ -961,7 +962,7 @@ reader('LibreOffice note-bearing paragraph projections', () => {
     ).score).toBe(1);
   }, 180_000);
   for (const kind of ['footnote', 'endnote'] as const) test(`preserves mixed edited and moved ${kind} bindings in LibreOffice`, async () => {
-    const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
+    const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
     const original = await mixedNotes(kind, false);
     const revised = await mixedNotes(kind, true);
     const compared = await compareDocuments(original, revised, { detectMoves: true });
@@ -979,7 +980,7 @@ reader('LibreOffice note-bearing paragraph projections', () => {
   }, 180_000);
   for (const kind of ['footnote', 'endnote'] as const) {
     test(`accepts and rejects a moved ${kind} without text or paragraph drift`, async () => {
-      const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
+      const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
       // Keep the destination away from the document-final boundary. The
       // separate #891/#973 terminal-empty-paragraph limitation is not fixed here.
       const tail = 'the unchanged document ending remains after every edit';
@@ -1006,7 +1007,7 @@ reader('LibreOffice notes sharing one paragraph', () => {
     // @conformance ECMA-376 edition 5, Part 1 § 17.11.14
     // @conformance ECMA-376 edition 5, Part 1 § 17.11.7
     test(`binds ${name} on both reader projections`, async () => {
-      const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
+      const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
       const original = await sharedParagraphNotes(false, notes), revised = await sharedParagraphNotes(true, notes);
       const compared = await compareDocuments(original, revised);
       const states = await runLibreOfficeOracle([
@@ -1028,7 +1029,7 @@ reader('LibreOffice notes sharing one paragraph', () => {
   }
   // @conformance ECMA-376 edition 5, Part 1 § 17.11.14
   test('binds a reconciled pair beside a field-bearing fallback pair on both reader projections', async () => {
-    const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
+    const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
     const original = await sharedParagraphNotes(false, fieldPair);
     const revisedArchive = await DocxArchive.load(await sharedParagraphNotes(true, fieldPair));
     const part = parseXml((await revisedArchive.getFile('word/footnotes.xml'))!);

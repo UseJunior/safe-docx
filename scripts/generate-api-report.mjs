@@ -20,6 +20,11 @@
  * A wildcard entry (`./dist/*`) is not itemised; its header line gives the
  * number of modules it exposes, so removing one shows as a diff.
  *
+ * An entry that is left out of the tarball (UNPUBLISHED_ENTRIES in
+ * lib/unpublished-entries.mjs) is named in the header and not itemised: nobody
+ * who installs the package can import it, so a change to its names is not a
+ * change to the public surface and must not look like one in the diff.
+ *
  * Runs in the package directory (npm scripts do):
  *
  *   node ../../scripts/generate-api-report.mjs --write
@@ -34,6 +39,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadTypeScript } from './check_dependency_direction.mjs';
 import { normaliseExports } from './check_package_subpath_imports.mjs';
+import { isUnpublishedEntry } from './lib/unpublished-entries.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const REPORT = 'API_REPORT.md';
@@ -187,7 +193,7 @@ function readEntries(ts, packageRoot, manifest) {
   const exportsMap = normaliseExports(manifest.exports, manifest.name);
   const entryPoints = [];
   for (const [exportPath, target] of Object.entries(exportsMap ?? { '.': `./${manifest.main.replace(/^\.\//, '')}` })) {
-    if (exportPath.includes('*') || exportPath === './package.json') continue;
+    if (exportPath.includes('*') || exportPath === './package.json' || isUnpublishedEntry(manifest.name, exportPath)) continue;
     const source = sourceFor(packageRoot, defaultTarget(target));
     if (!source) throw new ConfigError(`${manifest.name}: export ${exportPath} (${JSON.stringify(target)}) does not map to a source file`);
     entryPoints.push({ exportPath, source });
@@ -197,6 +203,7 @@ function readEntries(ts, packageRoot, manifest) {
     return { entryPoints, header: [`package.json has no "exports", so every file in the tarball can be imported. Entry, from "main" (\`${manifest.main}\`): ${names}.`, ''] };
   }
   const wildcards = Object.keys(exportsMap).filter((key) => key.includes('*'));
+  const unpublished = Object.keys(exportsMap).filter((key) => isUnpublishedEntry(manifest.name, key));
   return {
     entryPoints,
     header: [
@@ -211,6 +218,9 @@ function readEntries(ts, packageRoot, manifest) {
           .map((key) => `\`${key}\` → \`${typeof exportsMap[key] === 'string' ? exportsMap[key] : JSON.stringify(exportsMap[key])}\``).join(', ')} (${wildcardModuleCount(ts, packageRoot)} modules).`
         : 'Wildcard exports: none.',
       '',
+      ...(unpublished.length
+        ? [`Not published, so not itemised here: ${unpublished.map((key) => `\`${key}\``).join(', ')} (test support for this repository; left out of the tarball).`, '']
+        : []),
     ],
   };
 }

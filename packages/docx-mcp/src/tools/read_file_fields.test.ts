@@ -1,19 +1,15 @@
 import { expect, test } from 'vitest';
 import { parseXml, OOXML } from '@usejunior/docx-core';
 import { readZipText } from '@usejunior/docx-core';
+import {
+  buildDocxFromBodyXml,
+  COMPLETE_PAGE_FIELD,
+  fldChar,
+  instrText,
+  resultText,
+} from '@usejunior/docx-core/testing';
 import { buildParagraphRunLengths, readFile } from './read_file.js';
 import { assertSuccess, openSession, registerCleanup } from '../testing/session-test-utils.js';
-
-// Core's test fixtures are excluded from its published build. Resolve the
-// source at test runtime so MCP's composite build does not require unpublished
-// declarations; keep field and package shapes owned by the shared fixtures.
-const { buildDocxFromBodyXml, COMPLETE_PAGE_FIELD, fldChar, instrText, resultText }: {
-  buildDocxFromBodyXml(body: string): Promise<Buffer>;
-  COMPLETE_PAGE_FIELD: string;
-  fldChar(kind: 'begin' | 'separate' | 'end'): string;
-  instrText(text: string): string;
-  resultText(text: string): string;
-} = await import(new URL('../../../docx-core/src/testing/ooxml-fixtures.ts', import.meta.url).href);
 
 registerCleanup();
 

@@ -114,6 +114,24 @@ test('a wildcard key is reported with the number of modules it exposes', (t) => 
   assert.match(report, /not itemised here: `\.\/dist\/\*` → `\.\/dist\/\*` \(2 modules\)/);
 });
 
+test('an entry that is left out of the tarball is named, not itemised, and only that one', (t) => {
+  const exportsMap = { '.': './dist/index.js', './testing': './dist/testing/entry.js' };
+  const files = { 'src/testing/entry.ts': 'export const fixture = 1;\n' };
+  const core = fixture(t, { name: '@usejunior/docx-core', exports: exportsMap }, files);
+  const report = renderApiReport(core.root);
+  assert.match(report, /- `\.\/testing` → `\.\/dist\/testing\/entry\.js`/);
+  assert.match(report, /Not published, so not itemised here: `\.\/testing`/);
+  assert.doesNotMatch(report, /fixture/);
+  // A changed helper is not a changed public surface.
+  assert.equal(cli(core.root, '--write').code, 0);
+  core.write('src/testing/entry.ts', 'export const other = 1;\n');
+  assert.equal(cli(core.root, '--check').code, 0);
+  // The same key in a package that is not on the list is an ordinary entry.
+  const other = renderApiReport(fixture(t, { exports: exportsMap }, files).root);
+  assert.match(other, /## `fixture` \(value\)/);
+  assert.doesNotMatch(other, /Not published/);
+});
+
 test('a package without exports is reported by its main, and says so', (t) => {
   const report = renderApiReport(fixture(t, { main: 'dist/index.js' }).root);
   assert.match(report, /package\.json has no "exports", so every file in the tarball can be imported/);

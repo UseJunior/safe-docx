@@ -56,6 +56,10 @@
  * it comes from the docx-core root or `./node` (#1911; see
  * revisionEntryNames).
  *
+ * It also fails an import of an entry that is left out of the tarball
+ * (UNPUBLISHED_ENTRIES in lib/unpublished-entries.mjs) unless the importing
+ * file is test code (#1912; see mayImportUnpublishedEntry).
+ *
  * Not handled, on purpose: a locally declared function named `require` is
  * read as the CommonJS loader; `import.meta.resolve(...)` and computed
  * specifiers are not read; the `types` condition TypeScript uses for type
@@ -69,7 +73,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PUBLISH_DIRS } from './check-release-isolation.mjs';
-import { extractImports, loadTypeScript, toPosix, walk } from './check_dependency_direction.mjs';
+import { classifyScope, collectEntryFiles, extractImports, loadTypeScript, toPosix, walk } from './check_dependency_direction.mjs';
+import { isUnpublishedEntry } from './lib/unpublished-entries.mjs';
 
 const SCOPE = '@usejunior/';
 const EXTRA_DIRS = ['site', 'skills', 'examples', 'docs'];
@@ -91,7 +96,7 @@ const GAPS_REL = 'scripts/package-surface-gaps.json';
 
 class ConfigError extends Error {}
 
-/** Workspace packages by name: directory, `private` flag and parsed `exports` (undefined when absent). */
+/** Workspace packages by name: directory, `private` flag, parsed `exports` (undefined when absent) and the files the manifest names. */
 export function loadPackages(root) {
   const pkgsDir = path.join(root, 'packages');
   const byName = new Map();
@@ -104,7 +109,9 @@ export function loadPackages(root) {
     } catch (err) {
       throw new ConfigError(`cannot read ${manifest}: ${err.message}`);
     }
-    if (pkg.name) byName.set(pkg.name, { dir, private: pkg.private === true, exports: normaliseExports(pkg.exports, pkg.name) });
+    const entryFiles = new Set();
+    collectEntryFiles(pkg, `packages/${dir}`, entryFiles);
+    if (pkg.name) byName.set(pkg.name, { dir, private: pkg.private === true, exports: normaliseExports(pkg.exports, pkg.name), entryFiles });
   }
   return byName;
 }
@@ -346,9 +353,34 @@ export function rootImportsOfRevisionNames(ts, file, text, names) {
   return out;
 }
 
+/**
+ * Whether the file at `rel` (repository-relative, posix) may import an entry
+ * that is left out of the tarball. Such an import works in this repository and
+ * fails for whoever installs the package, so only code that never ships may
+ * hold one:
+ *   - test code as check_dependency_direction.mjs defines it (classifyScope):
+ *     `*.test.*` and `*.spec.*` files, files under testing/, fixtures/ and
+ *     similar directories, packages/<pkg>/scripts, top-level scripts/ and tool
+ *     config files, but never a file that a manifest names or one under bin/;
+ *   - test support in packages/<pkg>/src/integration/. The direction check
+ *     calls it production; no tarball may hold it (check-packed-consumers.mjs);
+ *   - benchmarks: files under a benchmark/ or benchmarks/ directory of a package.
+ * Everything else is refused: production source, and any file or Markdown code
+ * fence under site/, skills/, examples/ and docs/, where a reader copies it.
+ */
+export function mayImportUnpublishedEntry(rel, entryFiles = new Set()) {
+  if (!/^(?:packages|scripts)\//.test(rel) || !SOURCE_EXT.test(rel)) return false;
+  if (classifyScope(rel, entryFiles) === 'test') return true;
+  if (entryFiles.has(rel) || !rel.startsWith('packages/')) return false;
+  const dirs = rel.split('/').slice(2, -1);
+  if (dirs[0] === 'bin') return false;
+  return dirs.includes('benchmark') || dirs.includes('benchmarks') || (dirs[0] === 'src' && dirs[1] === 'integration');
+}
+
 export function analyze(root) {
   const ts = loadTypeScript(root);
   const packages = loadPackages(root);
+  const entryFiles = new Set([...packages.values()].flatMap((pkg) => [...pkg.entryFiles]));
   const sources = [];
   const isSource = (name) => SOURCE_EXT.test(name);
   for (const dir of fs.readdirSync(path.join(root, 'packages')).sort()) walk(path.join(root, 'packages', dir), sources, isSource);
@@ -363,6 +395,7 @@ export function analyze(root) {
   const results = [];
   const revisionNames = revisionEntryNames(ts, root);
   const revisionRootImports = [];
+  const unpublishedImports = [];
   for (const unit of units) {
     const rel = toPosix(path.relative(root, unit.abs));
     const owner = rel.split('/');
@@ -377,6 +410,9 @@ export function analyze(root) {
       const pkg = packages.get(parsed.name);
       if (!pkg) continue;
       const base = { file: rel, line: imp.line + unit.lineOffset, spec: imp.spec, name: parsed.name };
+      if (isUnpublishedEntry(parsed.name, parsed.subpath) && !mayImportUnpublishedEntry(rel, entryFiles)) {
+        unpublishedImports.push(base);
+      }
       if (pkg.exports === undefined) {
         results.push({ ...base, status: 'no-exports' });
         continue;
@@ -384,7 +420,7 @@ export function analyze(root) {
       results.push({ ...base, form: imp.form, ...resolveSubpath(pkg.exports, parsed.subpath, imp.form), keys: Object.keys(pkg.exports) });
     }
   }
-  return { packages, fileCount: new Set(units.map((u) => u.abs)).size, results, revisionRootImports };
+  return { packages, fileCount: new Set(units.map((u) => u.abs)).size, results, revisionRootImports, unpublishedImports };
 }
 
 export function run(argv, { log = console.log, error = console.error, publishDirs = PUBLISH_DIRS } = {}) {
@@ -411,7 +447,7 @@ export function run(argv, { log = console.log, error = console.error, publishDir
     }
     throw err;
   }
-  const { fileCount, results, revisionRootImports } = analysis;
+  const { fileCount, results, revisionRootImports, unpublishedImports } = analysis;
   const where = (r) => `${r.file}:${r.line}: ${r.spec}`;
   const keysOf = (r) => `available keys of ${r.name}: ${r.keys.join(', ')}`;
   for (const r of results) {
@@ -422,6 +458,9 @@ export function run(argv, { log = console.log, error = console.error, publishDir
   }
   for (const r of revisionRootImports) {
     failures.push(`${r.file}:${r.line}: ${r.spec}: import ${r.names.join(', ')} from '@usejunior/docx-core/revisions' instead (#1911)`);
+  }
+  for (const r of unpublishedImports) {
+    failures.push(`${where(r)}: this entry is left out of the published package, so only test code may import it (#1912)`);
   }
   const count = (s) => results.filter((r) => r.status === s).length;
   if (verbose) {

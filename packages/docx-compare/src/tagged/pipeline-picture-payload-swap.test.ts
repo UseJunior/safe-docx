@@ -738,7 +738,7 @@ reader('LibreOffice reads a redlined picture swap as the source pictures (#1430)
   // @conformance ECMA-376 edition 5, Part 1 § 17.11.10
   // @conformance ECMA-376 edition 5, Part 1 § 17.11.23
   test('accepts and rejects a swapped DrawingML picture to the revised and original images', async () => {
-    const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
+    const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
     // DrawingML only: LibreOffice imports a VML picture as a drawing shape
     // outside its tracked-change regions, so it keeps both copies of any
     // tracked VML picture on Accept and on Reject. That holds equally for a

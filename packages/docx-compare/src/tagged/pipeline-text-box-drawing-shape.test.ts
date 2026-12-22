@@ -784,7 +784,7 @@ reader('LibreOffice reads a resized, edited text box as documented (#1382)', () 
   // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.22
   // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
   test('accepts to the revised text and shape, rejects to the original text in the revised shape', async () => {
-    const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
+    const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
     const cases: Array<{ original: Buffer; revised: Buffer; compared: Buffer }> = [];
     for (const [original, revised] of [
       [vmlBox('Notice to: Old address'), vmlBox('Notice to: New address', { width: '260pt' })],

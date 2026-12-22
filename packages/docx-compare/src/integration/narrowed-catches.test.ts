@@ -10,7 +10,8 @@
  */
 
 import { afterEach, describe, expect, vi, test } from 'vitest';
-import { buildSyntheticDocx, DocxArchive, XmlPartParseError } from '@usejunior/docx-core';
+import { DocxArchive, XmlPartParseError } from '@usejunior/docx-core';
+import { buildSyntheticDocx } from '@usejunior/docx-core/testing';
 import { compareDocuments as compareDocumentsRedacted, ComparisonInternalError, NoteDefinitionComparisonDeclinedError } from '../index.js';
 import { AncillaryStorySafetyError, evaluateAncillaryFieldSafety } from '../tagged/ancillaryFieldSafety.js';
 import { normalizeExplicitStorySlots } from '../tagged/storySlotNormalization.js';

@@ -1044,7 +1044,7 @@ reader('LibreOffice resolves a whole inserted or deleted block container', () =>
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
   test('accepts and rejects to the source content, leaving at most the emptied container or its empty paragraph', async () => {
-    const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
+    const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
     const table = (cellContent: string) => '<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr>'
       + '<w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc>' + cellContent + '</w:tc></w:tr></w:tbl>';
     // One representative per container shape keeps each headless launch short.
@@ -1100,7 +1100,7 @@ reader('LibreOffice resolves a whole inserted or deleted block container', () =>
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
   test('resolves a field crossing a block container boundary to one field in each projection', async () => {
-    const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
+    const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
     const run = (text: string) => `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`;
     const fieldChar = (type: string) => `<w:r><w:fldChar w:fldCharType="${type}"/></w:r>`;
     const opens = `<w:p>${run('Held clause, see ')}${fieldChar('begin')}`

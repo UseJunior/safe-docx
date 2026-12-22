@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { XMLSerializer } from '@xmldom/xmldom';
 import { DocxArchive, parseXml } from '../../../packages/docx-core/src/index.js';
 import { compareDocuments } from '../../../packages/docx-compare/src/index.js';
-import { buildDocxFromBodyXml, paragraphWithText, resultText } from '../../../packages/docx-core/src/testing/ooxml-fixtures.js';
+import { buildDocxFromBodyXml, paragraphWithText, resultText } from '@usejunior/docx-core/testing';
 
 const directory = process.argv[2];
 if (!directory) throw new Error('Usage: tsx scripts/oracle/word/issue-941-move-fixtures.ts <new-output-directory>');

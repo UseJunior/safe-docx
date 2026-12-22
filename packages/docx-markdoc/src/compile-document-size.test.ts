@@ -7,7 +7,7 @@
  * @see https://github.com/UseJunior/safe-docx/issues/1725
  */
 import { describe, expect, test } from 'vitest';
-import { buildSyntheticDocx } from '@usejunior/docx-core';
+import { buildSyntheticDocx } from '@usejunior/docx-core/testing';
 import { compileMarkdoc } from './compile.js';
 import { importDocxToMarkdoc } from './import.js';
 import { requireMarkdoc } from './markdoc.js';

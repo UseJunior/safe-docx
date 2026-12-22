@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import JSZip from 'jszip';
-import { buildSyntheticDocx, DocxDocument, parseXml } from '@usejunior/docx-core';
+import { DocxDocument, parseXml } from '@usejunior/docx-core';
+import { buildSyntheticDocx } from '@usejunior/docx-core/testing';
 import { compileMarkdoc } from './compile.js';
 import { createDocumentFromMarkdoc } from './create/create.js';
 import { pullCreationEdits } from './create/pull.js';

@@ -3,7 +3,7 @@ import { mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { buildSyntheticDocx } from '@usejunior/docx-core';
+import { buildSyntheticDocx } from '@usejunior/docx-core/testing';
 import { COMMAND_HELP, commandHelp, creationGrammarHelp, topLevelUsage, UNDOCUMENTED } from './cli-help.js';
 import { formatCliError } from './cli-options.js';
 import { runCli } from './cli-run.js';

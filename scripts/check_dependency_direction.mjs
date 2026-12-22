@@ -111,7 +111,7 @@ export function toPosix(p) {
 const isSource = (name) => EXTENSIONS.has(path.extname(name));
 
 /** Files a manifest names in main, module, types, typings, bin or exports. */
-function collectEntryFiles(pkg, prefix, out) {
+export function collectEntryFiles(pkg, prefix, out) {
   const add = (v) => {
     if (typeof v === 'string') out.add(path.posix.join(prefix, v));
     else if (v && typeof v === 'object') for (const x of Object.values(v)) add(x);

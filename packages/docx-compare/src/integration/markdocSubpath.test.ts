@@ -7,7 +7,8 @@
  */
 
 import { readFileSync } from 'node:fs';
-import { DocxDocument, buildSyntheticDocx } from '@usejunior/docx-core';
+import { DocxDocument } from '@usejunior/docx-core';
+import { buildSyntheticDocx } from '@usejunior/docx-core/testing';
 import { describe, expect, test } from 'vitest';
 import { compareDocumentsAtomizer } from '../tagged/pipeline.js';
 import { compareWithRevisionAttribution, type RevisionAttributionRange } from '../markdoc.js';

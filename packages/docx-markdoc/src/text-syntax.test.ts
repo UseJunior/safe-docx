@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildSyntheticDocx } from '@usejunior/docx-core';
+import { buildSyntheticDocx } from '@usejunior/docx-core/testing';
 import { importDocxToMarkdoc } from './import.js';
 import { requireMarkdoc, parseMarkdoc } from './markdoc.js';
 

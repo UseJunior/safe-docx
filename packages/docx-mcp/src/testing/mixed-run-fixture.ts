@@ -1,4 +1,4 @@
-import { buildSyntheticDocx } from '@usejunior/docx-core';
+import { buildSyntheticDocx } from '@usejunior/docx-core/testing';
 import JSZip from 'jszip';
 
 export const scenarios = ['base', 'C', 'F', 'R', 'CFR', 'X', 'CFX'] as const;

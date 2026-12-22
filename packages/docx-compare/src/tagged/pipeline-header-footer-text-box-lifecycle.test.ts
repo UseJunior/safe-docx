@@ -619,7 +619,7 @@ reader('LibreOffice accepts and rejects a header/footer text-box lifecycle (#138
   // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
   // @conformance ECMA-376 edition 5, Part 1 § 17.10.4
   test('a box inserted into or deleted from a footer or first-page header', async () => {
-    const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
+    const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
     const cases: Array<{ label: string; original: Buffer; revised: Buffer; compared: Buffer }> = [];
     for (const slot of [{ kind: 'footer', role: 'default' }, { kind: 'header', role: 'first' }] as const) {
       const text = `Page ${slot.kind}`;

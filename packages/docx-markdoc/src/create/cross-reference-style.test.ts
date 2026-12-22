@@ -4,7 +4,7 @@ import path from 'node:path';
 import JSZip from 'jszip';
 import { afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { parseXml, serializeXml, type BlockSpec, type InlineSpec } from '@usejunior/docx-core';
-import { probeSofficeUsable, resolveSoffice, runLibreOfficeOracle } from '../../../docx-core/src/integration/libreoffice-oracle.js';
+import { probeSofficeUsable, resolveSoffice, runLibreOfficeOracle } from '@usejunior/docx-core/testing';
 import { commandHelp, creationGrammarHelp } from '../cli-help.js';
 import { importDocxToMarkdoc } from '../import.js';
 import { lintCreationSource, runCreateCommand } from './cli-create.js';

@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
-import { buildSyntheticDocx } from '@usejunior/docx-core';
+import { buildSyntheticDocx } from '@usejunior/docx-core/testing';
 import { makeStrictDocx } from '../testing/docx_test_utils.js';
 import { createTrackedTempDir, registerCleanup } from '../testing/session-test-utils.js';
 
