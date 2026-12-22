@@ -6,8 +6,11 @@
  * @see https://github.com/UseJunior/safe-docx/issues/1984
  */
 
+import { compareCodeUnits } from '@usejunior/docx-core';
 import { MC_NAMESPACE } from '../markupCompatibility.js';
 import { isParagraphSessionId } from './wordSaveMarkers.js';
+
+const XMLNS_NAMESPACE = 'http://www.w3.org/2000/xmlns/';
 
 
 /** The tokens of a whitespace-separated prefix list such as `mc:Ignorable` or `Requires`. */
@@ -29,12 +32,29 @@ export function isPrefixListAttribute(element: Element, attribute: Attr): boolea
     (attribute.localName ?? attribute.name) === 'Requires';
 }
 
-function resolvedMarkupCompatibilityValue(element: Element, value: string): string {
-  return prefixListTokens(value).map((token) => {
+/**
+ * What a prefix names: the namespace it is bound to in `element`'s scope, or,
+ * for a prefix bound to nothing, a marker no namespace name can equal (XML
+ * cannot hold U+0000).
+ */
+function boundNamespace(element: Element, prefix: string): string {
+  return element.lookupNamespaceURI(prefix) || `\u0000unbound\u0000${prefix}`;
+}
+
+/**
+ * A prefix list (`Requires`, `mc:Ignorable`, `mc:ProcessContent`,
+ * `mc:MustUnderstand`, ...) as the set of namespaces, or namespace-qualified
+ * names, it names in `element`'s scope. A prefix is only a local name for a
+ * namespace, and every one of these lists is read as a set (Part 3 §7.2 to
+ * §7.4, §7.6 and §9.3), so the prefix chosen, order and repetition do not
+ * count; a prefix bound to another namespace, or to none, does.
+ */
+export function resolvedPrefixList(element: Element, value: string): string {
+  const names = new Set(prefixListTokens(value).map((token) => {
     const [prefix = '', ...rest] = token.split(':');
-    const uri = element.lookupNamespaceURI(prefix) ?? `unbound:${prefix}`;
-    return rest.length > 0 ? `{${uri}}${rest.join(':')}` : `{${uri}}`;
-  }).join(' ');
+    return `{${boundNamespace(element, prefix)}}${rest.join(':')}`;
+  }));
+  return [...names].sort(compareCodeUnits).join(' ');
 }
 
 /**
@@ -80,13 +100,39 @@ export function comparableCompatibilityValue(
   inUse: ReadonlySet<string>,
 ): string | undefined {
   if (attribute.namespaceURI !== MC_NAMESPACE || attribute.localName !== 'Ignorable') {
-    return resolvedMarkupCompatibilityValue(element, attribute.value);
+    return resolvedPrefixList(element, attribute.value);
   }
-  const declared = new Set<string>();
-  for (const prefix of prefixListTokens(attribute.value)) {
-    const uri = element.lookupNamespaceURI(prefix);
-    if (!uri) declared.add(`{unbound:${prefix}}`);
-    else if (inUse.has(uri)) declared.add(`{${uri}}`);
+  const declared = prefixListTokens(attribute.value)
+    .filter((prefix) => { const uri = element.lookupNamespaceURI(prefix); return !uri || inUse.has(uri); });
+  return declared.length > 0 ? resolvedPrefixList(element, declared.join(' ')) : undefined;
+}
+
+/**
+ * Declares on each element of `original` that carries a prefix list every
+ * prefix the list names whose binding `revisedRoot` does not share.
+ *
+ * Comparison writes the original's deleted content into the revised part, so
+ * a prefix there is read by the revised part's declarations. Element and
+ * attribute names keep their namespace when written, but a prefix inside an
+ * attribute value does not: an `mc:Choice` whose `Requires="feat"` relied on
+ * the original root binding `feat` to w14 would, under the revised root,
+ * require another namespace, and Reject All would show the Fallback. The
+ * declaration added here travels with the element and changes nothing it
+ * reads as.
+ *
+ * @see https://github.com/UseJunior/safe-docx/issues/1980
+ */
+export function declarePrefixListBindings(original: Element, revisedRoot: Element): void {
+  for (const element of elementsOf(original)) {
+    for (const attribute of Array.from(element.attributes)) {
+      if (!isPrefixListAttribute(element, attribute)) continue;
+      for (const token of prefixListTokens(attribute.value)) {
+        const prefix = token.split(':')[0]!;
+        const namespace = prefix ? element.lookupNamespaceURI(prefix) : null;
+        if (namespace && namespace !== revisedRoot.lookupNamespaceURI(prefix)) {
+          element.setAttributeNS(XMLNS_NAMESPACE, `xmlns:${prefix}`, namespace);
+        }
+      }
+    }
   }
-  return declared.size > 0 ? [...declared].sort().join(' ') : undefined;
 }

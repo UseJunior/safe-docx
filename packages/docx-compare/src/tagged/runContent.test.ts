@@ -90,3 +90,27 @@ describe('content read without run divisions (#1979)', () => {
     }
   });
 });
+
+describe('a prefix list reads as the namespaces it names (#1980)', () => {
+  const MC = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
+  const choice = (bindings: string, requires: string): string =>
+    `<w:r><mc:AlternateContent xmlns:mc="${MC}"${bindings}><mc:Choice Requires="${requires}"><w:t>Choice</w:t></mc:Choice>` +
+    '<mc:Fallback><w:t>Fallback</w:t></mc:Fallback></mc:AlternateContent></w:r>';
+  const bind = (prefix: string, namespace: string): string => ` xmlns:${prefix}="${namespace}"`;
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.25
+  test('a prefix bound to another namespace, or to nothing, reads differently', () => {
+    expect(reads(choice(bind('feat', OOXML.W14_NS), 'feat'), choice(bind('feat', 'urn:unrecognized-feature'), 'feat'))).toBe(false);
+    expect(reads(choice('', 'feat'), choice(bind('feat', OOXML.W14_NS), 'feat'))).toBe(false);
+    // A prefix bound to nothing never reads as a namespace, even one spelled like the prefix.
+    expect(reads(choice('', 'feat'), choice(bind('feat', 'feat'), 'feat'))).toBe(false);
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.25
+  test('the prefix chosen, order and repetition do not count', () => {
+    expect(reads(choice(bind('feat', OOXML.W14_NS), 'feat'), choice(bind('wordml', OOXML.W14_NS), 'wordml'))).toBe(true);
+    const both = bind('a', OOXML.W14_NS) + bind('b', OOXML.W15_NS);
+    expect(reads(choice(both, 'a b'), choice(both, ' b  a a '))).toBe(true);
+    expect(reads(choice(both, 'a b'), choice(both, 'a'))).toBe(false);
+  });
+});

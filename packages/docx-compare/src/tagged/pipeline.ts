@@ -184,6 +184,7 @@ import {
 } from './textBoxRevisionSafety.js';
 import {
   compareNoteDefinitions,
+  copyDefinition,
   findCorrespondingNotePairs,
 } from './ancillaryNoteComparison.js';
 import {
@@ -399,8 +400,7 @@ async function reconcileTaggedNotes(options: {
     // against the result's note relationships first, so an unchanged
     // hyperlink compares equal and a deleted one still resolves (#1389).
     const importedSide = targetId === pair.revisedId ? 'original' : 'revised';
-    const importedEntry = (importedSide === 'original' ? originalEntry : revisedEntry)
-      .cloneNode(true) as Element;
+    const importedEntry = copyDefinition(importedSide === 'original' ? originalEntry : revisedEntry);
     const relationshipImport = await planStoryRelationshipImport(
       importedEntry,
       importedSide === 'original' ? options.originalArchive : options.revisedArchive,

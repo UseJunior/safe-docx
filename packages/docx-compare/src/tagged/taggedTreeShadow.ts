@@ -33,6 +33,7 @@ import { collectContentControlPropertyChanges } from './unrepresentedChanges.js'
 import { appendAll } from '@usejunior/docx-core';
 import { weightedLcsPairs } from '../weightedAlignment.js';
 import { anchorLcsPairs, internKeys } from './anchorAlignment.js';
+import { declarePrefixListBindings } from './compatibilityAttributes.js';
 import { recordDegradation } from '../degradations.js';
 import { contentChildren, isContentlessRun, isWordSaveMarker } from './wordSaveMarkers.js';
 
@@ -658,6 +659,7 @@ export function buildTaggedTreePublication(
 ): TaggedTreePublication {
   const original = parseXml(input.originalXml).documentElement;
   const revised = parseXml(input.revisedXml).documentElement;
+  declarePrefixListBindings(original, revised);
   // One identifier state for the story, from move ranges through every
   // revision the serializer writes: above every `w:id` in both inputs, and at
   // or above the first identifier the rest of the package leaves free.

@@ -15,6 +15,7 @@
 
 import { compareCodeUnits, OOXML, type WmlElement } from '@usejunior/docx-core';
 import { tokenizeComparisonText } from '../textAlignment.js';
+import { isPrefixListAttribute, resolvedPrefixList } from './compatibilityAttributes.js';
 import { contentSignature } from './taggedTree.js';
 import { contentChildren, isWordSaveId } from './wordSaveMarkers.js';
 
@@ -145,7 +146,17 @@ export function canonicalizeRuns(parent: Element): void {
   }
 }
 
-/** The attributes of an element that say something about its content. */
+/**
+ * The attributes of an element that say something about its content.
+ *
+ * A markup-compatibility prefix list, such as an `mc:Choice`'s `Requires`,
+ * is read as the namespaces its prefixes are bound to (`resolvedPrefixList`):
+ * the namespace declarations themselves are left out, so read as written two
+ * Choices whose `feat` prefix names different namespaces would look alike,
+ * though a reader selects the Choice in one and the Fallback in the other.
+ *
+ * @see https://github.com/UseJunior/safe-docx/issues/1980
+ */
 export function semanticAttributeSignature(element: WmlElement): string {
   // `xml:space="preserve"` only matters when the text has leading or trailing
   // whitespace; elsewhere it is a serialization choice that differs between
@@ -154,7 +165,11 @@ export function semanticAttributeSignature(element: WmlElement): string {
   return JSON.stringify(Array.from(element.attributes)
     .filter((attribute) => attribute.namespaceURI !== 'http://www.w3.org/2000/xmlns/' && !isWordSaveId(attribute) &&
       !(insignificantSpace && attribute.namespaceURI === XML_NAMESPACE && attribute.localName === 'space'))
-    .map((attribute) => [attribute.namespaceURI ?? '', attribute.localName ?? attribute.name, attribute.value])
+    .map((attribute) => [
+      attribute.namespaceURI ?? '',
+      attribute.localName ?? attribute.name,
+      isPrefixListAttribute(element, attribute) ? resolvedPrefixList(element, attribute.value) : attribute.value,
+    ])
     .sort(([leftNamespace, leftName], [rightNamespace, rightName]) =>
       compareCodeUnits(`${leftNamespace}:${leftName}`, `${rightNamespace}:${rightName}`)));
 }

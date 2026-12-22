@@ -1167,33 +1167,6 @@ describe('changes the redline still does not carry stay listed', () => {
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
   // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
   // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
-  test('a section whose mc:Choice required prefix is rebound on the document element stays listed beside a tracked page-size change', async () => {
-    // The w:sectPrChange snapshot restores the page size, but the prefix the
-    // section's mc:Choice requires is declared on w:document, outside the
-    // snapshot: Reject All keeps the revised binding and the revised margin
-    // (Codex round 16).
-    const MC = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
-    const margin = (top: number): string =>
-      `<w:pgMar w:top="${top}" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/>`;
-    const build = async (width: number, uri: string): Promise<Buffer> => {
-      const choice = `<mc:AlternateContent xmlns:mc="${MC}"><mc:Choice Requires="req">${margin(1440)}</mc:Choice>` +
-        `<mc:Fallback>${margin(5000)}</mc:Fallback></mc:AlternateContent>`;
-      const archive = await DocxArchive.load(await packageWith(
-        sectionEnd('One', `<w:pgSz w:w="${width}" w:h="15840"/>${choice}`) + paragraph('Two'), LAYOUT, []));
-      archive.setDocumentXml((await archive.getDocumentXml()).replace('<w:document ', `<w:document xmlns:req="${uri}" `));
-      return archive.save();
-    };
-    const original = await build(12240, 'http://schemas.microsoft.com/office/word/2010/wordml');
-    const revised = await build(11906, 'urn:review:unsupported');
-
-    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
-
-    expect(result.unrepresentedChanges).toEqual(expect.arrayContaining([{ scope: 'section', kind: 'changed', sectionIndex: 0 }]));
-  });
-
-  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
-  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
-  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   test('a section whose mc:ProcessContent on the document element is removed stays listed beside a tracked page-size change', async () => {
     // ProcessContent declared on w:document decides whether the section's
     // wrapped w:pgMar applies; the w:sectPrChange snapshot cannot restore an
@@ -1598,5 +1571,43 @@ describe('header/footer fields that read other stories after a section-count cha
     expect(bookmarkEnds(acceptAllChanges(compared))).toEqual(bookmarkEnds(await footnotes(revised)));
     expect(bookmarkEnds(await footnotes(original))).toEqual({ A: 'X', B: 'XY' });
     expect(bookmarkEnds(await footnotes(revised))).toEqual({ A: 'XY', B: 'X' });
+  });
+});
+
+describe('a prefix binding carried with the original content (#1980)', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  test('a section whose mc:Choice required prefix is rebound on the document element is restored by its w:sectPrChange', async () => {
+    // The prefix the section's mc:Choice requires is declared on w:document,
+    // outside the w:sectPrChange snapshot. The snapshot now declares the
+    // original binding itself, so Reject All selects the original's Choice
+    // and Accept All the revised Fallback: the change is carried, not listed.
+    const MC = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
+    const W14 = 'http://schemas.microsoft.com/office/word/2010/wordml';
+    const UNSUPPORTED = 'urn:review:unsupported';
+    const margin = (top: number): string =>
+      `<w:pgMar w:top="${top}" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/>`;
+    const build = async (width: number, uri: string): Promise<Buffer> => {
+      const choice = `<mc:AlternateContent xmlns:mc="${MC}"><mc:Choice Requires="req">${margin(1440)}</mc:Choice>` +
+        `<mc:Fallback>${margin(5000)}</mc:Fallback></mc:AlternateContent>`;
+      const archive = await DocxArchive.load(await packageWith(
+        sectionEnd('One', `<w:pgSz w:w="${width}" w:h="15840"/>${choice}`) + paragraph('Two'), LAYOUT, []));
+      archive.setDocumentXml((await archive.getDocumentXml()).replace('<w:document ', `<w:document xmlns:req="${uri}" `));
+      return archive.save();
+    };
+    const original = await build(12240, W14);
+    const revised = await build(11906, UNSUPPORTED);
+
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+    const xml = await (await DocxArchive.load(result.document)).getDocumentXml();
+    // The namespace each projection's first section's Choice requires.
+    const required = (projected: string): string | null => {
+      const sectPr = parseXml(projected).getElementsByTagNameNS(OOXML.W_NS, 'sectPr')[0]!;
+      return sectPr.getElementsByTagNameNS(MC, 'Choice')[0]!.lookupNamespaceURI('req');
+    };
+
+    expect((result.unrepresentedChanges ?? []).filter((change) => change.scope === 'section')).toEqual([]);
+    expect([required(rejectAllChanges(xml)), required(acceptAllChanges(xml))]).toEqual([W14, UNSUPPORTED]);
   });
 });

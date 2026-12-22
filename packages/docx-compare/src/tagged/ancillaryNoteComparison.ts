@@ -20,6 +20,7 @@ import { appendAll } from '@usejunior/docx-core';
 
 const serializer = new XMLSerializer();
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+const XMLNS_NS = 'http://www.w3.org/2000/xmlns/';
 
 export interface NoteDefinitionComparisonOptions {
   author: string;
@@ -39,7 +40,8 @@ export interface NoteDefinitionComparisonOptions {
   revisionGrouping?: RevisionGroupingPolicy;
 }
 
-function namespaceAttributes(entry: Element): string {
+/** The namespace declarations in scope at `entry`, nearest first. */
+function namespaceDeclarations(entry: Element): Map<string, string> {
   const declarations = new Map<string, string>();
   let current: Element | null = entry;
   while (current) {
@@ -51,6 +53,11 @@ function namespaceAttributes(entry: Element): string {
     }
     current = current.parentNode?.nodeType === 1 ? current.parentNode as Element : null;
   }
+  return declarations;
+}
+
+function namespaceAttributes(entry: Element): string {
+  const declarations = namespaceDeclarations(entry);
   if (!declarations.has('xmlns:w')) declarations.set('xmlns:w', W_NS);
   return [...declarations]
     .map(([name, value]) => ` ${name}="${value.replaceAll('&', '&amp;').replaceAll('"', '&quot;')}"`)
@@ -89,9 +96,23 @@ function definitionBlocks(xml: string): Element[] {
  * @see https://github.com/UseJunior/safe-docx/issues/1980
  */
 function definitionReading(entry: Element): string {
-  const copy = entry.cloneNode(true) as Element;
+  const copy = copyDefinition(entry);
   copy.removeAttributeNS(W_NS, 'id');
   return readingSignature(copy as WmlElement);
+}
+
+/**
+ * A copy of a note definition that stands alone and still reads as it did in
+ * its notes part: it declares every namespace in scope there. A prefix in an
+ * attribute value, such as an `mc:Choice`'s `Requires`, is read by the
+ * namespace it is bound to, and the notes part root is where Word binds them.
+ *
+ * @see https://github.com/UseJunior/safe-docx/issues/1980
+ */
+export function copyDefinition(entry: Element): Element {
+  const copy = entry.cloneNode(true) as Element;
+  for (const [name, value] of namespaceDeclarations(entry)) copy.setAttributeNS(XMLNS_NS, name, value);
+  return copy;
 }
 
 /**
