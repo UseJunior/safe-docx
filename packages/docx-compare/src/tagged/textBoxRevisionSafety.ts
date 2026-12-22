@@ -19,6 +19,7 @@ import {
   type SectPrBinding,
 } from '@usejunior/docx-core';
 import { canonicalNode } from './opaquePassthrough.js';
+import { canonicalizeRuns } from './runContent.js';
 import { isWordSaveMarker, removeWordSaveIds, removeWordSaveMarkers } from './wordSaveMarkers.js';
 import { createResolvedStoryReader, owningRelationshipsPath } from './storyRelationshipIdentity.js';
 import {
@@ -1461,9 +1462,18 @@ function hasAncestor(element: Element, localName: string): boolean {
   return false;
 }
 
-function blankOrdinaryParagraphText(root: Element): void {
+/**
+ * Blank the text of ordinary paragraphs outside field results, with their runs
+ * in one form for any division, so that the scaffold does not depend on where
+ * a redline or an input divides them (#1979). With `textMayChange`, for two
+ * stories whose text is still to be compared, a run that then shows nothing
+ * goes, and so does one that repeats the run before it.
+ */
+function blankOrdinaryParagraphText(root: Element, textMayChange: boolean): void {
   for (const paragraph of Array.from(root.getElementsByTagNameNS(OOXML.W_NS, 'p'))) {
     if (hasAncestor(paragraph, 'txbxContent')) continue;
+    const holders = new Set(Array.from(paragraph.getElementsByTagNameNS(OOXML.W_NS, 'r')).map((run) => run.parentNode as Element));
+    holders.forEach(canonicalizeRuns);
     let complexFieldDepth = 0;
     for (const element of Array.from(paragraph.getElementsByTagName('*'))) {
       if (element.namespaceURI !== OOXML.W_NS) continue;
@@ -1483,22 +1493,17 @@ function blankOrdinaryParagraphText(root: Element): void {
         element.parentNode?.removeChild(element);
       }
     }
-    for (const parent of [paragraph, ...Array.from(paragraph.getElementsByTagNameNS(OOXML.W_NS, 'hyperlink'))]) {
-      let previousRun: Element | null = null;
+    if (!textMayChange) continue;
+    for (const holder of holders) {
       let previousSignature: string | null = null;
-      for (const child of directChildElements(parent)) {
-        if (child.namespaceURI !== OOXML.W_NS || child.localName !== 'r') {
-          previousRun = null;
+      for (const child of directChildElements(holder)) {
+        if (!isWordElement(child, 'r')) {
           previousSignature = null;
           continue;
         }
         const signature = canonicalNode(child);
-        if (previousRun && signature === previousSignature) {
-          child.parentNode?.removeChild(child);
-          continue;
-        }
-        previousRun = child;
-        previousSignature = signature;
+        if (directChildElements(child).length === 0 || signature === previousSignature) holder.removeChild(child);
+        else previousSignature = signature;
       }
     }
   }
@@ -1613,7 +1618,7 @@ function ordinaryStoryScaffoldRoot(
   if (options.ignoreTrackableRows) removeTrackableRows(root);
   if (options.ignoreTrackableFormatting) removeTrackableFormatting(root);
   removeEmptyFormattingProperties(root);
-  blankOrdinaryParagraphText(root);
+  blankOrdinaryParagraphText(root, options.ignoreTrackableFormatting ?? false);
   return root;
 }
 

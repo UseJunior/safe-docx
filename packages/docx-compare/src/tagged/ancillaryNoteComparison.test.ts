@@ -19,18 +19,17 @@ function serialize(elements: readonly Element[]): string {
 }
 
 describe('ancillary note comparison normalization', () => {
-  test('premerges safely compatible adjacent runs before publishing unchanged definitions', () => {
-    const result = compareNoteDefinitions(
-      definition(['Stable ', 'footnote']),
-      definition(['Stable ', 'footnote']),
-      { author: 'Comparison', date: new Date('2026-08-18T12:00:00Z') },
-    );
-    const xml = serialize(result);
+  test('keeps the runs of an unchanged definition as the revised document divides them', () => {
+    for (const [original, revised] of [[['Stable footnote'], ['Stable ', 'footnote']], [['Stable ', 'footnote'], ['Stable footnote']]] as const) {
+      const xml = serialize(compareNoteDefinitions(
+        definition([...original]), definition([...revised]),
+        { author: 'Comparison', date: new Date('2026-08-18T12:00:00Z') },
+      ));
 
-    expect(xml.match(/<w:r(?:\s|>)/gu)).toHaveLength(1);
-    expect(xml).toContain('<w:t>Stable </w:t><w:t>footnote</w:t>');
-    expect(xml).not.toContain('<w:ins');
-    expect(xml).not.toContain('<w:del');
+      expect(xml.match(/<w:r(?:\s|>)/gu)).toHaveLength(revised.length);
+      expect(xml).not.toContain('<w:ins');
+      expect(xml).not.toContain('<w:del');
+    }
   });
 
   test('keeps fragmented note edits projection-safe without extra revision ranges', () => {

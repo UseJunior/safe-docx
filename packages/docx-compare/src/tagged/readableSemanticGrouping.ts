@@ -30,9 +30,9 @@ import type { WmlElement } from '@usejunior/docx-core';
 import { childElements } from '@usejunior/docx-core';
 import { appendAll } from '@usejunior/docx-core';
 import { createRevisionContainer, type RevisionContext } from '@usejunior/docx-core/revisions';
+import { joinShownText } from './runContent.js';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-const XML_NS = 'http://www.w3.org/XML/1998/namespace';
 
 /** Revision metadata for a wrapper the grouping has to create. */
 export interface ReadableGroupingRevision {
@@ -179,10 +179,6 @@ function absorbSemanticEqualities(segments: Segment[]): Segment[] {
   return segments;
 }
 
-function setTextPreservation(text: WmlElement): void {
-  if (/^\s|\s$/u.test(text.textContent ?? '')) text.setAttributeNS(XML_NS, 'xml:space', 'preserve');
-}
-
 function renameText(run: WmlElement, from: 't' | 'delText', to: 'w:t' | 'w:delText'): void {
   for (const text of childElements(run).filter((child) => isW(child, from))) {
     const replacement = run.ownerDocument!.createElementNS(W_NS, to) as WmlElement;
@@ -190,8 +186,9 @@ function renameText(run: WmlElement, from: 't' | 'delText', to: 'w:t' | 'w:delTe
       const attribute = text.attributes.item(i);
       if (attribute) replacement.setAttributeNS(attribute.namespaceURI, attribute.name, attribute.value);
     }
+    // The attributes come along, xml:space with them, so white space at an
+    // end shows, or does not, as it did.
     while (text.firstChild) replacement.appendChild(text.firstChild);
-    setTextPreservation(replacement);
     run.replaceChild(replacement, text);
   }
 }
@@ -228,8 +225,13 @@ function splitEqualRun(run: WmlElement): { original: WmlElement; revised: WmlEle
   return { original, revised };
 }
 
-/** Concatenate adjacent runs with identical attributes and run properties. */
-function mergeAdjacentRuns(runs: readonly WmlElement[], textLocalName: 't' | 'delText'): WmlElement[] {
+/**
+ * Concatenate adjacent runs with identical attributes and run properties.
+ * Text joins the text before it only where both show all their text
+ * (`joinShownText`); white space that does not show stays a text element of
+ * its own, in order.
+ */
+function mergeAdjacentRuns(runs: readonly WmlElement[]): WmlElement[] {
   const serializer = new XMLSerializer();
   const key = (run: WmlElement): string => {
     const attributes = Array.from({ length: run.attributes.length }, (_, i) => run.attributes.item(i)!)
@@ -243,10 +245,11 @@ function mergeAdjacentRuns(runs: readonly WmlElement[], textLocalName: 't' | 'de
   for (const run of runs) {
     const previous = merged[merged.length - 1];
     if (previous && isBareTextRun(previous) && isBareTextRun(run) && key(previous) === key(run)) {
-      const previousText = childElements(previous).find((child) => isW(child, textLocalName))!;
-      const nextText = childElements(run).find((child) => isW(child, textLocalName))!;
-      previousText.textContent = (previousText.textContent ?? '') + (nextText.textContent ?? '');
-      setTextPreservation(previousText);
+      for (const text of childElements(run).filter((child) => !isW(child, 'rPr'))) {
+        const last = childElements(previous).at(-1)!;
+        if (last.localName === text.localName && joinShownText(last, text)) continue;
+        previous.appendChild(text);
+      }
       continue;
     }
     merged.push(run);
@@ -299,12 +302,12 @@ function rebuildCluster(
   const wrappers: WmlElement[] = [];
   if (deletedRuns.length > 0) {
     const deletion = emptyWrapper(firstDeletion?.element, 'del', owner, options);
-    for (const run of mergeAdjacentRuns(deletedRuns, 'delText')) deletion.appendChild(run);
+    for (const run of mergeAdjacentRuns(deletedRuns)) deletion.appendChild(run);
     wrappers.push(deletion);
   }
   if (insertedRuns.length > 0) {
     const insertion = emptyWrapper(firstInsertion?.element, 'ins', owner, options);
-    for (const run of mergeAdjacentRuns(insertedRuns, 't')) insertion.appendChild(run);
+    for (const run of mergeAdjacentRuns(insertedRuns)) insertion.appendChild(run);
     wrappers.push(insertion);
   }
   // Wrappers being reused may sit anywhere in the cluster; detach every

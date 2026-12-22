@@ -701,7 +701,7 @@ describe('tagged-tree shadow serializer', () => {
   test('aligns common words across changed run boundaries and coalesces each change hunk', () => {
     const original = documentBody('<w:p><w:r><w:t>Agreement of Limited Partnership</w:t></w:r></w:p>');
     const revised = documentBody(
-      '<w:p><w:r><w:t>Agreement </w:t></w:r><w:r><w:t>of Limited Liability Partnership</w:t></w:r></w:p>',
+      '<w:p><w:r><w:t xml:space="preserve">Agreement </w:t></w:r><w:r><w:t>of Limited Liability Partnership</w:t></w:r></w:p>',
     );
     const constructed = constructTaggedTree(original, revised);
     const output = serializeTaggedTree(constructed.tree, createPreservePlan(original, revised, constructed.tree, {
@@ -717,8 +717,8 @@ describe('tagged-tree shadow serializer', () => {
   });
 
   test('represents identical text with changed run boundaries as formatting-only markup', () => {
-    const original = documentBody('<w:p><w:r><w:t>such </w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t>party to the Fund;</w:t></w:r></w:p>');
-    const revised = documentBody('<w:p><w:r><w:rPr><w:i/></w:rPr><w:t>such party</w:t></w:r><w:r><w:t> to the Fund;</w:t></w:r></w:p>');
+    const original = documentBody('<w:p><w:r><w:t xml:space="preserve">such </w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t>party to the Fund;</w:t></w:r></w:p>');
+    const revised = documentBody('<w:p><w:r><w:rPr><w:i/></w:rPr><w:t>such party</w:t></w:r><w:r><w:t xml:space="preserve"> to the Fund;</w:t></w:r></w:p>');
     const constructed = constructTaggedTree(original, revised);
     const output = serializeTaggedTree(constructed.tree, createPreservePlan(original, revised, constructed.tree, {
       author: 'Comparator', date: '2026-08-14T12:00:00Z',

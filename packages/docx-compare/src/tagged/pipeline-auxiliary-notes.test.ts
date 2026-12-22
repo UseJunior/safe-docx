@@ -316,6 +316,25 @@ describe('pipeline auxiliary note publication', () => {
     }
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.14
+  test('an edited footnote keeps one reference when the word before it goes', async () => {
+    const withWord = async (docx: Buffer): Promise<Buffer> => {
+      const zip = await JSZip.loadAsync(docx);
+      const xml = await zip.file('word/document.xml')!.async('string');
+      zip.file('word/document.xml', xml.replace('<w:footnoteReference', '<w:t xml:space="preserve"> extra</w:t><w:footnoteReference'));
+      return zip.generateAsync({ type: 'nodebuffer' });
+    };
+    const note = (footnoteText: string): Promise<Buffer> =>
+      buildSyntheticDocx({ paragraphs: ['Stable body'], footnoteOnParagraph: 0, footnoteText });
+    const result = await compareDocumentsAtomizer(await withWord(await note('Original note')), await note('Revised note'), {
+      moveDetection: { detectMoves: false },
+    });
+    const parts = await resultParts(result.document);
+    const document = new DOMParser().parseFromString(parts.documentXml!, 'text/xml');
+    expect(document.getElementsByTagName('w:footnoteReference')).toHaveLength(1);
+    expect(Array.from(document.getElementsByTagName('w:delText')).map((element) => element.textContent)).toEqual([' extra']);
+  });
+
   test('two edited footnotes in one aligned paragraph reconcile by anchor ordinal', async () => {
     let original: Buffer;
     let revised: Buffer;

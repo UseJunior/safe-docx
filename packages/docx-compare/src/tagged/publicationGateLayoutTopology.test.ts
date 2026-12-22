@@ -484,7 +484,7 @@ describe('publication gate: paragraph topology (#1027)', () => {
   );
 });
 
-describe('a tab added, removed or re-segmented at a run edge is redlined', () => {
+describe('a tab added or removed at a run edge is redlined, and one only re-segmented is not', () => {
   /**
    * The gate's first real catch. With unchanged `w:t` text, the equal-text
    * run refinement cut fragments from the revised runs and so carried the
@@ -492,18 +492,19 @@ describe('a tab added, removed or re-segmented at a run edge is redlined', () =>
    * vanished from Reject All, and a tab moved between re-segmented runs (the
    * ILPA TOC entries) was duplicated or lost. The refinement now places
    * tabs by text offset: tabs both sides share stay live, and the extra tabs
-   * of either side become a tracked deletion or insertion.
+   * of either side become a tracked deletion or insertion. A tab that only
+   * changed runs is the same tab, so nothing is tracked (#1979).
    */
-  const cases: ReadonlyArray<[string, string, string]> = [
-    ['added before the text', run(text('Hello world')), run('<w:tab/>' + text('Hello world'))],
-    ['added after the text', run(text('Hello world')), run(text('Hello world') + '<w:tab/>')],
-    ['removed before the text', run('<w:tab/>' + text('Hello world')), run(text('Hello world'))],
+  const cases: ReadonlyArray<[string, string, string, number]> = [
+    ['added before the text', run(text('Hello world')), run('<w:tab/>' + text('Hello world')), 1],
+    ['added after the text', run(text('Hello world')), run(text('Hello world') + '<w:tab/>'), 1],
+    ['removed before the text', run('<w:tab/>' + text('Hello world')), run(text('Hello world')), 1],
     ['joined to the following text', run(text('18.')) + run('<w:tab/>') + run(text('Term of the Fund')),
-      run(text('18.')) + run('<w:tab/>' + text('Term of the Fund'))],
+      run(text('18.')) + run('<w:tab/>' + text('Term of the Fund')), 0],
     ['split from the following text', run(text('18.')) + run('<w:tab/>' + text('Term of the Fund')),
-      run(text('18.')) + run('<w:tab/>') + run(text('Term of the Fund'))],
+      run(text('18.')) + run('<w:tab/>') + run(text('Term of the Fund')), 0],
   ];
-  for (const [name, originalRuns, revisedRuns] of cases) {
+  for (const [name, originalRuns, revisedRuns, tracked] of cases) {
     // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.32
     // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.1
     // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.4
@@ -521,7 +522,7 @@ describe('a tab added, removed or re-segmented at a run edge is redlined', () =>
       const trackedTabs = ['ins', 'del'].flatMap((kind) =>
         Array.from(parseXml(xml).getElementsByTagNameNS(OOXML.W_NS, kind))
           .filter((wrapper) => wrapper.getElementsByTagNameNS(OOXML.W_NS, 'tab').length > 0));
-      expect(trackedTabs.length).toBeGreaterThan(0);
+      expect(trackedTabs).toHaveLength(tracked);
     });
   }
 });

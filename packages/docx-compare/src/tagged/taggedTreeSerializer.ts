@@ -26,7 +26,7 @@ import {
   type RevisionContext,
   type RevisionIdState,
 } from '@usejunior/docx-core/revisions';
-import { alignKeyedSequences, tokenizeComparisonText } from '../textAlignment.js';
+import { alignKeyedSequences } from '../textAlignment.js';
 import type { RevisionAttribution, RevisionGroupingPolicy } from '../compare-types.js';
 import { DEFAULT_COMPARE_REVISION_GROUPING } from '../compare-types.js';
 import { getChangedPropertyNames } from '../propertyNaming.js';
@@ -34,8 +34,21 @@ import { collectMoveContentIssues, placeParagraphMarkRevisionMarker } from './re
 import { groupReadableSemanticRevisions } from './readableSemanticGrouping.js';
 import { isBlockContainer } from './blockContainer.js';
 import {
+  contentPieces,
+  contentTokens,
+  holdsOnlySelfContained,
+  joinShownText,
+  objectValue,
+  runContent,
+  runFormatting,
+  runProperties,
+  runsReading,
+  showsAllItsText,
+  type ContentPiece,
+  type ContentToken,
+} from './runContent.js';
+import {
   cloneWithoutSetAsideMarkers,
-  contentChildren,
   isWordSaveMarker,
   placeSetAsideMarkers,
   setAsideMarkers,
@@ -262,11 +275,6 @@ function cloneElement(element: WmlElement): WmlElement {
   return cloneWithoutSetAsideMarkers(element);
 }
 
-/** A run's own content: neither its properties nor Word's save markers. */
-function runContent(run: WmlElement): WmlElement[] {
-  return contentChildren(run).filter((child) => child.localName !== 'rPr');
-}
-
 function replaceElementChildren(target: WmlElement, children: readonly WmlElement[]): void {
   for (const child of childElements(target)) target.removeChild(child);
   for (const child of children) target.appendChild(child);
@@ -353,7 +361,9 @@ function replaceDescendantVocabulary(
       const attr = text.attributes.item(i);
       if (attr) replacement.setAttributeNS(attr.namespaceURI, attr.name, attr.value);
     }
-    if (/\s/u.test(text.textContent ?? '')) {
+    // White space at an end that the text did not show stays unshown, so
+    // Reject All gives back what the original showed (#1979).
+    if (/\s/u.test(text.textContent ?? '') && showsAllItsText(text)) {
       replacement.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve');
     }
     while (text.firstChild) replacement.appendChild(text.firstChild);
@@ -2320,185 +2330,50 @@ function moveFor(node: TaggedNode, moves: readonly TaggedMoveRelation[]): Tagged
   return moves.find((move) => move.source === node || move.destination === node);
 }
 
-function refineRunReplacement(
-  originalNode: TaggedNode,
-  revisedNode: TaggedNode,
-  allocateRevision: () => ComparisonRevision,
-  revisionGrouping: RevisionGroupingPolicy,
-  operationMarkName: string,
-): WmlElement[] | undefined {
-  const original = representative(originalNode, 'original');
-  const revised = representative(revisedNode, 'revised');
-  if (original?.localName !== 'r' || revised?.localName !== 'r') return undefined;
-  // A retained prefix is live in both projections, so it can only be shared
-  // when its direct formatting is also shared. Otherwise Accept All and Reject
-  // All need distinct runs to recover the revised and original rPr snapshots.
-  const originalProperties = childElements(original).find((child) => child.localName === 'rPr');
-  const revisedProperties = childElements(revised).find((child) => child.localName === 'rPr');
-  if (
-    (originalProperties === undefined) !== (revisedProperties === undefined) ||
-    (originalProperties && revisedProperties &&
-      new XMLSerializer().serializeToString(originalProperties) !==
-        new XMLSerializer().serializeToString(revisedProperties))
-  ) return undefined;
-  const originalContent = runContent(original);
-  const revisedContent = runContent(revised);
-  if (
-    originalContent.length > 1 &&
-    originalContent.length === revisedContent.length &&
-    originalContent.every((child, index) => child.localName === revisedContent[index]!.localName)
-  ) {
-    const emitted: WmlElement[] = [];
-    // Text whose run also carries other content (#1026 tabs, #1169 a w:br
-    // Word and python-docx write in the same run as the text): when every
-    // non-text child is the same on both sides, those children are emitted
-    // unchanged below and only a changed w:t differs, so it is refined at
-    // word granularity like a run holding text alone.
-    const auxiliaryContentUnchanged = originalContent.every((child, index) => child.localName === 't'
-      || new XMLSerializer().serializeToString(child)
-        === new XMLSerializer().serializeToString(revisedContent[index]!));
-    const fragmentRun = (source: WmlElement, content: WmlElement): WmlElement => {
-      const run = cloneElement(source);
-      for (const child of childElements(run)) {
-        if (child.localName !== 'rPr') run.removeChild(child);
-      }
-      run.appendChild(cloneElement(content));
-      return run;
-    };
-    for (let index = 0; index < originalContent.length; index++) {
-      const beforeChild = originalContent[index]!;
-      const afterChild = revisedContent[index]!;
-      if (new XMLSerializer().serializeToString(beforeChild) === new XMLSerializer().serializeToString(afterChild)) {
-        emitted.push(fragmentRun(revised, afterChild));
-      } else {
-        const beforeText = beforeChild.textContent ?? '';
-        const afterText = afterChild.textContent ?? '';
-        if (auxiliaryContentUnchanged && beforeChild.localName === 't' && afterChild.localName === 't'
-            && beforeText.length > 0 && afterText.length > 0 && beforeText !== afterText) {
-          const beforeRun = fragmentRun(original, beforeChild);
-          const afterRun = fragmentRun(revised, afterChild);
-          const refined = refineSimpleRunGap(
-            [beforeRun], [afterRun], allocateRevision,
-            new Map([
-              [beforeRun, operationProvenance(originalNode)],
-              [afterRun, operationProvenance(revisedNode)],
-            ]),
-            revisionGrouping,
-            operationMarkName,
-          );
-          if (refined) {
-            appendAll(emitted, refined);
-            continue;
-          }
-        }
-        emitted.push(wrapRevision(
-          fragmentRun(original, beforeChild),
-          'del',
-          allocateRevision(),
-          operationProvenance(originalNode),
-        ));
-        emitted.push(wrapRevision(
-          fragmentRun(revised, afterChild),
-          'ins',
-          allocateRevision(),
-          operationProvenance(revisedNode),
-        ));
-      }
-    }
-    return emitted;
-  }
-  if (
-    originalContent.length !== 1 || revisedContent.length !== 1 ||
-    originalContent[0]!.localName !== 't' || revisedContent[0]!.localName !== 't'
-  ) return undefined;
-  const originalTexts = Array.from(original.getElementsByTagNameNS(W_NS, 't'));
-  const revisedTexts = Array.from(revised.getElementsByTagNameNS(W_NS, 't'));
-  if (originalTexts.length !== 1 || revisedTexts.length !== 1) return undefined;
-  const before = originalTexts[0]!.textContent ?? '';
-  const after = revisedTexts[0]!.textContent ?? '';
-  let prefixLength = 0;
-  while (prefixLength < before.length && prefixLength < after.length && before[prefixLength] === after[prefixLength]) prefixLength++;
-  while (prefixLength > 0 && /[\p{L}\p{N}_]/u.test(before[prefixLength - 1] ?? '') &&
-    /[\p{L}\p{N}_]/u.test(before[prefixLength] ?? after[prefixLength] ?? '')) prefixLength--;
-  if (prefixLength === 0) return undefined;
-  const emitted: WmlElement[] = [];
-  const common = cloneElement(revised);
-  common.getElementsByTagNameNS(W_NS, 't')[0]!.textContent = after.slice(0, prefixLength);
-  emitted.push(common);
-  const deletedText = before.slice(prefixLength);
-  if (deletedText) {
-    const deletionRun = cloneElement(original);
-    deletionRun.getElementsByTagNameNS(W_NS, 't')[0]!.textContent = deletedText;
-    emitted.push(wrapRevision(
-      deletionRun,
-      'del',
-      allocateRevision(),
-      operationProvenance(originalNode),
-    ));
-  }
-  const insertedText = after.slice(prefixLength);
-  if (insertedText) {
-    const insertionRun = cloneElement(revised);
-    insertionRun.getElementsByTagNameNS(W_NS, 't')[0]!.textContent = insertedText;
-    emitted.push(wrapRevision(
-      insertionRun,
-      'ins',
-      allocateRevision(),
-      operationProvenance(revisedNode),
-    ));
-  }
-  return emitted;
-}
-
-function simpleTextRun(node: TaggedNode, side: Side): WmlElement | undefined {
+/** The run a side-only node holds, when its content can be compared piece by piece. */
+function refinableRun(node: TaggedNode, side: Side): WmlElement | undefined {
   const run = representative(node, side);
-  if (run?.localName !== 'r') return undefined;
-  if (revisionProvenance(run).length > 0) return undefined;
-  const content = runContent(run);
-  return content.filter((child) => child.localName === 't').length === 1 &&
-    content.every((child) => child.localName === 't' || child.localName === 'tab')
-    ? run
-    : undefined;
-}
-
-function runText(run: WmlElement): string {
-  return run.getElementsByTagNameNS(W_NS, 't')[0]?.textContent ?? '';
+  return run && holdsOnlySelfContained(run) && revisionProvenance(run).length === 0 ? run : undefined;
 }
 
 const fragmentSource = new WeakMap<WmlElement, WmlElement>();
 
-function runFragment(run: WmlElement, value: string): WmlElement {
-  const fragment = cloneElement(run);
-  fragmentSource.set(fragment, run);
-  const text = fragment.getElementsByTagNameNS(W_NS, 't')[0]!;
+function setRunText(text: WmlElement, value: string): void {
   text.textContent = value;
   if (/^\s|\s$/u.test(value)) text.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve');
   else text.removeAttributeNS('http://www.w3.org/XML/1998/namespace', 'space');
+}
+
+/**
+ * A copy of `run` holding only one piece of its content: `element`, `text` in
+ * its place, or the white space it does not show, still not shown.
+ */
+function runFragment(run: WmlElement, piece: ContentPiece, text: string): WmlElement {
+  const fragment = run.cloneNode(false) as WmlElement;
+  fragmentSource.set(fragment, run);
+  const properties = runProperties(run);
+  if (properties) fragment.appendChild(cloneElement(properties));
+  const content = piece.isText || piece.unshown ? piece.element.cloneNode(false) as WmlElement : cloneElement(piece.element);
+  if (piece.isText) setRunText(content, text);
+  if (piece.unshown) {
+    content.textContent = piece.text;
+    content.removeAttributeNS('http://www.w3.org/XML/1998/namespace', 'space');
+  }
+  fragment.appendChild(content);
   return fragment;
-}
-
-function runProperties(run: WmlElement): WmlElement | null {
-  return childElements(run).find((child) => child.localName === 'rPr') ?? null;
-}
-
-function runPropertySignature(run: WmlElement): string {
-  const property = runProperties(run);
-  return property ? new XMLSerializer().serializeToString(property) : '';
 }
 
 function emitCommonRun(
   original: WmlElement,
-  revised: WmlElement,
-  value: string,
+  piece: ContentPiece,
+  text: string,
   allocateRevision: () => ComparisonRevision,
 ): WmlElement {
-  const live = runFragment(revised, value);
-  const before = runProperties(original);
-  const after = runProperties(revised);
-  const serialize = (property: WmlElement | null): string => property
-    ? new XMLSerializer().serializeToString(property)
-    : '';
-  if (serialize(before) !== serialize(after)) {
+  const revised = piece.owner;
+  const live = runFragment(revised, piece, text);
+  if (runFormatting(original) !== runFormatting(revised)) {
+    const before = runProperties(original);
+    const after = runProperties(revised);
     const revision = allocateRevision();
     applyPropertyDelta(live, {
       tag: 'both', original, revised, children: [], opaque: true,
@@ -2517,141 +2392,55 @@ function emitCommonRun(
   return live;
 }
 
-interface TextToken { value: string; run: WmlElement; start: number }
-
-function appendCoalescedTextEmission(emitted: WmlElement[], next: WmlElement, operationMarkName: string): void {
+/**
+ * Append a fragment. One cut from the same run as the fragment before it, and
+ * written alike, goes back into that run, so content that stays together keeps
+ * its run.
+ *
+ * Unchanged, `joinObjects` decides whether text also rejoins the tab, break or
+ * other element beside it: the semantic grouping reads a run of text alone, so
+ * beside a change they stay apart. In a tracked change, `joinRuns` puts
+ * neighbouring runs of one kind into one wrapper.
+ */
+function appendFragment(
+  emitted: WmlElement[],
+  next: WmlElement,
+  operationMarkName: string,
+  { joinObjects, joinRuns }: { joinObjects: boolean; joinRuns: boolean },
+): void {
   const previous = emitted[emitted.length - 1];
+  const tracked = next.localName !== 'r';
   if (!previous || previous.localName !== next.localName ||
       previous.getAttribute(operationMarkName) !== next.getAttribute(operationMarkName)) {
     emitted.push(next);
     return;
   }
-  const previousRun = previous.localName === 'r'
-    ? previous
-    : childElements(previous).length === 1 && childElements(previous)[0]!.localName === 'r'
-      ? childElements(previous)[0]!
-      : undefined;
-  const nextRun = next.localName === 'r'
-    ? next
-    : childElements(next).length === 1 && childElements(next)[0]!.localName === 'r'
-      ? childElements(next)[0]!
-      : undefined;
-  if (!previousRun || !nextRun) {
-    emitted.push(next);
-    return;
-  }
-  if (fragmentSource.get(previousRun) !== fragmentSource.get(nextRun)) {
-    emitted.push(next);
-    return;
-  }
-  const signature = (run: WmlElement): string => {
-    const properties = runProperties(run);
-    return properties ? new XMLSerializer().serializeToString(properties) : '';
-  };
-  const previousText = childElements(previousRun).find((child) => ['t', 'delText'].includes(child.localName));
-  const nextText = childElements(nextRun).find((child) => ['t', 'delText'].includes(child.localName));
-  if (!previousText || !nextText || previousText.localName !== nextText.localName ||
-      signature(previousRun) !== signature(nextRun)) {
-    emitted.push(next);
-    return;
-  }
-  previousText.textContent = (previousText.textContent ?? '') + (nextText.textContent ?? '');
-  if (/^\s|\s$/u.test(previousText.textContent ?? '')) {
-    previousText.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve');
-  }
-}
-
-function appendReadableRevisionEmission(emitted: WmlElement[], next: WmlElement, operationMarkName: string): void {
-  const previous = emitted[emitted.length - 1];
-  if (!previous || !['del', 'ins'].includes(next.localName)
-      || previous.localName !== next.localName
-      || previous.getAttribute(operationMarkName) !== next.getAttribute(operationMarkName)) {
-    emitted.push(next);
-    return;
-  }
-  for (const child of Array.from(next.childNodes)) previous.appendChild(child);
-}
-
-/**
- * Tokenize each maximal group of adjacent runs that share one run-property
- * signature and one operation provenance as concatenated text. Token
- * boundaries are forced where either changes, so a token never mixes
- * formatting or operation attribution, while identical text with identical
- * formatting yields identical tokens regardless of how it is segmented into
- * runs. Each token keeps its gap-level text offset and the run that owns its
- * first character.
- *
- * @see https://github.com/UseJunior/safe-docx/issues/1142
- */
-function tokenizedRuns(
-  runs: readonly WmlElement[],
-  provenanceByRun: ReadonlyMap<WmlElement, readonly string[]>,
-): TextToken[] {
-  const groupKey = (run: WmlElement): string =>
-    JSON.stringify([runPropertySignature(run), provenanceByRun.get(run) ?? []]);
-  const tokens: TextToken[] = [];
-  let offset = 0;
-  for (let first = 0; first < runs.length;) {
-    const key = groupKey(runs[first]!);
-    let end = first + 1;
-    while (end < runs.length && groupKey(runs[end]!) === key) end++;
-    const group = runs.slice(first, end);
-    const groupStart = offset;
-    const ownerAt = (position: number): WmlElement => {
-      let groupEnd = groupStart;
-      for (const run of group) {
-        groupEnd += runText(run).length;
-        if (position < groupEnd) return run;
-      }
-      return group[group.length - 1]!;
-    };
-    for (const value of tokenizeComparisonText(group.map(runText).join(''))) {
-      tokens.push({ value, run: ownerAt(offset), start: offset });
-      offset += value.length;
+  const previousRun = tracked ? childElements(previous).at(-1)! : previous;
+  const nextRun = tracked ? childElements(next)[0]! : next;
+  const source = fragmentSource.get(previousRun);
+  if (source && source === fragmentSource.get(nextRun) && runFormatting(previousRun) === runFormatting(nextRun)) {
+    // A fragment holds one piece of content.
+    const content = runContent(nextRun)[0]!;
+    const last = childElements(previousRun).at(-1)!;
+    // Text joins text, and white space that does not show stays apart from it.
+    if (['t', 'delText'].includes(content.localName) && last.localName === content.localName &&
+        joinShownText(last, content)) {
+      // Marked preserved only where white space starts or ends it.
+      setRunText(last, last.textContent ?? '');
+      return;
     }
-    first = end;
+    if (tracked || joinObjects) {
+      previousRun.appendChild(content);
+      return;
+    }
   }
-  return tokens;
-}
-
-function emitCommonToken(
-  originalToken: TextToken,
-  revisedToken: TextToken,
-  originals: readonly WmlElement[],
-  revised: readonly WmlElement[],
-  allocateRevision: () => ComparisonRevision,
-): WmlElement[] {
-  const relativeBoundaries = new Set<number>([0, originalToken.value.length]);
-  const addBoundaries = (runs: readonly WmlElement[], tokenStart: number): void => {
-    let boundary = 0;
-    for (const run of runs) {
-      boundary += runText(run).length;
-      const relative = boundary - tokenStart;
-      if (relative > 0 && relative < originalToken.value.length) relativeBoundaries.add(relative);
-    }
-  };
-  addBoundaries(originals, originalToken.start);
-  addBoundaries(revised, revisedToken.start);
-  const ownerAt = (runs: readonly WmlElement[], position: number): WmlElement => {
-    let end = 0;
-    for (const run of runs) {
-      end += runText(run).length;
-      if (position < end) return run;
-    }
-    return runs[runs.length - 1]!;
-  };
-  const boundaries = [...relativeBoundaries].sort((a, b) => a - b);
-  return boundaries.slice(0, -1).map((start, index) => emitCommonRun(
-    ownerAt(originals, originalToken.start + start),
-    ownerAt(revised, revisedToken.start + start),
-    originalToken.value.slice(start, boundaries[index + 1]),
-    allocateRevision,
-  ));
+  if (tracked && joinRuns) previous.appendChild(nextRun);
+  else emitted.push(next);
 }
 
 /**
  * A side-only zero-width range boundary (bookmark or comment range) found
- * inside a run gap, positioned by the text offset on its own side.
+ * inside a run gap, positioned by the offset of the content on its own side.
  */
 interface GapRangeMarker {
   side: 'original' | 'revised';
@@ -2683,15 +2472,168 @@ function isGapRangeMarker(node: TaggedNode): boolean {
 }
 
 /**
- * Refine plain-text run gaps into conforming deletion/insertion wrappers. The
- * readable policy may deliberately place an identical U+0020 bridge in both
- * wrapper sides while retaining exact reject/accept projections.
+ * The revised runs standing at `start`, when everything the two documents hold
+ * there reads the same and only the division into runs differs. Nothing
+ * changed, so they are written as they are. Unlike refinement, this takes
+ * runs of any content: a field divided differently is still the same field.
  *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.25
+ * @see https://github.com/UseJunior/safe-docx/issues/1979
+ */
+function redividedRuns(
+  siblings: readonly TaggedNode[],
+  start: number,
+  plan: PreservePlan,
+  moves: readonly TaggedMoveRelation[],
+): { runs: WmlElement[]; end: number } | undefined {
+  const sideOnlyRun = (node: TaggedNode | undefined): node is Exclude<TaggedNode, { tag: 'both' }> =>
+    node !== undefined && node.tag !== 'both' && node.node.namespaceURI === W_NS && node.node.localName === 'r' &&
+    !moveFor(node, moves) &&
+    plan.entries.get(node)![node.tag === 'original' ? 'originalStack' : 'revisedStack'].length === 0;
+  // Decided once, where the stretch begins.
+  if (!sideOnlyRun(siblings[start]) || sideOnlyRun(siblings[start - 1])) return undefined;
+  const runs = { original: [] as WmlElement[], revised: [] as WmlElement[] };
+  let end = start;
+  for (let node = siblings[end]; sideOnlyRun(node); node = siblings[++end]) runs[node.tag].push(node.node);
+  return JSON.stringify(runsReading(runs.original)) === JSON.stringify(runsReading(runs.revised))
+    ? { runs: runs.revised.filter((run) => runContent(run).length > 0), end }
+    : undefined;
+}
+
+const isNoteReference = ({ element }: ContentPiece): boolean =>
+  ['footnoteReference', 'endnoteReference'].includes(element.localName);
+
+/** A stretch of a gap's content that both documents hold, or only one does. */
+interface GapStep {
+  kind: 'common' | 'del' | 'ins';
+  /** Where it starts among the content of each side. */
+  original: number;
+  revised: number;
+  length: number;
+}
+
+/**
+ * The tokens of a gap whose text is the same on both sides: text cut where
+ * either side has a piece edge, each named by its place in the text. Aligned
+ * by these, all the text is common, and at each place the tabs, breaks and
+ * other elements both sides hold there are; the rest are deletions and
+ * insertions (#1026).
+ */
+function tokensByPlace(side: readonly ContentPiece[], other: readonly ContentPiece[]): ContentToken[] {
+  const placesOf = (pieces: readonly ContentPiece[]): number[] => {
+    let place = 0;
+    return pieces.map(({ isText, text }) => (place += isText ? text.length : 0) - (isText ? text.length : 0));
+  };
+  const cuts = [...new Set([...placesOf(side), ...placesOf(other)])].sort((a, b) => a - b);
+  const places = placesOf(side);
+  return side.flatMap((piece, index) => {
+    const place = places[index]!;
+    if (!piece.isText) return [{ value: `${place}:${objectValue(piece)}`, start: piece.start, length: 1, piece }];
+    const inside = [place, ...cuts.filter((cut) => cut > place && cut < place + piece.length), place + piece.length];
+    return inside.slice(0, -1).map((from, cut) => ({
+      value: `${from}`, start: piece.start + from - place, length: inside[cut + 1]! - from, piece,
+    }));
+  });
+}
+
+/**
+ * Align a gap's content from both documents into what is common and what only
+ * one of them holds.
+ *
+ * Where the text differs, words decide. Among equally long alignments, one
+ * that keeps the elements between the words wins, so a word that crosses an
+ * unchanged tab is what moved (#1017), and one that pairs text of the same
+ * formatting wins, so a space beside an inserted formatted word is not taken
+ * for the differently formatted space already there (#743).
+ *
+ * A token whose formatting changed is common and carries a formatting
+ * revision (#937), except where both documents hold text and a tab, break or
+ * other element in one run and the text changed: there, only text whose
+ * formatting agrees is common (#1017).
+ */
+function alignGap(
+  original: readonly ContentPiece[],
+  revised: readonly ContentPiece[],
+  provenanceByRun: ReadonlyMap<WmlElement, readonly string[]>,
+  bridgeSpaces: boolean,
+): { steps: GapStep[]; bridged: boolean } {
+  const textOf = (pieces: readonly ContentPiece[]): string => pieces.map(({ isText, text }) => isText ? text : '').join('');
+  const sameText = textOf(original) === textOf(revised);
+  // A token never mixes formatting or operation attribution (#1142).
+  const divides = (left: ContentPiece, right: ContentPiece): boolean => left.owner !== right.owner && (
+    runFormatting(left.owner) !== runFormatting(right.owner) ||
+    JSON.stringify(provenanceByRun.get(left.owner) ?? []) !== JSON.stringify(provenanceByRun.get(right.owner) ?? []));
+  const left = sameText ? tokensByPlace(original, revised) : contentTokens(original, divides);
+  const right = sameText ? tokensByPlace(revised, original) : contentTokens(revised, divides);
+  // An element beside text, not white space that does not show.
+  const textLike = ({ isText, unshown }: ContentPiece): boolean => isText || unshown;
+  const holdsMixedRun = (side: readonly ContentPiece[]): boolean => side.some((piece, index) =>
+    index > 0 && side[index - 1]!.owner === piece.owner && textLike(side[index - 1]!) !== textLike(piece));
+  const formattingAgrees = !sameText && holdsMixedRun(original) && holdsMixedRun(revised);
+  const formatting = new Map([...left, ...right].map((token) => [token, runFormatting(token.piece.owner)]));
+  // References to different notes stand in for each other when nothing better
+  // aligns: a note replaced in place is then a deletion next to an insertion,
+  // which its definitions are compared through (#979).
+  const key = (token: ContentToken): string => isNoteReference(token.piece)
+    ? token.value.replace(objectValue(token.piece), token.piece.element.localName)
+    : formattingAgrees ? JSON.stringify([token.value, formatting.get(token)]) : token.value;
+  const oneFormatting = new Set(formatting.values()).size === 1;
+  const preference = (token: ContentToken): string | undefined =>
+    !token.piece.isText ? token.value : oneFormatting ? undefined : formatting.get(token);
+  const { matches: longest } = alignKeyedSequences(left.map(key), right.map(key), {
+    original: left.map(preference), revised: right.map(preference),
+  });
+  // The readable bridges (#998) stay limited to gaps with one formatting, so
+  // they never coalesce a deletion/insertion chain across a formatting change.
+  const bridging = bridgeSpaces && oneFormatting;
+  const matches = longest.filter((match, index) => {
+    if (!bridging || !/^ +$/u.test(left[match.originalIndex]!.value)) return true;
+    const previous = longest[index - 1] ?? { originalIndex: -1, revisedIndex: -1 };
+    const next = longest[index + 1] ?? { originalIndex: left.length, revisedIndex: right.length };
+    return !(match.originalIndex > previous.originalIndex + 1 && match.revisedIndex > previous.revisedIndex + 1 &&
+      next.originalIndex > match.originalIndex + 1 && next.revisedIndex > match.revisedIndex + 1);
+  });
+  const steps: GapStep[] = [];
+  const at = { original: 0, revised: 0 };
+  const take = (kind: GapStep['kind'], { length }: ContentToken): void => {
+    steps.push({ kind, ...at, length });
+    if (kind !== 'ins') at.original += length;
+    if (kind !== 'del') at.revised += length;
+  };
+  let i = 0;
+  let j = 0;
+  for (const match of [...matches, { originalIndex: left.length, revisedIndex: right.length }]) {
+    while (i < match.originalIndex) take('del', left[i++]!);
+    while (j < match.revisedIndex) take('ins', right[j++]!);
+    const before = left[i++];
+    const after = right[j++];
+    if (!before || !after) break;
+    if (before.value === after.value) take('common', before);
+    else {
+      take('del', before);
+      take('ins', after);
+    }
+  }
+  return { steps, bridged: matches.length < longest.length };
+}
+
+/**
+ * Refine a gap between aligned siblings, holding runs of self-contained
+ * content from both documents, into the content that is common and conforming
+ * deletion/insertion wrappers around the rest. The content is aligned without
+ * regard to how either side divides it into runs, so runs that were only
+ * divided or joined yield no revision.
+ *
+ * The readable policy may deliberately place an identical U+0020 bridge in
+ * both wrapper sides while retaining exact reject/accept projections.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.25
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
  * @see https://github.com/UseJunior/safe-docx/issues/998
+ * @see https://github.com/UseJunior/safe-docx/issues/1979
  */
-function refineSimpleRunGap(
+function refineRunGap(
   originals: readonly WmlElement[],
   revised: readonly WmlElement[],
   allocateRevision: () => ComparisonRevision,
@@ -2701,242 +2643,77 @@ function refineSimpleRunGap(
   markers: readonly GapRangeMarker[] = [],
 ): WmlElement[] | undefined {
   if (originals.length === 0 || revised.length === 0) return undefined;
-  const before = originals.map(runText).join('');
-  const after = revised.map(runText).join('');
+  const pieces = { original: contentPieces(originals), revised: contentPieces(revised) };
+  const { steps, bridged } = alignGap(
+    pieces.original, pieces.revised, provenanceByRun, revisionGrouping === 'readable-whitespace');
+  const joining = {
+    joinObjects: steps.every(({ kind }) => kind === 'common'),
+    // The semantic grouping joins neighbouring insertions, or deletions, of
+    // text alone; those holding other elements are joined here instead.
+    joinRuns: bridged || (revisionGrouping !== 'token-minimal' &&
+      [...pieces.original, ...pieces.revised].some(({ isText }) => !isText)),
+  };
   const emitted: WmlElement[] = [];
+  // Side-only range markers go at their exact offset on their own side, so
+  // each projection keeps the boundary between the same characters.
   const pending = {
     original: markers.filter((marker) => marker.side === 'original'),
     revised: markers.filter((marker) => marker.side === 'revised'),
   };
-  const position = { original: 0, revised: 0 };
-  const markerElements = new Set<WmlElement>();
-  const flushMarkers = (): void => {
-    for (const side of ['original', 'revised'] as const) {
-      while (pending[side].length > 0 && pending[side][0]!.offset <= position[side]) {
-        const marker = pending[side].shift()!.build();
-        emitted.push(marker);
-        markerElements.add(marker);
+  /** Whether what was written last takes nothing more: a marker, or a note reference's own wrapper. */
+  let closed = false;
+  const placeMarkers = (original: number, revisedAt: number): void => {
+    for (const [side, at] of [['original', original], ['revised', revisedAt]] as const) {
+      while (pending[side].length > 0 && pending[side][0]!.offset <= at) {
+        emitted.push(pending[side].shift()!.build());
+        closed = true;
       }
     }
   };
-  // Place side-only range markers at their exact text offset on their own
-  // side, so each projection keeps the boundary between the same characters.
-  // Returns false when a marker would fall inside an emitted fragment.
-  const emit = (
-    element: WmlElement,
-    originalLength: number,
-    revisedLength: number,
-    append: (target: WmlElement[], next: WmlElement, operationMarkName: string) => void,
-  ): boolean => {
-    flushMarkers();
-    for (const [side, length] of [['original', originalLength], ['revised', revisedLength]] as const) {
-      const next = pending[side][0];
-      if (next && next.offset < position[side] + length) return false;
-    }
-    const previous = emitted[emitted.length - 1];
-    if (previous && markerElements.has(previous)) emitted.push(element);
-    else append(emitted, element, operationMarkName);
-    position.original += originalLength;
-    position.revised += revisedLength;
-    return true;
+  // One character per position, so a stretch of text is a slice of its side.
+  const flatten = (side: readonly ContentPiece[]): string => side.map(({ isText, text }) => isText ? text : '\0').join('');
+  const flat = { original: flatten(pieces.original), revised: flatten(pieces.revised) };
+  // Positions are asked for in order, so each side is read once.
+  const reached = { original: 0, revised: 0 };
+  const pieceAt = (side: Side, position: number): ContentPiece => {
+    while (pieces[side][reached[side]]!.start + pieces[side][reached[side]]!.length <= position) reached[side]++;
+    return pieces[side][reached[side]]!;
   };
-  const hasAuxiliaryContent = [...originals, ...revised].some((run) =>
-    runContent(run).some((child) => child.localName !== 't'));
-  /**
-   * Equal `w:t` text whose runs also carry tabs (#1026). The text is common,
-   * but each tab is placed by its own side: at every text offset the tabs
-   * both sides hold there are common, and the rest are a tracked deletion or
-   * insertion. Cutting equal-text fragments from the revised runs instead
-   * carried the revised tabs into both projections, so a tab added or
-   * removed at a run edge, or moved between re-segmented runs, vanished from
-   * Reject All or was duplicated.
-   */
-  const emitEqualTextTabGap = (): WmlElement[] | undefined => {
-    const tabSlots = (runs: readonly WmlElement[]): Map<number, WmlElement[]> => {
-      const slots = new Map<number, WmlElement[]>();
-      let offset = 0;
-      for (const run of runs) {
-        for (const child of childElements(run)) {
-          if (child.localName === 't') offset += (child.textContent ?? '').length;
-          else if (child.localName === 'tab') slots.set(offset, [...(slots.get(offset) ?? []), run]);
+  /** Where in `step` content is cut: at markers and, in common content, at the edges of both sides' pieces. */
+  const cutsIn = (step: GapStep): number[] => {
+    const offsets = (['original', 'revised'] as const)
+      .filter((side) => step.kind !== (side === 'original' ? 'ins' : 'del'))
+      .flatMap((side) => {
+        const positions = pending[side].map(({ offset }) => offset);
+        for (let index = reached[side]; step.kind === 'common' && index < pieces[side].length; index++) {
+          const { start } = pieces[side][index]!;
+          if (start >= step[side] + step.length) break;
+          positions.push(start);
         }
-      }
-      return slots;
-    };
-    const tabRun = (run: WmlElement): WmlElement => {
-      const fragment = cloneElement(run);
-      for (const child of childElements(fragment)) {
-        if (child.localName !== 'rPr') fragment.removeChild(child);
-      }
-      for (const child of childElements(run)) {
-        if (child.localName === 'tab') {
-          fragment.appendChild(cloneElement(child));
-          break;
-        }
-      }
-      return fragment;
-    };
-    const withoutTabs = (run: WmlElement): WmlElement => {
-      for (const child of childElements(run)) {
-        if (child.localName === 'tab') run.removeChild(child);
-      }
-      return run;
-    };
-    const originalTabs = tabSlots(originals);
-    const revisedTabs = tabSlots(revised);
-    const boundaries = new Set<number>([0, before.length, ...originalTabs.keys(), ...revisedTabs.keys()]);
-    for (const runs of [originals, revised]) {
-      let offset = 0;
-      for (const run of runs) { offset += runText(run).length; boundaries.add(offset); }
-    }
-    const offsets = [...boundaries].sort((a, b) => a - b);
-    const ownerAt = (runs: readonly WmlElement[], offset: number): WmlElement => {
-      let end = 0;
-      for (const run of runs) { end += runText(run).length; if (offset < end) return run; }
-      return runs[runs.length - 1]!;
-    };
-    const push = (target: WmlElement[], next: WmlElement): void => { target.push(next); };
-    for (const [index, start] of offsets.entries()) {
-      const originalAt = originalTabs.get(start) ?? [];
-      const revisedAt = revisedTabs.get(start) ?? [];
-      const common = Math.min(originalAt.length, revisedAt.length);
-      for (let tab = 0; tab < common; tab++) {
-        if (!emit(tabRun(revisedAt[tab]!), 0, 0, push)) return undefined;
-      }
-      for (const run of originalAt.slice(common)) {
-        if (!emit(wrapRevision(tabRun(run), 'del', allocateRevision(), provenanceByRun.get(run) ?? []),
-          0, 0, push)) return undefined;
-      }
-      for (const run of revisedAt.slice(common)) {
-        if (!emit(wrapRevision(tabRun(run), 'ins', allocateRevision(), provenanceByRun.get(run) ?? []),
-          0, 0, push)) return undefined;
-      }
-      const next = offsets[index + 1];
-      if (next === undefined) break;
-      const value = before.slice(start, next);
-      if (value && !emit(
-        withoutTabs(emitCommonRun(ownerAt(originals, start), ownerAt(revised, start), value, allocateRevision)),
-        value.length,
-        value.length,
-        appendCoalescedTextEmission,
-      )) return undefined;
-    }
-    flushMarkers();
-    return emitted;
+        return positions.map((position) => position - step[side]);
+      });
+    return [...new Set([0, ...offsets.filter((offset) => offset > 0 && offset < step.length), step.length])]
+      .sort((a, b) => a - b);
   };
-  if (before === after) {
-    if (hasAuxiliaryContent) {
-      const propertySignatures = new Set([...originals, ...revised].map((run) => {
-        const property = runProperties(run);
-        return property ? new XMLSerializer().serializeToString(property) : '';
-      }));
-      if (propertySignatures.size > 1) return undefined;
-      return emitEqualTextTabGap();
-    }
-    const boundaries = new Set<number>([0, before.length]);
-    for (const runs of [originals, revised]) {
-      let offset = 0;
-      for (const run of runs) { offset += runText(run).length; boundaries.add(offset); }
-    }
-    const offsets = [...boundaries].sort((a, b) => a - b);
-    const ownerAt = (runs: readonly WmlElement[], offset: number): WmlElement => {
-      let end = 0;
-      for (const run of runs) { end += runText(run).length; if (offset < end) return run; }
-      return runs[runs.length - 1]!;
-    };
-    for (const [index, start] of offsets.slice(0, -1).entries()) {
-      const value = before.slice(start, offsets[index + 1]);
-      if (value && !emit(
-        emitCommonRun(ownerAt(originals, start), ownerAt(revised, start), value, allocateRevision),
-        value.length,
-        value.length,
-        appendCoalescedTextEmission,
-      )) return undefined;
-    }
-    flushMarkers();
-    return emitted;
+  for (const step of steps) {
+    const side = step.kind === 'del' ? 'original' : 'revised';
+    // A changed token is one fragment, in the formatting its runs share.
+    const first = pieceAt(side, step[side]);
+    const provenance = provenanceByRun.get(first.owner) ?? [];
+    const cuts = cutsIn(step);
+    cuts.slice(0, -1).forEach((from, index) => {
+      placeMarkers(step.original + (step.kind === 'ins' ? 0 : from), step.revised + (step.kind === 'del' ? 0 : from));
+      const text = flat[side].slice(step[side] + from, step[side] + cuts[index + 1]!);
+      const next = step.kind === 'common'
+        ? emitCommonRun(pieceAt('original', step.original + from).owner, pieceAt('revised', step.revised + from), text, allocateRevision)
+        : wrapRevision(runFragment(first.owner, first, text), step.kind, allocateRevision(), provenance);
+      const apart = step.kind !== 'common' && isNoteReference(first);
+      if (closed || apart) emitted.push(next);
+      else appendFragment(emitted, next, operationMarkName, joining);
+      closed = apart;
+    });
   }
-  if (hasAuxiliaryContent) return undefined;
-  const directPropertySignatures = new Set([...originals, ...revised].map(runPropertySignature));
-  // Tokenization is per formatting group (#1142). The readable #998 bridges
-  // stay limited to gaps with one signature, so they never coalesce a
-  // deletion/insertion chain across a formatting change.
-  const concatenate = directPropertySignatures.size === 1;
-  const left = tokenizedRuns(originals, provenanceByRun);
-  const right = tokenizedRuns(revised, provenanceByRun);
-  // Among equally long alignments, prefer pairing tokens whose runs share
-  // formatting, so a space beside an inserted formatted word is not taken for
-  // the differently formatted space already there (#743).
-  const signatures = new Map<WmlElement, string>();
-  const signatureOf = (run: WmlElement): string => {
-    let signature = signatures.get(run);
-    if (signature === undefined) signatures.set(run, signature = runPropertySignature(run));
-    return signature;
-  };
-  const minimalAlignment = alignKeyedSequences(
-    left.map((token) => token.value),
-    right.map((token) => token.value),
-    { original: left.map((token) => signatureOf(token.run)), revised: right.map((token) => signatureOf(token.run)) },
-  );
-  const bridgeMatches = revisionGrouping === 'readable-whitespace' && concatenate
-    ? new Set(minimalAlignment.matches.flatMap((match, index, matches) => {
-      const previous = matches[index - 1];
-      const next = matches[index + 1];
-      const token = left[match.originalIndex]!.value;
-      const replacementBefore = previous === undefined
-        ? match.originalIndex > 0 && match.revisedIndex > 0
-        : match.originalIndex > previous.originalIndex + 1
-          && match.revisedIndex > previous.revisedIndex + 1;
-      const replacementAfter = next === undefined
-        ? match.originalIndex < left.length - 1 && match.revisedIndex < right.length - 1
-        : next.originalIndex > match.originalIndex + 1
-          && next.revisedIndex > match.revisedIndex + 1;
-      return /^ +$/u.test(token) && token === right[match.revisedIndex]!.value
-        && replacementBefore && replacementAfter ? [index] : [];
-    }))
-    : new Set<number>();
-  const alignment = bridgeMatches.size === 0 ? minimalAlignment : {
-    matches: minimalAlignment.matches.filter((_, index) => !bridgeMatches.has(index)),
-    deletedIndices: [...new Set([
-      ...minimalAlignment.deletedIndices,
-      ...[...bridgeMatches].map((index) => minimalAlignment.matches[index]!.originalIndex),
-    ])].sort((a, b) => a - b),
-    insertedIndices: [...new Set([
-      ...minimalAlignment.insertedIndices,
-      ...[...bridgeMatches].map((index) => minimalAlignment.matches[index]!.revisedIndex),
-    ])].sort((a, b) => a - b),
-  };
-  const matches = new Map(alignment.matches.map((match) => [match.originalIndex, match.revisedIndex]));
-  const deleted = new Set(alignment.deletedIndices);
-  const appendRevision = bridgeMatches.size > 0 ? appendReadableRevisionEmission : appendCoalescedTextEmission;
-  let i = 0;
-  let j = 0;
-  while (i < left.length || j < right.length) {
-    if (i < left.length && j < right.length && matches.get(i) === j) {
-      for (const common of emitCommonToken(left[i]!, right[j]!, originals, revised, allocateRevision)) {
-        const length = runText(common).length;
-        if (!emit(common, length, length, appendCoalescedTextEmission)) return undefined;
-      }
-      i++; j++;
-    } else if (i < left.length && deleted.has(i)) {
-      if (!emit(wrapRevision(
-        runFragment(left[i]!.run, left[i]!.value),
-        'del',
-        allocateRevision(),
-        provenanceByRun.get(left[i]!.run) ?? [],
-      ), left[i]!.value.length, 0, appendRevision)) return undefined;
-      i++;
-    } else {
-      if (!emit(wrapRevision(
-        runFragment(right[j]!.run, right[j]!.value),
-        'ins',
-        allocateRevision(),
-        provenanceByRun.get(right[j]!.run) ?? [],
-      ), 0, right[j]!.value.length, appendRevision)) return undefined;
-      j++;
-    }
-  }
-  flushMarkers();
+  placeMarkers(Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY);
   return emitted;
 }
 
@@ -3354,6 +3131,12 @@ function emitNode(
           continue;
         }
       }
+      const redivided = redividedRuns(siblings, index, plan, moves);
+      if (redivided) {
+        appendAll(emitted, redivided.runs.map(cloneElement));
+        index = redivided.end - 1;
+        continue;
+      }
       const atomicField = emitAtomicRetargetedField(siblings, index, plan, allocateRevision);
       if (atomicField) {
         appendAll(emitted, atomicField.emitted);
@@ -3379,17 +3162,17 @@ function emitNode(
           const revisions: WmlElement[] = [];
           const provenanceByRun = new Map<WmlElement, readonly string[]>();
           const markers: Array<GapRangeMarker & { index: number }> = [];
-          const textLength = { original: 0, revised: 0 };
+          const contentLength = { original: 0, revised: 0 };
           while (end < siblings.length) {
             const candidate = siblings[end]!;
             if (candidate.tag === 'both' || moveFor(candidate, moves)) break;
-            const run = simpleTextRun(candidate, candidate.tag);
+            const run = refinableRun(candidate, candidate.tag);
             if (!run) {
               if (!spanMarkers || !isGapRangeMarker(candidate)) break;
               markers.push({
                 index: end,
                 side: candidate.tag,
-                offset: textLength[candidate.tag],
+                offset: contentLength[candidate.tag],
                 build: () => emitNode(candidate, plan, 'revised', moves, allocateRevision, allocateBookmarkId, originalBookmarkIds, splitBookmarkIds, revisionGrouping, containerRanges, setAside),
               });
               end++;
@@ -3397,7 +3180,7 @@ function emitNode(
             }
             (candidate.tag === 'original' ? originals : revisions).push(run);
             provenanceByRun.set(run, operationProvenance(candidate));
-            textLength[candidate.tag] += runText(run).length;
+            contentLength[candidate.tag] += contentPieces([run]).reduce((sum, { length }) => sum + length, 0);
             end++;
             lastRunEnd = end;
           }
@@ -3406,7 +3189,7 @@ function emitNode(
           const spanned = markers.filter((marker) => marker.index < end);
           if (spanMarkers && (spanned.length === 0 || originals.length === 0 || revisions.length === 0)) continue;
           if (end > index + 1) {
-            const refined = refineSimpleRunGap(
+            const refined = refineRunGap(
               originals,
               revisions,
               allocateRevision,
@@ -3424,16 +3207,6 @@ function emitNode(
           }
         }
         if (refinedGap) continue;
-      }
-      const next = siblings[index + 1];
-      if (child.tag === 'original' && next?.tag === 'revised' &&
-          !moveFor(child, moves) && !moveFor(next, moves)) {
-        const refined = refineRunReplacement(child, next, allocateRevision, revisionGrouping, operationAttribute(plan));
-        if (refined) {
-          appendAll(emitted, refined);
-          index++;
-          continue;
-        }
       }
       const relation = moveFor(child, moves);
       if (relation) {

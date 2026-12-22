@@ -147,11 +147,11 @@ describe('tagged publication range statistics', () => {
         endLocalName: 'commentRangeEnd',
       },
     ] as const) {
-      const original = '<w:p><w:r><w:t>alpha </w:t></w:r>'
+      const original = '<w:p><w:r><w:t xml:space="preserve">alpha </w:t></w:r>'
         + boundary.start
         + '<w:r><w:t>beta gamma</w:t></w:r>'
         + boundary.end
-        + '<w:r><w:t> omega</w:t></w:r></w:p>';
+        + '<w:r><w:t xml:space="preserve"> omega</w:t></w:r></w:p>';
       const publication = publish(original, paragraph('alpha new omega'));
       const withoutBoundary = publish(
         paragraph('alpha beta gamma omega'),
