@@ -529,11 +529,9 @@ export async function replaceText(
         if (params.formatting_mode === 'explicit' || params.preserve_references) {
           return err('UNSUPPORTED_EDIT', 'Replacement controls require a DOCX body paragraph.');
         }
-        const storyPreflight = internal.checkedByBatch
-          ? null
-          : await preflightAiRevisionMutation(session, revisionCtx, async (previewDoc, previewCtx) => {
-            await replaceHeaderFooterText(previewDoc, storyPart, params, previewCtx);
-          });
+        const storyPreflight = await preflightAiRevisionMutation(session, revisionCtx, async (previewDoc, previewCtx) => {
+          await replaceHeaderFooterText(previewDoc, storyPart, params, previewCtx);
+        });
         if (storyPreflight?.blocked) return storyPreflight.blocked;
         const story = await replaceHeaderFooterText(session.doc, storyPart, params, revisionCtx);
         if ('success' in story) return story;

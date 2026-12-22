@@ -278,11 +278,9 @@ export async function insertParagraph(
       // A header/footer anchor routes to the story insertion (#1051).
       const storyPart = await findHeaderFooterPartForParagraph(session.doc, session.sessionId, params.positional_anchor_node_id);
       if (storyPart) {
-        const storyPreflight = internal.checkedByBatch
-          ? null
-          : await preflightAiRevisionMutation(session, revisionCtx, async (previewDoc, previewCtx) => {
-            await insertHeaderFooterParagraph(previewDoc, storyPart, params, positionUpper, previewCtx);
-          });
+        const storyPreflight = await preflightAiRevisionMutation(session, revisionCtx, async (previewDoc, previewCtx) => {
+          await insertHeaderFooterParagraph(previewDoc, storyPart, params, positionUpper, previewCtx);
+        });
         if (storyPreflight?.blocked) return storyPreflight.blocked;
         const story = await insertHeaderFooterParagraph(session.doc, storyPart, params, positionUpper, revisionCtx);
         if ('success' in story) return story;
