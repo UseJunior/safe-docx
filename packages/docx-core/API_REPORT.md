@@ -16,12 +16,11 @@ package.json "exports", as written:
 - `./node` [default] → `./dist/node.js`
 - `./revisions` [types] → `./dist/revisions/entry.d.ts`
 - `./revisions` [default] → `./dist/revisions/entry.js`
-- `./dist/*` → `./dist/*`
 - `./package.json` → `./package.json`
 
 Entries, from package.json "exports": `.`, `./node`, `./revisions`.
 
-Wildcard exports, not itemised here: `./dist/*` → `./dist/*` (145 modules).
+Wildcard exports: none.
 
 Exports: 834
 

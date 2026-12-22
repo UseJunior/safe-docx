@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { entrySpecifiers, importEveryEntrySource, retry } from './packed-entries.mjs';
+import { INSTALL_ARGS, entrySpecifiers, importEveryEntrySource, isNetworkFailure, retry } from './packed-entries.mjs';
 
 test('every exports key is an entry, wildcard keys apart', () => {
   assert.deepEqual(
@@ -57,9 +57,48 @@ test('retry waits between attempts, throws the last error, and shares its delays
     if (calls <= times) throw new Error(`attempt ${calls}`);
     return 'installed';
   };
-  assert.equal(retry(failing(1), delays, (s) => waited.push(s)), 'installed');
+  assert.equal(retry(failing(1), delays, () => true, (s) => waited.push(s)), 'installed');
   assert.deepEqual([calls, waited], [2, [20]]);
   calls = 0;
-  assert.throws(() => retry(failing(9), delays, (s) => waited.push(s)), /attempt 2/);
+  assert.throws(() => retry(failing(9), delays, () => true, (s) => waited.push(s)), /attempt 2/);
   assert.deepEqual([calls, waited], [2, [20, 40]]);
+});
+
+test('retry throws an error it is told not to retry at once, and keeps the delays', () => {
+  const delays = [20, 40];
+  let calls = 0;
+  const action = () => { calls += 1; throw new Error('no such version'); };
+  assert.throws(() => retry(action, delays, () => false, () => assert.fail('waited')), /no such version/);
+  assert.deepEqual([calls, delays], [1, [20, 40]]);
+});
+
+test('only npm network and registry failures count as network failures', () => {
+  // The first lines npm prints, as captured from failing installs.
+  const failure = (code, detail = '') => ({ stderr: `npm error code ${code}\nnpm error ${detail}\n` });
+  for (const code of ['ECONNRESET', 'ECONNREFUSED', 'ENOTFOUND', 'FETCH_ERROR', 'E429', 'E500', 'E503']) {
+    assert.equal(isNetworkFailure(failure(code)), true, code);
+  }
+  for (const code of ['ENOENT', 'ETARGET', 'E404', 'ERESOLVE', 'EINTEGRITY', 'EBADENGINE']) {
+    assert.equal(isNetworkFailure(failure(code, 'see the network log, ECONNRESET')), false, code);
+  }
+  assert.equal(isNetworkFailure({ stderr: 'npm ERR! code ETIMEDOUT\n' }), true, 'npm 9 and older');
+  assert.equal(isNetworkFailure(new Error('spawn npm ENOENT')), false);
+});
+
+test('a real npm install is classified by what went wrong, even where npm is set to colour its output', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'packed-install-'));
+  fs.writeFileSync(path.join(dir, 'package.json'), '{"name":"t","private":true}');
+  // Port 1 refuses connections; no request leaves the machine.
+  const install = (spec) => spawnSync('npm', [...INSTALL_ARGS, '--fetch-retries=0',
+    '--registry=http://127.0.0.1:1/', `--cache=${path.join(dir, 'cache')}`, spec],
+  { cwd: dir, encoding: 'utf8', env: { ...process.env, npm_config_color: 'always' } });
+  try {
+    for (const [spec, expected] of [['some-package', true], ['./missing.tgz', false]]) {
+      const result = install(spec);
+      assert.notEqual(result.status, 0);
+      assert.equal(isNetworkFailure(result), expected, result.stderr);
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

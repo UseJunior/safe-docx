@@ -76,7 +76,6 @@
       "types": "./dist/revisions/entry.d.ts",
       "default": "./dist/revisions/entry.js"
     },
-    "./dist/*": "./dist/*",
     "./package.json": "./package.json"
   }
 }

@@ -70,6 +70,23 @@ test('--check fails when a value export becomes type-only, in every spelling', (
   }
 });
 
+test('a name that ./node exports only as a type is called type-only where the root has its value', (t) => {
+  const report = renderApiReport(fixture(t, { exports: { '.': './dist/index.js', './node': './dist/node.js' } }, {
+    'src/node.ts': "export { VERSION } from './index.js';\nexport type { greet } from './index.js';\n",
+  }).root);
+  assert.match(report, /## `greet` \(function, rebound; type-only here, value in `\.`\)/);
+});
+
+test('a type that shares its name with a value says when the value is not exported', (t) => {
+  const { root, write } = fixture(t, { exports: { '.': './dist/index.js' } }, {
+    'src/index.ts': "export { Mode, Shape } from './mode.js';\n",
+    'src/mode.ts': "export const Mode = { A: 'a' } as const;\nexport type Mode = 'a';\nexport const Shape = 1;\nexport interface Shape { a: number }\n",
+  });
+  assert.match(renderApiReport(root), /## `Mode` \(type\)[^]*## `Shape` \(interface\)/);
+  write('src/index.ts', "export type { Mode, Shape } from './mode.js';\n");
+  assert.match(renderApiReport(root), /## `Mode` \(type, value not exported\)[^]*## `Shape` \(interface, value not exported\)/);
+});
+
 test('every exports key is reported, and ./node by what it adds to the root', (t) => {
   const report = renderApiReport(fixture(t, {
     exports: {

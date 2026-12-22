@@ -6,7 +6,8 @@
  * every export of each entry with its kind and its full signature
  * (functions), member list (interfaces, classes) or type (aliases, values).
  * A class, function or value that an entry exports only as a type is marked
- * `type-only`: a caller cannot use it at run time. A package without `exports` is reported by its `main`. The file is checked
+ * `type-only`: a caller cannot use it at run time. A type that shares its name
+ * with a value is marked `value not exported` in the same case. A package without `exports` is reported by its `main`. The file is checked
  * in, so any change to the public surface appears as a reviewable diff, and
  * `--check` (run by each package's `npm run lint`) fails when it is stale.
  *
@@ -253,7 +254,7 @@ export function renderApiReport(packageRoot) {
     const meaning = [
       checker.getPropertyOfType(namespace, exported.name) ? 'value' : '',
       symbol.flags & ts.SymbolFlags.Type ? 'type' : '',
-    ].filter(Boolean).join('+');
+    ].filter(Boolean).join('+') || 'type-only';
     return { symbol, meaning, typeOnly: Boolean(symbol.flags & ts.SymbolFlags.Value) && !meaning.startsWith('value') };
   };
   entryPoints.forEach(({ exportPath }, index) => {
@@ -304,7 +305,10 @@ export function renderApiReport(packageRoot) {
       .sort(byName);
     out.push(`Exports: ${entries.length}`, '');
     for (const entry of entries) {
-      const kind = `${entry.kind}${ownBindings.get(entry.name).typeOnly ? ', type-only' : ''}`;
+      // A name can hold a type and a value (`const X` beside `type X`). Such a
+      // name is listed as its type, so what is missing is the value half.
+      const mark = entry.kind === 'type' || entry.kind === 'interface' ? 'value not exported' : 'type-only';
+      const kind = `${entry.kind}${ownBindings.get(entry.name).typeOnly ? `, ${mark}` : ''}`;
       out.push(`## \`${entry.name}\` (${kind})`, '', '```ts', ...entry.lines, '```', '');
     }
   });
