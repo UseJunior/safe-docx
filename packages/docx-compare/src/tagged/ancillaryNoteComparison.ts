@@ -10,7 +10,7 @@ import { buildTaggedTreePublication } from './taggedTreeShadow.js';
 import { refuseUnreportedBlockContainer } from './unrepresentedChanges.js';
 import type { RevisionGroupingPolicy, UnrepresentedChange } from '../compare-types.js';
 import { readingSignature } from './runContent.js';
-import { withPrefixListsResolved } from './compatibilityAttributes.js';
+import { scopeIndependentNoteCopy } from './compatibilityAttributes.js';
 import {
   backfillParentReferences,
   findBody,
@@ -92,14 +92,16 @@ function definitionBlocks(xml: string): Element[] {
  * What a definition reads as, apart from its own `w:id`
  * (`readingSignature`): its text, white space shown or not, structure,
  * formatting and every attribute that is not save data, so hyperlinks, fields,
- * comment anchors and content-control properties count too. Its
- * markup-compatibility lists count by the namespaces they name
- * (`withPrefixListsResolved`); null when one names a prefix bound to nothing.
+ * comment anchors and content-control properties count too. What its scope
+ * decides is read too (`scopeIndependentNoteCopy`): its markup-compatibility
+ * lists count by the namespaces they name. Null when the reading would miss
+ * what its scope decides: a list names a prefix bound to nothing, or
+ * `xml:space` is set above a text element.
  *
  * @see https://github.com/UseJunior/safe-docx/issues/1980
  */
 function definitionReading(entry: Element): string | null {
-  const copy = withPrefixListsResolved(entry);
+  const copy = scopeIndependentNoteCopy(entry);
   if (!copy) return null;
   copy.removeAttributeNS(W_NS, 'id');
   return readingSignature(copy as WmlElement);

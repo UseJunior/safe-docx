@@ -42,7 +42,7 @@ import { parseXml } from '@usejunior/docx-core';
 import type { DocxArchive, WmlElement } from '@usejunior/docx-core';
 import { isReservedNoteEntry } from './reservedNoteEntry.js';
 import { readingSignature } from './runContent.js';
-import { withPrefixListsResolved } from './compatibilityAttributes.js';
+import { scopeIndependentNoteCopy } from './compatibilityAttributes.js';
 import { serializeWithoutWordSaveMarkers } from './wordSaveMarkers.js';
 
 const serializer = new XMLSerializer();
@@ -192,10 +192,11 @@ function resolvedRelationshipTargets(entry: Element, relationships: Map<string, 
  * `w:lastRenderedPageBreak`) and wherever runs of one formatting are divided.
  * Anything else that differs, even only as written, makes them different: a
  * note bound to the wrong reference is worse than a needless renumber, which
- * only ships both definitions as a deleted and an inserted reference. Their
- * markup-compatibility lists are read by the namespaces they name
- * (`withPrefixListsResolved`): `readingSignature` leaves declarations out, and
- * an `mc:Choice` whose prefix is bound elsewhere shows other content.
+ * only ships both definitions as a deleted and an inserted reference. What
+ * their scope decides is read too (`scopeIndependentNoteCopy`): their
+ * markup-compatibility lists by the namespaces they name, as an `mc:Choice`
+ * whose prefix is bound elsewhere shows other content; and two notes whose
+ * white space is preserved above a text element are not called the same.
  *
  * A comment is compared as written, less Word's save markers. Its
  * `w14:paraId` keys the rows of the comment ancillary parts, so it is not
@@ -213,8 +214,8 @@ function sameDefinition(original: Element, revised: Element, isNote: boolean): b
 }
 
 function sameNoteReading(original: Element, revised: Element): boolean {
-  const originalCopy = withPrefixListsResolved(original);
-  const revisedCopy = withPrefixListsResolved(revised);
+  const originalCopy = scopeIndependentNoteCopy(original);
+  const revisedCopy = scopeIndependentNoteCopy(revised);
   return originalCopy !== null && revisedCopy !== null &&
     readingSignature(originalCopy as WmlElement) === readingSignature(revisedCopy as WmlElement);
 }
