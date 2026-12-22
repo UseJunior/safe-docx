@@ -343,20 +343,26 @@ export async function detectUnrepresentedChanges(
 }
 
 /**
- * The slots holding an original part that was given the revised part's
- * `mc:Ignorable` list (`alignIgnorableLists`), less those `listed` already
- * names. The parts are not the same bytes, so where the save also renumbered
- * the reference, the publication gate has to be told that the two differ
- * only as written (`sectionDivergenceIsReported`).
+ * The slots `listed` does not name whose two parts are not known to be the
+ * same as written: the original part was given the revised part's
+ * `mc:Ignorable` list (`alignIgnorableLists`), or the reference carries
+ * another relationship id or part name. Word writes new relationship ids, and
+ * new editing-session ids inside the parts, on an ordinary save. Such a
+ * reference stays the revised document's after Reject All, so the publication
+ * gate has to be told whether the two differ only as written
+ * (`sectionDivergenceIsReported`).
  *
  * `alike` slots show the same story with relationships resolved, so the
  * inputs give nothing to report. They are for the gate, and are reported only
  * where the finished redline does not show that story on both sides
  * (`subtractRepresentedPackageChanges`). In a `changed` slot something the
- * markup only names, such as a link's target, differs, and that is reported.
+ * markup only names, such as a link's target, differs, and that is reported:
+ * the gate accepts a section's references of one kind together, so a slot
+ * left out here could pass unseen beside an alike one.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.10.5
  * @see https://github.com/UseJunior/safe-docx/issues/1984
+ * @see https://github.com/UseJunior/safe-docx/issues/1666
  */
 export async function respelledStorySlots(
   original: DocxArchive,
@@ -365,7 +371,6 @@ export async function respelledStorySlots(
   listed: readonly UnrepresentedChange[],
 ): Promise<{ alike: UnrepresentedChange[]; changed: UnrepresentedChange[] }> {
   const slots: { alike: UnrepresentedChange[]; changed: UnrepresentedChange[] } = { alike: [], changed: [] };
-  if (respelledParts.size === 0) return slots;
   const bindingsOf = async (archive: DocxArchive): Promise<SectPrBinding[]> =>
     auditSectPr(await archive.getDocumentXml(), await archive.getFile('word/_rels/document.xml.rels')).bindings;
   const readStory = createResolvedStoryReader();
@@ -374,11 +379,13 @@ export async function respelledStorySlots(
     return xml === null ? undefined : (await readStory(archive, path, normalizedStoryXml(xml)))?.semantic;
   };
   const revisedBindings = await bindingsOf(revised);
-  for (const { kind, role, sectionOrdinal, targetPath } of await bindingsOf(original)) {
+  for (const { kind, role, sectionOrdinal, targetPath, rid } of await bindingsOf(original)) {
     const opposite = revisedBindings.find((candidate) =>
       candidate.kind === kind && candidate.role === role && candidate.sectionOrdinal === sectionOrdinal);
-    if (!opposite || !respelledParts.has(targetPath) || listed.some((change) =>
+    if (!opposite || listed.some((change) =>
       change.scope === kind && change.role === role && change.sectionIndex === sectionOrdinal)) continue;
+    const sameReference = rid === opposite.rid && targetPath === opposite.targetPath;
+    if (sameReference && !respelledParts.has(targetPath)) continue;
     const story = await storyOf(original, targetPath);
     const same = story !== undefined && story === await storyOf(revised, opposite.targetPath);
     slots[same ? 'alike' : 'changed'].push({ scope: kind, kind: 'changed', sectionIndex: sectionOrdinal, role });
