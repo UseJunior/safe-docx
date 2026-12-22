@@ -35,7 +35,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PUBLISH_DIRS } from '../../../scripts/check-release-isolation.mjs';
-import { entrySpecifiers, importEveryEntrySource, isNetworkFailure, retry } from './packed-entries.mjs';
+import { INSTALL_ARGS, entrySpecifiers, importEveryEntrySource, isNetworkFailure, retry } from './packed-entries.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const tsc = join(repoRoot, 'node_modules', 'typescript', 'bin', 'tsc');
@@ -66,7 +66,7 @@ function project(name, tarballs, packageJson = {}) {
   const dir = join(work, name);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'package.json'), JSON.stringify({ name, private: true, type: 'module', ...packageJson }));
-  retry(() => run('npm', ['install', '--no-audit', '--no-fund', '--loglevel=error', '--prefer-offline', ...tarballs], dir), installRetries, isNetworkFailure);
+  retry(() => run('npm', [...INSTALL_ARGS, ...tarballs], dir), installRetries, isNetworkFailure);
   return dir;
 }
 

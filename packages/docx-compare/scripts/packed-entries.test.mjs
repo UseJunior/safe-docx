@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { entrySpecifiers, importEveryEntrySource, isNetworkFailure, retry } from './packed-entries.mjs';
+import { INSTALL_ARGS, entrySpecifiers, importEveryEntrySource, isNetworkFailure, retry } from './packed-entries.mjs';
 
 test('every exports key is an entry, wildcard keys apart', () => {
   assert.deepEqual(
@@ -85,12 +85,13 @@ test('only npm network and registry failures count as network failures', () => {
   assert.equal(isNetworkFailure(new Error('spawn npm ENOENT')), false);
 });
 
-test('a real npm install is classified by what went wrong', () => {
+test('a real npm install is classified by what went wrong, even where npm is set to colour its output', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'packed-install-'));
   fs.writeFileSync(path.join(dir, 'package.json'), '{"name":"t","private":true}');
   // Port 1 refuses connections; no request leaves the machine.
-  const install = (spec) => spawnSync('npm', ['install', '--no-audit', '--no-fund', '--loglevel=error', '--fetch-retries=0',
-    '--registry=http://127.0.0.1:1/', `--cache=${path.join(dir, 'cache')}`, spec], { cwd: dir, encoding: 'utf8' });
+  const install = (spec) => spawnSync('npm', [...INSTALL_ARGS, '--fetch-retries=0',
+    '--registry=http://127.0.0.1:1/', `--cache=${path.join(dir, 'cache')}`, spec],
+  { cwd: dir, encoding: 'utf8', env: { ...process.env, npm_config_color: 'always' } });
   try {
     for (const [spec, expected] of [['some-package', true], ['./missing.tgz', false]]) {
       const result = install(spec);

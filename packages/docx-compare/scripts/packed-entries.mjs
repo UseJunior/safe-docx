@@ -39,6 +39,13 @@ export function importEveryEntrySource(specifiers) {
 
 const pause = (seconds) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, seconds * 1000);
 
+/**
+ * The npm command line for every install, before the tarballs. `--color=false`
+ * overrides a caller's `npm_config_color=always`, which would put colour codes
+ * inside the `npm error code` line that isNetworkFailure reads.
+ */
+export const INSTALL_ARGS = ['install', '--no-audit', '--no-fund', '--loglevel=error', '--color=false', '--prefer-offline'];
+
 /** npm error codes for a network or registry failure, which a later attempt may not hit. */
 const NETWORK_CODES = new Set([
   'E408', 'E429', 'EAI_AGAIN', 'ECONNREFUSED', 'ECONNRESET', 'EHOSTUNREACH', 'ENETDOWN', 'ENETUNREACH',
