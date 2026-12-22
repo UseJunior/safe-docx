@@ -16,11 +16,11 @@ import {
   parseDocumentXml,
 } from './xmlToWmlElement.js';
 import { ComparisonError } from '../errors.js';
+import { declareNamespacesInScope, namespaceDeclarationsInScope } from './compatibilityAttributes.js';
 import { appendAll } from '@usejunior/docx-core';
 
 const serializer = new XMLSerializer();
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-const XMLNS_NS = 'http://www.w3.org/2000/xmlns/';
 
 export interface NoteDefinitionComparisonOptions {
   author: string;
@@ -40,24 +40,9 @@ export interface NoteDefinitionComparisonOptions {
   revisionGrouping?: RevisionGroupingPolicy;
 }
 
-/** The namespace declarations in scope at `entry`, nearest first. */
-function namespaceDeclarations(entry: Element): Map<string, string> {
-  const declarations = new Map<string, string>();
-  let current: Element | null = entry;
-  while (current) {
-    for (let i = 0; i < current.attributes.length; i++) {
-      const attr = current.attributes.item(i)!;
-      if (attr.name === 'xmlns' || attr.name.startsWith('xmlns:')) {
-        if (!declarations.has(attr.name)) declarations.set(attr.name, attr.value);
-      }
-    }
-    current = current.parentNode?.nodeType === 1 ? current.parentNode as Element : null;
-  }
-  return declarations;
-}
-
+/** The namespace declarations in scope at `entry`, written as attributes. */
 function namespaceAttributes(entry: Element): string {
-  const declarations = namespaceDeclarations(entry);
+  const declarations = namespaceDeclarationsInScope(entry);
   if (!declarations.has('xmlns:w')) declarations.set('xmlns:w', W_NS);
   return [...declarations]
     .map(([name, value]) => ` ${name}="${value.replaceAll('&', '&amp;').replaceAll('"', '&quot;')}"`)
@@ -111,7 +96,7 @@ function definitionReading(entry: Element): string {
  */
 export function copyDefinition(entry: Element): Element {
   const copy = entry.cloneNode(true) as Element;
-  for (const [name, value] of namespaceDeclarations(entry)) copy.setAttributeNS(XMLNS_NS, name, value);
+  declareNamespacesInScope(entry, copy);
   return copy;
 }
 

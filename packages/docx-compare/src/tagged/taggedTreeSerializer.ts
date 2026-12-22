@@ -80,7 +80,6 @@ import {
   type TaggedNode,
 } from './taggedTree.js';
 import { ComparisonError } from '../errors.js';
-import { comparableAttributeValue } from './compatibilityAttributes.js';
 import { appendAll } from '@usejunior/docx-core';
 
 /**
@@ -2051,7 +2050,8 @@ function revisedRecordRestoringOriginal(
 function canonicalElement(element: Element): string {
   const attributes = Array.from(element.attributes)
     .filter((attribute) => attribute.namespaceURI !== 'http://www.w3.org/2000/xmlns/' && attribute.name !== 'xmlns' && !attribute.name.startsWith('xmlns:'))
-    .map((attribute) => `{${attribute.namespaceURI ?? ''}}${attribute.localName}=${JSON.stringify(comparableAttributeValue(element, attribute))}`)
+    // Values as written, prefix lists included: operands may be detached copies, which resolve prefixes differently (#1980).
+    .map((attribute) => `{${attribute.namespaceURI ?? ''}}${attribute.localName}=${JSON.stringify(attribute.value)}`)
     .sort();
   const children = Array.from(element.childNodes).map((child) =>
     child.nodeType === 1 ? canonicalElement(child as Element)

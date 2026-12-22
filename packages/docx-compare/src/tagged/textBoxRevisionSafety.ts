@@ -19,6 +19,7 @@ import {
   type SectPrBinding,
 } from '@usejunior/docx-core';
 import { canonicalNode } from './opaquePassthrough.js';
+import { declareNamespacesInScope } from './compatibilityAttributes.js';
 import { canonicalizeRuns } from './runContent.js';
 import { isWordSaveMarker, removeWordSaveIds, removeWordSaveMarkers } from './wordSaveMarkers.js';
 import { createResolvedStoryReader, owningRelationshipsPath } from './storyRelationshipIdentity.js';
@@ -1210,6 +1211,8 @@ function storyDocumentXmlFromTextBox(documentXml: string, textBox: Element): str
   const document = parseXml(documentXml);
   const body = document.getElementsByTagNameNS(OOXML.W_NS, 'body').item(0);
   if (!body) throw new Error('Could not isolate a w:txbxContent story');
+  // Read under the bindings in scope at the box, its ancestors' included (#1980).
+  declareNamespacesInScope(textBox, document.documentElement);
   replaceChildren(body, textBox);
   return serializer.serializeToString(document);
 }
@@ -1228,6 +1231,8 @@ function storyDocumentXmlFromPart(
   if (!body || !textBox) {
     throw new Error(`Could not isolate ancillary w:txbxContent[${textBoxIndex}]`);
   }
+  // Read under its own part's bindings, not the main document's (#1980).
+  declareNamespacesInScope(textBox, document.documentElement);
   replaceChildren(body, textBox);
   return serializer.serializeToString(document);
 }
@@ -1255,7 +1260,9 @@ function storyDocumentXmlFromPartRoot(
   while (body.firstChild) body.removeChild(body.firstChild);
   if (partXml) {
     const part = parseXml(partXml);
-    copyNamespaceDeclarations(part.documentElement, document.documentElement);
+    // Its own part's bindings win over the main document's: a prefix in an
+    // attribute value reads by them (#1980).
+    declareNamespacesInScope(part.documentElement, document.documentElement);
     // The story is read under its own part's mc:Ignorable. The main
     // document's list may differ between the two packages while the parts'
     // agree, which would read as a story difference (#1984).

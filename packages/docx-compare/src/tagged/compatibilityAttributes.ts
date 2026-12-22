@@ -33,13 +33,24 @@ export function isPrefixListAttribute(element: Element, attribute: Attr): boolea
     (attribute.localName ?? attribute.name) === 'Requires';
 }
 
+const XML_NAMESPACE = 'http://www.w3.org/XML/1998/namespace';
+
+/**
+ * The namespace `prefix` is bound to in `element`'s scope, or null. The `xml`
+ * prefix is bound to the XML namespace whether or not a document declares it
+ * (Namespaces in XML §3), though a DOM lookup finds it only when declared.
+ */
+function prefixNamespace(element: Element, prefix: string): string | null {
+  return prefix === 'xml' ? XML_NAMESPACE : element.lookupNamespaceURI(prefix);
+}
+
 /**
  * What a prefix names: the namespace it is bound to in `element`'s scope, or,
  * for a prefix bound to nothing, a marker no namespace name can equal (XML
  * cannot hold U+0000).
  */
 function boundNamespace(element: Element, prefix: string): string {
-  return element.lookupNamespaceURI(prefix) || `\u0000unbound\u0000${prefix}`;
+  return prefixNamespace(element, prefix) || `\u0000unbound\u0000${prefix}`;
 }
 
 /**
@@ -61,8 +72,14 @@ export function resolvedPrefixList(element: Element, value: string): string {
 /**
  * An attribute's value as two elements are compared by: a prefix list by the
  * namespaces it names (`resolvedPrefixList`), any other attribute as written.
- * Every comparison that leaves namespace declarations out reads attribute
- * values through this, so a rebound prefix still counts.
+ * A comparison that leaves namespace declarations out reads attribute values
+ * through this, so a rebound prefix still counts.
+ *
+ * `element` must sit in its real scope, under the part it was read from or a
+ * copy that declares every namespace in scope there (`copyDefinition`). A
+ * detached copy has lost its ancestors' declarations, so the same element
+ * would read differently attached and detached. Comparisons whose operands may
+ * be detached copies keep values as written instead.
  *
  * @see https://github.com/UseJunior/safe-docx/issues/1980
  */
@@ -116,8 +133,37 @@ export function comparableCompatibilityValue(
     return resolvedPrefixList(element, attribute.value);
   }
   const declared = prefixListTokens(attribute.value)
-    .filter((prefix) => { const uri = element.lookupNamespaceURI(prefix); return !uri || inUse.has(uri); });
+    .filter((prefix) => { const uri = prefixNamespace(element, prefix); return !uri || inUse.has(uri); });
   return declared.length > 0 ? resolvedPrefixList(element, declared.join(' ')) : undefined;
+}
+
+/**
+ * Every namespace declaration in scope at `element`, by attribute name
+ * (`xmlns:w`, `xmlns`), the nearest one for each name.
+ */
+export function namespaceDeclarationsInScope(element: Element): Map<string, string> {
+  const declarations = new Map<string, string>();
+  for (let current: Element | null = element; current;
+    current = current.parentNode?.nodeType === 1 ? current.parentNode as Element : null) {
+    for (const attribute of Array.from(current.attributes)) {
+      if ((attribute.name === 'xmlns' || attribute.name.startsWith('xmlns:')) && !declarations.has(attribute.name)) {
+        declarations.set(attribute.name, attribute.value);
+      }
+    }
+  }
+  return declarations;
+}
+
+/**
+ * Declares on `target` every namespace in scope at `source`, replacing a
+ * declaration of the same prefix, so content moved from `source` to under
+ * `target` reads by the bindings it had. A prefix in an attribute value, such
+ * as an `mc:Choice`'s `Requires`, keeps no binding of its own when moved.
+ *
+ * @see https://github.com/UseJunior/safe-docx/issues/1980
+ */
+export function declareNamespacesInScope(source: Element, target: Element): void {
+  for (const [name, value] of namespaceDeclarationsInScope(source)) target.setAttributeNS(XMLNS_NAMESPACE, name, value);
 }
 
 /**
@@ -149,8 +195,8 @@ export function declarePrefixListBindings(original: Element, revisedRoot: Elemen
       for (const token of prefixListTokens(attribute.value)) {
         const prefix = token.split(':')[0]!;
         if (!prefix) continue;
-        const namespace = element.lookupNamespaceURI(prefix);
-        const revisedNamespace = revisedRoot.lookupNamespaceURI(prefix);
+        const namespace = prefixNamespace(element, prefix);
+        const revisedNamespace = prefixNamespace(revisedRoot, prefix);
         if (!namespace && revisedNamespace) throw unboundPrefixError(element, attribute, prefix);
         if (namespace && namespace !== revisedNamespace) {
           element.setAttributeNS(XMLNS_NAMESPACE, `xmlns:${prefix}`, namespace);

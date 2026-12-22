@@ -33,7 +33,6 @@ import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js
 import { childElements, findChildByTagName, projectSymbolRun } from '@usejunior/docx-core';
 import { RUN_PROPERTY_FRIENDLY_NAMES } from '@usejunior/docx-core';
 import { PARAGRAPH_PROPERTY_FRIENDLY_NAMES } from '../propertyNaming.js';
-import { comparableAttributeValue } from './compatibilityAttributes.js';
 import {
   extractRoundTripParagraphTopology,
   normalizeVolatilePagerefCachesForComparison,
@@ -159,7 +158,8 @@ function canonicalizeElement(el: Element): string {
     if (el.namespaceURI === 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
       && el.localName === 'pgSz' && attr.namespaceURI === el.namespaceURI
       && attr.localName === 'orient' && attr.value === 'portrait') continue;
-    attrs.push(`${attr.name}="${comparableAttributeValue(el, attr)}"`);
+    // Values as written, prefix lists included: operands may be detached copies, which resolve prefixes differently (#1980).
+    attrs.push(`${attr.name}="${attr.value}"`);
   }
   attrs.sort();
   const attrPart = attrs.length > 0 ? ` ${attrs.join(' ')}` : '';

@@ -198,9 +198,15 @@ describe('a body paragraph whose Choice requires a prefix bound to another names
 });
 
 /** A package whose default header or footer holds `content` under a root that binds `bindings`. */
-async function storyPackage(kind: 'header' | 'footer', content: string, bindings: Record<string, string>): Promise<Buffer> {
+async function storyPackage(
+  kind: 'header' | 'footer',
+  content: string,
+  bindings: Record<string, string>,
+  documentNamespaces: Record<string, string> = {},
+): Promise<Buffer> {
   const declarations = Object.entries(bindings).map(([prefix, uri]) => ` xmlns:${prefix}="${uri}"`).join('');
-  const archive = await DocxArchive.load(await buildDocxWithDefaultStoryXml(BODY, kind, content, declarations));
+  const archive = await DocxArchive.load(
+    await buildDocxWithDefaultStoryXml(BODY, kind, content, declarations, { namespaces: documentNamespaces }));
   // Name the part's content type, as Word does.
   const contentTypes = (await archive.getFile('[Content_Types].xml'))!;
   archive.setFile('[Content_Types].xml', contentTypes.replace('</Types>',
@@ -269,5 +275,120 @@ describe('an original prefix bound to nothing that the revised document binds', 
     expect(nonZeroStatistics(result.stats)).not.toEqual({});
     expect(bodyText(rejectAllChanges(documentXml))).toBe('Fallback');
     expect(bodyText(acceptAllChanges(documentXml))).toBe('Choice');
+  });
+});
+
+describe('the predefined xml prefix in a prefix list', () => {
+  // Namespaces in XML §3 binds `xml` whether or not a document declares it.
+  const withMustUnderstand = async (declared: boolean): Promise<Buffer> => {
+    const archive = await DocxArchive.load(await buildDocxFromBodyXml(BODY));
+    archive.setDocumentXml((await archive.getDocumentXml()).replace('<w:document ',
+      `<w:document mc:MustUnderstand="xml" ${declared ? 'xmlns:xml="http://www.w3.org/XML/1998/namespace" ' : ''}`));
+    return archive.save();
+  };
+
+  for (const [original, revised] of [[false, true], [true, false], [false, false]] as const) {
+    // @conformance ECMA-376 edition 5, Part 1 § 11.3.10
+    test(`is bound ${original ? 'with' : 'without'} its declaration in the original and ${revised ? 'with' : 'without'} it in the revised`, async () => {
+      const result = await compareDocuments(await withMustUnderstand(original), await withMustUnderstand(revised), COMPARE_OPTIONS);
+      expect({ statistics: nonZeroStatistics(result.stats), listed: result.unrepresentedChanges ?? [] })
+        .toEqual({ statistics: {}, listed: [] });
+    });
+  }
+});
+
+describe('a prefix list read where the comparison works on a copy (#1980)', () => {
+  // A pending section revision whose snapshot lists a namespace the document
+  // root binds: the serializer compares a detached copy of the record with
+  // the original's, so both must read as written.
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+  test('an unchanged document keeps a prior section revision whose snapshot lists a root-bound namespace', async () => {
+    const archive = await DocxArchive.load(await buildDocxFromBodyXml('<w:p><w:r><w:t>Test</w:t></w:r></w:p>'));
+    archive.setDocumentXml((await archive.getDocumentXml()).replace('<w:sectPr/>',
+      '<w:sectPr><w:pgSz w:w="1500" w:h="2000"/><w:sectPrChange w:id="8" w:author="Prior">' +
+      '<w:sectPr mc:Ignorable="w14"><w:pgSz w:w="1000" w:h="2000"/></w:sectPr></w:sectPrChange></w:sectPr>'));
+    const input = await archive.save();
+    const result = await compareDocuments(input, input, COMPARE_OPTIONS);
+    const xml = await (await DocxArchive.load(result.document)).getDocumentXml();
+    expect({
+      records: elements(parseXml(xml), 'sectPrChange').map((record) => record.getAttributeNS(W_NS, 'author')),
+      rejectWidth: elements(parseXml(rejectAllChanges(xml)), 'pgSz')[0]!.getAttributeNS(W_NS, 'w'),
+      listed: result.unrepresentedChanges ?? [],
+    }).toEqual({ records: ['Prior'], rejectWidth: '1000', listed: [] });
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.34
+  test('an unchanged table keeps a prior table revision beside a property that lists a root-bound namespace', async () => {
+    const cell = (text: string): string =>
+      `<w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:tc>`;
+    const input = await buildDocxFromBodyXml(
+      '<w:tbl><w:tblPr><w:tblW w:w="6000" w:type="dxa" mc:Ignorable="w14"/>' +
+      '<w:tblPrChange w:id="9" w:author="Prior"><w:tblPr><w:tblW w:w="5000" w:type="dxa"/></w:tblPr></w:tblPrChange></w:tblPr>' +
+      `<w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/></w:tblGrid><w:tr>${cell('A')}${cell('B')}</w:tr></w:tbl><w:p/>`);
+    const result = await compareDocuments(input, input, COMPARE_OPTIONS);
+    const xml = await (await DocxArchive.load(result.document)).getDocumentXml();
+    expect({
+      records: elements(parseXml(xml), 'tblPrChange').map((record) => record.getAttributeNS(W_NS, 'author')),
+      listed: result.unrepresentedChanges ?? [],
+    }).toEqual({ records: ['Prior'], listed: [] });
+  });
+
+  const DRAWING = {
+    mc: MC_NAMESPACE,
+    v: 'urn:schemas-microsoft-com:vml',
+    o: 'urn:schemas-microsoft-com:office:office',
+    wp: 'http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing',
+    a: 'http://schemas.openxmlformats.org/drawingml/2006/main',
+    wps: 'http://schemas.microsoft.com/office/word/2010/wordprocessingShape',
+  };
+  /** Word's text box holding `word` and a Choice that requires `feat`; `declarations` go on its own mc:AlternateContent. */
+  const textBox = (word: string, declarations = ''): string => {
+    const story = `<w:txbxContent><w:p><w:r><w:t>${word}</w:t></w:r></w:p>${alternate({}, 'feat')}</w:txbxContent>`;
+    return `<w:p><w:r><mc:AlternateContent${declarations}><mc:Choice Requires="wps"><w:drawing><wp:inline>` +
+      '<wp:extent cx="1905000" cy="635000"/><wp:docPr id="1" name="Text Box 1"/>' +
+      `<a:graphic><a:graphicData uri="${DRAWING.wps}"><wps:wsp><wps:cNvSpPr txBox="1"/><wps:spPr/>` +
+      `<wps:txbx>${story}</wps:txbx><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:inline></w:drawing></mc:Choice>` +
+      '<mc:Fallback><w:pict><v:shape id="box1" o:spid="_x0000_s1026" type="#_x0000_t202" style="width:150pt;height:50pt">' +
+      `<v:textbox>${story}</v:textbox></v:shape></w:pict></mc:Fallback></mc:AlternateContent></w:r></w:p>`;
+  };
+  // What a reader that understands w14 shows: the VML box, and in it the Choice.
+  const shown = (xml: string): string => shownText(parseXml(xml).documentElement as Element);
+  const headerOutcome = async (original: Buffer, revised: Buffer) => {
+    const result = await compareDocuments(original, revised, COMPARE_OPTIONS);
+    const headerXml = (await (await DocxArchive.load(result.document)).getFile('word/header1.xml'))!;
+    return { listed: result.unrepresentedChanges ?? [], reject: shown(rejectAllChanges(headerXml)), accept: shown(acceptAllChanges(headerXml)) };
+  };
+  const headerRoot = { ...DRAWING, feat: OOXML.W14_NS };
+
+  // A header's text box is compared as a story of its own, inside the main
+  // document's frame; it must still read by its header's bindings.
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  test('a header text box reads by its header root, not by the main document root', async () => {
+    // Only the revised main document binds `feat`; both headers bind it alike.
+    const original = await storyPackage('header', textBox('One'), headerRoot);
+    const revised = await storyPackage('header', textBox('Two'), headerRoot, { feat: OOXML.W14_NS });
+    expect(await headerOutcome(original, revised)).toEqual({ listed: [], reject: 'OneChoice', accept: 'TwoChoice' });
+  });
+
+  // The header's own story is compared inside the main document's frame too.
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  test('a header story reads by its header root where the main document root binds the prefix elsewhere', async () => {
+    const story = (word: string): string => `<w:p><w:r><w:t>${word}</w:t></w:r></w:p>${alternate({}, 'feat')}`;
+    const original = await storyPackage('header', story('One'), headerRoot, { feat: UNRECOGNIZED });
+    const revised = await storyPackage('header', story('Two'), headerRoot);
+    expect(await headerOutcome(original, revised)).toEqual({ listed: [], reject: 'OneChoice', accept: 'TwoChoice' });
+  });
+
+  // A body text box is compared inside a frame of its own document; the
+  // bindings declared on its ancestors in the paragraph still apply.
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.25
+  test('a body text box reads by the bindings its ancestors declare', async () => {
+    const body = (word: string): string => textBox(word, ` xmlns:feat="${OOXML.W14_NS}"`);
+    const original = await buildDocxFromBodyXml(body('One'), [], { namespaces: DRAWING });
+    const revised = await buildDocxFromBodyXml(body('Two'), [], { namespaces: { ...DRAWING, feat: UNRECOGNIZED } });
+    const result = await compareDocuments(original, revised, COMPARE_OPTIONS);
+    const xml = await (await DocxArchive.load(result.document)).getDocumentXml();
+    expect({ listed: result.unrepresentedChanges ?? [], reject: shown(rejectAllChanges(xml)), accept: shown(acceptAllChanges(xml)) })
+      .toEqual({ listed: [], reject: 'OneChoice', accept: 'TwoChoice' });
   });
 });

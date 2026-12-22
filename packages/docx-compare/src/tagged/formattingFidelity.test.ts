@@ -11,9 +11,10 @@
 
 import { describe, expect, test } from 'vitest';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { DocxArchive } from '@usejunior/docx-core';
+import { DocxArchive, parseXml } from '@usejunior/docx-core';
 import { compareDocumentsAtomizer } from './pipeline.js';
 import {
+  canonicalizeParagraphPropertiesForIdentity,
   compareFormattingFidelity,
   compareProjectedFormattingFidelity,
   compareSourceProjectedFormattingFidelity,
@@ -501,5 +502,20 @@ describe('Section header/footer references compare by what each section shows', 
     const divergences = sectionDivergences(expected, actual);
 
     expect(divergences.length).toBeGreaterThan(0);
+  });
+});
+
+describe('the formatting canonical form reads a copy like the element it was copied from (#1980)', () => {
+  // Callers compare copies taken out of their part, which have lost the root's
+  // declarations, against elements still in it: prefix lists count as written.
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.26
+  test('paragraph properties that list a root-bound namespace read the same attached and detached', () => {
+    const document = parseXml(
+      '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"' +
+      ' xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml">' +
+      '<w:body><w:p><w:pPr><w:jc w:val="center" mc:Ignorable="w14"/></w:pPr></w:p></w:body></w:document>');
+    const properties = document.getElementsByTagName('w:pPr')[0]!;
+    expect(canonicalizeParagraphPropertiesForIdentity(properties.cloneNode(true) as Element))
+      .toBe(canonicalizeParagraphPropertiesForIdentity(properties));
   });
 });
