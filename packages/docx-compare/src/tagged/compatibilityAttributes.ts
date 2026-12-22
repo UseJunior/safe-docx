@@ -41,9 +41,9 @@ const setsWhiteSpaceBeyondText = (element: Element): boolean =>
 
 /**
  * A copy of a note `root` whose signature reads as the note does where it
- * sits, or null when a signature cannot tell that, so the caller compares in
- * full. A signature leaves declarations out and reads `xml:space` only on a
- * text element, so two things in scope would escape it:
+ * sits, or null when a signature cannot tell that, so the caller compares the
+ * notes as written. A signature leaves declarations out and reads
+ * `xml:space` only on a text element, so two things in scope would escape it:
  *
  * - Markup-compatibility lists (an `mc:Choice`'s `Requires`, `mc:Ignorable`,
  *   `mc:ProcessContent`, `mc:MustUnderstand`). A reader shows an `mc:Choice`

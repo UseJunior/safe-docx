@@ -255,24 +255,25 @@ describe('a note whose space shows only by an inherited xml:space is not the sam
       }
     }
 
-    // A part root that preserves white space on one side only. The redline
-    // has one notes part root, the revised one, so Reject All cannot show a
-    // space only the original root preserved; the note is still counted as
-    // changed, not taken as the same note.
-    for (const preservedSide of ['original', 'revised'] as const) {
-      // @conformance ECMA-376 edition 5, Part 1 § 17.11.10
-      // @conformance ECMA-376 edition 5, Part 1 § 17.11.15
-      test(`${kind}: a renumbered note whose ${preservedSide} part root alone preserves white space is changed`, async () => {
-        const note = `<w:p>${A_SPACE_B}</w:p>`;
-        const build = (side: 'original' | 'revised') =>
-          side === preservedSide ? preservedOnRoot(kind, note) : notePackage(kind, note);
-        const original = await build('original');
-        const revised = await renumbered(kind, await build('revised'));
-        const result = await compareDocuments(original, revised, COMPARE_OPTIONS);
-        const archive = await DocxArchive.load(result.document);
-        expect(nonZeroStatistics(result.stats)).not.toEqual({});
-        expect(await citedText(archive, kind, acceptAllChanges)).toBe(await citedText(await DocxArchive.load(revised), kind));
-      });
+    // A note that cannot be read apart from its scope is compared as
+    // written: identical notes stay the same note.
+    for (const scope of SPACE_SCOPES) {
+      for (const picture of [PICTURE, '']) {
+        // @conformance ECMA-376 edition 5, Part 1 § 17.11.10
+        test(`${kind}: preserved on ${scope.name}${picture ? ' with a picture' : ''}, identical notes are the same note`, async () => {
+          const result = await compareDocuments(
+            await scope.build(kind, A_SPACE_B, picture), await scope.build(kind, A_SPACE_B, picture), COMPARE_OPTIONS);
+          const archive = await DocxArchive.load(result.document);
+          const notes = parseXml((await archive.getFile(`word/${kind}s.xml`))!);
+          expect({
+            statistics: nonZeroStatistics(result.stats),
+            listed: result.unrepresentedChanges ?? [],
+            noteRevisions: ['ins', 'del'].map((name) => elements(notes, name).length),
+            reject: await citedText(archive, kind, rejectAllChanges),
+            accept: await citedText(archive, kind, acceptAllChanges),
+          }).toEqual({ statistics: {}, listed: [], noteRevisions: [0, 0], reject: 'A B', accept: 'A B' });
+        });
+      }
     }
 
     // xml:space on a text element is read by the note's own reading, so it

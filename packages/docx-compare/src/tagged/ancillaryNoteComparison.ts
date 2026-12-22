@@ -11,6 +11,7 @@ import { refuseUnreportedBlockContainer } from './unrepresentedChanges.js';
 import type { RevisionGroupingPolicy, UnrepresentedChange } from '../compare-types.js';
 import { readingSignature } from './runContent.js';
 import { scopeIndependentNoteCopy } from './compatibilityAttributes.js';
+import { serializeWithoutWordSaveMarkers } from './wordSaveMarkers.js';
 import {
   backfillParentReferences,
   findBody,
@@ -96,7 +97,7 @@ function definitionBlocks(xml: string): Element[] {
  * decides is read too (`scopeIndependentNoteCopy`): its markup-compatibility
  * lists count by the namespaces they name. Null when the reading would miss
  * what its scope decides: a list names a prefix bound to nothing, or
- * `xml:space` is set above a text element.
+ * `xml:space` is set above a text element (see `sameDefinitionStory`).
  *
  * @see https://github.com/UseJunior/safe-docx/issues/1980
  */
@@ -105,6 +106,30 @@ function definitionReading(entry: Element): string | null {
   if (!copy) return null;
   copy.removeAttributeNS(W_NS, 'id');
   return readingSignature(copy as WmlElement);
+}
+
+/**
+ * Whether two definitions need no comparison. They do not when they read the
+ * same (`definitionReading`). When either has no reading, because its scope
+ * decides something a reading cannot see, they need none only when their
+ * prepared stories are written alike, less Word's save markers. The prepared
+ * stories hold the definitions' content under the namespaces in scope, and
+ * not their own `w:id`, so a renumbered note that is unchanged as written
+ * still takes this path.
+ *
+ * @see https://github.com/UseJunior/safe-docx/issues/1980
+ */
+function sameDefinitionStory(
+  originalEntry: Element,
+  revisedEntry: Element,
+  originalXml: string,
+  revisedXml: string,
+): boolean {
+  const originalReading = definitionReading(originalEntry);
+  const revisedReading = definitionReading(revisedEntry);
+  if (originalReading !== null && revisedReading !== null) return originalReading === revisedReading;
+  return serializeWithoutWordSaveMarkers(parseXml(originalXml).documentElement) ===
+    serializeWithoutWordSaveMarkers(parseXml(revisedXml).documentElement);
 }
 
 /**
@@ -158,11 +183,7 @@ export function compareNoteDefinitions(
   const revisedXml = prepareDefinition(revisedEntry);
   // Definitions that read the same need no comparison, and only those: one
   // whose only difference is white space coming to show still differs.
-  // A definition whose lists name a prefix bound to nothing in its scope has
-  // no reading here, as a detached copy's root-bound prefixes do; it is
-  // compared in full.
-  const originalReading = definitionReading(originalEntry);
-  if (originalReading !== null && originalReading === definitionReading(revisedEntry)) return definitionBlocks(revisedXml);
+  if (sameDefinitionStory(originalEntry, revisedEntry, originalXml, revisedXml)) return definitionBlocks(revisedXml);
   const publication = buildTaggedTreePublication({
     originalXml,
     revisedXml,

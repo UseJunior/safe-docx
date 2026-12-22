@@ -195,8 +195,10 @@ function resolvedRelationshipTargets(entry: Element, relationships: Map<string, 
  * only ships both definitions as a deleted and an inserted reference. What
  * their scope decides is read too (`scopeIndependentNoteCopy`): their
  * markup-compatibility lists by the namespaces they name, as an `mc:Choice`
- * whose prefix is bound elsewhere shows other content; and two notes whose
- * white space is preserved above a text element are not called the same.
+ * whose prefix is bound elsewhere shows other content. When that copy cannot
+ * be read, because a list names a prefix bound to nothing or white space is
+ * preserved above a text element, the notes are compared as written, less
+ * Word's save markers, as comments are: identical notes stay the same note.
  *
  * A comment is compared as written, less Word's save markers. Its
  * `w14:paraId` keys the rows of the comment ancillary parts, so it is not
@@ -216,8 +218,10 @@ function sameDefinition(original: Element, revised: Element, isNote: boolean): b
 function sameNoteReading(original: Element, revised: Element): boolean {
   const originalCopy = scopeIndependentNoteCopy(original);
   const revisedCopy = scopeIndependentNoteCopy(revised);
-  return originalCopy !== null && revisedCopy !== null &&
-    readingSignature(originalCopy as WmlElement) === readingSignature(revisedCopy as WmlElement);
+  if (originalCopy === null || revisedCopy === null) {
+    return serializeWithoutWordSaveMarkers(original) === serializeWithoutWordSaveMarkers(revised);
+  }
+  return readingSignature(originalCopy as WmlElement) === readingSignature(revisedCopy as WmlElement);
 }
 
 /** Whether a note anchors any comment whose definition differs between the sides. */
