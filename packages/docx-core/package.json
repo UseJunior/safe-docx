@@ -1,6 +1,6 @@
 {
   "name": "@usejunior/docx-core",
-  "version": "0.29.0",
+  "version": "0.30.0",
   "description": "OOXML (.docx) core library: primitives, document generation, and track changes",
   "type": "module",
   "main": "dist/index.js",
@@ -22,7 +22,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
-    "@usejunior/docx-compare": "^0.29.0",
+    "@usejunior/docx-compare": "^0.30.0",
     "@vitest/coverage-v8": "^4.1.8",
     "fast-check": "^3.23.2",
     "tsx": "^4.19.2",

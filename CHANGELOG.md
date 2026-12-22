@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.30.0
 
 - **Breaking change (TypeScript)** — in `@usejunior/docx-core`,
   `RevisionContext.date` is now optional (`string | undefined`). Code that
@@ -21,6 +21,38 @@
   a `w:id`. The `revisions` sub-entry adds `canonicalRevisionId`,
   `reserveRevisionId` and `reserveRevisionIds`, and its builders accept an
   `{ id }` the caller already holds. (#1911)
+- `replace_text`, `batch_edit`, the CLI and the TypeScript API can now set
+  exact emphasis when a replacement spans differently styled runs. Use
+  `formatting_mode: explicit` (`--formatting-mode explicit`) to set bold,
+  italic, underline and strike per segment. The default still inherits the
+  predominant run's formatting. (#1904)
+- Set `preserve_references` (`--preserve-references true`) to refuse a
+  replacement that would remove a footnote or endnote anchor inside the
+  changed text. The error is `REFERENCE_IN_REPLACEMENT_RANGE`. The guard is
+  off by default. (#1904)
+- Opening a document in Word and saving it without an edit no longer fills
+  a redline with false changes. Comparison ignores spelling marks, saved
+  page ends, run boundaries, and unused `mc:Ignorable` entries. Footnotes
+  and endnotes that read the same count as the same note. In a paragraph
+  both documents have, Reject All no longer restores the original's
+  spelling and page-end markers. Text and formatting are unaffected.
+  (#1985, #1987, #1990, #1991)
+- Header and footer edits are now tracked when a Word save also changed the
+  part's hidden ids or namespace lists. Before, such an edit could be left
+  unmarked. (#1989)
+- Attributes in an input document that share a name with comparison's
+  private marks no longer affect the redline, the statistics or an earlier
+  author's revisions. (#1954, #1962, #1963, #1964, #1965)
+- `docx-markdoc compile` accepts before and after blocks written on one
+  line, as the README shows. A Markdown link definition inside an edit is
+  now rejected instead of being dropped without an error. (#1978)
+- The PDF check in `docx-markdoc create` keeps reading later footnotes after
+  LibreOffice drops a note paragraph. (#1847)
+- Reading, importing and validating large documents repeats fewer paragraph
+  searches. (#1889, #1890, #1894, #1895, #1896, #1897, #1899, #1900, #1901,
+  #1902)
+- `@usejunior/docx-core/revisions` is a new entry point for tracked-change
+  names, ids and builders. (#1944, #1946, #1952)
 
 ## 0.29.0
 
