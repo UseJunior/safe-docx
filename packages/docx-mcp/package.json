@@ -25,7 +25,9 @@
     "test:coverage:built": "node ../../node_modules/vitest/vitest.mjs run --coverage --coverage.reporter=text-summary --coverage.reporter=json-summary --coverage.reporter=lcov",
     "test:coverage": "npm run build -w @usejunior/docx-core && npm run build -w @usejunior/docx-compare && npm run build -w @usejunior/odf-core --if-present && npm run test:coverage:built --",
     "prepack": "npm run build",
-    "lint": "tsc --noEmit --pretty false"
+    "check:api-report": "node ../../scripts/generate-api-report.mjs --check",
+    "generate:api-report": "node ../../scripts/generate-api-report.mjs --write",
+    "lint": "tsc --noEmit --pretty false && npm run check:api-report"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.1",

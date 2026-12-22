@@ -16,7 +16,9 @@
     "test:run": "node ../../node_modules/vitest/vitest.mjs run",
     "test:coverage:built": "node ../../node_modules/vitest/vitest.mjs run --coverage --coverage.reporter=text-summary --coverage.reporter=json-summary --coverage.reporter=lcov",
     "test:coverage": "npm run build -w @usejunior/docx-compare && npm run test:coverage:built --",
-    "lint": "tsc --noEmit"
+    "check:api-report": "node ../../scripts/generate-api-report.mjs --check",
+    "generate:api-report": "node ../../scripts/generate-api-report.mjs --write",
+    "lint": "tsc --noEmit && npm run check:api-report"
   },
   "dependencies": {
     "@markdoc/markdoc": "^0.5.0",

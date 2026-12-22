@@ -6,6 +6,22 @@ Every export of the package root and of each subpath, with its full
 signature or members. A change to this file is a change to the public
 surface: review it as one.
 
+package.json "exports", as written:
+
+- `.` [node > types] → `./dist/node.d.ts`
+- `.` [node > default] → `./dist/node.js`
+- `.` [types] → `./dist/index.d.ts`
+- `.` [default] → `./dist/index.js`
+- `./node` [types] → `./dist/node.d.ts`
+- `./node` [default] → `./dist/node.js`
+- `./markdoc` [types] → `./dist/markdoc.d.ts`
+- `./markdoc` [default] → `./dist/markdoc.js`
+- `./package.json` → `./package.json`
+
+Entries, from package.json "exports": `.`, `./node`, `./markdoc`.
+
+Wildcard exports: none.
+
 Exports: 96
 
 ## `AncillaryBindingLocator` (interface)
@@ -106,13 +122,13 @@ AncillaryBindingLocator | AncillaryFieldLocator | AncillaryHeaderFooterStoryLoca
 extends ComparisonError
 constructor(issues: Array<AncillaryStorySafetyIssue>, cause?: unknown): AncillaryStorySafetyError
 cause?: unknown
-message: string
-name: string
 readonly code: string
 readonly detail?: unknown
 readonly family: ComparisonErrorFamily
 readonly hint?: string | undefined
 readonly issues: Array<AncillaryStorySafetyIssue>
+message: string
+name: string
 stack?: string | undefined
 ```
 
@@ -236,12 +252,12 @@ degradations: Array<ComparisonDegradation>
 extends Error
 constructor(message: string, options: ComparisonErrorOptions): ComparisonError
 cause?: unknown
-message: string
-name: string
 readonly code: string
 readonly detail?: unknown
 readonly family: ComparisonErrorFamily
 readonly hint?: string | undefined
+message: string
+name: string
 stack?: string | undefined
 ```
 
@@ -273,12 +289,12 @@ hint?: string | undefined
 extends ComparisonError
 constructor(code: string, message: string, options?: { hint?: string | undefined; detail?: unknown; cause?: unknown; }): ComparisonInputError
 cause?: unknown
-message: string
-name: string
 readonly code: string
 readonly detail?: unknown
 readonly family: ComparisonErrorFamily
 readonly hint?: string | undefined
+message: string
+name: string
 stack?: string | undefined
 ```
 
@@ -288,12 +304,12 @@ stack?: string | undefined
 extends ComparisonError
 constructor(cause: unknown): ComparisonInternalError
 cause?: unknown
-message: string
-name: string
 readonly code: string
 readonly detail?: unknown
 readonly family: ComparisonErrorFamily
 readonly hint?: string | undefined
+message: string
+name: string
 stack?: string | undefined
 ```
 
@@ -322,12 +338,12 @@ revised: number
 extends ComparisonError
 constructor(message: string, options?: { detail?: unknown; }): ComparisonTimeoutError
 cause?: unknown
-message: string
-name: string
 readonly code: string
 readonly detail?: unknown
 readonly family: ComparisonErrorFamily
 readonly hint?: string | undefined
+message: string
+name: string
 stack?: string | undefined
 ```
 
@@ -349,14 +365,14 @@ Readonly<ComparisonLimits>
 extends ComparisonInputError
 constructor(paragraphs: ComparisonParagraphCounts, limit: number, documentParagraphs?: ComparisonParagraphCounts): DocumentTooLargeError
 cause?: unknown
-message: string
-name: string
 readonly code: string
 readonly detail?: unknown
 readonly documentParagraphs: ComparisonParagraphCounts
 readonly family: ComparisonErrorFamily
 readonly hint?: string | undefined
 readonly limit: number
+message: string
+name: string
 readonly paragraphs: ComparisonParagraphCounts
 stack?: string | undefined
 ```
@@ -433,12 +449,12 @@ isChoiceSatisfiable?: ((choice: Element, requires: readonly RequiredNamespace[])
 extends ComparisonError
 constructor(reason: string): NoteDefinitionComparisonDeclinedError
 cause?: unknown
-message: string
-name: string
 readonly code: string
 readonly detail?: unknown
 readonly family: ComparisonErrorFamily
 readonly hint?: string | undefined
+message: string
+name: string
 stack?: string | undefined
 ```
 
@@ -507,8 +523,6 @@ rejectText: boolean
 extends ComparisonError
 constructor(options: { checks: TaggedPublicationSafetyChecks; failedChecks: Array<TaggedPublicationSafetyCheckName>; failureDetails?: ReconstructionSafetyFailureDetails | undefined; firstDiffSummary?: ReconstructionSafetyFailureSummary | undefined; formattingFidelity: ProjectedFormattingFidelity; }): TaggedPublicationSafetyError
 cause?: unknown
-message: string
-name: string
 readonly checks: TaggedPublicationSafetyChecks
 readonly code: string
 readonly detail?: unknown
@@ -518,6 +532,8 @@ readonly family: ComparisonErrorFamily
 readonly firstDiffSummary?: ReconstructionSafetyFailureSummary | undefined
 readonly formattingFidelity: ProjectedFormattingFidelity
 readonly hint?: string | undefined
+message: string
+name: string
 stack?: string | undefined
 ```
 
@@ -640,14 +656,14 @@ story: "body"
 extends ComparisonError
 constructor(change: "insert" | "delete", container: "sdt" | "customXml", partPath?: string): UnsupportedBlockContainerRevisionError
 cause?: unknown
-message: string
-name: string
 readonly change: "insert" | "delete"
 readonly code: string
 readonly container: "sdt" | "customXml"
 readonly detail?: unknown
 readonly family: ComparisonErrorFamily
 readonly hint?: string | undefined
+message: string
+name: string
 readonly partPath: string
 stack?: string | undefined
 ```
@@ -658,8 +674,6 @@ stack?: string | undefined
 extends ComparisonError
 constructor(feature: UnsupportedTableTopologyFeature, tableIndex: number, rowIndex?: number | undefined, cellIndex?: number | undefined, columnIndex?: number | undefined, projectionMismatch?: TableProjectionMismatch | undefined, cause?: unknown): UnsupportedTableTopologyComparisonError
 cause?: unknown
-message: string
-name: string
 readonly cellIndex?: number | undefined
 readonly code: string
 readonly columnIndex?: number | undefined
@@ -667,11 +681,13 @@ readonly detail?: unknown
 readonly family: ComparisonErrorFamily
 readonly feature: UnsupportedTableTopologyFeature
 readonly hint?: string | undefined
+message: string
+name: string
 readonly partPath: "word/document.xml"
 readonly projectionMismatch?: TableProjectionMismatch | undefined
 readonly rowIndex?: number | undefined
-readonly tableIndex: number
 stack?: string | undefined
+readonly tableIndex: number
 ```
 
 ## `UnsupportedTextBoxRevisionError` (class)
@@ -680,13 +696,13 @@ stack?: string | undefined
 extends ComparisonError
 constructor(changes: Array<TextBoxRevisionChange>): UnsupportedTextBoxRevisionError
 cause?: unknown
-message: string
-name: string
 readonly changes: Array<TextBoxRevisionChange>
 readonly code: string
 readonly detail?: unknown
 readonly family: ComparisonErrorFamily
 readonly hint?: string | undefined
+message: string
+name: string
 stack?: string | undefined
 ```
 
@@ -869,6 +885,12 @@ stack?: string | undefined
 ```ts
 (text1: string, text2: string, caseInsensitive?: boolean): number
 ```
+
+# Subpath `./node`
+
+Re-exports every export of `.` (listed above) except 0, and adds 0.
+
+Exports: 0
 
 # Subpath `./markdoc`
 
