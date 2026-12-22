@@ -26,7 +26,7 @@
 
 import { childElements, findAllByTagName } from '@usejunior/docx-core';
 import { REVISION_WRAPPER_ELEMENT_NAME_SET } from '@usejunior/docx-core/revisions';
-import { isWordSaveMarker } from './wordSaveMarkers.js';
+import { isRsidAttribute, isWordSaveMarker } from './wordSaveMarkers.js';
 import { parseDocumentXml, serializeToXml } from './xmlToWmlElement.js';
 import {
   acceptAllChanges,
@@ -43,8 +43,7 @@ const EXCLUDED_PROPERTY_CHILDREN = new Set(['rPr', 'pPrChange', 'sectPr']);
 
 function canonicalElement(element: Element): string {
   const attributes = Array.from(element.attributes)
-    .filter((attribute) => !attribute.name.startsWith('xmlns') &&
-      !/^rsid/u.test(attribute.localName ?? attribute.name))
+    .filter((attribute) => !attribute.name.startsWith('xmlns') && !isRsidAttribute(attribute))
     .map((attribute) => `${attribute.namespaceURI ?? ''}:${attribute.localName ?? attribute.name}=${attribute.value}`)
     .sort();
   const children = childElements(element as never)
