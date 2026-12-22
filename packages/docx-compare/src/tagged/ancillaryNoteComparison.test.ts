@@ -8,7 +8,7 @@ const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const serializer = new XMLSerializer();
 
 function definition(runs: string[]): Element {
-  const runXml = runs.map((text) => `<w:r><w:t>${text}</w:t></w:r>`).join('');
+  const runXml = runs.map((text) => `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`).join('');
   return parseXml(
     `<w:footnote xmlns:w="${W_NS}" w:id="1"><w:p>${runXml}</w:p></w:footnote>`,
   ).documentElement;

@@ -23,9 +23,9 @@
  * imports the renumbered definition — each anchor resolves to the content it
  * was authored against, in both reconstruction modes.
  *
- * IDs whose definitions are content-identical on both sides are left alone so
- * their anchors still match as unchanged content (no duplicate definitions),
- * which keeps the common derived-document case byte-stable.
+ * IDs whose definitions are the same on both sides (`sameDefinition`) are left
+ * alone so their anchors still match as unchanged content (no duplicate
+ * definitions), which keeps the common derived-document case stable.
  *
  * Comment ancillary parts have a second collision axis: commentsExtended.xml
  * and commentsIds.xml are keyed by the w14:paraId on comment-content
@@ -39,8 +39,10 @@
 
 import { XMLSerializer } from '@xmldom/xmldom';
 import { parseXml } from '@usejunior/docx-core';
-import type { DocxArchive } from '@usejunior/docx-core';
+import type { DocxArchive, WmlElement } from '@usejunior/docx-core';
 import { isReservedNoteEntry } from './reservedNoteEntry.js';
+import { readingSignature } from './runContent.js';
+import { scopeIndependentNoteCopy } from './compatibilityAttributes.js';
 import { serializeWithoutWordSaveMarkers } from './wordSaveMarkers.js';
 
 const serializer = new XMLSerializer();
@@ -178,6 +180,48 @@ function resolvedRelationshipTargets(entry: Element, relationships: Map<string, 
     }
   }
   return JSON.stringify(resolved);
+}
+
+/**
+ * Whether two definitions under one id are the same definition, so their
+ * anchors can match as unchanged content.
+ *
+ * Two notes are the same when they read the same (`readingSignature`): the
+ * same text, formatting, structure and attributes, whatever Word rewrote on
+ * save (the `w:rsid*` and `w14:paraId`/`textId` ids, `w:proofErr`,
+ * `w:lastRenderedPageBreak`) and wherever runs of one formatting are divided.
+ * Anything else that differs, even only as written, makes them different: a
+ * note bound to the wrong reference is worse than a needless renumber, which
+ * only ships both definitions as a deleted and an inserted reference. What
+ * their scope decides is read too (`scopeIndependentNoteCopy`): their
+ * markup-compatibility lists by the namespaces they name, as an `mc:Choice`
+ * whose prefix is bound elsewhere shows other content. When that copy cannot
+ * be read, because a list names a prefix bound to nothing or white space is
+ * preserved above a text element, the notes are compared as written, less
+ * Word's save markers, as comments are: identical notes stay the same note.
+ *
+ * A comment is compared as written, less Word's save markers. Its
+ * `w14:paraId` keys the rows of the comment ancillary parts, so it is not
+ * save data here.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.11.10
+ * @conformance ECMA-376 edition 5, Part 1 § 17.11.14
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.25
+ * @see https://github.com/UseJunior/safe-docx/issues/1980
+ */
+function sameDefinition(original: Element, revised: Element, isNote: boolean): boolean {
+  return isNote
+    ? sameNoteReading(original, revised)
+    : serializeWithoutWordSaveMarkers(original) === serializeWithoutWordSaveMarkers(revised);
+}
+
+function sameNoteReading(original: Element, revised: Element): boolean {
+  const originalCopy = scopeIndependentNoteCopy(original);
+  const revisedCopy = scopeIndependentNoteCopy(revised);
+  if (originalCopy === null || revisedCopy === null) {
+    return serializeWithoutWordSaveMarkers(original) === serializeWithoutWordSaveMarkers(revised);
+  }
+  return readingSignature(originalCopy as WmlElement) === readingSignature(revisedCopy as WmlElement);
 }
 
 /** Whether a note anchors any comment whose definition differs between the sides. */
@@ -332,15 +376,8 @@ export async function renumberCollidingAuxiliaryIds(
       // Reserved entries are never cited and settings.xml names them by id;
       // renumbering one leaves that id dangling.
       if (isReservedNoteEntry(originalEntry) || isReservedNoteEntry(revisedEntry)) continue;
-      // Both parts went through the same parse, so serialization, less the
-      // markers Word rewrites on every save, is a
-      // canonical-enough content identity. xmldom preserves source attribute
-      // order, so two byte-different but semantically identical entries DO
-      // mismatch — intentionally accepted: a false mismatch only costs an
-      // unnecessary renumber (both definitions ship as a delete/insert
-      // anchor pair), never a wrong binding.
       if (
-        serializeWithoutWordSaveMarkers(originalEntry) === serializeWithoutWordSaveMarkers(revisedEntry) &&
+        sameDefinition(originalEntry, revisedEntry, isNote) &&
         !(isNote && (
           bindsAnyComment(originalEntry, collidingCommentIds) ||
           resolvedRelationshipTargets(originalEntry, originalRels) !==

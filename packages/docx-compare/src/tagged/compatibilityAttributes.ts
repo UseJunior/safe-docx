@@ -6,6 +6,7 @@
  * @see https://github.com/UseJunior/safe-docx/issues/1984
  */
 
+import { OOXML } from '@usejunior/docx-core';
 import { MC_NAMESPACE } from '../markupCompatibility.js';
 import { isParagraphSessionId } from './wordSaveMarkers.js';
 
@@ -27,6 +28,66 @@ export function isPrefixListAttribute(element: Element, attribute: Attr): boolea
   // mc:Choice carries Requires unqualified.
   return !attribute.namespaceURI && element.namespaceURI === MC_NAMESPACE && element.localName === 'Choice' &&
     (attribute.localName ?? attribute.name) === 'Requires';
+}
+
+const XML_NAMESPACE = 'http://www.w3.org/XML/1998/namespace';
+
+/** The elements whose own `xml:space` a note signature reads (`readingSignature`). */
+const TEXT_ELEMENTS = new Set(['t', 'delText', 'instrText', 'delInstrText']);
+
+const setsWhiteSpaceBeyondText = (element: Element): boolean =>
+  element.hasAttributeNS(XML_NAMESPACE, 'space') &&
+  !(element.namespaceURI === OOXML.W_NS && TEXT_ELEMENTS.has(element.localName));
+
+/**
+ * A copy of a note `root` whose signature reads as the note does where it
+ * sits, or null when a signature cannot tell that, so the caller compares the
+ * notes as written. A signature leaves declarations out and reads
+ * `xml:space` only on a text element, so two things in scope would escape it:
+ *
+ * - Markup-compatibility lists (an `mc:Choice`'s `Requires`, `mc:Ignorable`,
+ *   `mc:ProcessContent`, `mc:MustUnderstand`). A reader shows an `mc:Choice`
+ *   only when it understands the namespaces its prefixes are bound to, and
+ *   reads each list as a set (Part 3 §7.2 to §7.4, §7.6, §9.3), so two notes
+ *   whose lists are written alike can show different content, and two that
+ *   spell a namespace with other prefixes show the same. In the copy each list
+ *   names those namespaces as a sorted set; null when one names a prefix bound
+ *   to nothing. The prefixes are looked up on `root` itself, so it must sit in
+ *   its part; on a detached copy a prefix its part root binds reads as bound
+ *   to nothing. The `xml` prefix is always bound (Namespaces in XML §3),
+ *   though a DOM lookup finds it only when a document declares it.
+ * - White-space handling set above a text element. `xml:space` applies to an
+ *   element's content and is inherited (XML 1.0 §2.10), so a `preserve` on a
+ *   paragraph, an `mc:Fallback` or the notes part root decides whether a
+ *   space in a run shows. Null when an element in the note other than a text
+ *   element, or an ancestor of the note in its part, carries it; a detached
+ *   copy has no ancestors to check.
+ *
+ * @see https://github.com/UseJunior/safe-docx/issues/1980
+ */
+export function scopeIndependentNoteCopy(root: Element): Element | null {
+  for (let node = root.parentNode; node && node.nodeType === 1; node = node.parentNode) {
+    if ((node as Element).hasAttributeNS(XML_NAMESPACE, 'space')) return null;
+  }
+  const copy = root.cloneNode(true) as Element;
+  const originals = elementsOf(root);
+  const copies = elementsOf(copy);
+  for (let index = 0; index < originals.length; index++) {
+    const element = originals[index]!;
+    if (setsWhiteSpaceBeyondText(element)) return null;
+    for (const attribute of Array.from(element.attributes)) {
+      if (!isPrefixListAttribute(element, attribute)) continue;
+      const names = new Set<string>();
+      for (const token of prefixListTokens(attribute.value)) {
+        const [prefix = '', ...rest] = token.split(':');
+        const namespace = prefix === 'xml' ? XML_NAMESPACE : element.lookupNamespaceURI(prefix);
+        if (!namespace) return null;
+        names.add(`{${namespace}}${rest.join(':')}`);
+      }
+      copies[index]!.setAttributeNS(attribute.namespaceURI, attribute.name, [...names].sort().join(' '));
+    }
+  }
+  return copy;
 }
 
 function resolvedMarkupCompatibilityValue(element: Element, value: string): string {

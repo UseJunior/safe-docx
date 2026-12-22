@@ -1,7 +1,7 @@
 import { XMLSerializer } from '@xmldom/xmldom';
 import { childElements, type WmlElement } from '@usejunior/docx-core';
 import { joinShownText } from './runContent.js';
-import { contentChildren } from './wordSaveMarkers.js';
+import { contentChildren, isRsidAttribute } from './wordSaveMarkers.js';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -199,7 +199,7 @@ const serializer = new XMLSerializer();
  */
 function layeredRunSignature(run: WmlElement, record: WmlElement, snapshot: WmlElement): string {
   const attributes = Array.from(run.attributes)
-    .filter((attribute) => !(attribute.localName ?? '').startsWith('rsid'))
+    .filter((attribute) => !isRsidAttribute(attribute))
     .map((attribute) => `${attribute.name}=${attribute.value}`).sort().join(' ');
   const properties = record.parentNode as WmlElement;
   const revised = childElements(properties).filter((child) => child !== record)
