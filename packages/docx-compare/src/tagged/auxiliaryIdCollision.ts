@@ -42,6 +42,7 @@ import { parseXml } from '@usejunior/docx-core';
 import type { DocxArchive, WmlElement } from '@usejunior/docx-core';
 import { isReservedNoteEntry } from './reservedNoteEntry.js';
 import { readingSignature } from './runContent.js';
+import { withPrefixListsResolved } from './compatibilityAttributes.js';
 import { serializeWithoutWordSaveMarkers } from './wordSaveMarkers.js';
 
 const serializer = new XMLSerializer();
@@ -191,7 +192,10 @@ function resolvedRelationshipTargets(entry: Element, relationships: Map<string, 
  * `w:lastRenderedPageBreak`) and wherever runs of one formatting are divided.
  * Anything else that differs, even only as written, makes them different: a
  * note bound to the wrong reference is worse than a needless renumber, which
- * only ships both definitions as a deleted and an inserted reference.
+ * only ships both definitions as a deleted and an inserted reference. Their
+ * markup-compatibility lists are read by the namespaces they name
+ * (`withPrefixListsResolved`): `readingSignature` leaves declarations out, and
+ * an `mc:Choice` whose prefix is bound elsewhere shows other content.
  *
  * A comment is compared as written, less Word's save markers. Its
  * `w14:paraId` keys the rows of the comment ancillary parts, so it is not
@@ -204,8 +208,15 @@ function resolvedRelationshipTargets(entry: Element, relationships: Map<string, 
  */
 function sameDefinition(original: Element, revised: Element, isNote: boolean): boolean {
   return isNote
-    ? readingSignature(original as WmlElement) === readingSignature(revised as WmlElement)
+    ? sameNoteReading(original, revised)
     : serializeWithoutWordSaveMarkers(original) === serializeWithoutWordSaveMarkers(revised);
+}
+
+function sameNoteReading(original: Element, revised: Element): boolean {
+  const originalCopy = withPrefixListsResolved(original);
+  const revisedCopy = withPrefixListsResolved(revised);
+  return originalCopy !== null && revisedCopy !== null &&
+    readingSignature(originalCopy as WmlElement) === readingSignature(revisedCopy as WmlElement);
 }
 
 /** Whether a note anchors any comment whose definition differs between the sides. */

@@ -403,13 +403,15 @@ export async function buildDocxWithDefaultStoryXml(
  * note 1 with `noteInnerXml` (the children of the `w:footnote` or `w:endnote`).
  * `buildSyntheticDocx` escapes its note text; this builder takes raw XML.
  * `noteHyperlinkRels` gives the notes part hyperlink relationships, and its
- * root the `r` prefix, so an `r:id` in the note resolves.
+ * root the `r` prefix, so an `r:id` in the note resolves. `notesRootNamespaces`
+ * declares further prefixes on the notes part root, as Word declares them.
  */
 export async function buildDocxWithNoteXml(
   bodyXml: string,
   kind: 'footnote' | 'endnote',
   noteInnerXml: string,
   noteHyperlinkRels: readonly HyperlinkRelFixture[] = [],
+  notesRootNamespaces: Readonly<Record<string, string>> = {},
 ): Promise<Buffer> {
   const relationshipsNs = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
   const reference = `<w:r><w:${kind}Reference w:id="1"/></w:r>`;
@@ -432,7 +434,8 @@ export async function buildDocxWithNoteXml(
   if (noteHyperlinkRels.length > 0) {
     zip.file(`word/_rels/${part}.rels`, hyperlinkRelationshipsXml(noteHyperlinkRels), { createFolders: false });
   }
-  const rootPrefixes = noteHyperlinkRels.length > 0 ? ` xmlns:r="${relationshipsNs}"` : '';
+  const rootPrefixes = (noteHyperlinkRels.length > 0 ? ` xmlns:r="${relationshipsNs}"` : '') +
+    Object.entries(notesRootNamespaces).map(([prefix, uri]) => ` xmlns:${prefix}="${escapeXmlAttr(uri)}"`).join('');
   zip.file(
     `word/${part}`,
     `<?xml version="1.0"?><w:${kind}s xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"${rootPrefixes}>`

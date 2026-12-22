@@ -10,6 +10,7 @@ import { buildTaggedTreePublication } from './taggedTreeShadow.js';
 import { refuseUnreportedBlockContainer } from './unrepresentedChanges.js';
 import type { RevisionGroupingPolicy, UnrepresentedChange } from '../compare-types.js';
 import { readingSignature } from './runContent.js';
+import { withPrefixListsResolved } from './compatibilityAttributes.js';
 import {
   backfillParentReferences,
   findBody,
@@ -20,6 +21,7 @@ import { appendAll } from '@usejunior/docx-core';
 
 const serializer = new XMLSerializer();
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+const XMLNS_NS = 'http://www.w3.org/2000/xmlns/';
 
 export interface NoteDefinitionComparisonOptions {
   author: string;
@@ -39,7 +41,8 @@ export interface NoteDefinitionComparisonOptions {
   revisionGrouping?: RevisionGroupingPolicy;
 }
 
-function namespaceAttributes(entry: Element): string {
+/** The namespace declarations in scope at `entry`, nearest first. */
+function namespaceDeclarations(entry: Element): Map<string, string> {
   const declarations = new Map<string, string>();
   let current: Element | null = entry;
   while (current) {
@@ -51,6 +54,11 @@ function namespaceAttributes(entry: Element): string {
     }
     current = current.parentNode?.nodeType === 1 ? current.parentNode as Element : null;
   }
+  return declarations;
+}
+
+function namespaceAttributes(entry: Element): string {
+  const declarations = namespaceDeclarations(entry);
   if (!declarations.has('xmlns:w')) declarations.set('xmlns:w', W_NS);
   return [...declarations]
     .map(([name, value]) => ` ${name}="${value.replaceAll('&', '&amp;').replaceAll('"', '&quot;')}"`)
@@ -84,14 +92,31 @@ function definitionBlocks(xml: string): Element[] {
  * What a definition reads as, apart from its own `w:id`
  * (`readingSignature`): its text, white space shown or not, structure,
  * formatting and every attribute that is not save data, so hyperlinks, fields,
- * comment anchors and content-control properties count too.
+ * comment anchors and content-control properties count too. Its
+ * markup-compatibility lists count by the namespaces they name
+ * (`withPrefixListsResolved`); null when one names a prefix bound to nothing.
  *
  * @see https://github.com/UseJunior/safe-docx/issues/1980
  */
-function definitionReading(entry: Element): string {
-  const copy = entry.cloneNode(true) as Element;
+function definitionReading(entry: Element): string | null {
+  const copy = withPrefixListsResolved(entry);
+  if (!copy) return null;
   copy.removeAttributeNS(W_NS, 'id');
   return readingSignature(copy as WmlElement);
+}
+
+/**
+ * A copy of a note definition that still reads as it did in its notes part:
+ * it declares every namespace in scope there. A prefix in a
+ * markup-compatibility list, such as an `mc:Choice`'s `Requires`, is read by
+ * the namespace it is bound to, and Word binds them on the notes part root.
+ *
+ * @see https://github.com/UseJunior/safe-docx/issues/1980
+ */
+export function copyDefinition(entry: Element): Element {
+  const copy = entry.cloneNode(true) as Element;
+  for (const [name, value] of namespaceDeclarations(entry)) copy.setAttributeNS(XMLNS_NS, name, value);
+  return copy;
 }
 
 /**
@@ -131,7 +156,11 @@ export function compareNoteDefinitions(
   const revisedXml = prepareDefinition(revisedEntry);
   // Definitions that read the same need no comparison, and only those: one
   // whose only difference is white space coming to show still differs.
-  if (definitionReading(originalEntry) === definitionReading(revisedEntry)) return definitionBlocks(revisedXml);
+  // A definition whose lists name a prefix bound to nothing in its scope has
+  // no reading here, as a detached copy's root-bound prefixes do; it is
+  // compared in full.
+  const originalReading = definitionReading(originalEntry);
+  if (originalReading !== null && originalReading === definitionReading(revisedEntry)) return definitionBlocks(revisedXml);
   const publication = buildTaggedTreePublication({
     originalXml,
     revisedXml,

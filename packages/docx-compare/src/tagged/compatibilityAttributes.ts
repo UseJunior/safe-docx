@@ -29,6 +29,48 @@ export function isPrefixListAttribute(element: Element, attribute: Attr): boolea
     (attribute.localName ?? attribute.name) === 'Requires';
 }
 
+const XML_NAMESPACE = 'http://www.w3.org/XML/1998/namespace';
+
+/**
+ * A copy of `root` in which every markup-compatibility list (an `mc:Choice`'s
+ * `Requires`, `mc:Ignorable`, `mc:ProcessContent`, `mc:MustUnderstand`)
+ * names the namespaces its prefixes are bound to in `root`'s scope, as a
+ * sorted set, or null when one names a prefix bound to nothing.
+ *
+ * A reader shows an `mc:Choice` only when it understands the namespaces its
+ * prefixes are bound to, and reads each list as a set (Part 3 §7.2 to §7.4,
+ * §7.6, §9.3). Two notes whose lists are written alike can therefore show
+ * different content, and two that spell a namespace with other prefixes show
+ * the same. A note signature, which leaves declarations out, reads this copy
+ * instead (#1980). The prefixes are looked up on `root` itself, so it must sit
+ * in its part; on a detached copy a prefix its part root binds reads as bound
+ * to nothing, and the caller then compares in full. The `xml` prefix is
+ * always bound (Namespaces in XML §3), though a DOM lookup finds it only when
+ * a document declares it.
+ *
+ * @see https://github.com/UseJunior/safe-docx/issues/1980
+ */
+export function withPrefixListsResolved(root: Element): Element | null {
+  const copy = root.cloneNode(true) as Element;
+  const originals = elementsOf(root);
+  const copies = elementsOf(copy);
+  for (let index = 0; index < originals.length; index++) {
+    const element = originals[index]!;
+    for (const attribute of Array.from(element.attributes)) {
+      if (!isPrefixListAttribute(element, attribute)) continue;
+      const names = new Set<string>();
+      for (const token of prefixListTokens(attribute.value)) {
+        const [prefix = '', ...rest] = token.split(':');
+        const namespace = prefix === 'xml' ? XML_NAMESPACE : element.lookupNamespaceURI(prefix);
+        if (!namespace) return null;
+        names.add(`{${namespace}}${rest.join(':')}`);
+      }
+      copies[index]!.setAttributeNS(attribute.namespaceURI, attribute.name, [...names].sort().join(' '));
+    }
+  }
+  return copy;
+}
+
 function resolvedMarkupCompatibilityValue(element: Element, value: string): string {
   return prefixListTokens(value).map((token) => {
     const [prefix = '', ...rest] = token.split(':');
