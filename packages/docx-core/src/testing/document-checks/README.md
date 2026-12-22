@@ -1,11 +1,11 @@
 # Document checks
 
-Three checks that take any Word document's bytes and report one result each.
+Five checks that take any Word document's bytes and report one result each.
 They run over every Word document in the repository on each docx-core test
 run (`src/integration/document-checks.test.ts`) and over the external
 test-document set with `scripts/run_document_checks.ts`.
 
-## The three checks
+## The five checks
 
 1. **Round trip.** Load the document, save it with no edits
    (`toBuffer({ cleanBookmarks: true, minimalReserialization: true })`, the
@@ -38,6 +38,32 @@ test-document set with `scripts/run_document_checks.ts`.
    headers and footers, and none of the tracked-change elements accept
    resolves may remain.
 3. **Reject all.** The same with the opposite reading and `rejectChanges()`.
+4. **Session round trip.** The first check never prepares the document for
+   editing, but every MCP session does: opening one merges runs and adds
+   paragraph bookmarks, and saving is meant to undo both. This check opens the
+   document that way, makes no edit, saves it each way the MCP `save` tool can
+   and compares the packages by the rules of check 1. The three outputs are the
+   tracked and the clean file of a session with an AI author, and the file of a
+   session without one (untracked).
+5. **Session edit.** Opens the document as check 4 does and replaces one word
+   in the first body paragraph that accepts the edit: tracked in one copy,
+   untracked in another. It then reads all three outputs. Untracked: the
+   new word must be in its XML once and, with the old word put back, Accept All
+   must read as it does for the source. Tracked: Reject All must read as the
+   source and Accept All as the untracked file. Clean: it must read as the
+   untracked file both ways, so no tracked change of the edit is left in it.
+   In each, everything outside the edited paragraph must be equal to the source
+   by the rules of check 1. A paragraph whose first word the product declines
+   with a coded error is passed over, and so is a word with a note reference
+   inside it; an uncoded error is an `error`. When the first word of every
+   paragraph is declined, the result is the first refusal.
+
+What the session checks do not cover: how many paragraphs were passed over
+before one accepted the edit; edits to a header, footer or note; the check each
+tracked edit gets before it is applied and the validation `save` runs, both of
+which live in docx-mcp; the second, `preserveOriginalBookmarks` file that a
+session without an AI author writes for `save_format: both`; and the formatting
+of the edited paragraph itself.
 
 Stories compared: the main document, each header and footer referenced from
 a section that survives the reading (see "Sections, notes and comments per
@@ -75,12 +101,12 @@ those documents report `revision-markup-remains` or an earlier class.
 | `fail` | the property does not hold | `status`, `reason` |
 | `refused` | the product declined with a coded or typed error | `status`, `code` |
 | `error` | the product (or the harness reader) threw an uncoded error | `status`, `errorName` |
-| `not-applicable` | a format the DOCX checks do not target (`.odt`) | `status`, `reason` |
+| `not-applicable` | a format the DOCX checks do not target (`.odt`), or, for the session edit, nothing to edit (`no-text`, `no-editable-paragraph`; see below) | `status`, `reason` |
 | `timeout` | the runner's watchdog killed the document's process | `status` |
 
 `detail` and `message` are for people and are not stored. Failure reasons:
 
-- Round trip: `parts-added`, `parts-removed`, `binary-part-changed`,
+- Round trip and session round trip: `parts-added`, `parts-removed`, `binary-part-changed`,
   `xml-part-changed`, `reload-failed`.
 - Accept all / reject all, first that applies, in this order:
   `text-differs`, `paragraph-boundaries-differ`, `story-set-differs`,
@@ -99,6 +125,16 @@ those documents report `revision-markup-remains` or an earlier class.
   does; a table the input already holds without rows may stay.
   `w:numberingChange` is not a leftover-markup element: the product does not
   resolve it.
+- Session edit: any reason above. `edited-block-differs` is its own: the
+  edited paragraph is right and so is every other top-level block, but
+  something beside the paragraph in the same block (a table, a content
+  control or the paragraph around a text box) changed.
+
+When the session edit finds nothing to edit, the harness reads the source
+itself. `no-text`: the body holds no word of two or more letters or digits.
+The baseline does not record it (nearly half of the external set is such
+documents). `no-editable-paragraph`: the body
+holds a word and the product offered none; that is recorded.
 
 An `errorName` starting `HarnessRead:` means the product produced or accepted
 bytes the harness's own reader could not read. The runner exits non-zero when
@@ -111,8 +147,8 @@ the run completes, but a timeout depends on host load and is not a
 measurement: the runner lists such documents under a separate "incomplete"
 heading and exits non-zero. A results file from a run with any timeout must
 not be used as a baseline. A worker reply is recorded only if it carries the
-expected SHA-256 and an outcome with a known status for each of `roundTrip`,
-`acceptAll` and `rejectAll`; anything else is `HarnessReplyMismatch`. A
+expected SHA-256 and an outcome with a known status for every name in
+`CHECK_NAMES`; anything else is `HarnessReplyMismatch`. A
 failure to send a document to a worker over IPC is `HarnessSendFailed`. Both
 are harness failures: listed, and the run exits non-zero.
 
@@ -130,10 +166,10 @@ What it holds:
 - `inRepo`: the SHA-256 of every in-repo document, so adding or removing one
   shows up as a baseline change.
 - `exceptions`: every document, by SHA-256, with at least one check that does
-  not pass, with the stable result of all three checks and either the
+  not pass, with the stable result of every check and either the
   `issue` that tracks it or the `intended` reason it is correct (Strict-format
   refusals, the `.odt` file). Every covered document not listed here passes
-  all three checks.
+  every check, or has no text for the session edit (`no-text`).
 - `unstable`: documents whose result varies from run to run, with the
   results allowed per check and the issue that tracks the variation. A
   document listed here is never also an exception.
@@ -308,10 +344,10 @@ harness follows the product here; none has been checked against Word yet.
 A flat-OPC file holds a whole Word package in one XML file (root
 `pkg:package`, one `pkg:part` per part). `flat-opc.ts` unpacks it into a ZIP
 package in memory (synthesized `[Content_Types].xml`, deterministic member
-order and timestamps), and the three checks run on that package as on any
+order and timestamps), and the checks run on that package as on any
 `.docx`. A round-trip result for such a file therefore describes the package
 after unpacking, not the original XML file. A file that cannot be unpacked
-gives `HarnessRead:FlatOpc` for all three checks.
+gives `HarnessRead:FlatOpc` for every check.
 
 Flat-OPC unpacking gives each part root every namespace declaration in
 scope from `pkg:xmlData`, `pkg:part` and `pkg:package` that it does not

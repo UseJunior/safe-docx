@@ -3,8 +3,8 @@
  * Word document in the repository, plus unit tests of the harness's
  * independent revision reader and its outcome mapping.
  *
- * This file asserts that each document yields a well-formed record for all
- * three checks and that the run never throws; document-checks-baseline.test.ts
+ * This file asserts that each document yields a well-formed record for every
+ * check and that the run never throws; document-checks-baseline.test.ts
  * compares the records with the recorded baseline (#1908).
  */
 import { readFileSync, statSync } from 'node:fs';
@@ -215,7 +215,7 @@ const sdtBlock = (inner: string): string => `<w:sdt><w:sdtPr><w:id w:val="7"/></
 const headerXml = (text: string): string => `<w:hdr xmlns:w="${W}">${p(r(text))}</w:hdr>`;
 const HEADER_CT = 'application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml';
 
-/** Run all three checks end to end; every one must pass. */
+/** Run the round-trip, accept-all and reject-all checks end to end; each must pass. */
 async function expectAllChecksPass(docx: Uint8Array): Promise<void> {
   expect(await runAcceptAllCheck(docx)).toEqual({ status: 'pass' });
   expect(await runRejectAllCheck(docx)).toEqual({ status: 'pass' });
@@ -576,7 +576,7 @@ describe('document checks — flat OPC', () => {
     `<pkg:part pkg:name="/word/media/blob.bin" pkg:contentType="application/octet-stream" pkg:compression="store"><pkg:binaryData>AQID\nBA==</pkg:binaryData></pkg:part>`,
   );
 
-  it('unpacks parts, synthesizes content types and passes all three checks', async () => {
+  it('unpacks parts, synthesizes content types and passes every check', async () => {
     const bytes = new TextEncoder().encode(FLAT);
     expect(looksLikeFlatOpc(bytes)).toBe(true);
     const zip = await flatOpcToZip(bytes);
@@ -586,10 +586,10 @@ describe('document checks — flat OPC', () => {
     expect([...unpacked.bytes.get('word/media/blob.bin')!]).toEqual([1, 2, 3, 4]);
     await expect(DocxDocument.load(zip)).resolves.toBeDefined();
     const record = await runDocumentChecks('2'.repeat(64), bytes, 'flat-opc');
-    expect(record.checks).toEqual({ roundTrip: { status: 'pass' }, acceptAll: { status: 'pass' }, rejectAll: { status: 'pass' } });
+    for (const name of CHECK_NAMES) expect(record.checks[name], name).toEqual({ status: 'pass' });
   });
 
-  it('reports malformed flat OPC as HarnessRead:FlatOpc for all three checks', async () => {
+  it('reports malformed flat OPC as HarnessRead:FlatOpc for every check', async () => {
     for (const bad of [pkg(''), pkg('<pkg:part pkg:name="/a.xml" pkg:contentType="application/xml"/>'), '<pkg:package']) {
       const record = await runDocumentChecks('3'.repeat(64), new TextEncoder().encode(bad), 'flat-opc');
       for (const name of CHECK_NAMES) expect(record.checks[name]).toMatchObject({ status: 'error', errorName: 'HarnessRead:FlatOpc' });

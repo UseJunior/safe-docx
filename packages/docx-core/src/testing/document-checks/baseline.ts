@@ -2,13 +2,14 @@
  * The recorded results of the document checks (baseline.json) and the
  * comparison of a run's results with them (#1908). See README.md.
  *
- * Every document the baseline covers passes all three checks unless it is
- * listed under `exceptions` (one recorded result per check) or `unstable`
- * (a list of allowed results per check). The covered documents are the
+ * Every document the baseline covers passes every check unless it is listed
+ * under `exceptions` (one recorded result per check) or `unstable` (a list of
+ * allowed results per check). A document without a word to edit needs no entry
+ * for that: see NO_TEXT in types.ts. The covered documents are the
  * in-repo documents listed under `inRepo` plus every document of the
  * external set that `documentSet` pins.
  */
-import { CHECK_NAMES, type CheckName, type StableOutcome } from './types.js';
+import { CHECK_NAMES, NO_TEXT, type CheckName, type StableOutcome } from './types.js';
 
 export const BASELINE_SCHEMA_VERSION = 1;
 
@@ -76,6 +77,11 @@ const PASS: StableOutcome = { status: 'pass' };
 
 const bySha = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
+/** A result that needs no entry: a pass, or an edit check on a document without text. */
+function needsNoEntry(outcome: StableOutcome): boolean {
+  return outcome.status === 'pass' || (outcome.status === 'not-applicable' && outcome.reason === NO_TEXT);
+}
+
 export function outcomeKey(outcome: StableOutcome): string {
   switch (outcome.status) {
     case 'pass': return 'pass';
@@ -127,6 +133,7 @@ export function compareWithBaseline(results: ResultsFile, baseline: Baseline, op
         }
         continue;
       }
+      if (!baseline.exceptions[doc.sha256] && needsNoEntry(actual)) continue;
       const expected = expectedOutcome(baseline, doc.sha256, check);
       if (outcomeKey(expected) !== outcomeKey(actual)) {
         diffs.push({ kind: 'changed', sha256: doc.sha256, check, baseline: expected, actual });
@@ -189,7 +196,7 @@ export function writeRefusals(results: ResultsFile, previous: Baseline | null): 
 }
 
 function exceptionFor(doc: ResultsFile['documents'][number], previous: Baseline | null): BaselineException | null {
-  if (CHECK_NAMES.every((c) => doc.checks[c].status === 'pass')) return null;
+  if (CHECK_NAMES.every((c) => needsNoEntry(doc.checks[c]))) return null;
   const checks = Object.fromEntries(CHECK_NAMES.map((c) => [c, doc.checks[c]])) as Record<CheckName, StableOutcome>;
   const prev = previous?.exceptions[doc.sha256];
   if (prev && sameChecks(prev.checks, checks)) {
@@ -296,7 +303,7 @@ export function baselineProblems(b: Baseline): string[] {
     if (!hex.test(sha)) problems.push(`${sha}: not a SHA-256`);
   }
   for (const [sha, e] of Object.entries(b.exceptions)) {
-    if (CHECK_NAMES.every((c) => e.checks[c]?.status === 'pass')) problems.push(`${sha}: exception passes every check`);
+    if (CHECK_NAMES.every((c) => e.checks[c] && needsNoEntry(e.checks[c]))) problems.push(`${sha}: exception passes every check`);
     const hasIssue = typeof e.issue === 'number' && e.issue > 0;
     const hasIntended = typeof e.intended === 'string' && e.intended.trim().length > 0;
     if (hasIssue === hasIntended) problems.push(`${sha}: needs exactly one of an issue number or an intended reason`);

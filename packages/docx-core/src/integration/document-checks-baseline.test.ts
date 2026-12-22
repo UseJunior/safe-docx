@@ -19,7 +19,7 @@ import {
   formatDifference,
   writeRefusals,
 } from '../testing/document-checks/baseline.js';
-import { CHECK_NAMES, type StableOutcome, stableOutcome } from '../testing/document-checks/types.js';
+import { CHECK_NAMES, type CheckName, type StableOutcome, stableOutcome } from '../testing/document-checks/types.js';
 import { IN_REPO_DOCUMENT_ROOTS, REPO_ROOT, VITEST_DOCUMENT_MAX_BYTES, dedupeDocuments, listInRepoDocuments, sha256Hex } from '../testing/document-checks/document-set.js';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import { hashMismatchRecord, runDocumentChecks } from '../testing/document-checks/run-document-checks.js';
@@ -30,7 +30,7 @@ const committed = JSON.parse(readFileSync(BASELINE_URL, 'utf8')) as Baseline;
 
 const sha = (c: string): string => c.repeat(64);
 const PASS: StableOutcome = { status: 'pass' };
-const all = (o: StableOutcome) => ({ roundTrip: o, acceptAll: o, rejectAll: o });
+const all = <T>(o: T) => Object.fromEntries(CHECK_NAMES.map((n) => [n, o])) as Record<CheckName, T>;
 const markup: StableOutcome = { status: 'fail', reason: 'revision-markup-remains' };
 
 function fixture(): Baseline {
@@ -38,9 +38,9 @@ function fixture(): Baseline {
     schemaVersion: 1,
     documentSet: { pinnedCommitSha: 'c0ffee', manifestSha256: 'feed', externalDocumentCount: 3 },
     inRepo: [sha('a')],
-    exceptions: { [sha('b')]: { checks: { roundTrip: PASS, acceptAll: markup, rejectAll: markup }, issue: 1916 } },
+    exceptions: { [sha('b')]: { checks: { ...all(PASS), acceptAll: markup, rejectAll: markup }, issue: 1916 } },
     unstable: {
-      [sha('c')]: { checks: { roundTrip: [PASS], acceptAll: [PASS, { status: 'error', errorName: 'RangeError' }], rejectAll: [PASS] }, issue: 1914 },
+      [sha('c')]: { checks: { ...all([PASS]), acceptAll: [PASS, { status: 'error', errorName: 'RangeError' }] }, issue: 1914 },
     },
   };
 }
@@ -48,8 +48,8 @@ function fixture(): Baseline {
 function results(overrides: Record<string, Partial<ResultsFile['documents'][number]['checks']>> = {}): ResultsFile {
   const base: ResultsFile['documents'] = [
     { sha256: sha('a'), checks: all(PASS) },
-    { sha256: sha('b'), checks: { roundTrip: PASS, acceptAll: markup, rejectAll: markup } },
-    { sha256: sha('c'), checks: { roundTrip: PASS, acceptAll: { status: 'error', errorName: 'RangeError' }, rejectAll: PASS } },
+    { sha256: sha('b'), checks: { ...all(PASS), acceptAll: markup, rejectAll: markup } },
+    { sha256: sha('c'), checks: { ...all(PASS), acceptAll: { status: 'error', errorName: 'RangeError' } } },
     { sha256: sha('d'), checks: all(PASS) },
   ];
   return { schemaVersion: 1, documents: base.map((d) => ({ ...d, checks: { ...d.checks, ...overrides[d.sha256] } })) };
@@ -66,6 +66,16 @@ describe('document checks — baseline comparison', () => {
     const diffs = compareWithBaseline(results({ [sha('d')]: { rejectAll: { status: 'error', errorName: 'TypeError' } } }), fixture(), full);
     expect(diffs).toEqual([{ kind: 'changed', sha256: sha('d'), check: 'rejectAll', baseline: PASS, actual: { status: 'error', errorName: 'TypeError' } }]);
     expect(formatDifference(diffs[0]!, () => 'sources/x/y.docx')).toBe('sources/x/y.docx dddddddddddd rejectAll: pass -> error:TypeError');
+  });
+
+  it('needs no entry for a document without text, and reports one whose text the product misses', () => {
+    const noText: StableOutcome = { status: 'not-applicable', reason: 'no-text' };
+    const missed: StableOutcome = { status: 'not-applicable', reason: 'no-editable-paragraph' };
+    const quiet = results({ [sha('d')]: { sessionEdit: noText } });
+    expect(compareWithBaseline(quiet, fixture(), full)).toEqual([]);
+    expect(buildBaseline(quiet, fixture(), fixture().documentSet, [sha('a')]).exceptions[sha('d')]).toBeUndefined();
+    expect(compareWithBaseline(results({ [sha('d')]: { sessionEdit: missed } }), fixture(), full))
+      .toEqual([{ kind: 'changed', sha256: sha('d'), check: 'sessionEdit', baseline: PASS, actual: missed }]);
   });
 
   it('reports a baselined failure that now passes', () => {
@@ -124,7 +134,7 @@ describe('document checks — baseline writing', () => {
   it('keeps annotations of unchanged entries and writes issue: null for new or changed ones', () => {
     const prev = fixture();
     prev.exceptions[sha('d')] = { checks: all({ status: 'refused', code: 'X' }), intended: 'strict format' };
-    const r = results({ [sha('a')]: { roundTrip: { status: 'fail', reason: 'xml-part-changed' } }, [sha('d')]: { roundTrip: { status: 'refused', code: 'X' }, acceptAll: { status: 'refused', code: 'X' }, rejectAll: { status: 'refused', code: 'X' } } });
+    const r = results({ [sha('a')]: { roundTrip: { status: 'fail', reason: 'xml-part-changed' } }, [sha('d')]: all<StableOutcome>({ status: 'refused', code: 'X' }) });
     const next = buildBaseline(r, prev, set, [sha('a')]);
     expect(next.exceptions[sha('a')]!.issue).toBeNull();
     expect(next.exceptions[sha('b')]!.issue).toBe(1916);
