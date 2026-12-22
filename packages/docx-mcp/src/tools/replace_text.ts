@@ -3,7 +3,7 @@ import { errorMessage } from "../error_utils.js";
 import { err, ok, type ToolResponse } from './types.js';
 import { ERROR_PREVIEW_CHARS, RESULT_PREVIEW_CHARS, previewText } from './preview.js';
 import { mergeSessionResolutionMetadata, resolveSessionForTool } from './session_resolution.js';
-import { preflightAiRevisionMutation } from './ai_revision_guard.js';
+import { preflightAiRevisionMutation, type InternalEditOptions } from './ai_revision_guard.js';
 import {
   OOXML,
   W,
@@ -502,13 +502,9 @@ export async function replaceText(
      * the end of the batch.
      */
     on_empty_numbered_paragraph?: string;
-    /**
-     * Internal (not exposed in the MCP tool schema): set by batch_edit, which
-     * preflights the whole step sequence once instead of per step.
-     */
-    skip_ai_revision_preflight?: boolean;
   },
   ctx?: RevisionContext,
+  internal: InternalEditOptions = {},
 ): Promise<ToolResponse> {
   try {
     if (params.formatting_mode !== undefined && params.formatting_mode !== 'inherit' && params.formatting_mode !== 'explicit') {
@@ -533,7 +529,7 @@ export async function replaceText(
         if (params.formatting_mode === 'explicit' || params.preserve_references) {
           return err('UNSUPPORTED_EDIT', 'Replacement controls require a DOCX body paragraph.');
         }
-        const storyPreflight = params.skip_ai_revision_preflight
+        const storyPreflight = internal.checkedByBatch
           ? null
           : await preflightAiRevisionMutation(session, revisionCtx, async (previewDoc, previewCtx) => {
             await replaceHeaderFooterText(previewDoc, storyPart, params, previewCtx);
@@ -558,7 +554,7 @@ export async function replaceText(
       if (!plan.ok) return plan.response;
       const { pid, paraText, newStr, editWarnings, affectedRefFields, mutate } = plan;
 
-      const revisionPreflight = params.skip_ai_revision_preflight
+      const revisionPreflight = internal.checkedByBatch
         ? null
         : await preflightAiRevisionMutation(session, revisionCtx, mutate, undefined, {
             // Formatting markup is not part of the construct match, so the gate
