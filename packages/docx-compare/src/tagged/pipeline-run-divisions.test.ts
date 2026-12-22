@@ -309,3 +309,186 @@ describe('what really changed is still tracked, and nothing else (#1979)', () =>
     expectBothReadings(compared);
   });
 });
+
+describe('white space Word does not show (#1979)', () => {
+  /**
+   * What each paragraph shows: text, with the XML white space at either end
+   * of a text element left out unless it is marked `xml:space="preserve"`, and
+   * tabs.
+   */
+  const shown = (xml: string): string[] => Array.from(parseXml(xml).getElementsByTagNameNS(W_NS, 'p'))
+    .map((paragraph) => Array.from(paragraph.getElementsByTagNameNS(W_NS, '*')).map((element) => {
+      if (element.localName === 'tab' && (element.parentNode as Element).localName === 'r') return '\t';
+      if (element.localName !== 't' && element.localName !== 'delText') return '';
+      const value = element.textContent ?? '';
+      return element.getAttribute('xml:space') === 'preserve' ? value : value.replace(/^[ \t\r\n]+|[ \t\r\n]+$/gu, '');
+    }).join(''));
+  const UNSHOWN = '<w:t> Alpha</w:t>';
+  const SHOWN = text(' Alpha');
+  const shapes = (start: string): Array<[division: string, runs: string]> => [
+    ['one run', run(start, TAB, text('x'))],
+    ['three runs', run(start) + run(TAB) + run(text('x'))],
+  ];
+
+  for (const [unshownDivision, unshown] of shapes(UNSHOWN)) {
+    for (const [shownDivision, visibleSpace] of shapes(SHOWN)) {
+      // Divided alike, the text elements pair and the one holding the space is
+      // replaced; divided otherwise, only the space is.
+      const expected = unshownDivision === shownDivision ? ['del: Alpha', 'ins: Alpha'] : ['del: ', 'ins: '];
+      // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.25
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+      test(`a space that comes to show is tracked, from ${unshownDivision} to ${shownDivision} and back`, async () => {
+        for (const [original, revised] of [[unshown, visibleSpace], [visibleSpace, unshown]] as const) {
+          const compared = await compare(paragraph(original), paragraph(revised));
+          expect([...revisions(compared.xml)].sort()).toEqual(expected);
+          expectBothReadings(compared);
+          expect(shown(acceptAllChanges(compared.xml))).toEqual(shown(compared.revised));
+          // Where the original never showed its space, Reject All does not show one either.
+          expect(shown(rejectAllChanges(compared.xml))).toEqual(shown(compared.original));
+        }
+      });
+    }
+  }
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.25
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  test('a paragraph split in two keeps unshown white space at its ends unshown', async () => {
+    const whole = paragraph('<w:r><w:t> The first sentence is here. The second sentence follows it. </w:t></w:r>');
+    const split = paragraph(run(text('The first sentence is here.'))) + paragraph(run(text('The second sentence follows it.')));
+    for (const [original, revised] of [[whole, split], [split, whole]] as const) {
+      const compared = await compare(original, revised);
+      expect(shown(acceptAllChanges(compared.xml))).toEqual(shown(compared.revised));
+      expect(shown(rejectAllChanges(compared.xml))).toEqual(shown(compared.original));
+    }
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  test('a deleted word keeps the white space after it unshown', async () => {
+    const original = paragraph(run('<w:t>Pay one </w:t>'), run(TAB, text('now')));
+    const revised = paragraph(run(text('Pay'), TAB, text('now')));
+    for (const [before, after] of [[original, revised], [revised, original]] as const) {
+      const compared = await compare(before, after);
+      expect([...revisions(compared.xml)].sort()).toEqual(before === original ? ['del: one '] : ['ins: one ']);
+      expectBothReadings(compared);
+      expect(shown(acceptAllChanges(compared.xml))).toEqual(shown(compared.revised));
+      expect(shown(rejectAllChanges(compared.xml))).toEqual(shown(compared.original));
+    }
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.25
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('a change grouped for reading keeps white space that does not show unshown', async () => {
+    // As in the checked-in split-run-boundary-change pair: the space before
+    // the date and the one after it end runs without xml:space="preserve".
+    const original = paragraph(run('<w:t>Made as of t</w:t>'), run('<w:t>he ___ day of ___, 201_</w:t>'),
+      run('<w:t> by the parties.</w:t>'));
+    const revised = paragraph(run('<w:t>Made as of </w:t>'), run('<w:t>January 15, 2025</w:t>'),
+      run('<w:t> by the parties.</w:t>'));
+    for (const [before, after] of [[original, revised], [revised, original]] as const) {
+      const compared = await compare(before, after);
+      expect(shown(acceptAllChanges(compared.xml))).toEqual(shown(compared.revised));
+      expect(shown(rejectAllChanges(compared.xml))).toEqual(shown(compared.original));
+    }
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.25
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('white space that does not show between two changes stays unshown on both sides', async () => {
+    // The space between the words is kept, so it joins the two changes, and
+    // each side's copy of it must still not show.
+    const original = paragraph(run('<w:t>one</w:t>'), run('<w:t> two</w:t>'));
+    const revised = paragraph(run('<w:t>uno</w:t>'), run('<w:t> dos</w:t>'));
+    for (const [before, after] of [[original, revised], [revised, original]] as const) {
+      const compared = await compare(before, after);
+      expect(shown(acceptAllChanges(compared.xml))).toEqual(shown(compared.revised));
+      expect(shown(rejectAllChanges(compared.xml))).toEqual(shown(compared.original));
+    }
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('a formatting change over an earlier one keeps white space that does not show unshown', async () => {
+    // A run with a pending formatting change is written as a deleted and an
+    // inserted copy, each the runs of the span joined into one.
+    const prior = '<w:rPrChange w:id="71" w:author="Earlier" w:date="2024-06-01T00:00:00Z"><w:rPr><w:i/></w:rPr></w:rPrChange>';
+    const words = (properties: string): string => paragraph(
+      run(`<w:rPr>${properties}${prior}</w:rPr>`, '<w:t>Pay one </w:t>'), run(`<w:rPr>${properties}${prior}</w:rPr>`, text('now.')));
+    const [plain, emphasized] = [words('<w:u w:val="single"/>'), words('<w:b/><w:u w:val="single"/>')];
+    for (const [before, after] of [[plain, emphasized], [emphasized, plain]] as const) {
+      const compared = await compare(before, after);
+      expect(shown(acceptAllChanges(compared.xml))).toEqual(shown(compared.revised));
+      expect(shown(rejectAllChanges(compared.xml))).toEqual(shown(compared.original));
+    }
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  test('white space that does not show beside text is not a tab or other element', async () => {
+    const original = paragraph(run('<w:t>alpha beta </w:t>'), run(TAB));
+    const revised = paragraph(bold('<w:t>alpha gamma </w:t>', TAB));
+    for (const [before, after] of [[original, revised], [revised, original]] as const) {
+      const compared = await compare(before, after);
+      // Words are kept and their formatting tracked, as when no white space is unshown.
+      expect([...revisions(compared.xml)].sort()).toEqual(['del:beta', 'format:\t', 'format: ', 'format: ', 'format:alpha', 'ins:gamma']
+        .map((entry) => before === original ? entry : entry.replace(/^del:/u, 'x:').replace(/^ins:/u, 'del:').replace(/^x:/u, 'ins:')).sort());
+      expectBothReadings(compared);
+    }
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.25
+  test('white space that does not show, divided differently, is no change', async () => {
+    const joined = paragraph(run('<w:t>Alpha </w:t>', TAB, '<w:t> beta</w:t>'));
+    const divided = paragraph(run('<w:t>Alpha</w:t>', '<w:t> </w:t>') + run(TAB) + run('<w:t> beta</w:t>'));
+    for (const [original, revised] of [[joined, divided], [divided, joined]] as const) {
+      expectSameDocument(await compare(original, revised));
+    }
+  });
+});
+
+describe('formatting and run division together (#1979)', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('a word whose formatting changes part way is two words, however its runs are divided', async () => {
+    // `Comp` is bold and `any` plain in the original, so the word cannot align
+    // with the plain `Company`, though its runs are also divided otherwise (#1142).
+    const original = paragraph(bold(text('Comp')), run(text('any terms,'), TAB, text('as amended.')));
+    const revised = paragraph(run(text('Company terms,')), run(TAB, text('as revised.')));
+    /** Each run a tracked change of `kind` holds, `b:` marking a bold one. */
+    const changedRuns = (xml: string, kind: 'ins' | 'del'): string[] => Array.from(parseXml(xml).getElementsByTagNameNS(W_NS, kind))
+      .flatMap((wrapper) => Array.from(wrapper.getElementsByTagNameNS(W_NS, 'r')))
+      .map((element) => `${element.getElementsByTagNameNS(W_NS, 'b').length > 0 ? 'b:' : ''}${visible(element)}`);
+    const forward = await compare(original, revised);
+    expect({ del: changedRuns(forward.xml, 'del'), ins: changedRuns(forward.xml, 'ins') })
+      .toEqual({ del: ['b:Comp', 'any', 'amended'], ins: ['Company', 'revised'] });
+    expectBothReadings(forward);
+    const backward = await compare(revised, original);
+    expect({ del: changedRuns(backward.xml, 'del'), ins: changedRuns(backward.xml, 'ins') })
+      .toEqual({ del: ['Company', 'revised'], ins: ['b:Comp', 'any', 'amended'] });
+    expectBothReadings(backward);
+  });
+});
+
+describe('a header edited while the revision adds a section (#1979)', () => {
+  const BREAK_PARAGRAPH = paragraph('<w:pPr><w:sectPr/></w:pPr>', run(text('Before the break.')));
+  const joined = (word: string): string => paragraph(run(text(`Pay ${word} dollars`), TAB, text('at closing.')));
+  const divided = (word: string): string => paragraph(run(text(`Pay ${word}`)), run(text(' dollars')), run(TAB), run(text('at closing.')));
+
+  // The header reference goes on the first section's properties; the new last
+  // section inherits it. The slot check then compares the header's stories.
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('its runs divided differently are no change, and a changed word beside a tab is tracked, not listed', async () => {
+    for (const [original, revised] of [[joined, divided], [divided, joined]] as const) {
+      for (const [word, expected] of [['one', []], ['two', ['del:one', 'ins:two']]] as const) {
+        const result = await compareDocuments(
+          await buildDocxWithDefaultStoryXml(CONTEXT, 'header', original('one')),
+          await buildDocxWithDefaultStoryXml(BREAK_PARAGRAPH + CONTEXT, 'header', revised(word)), OPTIONS);
+        expect(result.unrepresentedChanges ?? []).toEqual([]);
+        expect(revisions(await partOf(result.document, 'word/header1.xml'))).toEqual(expected);
+      }
+    }
+  });
+});

@@ -68,45 +68,78 @@ export function holdsOnlySelfContained(element: WmlElement): boolean {
 }
 
 /**
- * The text a text element shows. Without `xml:space="preserve"`, Word drops
- * XML white space (space, tab, CR, LF) at either end; a no-break or other
- * Unicode space is text and stays.
+ * A text element's text in the parts a reader tells apart. Without
+ * `xml:space="preserve"`, Word drops XML white space (space, tab, CR, LF) at
+ * either end, so that white space is a part of its own that shows nothing; a
+ * no-break or other Unicode space is text and shows. Every reader here keeps
+ * the two kinds apart, so white space that is not shown never matches, joins
+ * or becomes text that is, however the runs are divided.
  */
-const shownText = (element: Element): string => {
+export function textParts(element: Element): Array<{ text: string; shown: boolean }> {
   const text = element.textContent ?? '';
-  return element.getAttributeNS(XML_NAMESPACE, 'space') === 'preserve' ? text : text.replace(/^[ \t\r\n]+|[ \t\r\n]+$/gu, '');
-};
+  if (element.getAttributeNS(XML_NAMESPACE, 'space') === 'preserve') return text === '' ? [] : [{ text, shown: true }];
+  const [, before, shown, after] = /^([ \t\r\n]*)([\s\S]*?)([ \t\r\n]*)$/u.exec(text)!;
+  return [{ text: before!, shown: false }, { text: shown!, shown: true }, { text: after!, shown: false }]
+    .filter((part) => part.text !== '');
+}
+
+/** Whether all of a text element's text shows. */
+export const showsAllItsText = (element: Element): boolean => textParts(element).every(({ shown }) => shown);
+
+/**
+ * Join `next`'s text onto the end of `previous` when both show all their text,
+ * marking the joined text `xml:space="preserve"` where it starts or ends with
+ * white space. Otherwise join nothing, so white space that does not show
+ * never comes to show, and return false.
+ */
+export function joinShownText(previous: Element, next: Element): boolean {
+  if (!showsAllItsText(previous) || !showsAllItsText(next)) return false;
+  const value = (previous.textContent ?? '') + (next.textContent ?? '');
+  previous.textContent = value;
+  if (/^\s|\s$/u.test(value)) previous.setAttributeNS(XML_NAMESPACE, 'xml:space', 'preserve');
+  return true;
+}
 
 /**
  * Rewrite the runs directly in `parent` to one form for any division: each
  * holds one element, neighbouring text of one kind and one formatting is one
- * element holding what it shows, and a run with nothing in it is gone.
+ * element, and a run with nothing in it is gone. Text that shows is marked
+ * `xml:space="preserve"` and white space that does not show is an element of
+ * its own without it (`textParts`).
  */
 export function canonicalizeRuns(parent: Element): void {
-  let last: { content: WmlElement; holder: string } | undefined;
+  let last: { content: WmlElement; holder: string; kind: string } | undefined;
   for (const run of contentChildren(parent as WmlElement)) {
     if (!isRun(run)) {
       last = undefined;
       continue;
     }
     const holder = runHolder(run);
-    for (const content of runContent(run)) {
-      const isText = isW(content) && TEXT_NAMES.has(content.localName);
-      if (isText) {
-        content.textContent = shownText(content);
-        content.removeAttributeNS(XML_NAMESPACE, 'space');
-        if (content.textContent === '') continue;
-      }
-      if (isText && last?.holder === holder && last.content.localName === content.localName) {
-        last.content.textContent = (last.content.textContent ?? '') + (content.textContent ?? '');
-        continue;
-      }
+    const properties = runFormatting(run) === '' ? null : runProperties(run);
+    const place = (content: WmlElement, kind: string): { content: WmlElement; holder: string; kind: string } => {
       const single = run.cloneNode(false) as WmlElement;
-      const properties = runFormatting(run) === '' ? null : runProperties(run);
       if (properties) single.appendChild(properties.cloneNode(true));
       single.appendChild(content);
       parent.insertBefore(single, run);
-      last = { content, holder };
+      return { content, holder, kind };
+    };
+    for (const content of runContent(run)) {
+      if (!isW(content) || !TEXT_NAMES.has(content.localName)) {
+        last = place(content, '');
+        continue;
+      }
+      for (const { text, shown } of textParts(content)) {
+        const kind = shown ? content.localName : `${content.localName} unshown`;
+        if (last?.holder === holder && last.kind === kind) {
+          last.content.textContent = (last.content.textContent ?? '') + text;
+          continue;
+        }
+        const part = content.cloneNode(false) as WmlElement;
+        part.textContent = text;
+        if (shown) part.setAttributeNS(XML_NAMESPACE, 'xml:space', 'preserve');
+        else part.removeAttributeNS(XML_NAMESPACE, 'space');
+        last = place(part, kind);
+      }
     }
     parent.removeChild(run);
   }
@@ -144,14 +177,14 @@ export function runsReading(runs: readonly WmlElement[]): unknown[] {
         reading.push([holder, '', readingSignature(child)]);
         continue;
       }
-      const text = child.textContent ?? '';
-      if (text === '') continue;
-      // A space that is not shown is not the same content as one that is, but
-      // it is still in the document, so it reads as neither.
-      const shown = shownText(child) === text;
-      const last = reading[reading.length - 1];
-      if (shown && last?.[0] === holder && last[1] === child.localName) last[2] += text;
-      else reading.push([holder, shown ? child.localName : `${child.localName} trimmed`, text]);
+      // White space that is not shown is not the same content as text that
+      // is, but it is still in the document, so it is read as its own kind.
+      for (const { text, shown } of textParts(child)) {
+        const kind = shown ? child.localName : `${child.localName} unshown`;
+        const last = reading[reading.length - 1];
+        if (last?.[0] === holder && last[1] === kind) last[2] += text;
+        else reading.push([holder, kind, text]);
+      }
     }
   }
   return reading;
@@ -202,33 +235,45 @@ export interface ContentPiece {
   owner: WmlElement;
   start: number;
   length: number;
-  /** Empty when the piece is not text. */
+  /** Empty when the piece is neither text nor white space that is not shown. */
   text: string;
   /** The text element, or the tab, break or other element that is the piece. */
   element: WmlElement;
+  /** Text that shows. */
   isText: boolean;
+  /**
+   * White space at an end of a text element that does not show
+   * (`textParts`). It is one piece, like an element: it never matches text,
+   * and it is written back as it was, still not shown.
+   */
+  unshown: boolean;
 }
 
 /** The pieces of neighbouring elements. An element that is not a self-contained run counts as its text. */
 export function contentPieces(elements: readonly WmlElement[]): ContentPiece[] {
   const pieces: ContentPiece[] = [];
   let start = 0;
-  const add = (owner: WmlElement, element: WmlElement, isText: boolean): void => {
-    const text = isText ? element.textContent ?? '' : '';
+  const add = (owner: WmlElement, element: WmlElement, isText: boolean, text = '', unshown = false): void => {
     const length = isText ? text.length : 1;
     if (length === 0) return;
-    pieces.push({ owner, start, length, text, element, isText });
+    pieces.push({ owner, start, length, text, element, isText, unshown });
     start += length;
   };
   for (const element of elements) {
-    if (!holdsOnlySelfContained(element)) add(element, element, true);
-    else for (const child of runContent(element)) add(element, child, child.localName === 't');
+    if (!holdsOnlySelfContained(element)) add(element, element, true, element.textContent ?? '');
+    else {
+      for (const child of runContent(element)) {
+        if (child.localName !== 't') add(element, child, false);
+        else for (const { text, shown } of textParts(child)) add(element, child, shown, text, !shown);
+      }
+    }
   }
   return pieces;
 }
 
 /** What a piece that is not text is. A NUL cannot occur in XML text, so no word has this value. */
-export const objectValue = (piece: ContentPiece): string => `\0${readingSignature(piece.element)}`;
+export const objectValue = (piece: ContentPiece): string =>
+  piece.unshown ? `\0unshown\0${piece.text}` : `\0${readingSignature(piece.element)}`;
 
 /** The unit two documents' content is aligned by: a word, whitespace or punctuation, or one other element. */
 export interface ContentToken {

@@ -1,6 +1,16 @@
 import { describe, expect, test } from 'vitest';
 import { childElements, OOXML, parseXml, type WmlElement } from '@usejunior/docx-core';
-import { contentPieces, contentString, contentTokens, holdsOnlySelfContained, readingSignature, runFormatting } from './runContent.js';
+import { XMLSerializer } from '@xmldom/xmldom';
+import {
+  canonicalizeRuns,
+  contentPieces,
+  contentString,
+  contentTokens,
+  holdsOnlySelfContained,
+  readingSignature,
+  runFormatting,
+  textParts,
+} from './runContent.js';
 
 const W14 = 'xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"';
 const paragraph = (content: string, attributes = ''): WmlElement =>
@@ -55,5 +65,28 @@ describe('content read without run divisions (#1979)', () => {
   test('empty run properties are no formatting', () => {
     expect(runFormatting(run('<w:rPr/><w:t>a</w:t>'))).toBe(runFormatting(run('<w:t>a</w:t>')));
     expect(runFormatting(run('<w:rPr><w:b/></w:rPr><w:t>a</w:t>'))).not.toBe(runFormatting(run('<w:t>a</w:t>')));
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.25
+  test('white space Word does not show is a kind of its own in every reader', () => {
+    const text = (xml: string): Element => childElements(run(xml))[0]!;
+    expect(textParts(text('<w:t> a b </w:t>'))).toEqual([
+      { text: ' ', shown: false }, { text: 'a b', shown: true }, { text: ' ', shown: false }]);
+    expect(textParts(text('<w:t xml:space="preserve"> a </w:t>'))).toEqual([{ text: ' a ', shown: true }]);
+    expect(textParts(text('<w:t>  </w:t>'))).toEqual([{ text: '  ', shown: false }]);
+
+    const UNSHOWN = '<w:r><w:t>Alpha </w:t></w:r>';
+    const UNSHOWN_DIVIDED = '<w:r><w:t>Alpha</w:t></w:r><w:r><w:t> </w:t></w:r>';
+    const SHOWN = '<w:r><w:t xml:space="preserve">Alpha </w:t></w:r>';
+    const canonical = (content: string): string => {
+      const element = paragraph(content);
+      canonicalizeRuns(element);
+      return new XMLSerializer().serializeToString(element);
+    };
+    const pieces = (content: string): string => contentString(childElements(paragraph(content)) as WmlElement[]);
+    for (const read of [canonical, pieces, (content: string) => readingSignature(paragraph(content))]) {
+      expect(read(UNSHOWN_DIVIDED)).toBe(read(UNSHOWN));
+      expect(read(SHOWN)).not.toBe(read(UNSHOWN));
+    }
   });
 });

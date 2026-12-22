@@ -9,10 +9,13 @@ function paragraph(text: string): string {
   return `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`;
 }
 
+// The space ends a run, so it needs xml:space="preserve" for Word to show
+// it. Without it the original reads "ofDisclosure." and the space the
+// revision shows is a real edit, not run-boundary churn (#1979).
 function splitRunParagraph(): string {
   return (
     `<w:p>` +
-    `<w:r><w:t>of </w:t></w:r>` +
+    `<w:r><w:t xml:space="preserve">of </w:t></w:r>` +
     `<w:r><w:t>Disclosure.</w:t></w:r>` +
     `</w:p>`
   );

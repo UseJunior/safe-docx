@@ -218,7 +218,9 @@ describe('compareDocuments date: null', () => {
         {
           const xml = (await storyParts(outputs[label])).get('word/document.xml')!;
           const markers = xml.match(MOVE_RANGE_START) ?? [];
-          if (label === 'notes') expect(markers.length).toBeGreaterThan(0);
+          // The moved paragraph gives a source and a destination; the ILPA pair
+          // holds no move once runs divided differently are no change (#1979).
+          expect(markers.length).toBe(label === 'notes' ? 2 : 0);
           for (const marker of markers) expect(marker).toContain(`w:date="${MOVE_RANGE_NEUTRAL_DATE}"`);
           expect(count(xml, new RegExp(`w:date="${MOVE_RANGE_NEUTRAL_DATE}"`, 'g'))).toBe(markers.length);
         }

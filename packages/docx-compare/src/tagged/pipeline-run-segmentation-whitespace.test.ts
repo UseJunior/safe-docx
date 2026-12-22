@@ -269,7 +269,10 @@ describe('run segmentation independence (#743)', () => {
       for (const compared of results) {
         expect(compared.stats).toMatchObject({ insertions: 1, deletions: 0, formatChanges: 0 });
       }
-      expect(multiTextResult.stats).toMatchObject({ insertions: 1, deletions: 0 });
+      expect(multiTextResult.stats).toMatchObject({ insertions: 1, deletions: 0, formatChanges: 0 });
+      const output = parseXml(multiTextResult.xml);
+      expect(Array.from(output.getElementsByTagNameNS(W_NS, 'ins')).map((wrapper) => wrapper.textContent)).toEqual([' alpha']);
+      expect(output.getElementsByTagNameNS(W_NS, 'rPrChange')).toHaveLength(0);
       expect(storyReading(multiTextResult.xml)).toEqual(storyReading(singleResult.xml));
     }
   });

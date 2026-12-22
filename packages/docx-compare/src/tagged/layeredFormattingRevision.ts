@@ -1,9 +1,9 @@
 import { XMLSerializer } from '@xmldom/xmldom';
 import { childElements, type WmlElement } from '@usejunior/docx-core';
+import { joinShownText } from './runContent.js';
 import { contentChildren } from './wordSaveMarkers.js';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-const XML_NS = 'http://www.w3.org/XML/1998/namespace';
 
 /**
  * Run content that may be repeated in a deleted and an inserted copy of a
@@ -209,7 +209,8 @@ function layeredRunSignature(run: WmlElement, record: WmlElement, snapshot: WmlE
 
 /**
  * One run holding the first run's attributes and properties and every run's
- * content in order, adjacent text elements joined into one.
+ * content in order, adjacent text elements joined into one where both show
+ * all their text (`joinShownText`).
  */
 function coalescedRunCopy(span: readonly LayeredRunSplit[]): WmlElement {
   const copy = span[0]!.run.cloneNode(true) as WmlElement;
@@ -220,16 +221,11 @@ function coalescedRunCopy(span: readonly LayeredRunSplit[]): WmlElement {
   }
   let previous: WmlElement | undefined;
   for (const child of childElements(copy)) {
-    if (isW(child, 't') && previous && isW(previous, 't')) {
-      previous.textContent = (previous.textContent ?? '') + (child.textContent ?? '');
+    if (isW(child, 't') && previous && isW(previous, 't') && joinShownText(previous, child)) {
       copy.removeChild(child);
       continue;
     }
     previous = child;
-  }
-  for (const text of childElements(copy).filter((child) => isW(child, 't'))) {
-    const value = text.textContent ?? '';
-    if (/^\s|\s$/.test(value)) text.setAttributeNS(XML_NS, 'xml:space', 'preserve');
   }
   return copy;
 }

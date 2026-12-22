@@ -37,11 +37,13 @@ import {
   contentPieces,
   contentTokens,
   holdsOnlySelfContained,
+  joinShownText,
   objectValue,
   runContent,
   runFormatting,
   runProperties,
   runsReading,
+  showsAllItsText,
   type ContentPiece,
   type ContentToken,
 } from './runContent.js';
@@ -359,7 +361,9 @@ function replaceDescendantVocabulary(
       const attr = text.attributes.item(i);
       if (attr) replacement.setAttributeNS(attr.namespaceURI, attr.name, attr.value);
     }
-    if (/\s/u.test(text.textContent ?? '')) {
+    // White space at an end that the text did not show stays unshown, so
+    // Reject All gives back what the original showed (#1979).
+    if (/\s/u.test(text.textContent ?? '') && showsAllItsText(text)) {
       replacement.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve');
     }
     while (text.firstChild) replacement.appendChild(text.firstChild);
@@ -2340,14 +2344,21 @@ function setRunText(text: WmlElement, value: string): void {
   else text.removeAttributeNS('http://www.w3.org/XML/1998/namespace', 'space');
 }
 
-/** A copy of `run` holding only one piece of its content: `element`, or `text` in its place. */
-function runFragment(run: WmlElement, { element, isText }: ContentPiece, text: string): WmlElement {
+/**
+ * A copy of `run` holding only one piece of its content: `element`, `text` in
+ * its place, or the white space it does not show, still not shown.
+ */
+function runFragment(run: WmlElement, piece: ContentPiece, text: string): WmlElement {
   const fragment = run.cloneNode(false) as WmlElement;
   fragmentSource.set(fragment, run);
   const properties = runProperties(run);
   if (properties) fragment.appendChild(cloneElement(properties));
-  const content = isText ? element.cloneNode(false) as WmlElement : cloneElement(element);
-  if (isText) setRunText(content, text);
+  const content = piece.isText || piece.unshown ? piece.element.cloneNode(false) as WmlElement : cloneElement(piece.element);
+  if (piece.isText) setRunText(content, text);
+  if (piece.unshown) {
+    content.textContent = piece.text;
+    content.removeAttributeNS('http://www.w3.org/XML/1998/namespace', 'space');
+  }
   fragment.appendChild(content);
   return fragment;
 }
@@ -2411,8 +2422,11 @@ function appendFragment(
     // A fragment holds one piece of content.
     const content = runContent(nextRun)[0]!;
     const last = childElements(previousRun).at(-1)!;
-    if (['t', 'delText'].includes(content.localName) && last.localName === content.localName) {
-      setRunText(last, (last.textContent ?? '') + (content.textContent ?? ''));
+    // Text joins text, and white space that does not show stays apart from it.
+    if (['t', 'delText'].includes(content.localName) && last.localName === content.localName &&
+        joinShownText(last, content)) {
+      // Marked preserved only where white space starts or ends it.
+      setRunText(last, last.textContent ?? '');
       return;
     }
     if (tracked || joinObjects) {
@@ -2508,7 +2522,7 @@ interface GapStep {
 function tokensByPlace(side: readonly ContentPiece[], other: readonly ContentPiece[]): ContentToken[] {
   const placesOf = (pieces: readonly ContentPiece[]): number[] => {
     let place = 0;
-    return pieces.map(({ text }) => (place += text.length) - text.length);
+    return pieces.map(({ isText, text }) => (place += isText ? text.length : 0) - (isText ? text.length : 0));
   };
   const cuts = [...new Set([...placesOf(side), ...placesOf(other)])].sort((a, b) => a - b);
   const places = placesOf(side);
@@ -2543,7 +2557,7 @@ function alignGap(
   provenanceByRun: ReadonlyMap<WmlElement, readonly string[]>,
   bridgeSpaces: boolean,
 ): { steps: GapStep[]; bridged: boolean } {
-  const textOf = (pieces: readonly ContentPiece[]): string => pieces.map(({ text }) => text).join('');
+  const textOf = (pieces: readonly ContentPiece[]): string => pieces.map(({ isText, text }) => isText ? text : '').join('');
   const sameText = textOf(original) === textOf(revised);
   // A token never mixes formatting or operation attribution (#1142).
   const divides = (left: ContentPiece, right: ContentPiece): boolean => left.owner !== right.owner && (
@@ -2551,8 +2565,10 @@ function alignGap(
     JSON.stringify(provenanceByRun.get(left.owner) ?? []) !== JSON.stringify(provenanceByRun.get(right.owner) ?? []));
   const left = sameText ? tokensByPlace(original, revised) : contentTokens(original, divides);
   const right = sameText ? tokensByPlace(revised, original) : contentTokens(revised, divides);
-  const holdsMixedRun = (side: readonly ContentPiece[]): boolean => side.some(({ owner, isText }, index) =>
-    index > 0 && side[index - 1]!.owner === owner && side[index - 1]!.isText !== isText);
+  // An element beside text, not white space that does not show.
+  const textLike = ({ isText, unshown }: ContentPiece): boolean => isText || unshown;
+  const holdsMixedRun = (side: readonly ContentPiece[]): boolean => side.some((piece, index) =>
+    index > 0 && side[index - 1]!.owner === piece.owner && textLike(side[index - 1]!) !== textLike(piece));
   const formattingAgrees = !sameText && holdsMixedRun(original) && holdsMixedRun(revised);
   const formatting = new Map([...left, ...right].map((token) => [token, runFormatting(token.piece.owner)]));
   // References to different notes stand in for each other when nothing better

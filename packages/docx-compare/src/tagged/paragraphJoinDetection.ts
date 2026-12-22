@@ -3,7 +3,8 @@ import { childElements, countOperation, isW } from '@usejunior/docx-core';
 import { alignKeyedSequences, tokenizeComparisonText } from '../textAlignment.js';
 import { revisionProvenance, verifyTaggedTree, type BothNode } from './taggedTree.js';
 import { recordDegradation } from '../degradations.js';
-import { contentChildren, isWordSaveMarker } from './wordSaveMarkers.js';
+import { isWordSaveMarker } from './wordSaveMarkers.js';
+import { runContent, runProperties, textParts } from './runContent.js';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const W14_NS = 'http://schemas.microsoft.com/office/word/2010/wordml';
@@ -192,21 +193,32 @@ function joinSeams(
 }
 
 function splitPlainRun(run: WmlElement, cuts: readonly number[]): WmlElement[] | undefined {
-  const content = contentChildren(run).filter((child) => child.localName !== 'rPr');
+  const content = runContent(run);
   if (content.length !== 1 || !isW(content[0]!, 't')) return undefined;
   if (cuts.length === 0) return [run.cloneNode(true) as WmlElement];
-  const runProperties = childElements(run).find((child) => child.localName === 'rPr');
+  const properties = runProperties(run);
   const text = content[0]!.textContent ?? '';
   const bounds = [0, ...cuts, text.length];
+  // White space at an end that the run does not show stays unshown in the
+  // part that gets it, apart from the text, which is written to show (#1979).
+  const parts = textParts(content[0]!);
+  const unshownBefore = parts[0] && !parts[0].shown ? parts[0].text.length : 0;
+  const unshownAfter = parts.length > 1 && !parts.at(-1)!.shown ? parts.at(-1)!.text.length : 0;
+  const shownEnd = Math.max(unshownBefore, text.length - unshownAfter);
   const runs: WmlElement[] = [];
   for (let index = 0; index + 1 < bounds.length; index++) {
     const piece = run.cloneNode(false) as WmlElement;
-    if (runProperties) piece.appendChild(runProperties.cloneNode(true));
+    if (properties) piece.appendChild(properties.cloneNode(true));
     if (index === 0) for (const marker of childElements(run).filter(isWordSaveMarker)) piece.appendChild(marker.cloneNode(true));
-    const t = run.ownerDocument!.createElementNS(W_NS, 'w:t') as WmlElement;
-    t.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve');
-    t.textContent = text.slice(bounds[index]!, bounds[index + 1]!);
-    piece.appendChild(t);
+    const [from, to] = [bounds[index]!, bounds[index + 1]!];
+    for (const [start, end, shown] of [[from, Math.min(to, unshownBefore), false], [Math.max(from, unshownBefore), Math.min(to, shownEnd), true],
+      [Math.max(from, shownEnd), to, false]] as const) {
+      if (start >= end) continue;
+      const t = run.ownerDocument!.createElementNS(W_NS, 'w:t') as WmlElement;
+      if (shown) t.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve');
+      t.textContent = text.slice(start, end);
+      piece.appendChild(t);
+    }
     runs.push(piece);
   }
   return runs;

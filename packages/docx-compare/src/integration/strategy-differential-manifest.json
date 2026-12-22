@@ -2521,14 +2521,14 @@
         "strategy": "tagged-tree",
         "projections": {
           "accept": {
-            "xmlSha256": "a95d72497758dd0eaac59849c8b2a2aa7e100b8b0a5b88a7a32478cda94bf995",
+            "xmlSha256": "53dee532f000c8ed92fc244eb6240daec8680733f85aa0553400d2a64113797c",
             "textSha256": "5f36e6026780119ef4a4f961a3fa0869a6dd5548a559fd5e347dc54d423906be",
             "sourceTextSha256": "5f36e6026780119ef4a4f961a3fa0869a6dd5548a559fd5e347dc54d423906be",
             "matchesSourceText": true,
             "firstDifference": null
           },
           "reject": {
-            "xmlSha256": "7742122c386437cc4c24c2ca04bba408b7285c708c227c005a5c1ab5d1ce982b",
+            "xmlSha256": "7f7ada72619909504e4560918061c62a85fa91d36b79ddec7ea6bfc1e26077e5",
             "textSha256": "334f6d7c1118c0e825630d31f920663b130675348ef4bbd9022519471c01789a",
             "sourceTextSha256": "334f6d7c1118c0e825630d31f920663b130675348ef4bbd9022519471c01789a",
             "matchesSourceText": true,
@@ -2568,8 +2568,8 @@
           },
           {
             "path": "word/document.xml",
-            "bytes": 736,
-            "sha256": "e07b3f51d0a794c7e36dc857d85f00d7c9a4aa577b85f74c200759ee798885cb",
+            "bytes": 727,
+            "sha256": "2c8392d4a1267e77ee8f9e95c6464f57042bf3eb5490025e4e1e819ef65b1649",
             "kind": "xml"
           },
           {
