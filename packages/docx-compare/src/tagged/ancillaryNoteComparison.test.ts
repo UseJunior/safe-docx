@@ -49,33 +49,6 @@ describe('ancillary note comparison normalization', () => {
   });
 });
 
-describe('a note read in its notes part (#1980)', () => {
-  const MC = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
-  const W14 = 'http://schemas.microsoft.com/office/word/2010/wordml';
-  const UNKNOWN = 'urn:unknown';
-  /** Note 1 of a notes part whose root binds the prefix `a` its Choice requires. */
-  const attachedNote = (namespace: string): Element => parseXml(
-    `<w:footnotes xmlns:w="${W_NS}" xmlns:a="${namespace}"><w:footnote w:id="1"><w:p><w:r>` +
-    `<mc:AlternateContent xmlns:mc="${MC}"><mc:Choice Requires="a"><w:t>Choice</w:t></mc:Choice>` +
-    '<mc:Fallback><w:t>Fallback</w:t></mc:Fallback></mc:AlternateContent></w:r></w:p></w:footnote></w:footnotes>',
-  ).getElementsByTagNameNS(W_NS, 'footnote')[0]!;
-
-  // @conformance ECMA-376 edition 5, Part 1 § 17.11.10
-  test('a note whose part root rebinds the prefix its Choice requires is compared, not taken as unchanged', () => {
-    const result = compareNoteDefinitions(attachedNote(W14), attachedNote(UNKNOWN), {
-      author: 'Comparison', date: new Date('2026-12-22T00:00:00Z'),
-    });
-    // Placed in the revised notes part, under its root's binding.
-    const xml = `<w:document xmlns:w="${W_NS}" xmlns:a="${UNKNOWN}"><w:body>${serialize(result)}</w:body></w:document>`;
-    const required = (projected: string): string | null =>
-      parseXml(projected).getElementsByTagNameNS(MC, 'Choice')[0]!.lookupNamespaceURI('a');
-
-    const count = (name: string): number => parseXml(xml).getElementsByTagNameNS(W_NS, name).length;
-    expect([count('ins'), count('del')]).toEqual([1, 1]);
-    expect([required(rejectAllChanges(xml)), required(acceptAllChanges(xml))]).toEqual([W14, UNKNOWN]);
-  });
-});
-
 describe('ordinal note anchor pairing', () => {
   const ref = (kind: string, id: number) => `<w:r><w:${kind}Reference w:id="${id}"/></w:r>`;
   const del = (inner: string) => `<w:del w:id="90" w:author="A">${inner}</w:del>`;

@@ -27,7 +27,6 @@ import { childElements, CorrelationStatus } from '@usejunior/docx-core';
 import { ComparisonError } from '../errors.js';
 import { compareCodeUnits } from '@usejunior/docx-core';
 import { appendAll } from '@usejunior/docx-core';
-import { comparableAttributeValue } from './compatibilityAttributes.js';
 import { contentChildren } from './wordSaveMarkers.js';
 
 /** The two input documents a comparison projects back to. */
@@ -415,11 +414,7 @@ export function elementSignature(element: WmlElement): string {
     // content, and the writer re-emits them; comparing them would report a
     // difference where the projected content is the same.
     if (attr.name === 'xmlns' || attr.name.startsWith('xmlns:')) continue;
-    // A prefix list such as an mc:Choice's Requires is read by the namespaces
-    // its prefixes are bound to, which the declarations left out above
-    // decide: the same Requires="feat" selects the Choice under one binding
-    // and the Fallback under another (#1980).
-    attrs.push([attr.namespaceURI ?? '', attr.localName ?? attr.name, comparableAttributeValue(element, attr)]);
+    attrs.push([attr.namespaceURI ?? '', attr.localName ?? attr.name, attr.value]);
   }
   attrs.sort((a, b) => (a[0] === b[0] ? compareCodeUnits(a[1], b[1]) : compareCodeUnits(a[0], b[0])));
 

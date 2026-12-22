@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { acceptChanges, parseXml, rejectChanges, serializeXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { adoptMarkupCompatibility, canonical } from './styleDefinitionRevisions.js';
+import { adoptMarkupCompatibility } from './styleDefinitionRevisions.js';
 import { compareDocumentsAtomizer } from './pipeline.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 
@@ -308,18 +308,5 @@ describe('style references that resolve to different definitions on each side (#
       expect(root.hasAttribute('xmlns:w14')).toBe(false);
       expect(copy).toContain('glow');
     });
-  });
-});
-
-describe('a property canonical form reads a copy like the element it was copied from (#1980)', () => {
-  // Callers compare copies taken out of their part, which have lost the root's
-  // declarations, against elements still in it: prefix lists count as written.
-  // @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
-  test('a property that lists a root-bound namespace reads the same attached and detached', () => {
-    const document = parseXml(
-      `<w:styles xmlns:w="${W}" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml">` +
-      '<w:style w:styleId="S"><w:rPr><w:b mc:Ignorable="w14"/></w:rPr></w:style></w:styles>');
-    const properties = document.getElementsByTagNameNS(W, 'rPr')[0]!;
-    expect(canonical(properties.cloneNode(true) as Element, '')).toBe(canonical(properties, ''));
   });
 });

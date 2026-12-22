@@ -58,7 +58,6 @@ export const wChild = (element: Element | null | undefined, name: string): Eleme
 function canonicalElement(node: Element): string {
   const attributes = Array.from(node.attributes)
     .filter((attribute) => attribute.name !== 'xmlns' && !attribute.name.startsWith('xmlns:'))
-    // Values as written, prefix lists included: operands may be detached copies, which resolve prefixes differently (#1980).
     .map((attribute) => `${attribute.namespaceURI ?? ''}|${attribute.localName}=${attribute.value}`)
     .sort();
   return `<${node.namespaceURI ?? ''}|${node.localName} ${attributes.join(' ')}>${children(node).map(canonicalElement).join('')}</>`;

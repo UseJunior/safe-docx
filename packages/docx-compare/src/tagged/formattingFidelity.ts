@@ -158,7 +158,6 @@ function canonicalizeElement(el: Element): string {
     if (el.namespaceURI === 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
       && el.localName === 'pgSz' && attr.namespaceURI === el.namespaceURI
       && attr.localName === 'orient' && attr.value === 'portrait') continue;
-    // Values as written, prefix lists included: operands may be detached copies, which resolve prefixes differently (#1980).
     attrs.push(`${attr.name}="${attr.value}"`);
   }
   attrs.sort();

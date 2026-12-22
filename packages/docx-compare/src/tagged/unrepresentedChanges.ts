@@ -34,7 +34,6 @@ import { MC_NAMESPACE } from '../markupCompatibility.js';
 import {
   comparableCompatibilityValue,
   elementsOf,
-  comparableAttributeValue,
   isPrefixListAttribute,
   namespacesInUse,
 } from './compatibilityAttributes.js';
@@ -223,19 +222,10 @@ function hasAncestor(element: Element, ancestorLocalName: string): boolean {
 }
 
 /**
- * `inPart` is given when `element` is still in its part, so its prefixes
- * resolve: `mc:Ignorable` then counts both as written and by the namespaces
- * it declares among `inPart.ignorableInUse`, so a rebound prefix also
- * differs, and every other prefix list (an `mc:Choice`'s `Requires`,
- * `mc:ProcessContent`, `mc:MustUnderstand`) counts by the namespaces it names
- * (`comparableAttributeValue`). Declarations are left out here, so read as
- * written, a header whose root rebinds the prefix a Choice requires would look
- * unchanged though a reader shows its Fallback instead (#1980). A detached
- * copy, such as section properties without their references, has lost the
- * declarations of its ancestors and keeps its prefix lists as written; its
- * caller resolves them on the live element.
+ * With `ignorableInUse`, `mc:Ignorable` counts both as written and by the
+ * namespaces it declares among those, so a rebound prefix also differs.
  */
-function canonicalElement(element: Element, inPart?: { ignorableInUse: ReadonlySet<string> }): string {
+function canonicalElement(element: Element, ignorableInUse?: ReadonlySet<string>): string {
   const attrs: string[] = [];
   for (let index = 0; index < element.attributes.length; index++) {
     const attr = element.attributes.item(index);
@@ -243,17 +233,15 @@ function canonicalElement(element: Element, inPart?: { ignorableInUse: ReadonlyS
     // Only WordprocessingML editing-session ids; an attribute of another
     // namespace that happens to start with rsid is data (Codex round 12).
     if (isRsidAttribute(attr)) continue;
-    const ignorable = attr.namespaceURI === MC_NAMESPACE && attr.localName === 'Ignorable';
-    const value = inPart && !ignorable ? comparableAttributeValue(element, attr) : attr.value;
-    attrs.push(`${attr.namespaceURI ?? ''}|${attr.localName ?? attr.name}=${value}`);
-    if (inPart && ignorable) {
-      attrs.push(`declares=${comparableCompatibilityValue(element, attr, inPart.ignorableInUse) ?? ''}`);
+    attrs.push(`${attr.namespaceURI ?? ''}|${attr.localName ?? attr.name}=${attr.value}`);
+    if (ignorableInUse && attr.namespaceURI === MC_NAMESPACE && attr.localName === 'Ignorable') {
+      attrs.push(`declares=${comparableCompatibilityValue(element, attr, ignorableInUse) ?? ''}`);
     }
   }
   attrs.sort();
   const children = childElements(element)
     .filter((child) => !REVISION_TAGS.has(localName(child)) && !isWordSaveMarker(child))
-    .map((child) => canonicalElement(child, inPart));
+    .map((child) => canonicalElement(child, ignorableInUse));
   return `${element.namespaceURI ?? ''}|${localName(element)}[${attrs.join(',')}]` +
     `{${children.join('')}}(${getLeafText(element) ?? ''})`;
 }
@@ -293,7 +281,7 @@ async function readSections(archive: DocxArchive): Promise<SectionState[]> {
         // slot this pass lists (`sectionDivergenceIsReported`). A slot whose
         // list was aligned beforehand reaches the gate through
         // `respelledStorySlots`.
-        content: canonicalElement(storyRoot, { ignorableInUse: namespacesInUse(elementsOf(storyRoot)) }),
+        content: canonicalElement(storyRoot, namespacesInUse(elementsOf(storyRoot))),
       });
     }
     return { properties: canonicalElement(propertyClone), slots };

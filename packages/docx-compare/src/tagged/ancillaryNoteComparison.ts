@@ -16,7 +16,6 @@ import {
   parseDocumentXml,
 } from './xmlToWmlElement.js';
 import { ComparisonError } from '../errors.js';
-import { declareNamespacesInScope, namespaceDeclarationsInScope } from './compatibilityAttributes.js';
 import { appendAll } from '@usejunior/docx-core';
 
 const serializer = new XMLSerializer();
@@ -40,9 +39,18 @@ export interface NoteDefinitionComparisonOptions {
   revisionGrouping?: RevisionGroupingPolicy;
 }
 
-/** The namespace declarations in scope at `entry`, written as attributes. */
 function namespaceAttributes(entry: Element): string {
-  const declarations = namespaceDeclarationsInScope(entry);
+  const declarations = new Map<string, string>();
+  let current: Element | null = entry;
+  while (current) {
+    for (let i = 0; i < current.attributes.length; i++) {
+      const attr = current.attributes.item(i)!;
+      if (attr.name === 'xmlns' || attr.name.startsWith('xmlns:')) {
+        if (!declarations.has(attr.name)) declarations.set(attr.name, attr.value);
+      }
+    }
+    current = current.parentNode?.nodeType === 1 ? current.parentNode as Element : null;
+  }
   if (!declarations.has('xmlns:w')) declarations.set('xmlns:w', W_NS);
   return [...declarations]
     .map(([name, value]) => ` ${name}="${value.replaceAll('&', '&amp;').replaceAll('"', '&quot;')}"`)
@@ -81,23 +89,9 @@ function definitionBlocks(xml: string): Element[] {
  * @see https://github.com/UseJunior/safe-docx/issues/1980
  */
 function definitionReading(entry: Element): string {
-  const copy = copyDefinition(entry);
+  const copy = entry.cloneNode(true) as Element;
   copy.removeAttributeNS(W_NS, 'id');
   return readingSignature(copy as WmlElement);
-}
-
-/**
- * A copy of a note definition that stands alone and still reads as it did in
- * its notes part: it declares every namespace in scope there. A prefix in an
- * attribute value, such as an `mc:Choice`'s `Requires`, is read by the
- * namespace it is bound to, and the notes part root is where Word binds them.
- *
- * @see https://github.com/UseJunior/safe-docx/issues/1980
- */
-export function copyDefinition(entry: Element): Element {
-  const copy = entry.cloneNode(true) as Element;
-  declareNamespacesInScope(entry, copy);
-  return copy;
 }
 
 /**

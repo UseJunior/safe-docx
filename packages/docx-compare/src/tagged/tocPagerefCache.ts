@@ -134,7 +134,6 @@ function cacheInsensitiveFingerprint(paragraph: Element): string | undefined {
         // format any visible content and disappear with the skeleton below.
         continue;
       } else {
-        // Values as written, prefix lists included: operands may be detached copies, which resolve prefixes differently (#1980).
         const attributes = Array.from(element.attributes)
           .filter(
             (attribute) =>

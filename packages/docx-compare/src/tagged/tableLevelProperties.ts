@@ -155,10 +155,7 @@ export function resolveTableLevelProperty(
     child.namespaceURI === W_NS && child.localName === TABLE_LEVEL_PROPERTY_CHANGE[localName])) {
     published.removeChild(stale);
   }
-  // The revised input's own children, not the copy's: `published` is
-  // detached, and a prefix list among them reads by the declarations in scope
-  // (`comparableAttributeValue`), as the original's children do (#1980).
-  const live = liveChildren(revised, localName);
+  const live = liveChildren(published, localName);
   const originalRecord = changeRecordOf(original, localName);
   const revisedRecord = changeRecordOf(revised, localName);
   const sameLiveState = signature(liveChildren(original, localName)) === signature(live);
