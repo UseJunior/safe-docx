@@ -49,10 +49,10 @@ Where an old function took a paragraph element, the method takes the paragraph's
 
 | Removed | Use instead |
 |---|---|
-| `acceptChanges` | `DocxDocument.acceptChanges()`, which covers the whole package: also the headers and footers in use, notes, comments, styles and numbering. After it accepts a deletion in the body, it removes every footnote definition that the body does not reference. For a single `document.xml` string, `acceptAllChanges(xml)` from `@usejunior/docx-compare` returns a new string; it is a separate implementation. Neither takes a `filter`. |
-| `rejectChanges` | `DocxDocument.rejectChanges()`, which covers the whole package in the same way. After it rejects an insertion in the body, it removes every footnote definition that the body does not reference. For a single `document.xml` string, `rejectAllChanges(xml)` from `@usejunior/docx-compare`, also a separate implementation. |
-| `acceptAIEdits` | `DocxDocument.acceptAIEdits()`, which covers the whole package. After it accepts a deletion in the body, it removes unreferenced footnote definitions, except those that hold a change you did not select. Its result has no `overlaps` field. |
-| `rejectAIEdits` | `DocxDocument.rejectAIEdits()`, which covers the whole package. After it rejects an insertion in the body, it removes unreferenced footnote definitions, except those that hold a change you did not select. Its result has no `overlaps` field. |
+| `acceptChanges` | `DocxDocument.acceptChanges()`, which covers the whole package: also the headers and footers in use, notes, comments, styles and numbering. After it accepts a deletion in the body, it removes every ordinary footnote that the body does not reference; separators stay. For a single `document.xml` string, `acceptAllChanges(xml)` from `@usejunior/docx-compare` returns a new string; it is a separate implementation. Neither takes a `filter`. |
+| `rejectChanges` | `DocxDocument.rejectChanges()`, which covers the whole package in the same way. After it rejects an insertion in the body, it removes every ordinary footnote that the body does not reference; separators stay. For a single `document.xml` string, `rejectAllChanges(xml)` from `@usejunior/docx-compare`, also a separate implementation. |
+| `acceptAIEdits` | `DocxDocument.acceptAIEdits()`, which covers the whole package. After it accepts a deletion in the body, it removes every ordinary footnote that the body does not reference, unless the footnote holds a change you did not select; separators stay. Its result has no `overlaps` field. |
+| `rejectAIEdits` | `DocxDocument.rejectAIEdits()`, which covers the whole package. After it rejects an insertion in the body, it removes every ordinary footnote that the body does not reference, unless the footnote holds a change you did not select; separators stay. Its result has no `overlaps` field. |
 | `SelectiveAcceptResult` (type) | `Awaited<ReturnType<DocxDocument['acceptAIEdits']>>`, which has no `overlaps` field. |
 | `SelectiveRejectResult` (type) | `Awaited<ReturnType<DocxDocument['rejectAIEdits']>>`, which has no `overlaps` field. |
 | `detectAmbiguousOverlaps` | No function that only checks. `DocxDocument.acceptAIEdits()` and `DocxDocument.rejectAIEdits()` throw `AmbiguousRevisionOverlapError`, which lists the overlaps, unless `normalizeFirst` is set. |
@@ -505,7 +505,7 @@ The fields of these errors have no exported types. An error still carries them, 
 | `docx-core` | any file under `dist/` | `.`, `/node`, `/revisions`, `/package.json` |
 | `docx-mcp`, `docx-markdoc`, `odf-core`, `google-docs-core` | any file in the package | `.`, `/package.json` |
 
-Any other path fails in Node with `ERR_PACKAGE_PATH_NOT_EXPORTED`, and in TypeScript with error TS2307 under the module resolution `Node16`, `NodeNext` or `Bundler`. The older `node10` resolution does not read the `exports` map. There the import can still type-check, if the package still contains the file, and then fails at run time.
+Any other path fails in Node with `ERR_PACKAGE_PATH_NOT_EXPORTED`, and in TypeScript with error TS2307 under the module resolution `Node16`, `NodeNext` or `Bundler`. The older `node10` resolution does not read the `exports` map. There the import can still type-check, if the package still contains the file. It then fails at run time, unless it imports only types.
 
 For a file path into `docx-core`:
 
