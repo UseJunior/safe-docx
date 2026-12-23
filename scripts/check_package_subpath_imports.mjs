@@ -59,10 +59,10 @@
  * It also fails an import of an entry that is left out of the tarball
  * (UNPUBLISHED_ENTRIES in lib/unpublished-entries.mjs) in a file that is
  * shipped or shown to readers (#1912; see unpublishedEntryRule). In such a
- * file any string equal to the entry's specifier fails too, so
+ * file any string literal or template without substitutions whose value is the
+ * entry's specifier fails too, escapes included, so
  * `const entry = '…/testing'; import(entry)` does not pass. A specifier
- * assembled on purpose from variables is out of scope; the packed-consumer
- * check covers what it would break.
+ * assembled from parts outside an import call is out of scope.
  *
  * Not handled, on purpose: a locally declared function named `require` is
  * read as the CommonJS loader; `import.meta.resolve(...)` and computed
@@ -360,15 +360,29 @@ export function rootImportsOfRevisionNames(ts, file, text, names) {
 /** Specifiers of the entries that are left out of the tarballs. */
 const UNPUBLISHED_SPECIFIERS = UNPUBLISHED_ENTRIES.map((item) => item.package + item.entry.slice(1));
 
-/** Files that packages/<dir>/tsconfig.build.json compiles, repository-relative; null without that config. */
+/**
+ * Files that packages/<dir>/tsconfig.build.json compiles, repository-relative;
+ * null without that config. `exclude` only trims the starting files: tsc also
+ * compiles every file they import, so this asks the compiler for its program.
+ * Imports that lead into node_modules are not followed, which keeps it quick
+ * and independent of whether the packages are built.
+ */
 function builtFiles(ts, root, dir) {
   const packageRoot = path.join(root, 'packages', dir);
   const configPath = path.join(packageRoot, 'tsconfig.build.json');
   if (!fs.existsSync(configPath)) return null;
   const { config, error } = ts.readConfigFile(configPath, ts.sys.readFile);
   if (error) throw new ConfigError(`cannot read ${configPath}: ${ts.flattenDiagnosticMessageText(error.messageText, ' ')}`);
-  const { fileNames } = ts.parseJsonConfigFileContent(config, ts.sys, packageRoot, undefined, configPath);
-  return new Set(fileNames.map((file) => toPosix(path.relative(root, file))));
+  const parsed = ts.parseJsonConfigFileContent(config, ts.sys, packageRoot, undefined, configPath);
+  const options = { ...parsed.options, noLib: true, types: [] };
+  const host = ts.createCompilerHost(options);
+  host.resolveModuleNameLiterals = (literals, containingFile, redirected, compilerOptions, sourceFile) => literals.map((literal) => {
+    const mode = ts.getModeForUsageLocation(sourceFile, literal, compilerOptions);
+    const found = ts.resolveModuleName(literal.text, containingFile, compilerOptions, host, undefined, redirected, mode);
+    return found.resolvedModule?.isExternalLibraryImport ? { resolvedModule: undefined } : found;
+  });
+  const program = ts.createProgram(parsed.fileNames, options, host);
+  return new Set(program.getSourceFiles().map((file) => toPosix(path.relative(root, file.fileName))));
 }
 
 /**
@@ -377,9 +391,10 @@ function builtFiles(ts, root, dir) {
  * this repository and fails for whoever installs the package, so only code
  * that is not shipped may hold one:
  *   - under packages/<pkg>/src/, a file that the package's build leaves out.
- *     tsconfig.build.json decides, not the folder's name: a fixtures/ folder
- *     that is built is shipped. Without that config, only *.test.* and
- *     *.spec.* files;
+ *     The compiler decides, not the folder's name (builtFiles): a fixtures/
+ *     folder that is built is shipped, and so is a file in an excluded folder
+ *     that a built file imports. Without tsconfig.build.json, only *.test.*
+ *     and *.spec.* files;
  *   - elsewhere in a package, test code as check_dependency_direction.mjs
  *     defines it (classifyScope: scripts/, directories named test…, tool
  *     config files), and benchmark/ and benchmarks/ directories, but never
@@ -403,21 +418,6 @@ function unpublishedEntryRule(ts, root, entryFiles) {
     }
     return classifyScope(rel, entryFiles) === 'test' || inside.slice(0, -1).some((name) => /^benchmarks?$/.test(name));
   };
-}
-
-/** String literals and plain templates that are exactly an unpublished entry's specifier, as { line, spec }. */
-function unpublishedSpecifierLiterals(ts, file, text) {
-  if (!UNPUBLISHED_SPECIFIERS.some((spec) => text.includes(spec))) return [];
-  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
-  const out = [];
-  const visit = (node) => {
-    if (ts.isStringLiteralLike(node) && UNPUBLISHED_SPECIFIERS.includes(node.text)) {
-      out.push({ line: sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1, spec: node.text });
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(sf);
-  return out;
 }
 
 export function analyze(root) {
@@ -448,13 +448,15 @@ export function analyze(root) {
         revisionRootImports.push({ file: rel, ...hit, line: hit.line + unit.lineOffset });
       }
     }
-    const imports = extractImports(ts, unit.file, unit.text).found;
-    if (!mayImportUnpublishedEntry(rel)) {
-      // An import by a plain string is in both lists; a folded `'a' + 'b'` only in the first.
-      const hits = [...imports.filter((imp) => UNPUBLISHED_SPECIFIERS.includes(imp.spec)), ...unpublishedSpecifierLiterals(ts, unit.file, unit.text)];
-      for (const [line, spec] of new Map(hits.map((hit) => [hit.line, hit.spec]))) {
-        unpublishedImports.push({ file: rel, line: line + unit.lineOffset, spec });
-      }
+    const unpublishedUses = new Map(); // line -> specifier
+    const imports = extractImports(ts, unit.file, unit.text, (value, line) => {
+      if (UNPUBLISHED_SPECIFIERS.includes(value)) unpublishedUses.set(line(), value);
+    }).found;
+    // An import call may fold its specifier from parts, which is no single string.
+    // (With a string found, the file is reported already; an import over several lines would be reported twice.)
+    if (!unpublishedUses.size) for (const imp of imports) if (UNPUBLISHED_SPECIFIERS.includes(imp.spec)) unpublishedUses.set(imp.line, imp.spec);
+    if (unpublishedUses.size && !mayImportUnpublishedEntry(rel)) {
+      for (const [line, spec] of unpublishedUses) unpublishedImports.push({ file: rel, line: line + unit.lineOffset, spec });
     }
     for (const imp of imports) {
       const parsed = splitSpecifier(imp.spec);

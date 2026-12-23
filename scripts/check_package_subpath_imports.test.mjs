@@ -326,7 +326,7 @@ test('only code that is not shipped may import an entry that is left out of the 
   assertRefused({
     'packages/loose/src/a.ts': LOAD,
     'packages/loose/src/b.ts': `export type T = import('${TESTING}').T;\n`,
-    'packages/docx-core/src/index.ts': `export * from '${TESTING}';\n`,
+    'packages/docx-core/src/index.ts': `export {\n  x,\n} from '${TESTING}';\n`,
     'packages/loose/bin/benchmark/x.js': LOAD,
     'site/src/page.ts': LOAD,
     'site/tests/x.test.ts': LOAD,
@@ -355,6 +355,28 @@ test('a file under src/ that the package builds is refused, whatever its folder 
   assert.doesNotMatch(r.err, /a\.test\.ts/);
 });
 
+test('a file that the build compiles because a built file imports it is refused, even from an excluded folder', () => {
+  const probe = 'packages/loose/src/benchmark/pr-probe.ts';
+  const helper = 'packages/loose/src/testing/helper.ts';
+  const files = {
+    [probe]: `export { buildDocxFromParts } from '${TESTING}';\n`,
+    [helper]: LOAD,
+    'packages/loose/src/benchmark/runner.ts': LOAD,
+    'packages/loose/src/a.test.ts': `import './benchmark/runner.js';\n${LOAD}`,
+  };
+  assert.equal(unpublishedEntryCheck(files).code, 0);
+  // Reached directly and through another excluded file; a type import is compiled too.
+  const r = unpublishedEntryCheck({
+    ...files,
+    'packages/loose/src/pr-root.ts': "export * from './benchmark/pr-probe.js';\nexport type T = import('./testing/link.js').T;\n",
+    'packages/loose/src/testing/link.ts': "export type { T } from './helper.js';\n",
+  });
+  assert.equal(r.code, 1);
+  assert.ok(r.err.includes(`${probe}:1`), r.err);
+  assert.ok(r.err.includes(`${helper}:1`), r.err);
+  assert.match(r.out, /2 failing/);
+});
+
 test('a package without a build config may import the entry from src/ only in test files', () => {
   const files = { 'packages/loose-dir/src/a.test.ts': LOAD, 'packages/loose-dir/src/testing/x.ts': LOAD };
   const r = unpublishedEntryCheck(files);
@@ -368,6 +390,8 @@ test('shipped code may not hold the specifier in a string either, but a comment 
     'packages/loose/src/a.ts': `const entry = '${TESTING}';\nawait import(entry);\n`,
     'packages/loose/src/b.ts': `const entry = \`${TESTING}\`;\nawait import(entry);\n`,
     'packages/loose/src/c.ts': "await import('@usejunior/docx-core' + '/testing');\n",
+    'packages/loose/src/d.ts': "const entry = '@usejunior/docx-core/\\x74esting';\nawait import(entry);\n",
+    'packages/loose/src/e.ts': "const entry = `@usejunior/docx-core/\\u0074esting`;\nawait import(entry);\n",
   });
   const comment = unpublishedEntryCheck({
     'packages/loose/src/a.ts': `// See '${TESTING}'.\n/** import('${TESTING}') */\nexport const x = 'about ${TESTING}';\n`,

@@ -22,7 +22,7 @@ before(async () => {
   if (!skip) oracle = await import('@usejunior/docx-core/testing');
   dir = await mkdtemp(path.join(os.tmpdir(), 'word-driver-test-'));
 });
-after(async () => { await rm(dir, { recursive: true, force: true }); });
+after(async () => { if (dir) await rm(dir, { recursive: true, force: true }); });
 
 const resolved = () => buildPackage('<w:p><w:r><w:t>done</w:t></w:r></w:p><w:sectPr/>');
 const unresolved = () => buildPackage(`<w:p><w:ins ${REV}><w:r><w:t>left</w:t></w:r></w:ins></w:p><w:sectPr/>`);

@@ -223,7 +223,12 @@ function unwrap(ts, node) {
   return node;
 }
 
-export function extractImports(ts, file, text) {
+/**
+ * The module specifiers in one file (see the header for the forms read).
+ * `onString(value, line)`, when given, is called for every string literal and
+ * plain template with its parsed value and a function that gives its line.
+ */
+export function extractImports(ts, file, text, onString) {
   const kind = /\.[jt]sx$/.test(file) ? ts.ScriptKind.TSX : /\.[cm]?js$/.test(file) ? ts.ScriptKind.JS : ts.ScriptKind.TS;
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kind);
   const found = [];
@@ -244,6 +249,7 @@ export function extractImports(ts, file, text) {
     else unresolved.push(where(node));
   };
   const visit = (node) => {
+    if (onString && ts.isStringLiteralLike(node)) onString(node.text, () => where(node).line);
     if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier) {
       add(constString(ts, node.moduleSpecifier), node);
     } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
