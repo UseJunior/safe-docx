@@ -43,9 +43,9 @@ function stylesXml(side: StyleSide): string {
     ? '<w:pPrChange w:id="900" w:author="Prior Editor" w:date="2020-01-01T00:00:00Z"><w:pPr><w:jc w:val="center"/></w:pPr></w:pPrChange>'
     : '';
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="${W}">` +
-    `<w:docDefaults><w:rPrDefault><w:rPr>${side.fontSize ? `<w:sz w:val="${side.fontSize}"/>` : ''}</w:rPr></w:rPrDefault></w:docDefaults>` +
     `<w:style w:type="paragraph" w:styleId="NoteText"><w:name w:val="Note Text"/><w:pPr><w:jc w:val="${side.jc}"/>${record}</w:pPr></w:style>` +
     `<w:style w:type="character" w:styleId="NoteChar"><w:name w:val="Note Char"/><w:rPr>${side.bold ? '<w:b/>' : '<w:i/>'}</w:rPr></w:style>` +
+    `<w:style w:type="character" w:styleId="NoteSize"><w:name w:val="Note Size"/><w:rPr>${side.fontSize ? `<w:sz w:val="${side.fontSize}"/>` : ''}</w:rPr></w:style>` +
     `</w:styles>`;
 }
 
@@ -89,7 +89,6 @@ function definitions(xml: string): Record<string, string> {
   const show = (element: Element | undefined): string => (element ? new XMLSerializer().serializeToString(element).replace(/ xmlns:w="[^"]*"/gu, '') : '');
   const first = (parent: Element | undefined, name: string): Element | undefined =>
     parent ? Array.from(parent.childNodes).find((n): n is Element => n.nodeType === 1 && (n as Element).localName === name) : undefined;
-  out.defaults = show(first(first(first(root, 'docDefaults'), 'rPrDefault'), 'rPr'));
   for (const style of Array.from(root.getElementsByTagNameNS(W, 'style'))) {
     const id = style.getAttributeNS(W, 'styleId')!;
     out[`${id}.pPr`] = show(first(style, 'pPr'));
@@ -228,6 +227,39 @@ describe('style references that resolve to different definitions on each side (#
       expect(parseXml(styles).documentElement.getAttributeNS('http://schemas.openxmlformats.org/markup-compatibility/2006', 'Ignorable')).toContain('w14');
     },
     // One comparison plus two xmllint schema runs.
+    60000,
+  );
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  test(
+    'carries an ignorable scope the original style declares below the part root',
+    async () => {
+      const W14 = 'http://schemas.microsoft.com/office/word/2010/wordml';
+      const MC = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
+      const revised = await build(REVISED, 'footnote', 'new');
+      const originals: Array<[rootDeclarations: string, rPr: string]> = [
+        // mc:Ignorable on the property container; on the extension element itself.
+        [` xmlns:w14="${W14}"`, `<w:rPr xmlns:mc="${MC}" mc:Ignorable="w14"><w:i/><w14:glow w14:rad="0"/></w:rPr>`],
+        ['', `<w:rPr><w:i/><w14:glow xmlns:w14="${W14}" xmlns:mc="${MC}" mc:Ignorable="w14" w14:rad="0"/></w:rPr>`],
+        // The local mc:Ignorable names a prefix (w15) bound only on the part root.
+        [
+          ' xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml"',
+          `<w:rPr><w:i/><w14:glow xmlns:w14="${W14}" xmlns:mc="${MC}" mc:Ignorable="w14 w15" w14:rad="0"/></w:rPr>`,
+        ],
+      ];
+      for (const [rootDeclarations, rPr] of originals) {
+        const zip = await JSZip.loadAsync(await build(ORIGINAL, 'footnote', 'old'));
+        const xml = await zip.file('word/styles.xml')!.async('string');
+        zip.file('word/styles.xml', xml
+          .replace(`<w:styles xmlns:w="${W}">`, `<w:styles xmlns:w="${W}"${rootDeclarations}>`)
+          .replace('<w:rPr><w:i/></w:rPr>', rPr));
+        const original = await zip.generateAsync({ type: 'nodebuffer' });
+        const result = await compareDocumentsAtomizer(original, revised, { moveDetection: { detectMoves: false } });
+        expect(await stylesOf(result.document)).toContain('<w14:glow');
+        await assertSchema(result.document);
+      }
+    },
+    // Three comparisons plus six xmllint schema runs.
     60000,
   );
 

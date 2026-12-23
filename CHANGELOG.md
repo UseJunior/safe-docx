@@ -45,6 +45,15 @@ tools, you have nothing to change.
   in the new `noteSeparator` field (`UnrepresentedNoteSeparatorChange`).
   The MCP tool and the command-line tools print a warning for it. Before,
   nothing reported it. (#2014)
+- **Breaking change (TypeScript)** — `UnrepresentedStyleChange.type` in
+  `@usejunior/docx-compare` has a new value, `documentDefaults`. It is for
+  changed default formatting, such as the default font size
+  (`w:docDefaults`), which is now listed in `unrepresentedChanges` with an
+  empty `styleId`. A changed indent or number format in a list definition
+  is listed too, with the scope `numbering`. Redlines no longer carry
+  tracked changes for either: Word's Reject All ignored them, and
+  LibreOffice crashed on the document. The statistic
+  `numberingLevelChanges` is now always 0. (#2035)
 - You can compare two documents from code with only
   `@usejunior/safe-docx` installed: import `compareDocuments` from
   `@usejunior/safe-docx/compare`. It does not start the MCP server. The

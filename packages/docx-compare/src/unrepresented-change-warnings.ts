@@ -60,6 +60,9 @@ function describeScope(change: UnrepresentedChange): string {
   if (change.scope === 'style') {
     const style = change.style;
     if (!style) return 'style definition';
+    if (style.type === 'documentDefaults') {
+      return `document default formatting (${style.elements.join(', ')}) in ${style.partPath}`;
+    }
     const detail = change.kind === 'changed' ? ` (${style.elements.join(', ')})` : '';
     return `${style.type} style ${style.styleId}${detail} in ${style.partPath}`;
   }

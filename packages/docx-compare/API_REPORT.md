@@ -391,7 +391,7 @@ projection?: "reject" | "accept" | undefined
 elements: Array<string>
 partPath: string
 styleId: string
-type: "table" | "numbering" | "paragraph" | "character"
+type: "table" | "numbering" | "paragraph" | "character" | "documentDefaults"
 ```
 
 ## `UnrepresentedTableChange` (interface)

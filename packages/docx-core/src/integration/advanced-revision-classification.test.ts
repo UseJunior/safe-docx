@@ -680,15 +680,11 @@ describe('ECMA-376 advanced revision records', () => {
 
   // @conformance ECMA-376 edition 5, Part 1 § 17.9.22
   test(
-      '[ADV-NUMBERING-LEVEL-01] records, accepts and rejects numbering-level property changes',
+      '[ADV-NUMBERING-LEVEL-01] accepts and rejects numbering-level property changes, which comparison lists instead',
       async () => {
         type LevelFixture = {
           /** Where the accept/reject input places the record: in its container, nowhere, or loose under w:lvl. */
           placement: 'container' | 'none' | 'loose';
-          /** The comparison's revised indent and number-text run properties, and its w:nsid. */
-          revisedIndent: string;
-          revisedBold: boolean;
-          revisedNsid: string;
         };
         const level = (body: string) =>
           `<w:numbering xmlns:w="${W_NS}"><w:abstractNum w:abstractNumId="0"><w:nsid w:val="NSID"/>` +
@@ -721,41 +717,34 @@ describe('ECMA-376 advanced revision records', () => {
           else await loaded.rejectChanges();
           return (await readZipText((await loaded.toBuffer({ cleanBookmarks: false })).buffer, 'word/numbering.xml')) ?? '';
         };
-        const compareLevels = async (fixture: LevelFixture) => {
-          const side = (indent: string, bold: boolean, nsid: string) => packageWith(level(
-            `<w:pPr><w:ind w:left="${indent}" w:hanging="360"/></w:pPr><w:rPr>${bold ? '<w:b/>' : '<w:i/>'}</w:rPr>`,
-          ).replace('NSID', nsid));
-          const result = await compareDocuments(
-            await side('720', false, '1A2B3C4D'),
-            await side(fixture.revisedIndent, fixture.revisedBold, fixture.revisedNsid),
-          );
-          return (await readZipText(result.document, 'word/numbering.xml')) ?? '';
-        };
+        const side = (properties: string) => packageWith(level(properties).replace('NSID', '1A2B3C4D'));
         const lvlOf = (xml: string) => parseXml(xml).getElementsByTagNameNS(W_NS, 'lvl').item(0)!;
         const childOf = (parent: Element | null | undefined, local: string) => parent
           ? Array.from(parent.childNodes).find((node): node is Element =>
             node.nodeType === 1 && (node as Element).namespaceURI === W_NS && (node as Element).localName === local)
           : undefined;
-        const BASE: LevelFixture = { placement: 'container', revisedIndent: '1440', revisedBold: true, revisedNsid: '1A2B3C4D' };
 
         const [accepted, rejected, compared] = await Promise.all([
           resolve(recordedLevel('numbering level pPrChange', 'container'), 'accept'),
           resolve(recordedLevel('numbering level pPrChange', 'container'), 'reject'),
-          compareLevels(BASE),
+          compareDocuments(
+            await side('<w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr><w:rPr><w:i/></w:rPr>'),
+            await side('<w:pPr><w:ind w:left="1440" w:hanging="360"/></w:pPr><w:rPr><w:b/></w:rPr>'),
+          ),
         ]);
         expect(accepted).not.toContain('PrChange');
         expect(accepted).toContain('w:left="1440"');
         expect(rejected).not.toContain('PrChange');
         expect(rejected).toContain('w:left="720"');
-        expect(compared).toContain('<w:pPrChange');
-        expect(compared).toContain('<w:rPrChange');
+        // Word ignores a record here and LibreOffice crashes on one (#2035).
+        expect(await readZipText(compared.document, 'word/numbering.xml')).not.toContain('PrChange');
+        expect(compared.unrepresentedChanges?.map((change) => change.numbering?.elements)).toEqual([['w:pPr', 'w:rPr']]);
         await revisionEvidence('ADV-NUMBERING-LEVEL-01', revisionEvidenceCases<LevelFixture, { input: string; output: string }>({
           elements: ['numbering level pPrChange', 'numbering level rPrChange'],
-          operations: ['accept', 'reject', 'comparison.inplace'],
+          operations: ['accept', 'reject'],
           story: 'numbering',
-          buildFixture: () => ({ ...BASE }),
+          buildFixture: () => ({ placement: 'container' }),
           run: async (fixture, element, context) => {
-            if (context.operation === 'comparison.inplace') return { input: '', output: await compareLevels(fixture) };
             const input = recordedLevel(element, fixture.placement);
             return { input, output: await resolve(input, context.operation) };
           },
@@ -763,14 +752,6 @@ describe('ECMA-376 advanced revision records', () => {
             const container = element.includes('pPr') ? 'pPr' : 'rPr';
             const change = `${container}Change`;
             const live = childOf(lvlOf(run.output), container);
-            if (context.operation === 'comparison.inplace') {
-              const record = childOf(live, change);
-              const snapshotElement = childOf(record, container);
-              if (!record || !snapshotElement) return false;
-              const snapshot = serializeXml(snapshotElement as unknown as Document);
-              return record.getAttributeNS(W_NS, 'author') === 'Comparison' &&
-                (container === 'pPr' ? snapshot.includes('w:left="720"') : snapshot.includes('<w:i'));
-            }
             const inContainer = childOf(childOf(lvlOf(run.input), container), change);
             if (!inContainer) return false;
             if (run.output.includes(`<w:${change}`)) return false;
@@ -781,20 +762,15 @@ describe('ECMA-376 advanced revision records', () => {
           mutations: () => [
             {
               name: 'remove-target',
-              apply: (fixture, context) => ({
-                fixture: { ...fixture, placement: 'none', revisedIndent: '720', revisedBold: false },
-                context,
-              }),
+              apply: (fixture, context) => ({ fixture: { ...fixture, placement: 'none' }, context }),
             },
             {
               name: 'corrupt-target',
-              apply: (fixture, context) => ({ fixture: { ...fixture, placement: 'loose', revisedNsid: '0F0F0F0F' }, context }),
+              apply: (fixture, context) => ({ fixture: { ...fixture, placement: 'loose' }, context }),
             },
           ],
         }));
       },
-      // Each comparison case runs three full comparisons.
-      60000,
     );
 
   test(
