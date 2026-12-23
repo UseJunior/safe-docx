@@ -1271,7 +1271,7 @@ export interface AtomizerOptions {
 
 /** Internal tagged result metadata used by attribution-aware callers. */
 export interface TaggedCompareResult extends CompareResult {
-  /** Aligned header/footer slots still to be checked in the finished redline (`respelledStorySlots`). @internal */
+  /** Header/footer slots that read alike in both inputs, still to be checked in the finished redline (`respelledStorySlots`). @internal */
   respelledSlots?: UnrepresentedChange[];
   /** Exact tagged revision ranges requested through private attribution input. @internal */
   revisionAttributions?: RevisionAttribution[];

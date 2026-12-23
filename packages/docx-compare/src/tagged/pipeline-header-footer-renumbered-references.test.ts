@@ -27,8 +27,9 @@ const PACKAGE_RELS = 'http://schemas.openxmlformats.org/package/2006/relationshi
 const COMPARE_OPTIONS = { author: 'Comparison', date: new Date('2026-12-22T00:00:00Z') };
 
 type Kind = 'header' | 'footer';
-type Role = 'default' | 'first';
-interface Story { kind: Kind; role?: Role; text: string; link?: string }
+type Role = 'default' | 'first' | 'even';
+/** `id` and `path` fix what a save would otherwise number for itself. */
+interface Story { kind: Kind; role?: Role; text: string; link?: string; id?: string; path?: string }
 /** One Word save: the first relationship id it hands out and the session id it stamps on runs. */
 interface Save { firstId: number; rsid: string }
 const FIRST_SAVE: Save = { firstId: 9, rsid: '00A10001' };
@@ -42,8 +43,8 @@ async function build(sections: ReadonlyArray<{ text: string; stories: readonly S
   const parts: Array<{ id: string; path: string; story: Story }> = [];
   const sectionXml = sections.map(({ stories }) => {
     const references = stories.map((story) => {
-      const id = `rId${save.firstId + parts.length}`;
-      parts.push({ id, path: `${story.kind}${parts.length + 1}.xml`, story });
+      const id = story.id ?? `rId${save.firstId + parts.length}`;
+      parts.push({ id, path: story.path ?? `${story.kind}${parts.length + 1}.xml`, story });
       return `<w:${story.kind}Reference w:type="${story.role ?? 'default'}" r:id="${id}"/>`;
     });
     const titlePage = stories.some(({ role }) => role === 'first') ? '<w:titlePg/>' : '';
@@ -120,20 +121,66 @@ describe('an unchanged header or footer whose reference a save renumbered (#1666
     });
 
     // Reject All keeps the revised reference and with it the new address. The
-    // default story of the same section reads the same, and the publication
-    // gate accepts the section's references of one kind together, so the
-    // link would pass unseen if it were not named.
+    // publication gate accepts a section's references of one kind together,
+    // so beside a slot that reads the same the link would pass unseen if it
+    // were not named, whether or not its own reference changed.
+    for (const role of ['first', 'even'] as const) {
+      for (const own of ['renumbered too', 'the same in both'] as const) {
+        // @conformance ECMA-376 edition 5, Part 1 § 17.16.22
+        // @conformance ECMA-376 edition 5, Part 1 § 17.10.6
+        test(`${kind}: a link that leads elsewhere in the ${role}-page ${kind} is listed beside a renumbered one, its reference ${own}`, async () => {
+          const section = (link: string, id: string) => [{
+            text: 'Body.',
+            stories: [
+              { kind, text: 'Agreement', id },
+              { kind, role, text: 'Terms', link, ...(own === 'the same in both' ? { id: 'rId30' } : {}) },
+            ],
+          }];
+          const { listed } = await compared(
+            await build(section('https://example.com/one', 'rId20'), FIRST_SAVE),
+            await build(section('https://example.com/two', 'rId21'), LATER_SAVE));
+          expect(listed).toEqual([{ scope: kind, kind: 'changed', sectionIndex: 0, role }]);
+        });
+      }
+    }
+
+    // The first-page reference is new, and listed; the default one is not.
     // @conformance ECMA-376 edition 5, Part 1 § 17.16.22
-    // @conformance ECMA-376 edition 5, Part 1 § 17.10.6
-    test(`${kind}: a first-page ${kind} whose link leads elsewhere is listed beside an unchanged one`, async () => {
-      const section = (link: string) => [{
-        text: 'Body.',
-        stories: [{ kind, text: 'Agreement' }, { kind, role: 'first' as const, text: 'Terms', link }],
-      }];
+    test(`${kind}: a link that leads elsewhere is listed beside an added first-page ${kind}`, async () => {
+      const linked = (link: string): Story => ({ kind, text: 'Terms', link, id: 'rId30' });
       const { listed } = await compared(
-        await build(section('https://example.com/one'), FIRST_SAVE), await build(section('https://example.com/two'), LATER_SAVE));
-      expect(listed).toEqual([{ scope: kind, kind: 'changed', sectionIndex: 0, role: 'first' }]);
+        await build([{ text: 'Body.', stories: [linked('https://example.com/one')] }], FIRST_SAVE),
+        await build([{ text: 'Body.', stories: [linked('https://example.com/two'), { kind, role: 'first', text: 'Cover' }] }], LATER_SAVE));
+      expect(listed).toContainEqual({ scope: kind, kind: 'changed', sectionIndex: 0, role: 'default' });
     });
+
+    for (const [name, before, after] of [
+      ['relationship id', { id: 'rId30' }, { id: 'rId31' }],
+      ['part name', { id: 'rId30', path: `${kind}1.xml` }, { id: 'rId30', path: `${kind}7.xml` }],
+    ] as const) {
+      // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+      test(`${kind}: nothing is reported when only the ${name} and the session ids changed`, async () => {
+        const { insertions, deletions, listed } = await compared(
+          await build([{ text: 'Body.', stories: [{ kind, text: 'Agreement', ...before }] }], FIRST_SAVE),
+          await build([{ text: 'Body.', stories: [{ kind, text: 'Agreement', ...after }] }], LATER_SAVE));
+        expect({ insertions, deletions, listed }).toEqual({ insertions: 0, deletions: 0, listed: [] });
+      });
+    }
+
+    for (const [name, before, after] of [['added', 2, 3], ['removed', 3, 2]] as const) {
+      // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+      test(`${kind}: an unchanged ${kind} is not listed when a section is ${name}`, async () => {
+        const sections = (count: number) => Array.from({ length: count }, (_, index) =>
+          ({ text: `Section ${index}.`, stories: [{ kind, text: 'Agreement' }] }));
+        const { document, listed } = await compared(await build(sections(before), FIRST_SAVE), await build(sections(after), LATER_SAVE));
+        expect(listed).toEqual([]);
+        for (const [project, count] of [[rejectAllChanges, before], [acceptAllChanges, after]] as const) {
+          for (let ordinal = 0; ordinal < count; ordinal++) {
+            expect(await shown(document, project, kind, 'default', ordinal)).toBe('Agreement');
+          }
+        }
+      });
+    }
 
     // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
     test(`${kind}: an edit is still tracked`, async () => {

@@ -343,22 +343,27 @@ export async function detectUnrepresentedChanges(
 }
 
 /**
- * The slots `listed` does not name whose two parts are not known to be the
- * same as written: the original part was given the revised part's
- * `mc:Ignorable` list (`alignIgnorableLists`), or the reference carries
- * another relationship id or part name. Word writes new relationship ids, and
- * new editing-session ids inside the parts, on an ordinary save. Such a
- * reference stays the revised document's after Reject All, so the publication
- * gate has to be told whether the two differ only as written
- * (`sectionDivergenceIsReported`).
+ * The slots `listed` does not name that the publication gate has to be told
+ * about before it can accept a reference Reject All leaves as the revised
+ * document's (`sectionDivergenceIsReported`). Word writes new relationship
+ * ids, and new editing-session ids inside the parts, on an ordinary save, and
+ * comparison itself gives an original part the revised part's `mc:Ignorable`
+ * list (`alignIgnorableLists`). The two parts are then not the same bytes,
+ * though they may read the same.
  *
  * `alike` slots show the same story with relationships resolved, so the
  * inputs give nothing to report. They are for the gate, and are reported only
  * where the finished redline does not show that story on both sides
  * (`subtractRepresentedPackageChanges`). In a `changed` slot something the
- * markup only names, such as a link's target, differs, and that is reported:
- * the gate accepts a section's references of one kind together, so a slot
- * left out here could pass unseen beside an alike one.
+ * markup only names, such as a link's target, differs, and that is reported.
+ * So is a slot whose story cannot be resolved, for example because it names a
+ * missing part: nothing shows that it is unchanged.
+ *
+ * The gate accepts all of a section's header references together, and all of
+ * its footer references. Once one of them differs, every slot of that kind is
+ * therefore compared, also one whose own reference is the same on both sides.
+ * Where none differs the gate has nothing to accept, and a story that changed
+ * only through its relationships is not found here (#1993).
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.10.5
  * @see https://github.com/UseJunior/safe-docx/issues/1984
@@ -378,16 +383,24 @@ export async function respelledStorySlots(
     const xml = await archive.getFile(path);
     return xml === null ? undefined : (await readStory(archive, path, normalizedStoryXml(xml)))?.semantic;
   };
-  const revisedBindings = await bindingsOf(revised);
-  for (const { kind, role, sectionOrdinal, targetPath, rid } of await bindingsOf(original)) {
+  const [originalBindings, revisedBindings] = [await bindingsOf(original), await bindingsOf(revised)];
+  const referencesOf = (bindings: readonly SectPrBinding[], { kind, sectionOrdinal }: SectPrBinding): string =>
+    JSON.stringify(bindings
+      .filter((binding) => binding.kind === kind && binding.sectionOrdinal === sectionOrdinal)
+      .map(({ role, rid, targetPath }) => [role, rid, targetPath])
+      .sort());
+  for (const binding of originalBindings) {
+    const { kind, role, sectionOrdinal, targetPath, rid } = binding;
     const opposite = revisedBindings.find((candidate) =>
       candidate.kind === kind && candidate.role === role && candidate.sectionOrdinal === sectionOrdinal);
     if (!opposite || listed.some((change) =>
       change.scope === kind && change.role === role && change.sectionIndex === sectionOrdinal)) continue;
-    const sameReference = rid === opposite.rid && targetPath === opposite.targetPath;
-    if (sameReference && !respelledParts.has(targetPath)) continue;
+    const respelled = respelledParts.has(targetPath);
+    if (!respelled && referencesOf(originalBindings, binding) === referencesOf(revisedBindings, binding)) continue;
     const story = await storyOf(original, targetPath);
     const same = story !== undefined && story === await storyOf(revised, opposite.targetPath);
+    // The gate has nothing to accept for an unchanged slot whose own reference is the same.
+    if (same && !respelled && rid === opposite.rid && targetPath === opposite.targetPath) continue;
     slots[same ? 'alike' : 'changed'].push({ scope: kind, kind: 'changed', sectionIndex: sectionOrdinal, role });
   }
   return slots;
