@@ -2764,14 +2764,25 @@ export async function compareAdmittedDocuments(
   dateless: boolean,
   admitted: AdmittedComparisonInputs,
 ): Promise<TaggedCompareResult> {
+  const attempt = async (preferSectionBreaks: boolean): Promise<TaggedCompareResult> => {
+    // Reported only for the redline that is returned.
+    const renames: Array<ReadonlyMap<string, string>> = [];
+    const result = await compareAlignedDocuments(original, revised, {
+      ...options,
+      preferSectionBreaks,
+      onOriginalBookmarkRenames: options.onOriginalBookmarkRenames && ((map) => { renames.push(map); }),
+    }, dateless, admitted);
+    for (const map of renames) options.onOriginalBookmarkRenames?.(map);
+    return result;
+  };
   try {
-    return await compareAlignedDocuments(original, revised, options, dateless, admitted);
+    return await attempt(false);
   } catch (refusal) {
     if (!(refusal instanceof TaggedPublicationSafetyError) ||
         !await hasSectionBreak(original) || !await hasSectionBreak(revised)) throw refusal;
     countOperation('alignment.sectionBreakAttempt');
     try {
-      return await compareAlignedDocuments(original, revised, { ...options, preferSectionBreaks: true }, dateless, admitted);
+      return await attempt(true);
     } catch {
       throw refusal;
     }
