@@ -9,6 +9,7 @@
  */
 export const UNPUBLISHED_ENTRIES = [
   { package: '@usejunior/docx-core', entry: './testing' },
+  { package: '@usejunior/docx-compare', entry: './testing' },
 ];
 
 export function isUnpublishedEntry(packageName, entry) {

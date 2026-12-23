@@ -16,11 +16,8 @@ import { describe, expect, test } from 'vitest';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import { compareDocuments } from '@usejunior/docx-compare';
 import { DocxArchive } from '../shared/docx/DocxArchive.js';
-import {
-  acceptAllChanges,
-  extractTextWithParagraphs,
-  rejectAllChanges,
-} from '@usejunior/docx-compare';
+import { acceptAllChanges, rejectAllChanges } from '@usejunior/docx-compare';
+import { extractTextWithParagraphs } from '@usejunior/docx-compare/testing';
 
 // Comparisons here pass errorDetail: 'full' because the tests read failure
 // details, which the default 'redacted' removes.

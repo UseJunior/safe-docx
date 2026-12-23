@@ -15,13 +15,12 @@ import { join, dirname } from 'path';
 import { createHash } from 'crypto';
 import { compareDocuments } from '@usejunior/docx-compare';
 import { DocxArchive, DOCX_PATHS } from '../shared/docx/DocxArchive.js';
+import { acceptAllChanges, rejectAllChanges } from '@usejunior/docx-compare';
 import {
-  acceptAllChanges,
   extractRoundTripComparisonText,
   compareTexts,
-  rejectAllChanges,
-} from '@usejunior/docx-compare';
-import { parseDocumentXml } from '@usejunior/docx-compare';
+  parseDocumentXml,
+} from '@usejunior/docx-compare/testing';
 import {
   validateNumberingIntegrity,
   validateNoteIntegrity,

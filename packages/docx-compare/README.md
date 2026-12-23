@@ -189,6 +189,15 @@ try {
 
 Errors may also carry `hint` and `detail`.
 
+The package root exports two of the error classes: `ComparisonError`, the base
+class of the errors the comparison raises itself, and `DocumentTooLargeError`.
+The other error classes cannot be imported. The names in the table's first
+column are families, the values of `comparisonErrorInfo(error)?.family`; some
+of them look like class names. `instanceof ComparisonError` also misses the
+errors that `@usejunior/docx-core` raises during a comparison, such as
+`XML_PART_UNPARSEABLE` and `UNSUPPORTED_CONFORMANCE_CLASS`;
+`comparisonErrorInfo` covers them.
+
 ### Keeping document text out of errors
 
 A proof failure's details quote the paragraphs that failed, and a wrapped
@@ -574,6 +583,20 @@ The output package always starts from the revised DOCX archive. Safe DOCX adds t
 Publication fails closed with `TaggedPublicationSafetyError` (code `PUBLICATION_PROOF_FAILED`) when the tagged result cannot satisfy its safety gates. The public API does not silently switch to a legacy reconstruction result.
 
 ## Breaking migration
+
+### After 0.30.0
+
+The package root exports 44 names instead of 96: what callers import and the
+types those names use (`API_REPORT.md` lists them). The 52 removed names are in
+`API_REMOVAL_INVENTORY.md`. `./node` still equals the root and `./markdoc` is
+unchanged.
+
+- Error classes other than `ComparisonError` and `DocumentTooLargeError`: branch
+  on `comparisonErrorInfo(error)` (see Errors).
+- `validateFieldStructure`: import it from `@usejunior/docx-core`.
+- `COMPARE_REVISION_GROUPINGS`: the type `CompareRevisionGrouping` holds the
+  values, and `parseCompareRevisionGrouping` checks a string and throws if it is
+  not one of them.
 
 ### 0.27.0
 

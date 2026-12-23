@@ -3,6 +3,20 @@
  *
  * This package owns comparison-time reconstruction. Core OOXML primitives live
  * in `@usejunior/docx-core`; comparison depends on core, never the reverse.
+ *
+ * The root keeps a name only if one of these holds (#1912):
+ *   1. another workspace package's production code imports it;
+ *   2. a README, the documentation, `examples/` or `site/` shows it in an import;
+ *   3. an outside caller imports it;
+ *   4. it appears in the declared type of a name kept under 1 to 3, or it is
+ *      `ComparisonError`, the base class of the errors the comparison raises itself.
+ *
+ * Every name is listed, and nothing is re-exported with `export *`, so a new
+ * export of an inner module does not become public by accident. Tests in other
+ * packages take anything else they need from `./testing`, which is not published.
+ * After a change here, update api-removal-policy.json, then run
+ * `npm run generate:api-removal-inventory` and `npm run generate:api-report`
+ * with `-w @usejunior/docx-compare`.
  */
 
 import { atComparisonBoundary } from './boundary.js';
@@ -13,7 +27,6 @@ import { COMPARISON_ERROR_DETAILS } from './redaction.js';
 import { alignEvenAndOddHeaders } from './tagged/evenAndOddHeadersAlignment.js';
 import { assertComparisonRevisionFidelity } from './tagged/revisionFidelity.js';
 import { COMPARE_REVISION_GROUPINGS, DEFAULT_COMPARE_REVISION_GROUPING, type CompareOptions, type CompareResult } from './compare-types.js';
-export { UnsupportedTableTopologyComparisonError } from './tagged/tableTopologyGuard.js';
 
 const REMOVED_COMPARISON_OPTIONS = [
   'reconstructionMode',
@@ -23,11 +36,7 @@ const REMOVED_COMPARISON_OPTIONS = [
   'maxWordRefinementChangeRanges',
 ] as const;
 
-export {
-  COMPARE_REVISION_GROUPINGS,
-  DEFAULT_COMPARE_REVISION_GROUPING,
-  parseCompareRevisionGrouping,
-} from './compare-types.js';
+export { DEFAULT_COMPARE_REVISION_GROUPING, parseCompareRevisionGrouping } from './compare-types.js';
 
 export type {
   ComparisonLimits,
@@ -43,16 +52,8 @@ export type {
   AncillaryFieldInstructionKind,
   AncillaryFieldLocator,
   AncillaryFieldRangeEvidence,
-  AncillaryHeaderFooterStoryLocator,
-  AncillaryNoteStoryLocator,
-  AncillaryPackageLocator,
   AncillarySelectedBindingSummary,
-  AncillaryStoryLocator,
-  AncillaryStorySafetyCategory,
-  AncillaryStorySafetyIssue,
   AncillaryStorySummary,
-  ParagraphTopologyMismatchDetails,
-  ParagraphPropertyMismatchDetails,
   UnrepresentedChange,
   UnrepresentedChangeKind,
   UnrepresentedChangeScope,
@@ -63,8 +64,6 @@ export type {
   UnrepresentedNumberingChange,
   UnrepresentedStyleChange,
   UnrepresentedSettingChange,
-  TaggedPublicationSafetyCheckName,
-  TaggedPublicationSafetyChecks,
 } from './compare-types.js';
 
 /**
@@ -162,74 +161,19 @@ async function runCompareDocuments(
 
 export {
   ComparisonError,
-  ComparisonInputError,
-  ComparisonInternalError,
-  ComparisonTimeoutError,
-  DocumentTooLargeError,
-  COMPARISON_ERROR_FAMILIES,
   comparisonErrorInfo,
+  DocumentTooLargeError,
   type ComparisonErrorFamily,
   type ComparisonErrorOptions,
   type ComparisonParagraphCounts,
 } from './errors.js';
-export { NoteDefinitionComparisonDeclinedError } from './tagged/ancillaryNoteComparison.js';
-export { DEFAULT_COMPARISON_LIMITS } from './admission.js';
-export { COMPARISON_ERROR_DETAILS, type ComparisonErrorDetail } from './redaction.js';
-export * from './move-detection.js';
+export { formatUnrepresentedChangeWarnings, summarizeUnrepresentedChanges } from './unrepresented-change-warnings.js';
 export {
-  areRunPropertiesEqual,
-  areNormalizedRunPropertiesEqual,
-  categorizePropertyChanges,
-  getChangedPropertyNames,
-  normalizeRunProperties,
-} from './propertyNaming.js';
-export { extractRoundTripComparisonText } from './fieldComparisonSemantics.js';
-export {
-  formatUnrepresentedChangeWarnings,
-  summarizeUnrepresentedChanges,
-} from './unrepresented-change-warnings.js';
-export {
-  canonicalizeParagraphPropertiesForIdentity,
   compareFormattingFidelity,
-  compareProjectedFormattingFidelity,
-  compareSourceProjectedFormattingFidelity,
-  type FormattingScope,
-  type FormattingDivergenceKind,
-  type FormattingDivergence,
   type FormattingDimensionTally,
+  type FormattingDivergence,
+  type FormattingDivergenceKind,
   type FormattingFidelityReport,
-  type ProjectedFormattingFidelity,
+  type FormattingScope,
 } from './tagged/formattingFidelity.js';
-export {
-  acceptAllChanges,
-  rejectAllChanges,
-  extractTextWithParagraphs,
-  normalizeText,
-  compareTexts,
-} from './tagged/trackChangesAcceptorAst.js';
-export {
-  validateFieldStructure,
-  TaggedPublicationSafetyError,
-} from './tagged/pipeline.js';
-export { parseDocumentXml } from './tagged/xmlToWmlElement.js';
-export { UnsupportedBlockContainerRevisionError } from './tagged/taggedTreeSerializer.js';
-export {
-  AncillaryStorySafetyError,
-} from './tagged/ancillaryFieldSafety.js';
-export {
-  UnsupportedTextBoxRevisionError,
-  assertTextBoxContentUnchanged,
-} from './tagged/textBoxRevisionSafety.js';
-export type { TextBoxRevisionChange } from './tagged/textBoxRevisionSafety.js';
-export { alignComparisonSequences, tokenizeComparisonText } from './textAlignment.js';
-export {
-  MC_NAMESPACE,
-  groupElementsByTagNameNS,
-  selectAlternateContentBranch,
-  selectedElementsByTagNameNS,
-} from './markupCompatibility.js';
-export type {
-  MarkupCompatibilityGroup,
-  MarkupCompatibilityOptions,
-  RequiredNamespace,
-} from './markupCompatibility.js';
+export { acceptAllChanges, rejectAllChanges } from './tagged/trackChangesAcceptorAst.js';

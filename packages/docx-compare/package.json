@@ -53,6 +53,7 @@
   },
   "files": [
     "dist",
+    "!dist/testing",
     "NOTICE"
   ],
   "keywords": [
@@ -86,6 +87,10 @@
     "./markdoc": {
       "types": "./dist/markdoc.d.ts",
       "default": "./dist/markdoc.js"
+    },
+    "./testing": {
+      "types": "./dist/testing/entry.d.ts",
+      "default": "./dist/testing/entry.js"
     },
     "./package.json": "./package.json"
   }
