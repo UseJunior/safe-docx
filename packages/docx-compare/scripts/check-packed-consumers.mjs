@@ -6,7 +6,7 @@
  * missing from `files`, an export-map path that does not exist, declarations
  * that need types the consumer lacks. This packs every published package
  * (PUBLISH_DIRS in scripts/check-release-isolation.mjs) as npm would publish
- * it, installs the tarballs into fresh projects, and checks six things.
+ * it, installs the tarballs into fresh projects, and checks seven things.
  * The first four install only docx-core and docx-compare:
  *
  *   1. Node, TypeScript, `@types/node`, `skipLibCheck: false`: imports the
@@ -26,6 +26,9 @@
  *      under a test-support directory (testSupportFiles), and each unpublished
  *      entry is in its package's `exports` but fails to import and to
  *      type-check.
+ *   7. `@usejunior/safe-docx/compare` stands on its own: with docx-mcp deleted
+ *      from the installed project it still type-checks, compares, and throws
+ *      errors that are instances of docx-compare's own `ComparisonError`.
  *
  * Needs the workspace built (`npm run build`) and network access for the
  * tarballs' third-party dependencies.
@@ -196,6 +199,32 @@ try {
     run(process.execPath, [tsc, '-p', '.'], dir);
     run(process.execPath, ['main.js'], dir);
     return `${entries.length} entries of ${packages.length} packages${wildcards.length ? `; not imported: ${wildcards.join(', ')}` : ''}`;
+  });
+
+  check('@usejunior/safe-docx/compare without docx-mcp (types, run)', () => {
+    const dir = project('safe-docx-compare', [...tarballOf.values()]);
+    const copies = run('npm', ['ls', '@usejunior/docx-compare', '--all', '--parseable'], dir).trim().split('\n');
+    if (copies.length !== 1) throw new Error(`docx-compare is installed ${copies.length} times:\n${copies.join('\n')}`);
+    rmSync(join(dir, 'node_modules', '@usejunior', 'docx-mcp'), { recursive: true });
+    writeInputs(dir);
+    writeFileSync(join(dir, 'main.ts'), [
+      "import { readFileSync } from 'node:fs';",
+      "import { ComparisonError as InnerError } from '@usejunior/docx-compare';",
+      "import { ComparisonError, compareDocuments, comparisonErrorInfo, type CompareResult } from '@usejunior/safe-docx/compare';",
+      "const revised = readFileSync('revised.docx');",
+      "const { stats }: CompareResult = await compareDocuments(readFileSync('original.docx'), revised, { date: null });",
+      'let caught: unknown;',
+      "try { await compareDocuments(Buffer.from('not a docx'), revised); } catch (error) { caught = error; }",
+      "if (stats.insertions !== 1 || comparisonErrorInfo(caught)?.code !== 'INPUT_NOT_ZIP') throw new Error('unexpected result');",
+      "if (!(caught instanceof ComparisonError && caught instanceof InnerError)) throw new Error('ComparisonError is not one class');",
+    ].join('\n'));
+    writeTsconfig(dir, {
+      target: 'ES2022', module: 'NodeNext', moduleResolution: 'NodeNext', strict: true,
+      typeRoots: [typeRoots], types: ['node'], skipLibCheck: false,
+    }, ['main.ts']);
+    run(process.execPath, [tsc, '-p', '.'], dir);
+    run(process.execPath, ['main.js'], dir);
+    return 'ok';
   });
 
   check('Test support is not published', () => {
