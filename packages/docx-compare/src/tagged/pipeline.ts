@@ -997,10 +997,6 @@ function locatedRejectFormatting(
   if (fidelity.accept.score !== 1 || reject.unalignedExpectedParagraphs || reject.unalignedActualParagraphs) return;
   if (fidelity.score !== 1 && !reject.divergences.length) return;
   if (!propertyIndexes.length && !reject.divergences.length) return [];
-  // A paragraph warning cannot vouch for a changed section or story binding.
-  // Retain the existing separate exception only for purely listed sections.
-  if (reject.divergences.some((entry) => entry.scope === 'section') &&
-    (propertyIndexes.length || reject.divergences.some((entry) => entry.scope !== 'section'))) return;
   const locations = formattingLocations(originalXml);
   const grouped = new Map<number, UnrepresentedChange>();
   const paragraphFindings = new Set<number>();
@@ -1018,13 +1014,14 @@ function locatedRejectFormatting(
     }
     return true;
   }
+  const besideDrift = propertyIndexes.length > 0 || reject.divergences.some((entry) => entry.scope !== 'section');
   for (const divergence of reject.divergences) {
     if (divergence.scope === 'section') {
       // Story bindings and section topology need independent package evidence.
       if (!sectionDivergenceIsReported(divergence, reported, {
         projectedSectionCount: countSections(originalXml),
         revisedSectionCount: countSections(revisedXml),
-      })) return;
+      }, besideDrift)) return;
       continue;
     }
     const location = locations.measured[divergence.paragraphIndex];
@@ -1057,7 +1054,8 @@ const STORY_SCOPE_BY_REFERENCE_PROPERTY: Readonly<Record<string, 'header' | 'foo
  * cannot carry header/footer references, so reject keeps the live references;
  * a reference divergence must therefore be matched by an unrepresented
  * header/footer change on the same section (#944). Any other section property
- * divergence still needs an unrepresented section change.
+ * divergence still needs an unrepresented section change, on the same section
+ * when `sameSection` is set.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
  * @conformance ECMA-376 edition 5, Part 1 § 17.10.5
@@ -1067,10 +1065,11 @@ export function sectionDivergenceIsReported(
   divergence: Pick<FormattingDivergence, 'scope' | 'property' | 'sectionIndex'>,
   unrepresentedChanges: readonly UnrepresentedChange[],
   rejectProjection?: { projectedSectionCount: number; revisedSectionCount: number },
+  sameSection = false,
 ): boolean {
   if (divergence.scope !== 'section') return false;
   const storyScope = STORY_SCOPE_BY_REFERENCE_PROPERTY[divergence.property];
-  if (!storyScope) return unrepresentedChanges.some((change) => change.scope === 'section');
+  if (!storyScope && !sameSection) return unrepresentedChanges.some((change) => change.scope === 'section');
   // Unrepresented changes are indexed by the revised document's sections. A
   // Reject All divergence is indexed by the projection's sections, and when
   // the redline adds a section break the two differ: the projection's final
@@ -1086,7 +1085,7 @@ export function sectionDivergenceIsReported(
     reportedIndexes.add(rejectProjection.revisedSectionCount - 1);
   }
   return unrepresentedChanges.some((change) =>
-    change.scope === storyScope &&
+    change.scope === (storyScope ?? 'section') &&
     change.sectionIndex !== undefined &&
     reportedIndexes.has(change.sectionIndex));
 }
