@@ -31,6 +31,8 @@ function wordValue(element: Element | null, name: string): string | null {
  *   standard says to ignore it there.
  * - A repeating section binds its number of items. Word keeps text that sits
  *   directly in an item, so that binding does not count.
+ * - Word keeps a formatting change, also when it is tracked as a deletion and
+ *   an insertion of the same text.
  * - Word keeps the control's text when the binding finds no value. Such a
  *   control is still returned, because this check does not evaluate the XPath.
  *
@@ -49,8 +51,20 @@ function findDataBoundControl(container: Node | null): { properties: Element; bi
   return null;
 }
 
-export function isInsideDataBoundControl(container: Node | null): boolean {
-  return findDataBoundControl(container) !== null;
+/**
+ * Whether `next` is the run right after the data-bound control that holds
+ * `run`, in the same container. Only empty markers, such as bookmarks, may
+ * stand between them. A field marker, a note reference or an image there has
+ * content, and a run in a hyperlink is in another container: text meant to
+ * follow the control would land in the wrong place.
+ */
+export function isRunDirectlyAfterDataBoundControl(run: Element, next: Element): boolean {
+  if (!findDataBoundControl(run.parentNode) || findDataBoundControl(next.parentNode)) return false;
+  let control: Node | null = run;
+  while (control && control.parentNode !== next.parentNode) control = control.parentNode;
+  let between = control?.nextSibling ?? null;
+  while (between && between !== next && !between.firstChild) between = between.nextSibling;
+  return between === next;
 }
 
 /** Refuse an edit whose text would land in `container`, inside a data-bound content control. */

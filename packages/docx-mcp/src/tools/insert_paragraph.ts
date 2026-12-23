@@ -352,7 +352,7 @@ export async function insertParagraph(
       return ok(mergeSessionResolutionMetadata(responseData, metadata));
     });
   } catch (e: unknown) {
-    if (e instanceof SafeDocxError) return err(e.code, e.message, e.hint);
+    if (e instanceof SafeDocxError && e.code === 'DATA_BOUND_CONTENT_CONTROL') return err(e.code, e.message, e.hint);
     return err('INSERT_ERROR', `Failed to insert paragraph: ${errorMessage(e)}`);
   }
 }

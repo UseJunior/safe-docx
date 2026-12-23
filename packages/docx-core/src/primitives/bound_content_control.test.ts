@@ -67,9 +67,33 @@ describe('text edits in data-bound content controls', () => {
     expect(() => replaceParagraphTextRange(p, 18, 18, ' Ltd')).toThrowError(refusal);
   });
 
-  test('allows a formatting change that keeps the text', async () => {
+  test('refuses text put before a control that starts its paragraph', async () => {
+    const p = (await load(`<w:p>${control(`${BINDING}<w:text/>`, run('BOUND VALUE'))}${run('.')}</w:p>`)).getParagraphs()[0]!;
+    expect(() => replaceParagraphTextRange(p, 0, 0, 'The ')).toThrowError(refusal);
+  });
+
+  test('puts text after the control only when a run follows it directly', async () => {
+    const text = async (after: string) => {
+      const p = (await load(`<w:p>${control(`${BINDING}<w:text/>`, run('BOUND'))}${after}</w:p>`)).getParagraphs()[0]!;
+      replaceParagraphTextRange(p, 5, 5, ' Ltd');
+      return getParagraphText(p);
+    };
+    expect(await text(run('.'))).toBe('BOUND Ltd.');
+    expect(await text(`<w:bookmarkStart w:id="50" w:name="here"/><w:bookmarkEnd w:id="50"/>${run('.')}`)).toBe('BOUND Ltd.');
+
+    const field = '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>PAGE</w:instrText></w:r>'
+      + `<w:r><w:fldChar w:fldCharType="separate"/></w:r>${run('3')}<w:r><w:fldChar w:fldCharType="end"/></w:r>`;
+    await expect(text(field)).rejects.toThrowError(refusal);
+    await expect(text(`<w:hyperlink w:anchor="here">${run('link')}</w:hyperlink>`)).rejects.toThrowError(refusal);
+    await expect(text(`<w:r><w:footnoteReference w:id="1"/></w:r>${run('.')}`)).rejects.toThrowError(refusal);
+  });
+
+  test.each([
+    ['untracked', undefined],
+    ['tracked', createRevisionContext({ author: 'Editor' })],
+  ])('allows an %s formatting change that keeps the text', async (_name, ctx) => {
     const p = (await load(inline(`${NAMES}${BINDING}<w:text/>`))).getParagraphs()[0]!;
-    replaceParagraphTextRange(p, 7, 12, [{ text: 'BOUND', addRunProps: { bold: true } }]);
+    replaceParagraphTextRange(p, 7, 12, [{ text: 'BOUND', addRunProps: { bold: true } }], ctx);
     expect(getParagraphText(p)).toBe('Party: BOUND VALUE.');
     expect(p.getElementsByTagName('w:b').length).toBe(1);
   });

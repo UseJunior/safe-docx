@@ -21,8 +21,8 @@ registerCleanup();
 
 // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.6
 describe.each([['no author', null], ['a tracked author', 'Editor']])('data-bound content controls with %s', (_name, defaultAiAuthor) => {
-  async function open() {
-    const session = await openSession([], { mgr: createTestSessionManager({ defaultAiAuthor }), xml: XML });
+  async function open(xml = XML, extraFiles?: Record<string, string>) {
+    const session = await openSession([], { mgr: createTestSessionManager({ defaultAiAuthor }), xml, extraFiles });
     const text = async () => {
       const read = await readFile(session.mgr, { file_path: session.inputPath });
       assertSuccess(read);
@@ -66,5 +66,32 @@ describe.each([['no author', null], ['a tracked author', 'Editor']])('data-bound
     }
     assertSuccess(await batchEdit(mgr, { file_path, steps: [first], on_empty_numbered_paragraph: policy }));
     expect(await text()).toContain('Opening paragraph');
+  });
+
+  test('batch_edit keeps an emptied list item whose last space is in the control', async () => {
+    const item = '<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>'
+      + `${run('Item')}${bound('<w:text/>', run(' '))}</w:p>`;
+    const { mgr, inputPath: file_path, paraIds, text } = await open(
+      XML.replace('<w:sectPr/>', `${item}<w:p>${run('Last paragraph.')}</w:p><w:sectPr/>`),
+      {
+        'word/numbering.xml': '<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+          + '<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl></w:abstractNum>'
+          + '<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>',
+        'word/_rels/document.xml.rels': '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+          + '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/></Relationships>',
+      },
+    );
+    const result = await batchEdit(mgr, {
+      file_path,
+      steps: [
+        { step_id: 'free', operation: 'replace_text', target_paragraph_id: paraIds[0]!, old_string: 'First', new_string: 'Opening', instruction },
+        { step_id: 'empty', operation: 'replace_text', target_paragraph_id: paraIds[3]!, old_string: 'Item', new_string: '', instruction },
+      ],
+      on_empty_numbered_paragraph: 'remove_paragraph',
+    });
+    assertSuccess(result);
+    expect(JSON.stringify(result.warnings)).toContain('the paragraph was not removed');
+    expect(await text()).toContain('Opening paragraph');
+    expect(await text()).toContain('Last paragraph');
   });
 });

@@ -611,8 +611,8 @@ function isDataBoundRefusal(e: unknown): e is SafeDocxError {
 
 /** Whether the body holds a content control whose text Word takes from custom XML. */
 function hasDataBinding(doc: DocxDocument): boolean {
-  const body = doc.getParagraphs()[0]?.ownerDocument;
-  return !!body && body.getElementsByTagNameNS('*', 'dataBinding').length > 0;
+  const documentXml = doc.getParagraphs()[0]?.ownerDocument;
+  return !!documentXml && documentXml.getElementsByTagNameNS('*', 'dataBinding').length > 0;
 }
 
 function applyStepToDoc(doc: DocxDocument, step: NormalizedStep, ctx?: RevisionContext): void {
