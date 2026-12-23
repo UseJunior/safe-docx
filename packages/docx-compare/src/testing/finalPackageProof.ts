@@ -192,7 +192,8 @@ function onlyBlankNotice(failure: RevisionFidelityViolation['failures'][number])
 
 function describeViolation(error: unknown, permitted: ReadonlySet<string>): string | undefined {
   if (error instanceof RevisionFidelityViolation) {
-    const remaining = error.failures.filter((failure) => !permitted.has(failure.part) && !onlyBlankNotice(failure));
+    const remaining = error.failures.filter((failure) => 
+      !permitted.has(failure.part) && !permitted.has(`${failure.side} ${failure.part}`) && !onlyBlankNotice(failure));
     if (remaining.length === 0) return undefined;
     return remaining
       .map((failure) => `${failure.side} ${failure.part} ${failure.location}: expected ${JSON.stringify(failure.expected)} actual ${JSON.stringify(failure.actual)}`)
@@ -240,8 +241,9 @@ export async function finalPackageProofFailures(
   ]);
   const permitted = unrepresentedSlotKeys(options.unrepresentedChanges, result);
   // A listed note separator (#2011), by the key the fidelity check gives it.
+  // Only Reject All may differ there: Accept All must still show the revised one.
   for (const { noteSeparator } of options.unrepresentedChanges ?? []) {
-    if (noteSeparator) permitted.add(`${noteSeparator.partPath}#${noteSeparator.type}`);
+    if (noteSeparator) permitted.add(`reject ${noteSeparator.partPath}#${noteSeparator.type}`);
   }
   for (const acceptor of acceptors) {
     try {

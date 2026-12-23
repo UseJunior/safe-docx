@@ -86,7 +86,7 @@ A difference it cannot represent as a revision is either refused with an
 `result.unrepresentedChanges`. A non-empty `unrepresentedChanges` means the
 redline omits real differences: each entry names the scope (`section`,
 `header`, `footer`, `contentControl`, `picture`, `drawing`, `table`,
-`numbering` or `style`), the kind (`added`, `removed` or `changed`) and the
+`numbering`, `style`, `settings` or `noteSeparator`), the kind (`added`, `removed` or `changed`) and the
 section, and the redline carries the revised side's version of that content
 untracked.
 

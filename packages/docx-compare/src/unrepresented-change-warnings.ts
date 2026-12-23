@@ -102,8 +102,11 @@ function noteSeparatorWarning(change: UnrepresentedChange): string {
   const entry = change.noteSeparator;
   const notes = entry?.partPath === 'word/endnotes.xml' ? 'endnote' : 'footnote';
   return `Unrepresented change: ${change.kind} ${notes} ${entry ? names[entry.type] : 'separator'}` +
-    `${entry ? ` in ${entry.partPath}` : ''} has no tracked-change markup in the redline; the redline carries the ` +
-    'revised document\'s version, which Reject All keeps. Review that part manually.';
+    `${entry ? ` in ${entry.partPath}` : ''} has no tracked-change markup in the redline; ` +
+    (change.kind === 'removed'
+      ? 'the redline leaves it out, as the revised document does, and Reject All does not restore it.'
+      : 'the redline carries the revised document\'s version, which Reject All keeps.') +
+    ' Review that part manually.';
 }
 
 function isWholeContainer(change: UnrepresentedChange): boolean {
