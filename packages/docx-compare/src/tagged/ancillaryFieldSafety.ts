@@ -24,6 +24,7 @@ import {
   classifyFieldInstruction,
   type SupportedComplexField,
 } from './opaquePassthrough.js';
+import { isReservedNoteEntry } from './reservedNoteEntry.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import { ComparisonError, rethrowIfAborting } from '../errors.js';
 import { compareCodeUnits } from '@usejunior/docx-core';
@@ -449,6 +450,41 @@ function entryMap(entries: NoteEntry[]): Map<string, Element> {
   return new Map(entries.map((entry) => [entry.id, entry.element]));
 }
 
+/** Ids of the notes of one kind cited in the main story or in a note. A part that does not parse adds none. */
+async function citedNoteIds(archive: DocxArchive, kind: 'footnote' | 'endnote'): Promise<Set<string>> {
+  const cited = new Set<string>();
+  for (const path of ['word/document.xml', ...NOTE_PARTS.map((note) => note.path)]) {
+    const xml = await archive.getFile(path);
+    if (!xml?.includes(`${kind}Reference`)) continue;
+    let story: Document;
+    try { story = parseXml(xml); } catch (error) { rethrowIfAborting(error); continue; }
+    for (const citation of Array.from(story.getElementsByTagNameNS(OOXML.W_NS, `${kind}Reference`))) {
+      const id = canonicalNoteId(citation.getAttributeNS(OOXML.W_NS, 'id') ?? '');
+      if (id !== undefined) cited.add(id);
+    }
+  }
+  return cited;
+}
+
+/**
+ * Citations of an input that lead to no note of its own: the entry is reserved
+ * or missing. They have no text to lose. An unreadable part vouches for none.
+ */
+async function citationsWithoutNote(archive: DocxArchive, note: typeof NOTE_PARTS[number]): Promise<Set<string>> {
+  const xml = await archive.getFile(note.path);
+  let entries: Map<string, Element>;
+  try {
+    entries = entryMap(xml === null ? [] : inspectNotePart(xml, note.path, note.root, note.entry).entries);
+  } catch (error) {
+    rethrowIfAborting(error);
+    return new Set();
+  }
+  return new Set([...await citedNoteIds(archive, note.storyKind)].filter((id) => {
+    const entry = entries.get(id);
+    return !entry || isReservedNoteEntry(entry);
+  }));
+}
+
 /**
  * Validate and inventory ancillary stories at the final package boundary.
  *
@@ -602,6 +638,26 @@ async function evaluateAncillaryFieldSafetyUnsafe(
         locator: packageLocator(note.path),
       });
       continue;
+    }
+
+    // A citation that leads to a reserved entry shows that entry in place of the
+    // text of a note (ECMA-376 Part 1, ST_FtnEdn), so the text would be lost.
+    const reservedIds = new Set(finalInspection.entries.filter(({ element }) => isReservedNoteEntry(element)).map(({ id }) => id));
+    const citedReserved = reservedIds.size === 0 ? []
+      : [...await citedNoteIds(input.resultArchive, note.storyKind)].filter((id) => reservedIds.has(id));
+    if (citedReserved.length > 0) {
+      const inherited = new Set([
+        ...await citationsWithoutNote(input.baseArchive, note),
+        ...await citationsWithoutNote(input.mergeSourceArchive, note),
+      ]);
+      for (const entryId of citedReserved.filter((id) => !inherited.has(id))) {
+        issues.push({
+          category: 'canonical_evidence',
+          code: 'NOTE_REFERENCE_IDENTITY_UNSAFE',
+          detail: `A ${note.storyKind} citation leads to the reserved entry '${entryId}' instead of a note`,
+          locator: { locatorType: 'note_entry', normalizedPartPath: note.path, entryId },
+        });
+      }
     }
 
     if (issues.length > noteIssueStart) continue;
