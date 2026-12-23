@@ -542,6 +542,30 @@ function contentConsistentRunAnchors(
   };
 }
 
+/** Whether two side-only siblings at the same place in an equal-count gap can be the same element, edited. */
+function samePositionIdentity(left: WmlElement, right: WmlElement): boolean {
+  return (left.namespaceURI ?? '') === (right.namespaceURI ?? '') &&
+    (left.localName ?? left.tagName) === (right.localName ?? right.tagName) &&
+    semanticAttributeSignature(left) === semanticAttributeSignature(right) &&
+    (contentChildren(left).length > 0 || contentChildren(right).length > 0) &&
+    canRecursivelyAlignContent(left, right) &&
+    (left.localName !== 'r' || (
+      left.textContent === right.textContent &&
+      left.getElementsByTagNameNS(
+        'http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'fldChar',
+      ).length === 0 &&
+      right.getElementsByTagNameNS(
+        'http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'fldChar',
+      ).length === 0 &&
+      left.getElementsByTagNameNS(
+        'http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'instrText',
+      ).length === 0 &&
+      right.getElementsByTagNameNS(
+        'http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'instrText',
+      ).length === 0
+    ));
+}
+
 /** Siblings of both documents from `originalStart`/`revisedStart` up to the ends, between two aligned pairs. */
 interface SiblingGap { originalStart: number; originalEnd: number; revisedStart: number; revisedEnd: number }
 interface FieldBoundary { index: number; type: 'begin' | 'end' }
@@ -616,34 +640,52 @@ function canShareFieldParagraph(left: WmlElement, right: WmlElement, detectForma
   return detectFormatChanges ? uniform(before) && uniform(after) : uniform([...before, ...after]);
 }
 
-/** The two paragraphs of a gap that open, or close, one field. */
+/**
+ * The two paragraphs of `gap` that open, or close, one field, as the gap would
+ * pair them: not across a pair of `containers`, given by offset into the gap,
+ * since pairs stay in document order on both sides.
+ */
 function fieldBoundaryPair(
   original: readonly WmlElement[],
   revised: readonly WmlElement[],
   gap: SiblingGap,
+  containers: ReadonlyArray<[number, number]>,
   detectFormatChanges: boolean,
 ): { left: number; right: number; type: FieldBoundary['type'] } | undefined {
   const left = fieldBoundaryParagraph(original, gap.originalStart, gap.originalEnd);
   const right = fieldBoundaryParagraph(revised, gap.revisedStart, gap.revisedEnd);
-  return left && right && left.type === right.type &&
-    canShareFieldParagraph(original[left.index]!, revised[right.index]!, detectFormatChanges)
-    ? { left: left.index, right: right.index, type: left.type }
-    : undefined;
+  if (!left || !right || left.type !== right.type ||
+      !canShareFieldParagraph(original[left.index]!, revised[right.index]!, detectFormatChanges)) return undefined;
+  const crossed = containers.some(([i, j]) =>
+    (i < left.index - gap.originalStart) !== (j < right.index - gap.revisedStart));
+  return crossed ? undefined : { left: left.index, right: right.index, type: left.type };
+}
+
+/** The gap between two aligned pairs that holds both siblings, or undefined when no one gap does. */
+function gapAround(
+  anchors: ReadonlyArray<[number, number]>, left: number, right: number, originalLength: number, revisedLength: number,
+): SiblingGap | undefined {
+  const next = anchors.findIndex(([i, j]) => i >= left || j >= right);
+  const [originalEnd, revisedEnd] = next < 0 ? [originalLength, revisedLength] : anchors[next]!;
+  const previous = next < 0 ? anchors[anchors.length - 1] : anchors[next - 1];
+  const gap = { originalStart: previous ? previous[0] + 1 : 0, originalEnd, revisedStart: previous ? previous[1] + 1 : 0, revisedEnd };
+  return left >= gap.originalStart && left < originalEnd && right >= gap.revisedStart && right < revisedEnd ? gap : undefined;
 }
 
 /**
- * `pairs`, given by offset into `gap`, plus the two paragraphs that open, or
- * close, one field whose other end is paired too. Left unpaired, the redline
- * holds a deleted and an inserted `begin` for one unrevised `end`. Each
- * projection still nests, but Word pairs field characters across the whole
- * redline before it resolves revisions, so its Reject All left the original
- * contents table as text with the field code showing (#2017). Paired, the
- * field stays one field and only what changed inside it is tracked.
+ * `containers`, the pairs of a gap given by offset into it, plus the two
+ * paragraphs that open, or close, one field whose other end is paired too.
+ * Left unpaired, the redline holds a deleted and an inserted `begin` for one
+ * unrevised `end`. Each projection still nests, but Word pairs field
+ * characters across the whole redline before it resolves revisions, so its
+ * Reject All left the original contents table as text with the field code
+ * showing (#2017). Paired, the field stays one field and only what changed
+ * inside it is tracked.
  *
  * The other end is paired when `anchors`, the aligned siblings around the
- * gaps, holds it, or when its own gap pairs it: by position between equal
- * counts, or by this same rule. If it is tracked as deleted and inserted, so
- * must this end be.
+ * gaps, holds it, or when its own gap pairs it: by position from the start of
+ * an equal-count gap for as long as the siblings match, and by this same rule
+ * in what remains. If it is tracked as deleted and inserted, so is this end.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.16.18
  */
@@ -651,40 +693,38 @@ function withFieldBoundaryPair(
   original: readonly WmlElement[],
   revised: readonly WmlElement[],
   gap: SiblingGap,
-  pairs: Array<[number, number]>,
+  containers: Array<[number, number]>,
   anchors: ReadonlyArray<[number, number]>,
   detectFormatChanges: boolean,
 ): Array<[number, number]> {
-  const boundary = fieldBoundaryPair(original, revised, gap, detectFormatChanges);
-  if (!boundary) return pairs;
+  const boundary = fieldBoundaryPair(original, revised, gap, containers, detectFormatChanges);
+  if (!boundary) return containers;
   const farLeft = otherFieldEnd(original, gap.originalStart, gap.originalEnd, boundary.type);
   const farRight = otherFieldEnd(revised, gap.revisedStart, gap.revisedEnd, boundary.type);
-  if (farLeft === undefined || farRight === undefined) return pairs;
-  const next = anchors.findIndex(([i, j]) => i >= farLeft || j >= farRight);
-  const anchor = next < 0 ? undefined : anchors[next]!;
+  if (farLeft === undefined || farRight === undefined) return containers;
   const farIsPaired = (): boolean => {
     if (!canShareFieldParagraph(original[farLeft]!, revised[farRight]!, detectFormatChanges)) return false;
-    if (anchor && (anchor[0] === farLeft || anchor[1] === farRight)) return anchor[0] === farLeft && anchor[1] === farRight;
-    const previous = next < 0 ? anchors[anchors.length - 1] : anchors[next - 1];
-    const farGap = {
-      originalStart: previous ? previous[0] + 1 : 0, originalEnd: anchor?.[0] ?? original.length,
-      revisedStart: previous ? previous[1] + 1 : 0, revisedEnd: anchor?.[1] ?? revised.length,
-    };
-    if (farLeft < farGap.originalStart || farRight < farGap.revisedStart) return false;
-    if (farGap.originalEnd - farGap.originalStart === farGap.revisedEnd - farGap.revisedStart) {
-      return farLeft - farGap.originalStart === farRight - farGap.revisedStart;
+    if (anchors.some(([i, j]) => i === farLeft && j === farRight)) return true;
+    const far = gapAround(anchors, farLeft, farRight, original.length, revised.length);
+    if (!far) return false;
+    if (far.originalEnd - far.originalStart === far.revisedEnd - far.revisedStart) {
+      while (far.originalStart < far.originalEnd &&
+          samePositionIdentity(original[far.originalStart]!, revised[far.revisedStart]!)) {
+        if (far.originalStart === farLeft || far.revisedStart === farRight) {
+          return far.originalStart === farLeft && far.revisedStart === farRight;
+        }
+        far.originalStart++;
+        far.revisedStart++;
+      }
     }
-    const far = fieldBoundaryPair(original, revised, farGap, detectFormatChanges);
-    return far?.left === farLeft && far.right === farRight;
+    const pair = fieldBoundaryPair(original, revised, far, blockContainerPairs(
+      original.slice(far.originalStart, far.originalEnd), revised.slice(far.revisedStart, far.revisedEnd),
+    ), detectFormatChanges);
+    return pair?.left === farLeft && pair.right === farRight;
   };
-  if (!farIsPaired()) return pairs;
-  const [left, right] = [boundary.left - gap.originalStart, boundary.right - gap.revisedStart];
-  const at = pairs.findIndex(([i]) => i > left);
-  const before = at < 0 ? pairs : pairs.slice(0, at);
-  const after = at < 0 ? [] : pairs.slice(at);
-  // Pairs stay in document order on both sides.
-  if (before.some(([, j]) => j >= right) || after.some(([, j]) => j <= right)) return pairs;
-  return [...before, [left, right], ...after];
+  if (!farIsPaired()) return containers;
+  const pair: [number, number] = [boundary.left - gap.originalStart, boundary.right - gap.revisedStart];
+  return [...containers, pair].sort(([a], [b]) => a - b);
 }
 
 /** The complex field that spans each sibling, by index: its instruction and the index it starts at. */
@@ -1339,27 +1379,6 @@ function constructBoth(
       ...originalChildren.slice(oi, originalEnd),
       ...revisedChildren.slice(ri, revisedEnd),
     ].some((element) => isTableRow(element) && isLegacyRow(element));
-    const samePositionIdentity = (left: WmlElement, right: WmlElement): boolean =>
-      (left.namespaceURI ?? '') === (right.namespaceURI ?? '') &&
-      (left.localName ?? left.tagName) === (right.localName ?? right.tagName) &&
-      semanticAttributeSignature(left) === semanticAttributeSignature(right) &&
-      (contentChildren(left).length > 0 || contentChildren(right).length > 0) &&
-      canRecursivelyAlignContent(left, right) &&
-      (left.localName !== 'r' || (
-        left.textContent === right.textContent &&
-        left.getElementsByTagNameNS(
-          'http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'fldChar',
-        ).length === 0 &&
-        right.getElementsByTagNameNS(
-          'http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'fldChar',
-        ).length === 0 &&
-        left.getElementsByTagNameNS(
-          'http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'instrText',
-        ).length === 0 &&
-        right.getElementsByTagNameNS(
-          'http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'instrText',
-        ).length === 0
-      ));
     // Rows with the same skeleton never pair by position alone: in an
     // equal-count gap they pair through the gap's similarity pairing, so one
     // confident edit beside an inserted row is not split into two mediocre

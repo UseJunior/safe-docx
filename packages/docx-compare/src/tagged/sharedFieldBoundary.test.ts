@@ -108,6 +108,7 @@ describe('a field that begins or ends in a changed paragraph', () => {
   // do. An end tracked as deleted and inserted needs a begin tracked so too.
   const open = fldChar('begin') + instrText(' IF 1 = 1 ') + fldChar('separate');
   const end = fldChar('end');
+  const control = (value: string) => `<w:sdt><w:sdtPr><w:tag w:val="a"/></w:sdtPr><w:sdtContent>${p(text(value))}</w:sdtContent></w:sdt>`;
   test.each([
     ['its end moves up past an unchanged paragraph',
       [open + text('Parties to the deal'), text('Definitions of terms'), text('Notices to parties'), end + text('Schedules')],
@@ -115,8 +116,18 @@ describe('a field that begins or ends in a changed paragraph', () => {
     ['its begin moves up past an unchanged paragraph',
       [text('Recitals'), text('Definitions of terms'), open + text('Notices to parties'), text('Governing law'), end + text('Schedules to it')],
       [open + text('Recitals'), text('Definitions of terms'), text('Notices to parties'), text('Governing law'), text('Added clause'), end + text('Schedules to this')]],
+    ['a changed content control moves from before its end to after it',
+      [open + text('Parties to the deal'), text('Definitions of terms'), control('Boxed one.'), end + text('Schedules')],
+      [open + text('The Parties to the deal'), text('Recitals added.'), text('Definitions of terms'), end + text('Annexes'), control('Boxed two.'), text('Extra.')]],
+    ['a changed content control moves from before its begin to after it',
+      [text('Preface'), control('Boxed one.'), open + text('Parties to the deal'), text('Definitions of terms'), end + text('Schedules')],
+      [text('Preface'), text('Extra.'), open + text('The Parties to the deal'), control('Boxed two.'), text('Definitions of terms'), text('Recitals added.'), end + text('Annexes')]],
+    ['another field nests in it and both its ends change',
+      [open + text('Parties to the deal'), open + text('Inner') + end, text('Definitions of terms'), end + text('Schedules')],
+      [open + text('The Parties to the deal'), text('Recitals added.'), open + text('Inner') + end, text('Definitions of terms'), text('More.'), end + text('Schedules to it')]],
   ])('is tracked whole when %s', async (_name, before, after) => {
-    const paragraphs = (contentsOf: readonly string[]) => [...contentsOf, text('The end.')].map((content) => p(content)).join('');
+    const paragraphs = (contentsOf: readonly string[]) => [...contentsOf, text('The end.')]
+      .map((content) => content.startsWith('<w:sdt>') ? content : p(content)).join('');
     await expectWholeFields(paragraphs(before), paragraphs(after));
   });
 
@@ -124,6 +135,11 @@ describe('a field that begins or ends in a changed paragraph', () => {
   const PENDING = '<w:rPr><w:ins w:id="901" w:author="Earlier" w:date="2020-01-01T00:00:00Z"/></w:rPr>';
   test('publishes when only the revised paragraph mark is a pending insertion', async () => {
     await compare(table, contents({ prefix: '200', titles: FEWER, opening: PENDING }));
+  });
+
+  test('publishes when only the revised mark of the closing paragraph is a pending insertion', async () => {
+    const closing = (xml: string) => xml.replace(`<w:p>${fldChar('end')}`, `<w:p><w:pPr>${PENDING}</w:pPr>${fldChar('end')}`);
+    await compare(table, closing(contents({ prefix: '200', titles: FEWER, closing: 'Annexes' })));
   });
 
   test('keeps a pending insertion of the original out of a recorded format change', async () => {
