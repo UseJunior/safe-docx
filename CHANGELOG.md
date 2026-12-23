@@ -45,6 +45,23 @@ tools, you have nothing to change.
 - The npm packages no longer contain source maps, TypeScript build caches
   or compiled test helpers. The source maps pointed to files that were
   never shipped. (#2005, #2025)
+- **Breaking change (TypeScript)** — `UnrepresentedChange.scope` in
+  `@usejunior/docx-compare` has a new value, `noteSeparator`. A `switch`
+  that must handle every scope no longer type-checks until it handles this
+  one. The value is for a footnote or endnote separator or continuation
+  notice that Reject All does not restore. Such a change is now listed in
+  `unrepresentedChanges`, with a warning. Before, nothing reported it.
+  (#2014)
+- Comparison no longer refuses two documents because Word renumbered the
+  reference to a header or footer that did not change. A link in a header
+  or footer whose address changed while its text stayed the same is now
+  listed in `unrepresentedChanges`. Reject All keeps the new address.
+  (#2008)
+- A deleted footnote or endnote keeps its text in the redline when the
+  other document uses the note's id for a separator or continuation
+  notice. Before, the text was lost and nothing reported it. If a note
+  reference would still lead to such an entry, the comparison is refused
+  with `ANCILLARY_STORY_UNSAFE`. (#2010)
 
 ## 0.30.0
 
