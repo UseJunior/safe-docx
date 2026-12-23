@@ -1,5 +1,51 @@
 # Changelog
 
+## Unreleased
+
+If an import fails after you upgrade from 0.30.0, search for the name in
+[Names and import paths removed since 0.30.0](docs/removed-exports.md). It
+lists every name that left a published entry, with what to use instead or
+"no replacement". If you only run the MCP server or the command-line
+tools, you have nothing to change.
+
+- **Breaking change** — import only from the paths that a package lists in
+  its `exports`. A file path such as `@usejunior/docx-core/dist/index.js`
+  now fails with `ERR_PACKAGE_PATH_NOT_EXPORTED`. `docx-core` had allowed
+  every path under `dist/`; `docx-mcp`, `docx-markdoc`, `odf-core` and
+  `google-docs-core` had no `exports` and allowed every file. No name left
+  the root of the last four, so import from there. For `docx-core`, the
+  page says where each name is now, or that it is gone. (#1997, #2016)
+- **Breaking change** — the root of `@usejunior/docx-core` exports 438
+  names instead of 834. 30 of the 396 removed names are in
+  `@usejunior/docx-core/revisions`: change only the import path. Most
+  functions that edited a parsed XML `Document`, such as `addComment` and
+  `acceptChanges`, are methods of a loaded `DocxDocument`. Most
+  WordprocessingML name constants, XML helpers and older list-number
+  functions have no direct replacement. `@usejunior/docx-core/node` lost
+  the same names and four more. (#2005, #2009)
+- **Breaking change** — the root of `@usejunior/docx-compare` no longer
+  exports 52 of its 96 names. To tell comparison errors apart, use
+  `comparisonErrorInfo(error)?.code` or `?.family` instead of `instanceof`
+  with a specific error class. It returns `undefined` for other errors.
+  `ComparisonError` and `DocumentTooLargeError` stay. Text and similarity
+  helpers have no replacement. (#2012)
+- **Breaking change** — eight test helpers are gone and have no
+  replacement. `buildSyntheticDocx`, `buildDocxFromParts`,
+  `SyntheticDocxOptions` and `DocxPartsOptions` were in the root of
+  `@usejunior/docx-core` and in `@usejunior/docx-core/node`.
+  `resolveSoffice`, `probeSofficeUsable`, `runLibreOfficeOracle` and
+  `OracleJob` were only in the Node.js build: they are the four more names
+  above. To create a document, use `generateDocx`. (#2005)
+- You can compare two documents from code with only
+  `@usejunior/safe-docx` installed: import `compareDocuments` from
+  `@usejunior/safe-docx/compare`. It does not start the MCP server. The
+  entry also exports `comparisonErrorInfo`, `ComparisonError`,
+  `DocumentTooLargeError` and the types of the options and the result.
+  (#2021)
+- The npm packages no longer contain source maps, TypeScript build caches
+  or compiled test helpers. The source maps pointed to files that were
+  never shipped. (#2005, #2025)
+
 ## 0.30.0
 
 - **Breaking change (TypeScript)** — in `@usejunior/docx-core`,
