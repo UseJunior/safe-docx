@@ -164,6 +164,69 @@ function alignByKey(left: string[], right: string[]): Array<[number, number]> {
 }
 
 /**
+ * Move an original note off an identifier the revised document reserves.
+ *
+ * Word gives the continuation notice an ordinary identifier, often 1, which
+ * the other document may use for a cited note. The redline has one notes part.
+ * The reserved entry has to keep its identifier there, because settings.xml
+ * names it, so a deleted citation of the original note would lead to the
+ * notice, and the text of the note would be in the redline nowhere. The
+ * original note and its citations take an identifier neither document uses.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.11.14
+ * @conformance ECMA-376 edition 5, Part 1 § 17.18.33
+ * @see https://github.com/UseJunior/safe-docx/issues/1666
+ */
+export async function moveNotesOffReservedIds(
+  originalArchive: DocxArchive,
+  revisedArchive: DocxArchive,
+): Promise<void> {
+  for (const kind of ['footnote', 'endnote'] as const) {
+    const part = `word/${kind}s.xml`;
+    const [originalXml, revisedXml] = await Promise.all([originalArchive.getFile(part), revisedArchive.getFile(part)]);
+    if (!originalXml || !revisedXml) continue;
+    const stories = new Map<string, Document>();
+    let revised: Document;
+    try {
+      revised = parseXml(revisedXml);
+      for (const path of originalArchive.listFiles()) {
+        if (!/^word\/[^/]+\.xml$/u.test(path)) continue;
+        const xml = path === part ? originalXml : await originalArchive.getFile(path);
+        if (path === part || xml?.includes(`${kind}Reference`)) stories.set(path, parseXml(xml!));
+      }
+    } catch (error) {
+      rethrowIfAborting(error);
+      continue; // Publication diagnoses malformed parts.
+    }
+    const entriesOf = (notes: Document) => Array.from(notes.getElementsByTagNameNS(W, kind));
+    const idOf = (element: Element) => canonicalNoteId(element.getAttributeNS(W, 'id') ?? '');
+    const originalEntries = entriesOf(stories.get(part)!);
+    const revisedEntries = entriesOf(revised);
+    const reserved = new Set(revisedEntries.filter(isReservedNoteEntry).map(idOf));
+    const citations = [...stories.values()].flatMap((story) =>
+      Array.from(story.getElementsByTagNameNS(W, `${kind}Reference`)));
+    let next = 1n;
+    for (const element of [...originalEntries, ...revisedEntries, ...citations]) {
+      const id = idOf(element);
+      if (id !== undefined && BigInt(id) >= next) next = BigInt(id) + 1n;
+    }
+    const moved = new Map<string, string>();
+    for (const entry of originalEntries) {
+      const id = idOf(entry);
+      if (id === undefined || isReservedNoteEntry(entry) || !reserved.has(id)) continue;
+      if (!moved.has(id)) moved.set(id, (next++).toString());
+      entry.setAttributeNS(W, 'w:id', moved.get(id)!);
+    }
+    if (moved.size === 0) continue;
+    for (const citation of citations) {
+      const target = moved.get(idOf(citation) ?? '');
+      if (target !== undefined) citation.setAttributeNS(W, 'w:id', target);
+    }
+    for (const [path, story] of stories) originalArchive.setFile(path, serializer.serializeToString(story));
+  }
+}
+
+/**
  * Give each unchanged original footnote or endnote the identifier of its
  * revised counterpart before comparison, so a note that only moved to another
  * number (because a note was inserted or deleted ahead of it) compares as the

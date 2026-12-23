@@ -14,6 +14,7 @@ import { describe, expect, test } from 'vitest';
 import { DocxArchive, parseXml } from '@usejunior/docx-core';
 import { buildSyntheticDocx } from '@usejunior/docx-core/testing';
 import { compareDocuments } from '../index.js';
+import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -56,6 +57,40 @@ async function withNotes(citations: string[], notes: Record<string, string>): Pr
   return archive.save();
 }
 
+type NoteKind = 'footnote' | 'endnote';
+
+/** A package whose clauses may cite a note, with a continuationNotice at `notice` when given. */
+async function withClauses(
+  kind: NoteKind, clauses: Array<{ text: string; note?: string }>, notes: Record<string, string>, notice?: string,
+): Promise<Buffer> {
+  const archive = await DocxArchive.load(await buildSyntheticDocx({
+    paragraphs: ['Alpha anchor paragraph', 'Beta anchor paragraph'],
+    ...(kind === 'footnote' ? { footnoteOnParagraph: 0, footnoteText: 'placeholder' } : { endnoteOnParagraph: 0, endnoteText: 'placeholder' }),
+  }));
+  const body = clauses.map(({ text, note }) =>
+    `<w:p><w:r><w:t>${text}</w:t></w:r>${note === undefined ? '' : `<w:r><w:${kind}Reference w:id="${note}"/></w:r>`}</w:p>`).join('');
+  archive.setDocumentXml(`<w:document ${FOOTNOTE_NS}><w:body>${body}<w:sectPr/></w:body></w:document>`);
+  archive.setFile(`word/${kind}s.xml`, `<w:${kind}s ${FOOTNOTE_NS}>`
+    + `<w:${kind} w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:${kind}>`
+    + `<w:${kind} w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:${kind}>`
+    + (notice === undefined ? '' : `<w:${kind} w:type="continuationNotice" w:id="${notice}"><w:p/></w:${kind}>`)
+    + Object.entries(notes).map(([id, text]) => `<w:${kind} w:id="${id}"><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:${kind}>`).join('')
+    + `</w:${kind}s>`);
+  return archive.save();
+}
+
+/** What each citation left by Accept All or Reject All leads to: the text of a note, or the type of a reserved entry. */
+async function citedNotes(redline: Buffer, kind: NoteKind, project: (xml: string) => string): Promise<string[]> {
+  const archive = await DocxArchive.load(redline);
+  const notes = parseXml(project((await archive.getFile(`word/${kind}s.xml`))!));
+  const byId = new Map(Array.from(notes.getElementsByTagNameNS(W, kind)).map((note) => [
+    note.getAttributeNS(W, 'id'), note.getAttributeNS(W, 'type') || (note.textContent ?? ''),
+  ]));
+  expect(byId.size).toBe(notes.getElementsByTagNameNS(W, kind).length);
+  return Array.from(parseXml(project(await archive.getDocumentXml())).getElementsByTagNameNS(W, `${kind}Reference`))
+    .map((reference) => byId.get(reference.getAttributeNS(W, 'id')) ?? 'missing');
+}
+
 describe('reserved footnote entries in a comparison', () => {
   test('renumbering an unchanged note never reuses the continuationNotice id', async () => {
     // Original cites A (1) then B (2); revised deletes B and cites A as 2.
@@ -82,5 +117,58 @@ describe('reserved footnote entries in a comparison', () => {
       .filter((note) => note.getAttributeNS(W, 'type') === 'continuationNotice')
       .map((note) => note.getAttributeNS(W, 'id'));
     expect(reserved).toEqual(['1']);
+  });
+
+  // Word may give the continuation notice an id the other document uses for a
+  // cited note. The deleted citation led to the notice, so the note's text was
+  // in the redline nowhere and Word reported unreadable content
+  // (nvca-spa-2024-to-2025).
+  describe.each(['footnote', 'endnote'] as const)('a cited %s whose id the other document reserves', (kind) => {
+    const opening = { text: 'The opening clause is the same in both documents' };
+    const closing = { text: 'The closing clause is the same in both documents' };
+    const cited = { text: 'The seller shall deliver every certificate', note: '1' };
+
+    test.each<{
+      name: string; clauses: Array<{ text: string; note?: string }>; notes: Record<string, string>;
+      accepted: string[]; originalTail?: Array<{ text: string; note?: string }>;
+    }>([
+      { name: 'is deleted', clauses: [opening, closing], notes: {}, accepted: [] },
+      {
+        name: 'is deleted beside a new note',
+        clauses: [opening, { text: 'Governing law wording that is not related at all', note: '2' }, closing],
+        notes: { 2: 'Another subject altogether' }, accepted: ['Another subject altogether'],
+      },
+      {
+        name: 'is kept beside a new note',
+        clauses: [opening, { text: 'Governing law wording that is not related at all', note: '2' }, { ...cited, note: '3' }, closing],
+        notes: { 2: 'Another subject altogether', 3: 'Advice for counsel' }, accepted: ['Another subject altogether', 'Advice for counsel'],
+      },
+      {
+        name: 'is cited twice and deleted once',
+        clauses: [opening, { ...cited, note: '2' }, closing],
+        notes: { 2: 'Advice for counsel' }, originalTail: [{ text: 'A second clause relies on the same advice', note: '1' }],
+        accepted: ['Advice for counsel'],
+      },
+    ])('$name', async ({ clauses, notes, accepted, originalTail = [] }) => {
+      // @conformance ECMA-376 edition 5, Part 1 § 17.11.14
+      // @conformance ECMA-376 edition 5, Part 1 § 17.18.33
+      const original = await withClauses(kind, [opening, cited, closing, ...originalTail], { 1: 'Advice for counsel' });
+      const revised = await withClauses(kind, clauses, notes, '1');
+      const { document } = await compareDocuments(original, revised, { author: 'Comparator', date: null });
+      expect(await citedNotes(document, kind, rejectAllChanges)).toEqual(['Advice for counsel', ...originalTail.map(() => 'Advice for counsel')]);
+      expect(await citedNotes(document, kind, acceptAllChanges)).toEqual(accepted);
+      const entries = parseXml((await (await DocxArchive.load(document)).getFile(`word/${kind}s.xml`))!).getElementsByTagNameNS(W, kind);
+      expect(Array.from(entries).filter((note) => note.getAttributeNS(W, 'type') === 'continuationNotice')
+        .map((note) => note.getAttributeNS(W, 'id'))).toEqual(['1']);
+    });
+
+    test('is inserted', async () => {
+      // @conformance ECMA-376 edition 5, Part 1 § 17.11.14
+      const original = await withClauses(kind, [opening, closing], {}, '1');
+      const revised = await withClauses(kind, [opening, cited, closing], { 1: 'Advice for counsel' });
+      const { document } = await compareDocuments(original, revised, { author: 'Comparator', date: null });
+      expect(await citedNotes(document, kind, acceptAllChanges)).toEqual(['Advice for counsel']);
+      expect(await citedNotes(document, kind, rejectAllChanges)).toEqual([]);
+    });
   });
 });
