@@ -1276,7 +1276,7 @@ export interface AtomizerOptions {
 export interface TaggedCompareResult extends CompareResult {
   /** Header/footer slots that read alike in both inputs, still to be checked in the finished redline (`respelledStorySlots`). @internal */
   respelledSlots?: UnrepresentedChange[];
-  /** Listed header/footer slots with the same markup in both inputs, whose relationships differ (`respelledStorySlots`). @internal */
+  /** Listed header/footer slots with the same markup in both inputs, whose relationships differ or cannot be resolved (`respelledStorySlots`). @internal */
   relationshipOnlySlots?: UnrepresentedChange[];
   /** Exact tagged revision ranges requested through private attribution input. @internal */
   revisionAttributions?: RevisionAttribution[];
@@ -2529,13 +2529,15 @@ async function compareDocumentsTagged(
   });
   // Nor may such a redline list a header/footer it did not track: the
   // projection check reads displayed pages only (#1502). A slot listed for its
-  // relationships alone has no markup to track (#1993).
+  // relationships alone has no markup to track (#1993), unless a text-box
+  // story left uncompared falls on the same slot.
   if (textBoxPlan.exactAncillaryProjectionRequired) {
+    const names = (slots: readonly UnrepresentedChange[], change: UnrepresentedChange): boolean =>
+      slots.some((slot) => slot.scope === change.scope && slot.kind === change.kind &&
+        slot.sectionIndex === change.sectionIndex && slot.role === change.role);
     await assertListedStoryPartsCompared(revised, {
       changes: (result.unrepresentedChanges ?? []).filter((change) =>
-        !outerResult.relationshipOnlySlots?.some((slot) =>
-          slot.scope === change.scope && slot.kind === change.kind &&
-          slot.sectionIndex === change.sectionIndex && slot.role === change.role)),
+        !names(outerResult.relationshipOnlySlots ?? [], change) || names(refusedPartChanges, change)),
       comparedPartPaths: new Set(storyResults.map(({ partPath }) => partPath)),
     });
   }
