@@ -4,16 +4,18 @@ import * as publicApi from './index.js';
 import {
   CorrelationStatus,
   DEFAULT_FORMAT_DETECTION_SETTINGS,
+  extractRevisions,
+  insertParagraphBookmarks,
+  parseXml,
+} from '@usejunior/docx-core';
+import {
   FootnoteNumberingTracker,
   createNumberingState,
   detectContinuationPattern,
-  extractRevisions,
   findReferencesInOrder,
-  insertParagraphBookmarks,
-  parseXml,
   processNumberedParagraph,
   type ListLevelInfo,
-} from '@usejunior/docx-core';
+} from '@usejunior/docx-core/testing';
 import {
   areRunPropertiesEqual,
   getChangedPropertyNames,

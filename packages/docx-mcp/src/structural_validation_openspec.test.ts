@@ -1,5 +1,10 @@
 import { describe, expect, test } from 'vitest';
-import { isRecognizedBondedInsertionPair, validateStructuralInsertion, validateStructuralInsertions, type DocumentViewNode } from '@usejunior/docx-core';
+import {
+  isRecognizedBondedInsertionPair,
+  validateStructuralInsertions,
+  type DocumentViewNode,
+} from '@usejunior/docx-core';
+import { validateStructuralInsertion } from '@usejunior/docx-core/testing';
 
 // h1/h2 end in a Word style separator (w:specVanish on the paragraph mark).
 const RUN_IN = { runInHeadingIds: new Set(['h1', 'h2']) };

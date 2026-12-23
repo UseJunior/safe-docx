@@ -3,12 +3,11 @@ import {
   DocxDocument,
   OOXML,
   createRevisionContext,
-  createRevisionIdState,
-  createZipBuffer,
   parseXml,
-  readZipText,
   replaceParagraphTextRange,
 } from '../index.js';
+import { createZipBuffer, readZipText } from '../primitives/zip.js';
+import { createRevisionIdState } from '../revisions/ids.js';
 import { compareDocuments } from '@usejunior/docx-compare';
 import { buildSyntheticDocx, getResultParts } from './synthetic-docx-fixture.js';
 

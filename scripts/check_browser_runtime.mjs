@@ -103,7 +103,8 @@ const result = await build({
   stdin: { contents: `import * as core from '@usejunior/docx-core';
     import * as compare from '@usejunior/docx-compare';
     import { importRelationshipTarget } from './packages/docx-compare/dist/tagged/relationshipIdCollision.js';
-    globalThis.runtime = { core, compare, importRelationshipTarget };`, resolveDir: process.cwd() },
+    import { toBase64 } from './packages/docx-core/dist/runtime/bytes.js';
+    globalThis.runtime = { core, compare, importRelationshipTarget, toBase64 };`, resolveDir: process.cwd() },
   platform: 'browser', format: 'iife', bundle: true, write: false, metafile: true,
   // Check every reachable import even if tree shaking could hide it today.
   treeShaking: false,
@@ -155,7 +156,7 @@ await runInContext(`(async () => {
   const names = differentialArchive.listFiles().sort();
   if (JSON.stringify(names) !== JSON.stringify(Object.keys(expectedParts))) throw Error('Browser/Node package parts differ');
   for (const path of names) {
-    if (core.toBase64(await differentialArchive.getFileBuffer(path)) !== expectedParts[path]) throw Error('Browser/Node part bytes differ: ' + path);
+    if (runtime.toBase64(await differentialArchive.getFileBuffer(path)) !== expectedParts[path]) throw Error('Browser/Node part bytes differ: ' + path);
   }
   if (JSON.stringify(differential.stats) !== expectedStats || JSON.stringify(differential.unrepresentedChanges) !== expectedWarnings) throw Error('Browser/Node comparison evidence differs');
   console.log('PASS: browser and native Node comparison part bytes, stats and warnings are identical.');

@@ -1,7 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { DocxDocument, parseXml, readZipText, serializeXml } from '@usejunior/docx-core';
+import { DocxDocument, parseXml, serializeXml } from '@usejunior/docx-core';
+import { readZipText } from '@usejunior/docx-core/testing';
 import { type DocxSession } from '../session/manager.js';
 import { makeDocxWithDocumentXml } from '../testing/docx_test_utils.js';
 import {

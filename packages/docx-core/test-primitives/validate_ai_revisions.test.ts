@@ -2,13 +2,13 @@ import { describe, expect, test } from 'vitest';
 import {
   DocxDocument,
   DocxZip,
-  buildRPrChangeElement,
   createRevisionContext,
-  createZipBuffer,
   parseXml,
   replaceParagraphTextRange,
-  validateAiRevisions,
 } from '../src/index.js';
+import { validateAiRevisions } from '../src/primitives/validate_ai_revisions.js';
+import { createZipBuffer } from '../src/primitives/zip.js';
+import { buildRPrChangeElement } from '../src/revisions/emit.js';
 import { buildDocxFromBodyXml } from '../src/testing/ooxml-fixtures.js';
 import { revisionEvidence, revisionEvidenceCases } from '../src/testing/revision-evidence.js';
 

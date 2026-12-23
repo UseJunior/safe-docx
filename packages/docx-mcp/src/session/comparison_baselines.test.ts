@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { afterEach, describe, expect, vi, test } from 'vitest';
-import { DocxDocument, readZipText } from '@usejunior/docx-core';
-import { buildDocxFromBodyXml } from '@usejunior/docx-core/testing';
+import { DocxDocument } from '@usejunior/docx-core';
+import { buildDocxFromBodyXml, readZipText } from '@usejunior/docx-core/testing';
 import { SessionManager, type DocxSession } from './manager.js';
 import { createTrackedTempDir, registerCleanup } from '../testing/session-test-utils.js';
 

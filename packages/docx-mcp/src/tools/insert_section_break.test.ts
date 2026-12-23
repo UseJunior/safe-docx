@@ -1,4 +1,4 @@
-import { readZipText } from '@usejunior/docx-core';
+import { readZipText } from '@usejunior/docx-core/testing';
 import { describe, expect, test } from 'vitest';
 import { dispatchToolCall } from '../server.js';
 import {
