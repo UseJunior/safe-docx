@@ -41,8 +41,10 @@ test('build caches, source maps and files that name a map are build leftovers', 
   const texts = {
     'dist/.tsbuildinfo': '{}', 'tsconfig.build.tsbuildinfo': '{}', 'dist/a.js.map': '{}', 'dist/a.d.ts.map': '{}',
     'dist/a.js': 'export {};\n//# sourceMappingURL=a.js.map', 'dist/a.d.ts': 'export {};\n//# sourceMappingURL=a.d.ts.map\n',
+    'dist/c.js': 'export {}; //# sourceMappingURL=c.js.map', 'dist/d.css': 'a {}\n/*# sourceMappingURL=d.css.map */\n',
   };
-  const clean = { 'dist/map.js': 'export {};\n', 'dist/b.js': "const text = '//# sourceMappingURL=b.js.map';\n" };
+  const clean = { 'dist/map.js': 'export {};\n', 'dist/b.js': "const text = '//# sourceMappingURL=b.js.map';\n",
+    'dist/e.js': 'const text = `\n//# sourceMappingURL=e.js.map\n`;\n' };
   assert.deepEqual(buildLeftovers(Object.keys({ ...clean, ...texts }), (file) => ({ ...clean, ...texts })[file]), Object.keys(texts));
 });
 

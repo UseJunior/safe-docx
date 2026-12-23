@@ -31,8 +31,8 @@
  *      compares, and throws errors that are instances of docx-compare's own
  *      `ComparisonError`. docx-compare can only come from safe-docx's own
  *      dependency there. check:api-report covers its names.
- *   8. No tarball holds a TypeScript build cache, a source map, or a file
- *      whose sourceMappingURL comment names one (buildLeftovers).
+ *   8. No tarball holds a TypeScript build cache, a `.map` file, or a file
+ *      that ends with a sourceMappingURL comment (buildLeftovers).
  *
  * Needs the workspace built (`npm run build`) and network access for the
  * tarballs' third-party dependencies.

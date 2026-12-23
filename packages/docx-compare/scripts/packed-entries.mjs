@@ -30,12 +30,14 @@ export function testSupportFiles(files) {
 }
 
 /**
- * Files of a tarball that only the build uses: TypeScript build caches, source
- * maps, and files with a sourceMappingURL comment, which names a map that is
- * not shipped. `read` returns a file's text.
+ * Files of a tarball that only the build uses: TypeScript build caches, any
+ * `.map` file, and files that end with a sourceMappingURL comment, which names
+ * a map that is not shipped. The same text inside a string, or before the end
+ * of the file, is content. `read` returns a file's text.
  */
 export function buildLeftovers(files, read) {
-  return files.filter((file) => /\.(?:tsbuildinfo|map)$/.test(file) || /^\s*\/[/*][#@]\s*sourceMappingURL=/m.test(read(file)));
+  return files.filter((file) => /\.(?:tsbuildinfo|map)$/.test(file)
+    || /\/[/*][#@]\s*sourceMappingURL=[^\s'"`]+(?:\s*\*\/)?$/.test(read(file).trimEnd()));
 }
 
 /**
