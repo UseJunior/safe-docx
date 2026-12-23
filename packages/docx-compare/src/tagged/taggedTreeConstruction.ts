@@ -16,7 +16,7 @@ import {
   type RevisionIdState,
 } from '@usejunior/docx-core/revisions';
 import { computeNumberingIdentities, numberingListMembership } from './numberingIntegration.js';
-import { detectParagraphJoins } from './paragraphJoinDetection.js';
+import { detectParagraphJoins, type ParagraphJoinGroup } from './paragraphJoinDetection.js';
 import { rowShape } from './tableTopologyGuard.js';
 import { isBlockContainer } from './blockContainer.js';
 import {
@@ -673,6 +673,30 @@ function gapAround(
 }
 
 /**
+ * The part of `gap` that holds both siblings once the gap is cut at its split
+ * and merged paragraphs, or undefined when no one part does.
+ */
+function partAround(
+  gap: SiblingGap, joins: ReadonlyArray<ParagraphJoinGroup>, left: number, right: number,
+): SiblingGap | undefined {
+  let { originalStart, revisedStart } = gap;
+  for (const join of [...joins, undefined]) {
+    const originalEnd = join ? gap.originalStart + join.originalStart : gap.originalEnd;
+    const revisedEnd = join ? gap.revisedStart + join.revisedStart : gap.revisedEnd;
+    if (left < originalEnd || right < revisedEnd) {
+      return left >= originalStart && left < originalEnd && right >= revisedStart && right < revisedEnd
+        ? { originalStart, originalEnd, revisedStart, revisedEnd }
+        : undefined;
+    }
+    if (join) {
+      originalStart = originalEnd + join.originalCount;
+      revisedStart = revisedEnd + join.revisedCount;
+    }
+  }
+  return undefined;
+}
+
+/**
  * `containers`, the pairs of a gap given by offset into it, plus the two
  * paragraphs that open, or close, one field whose other end is paired too.
  * Left unpaired, the redline holds a deleted and an inserted `begin` for one
@@ -685,7 +709,8 @@ function gapAround(
  * The other end is paired when `anchors`, the aligned siblings around the
  * gaps, holds it, or when its own gap pairs it: by position from the start of
  * an equal-count gap for as long as the siblings match, and by this same rule
- * in what remains. If it is tracked as deleted and inserted, so is this end.
+ * in what remains. `joinsIn` finds the split and merged paragraphs at which a
+ * gap is cut first; each part then pairs on its own. If it is tracked as deleted and inserted, so is this end.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.16.18
  */
@@ -696,6 +721,7 @@ function withFieldBoundaryPair(
   containers: Array<[number, number]>,
   anchors: ReadonlyArray<[number, number]>,
   detectFormatChanges: boolean,
+  joinsIn: (gap: SiblingGap) => ParagraphJoinGroup[],
 ): Array<[number, number]> {
   const boundary = fieldBoundaryPair(original, revised, gap, containers, detectFormatChanges);
   if (!boundary) return containers;
@@ -705,7 +731,8 @@ function withFieldBoundaryPair(
   const farIsPaired = (): boolean => {
     if (!canShareFieldParagraph(original[farLeft]!, revised[farRight]!, detectFormatChanges)) return false;
     if (anchors.some(([i, j]) => i === farLeft && j === farRight)) return true;
-    const far = gapAround(anchors, farLeft, farRight, original.length, revised.length);
+    const whole = gapAround(anchors, farLeft, farRight, original.length, revised.length);
+    const far = whole && partAround(whole, joinsIn(whole), farLeft, farRight);
     if (!far) return false;
     if (far.originalEnd - far.originalStart === far.revisedEnd - far.revisedStart) {
       while (far.originalStart < far.originalEnd &&
@@ -1358,6 +1385,16 @@ function constructBoth(
       revisedNumberingIdentities,
     ));
   };
+  // A split or merge pairs one paragraph with several. It is recorded as a
+  // relation over the side-only members (#873); markdoc attribution ranges
+  // keep the plain path because their provenance is node-based.
+  const joinsIn = (gap: SiblingGap): ParagraphJoinGroup[] => options.revisionAttributionRanges.length > 0
+    ? []
+    : detectParagraphJoins(
+      originalChildren.slice(gap.originalStart, gap.originalEnd),
+      revisedChildren.slice(gap.revisedStart, gap.revisedEnd),
+      (left, right) => constructBoth(left, right, options, originalNumberingIdentities, revisedNumberingIdentities),
+    );
   const emitPlainGap = (originalEnd: number, revisedEnd: number): void => {
     // Content-control property elements are singletons under w:sdt, so pair
     // them by name whatever the gap lengths: an added w:sdtEndPr must not turn
@@ -1470,6 +1507,7 @@ function constructBoth(
         blockContainerPairs(originalGap, revisedGap),
         pairs,
         options.detectFormatChanges ?? true,
+        joinsIn,
       )
       : similarParagraphPairs(
         originalGap,
@@ -1520,16 +1558,7 @@ function constructBoth(
     while (ri < revisedEnd) children.push({ tag: 'revised', node: revisedChildren[ri++]!, children: [], opaque: true });
   };
   const emitGap = (originalEnd: number, revisedEnd: number): void => {
-    // A split or merge pairs one paragraph with several. Record it as a
-    // relation over the side-only members (#873); markdoc attribution ranges
-    // keep the plain path because their provenance is node-based.
-    const joins = options.revisionAttributionRanges.length > 0
-      ? []
-      : detectParagraphJoins(
-        originalChildren.slice(oi, originalEnd),
-        revisedChildren.slice(ri, revisedEnd),
-        (left, right) => constructBoth(left, right, options, originalNumberingIdentities, revisedNumberingIdentities),
-      );
+    const joins = joinsIn({ originalStart: oi, originalEnd, revisedStart: ri, revisedEnd });
     const gapOriginalStart = oi;
     const gapRevisedStart = ri;
     for (const group of joins) {
