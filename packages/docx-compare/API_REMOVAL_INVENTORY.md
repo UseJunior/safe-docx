@@ -5,7 +5,7 @@
 This inventory adjudicates every package-root export before the tagged-spine breaking release.
 “Deprecated” means retained for one release; “breaking removal” means intentionally absent now.
 
-- Stable compatibility surface: 96
+- Stable compatibility surface: 97
 - Deprecated for one release: 0
 - Documented breaking removals: 81
 
@@ -178,6 +178,7 @@ This inventory adjudicates every package-root export before the tagged-spine bre
 | `UnrepresentedChangeScope` | type | `src/compare-types.ts` | yes | stable compatibility |
 | `UnrepresentedContentControlChange` | interface | `src/compare-types.ts` | yes | stable compatibility |
 | `UnrepresentedDrawingChange` | interface | `src/compare-types.ts` | yes | stable compatibility |
+| `UnrepresentedNoteSeparatorChange` | interface | `src/compare-types.ts` | yes | stable compatibility |
 | `UnrepresentedNumberingChange` | interface | `src/compare-types.ts` | yes | stable compatibility |
 | `UnrepresentedPictureChange` | interface | `src/compare-types.ts` | yes | stable compatibility |
 | `UnrepresentedSettingChange` | interface | `src/compare-types.ts` | yes | stable compatibility |

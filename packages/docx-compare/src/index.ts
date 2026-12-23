@@ -63,6 +63,7 @@ export type {
   UnrepresentedNumberingChange,
   UnrepresentedStyleChange,
   UnrepresentedSettingChange,
+  UnrepresentedNoteSeparatorChange,
   TaggedPublicationSafetyCheckName,
   TaggedPublicationSafetyChecks,
 } from './compare-types.js';

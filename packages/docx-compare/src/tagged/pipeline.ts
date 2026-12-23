@@ -207,6 +207,7 @@ import {
 import { relocateNumberingChanges } from './numberingDefinitionRevisions.js';
 import type { ComparisonLimits } from '../compare-types.js';
 import { inDegradationStory, recordDegradation, recordDegradations } from '../degradations.js';
+import { noteSeparatorChanges } from './noteSeparatorChanges.js';
 import { isReservedNoteEntry } from './reservedNoteEntry.js';
 
 const OFFICE_RELATIONSHIP_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -2902,12 +2903,19 @@ async function runTaggedComparison(
     const reported = result.unrepresentedChanges && normalized.slots.length > 0
       ? { ...result, unrepresentedChanges: reportSlotChangesAgainstInputs(result.unrepresentedChanges, normalized.slots) }
       : result;
+    // No revision is written in these entries, so what differs is listed (#2011).
+    const separatorChanges = await noteSeparatorChanges(
+      evenAndOdd.archives.original,
+      await DocxArchive.load(result.document),
+      { detectFormatChanges: options.formatDetection?.detectFormatChanges !== false },
+    );
     const appended = [
       ...(evenAndOdd.change ? [evenAndOdd.change] : []),
       ...(reported.unrepresentedChanges ?? []),
       ...numberingChanges,
+      ...separatorChanges,
     ];
-    return evenAndOdd.change || numberingChanges.length > 0
+    return evenAndOdd.change || numberingChanges.length > 0 || separatorChanges.length > 0
       ? { ...reported, unrepresentedChanges: appended }
       : reported;
   } catch (error) {

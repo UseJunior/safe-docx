@@ -179,9 +179,20 @@ function storyBindings(documentXml: string, parts: RevisionFidelityParts) {
   }).slots.flatMap((slot) => (slot.targetPath ? [{ ...slot, targetPath: slot.targetPath }] : []));
 }
 
+/**
+ * A blank continuation notice on one side and none on the other. Word writes
+ * the blank entry when it saves; it shows a reader nothing, and the
+ * comparison does not list it (#2011).
+ */
+function onlyBlankNotice(failure: RevisionFidelityViolation['failures'][number]): boolean {
+  if (!failure.part.endsWith('#continuationNotice')) return false;
+  const sides = [JSON.stringify(failure.expected), JSON.stringify(failure.actual)];
+  return sides.includes('{"missing":true}') && sides.includes('[["p",[]]]');
+}
+
 function describeViolation(error: unknown, permitted: ReadonlySet<string>): string | undefined {
   if (error instanceof RevisionFidelityViolation) {
-    const remaining = error.failures.filter((failure) => !permitted.has(failure.part));
+    const remaining = error.failures.filter((failure) => !permitted.has(failure.part) && !onlyBlankNotice(failure));
     if (remaining.length === 0) return undefined;
     return remaining
       .map((failure) => `${failure.side} ${failure.part} ${failure.location}: expected ${JSON.stringify(failure.expected)} actual ${JSON.stringify(failure.actual)}`)
@@ -228,6 +239,10 @@ export async function finalPackageProofFailures(
     readRevisionFidelityParts(output),
   ]);
   const permitted = unrepresentedSlotKeys(options.unrepresentedChanges, result);
+  // A listed note separator (#2011), by the key the fidelity check gives it.
+  for (const { noteSeparator } of options.unrepresentedChanges ?? []) {
+    if (noteSeparator) permitted.add(`${noteSeparator.partPath}#${noteSeparator.type}`);
+  }
   for (const acceptor of acceptors) {
     try {
       assertRevisionFidelity({ source, intended, output: result }, {

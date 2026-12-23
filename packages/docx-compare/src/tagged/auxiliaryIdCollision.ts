@@ -135,7 +135,7 @@ const COMMENT_ID_TAGS = ['w:commentReference', 'w:commentRangeStart', 'w:comment
  * Each relationship of a part, keyed by `Id`, as its type, target and target
  * mode. An unreadable or missing `.rels` part resolves nothing.
  */
-async function readPartRelationships(archive: DocxArchive, partPath: string): Promise<Map<string, string>> {
+export async function readPartRelationships(archive: DocxArchive, partPath: string): Promise<Map<string, string>> {
   const slash = partPath.lastIndexOf('/');
   const relsPath = `${partPath.slice(0, slash)}/_rels/${partPath.slice(slash + 1)}.rels`;
   const relationships = new Map<string, string>();
@@ -168,7 +168,7 @@ async function readPartRelationships(archive: DocxArchive, partPath: string): Pr
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.16.22
  */
-function resolvedRelationshipTargets(entry: Element, relationships: Map<string, string>): string {
+export function resolvedRelationshipTargets(entry: Element, relationships: Map<string, string>): string {
   const resolved: string[] = [];
   const elements = entry.getElementsByTagName('*');
   for (let i = 0; i < elements.length; i++) {
@@ -215,7 +215,8 @@ function sameDefinition(original: Element, revised: Element, isNote: boolean): b
     : serializeWithoutWordSaveMarkers(original) === serializeWithoutWordSaveMarkers(revised);
 }
 
-function sameNoteReading(original: Element, revised: Element): boolean {
+/** Whether two notes read the same, by the rules of `sameDefinition`. */
+export function sameNoteReading(original: Element, revised: Element): boolean {
   const originalCopy = scopeIndependentNoteCopy(original);
   const revisedCopy = scopeIndependentNoteCopy(revised);
   if (originalCopy === null || revisedCopy === null) {

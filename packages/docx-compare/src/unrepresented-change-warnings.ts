@@ -94,6 +94,18 @@ function settingWarning(change: UnrepresentedChange): string {
     '. Review that part manually.';
 }
 
+/** The warning for a footnote or endnote separator or continuation notice (`noteSeparator` scope, #2011). */
+function noteSeparatorWarning(change: UnrepresentedChange): string {
+  const names = {
+    separator: 'separator', continuationSeparator: 'continuation separator', continuationNotice: 'continuation notice',
+  };
+  const entry = change.noteSeparator;
+  const notes = entry?.partPath === 'word/endnotes.xml' ? 'endnote' : 'footnote';
+  return `Unrepresented change: ${change.kind} ${notes} ${entry ? names[entry.type] : 'separator'}` +
+    `${entry ? ` in ${entry.partPath}` : ''} has no tracked-change markup in the redline; the redline carries the ` +
+    'revised document\'s version, which Reject All keeps. Review that part manually.';
+}
+
 function isWholeContainer(change: UnrepresentedChange): boolean {
   return change.scope === 'contentControl'
     && (change.contentControl?.element === 'sdt' || change.contentControl?.element === 'customXml');
@@ -119,6 +131,8 @@ export function formatUnrepresentedChangeWarnings(
       `, original paragraph ${change.formatting.paragraphIndex + 1} (${change.formatting.properties.join(', ')}). Review this paragraph.`
     : change.scope === 'settings'
     ? settingWarning(change)
+    : change.scope === 'noteSeparator'
+    ? noteSeparatorWarning(change)
     : isWholeContainer(change)
     ? `Unrepresented change: ${change.kind} ${describeScope(change)} in section ${change.sectionIndex + 1} ` +
       `(sectionIndex ${change.sectionIndex}): the redline tracks its content, but the container itself takes no ` +

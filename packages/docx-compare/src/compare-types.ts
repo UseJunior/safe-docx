@@ -261,7 +261,8 @@ export type UnrepresentedChangeScope =
   | 'table'
   | 'numbering'
   | 'style'
-  | 'settings';
+  | 'settings'
+  | 'noteSeparator';
 export type UnrepresentedChangeKind = 'added' | 'removed' | 'changed';
 
 /**
@@ -498,6 +499,23 @@ export interface UnrepresentedSettingChange {
 }
 
 /**
+ * A separator or continuation notice of the footnotes or endnotes that Reject
+ * All does not restore (`noteSeparator` scope). The redline carries the
+ * revised document's entry without a revision. A continuation notice can hold
+ * text, such as "Continued on next page". The entry's `sectionIndex` is 0,
+ * since these entries apply to the whole document.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.18.33
+ * @see https://github.com/UseJunior/safe-docx/issues/2011
+ */
+export interface UnrepresentedNoteSeparatorChange {
+  /** The output package part holding the entry. */
+  partPath: 'word/footnotes.xml' | 'word/endnotes.xml';
+  /** The entry's `w:type`. */
+  type: 'separator' | 'continuationSeparator' | 'continuationNotice';
+}
+
+/**
  * A package-level input difference not expressed by emitted tracked-change
  * markup. Revision counts intentionally remain text-oriented.
  */
@@ -531,6 +549,8 @@ export interface UnrepresentedChange {
   style?: UnrepresentedStyleChange;
   /** The setting the redline cannot track when scope is `settings`. */
   setting?: UnrepresentedSettingChange;
+  /** The footnote or endnote separator when scope is `noteSeparator`. */
+  noteSeparator?: UnrepresentedNoteSeparatorChange;
 }
 
 /** @deprecated Tagged publication throws instead of falling back to reconstruction. */
