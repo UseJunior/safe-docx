@@ -36,6 +36,15 @@ tools, you have nothing to change.
   `resolveSoffice`, `probeSofficeUsable`, `runLibreOfficeOracle` and
   `OracleJob` were only in the Node.js build: they are the four more names
   above. To create a document, use `generateDocx`. (#2005)
+- **Breaking change (TypeScript)** — `UnrepresentedChange.scope` in
+  `@usejunior/docx-compare` has a new value, `noteSeparator`. A `switch`
+  that must handle every scope no longer type-checks until it handles this
+  one. The value is for a footnote or endnote separator, continuation
+  separator or continuation notice that Reject All does not restore. Such
+  a change is now listed in `unrepresentedChanges`, with its part and type
+  in the new `noteSeparator` field (`UnrepresentedNoteSeparatorChange`).
+  The MCP tool and the command-line tools print a warning for it. Before,
+  nothing reported it. (#2014)
 - You can compare two documents from code with only
   `@usejunior/safe-docx` installed: import `compareDocuments` from
   `@usejunior/safe-docx/compare`. It does not start the MCP server. The
@@ -45,6 +54,19 @@ tools, you have nothing to change.
 - The npm packages no longer contain source maps, TypeScript build caches
   or compiled test helpers. The source maps pointed to files that were
   never shipped. (#2005, #2025)
+- Comparison no longer refuses two documents because Word renumbered the
+  reference to a header or footer that did not change. A link in a header
+  or footer whose address changed while its text stayed the same is now
+  listed in `unrepresentedChanges`, with the scope `header` or `footer`.
+  Reject All keeps the new address. (#2008)
+- A deleted footnote or endnote keeps its text in the redline when the
+  other document uses the note's id for a separator, continuation
+  separator or continuation notice. Before, the text was lost and nothing
+  reported it. If a note reference in the redline would still lead to such
+  an entry in place of a note's text, the comparison is refused with
+  `ANCILLARY_STORY_UNSAFE`. The known case is an original whose notes part
+  cannot be read. A reference that led to no note in its own document is
+  not refused. (#2010)
 
 ## 0.30.0
 
