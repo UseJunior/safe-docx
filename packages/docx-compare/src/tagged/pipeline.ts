@@ -67,7 +67,7 @@ import {
 } from './numberingIntegration.js';
 import { styleDefinitionPass } from './styleDefinitionRevisions.js';
 import { checkTimeBudget } from '../timeBudget.js';
-import { trackNumberingDefinitionChanges } from './numberingDefinitionRevisions.js';
+import { listNumberingDefinitionChanges } from './numberingDefinitionRevisions.js';
 export {
   validateFieldStructure,
   type FieldStory,
@@ -2879,22 +2879,20 @@ async function runTaggedComparison(
     // A style reference both sides share resolves through the revised
     // styles part; record the original definitions so Reject restores them
     // in every story (#1578).
-    // The same holds for a list reference: record the original list-level
-    // formatting and list what no revision record can carry (#1644).
+    // Word ignores such a record in a list definition or the document
+    // defaults, so what differs there is listed instead (#1644, #2035).
     let numberingChanges: UnrepresentedChange[] = [];
     if (options.formatDetection?.detectFormatChanges !== false) {
       const recordOptions = { author: options.author ?? 'Comparison', date: revisionDate(options) };
       // What no style revision record can carry is listed instead (#1593).
       const styles = await styleDefinitionPass(normalized.original, result.document, recordOptions);
       result.document = styles.document;
-      const numbering = await trackNumberingDefinitionChanges(normalized.original, result.document, recordOptions);
-      result.document = numbering.document;
+      const numbering = await listNumberingDefinitionChanges(normalized.original, result.document);
       result.stats = {
         ...result.stats,
         styleDefinitionChanges: styles.recordCount,
-        numberingLevelChanges: numbering.recordCount,
       };
-      numberingChanges = [...numbering.unrepresentedChanges, ...styles.unrepresentedChanges];
+      numberingChanges = [...numbering, ...styles.unrepresentedChanges];
     }
     if (deferredStoryFailure && !await acceptedStoryBindingsMatch(normalized.revised, result.document, displacedCopyPartPaths)) {
       throw deferredStoryFailure;

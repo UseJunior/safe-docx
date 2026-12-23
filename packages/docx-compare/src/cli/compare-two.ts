@@ -40,8 +40,8 @@ const USAGE =
   'Stats: insertions/deletions count contiguous revision ranges; insertedAtoms/deletedAtoms use the tagged-token-v1 unit; ' +
   'modifications counts modified paragraphs and formatChanges is separate; moves counts detected moves ' +
   '(moveFromRanges/moveToRanges count their ranges), never also counted as insertions/deletions; ' +
-  'styleDefinitionChanges and numberingLevelChanges count the formatting-change records written into style ' +
-  'definitions (and document defaults) and list levels, which formatChanges does not count.';
+  'styleDefinitionChanges counts the formatting-change records written into style definitions, which formatChanges ' +
+  'does not count; numberingLevelChanges is always 0, since a list-definition change is reported as a warning.';
 
 export interface ParsedCompareCliArgs {
   originalPath: string;

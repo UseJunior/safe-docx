@@ -212,31 +212,28 @@ export interface CompareStats {
   /**
    * Property-change records (`w:pPrChange` / `w:rPrChange`) the comparison
    * writes into the styles part, one per paragraph- or run-property container
-   * of a style definition or of the document defaults (`w:docDefaults`) whose
-   * Reject All projection differs between the documents. An original's own
-   * record that the comparison carries over (with its author) so that Reject
-   * still shows the original counts; a record already in the revised
-   * document that the comparison leaves alone does not. These changes sit
-   * outside the stories, so a style-only redline reports them here with every
-   * story count at zero; formatChanges counts direct formatting in the
-   * stories only. Style differences no record can carry (a style in one
-   * document only, or a changed `w:basedOn`, `w:next` or table-style
-   * property) are reported in `unrepresentedChanges` (scope `style`)
-   * instead. Zero when format detection is off.
+   * of a style definition whose Reject All projection differs between the
+   * documents. An original's own record that the comparison carries over
+   * (with its author) so that Reject still shows the original counts; a
+   * record already in the revised document that the comparison leaves alone
+   * does not. These changes sit outside the stories, so a style-only redline
+   * reports them here with every story count at zero; formatChanges counts
+   * direct formatting in the stories only. Style differences that are not
+   * recorded (a style in one document only, a changed `w:basedOn`, `w:next`
+   * or table-style property, or changed document defaults) are reported in
+   * `unrepresentedChanges` (scope `style`) instead. Zero when format
+   * detection is off.
    */
   styleDefinitionChanges: number;
   /**
-   * Property-change records (`w:pPrChange` / `w:rPrChange`) the comparison
-   * writes into the numbering part, one per paragraph- or number-text
-   * run-property container of a list level whose formatting (such as its
-   * indent) differs between the documents, counted like
-   * styleDefinitionChanges. Other list-definition differences have no
-   * revision record. Those in a list instance (`w:num`), or in an abstract
-   * definition that an instance binds or a numbering style links to
-   * (`w:styleLink`), are reported in `unrepresentedChanges` (scope
-   * `numbering`) instead. For abstract definitions, reporting requires a
-   * `w:num` binding or a `w:styleLink` in the revised numbering part. Zero
-   * when format detection is off.
+   * Always 0. The comparison writes no change record into the numbering part:
+   * Word's Reject All ignores one in a list level, and LibreOffice crashes on
+   * a document that holds one. A list-definition difference, a level's indent
+   * and number-text formatting included, is reported in
+   * `unrepresentedChanges` (scope `numbering`) instead. The field stays so
+   * that code reading it keeps working.
+   *
+   * @see https://github.com/UseJunior/safe-docx/issues/2035
    */
   numberingLevelChanges: number;
 }
@@ -391,24 +388,26 @@ export interface UnrepresentedTableChange {
 }
 
 /**
- * A list definition in the numbering part that changed in a way no revision
- * record can carry (`numbering` scope). A numbering level's paragraph and
- * number-text run properties (`w:lvl/w:pPr`, `w:lvl/w:rPr`) take a
- * `w:pPrChange` / `w:rPrChange` and are tracked, but the rest of a level
- * (`w:start`, `w:numFmt`, `w:lvlRestart`, `w:pStyle`, `w:isLgl`, `w:suff`,
+ * A list definition in the numbering part that changed (`numbering` scope).
+ * The comparison writes no revision into the numbering part. A numbering
+ * level's paragraph and number-text run properties (`w:lvl/w:pPr`,
+ * `w:lvl/w:rPr`) may hold a `w:pPrChange` / `w:rPrChange`, but Word's Reject
+ * All ignores it and LibreOffice crashes on a document that holds one
+ * (#2035). The rest of a level (`w:start`, `w:numFmt`, `w:lvlRestart`, `w:pStyle`, `w:isLgl`, `w:suff`,
  * `w:lvlText`, `w:lvlPicBulletId`, `w:legacy`, `w:lvlJc`), an abstract
  * definition's `w:styleLink` / `w:numStyleLink`, a numbering instance's
  * binding to its abstract definition (`w:num/w:abstractNumId`) and its level
  * overrides (`w:lvlOverride`, `w:startOverride`) have no revision record in
  * CT_Lvl, CT_AbstractNum or CT_Num. The redline carries the revised
  * definition for them: Accept All shows the revised list, and Reject All
- * shows the revised number format, level text and start values as well.
+ * shows the revised indents, number format, level text and start values as
+ * well.
  *
  * An abstract definition is matched across the two documents by its
  * `w:nsid` (the list identity Word keeps while it renumbers
  * `w:abstractNumId`), or by `w:abstractNumId` when neither side has one; a
  * numbering instance by `w:numId`. A definition that cannot be matched gets
- * no record, and an instance bound to it is listed as a changed
+ * no entry of its own, and an instance bound to it is listed as a changed
  * `w:abstractNumId`. Definitions present in one document only, and abstract
  * definitions no instance or numbering style uses, are not listed: a
  * paragraph that starts or stops using a list is tracked through its own
@@ -442,14 +441,16 @@ export interface UnrepresentedNumberingChange {
 }
 
 /**
- * A style definition that differs in a way no revision record can carry
- * (`style` scope). A style's paragraph and run properties take a
+ * A style definition that differs in a way the redline does not record, or
+ * differing document defaults (`style` scope). A style's paragraph and run properties take a
  * `w:pPrChange` / `w:rPrChange` and are tracked, but a style defined in one
  * document only (kind `added` or `removed`, `elements` `['w:style']`) and,
  * for a style on both sides, a changed `w:basedOn`, `w:next` or table-style
  * properties (`w:tblPr`, `w:trPr`, `w:tcPr`, `w:tblStylePr`; kind `changed`)
- * have no revision record in CT_Style. The redline carries the revised
- * styles part: Accept All shows the revised definitions, and Reject All
+ * have no revision record in CT_Style. Differing document defaults
+ * (`w:docDefaults`, kind `changed`) are listed as well: Word's Reject All
+ * ignores a record in them, and LibreOffice crashes on a document that holds
+ * one (#2035). The redline carries the revised styles part: Accept All shows the revised definitions, and Reject All
  * keeps them as well. A paragraph whose style reference Reject All restores
  * to a style the revised document removed resolves to the default paragraph
  * style. A style is matched across the documents by its type and
@@ -461,11 +462,15 @@ export interface UnrepresentedNumberingChange {
 export interface UnrepresentedStyleChange {
   /** The output package part holding the styles, e.g. `word/styles.xml`. */
   partPath: string;
-  /** The style's `w:type`. */
-  type: 'paragraph' | 'character' | 'table' | 'numbering';
-  /** The style's `w:styleId`. */
+  /** The style's `w:type`, or `documentDefaults` for the document defaults (`w:docDefaults`), which are not a style. */
+  type: 'paragraph' | 'character' | 'table' | 'numbering' | 'documentDefaults';
+  /** The style's `w:styleId`; empty for `documentDefaults`. */
   styleId: string;
-  /** The qualified names of the differing elements, in schema order, for example `['w:basedOn']`. */
+  /**
+   * The qualified names of the differing elements, in schema order, for
+   * example `['w:basedOn']`; for `documentDefaults`, `w:rPrDefault` and
+   * `w:pPrDefault`.
+   */
   elements: string[];
 }
 

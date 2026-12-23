@@ -99,6 +99,14 @@ record in WordprocessingML; they are listed with scope `style` and the
 redline keeps the revised styles for them
 ([#1593](https://github.com/UseJunior/safe-docx/issues/1593)).
 
+Document defaults and list definitions: a changed default font, size or
+spacing (`w:docDefaults`) is listed with scope `style` and type
+`documentDefaults`. A changed list definition, such as a level's indent or
+label text, is listed with scope `numbering`. Neither is tracked: Word's
+Reject All ignores a change record there, and LibreOffice crashes on a
+document that holds one. Reject All keeps the revised value
+([#2035](https://github.com/UseJunior/safe-docx/issues/2035)).
+
 ## Revision grouping
 
 `revisionGrouping` defaults to `'readable-semantic'` (exported as
@@ -511,9 +519,8 @@ does not track (see What it compares).
 
 `result.stats` (`CompareStats`) describes the redline the comparison
 publishes. Revisions already present in either input are never counted,
-with one exception: `styleDefinitionChanges` and `numberingLevelChanges`
-count an original's own definition record when the comparison writes it into
-the output, so that Reject All still shows the original.
+with one exception: `styleDefinitionChanges` counts an original's own
+definition record when the comparison writes it into the output, so that Reject All still shows the original.
 
 | Field | Meaning |
 |---|---|
@@ -525,8 +532,8 @@ the output, so that Reject All still shows the original.
 | `insertedTableRows` / `deletedTableRows` | Whole table rows the comparison marks as inserted or deleted, nested tables included. |
 | `moves` / `movedParagraphs` | Detected moves, one per source/destination pair, and those whose source is a whole paragraph. Moved content is never also counted as inserted or deleted: a pure move reports `moves > 0` with every insertion and deletion field at 0. |
 | `moveFromRanges` / `moveToRanges` | Move-source and move-destination revision ranges; one whole-paragraph move usually yields more than one of each. |
-| `styleDefinitionChanges` | Formatting changes recorded in style definitions and the document defaults: one per `w:pPrChange` / `w:rPrChange` the comparison writes into the styles part, an original's own record carried over included. A record already in the revised document that the comparison leaves alone is not counted. Style differences no record can carry (a style in one document only, or a changed `w:basedOn`, `w:next` or table-style property) are listed in `unrepresentedChanges` with scope `style` instead. A redline whose only difference is a style's paragraph or run formatting (for example `Normal`'s font size) reports this above 0 with every story count, `formatChanges` included, at 0. |
-| `numberingLevelChanges` | Formatting changes recorded in list levels, such as an indent: one per `w:pPrChange` / `w:rPrChange` the comparison writes into the numbering part, counted like `styleDefinitionChanges`. Other list-definition differences have no revision record. Those in a list instance (`w:num`), or in an abstract definition that an instance binds or a numbering style links to (`w:styleLink`), are listed in `unrepresentedChanges` instead. For abstract definitions, reporting requires a `w:num` binding or a `w:styleLink` in the revised numbering part. |
+| `styleDefinitionChanges` | Formatting changes recorded in style definitions: one per `w:pPrChange` / `w:rPrChange` the comparison writes into the styles part, an original's own record carried over included. A record already in the revised document that the comparison leaves alone is not counted. Style differences that are not recorded (a style in one document only, a changed `w:basedOn`, `w:next` or table-style property, or changed document defaults) are listed in `unrepresentedChanges` with scope `style` instead. A redline whose only difference is a style's paragraph or run formatting (for example `Normal`'s font size) reports this above 0 with every story count, `formatChanges` included, at 0. |
+| `numberingLevelChanges` | Always 0. A changed list definition, a level's indent included, is listed in `unrepresentedChanges` with scope `numbering`; see What it compares. |
 
 Known limitation: when moved content matches unmoved inserted or deleted
 text in the same paragraph, `insertedAtoms` and `deletedAtoms` can undercount

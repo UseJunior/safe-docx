@@ -3,7 +3,8 @@
  * `unrepresentedChanges` (#1593): a style defined in one document only, and a
  * changed `w:basedOn`, `w:next` or table-style property. Paragraph and run
  * properties inside a style are tracked with `w:pPrChange` / `w:rPrChange`
- * instead (#1578) and are not listed.
+ * instead (#1578) and are not listed. Document defaults are listed: Word
+ * ignores a record in them, and LibreOffice crashes on one (#2035).
  */
 
 import { describe, expect, test } from 'vitest';
@@ -49,7 +50,7 @@ const REVISED_STYLES = style('paragraph', 'Quote', '<w:basedOn w:val="Body"/><w:
 const styleEntries = (changes: readonly UnrepresentedChange[] | undefined) =>
   (changes ?? []).filter((change) => change.scope === 'style');
 
-describe('style definitions no revision record can carry', () => {
+describe('style definitions the redline does not track', () => {
   test('one-sided styles and changed basedOn and table properties are listed', async () => {
     const result = await compareDocuments(await build(ORIGINAL_STYLES, 'due'), await build(REVISED_STYLES, 'payable'), {
       author: 'Comparator',
@@ -82,6 +83,58 @@ describe('style definitions no revision record can carry', () => {
       date: null,
     });
     expect(styleEntries(result.unrepresentedChanges)).toEqual([]);
+  });
+
+  describe('document defaults (#2035)', () => {
+    const defaults = (rPr: string | undefined, pPr?: string) => '<w:docDefaults>'
+      + (rPr === undefined ? '' : `<w:rPrDefault><w:rPr>${rPr}</w:rPr></w:rPrDefault>`)
+      + (pPr === undefined ? '' : `<w:pPrDefault><w:pPr>${pPr}</w:pPr></w:pPrDefault>`) + '</w:docDefaults>';
+    const record = '<w:rPrChange w:id="7" w:author="Prior"><w:rPr><w:sz w:val="18"/></w:rPr></w:rPrChange>';
+    const compare = async (original: string, revised: string) => {
+      const result = await compareDocuments(await build(original, 'due'), await build(revised, 'payable'), { author: 'Comparator', date: null });
+      const styles = await (await JSZip.loadAsync(result.document)).file('word/styles.xml')!.async('string');
+      return { entries: styleEntries(result.unrepresentedChanges), styles, stats: result.stats };
+    };
+
+    // @conformance ECMA-376 edition 5, Part 1 § 17.7.5.1
+    test('changed defaults are listed as one entry and get no change record', async () => {
+      const revised = defaults('<w:sz w:val="24"/>', '<w:spacing w:after="0"/>');
+      const { entries, styles, stats } = await compare(defaults('<w:sz w:val="20"/>', '<w:spacing w:after="160"/>'), revised);
+      expect(entries).toEqual([{
+        scope: 'style', kind: 'changed', sectionIndex: 0,
+        style: { partPath: 'word/styles.xml', type: 'documentDefaults', styleId: '', elements: ['w:rPrDefault', 'w:pPrDefault'] },
+      }]);
+      expect(styles).toContain(revised);
+      expect(styles).not.toContain('PrChange');
+      expect(stats.styleDefinitionChanges).toBe(0);
+      expect(formatUnrepresentedChangeWarnings(entries)).toEqual([
+        'Unrepresented change: changed document default formatting (w:rPrDefault, w:pPrDefault) in word/styles.xml has no '
+        + 'tracked-change markup in the redline; the redline carries the revised styles for it, which Reject All keeps. '
+        + 'Review that part manually.',
+      ]);
+    });
+
+    test('defaults that only one document has are listed, empty ones are not', async () => {
+      const size = defaults('<w:sz w:val="20"/>');
+      expect((await compare(size, '')).entries.map((entry) => entry.style?.elements)).toEqual([['w:rPrDefault']]);
+      expect((await compare('', size)).entries.map((entry) => entry.style?.elements)).toEqual([['w:rPrDefault']]);
+      expect((await compare(defaults('', ''), '')).entries).toEqual([]);
+      expect((await compare(size, size)).entries).toEqual([]);
+    });
+
+    test('a record only the original carries is listed, and the revised document\'s own record stays', async () => {
+      const plain = defaults('<w:sz w:val="20"/>');
+      const recorded = defaults(`<w:sz w:val="20"/>${record}`);
+      const dropped = await compare(recorded, plain);
+      expect(dropped.entries.map((entry) => entry.style?.elements)).toEqual([['w:rPrDefault']]);
+      expect(dropped.styles).not.toContain('PrChange');
+      const both = await compare(recorded, recorded);
+      expect(both.entries).toEqual([]);
+      expect(both.styles).toContain(record);
+      // Word shows the revised size after Reject All, whatever the record holds.
+      const same = await compare(defaults('<w:sz w:val="18"/>'), recorded);
+      expect(same.entries.map((entry) => entry.style?.elements)).toEqual([['w:rPrDefault']]);
+    });
   });
 
   test('the warning names the style and part, not a section', () => {
