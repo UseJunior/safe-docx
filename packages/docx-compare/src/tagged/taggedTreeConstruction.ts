@@ -55,6 +55,7 @@ import {
 } from './taggedTree.js';
 import { recordDegradation } from '../degradations.js';
 import { GENERATED_NAME_PREFIX } from './bookmarkProjectionCompatibility.js';
+import { isTocParagraphStyle } from '../fieldComparisonSemantics.js';
 import { appendAll } from '@usejunior/docx-core';
 import { currentTimeBudget } from '../timeBudget.js';
 import { anchorLcsPairs, internKeys, preferenceIsUniform } from './anchorAlignment.js';
@@ -541,52 +542,149 @@ function contentConsistentRunAnchors(
   };
 }
 
-/**
- * The paragraph of a gap that opens a complex field the gap does not close
- * (`begin`), or closes one it does not open (`end`), when the gap crosses
- * exactly one field boundary. A boundary inside a table or block container is
- * left to the comparison of that element's own children.
- */
-function fieldBoundaryParagraph(gap: readonly WmlElement[]): { index: number; type: 'begin' | 'end' } | undefined {
-  const open: number[] = [];
-  const closing: number[] = [];
-  gap.forEach((element, index) => {
-    for (const field of Array.from(element.getElementsByTagNameNS(WML_NAMESPACE, 'fldChar'))) {
-      const type = field.getAttributeNS(WML_NAMESPACE, 'fldCharType');
-      if (type === 'begin') open.push(index);
-      else if (type === 'end' && open.pop() === undefined) closing.push(index);
-    }
-  });
-  if (open.length + closing.length !== 1) return undefined;
-  const index = open[0] ?? closing[0]!;
-  return gap[index]!.localName === 'p' ? { index, type: open.length ? 'begin' : 'end' } : undefined;
+/** Siblings of both documents from `originalStart`/`revisedStart` up to the ends, between two aligned pairs. */
+interface SiblingGap { originalStart: number; originalEnd: number; revisedStart: number; revisedEnd: number }
+interface FieldBoundary { index: number; type: 'begin' | 'end' }
+
+function fieldCharacterTypes(element: WmlElement): Array<string | null> {
+  return Array.from(element.getElementsByTagNameNS(WML_NAMESPACE, 'fldChar'), (field) =>
+    field.getAttributeNS(WML_NAMESPACE, 'fldCharType'));
 }
 
 /**
- * `pairs` plus the two paragraphs that open, or close, a field whose other end
- * lies outside the gap on both sides and so is shared. Left unpaired, the
- * redline holds a deleted and an inserted `begin` for one unrevised `end`. Each
+ * The paragraph that opens a complex field the siblings from `start` to `end`
+ * do not close (`begin`), or closes one they do not open (`end`), when they
+ * cross exactly one field boundary. A boundary inside a table or block
+ * container is left to the comparison of that element's own children.
+ */
+function fieldBoundaryParagraph(siblings: readonly WmlElement[], start: number, end: number): FieldBoundary | undefined {
+  const open: number[] = [];
+  const closing: number[] = [];
+  for (let index = start; index < end; index++) {
+    for (const type of fieldCharacterTypes(siblings[index]!)) {
+      if (type === 'begin') open.push(index);
+      else if (type === 'end' && open.pop() === undefined) closing.push(index);
+    }
+  }
+  if (open.length + closing.length !== 1) return undefined;
+  const index = open[0] ?? closing[0]!;
+  return siblings[index]!.localName === 'p' ? { index, type: open.length ? 'begin' : 'end' } : undefined;
+}
+
+/** The sibling outside `start` to `end` that holds the other end of the field crossing that boundary. */
+function otherFieldEnd(
+  siblings: readonly WmlElement[], start: number, end: number, type: FieldBoundary['type'],
+): number | undefined {
+  const [step, opposite] = type === 'begin' ? [1, 'end'] : [-1, 'begin'];
+  let nested = 0;
+  for (let index = type === 'begin' ? end : start - 1; index >= 0 && index < siblings.length; index += step) {
+    const types = fieldCharacterTypes(siblings[index]!);
+    for (const found of type === 'begin' ? types : types.reverse()) {
+      if (found === type) nested++;
+      else if (found === opposite && nested-- === 0) return index;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Whether a paragraph's page number is read as its live field, which its style
+ * decides: once per style the paragraph has, or had before a tracked change.
+ */
+function contentsStyleReadings(paragraph: WmlElement): boolean[] {
+  const pPr = childElements(paragraph).find((child) => child.localName === 'pPr');
+  const previous = pPr && childElements(pPr).find((child) => child.localName === 'pPrChange');
+  const properties = [pPr, previous && childElements(previous).find((child) => child.localName === 'pPr')];
+  return properties.slice(0, previous ? 2 : 1).map((element) => isTocParagraphStyle(
+    element && childElements(element).find((child) => child.localName === 'pStyle')?.getAttributeNS(WML_NAMESPACE, 'val')));
+}
+
+/**
+ * Whether one redline paragraph can stand for both: as for any other pair, one
+ * pending mark insertion cannot be published for two marks that disagree. A
+ * paragraph with a page reference also needs one reading of it, since Reject
+ * All keeps the revised style when formatting is not compared.
+ */
+function canShareFieldParagraph(left: WmlElement, right: WmlElement, detectFormatChanges: boolean): boolean {
+  if (!canRecursivelyAlignContent(left, right)) return false;
+  const holdsPageReference = [left, right].some((paragraph) =>
+    Array.from(paragraph.getElementsByTagNameNS(WML_NAMESPACE, 'instrText'))
+      .some((instruction) => /PAGEREF/iu.test(instruction.textContent ?? '')));
+  if (!holdsPageReference) return true;
+  const [before, after] = [contentsStyleReadings(left), contentsStyleReadings(right)];
+  const uniform = (readings: readonly boolean[]): boolean => readings.every((reading) => reading === readings[0]);
+  return detectFormatChanges ? uniform(before) && uniform(after) : uniform([...before, ...after]);
+}
+
+/** The two paragraphs of a gap that open, or close, one field. */
+function fieldBoundaryPair(
+  original: readonly WmlElement[],
+  revised: readonly WmlElement[],
+  gap: SiblingGap,
+  detectFormatChanges: boolean,
+): { left: number; right: number; type: FieldBoundary['type'] } | undefined {
+  const left = fieldBoundaryParagraph(original, gap.originalStart, gap.originalEnd);
+  const right = fieldBoundaryParagraph(revised, gap.revisedStart, gap.revisedEnd);
+  return left && right && left.type === right.type &&
+    canShareFieldParagraph(original[left.index]!, revised[right.index]!, detectFormatChanges)
+    ? { left: left.index, right: right.index, type: left.type }
+    : undefined;
+}
+
+/**
+ * `pairs`, given by offset into `gap`, plus the two paragraphs that open, or
+ * close, one field whose other end is paired too. Left unpaired, the redline
+ * holds a deleted and an inserted `begin` for one unrevised `end`. Each
  * projection still nests, but Word pairs field characters across the whole
  * redline before it resolves revisions, so its Reject All left the original
- * contents table as text with the field code showing. Paired, the field stays
- * one field and only what changed inside it is tracked, its code included.
+ * contents table as text with the field code showing (#2017). Paired, the
+ * field stays one field and only what changed inside it is tracked.
+ *
+ * The other end is paired when `anchors`, the aligned siblings around the
+ * gaps, holds it, or when its own gap pairs it: by position between equal
+ * counts, or by this same rule. If it is tracked as deleted and inserted, so
+ * must this end be.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.16.18
  */
 function withFieldBoundaryPair(
   original: readonly WmlElement[],
   revised: readonly WmlElement[],
+  gap: SiblingGap,
   pairs: Array<[number, number]>,
+  anchors: ReadonlyArray<[number, number]>,
+  detectFormatChanges: boolean,
 ): Array<[number, number]> {
-  const left = fieldBoundaryParagraph(original);
-  const right = fieldBoundaryParagraph(revised);
-  if (!left || !right || left.type !== right.type) return pairs;
-  const at = pairs.findIndex(([i]) => i > left.index);
+  const boundary = fieldBoundaryPair(original, revised, gap, detectFormatChanges);
+  if (!boundary) return pairs;
+  const farLeft = otherFieldEnd(original, gap.originalStart, gap.originalEnd, boundary.type);
+  const farRight = otherFieldEnd(revised, gap.revisedStart, gap.revisedEnd, boundary.type);
+  if (farLeft === undefined || farRight === undefined) return pairs;
+  const next = anchors.findIndex(([i, j]) => i >= farLeft || j >= farRight);
+  const anchor = next < 0 ? undefined : anchors[next]!;
+  const farIsPaired = (): boolean => {
+    if (!canShareFieldParagraph(original[farLeft]!, revised[farRight]!, detectFormatChanges)) return false;
+    if (anchor && (anchor[0] === farLeft || anchor[1] === farRight)) return anchor[0] === farLeft && anchor[1] === farRight;
+    const previous = next < 0 ? anchors[anchors.length - 1] : anchors[next - 1];
+    const farGap = {
+      originalStart: previous ? previous[0] + 1 : 0, originalEnd: anchor?.[0] ?? original.length,
+      revisedStart: previous ? previous[1] + 1 : 0, revisedEnd: anchor?.[1] ?? revised.length,
+    };
+    if (farLeft < farGap.originalStart || farRight < farGap.revisedStart) return false;
+    if (farGap.originalEnd - farGap.originalStart === farGap.revisedEnd - farGap.revisedStart) {
+      return farLeft - farGap.originalStart === farRight - farGap.revisedStart;
+    }
+    const far = fieldBoundaryPair(original, revised, farGap, detectFormatChanges);
+    return far?.left === farLeft && far.right === farRight;
+  };
+  if (!farIsPaired()) return pairs;
+  const [left, right] = [boundary.left - gap.originalStart, boundary.right - gap.revisedStart];
+  const at = pairs.findIndex(([i]) => i > left);
   const before = at < 0 ? pairs : pairs.slice(0, at);
   const after = at < 0 ? [] : pairs.slice(at);
   // Pairs stay in document order on both sides.
-  if (before.some(([, j]) => j >= right.index) || after.some(([, j]) => j <= right.index)) return pairs;
-  return [...before, [left.index, right.index], ...after];
+  if (before.some(([, j]) => j >= right) || after.some(([, j]) => j <= right)) return pairs;
+  return [...before, [left, right], ...after];
 }
 
 /** The complex field that spans each sibling, by index: its instruction and the index it starts at. */
@@ -1346,7 +1444,14 @@ function constructBoth(
     // serializer keeps deleted as one field (#1462), and the container is
     // not churned whole around it.
     const similarityPairs = gapElements.some((element) => !fieldsCompleteWithin(element) || holdsFieldControl(element))
-      ? withFieldBoundaryPair(originalGap, revisedGap, blockContainerPairs(originalGap, revisedGap))
+      ? withFieldBoundaryPair(
+        originalChildren,
+        revisedChildren,
+        { originalStart: gapOriginalStart, originalEnd, revisedStart: gapRevisedStart, revisedEnd },
+        blockContainerPairs(originalGap, revisedGap),
+        pairs,
+        options.detectFormatChanges ?? true,
+      )
       : similarParagraphPairs(
         originalGap,
         revisedGap,

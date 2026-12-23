@@ -30,11 +30,14 @@ const textBox = (value: string) =>
 /** A contents table whose field opens in its first entry and closes in the heading after it. */
 function contents(options: {
   prefix: string; titles?: readonly string[]; code?: string; style?: string; closing?: string;
+  /** Paragraph properties of the first entry after its style, which opens the field. */
+  opening?: string;
 }): string {
-  const { prefix, titles = ['Parties', 'Definitions', 'Notices'], code = TOC, style = 'TOC1', closing = 'Schedules' } = options;
+  const { prefix, titles = ['Parties', 'Definitions', 'Notices'], code = TOC, style = 'TOC1', closing = 'Schedules', opening = '' } = options;
   const open = fldChar('begin') + instrText(` ${code} `) + fldChar('separate');
   return p(text('Contents')) +
-    titles.map((title, index) => p((index === 0 ? open : '') + entry(title, `_Toc${prefix}${index}`, String(index + 3)), style)).join('') +
+    titles.map((title, index) => p((index === 0 ? open : '') + entry(title, `_Toc${prefix}${index}`, String(index + 3)), style)
+      .replace('</w:pPr>', `${index === 0 ? opening : ''}</w:pPr>`)).join('') +
     p(fldChar('end') + text(closing)) + p(text('The parties agree as follows.'));
 }
 
@@ -68,6 +71,19 @@ function reading(xml: string): string[] {
 const FEWER = ['Parties', 'Notices'];
 const MATCHED = new Set(['kept-kept', 'ins-ins', 'del-del']);
 
+async function compare(before: string, after: string, options: { ignoreFormatting?: boolean } = {}): Promise<string> {
+  const [original, revised] = [await buildDocxFromBodyXml(before, [], VML), await buildDocxFromBodyXml(after, [], VML)];
+  return documentXml((await compareDocuments(original, revised, { author: 'Comparator', ...options })).document);
+}
+
+/** Every field's two ends are tracked alike, and Accept All and Reject All restore the documents. */
+async function expectWholeFields(before: string, after: string): Promise<void> {
+  const xml = await compare(before, after);
+  expect(fields(xml).filter((field) => !MATCHED.has(field))).toEqual([]);
+  expect(reading(rejectAllChanges(xml))).toEqual(reading(await documentXml(await buildDocxFromBodyXml(before, [], VML))));
+  expect(reading(acceptAllChanges(xml))).toEqual(reading(await documentXml(await buildDocxFromBodyXml(after, [], VML))));
+}
+
 /** @conformance ECMA-376 edition 5, Part 1 § 17.16.18 */
 describe('a field that begins or ends in a changed paragraph', () => {
   const table = contents({ prefix: '100' });
@@ -80,11 +96,45 @@ describe('a field that begins or ends in a changed paragraph', () => {
     ['the style is the same one under another language\'s style ID', contents({ prefix: '100', style: 'Sisluet1' }), contents({ prefix: '200', titles: FEWER })],
     ['the style ID differs and a text box changed too',
       contents({ prefix: '100', style: 'Sisluet1' }) + textBox('Draft of July'), contents({ prefix: '200', titles: FEWER }) + textBox('Draft of August')],
+    ['the original names the style by a contents ID and the revision does not',
+      contents({ prefix: '100', titles: FEWER }), contents({ prefix: '200', style: 'Sisluet1' })],
+    ['that change comes with a changed text box', contents({ prefix: '100', titles: FEWER }) + textBox('Draft of July'),
+      contents({ prefix: '200', style: 'Sisluet1' }) + textBox('Draft of August')],
   ])('stays one field when %s', async (_name, before, after) => {
-    const [original, revised] = [await buildDocxFromBodyXml(before, [], VML), await buildDocxFromBodyXml(after, [], VML)];
-    const xml = await documentXml((await compareDocuments(original, revised, { author: 'Comparator' })).document);
-    expect(fields(xml).filter((field) => !MATCHED.has(field))).toEqual([]);
-    expect(reading(rejectAllChanges(xml))).toEqual(reading(await documentXml(original)));
-    expect(reading(acceptAllChanges(xml))).toEqual(reading(await documentXml(revised)));
+    await expectWholeFields(before, after);
+  });
+
+  // The opening paragraphs pair only when the paragraphs that close the field
+  // do. An end tracked as deleted and inserted needs a begin tracked so too.
+  const open = fldChar('begin') + instrText(' IF 1 = 1 ') + fldChar('separate');
+  const end = fldChar('end');
+  test.each([
+    ['its end moves up past an unchanged paragraph',
+      [open + text('Parties to the deal'), text('Definitions of terms'), text('Notices to parties'), end + text('Schedules')],
+      [open + text('The Parties to the deal'), text('Recitals of fact'), text('Definitions of terms'), end, text('Notices to parties'), text('Schedules')]],
+    ['its begin moves up past an unchanged paragraph',
+      [text('Recitals'), text('Definitions of terms'), open + text('Notices to parties'), text('Governing law'), end + text('Schedules to it')],
+      [open + text('Recitals'), text('Definitions of terms'), text('Notices to parties'), text('Governing law'), text('Added clause'), end + text('Schedules to this')]],
+  ])('is tracked whole when %s', async (_name, before, after) => {
+    const paragraphs = (contentsOf: readonly string[]) => [...contentsOf, text('The end.')].map((content) => p(content)).join('');
+    await expectWholeFields(paragraphs(before), paragraphs(after));
+  });
+
+  // One published paragraph mark cannot be a pending insertion for one side only (#1565).
+  const PENDING = '<w:rPr><w:ins w:id="901" w:author="Earlier" w:date="2020-01-01T00:00:00Z"/></w:rPr>';
+  test('publishes when only the revised paragraph mark is a pending insertion', async () => {
+    await compare(table, contents({ prefix: '200', titles: FEWER, opening: PENDING }));
+  });
+
+  test('keeps a pending insertion of the original out of a recorded format change', async () => {
+    const xml = await compare(contents({ prefix: '100', opening: PENDING }), contents({ prefix: '200', titles: FEWER }));
+    const snapshots = Array.from(parseXml(xml).getElementsByTagName('w:rPrChange'));
+    expect(snapshots.filter((snapshot) => snapshot.getElementsByTagName('w:ins').length > 0)).toEqual([]);
+  });
+
+  // Reject All keeps the revised style here, so the page number would be read
+  // as text on one side and as its field on the other.
+  test('publishes without format comparison when only one style is a contents style', async () => {
+    await compare(contents({ prefix: '100', style: 'Normal' }), contents({ prefix: '200', titles: FEWER }), { ignoreFormatting: true });
   });
 });
