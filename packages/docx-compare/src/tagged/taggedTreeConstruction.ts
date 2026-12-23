@@ -394,7 +394,7 @@ function anchorPairs(
   originalKeys: Int32Array,
   revisedKeys: Int32Array,
   accept: ((i: number, j: number) => boolean) | undefined,
-  preferred?: (i: number, j: number) => boolean,
+  preferred?: (i: number, j: number) => number,
 ): Array<[number, number]> {
   if (preferred) return preferredAnchorPairs(originalKeys, revisedKeys, accept, preferred);
   return anchorLcsPairs(originalKeys, revisedKeys, accept);
@@ -402,23 +402,24 @@ function anchorPairs(
 
 /**
  * The longest anchor alignment, as {@link anchorPairs}, that among the
- * alignments of that length keeps the most `preferred` pairs. With no
- * preferred pair it is the alignment `anchorPairs` returns.
+ * alignments of that length meets the most preferences: `preferred` counts
+ * those a pair meets, at most two. With no preference met it is the alignment
+ * `anchorPairs` returns.
  */
 function preferredAnchorPairs(
   originalKeys: Int32Array,
   revisedKeys: Int32Array,
   accept: ((i: number, j: number) => boolean) | undefined,
-  preferred: (i: number, j: number) => boolean,
+  preferred: (i: number, j: number) => number,
 ): Array<[number, number]> {
   const originalLength = originalKeys.length;
   const revisedLength = revisedKeys.length;
   const anchors = (i: number, j: number): boolean =>
     originalKeys[i] === revisedKeys[j] && (accept ? accept(i, j) : true);
-  // A pair outweighs every preference: score = pairs * scale + preferred pairs.
-  const scale = Math.min(originalLength, revisedLength) + 1;
+  // A pair outweighs every preference: score = pairs * scale + preferences met.
+  const scale = 2 * Math.min(originalLength, revisedLength) + 1;
   const pairs = weightedLcsPairs(originalLength, revisedLength,
-    (i, j) => anchors(i, j) ? scale + (preferred(i, j) ? 1 : 0) : 0,
+    (i, j) => anchors(i, j) ? scale + preferred(i, j) : 0,
     'dp.preferredAnchorPairs');
   if (pairs) return pairs;
   recordDegradation('alignmentPreferenceCapped');
@@ -872,6 +873,12 @@ function deletedLinksNeedFollowingParagraph(
     deleted.some((paragraph) => paragraph.getElementsByTagNameNS(paragraph.namespaceURI!, 'hyperlink').length > 0);
 }
 
+/** Whether `element` is a paragraph that ends a section (`w:pPr/w:sectPr`). */
+function endsSection(element: WmlElement): boolean {
+  return element.localName === 'p' && childElements(element).some((child) => child.localName === 'pPr' &&
+    childElements(child).some((property) => isSectionProperties(property)));
+}
+
 function lcsPairs(
   original: readonly WmlElement[],
   revised: readonly WmlElement[],
@@ -894,19 +901,25 @@ function lcsPairs(
   // Keys hold only a paragraph's list and level. Among equally long
   // alignments, prefer pairing paragraphs that show the same list label, so
   // duplicate clauses ("[Reserved]") pair by number (#1253).
-  let preferred = originalNumberingIdentities.size > 0 && revisedNumberingIdentities.size > 0
-    ? (i: number, j: number): boolean => {
-      const identity = originalNumberingIdentities.get(original[i]!);
-      return identity !== undefined && identity === revisedNumberingIdentities.get(revised[j]!);
-    }
-    : undefined;
-  // A list-label preference that holds for every equal-key pair, or for
-  // none, cannot change the alignment.
-  const uniform = preferred !== undefined && preferenceIsUniform(interned.original, interned.revised, {
+  const labels = {
     original: original.map((element) => originalNumberingIdentities.get(element)),
     revised: revised.map((element) => revisedNumberingIdentities.get(element)),
-  });
-  if (uniform) preferred = undefined;
+  };
+  // Every empty paragraph has the same key, so a blank line inserted in a
+  // section would pair with the empty paragraph that ends it, and the break be
+  // tracked as removed and added. Among equally long alignments, prefer those
+  // that pair no break with a blank line. As a preference and not part of the
+  // key, this never shortens the alignment.
+  const roles = {
+    original: original.map((element) => endsSection(element) ? 'section end' : 'other'),
+    revised: revised.map((element) => endsSection(element) ? 'section end' : 'other'),
+  };
+  // A preference that holds for every equal-key pair, or for none, cannot
+  // change the alignment.
+  const preferences = [labels, roles].filter((values) =>
+    !preferenceIsUniform(interned.original, interned.revised, values));
+  const preferred = preferences.length === 0 ? undefined : (i: number, j: number): number =>
+    preferences.filter((values) => values.original[i] !== undefined && values.original[i] === values.revised[j]).length;
   const align = (accept?: (i: number, j: number) => boolean): Array<[number, number]> => {
     const pairs = anchorPairs(interned.original, interned.revised, accept, preferred);
     const sameField = oneFieldPerField(original, pairs, originalFields, revisedFields);

@@ -13,6 +13,7 @@
 
 import JSZip from 'jszip';
 import { describe, expect, test } from 'vitest';
+import { buildDocxFromBodyXml } from '@usejunior/docx-core/testing';
 import { compareDocuments } from '../index.js';
 import { defaultSuitePairs, directions } from '../testing/comparisonPairs.js';
 import { compareForProof, finalPackageProofFailures } from '../testing/finalPackageProof.js';
@@ -54,6 +55,26 @@ describe('final-package proof: witnesses', () => {
       return Promise.all(names.map(async (name) => [name, await zip.file(name)!.async('string')]));
     };
     expect(await parts(viaProof.result.document)).toEqual(await parts(viaPublic.document));
+  }, TIMEOUT_MS);
+
+  test('a content control whose changed properties are listed is excused on Reject All only', async () => {
+    const control = (id: string, color: string) =>
+      `<w:sdt><w:sdtPr><w:rPr><w:color w:val="${color}"/></w:rPr><w:id w:val="${id}"/></w:sdtPr>` +
+      `<w:sdtContent><w:p><w:r><w:t>Control ${id}</w:t></w:r></w:p></w:sdtContent></w:sdt>`;
+    const before = await buildDocxFromBodyXml(`${control('11', '000000')}${control('12', '000000')}<w:p/>`);
+    const after = await buildDocxFromBodyXml(`${control('11', 'FF0000')}${control('12', '000000')}<w:p/>`);
+    const { result, bookmarkRenames } = await compareForProof(before, after, { author: 'Proof', date: DATE });
+    const failedSides = async (document: Uint8Array, unrepresentedChanges = result.unrepresentedChanges) =>
+      (await finalPackageProofFailures(before, after, document, { bookmarkRenames, unrepresentedChanges, schema: false }))
+        .map(({ check, detail }) => `${check} ${detail.split(' ')[0]}`);
+    expect(await failedSides(result.document)).toEqual([]);
+    expect(await failedSides(result.document, [])).toEqual(['fidelity:comparison reject', 'fidelity:core reject']);
+    const unlisted = await rewrite(result.document, 'word/document.xml', (xml) =>
+      xml.replace(/<w:color w:val="000000"\/>/u, '<w:color w:val="00FF00"/>'));
+    expect(await failedSides(unlisted)).toContain('fidelity:comparison reject');
+    const wrongAccept = await rewrite(result.document, 'word/document.xml', (xml) =>
+      xml.replace(/<w:color w:val="FF0000"\/>/u, '<w:color w:val="00FF00"/>'));
+    expect(await failedSides(wrongAccept)).toEqual(['fidelity:comparison accept', 'fidelity:core accept']);
   }, TIMEOUT_MS);
 
   test('a dropped deletion fails Reject parity under both acceptors', async () => {
