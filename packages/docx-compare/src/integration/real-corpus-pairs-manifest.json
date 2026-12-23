@@ -51,7 +51,7 @@
       ],
       "sha256": "7cdf5b9109c733f6ec95e533a32e0007d44214b80ae5c6a52dcfeb31419294b1"
     },
-    "expected": "error:UnsupportedContent:UNSUPPORTED_TEXT_BOX_REVISION"
+    "expected": "success"
   },
   {
     "id": "nvca-spa-2024-to-2025",

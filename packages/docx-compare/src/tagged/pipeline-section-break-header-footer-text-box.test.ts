@@ -798,6 +798,66 @@ describe('a section break beside a retained or a final section whose footer hold
   // @conformance ECMA-376 edition 5, Part 1 § 17.6.18
   // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
   // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // Word writes new ids on paragraphs and runs whenever it saves, so a footer
+  // nobody touched differs from its original in them.
+  const saved = (session: string, part: PartSpec = LEADING): PartSpec => ({
+    ...part,
+    xml: part.xml.replaceAll('<w:p>',
+      `<w:p w:rsidR="${session}" w:rsidRDefault="${session}" w14:paraId="${session}" w14:textId="77777777">`),
+  });
+
+  for (const direction of ['added', 'removed'] as const) {
+    test(`pairs a boxed footer that differs only in Word's save ids when another section is ${direction}`, async () => {
+      const plain = (id: string, value: string): PartSpec =>
+        ({ id: `rIdP${id}`, kind: 'footer', target: `footer5${id}.xml`, xml: paragraph(text(value)) });
+      const [first, middle, last] = [plain('1', 'Opening pages'), plain('2', 'Middle pages'), plain('3', 'Closing pages')];
+      const long = (boxed: PartSpec): Promise<Buffer> => sectionedPackage(
+        ['First.', 'Boxed.', 'Middle.', 'Last.'], [[first], [boxed], [middle], [last]], [first, boxed, middle, last]);
+      const short = (boxed: PartSpec): Promise<Buffer> => sectionedPackage(
+        ['First.', 'Boxed.', 'Last.'], [[first], [boxed], [last]], [first, boxed, last]);
+      const [before, after] = [saved('00AA0001'), saved('00BB0002')];
+      const [original, revised] = await Promise.all(
+        direction === 'added' ? [short(before), long(after)] : [long(before), short(after)]);
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      expect(result.unrepresentedChanges).toBeUndefined();
+      const untouched = (await (await DocxArchive.load(result.document)).getFile('word/footer1.xml'))!;
+      expect(untouched).not.toMatch(/<w:(?:ins|del) /u);
+      await expectRoundTrip(original, revised, result);
+    });
+  }
+
+  // Two copies of a footer in one document differ in nothing but those ids,
+  // which then tell the copies apart.
+  const TWIN: PartSpec = saved('00CC0003', { ...LEADING, id: 'rIdTwin', target: 'footer60.xml' });
+  const EDITED_LEADING = saved('00AA0001', LEADING_EDITED);
+
+  test('tracks an edit in one of two footers alike but for their save ids when a section is added', async () => {
+    const [original, revised] = await Promise.all([
+      sectionedPackage(['First.', 'Second.'], [[saved('00AA0001')], [TWIN]], [saved('00AA0001'), TWIN]),
+      sectionedPackage(['First.', 'Second.', 'Third.'], [[EDITED_LEADING], [TWIN], []], [EDITED_LEADING, TWIN]),
+    ]);
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+    expect(result.unrepresentedChanges).toBeUndefined();
+    expect(await storyRevisionCount(result.document)).toBeGreaterThan(0);
+    await expectRoundTrip(original, revised, result);
+  });
+
+  test('tracks an edited footer when a section with a copy of the unedited one is added before it', async () => {
+    const [original, revised] = await Promise.all([
+      sectionedPackage(['Second.'], [[saved('00AA0001')]], [saved('00AA0001')]),
+      sectionedPackage(['First.', 'Second.'], [[TWIN], [EDITED_LEADING]], [TWIN, EDITED_LEADING]),
+    ]);
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+    expect(result.unrepresentedChanges).toBeUndefined();
+    expect(await storyRevisionCount(result.document)).toBeGreaterThan(0);
+    await expectRoundTrip(original, revised, result);
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   test('keeps an unchanged first footer paired with itself when the final section and its footer are removed', async () => {
     const [original, revised] = await Promise.all([
       sectionedPackage(['First.', 'Last.'], [[LEADING], [FINAL]], [LEADING, FINAL]),
