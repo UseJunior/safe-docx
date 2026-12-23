@@ -25,7 +25,7 @@ test('only the listed entry of the listed package is unpublished', () => {
   assert.deepEqual(entrySpecifiers({ name: '@usejunior/docx-core', exports: exportsMap }), {
     entries: ['@usejunior/docx-core', '@usejunior/docx-core/node'], wildcards: [], unpublished: ['@usejunior/docx-core/testing'],
   });
-  assert.deepEqual(entrySpecifiers({ name: '@usejunior/docx-compare', exports: exportsMap }).unpublished, []);
+  assert.deepEqual(entrySpecifiers({ name: '@usejunior/docx-markdoc', exports: exportsMap }).unpublished, []);
 });
 
 test('test files and files under a test-support directory are test support', () => {

@@ -20,11 +20,12 @@ import { spawnSync } from 'node:child_process';
 import { describe, expect, test } from 'vitest';
 import { DocxArchive, DocxDocument, OOXML, parseXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { compareDocuments as compareDocumentsRedacted, UnsupportedTextBoxRevisionError } from '../index.js';
+import { compareDocuments as compareDocumentsRedacted } from '../index.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import {
   assembleTextBoxStoryComparison,
   markTrackedTextBoxLifecycles,
+  UnsupportedTextBoxRevisionError,
 } from './textBoxRevisionSafety.js';
 
 // These tests read refusal details, which the default errorDetail

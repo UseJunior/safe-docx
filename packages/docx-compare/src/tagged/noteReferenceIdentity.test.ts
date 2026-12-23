@@ -8,10 +8,11 @@ import { DocxArchive, DocxDocument, parseXml } from '@usejunior/docx-core';
 import { buildSyntheticDocx, buildDocxFromParts } from '@usejunior/docx-core/testing';
 import JSZip from 'jszip';
 import { XMLSerializer } from '@xmldom/xmldom';
-import { compareDocuments, acceptAllChanges, rejectAllChanges, extractTextWithParagraphs } from '../index.js';
+import { compareDocuments, acceptAllChanges, rejectAllChanges } from '../index.js';
 import { canonicalizeNoteArchiveIds, separateRepeatedNoteReferences } from './noteReferenceIdentity.js';
 import { AncillaryStorySafetyError } from './ancillaryFieldSafety.js';
 import { compareSourceProjectedFormattingFidelity } from './formattingFidelity.js';
+import { extractTextWithParagraphs } from './trackChangesAcceptorAst.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const moving = 'the complete paragraph with an attached explanatory note moves here';

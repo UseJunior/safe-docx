@@ -18,6 +18,7 @@ export default defineConfig({
       '@usejunior/docx-core/revisions': resolve(__dirname, 'src/revisions/entry.ts'),
       '@usejunior/docx-core/testing': resolve(__dirname, 'src/testing/entry.ts'),
       '@usejunior/docx-core': resolve(__dirname, 'src/index.ts'),
+      '@usejunior/docx-compare/testing': resolve(__dirname, '../docx-compare/src/testing/entry.ts'),
       '@usejunior/docx-compare': resolve(__dirname, '../docx-compare/src/index.ts'),
     },
   },

@@ -6,6 +6,7 @@
     "declaration": true,
     "declarationMap": true
   },
+  "files": ["src/testing/entry.ts"],
   "include": ["src/**/*"],
   "exclude": [
     "src/**/*.test.ts",
