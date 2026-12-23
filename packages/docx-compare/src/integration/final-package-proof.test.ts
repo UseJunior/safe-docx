@@ -77,6 +77,26 @@ describe('final-package proof: witnesses', () => {
     expect(await failedSides(wrongAccept)).toEqual(['fidelity:comparison accept', 'fidelity:core accept']);
   }, TIMEOUT_MS);
 
+  test('a listed control does not excuse lost text in an earlier control with empty properties', async () => {
+    const control = (color: string) =>
+      '<w:sdt><w:sdtPr/><w:sdtContent><w:p><w:r><w:t>First control</w:t></w:r></w:p></w:sdtContent></w:sdt>' +
+      `<w:sdt><w:sdtPr><w:rPr><w:color w:val="${color}"/></w:rPr><w:id w:val="11"/></w:sdtPr>` +
+      '<w:sdtContent><w:p><w:r><w:t>Second control</w:t></w:r></w:p></w:sdtContent></w:sdt><w:p/>';
+    const before = await buildDocxFromBodyXml(control('000000'));
+    const after = await buildDocxFromBodyXml(control('FF0000'));
+    const { result, bookmarkRenames } = await compareForProof(before, after, { author: 'Proof', date: DATE });
+    const options = { bookmarkRenames, unrepresentedChanges: result.unrepresentedChanges, schema: false };
+    expect(await finalPackageProofFailures(before, after, result.document, options)).toEqual([]);
+    const damaged = await rewrite(result.document, 'word/document.xml', (xml) => {
+      const lost = xml.replace(/<w:r><w:t>First control<\/w:t><\/w:r>/u,
+        '<w:ins w:id="900" w:author="Proof" w:date="2026-01-01T00:00:00Z">$&</w:ins>');
+      expect(lost).not.toBe(xml);
+      return lost;
+    });
+    expect((await finalPackageProofFailures(before, after, damaged, options)).map(({ check, detail }) =>
+      `${check} ${detail.split(' ')[0]}`)).toEqual(['fidelity:comparison reject', 'fidelity:core reject']);
+  }, TIMEOUT_MS);
+
   test('a dropped deletion fails Reject parity under both acceptors', async () => {
     const { result } = await compareForProof(original, revised, { author: 'Proof', date: DATE });
     const damaged = await rewrite(result.document, 'word/document.xml', (xml) => {

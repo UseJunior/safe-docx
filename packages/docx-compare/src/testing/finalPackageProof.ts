@@ -147,7 +147,9 @@ function withSurvivingContentsStyles(xml: string, side: 'accept' | 'reject'): st
   return stampSurvivingMarkProperties(root, side) ? serializeToXml(root) : xml;
 }
 
-const CONTROL_PROPERTIES_PATTERN = /<w:sdtPr\b[^>]*>([\s\S]*?)<\/w:sdtPr>/gu;
+// Not `<w:sdtPr/>`: a match from there would run to a later control's end tag
+// and take the text between them along.
+const CONTROL_PROPERTIES_PATTERN = /<w:sdtPr\b[^>]*(?<!\/)>([\s\S]*?)<\/w:sdtPr>/gu;
 
 /**
  * Empty the `w:sdtPr` of each content control whose changed properties the

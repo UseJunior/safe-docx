@@ -873,10 +873,10 @@ function deletedLinksNeedFollowingParagraph(
     deleted.some((paragraph) => paragraph.getElementsByTagNameNS(paragraph.namespaceURI!, 'hyperlink').length > 0);
 }
 
-/** Whether `element` is a paragraph that ends a section (`w:pPr/w:sectPr`). */
-function endsSection(element: WmlElement): boolean {
-  return element.localName === 'p' && childElements(element).some((child) => child.localName === 'pPr' &&
-    childElements(child).some((property) => isSectionProperties(property)));
+/** Whether `element` is an empty paragraph that ends a section (`w:pPr/w:sectPr`). */
+function isEmptySectionEnd(element: WmlElement): boolean {
+  return element.localName === 'p' && !element.textContent && childElements(element).some((child) =>
+    child.localName === 'pPr' && childElements(child).some((property) => isSectionProperties(property)));
 }
 
 function lcsPairs(
@@ -910,9 +910,11 @@ function lcsPairs(
   // tracked as removed and added. Among equally long alignments, prefer those
   // that pair no break with a blank line. As a preference and not part of the
   // key, this never shortens the alignment.
+  // Every other pair counts alike: leaving text out would favor pairing blank
+  // lines over pairing text.
   const roles = {
-    original: original.map((element) => endsSection(element) ? 'section end' : 'other'),
-    revised: revised.map((element) => endsSection(element) ? 'section end' : 'other'),
+    original: original.map((element) => isEmptySectionEnd(element) ? 'section end' : 'other'),
+    revised: revised.map((element) => isEmptySectionEnd(element) ? 'section end' : 'other'),
   };
   // A preference that holds for every equal-key pair, or for none, cannot
   // change the alignment.
