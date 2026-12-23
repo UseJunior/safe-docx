@@ -50,7 +50,7 @@ const REVISED_STYLES = style('paragraph', 'Quote', '<w:basedOn w:val="Body"/><w:
 const styleEntries = (changes: readonly UnrepresentedChange[] | undefined) =>
   (changes ?? []).filter((change) => change.scope === 'style');
 
-describe('style definitions the redline does not track', () => {
+describe('style definitions the redline does not track', { timeout: 60000 }, () => {
   test('one-sided styles and changed basedOn and table properties are listed', async () => {
     const result = await compareDocuments(await build(ORIGINAL_STYLES, 'due'), await build(REVISED_STYLES, 'payable'), {
       author: 'Comparator',

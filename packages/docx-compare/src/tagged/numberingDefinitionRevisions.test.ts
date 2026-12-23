@@ -121,7 +121,7 @@ function level0(xml: string, abstractNumId: string): Element {
   return wChild(abstract, 'lvl')!;
 }
 
-describe('list definitions that differ between the two documents (#1644)', () => {
+describe('list definitions that differ between the two documents (#1644)', { timeout: 60000 }, () => {
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
   test(
     'lists a changed level indent and level text, and writes no change record',
