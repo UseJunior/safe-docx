@@ -1357,6 +1357,8 @@ interface SelectedAncillaryStory {
   relationshipsXml: string | null;
   textBoxes: Element[];
   canonical: string;
+  /** `canonical` without Word's save ids (`storyContentKey`). */
+  contentKey: string;
   scaffold: string;
   ordinaryContent: string;
   bindingClosure: string;
@@ -1429,6 +1431,17 @@ function divergentStorageShapePosition(
 const DIVERGENT_STORAGE_SHAPE_REASON =
   'the text-box storage shape differs between the documents ' +
   '(mc:AlternateContent branches do not correspond)';
+
+/**
+ * A header or footer in canonical form without the ids Word gives paragraphs
+ * and runs when it saves a file, so that an unchanged story saved again has
+ * the key of its original.
+ */
+function storyContentKey(root: Element): string {
+  const copy = root.cloneNode(true) as Element;
+  removeWordSaveIds(copy);
+  return canonicalNode(copy);
+}
 
 function partScaffoldFingerprint(xml: string): string {
   const document = parseXml(xml);
@@ -2049,6 +2062,7 @@ async function selectedAncillaryState(
       relationshipsXml: await archive.getFile(owningRelationshipsPath(targetPath)),
       textBoxes: partTextBoxes(xml),
       canonical: canonicalNode(root),
+      contentKey: storyContentKey(root),
       scaffold: partScaffoldFingerprint(xml),
       ordinaryContent: ordinaryStoryContentFingerprint(xml),
       bindingClosure: bindingClosureKey(bindings[0]!.kind, bindings),
@@ -2304,7 +2318,7 @@ function alignedSectionOrdinals(
  * story shown
  * only by a section with no counterpart is not paired here, so a removed or
  * inserted section's own story stays with the lifecycle checks of
- * `assertLifecycleStoriesAreSectionBound`. The assembled package is still
+ * `sectionBoundLifecycleStories`. The assembled package is still
  * held page by page to both inputs (`assertAncillaryTextBoxStoryProjection`).
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.10.5
@@ -2645,15 +2659,15 @@ function unmatchedSequenceOrdinals(
  * @see https://github.com/UseJunior/safe-docx/issues/648
  * @see https://github.com/UseJunior/safe-docx/issues/754
  */
-function assertLifecycleStoriesAreSectionBound(
+function sectionBoundLifecycleStories(
   originalState: SelectedAncillaryState,
   revisedState: SelectedAncillaryState,
   pairs: PairedAncillaryStory[],
   unpairedOriginal: SelectedAncillaryStory[],
   unpairedRevised: SelectedAncillaryStory[],
-): { inserted: SelectedAncillaryStory[]; deleted: SelectedAncillaryStory[] } {
+): { inserted: SelectedAncillaryStory[]; deleted: SelectedAncillaryStory[]; unsupported: TextBoxRevisionChange[] } {
   if (unpairedOriginal.length === 0 && unpairedRevised.length === 0) {
-    return { inserted: [], deleted: [] };
+    return { inserted: [], deleted: [], unsupported: [] };
   }
   const originalPairIds = new Map(
     pairs.map((pair) => [pair.original.targetPath, pair.id]),
@@ -2711,11 +2725,46 @@ function assertLifecycleStoriesAreSectionBound(
       });
     }
   }
-  if (changes.length > 0) throw new UnsupportedTextBoxRevisionError(changes);
   return {
     inserted: unpairedRevised.filter(isInsertedLifecycle),
     deleted: unpairedOriginal.filter(isDeletedLifecycle),
+    unsupported: changes,
   };
+}
+
+/**
+ * `paired` with each unpaired story that is the other document's story saved
+ * again: the same but for Word's save ids, and the only one like it in either
+ * document. Copies of one footer inside a document often differ in nothing
+ * but those ids, so the other keys keep them, and this runs only where the
+ * comparison would be refused without it. The pairs are taken only when, with
+ * them, every story holding a text box is paired: one left over may be the
+ * edited original beside a copy of it, whose edit would then go untracked.
+ */
+function withStoriesSavedAgain(
+  paired: ReturnType<typeof pairSelectedAncillaryStories>,
+  original: readonly SelectedAncillaryStory[],
+  revised: readonly SelectedAncillaryStory[],
+): ReturnType<typeof pairSelectedAncillaryStories> {
+  const alike = (stories: readonly SelectedAncillaryStory[], story: SelectedAncillaryStory): SelectedAncillaryStory[] =>
+    stories.filter((candidate) => candidate.kind === story.kind && candidate.contentKey === story.contentKey);
+  const pairs = [...paired.pairs];
+  for (const story of paired.unpairedOriginal) {
+    const [counterpart] = alike(paired.unpairedRevised, story);
+    if (!counterpart || alike(original, story).length !== 1 || alike(revised, story).length !== 1) continue;
+    pairs.push({
+      id: `ancillary-story-${pairs.length}`,
+      original: story,
+      revised: counterpart,
+      bindingClosureMatched: false,
+      sectionAligned: false,
+    });
+  }
+  const matched = new Set(pairs.flatMap((pair) => [pair.original, pair.revised]));
+  const unpairedOriginal = paired.unpairedOriginal.filter((story) => !matched.has(story));
+  const unpairedRevised = paired.unpairedRevised.filter((story) => !matched.has(story));
+  if ([...unpairedOriginal, ...unpairedRevised].some((story) => story.textBoxes.length > 0)) return paired;
+  return { ...paired, pairs, unpairedOriginal, unpairedRevised };
 }
 
 /**
@@ -3273,23 +3322,27 @@ async function ancillaryStoryInputs(
   const sectionAligned = topologyMatches
     ? { pairs: [], fallback: undefined }
     : sectionAlignedTextBoxStoryPairs(originalState, revisedState, blankSlotParts);
-  const paired = pairSelectedAncillaryStories(
+  let paired = pairSelectedAncillaryStories(
     originalState.stories,
     revisedState.stories,
     topologyMatches,
     sectionAligned.pairs,
     sectionAligned.fallback,
   );
-  const {
-    inserted: insertedPartStories,
-    deleted: deletedPartStories,
-  } = assertLifecycleStoriesAreSectionBound(
+  const lifecycleStories = () => sectionBoundLifecycleStories(
     originalState,
     revisedState,
     paired.pairs,
     paired.unpairedOriginal,
     paired.unpairedRevised,
   );
+  let ownedStories = lifecycleStories();
+  if (ownedStories.unsupported.length > 0) {
+    paired = withStoriesSavedAgain(paired, originalState.stories, revisedState.stories);
+    ownedStories = lifecycleStories();
+  }
+  if (ownedStories.unsupported.length > 0) throw new UnsupportedTextBoxRevisionError(ownedStories.unsupported);
+  const { inserted: insertedPartStories, deleted: deletedPartStories } = ownedStories;
 
   const stories: TextBoxStoryInput[] = [];
   const representedChanges: TextBoxStoryComparisonPlan['representedAncillaryChanges'] = [];

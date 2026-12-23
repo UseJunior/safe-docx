@@ -48,6 +48,9 @@ const KNOWN_READER_DIVERGENCES: Readonly<Record<string, string>> = {
     'Accept All reads a defined term anchored by a comment into the comment body',
   'seriesseedfi-sha-vc-lead-2020-to-2021':
     'Accept All reads a defined term anchored by a comment into the comment body',
+  // Added 2026-12-23; Word's Accept All matches the revised document.
+  'nvca-ira-2020-to-2021':
+    'Accept All shows zero-width joiners in an inserted table that neither input nor the redline holds, and keeps one empty paragraph beside the deleted table',
   'ukgov-msc-schedules-ew-v2.2-to-v2.2A':
     'Reject All recomputes REF cross-reference numbers that Word keeps as the original shows; Word also drops one of two leading tabs on five paragraphs that ours keeps',
 };
