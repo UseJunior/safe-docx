@@ -20,9 +20,12 @@ export function entrySpecifiers(manifest) {
   };
 }
 
-/** Files of a tarball that are test support: anything under a testing/ or integration/ directory. */
+/**
+ * Files of a tarball that are test support: test files, and anything under a
+ * testing/, integration/, fixtures/, benchmark/ or benchmarks/ directory.
+ */
 export function testSupportFiles(files) {
-  return files.filter((file) => /(?:^|\/)(?:testing|integration)\//.test(file));
+  return files.filter((file) => /(?:^|\/)(?:testing|integration|fixtures|benchmarks?)\/|\.(?:test|spec)\.[^/]+$/.test(file));
 }
 
 /**

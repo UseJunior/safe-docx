@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { run, mayImportUnpublishedEntry, resolveSubpath, resolveTarget, normaliseExports, markdownFences } from './check_package_subpath_imports.mjs';
+import { run, resolveSubpath, resolveTarget, normaliseExports, markdownFences } from './check_package_subpath_imports.mjs';
 
 const CORE_EXPORTS = {
   '.': { types: './dist/index.d.ts', default: './dist/index.js' },
@@ -283,51 +283,105 @@ test('an array entry with no matching condition falls through; only null blocks'
   assert.equal(check(blocked).code, 1);
 });
 
-test('only test code may import an entry that is left out of the tarball', () => {
-  const manifest = JSON.stringify({
-    name: '@usejunior/docx-core',
-    private: true,
-    exports: { '.': './dist/index.js', './testing': './dist/testing/entry.js' },
-  });
-  const load = "import { x } from '@usejunior/docx-core/testing';\n";
-  const tree = (files) => check(fixture({ 'packages/docx-core/package.json': manifest, ...files }));
-  const allowed = tree({
-    'packages/loose/src/a.test.ts': load,
-    'packages/loose/src/testing/fixture.ts': load,
-    'packages/loose/src/integration/fixture.ts': load,
-    'packages/loose/benchmarks/run.mjs': load,
-    'packages/loose/scripts/check.mjs': load,
-    'scripts/oracle.mjs': "await import('@usejunior/docx-core/testing');\n",
+const TESTING = '@usejunior/docx-core/testing';
+const LOAD = `import { x } from '${TESTING}';\n`;
+const BUILD_CONFIG = JSON.stringify({ include: ['src/**/*'], exclude: ['src/**/*.test.ts', 'src/testing/**/*', 'src/integration/**/*', 'src/benchmark/**/*'] });
+
+/** A tree whose docx-core has the unpublished `./testing` entry, and whose packages build what BUILD_CONFIG says. */
+function unpublishedEntryCheck(files) {
+  return check(fixture({
+    'packages/docx-core/package.json': JSON.stringify({
+      name: '@usejunior/docx-core',
+      private: true,
+      exports: { '.': './dist/index.js', './testing': './dist/testing/entry.js' },
+    }),
+    'packages/docx-core/tsconfig.build.json': BUILD_CONFIG,
+    'packages/loose/tsconfig.build.json': BUILD_CONFIG,
+    ...files,
+  }));
+}
+
+/** Every one of `files` is refused, and nothing else is. */
+function assertRefused(files) {
+  const r = unpublishedEntryCheck(files);
+  assert.equal(r.code, 1);
+  for (const file of Object.keys(files)) assert.ok(r.err.includes(`${file}:`), `${file} was not refused:\n${r.err}`);
+  assert.equal(r.err.match(/this entry is left out of the published package/g).length, Object.keys(files).length, r.err);
+}
+
+test('only code that is not shipped may import an entry that is left out of the tarball', () => {
+  const allowed = unpublishedEntryCheck({
+    'packages/loose/src/a.test.ts': LOAD,
+    'packages/loose/src/testing/fixture.ts': LOAD,
+    'packages/loose/src/integration/fixture.ts': LOAD,
+    'packages/loose/src/benchmark/runner.ts': LOAD,
+    'packages/loose/benchmarks/run.mjs': LOAD,
+    'packages/loose/scripts/check.mjs': LOAD,
+    'packages/loose/test-primitives/x.ts': LOAD,
+    'packages/loose/vitest.config.ts': `export default { alias: { '${TESTING}': 'src/testing/entry.ts' } };\n`,
+    'scripts/oracle.mjs': `await import('${TESTING}');\n`,
   });
   assert.equal(allowed.code, 0, allowed.err);
-  assert.match(allowed.out, /6 exact/);
-  const refused = {
-    'packages/loose/src/a.ts': load,
-    'packages/loose/src/b.ts': "export type T = import('@usejunior/docx-core/testing').T;\n",
-    'packages/docx-core/src/index.ts': "export * from '@usejunior/docx-core/testing';\n",
-    'site/src/page.ts': load,
-    'examples/run.mts': load,
-    'examples/run.test.ts': load,
-    'packages/loose/README.md': `\`\`\`ts\n${load}\`\`\`\n`,
-    'docs/guide.md': `\`\`\`ts\n${load}\`\`\`\n`,
-  };
-  const r = tree(refused);
-  assert.equal(r.code, 1);
-  for (const file of Object.keys(refused)) {
-    assert.match(r.err, new RegExp(`${file.replaceAll('.', '\\.')}:\\d+: @usejunior/docx-core/testing: this entry is left out`));
-  }
-  assert.match(r.out, /8 failing/);
+  assert.match(allowed.out, /8 exact/);
+  assertRefused({
+    'packages/loose/src/a.ts': LOAD,
+    'packages/loose/src/b.ts': `export type T = import('${TESTING}').T;\n`,
+    'packages/docx-core/src/index.ts': `export * from '${TESTING}';\n`,
+    'packages/loose/bin/benchmark/x.js': LOAD,
+    'site/src/page.ts': LOAD,
+    'site/tests/x.test.ts': LOAD,
+    'examples/run.mts': LOAD,
+    'packages/loose/README.md': `\`\`\`ts\n${LOAD}\`\`\`\n`,
+    'docs/guide.md': `\`\`\`ts\n${LOAD}\`\`\`\n`,
+  });
 });
 
-test('the test-code rule reads the path from the repository root, and a shipped file is never test code', () => {
-  for (const rel of [
-    'packages/a/src/x.spec.ts', 'packages/a/test-primitives/x.ts', 'packages/a/vitest.config.ts',
-    'packages/a/src/benchmark/runner.ts', 'packages/a/src/integration/deep/x.ts', 'scripts/lib/x.mjs',
-  ]) assert.equal(mayImportUnpublishedEntry(rel), true, rel);
-  for (const rel of [
-    'packages/a/index.js', 'packages/a/bin/benchmark/x.js', 'packages/a/src/tools/integration/x.ts',
-    'packages/a/src/integration.ts', 'packages/a/README.md', 'site/tests/x.test.ts', 'skills/a/scripts/x.mjs', 'docs/fixtures/x.ts',
-  ]) assert.equal(mayImportUnpublishedEntry(rel), false, rel);
-  const shipped = new Set(['packages/a/scripts/cli.mjs', 'packages/a/src/benchmark/cli.js']);
-  for (const rel of shipped) assert.equal(mayImportUnpublishedEntry(rel, shipped), false, rel);
+test('a file under src/ that the package builds is refused, whatever its folder or name', () => {
+  assertRefused({
+    'packages/docx-core/src/fixtures/pr-probe.ts': `export { buildDocxFromParts } from '${TESTING}';\n`,
+    'packages/loose/src/__fixtures__/x.ts': LOAD,
+    'packages/loose/src/tests/x.ts': LOAD,
+    'packages/loose/src/foo-test-helpers.ts': LOAD,
+    'packages/loose/src/tools/integration/x.ts': LOAD,
+  });
+  // The build config decides: without the exclusion, testing/ ships too.
+  const r = unpublishedEntryCheck({
+    'packages/loose/tsconfig.build.json': JSON.stringify({ include: ['src/**/*'], exclude: ['src/**/*.test.ts'] }),
+    'packages/loose/src/testing/fixture.ts': LOAD,
+    'packages/loose/src/a.test.ts': LOAD,
+  });
+  assert.equal(r.code, 1);
+  assert.match(r.err, /src\/testing\/fixture\.ts:1/);
+  assert.doesNotMatch(r.err, /a\.test\.ts/);
+});
+
+test('a package without a build config may import the entry from src/ only in test files', () => {
+  const files = { 'packages/loose-dir/src/a.test.ts': LOAD, 'packages/loose-dir/src/testing/x.ts': LOAD };
+  const r = unpublishedEntryCheck(files);
+  assert.equal(r.code, 1);
+  assert.match(r.err, /src\/testing\/x\.ts:1/);
+  assert.doesNotMatch(r.err, /a\.test\.ts/);
+});
+
+test('shipped code may not hold the specifier in a string either, but a comment may name it', () => {
+  assertRefused({
+    'packages/loose/src/a.ts': `const entry = '${TESTING}';\nawait import(entry);\n`,
+    'packages/loose/src/b.ts': `const entry = \`${TESTING}\`;\nawait import(entry);\n`,
+    'packages/loose/src/c.ts': "await import('@usejunior/docx-core' + '/testing');\n",
+  });
+  const comment = unpublishedEntryCheck({
+    'packages/loose/src/a.ts': `// See '${TESTING}'.\n/** import('${TESTING}') */\nexport const x = 'about ${TESTING}';\n`,
+  });
+  assert.equal(comment.code, 0, comment.err);
+});
+
+test('a file that a manifest names is shipped, wherever it is', () => {
+  const r = unpublishedEntryCheck({
+    'packages/tool/package.json': JSON.stringify({ name: '@usejunior/tool', private: true, bin: './scripts/cli.mjs' }),
+    'packages/tool/scripts/cli.mjs': LOAD,
+    'packages/tool/scripts/other.mjs': LOAD,
+  });
+  assert.equal(r.code, 1);
+  assert.match(r.err, /scripts\/cli\.mjs:1/);
+  assert.doesNotMatch(r.err, /other\.mjs/);
 });

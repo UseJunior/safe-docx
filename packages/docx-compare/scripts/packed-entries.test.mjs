@@ -28,9 +28,12 @@ test('only the listed entry of the listed package is unpublished', () => {
   assert.deepEqual(entrySpecifiers({ name: '@usejunior/docx-compare', exports: exportsMap }).unpublished, []);
 });
 
-test('files under testing/ or integration/ are test support', () => {
-  const support = ['dist/testing/entry.js', 'dist/integration/oracle.d.ts', 'dist/a/testing/b.js.map', 'integration/x.js'];
-  assert.deepEqual(testSupportFiles(['dist/index.js', 'dist/integration.js', 'dist/a/testing-notes.js', ...support]), support);
+test('test files and files under a test-support directory are test support', () => {
+  const support = [
+    'dist/testing/entry.js', 'dist/integration/oracle.d.ts', 'dist/a/testing/b.js.map', 'integration/x.js',
+    'dist/fixtures/pr-probe.js', 'dist/benchmark/runner.js', 'benchmarks/run.mjs', 'dist/a.test.js', 'dist/a.test.d.ts.map', 'dist/b.spec.js',
+  ];
+  assert.deepEqual(testSupportFiles(['dist/index.js', 'dist/integration.js', 'dist/a/testing-notes.js', 'dist/latest.js', 'dist/test.js', ...support]), support);
 });
 
 test('the unpublished-entry program passes only when the entry file itself is absent', () => {

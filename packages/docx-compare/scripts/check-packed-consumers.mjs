@@ -22,9 +22,10 @@
  *      without the map), type-checked and then run on Node. A wildcard key
  *      is named in the result, not imported, and an entry listed in
  *      scripts/lib/unpublished-entries.mjs is left to the next check.
- *   6. Test support is not published: no tarball holds a file under a testing/
- *      or integration/ directory, and each unpublished entry is in its
- *      package's `exports` but fails to import and to type-check.
+ *   6. Test support is not published: no tarball holds a test file or a file
+ *      under a test-support directory (testSupportFiles), and each unpublished
+ *      entry is in its package's `exports` but fails to import and to
+ *      type-check.
  *
  * Needs the workspace built (`npm run build`) and network access for the
  * tarballs' third-party dependencies.

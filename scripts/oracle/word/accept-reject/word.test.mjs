@@ -11,9 +11,10 @@ import { buildPackage } from './fixtures/package.mjs';
 import { createWordDriver } from './word.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
-const TESTING_ENTRY = path.join(ROOT, 'packages/docx-core/dist/testing/entry.js');
+const DIST = path.join(ROOT, 'packages/docx-core/dist');
 const REV = 'w:id="1" w:author="T" w:date="2026-01-01T00:00:00Z"';
-const skip = existsSync(TESTING_ENTRY) ? false : 'run `npm run build` first';
+// Skip only when docx-core is not built at all: a build without the entry is a fault, and the import fails.
+const skip = existsSync(DIST) ? false : 'run `npm run build` first';
 
 let oracle;
 let dir;
