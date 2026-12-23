@@ -92,7 +92,7 @@ try {
 }
 ```
 
-`redline.docx` is the revised document with tracked changes against the original. Differences that cannot be written as tracked changes are listed in the result's `unrepresentedChanges`, or the comparison throws. For the `TypeError` that an unsupported option throws, `comparisonErrorInfo` returns `undefined`.
+`redline.docx` is the revised document with tracked changes against the original. Differences that the comparison finds but cannot write as tracked changes are listed in the result's `unrepresentedChanges`, or it throws. It does not report every difference: a changed document title, for example, is taken from the revised file and not listed. For the `TypeError` that an unsupported option throws, `comparisonErrorInfo` returns `undefined`.
 
 The entry also exports `ComparisonError`, `DocumentTooLargeError` and the types of the options and the result. Options, limits and error handling are described in the [`@usejunior/docx-compare` README](https://github.com/UseJunior/safe-docx/blob/main/packages/docx-compare/README.md).
 

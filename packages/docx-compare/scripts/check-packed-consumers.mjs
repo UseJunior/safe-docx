@@ -27,10 +27,10 @@
  *      entry is in its package's `exports` but fails to import and to
  *      type-check.
  *   7. `@usejunior/safe-docx/compare` stands on its own: in a project that
- *      installs only safe-docx, with an empty package in place of docx-mcp, it
- *      type-checks, compares, and throws errors that are instances of
- *      docx-compare's own `ComparisonError`. docx-compare can only come from
- *      safe-docx's own dependency there. check:api-report covers its names.
+ *      installs only safe-docx, with docx-mcp left out, it type-checks,
+ *      compares, and throws errors that are instances of docx-compare's own
+ *      `ComparisonError`. docx-compare can only come from safe-docx's own
+ *      dependency there. check:api-report covers its names.
  *
  * Needs the workspace built (`npm run build`) and network access for the
  * tarballs' third-party dependencies.
@@ -215,6 +215,8 @@ try {
         ...Object.fromEntries(['@usejunior/docx-core', '@usejunior/docx-compare'].map((name) => [name, `file:${tarballOf.get(name)}`])),
       },
     });
+    // The empty package only satisfies the install; without it, any import of docx-mcp fails.
+    rmSync(join(dir, 'node_modules', '@usejunior', 'docx-mcp'), { recursive: true });
     writeInputs(dir);
     writeFileSync(join(dir, 'main.ts'), [
       "import { readFileSync } from 'node:fs';",
