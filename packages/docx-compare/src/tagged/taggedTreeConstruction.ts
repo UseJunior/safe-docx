@@ -541,9 +541,9 @@ function contentConsistentRunAnchors(
   };
 }
 
-/** The instruction of the complex field that spans each sibling, by index. */
-function fieldContexts(elements: readonly WmlElement[]): Map<number, string> {
-  const contexts = new Map<number, string>();
+/** The complex field that spans each sibling, by index: its instruction and the index it starts at. */
+function fieldContexts(elements: readonly WmlElement[]): Map<number, { instruction: string; start: number }> {
+  const contexts = new Map<number, { instruction: string; start: number }>();
   const stack: Array<{ start: number; instruction: string[]; separated: boolean }> = [];
   for (let index = 0; index < elements.length; index++) {
     const element = elements[index]!;
@@ -563,9 +563,9 @@ function fieldContexts(elements: readonly WmlElement[]): Map<number, string> {
       else if (type === 'separate' && stack.length > 0) stack[stack.length - 1]!.separated = true;
       else if (type === 'end' && stack.length > 0) {
         const completed = stack.pop()!;
-        const identity = completed.instruction.join('').trim().replace(/\s+/gu, ' ');
-        if (identity) for (let member = completed.start; member <= index; member++) {
-          contexts.set(member, identity);
+        const instruction = completed.instruction.join('').trim().replace(/\s+/gu, ' ');
+        if (instruction) for (let member = completed.start; member <= index; member++) {
+          contexts.set(member, { instruction, start: completed.start });
         }
       }
     }
@@ -584,7 +584,56 @@ export function siblingAlignmentKeys(
 ): string[] {
   const fields = fieldContexts(elements);
   return elements.map((element, index) =>
-    JSON.stringify([fields.get(index) ?? null, alignmentKey(element, numberingIdentities)]));
+    JSON.stringify([fields.get(index)?.instruction ?? null, alignmentKey(element, numberingIdentities)]));
+}
+
+/** Whether `element` is content of a paragraph, not a block of a body, cell or text box. */
+function isInsideParagraph(element: WmlElement | undefined): boolean {
+  for (let node = element?.parentNode as WmlElement | null | undefined; node; node = node.parentNode as WmlElement | null) {
+    if (node.localName === 'p') return true;
+    if (['body', 'tc', 'txbxContent'].includes(node.localName)) return false;
+  }
+  return false;
+}
+
+/**
+ * Which sibling pairs keep each field paired with one field, or undefined when
+ * `pairs` already does. Fields with the same instruction have the same keys, so
+ * where a paragraph refers twice to one clause, a revised field could keep the
+ * begin of one original field and the end of the next. Its result was then
+ * accepted into a second field without an instruction. Each field keeps the
+ * counterpart it shares the most siblings with.
+ *
+ * Only for siblings inside a paragraph: unchanged-run elision assumes that the
+ * keys alone decide the alignment of the body's paragraphs (#1740).
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+ */
+function oneFieldPerField(
+  original: readonly WmlElement[],
+  pairs: ReadonlyArray<[number, number]>,
+  originalFields: ReturnType<typeof fieldContexts>,
+  revisedFields: ReturnType<typeof fieldContexts>,
+): ((i: number, j: number) => boolean) | undefined {
+  if (originalFields.size === 0 || revisedFields.size === 0 || !isInsideParagraph(original[0])) return undefined;
+  const shared = new Map<string, { left: number; right: number; siblings: number }>();
+  for (const [i, j] of pairs) {
+    const left = originalFields.get(i)?.start;
+    const right = revisedFields.get(j)?.start;
+    if (left === undefined || right === undefined) continue;
+    const candidate = shared.get(`${left}:${right}`) ?? { left, right, siblings: 0 };
+    candidate.siblings++;
+    shared.set(`${left}:${right}`, candidate);
+  }
+  const counterpart = new Map<number, number>();
+  const taken = new Set<number>();
+  for (const { left, right } of [...shared.values()].sort((a, b) => b.siblings - a.siblings)) {
+    if (counterpart.has(left) || taken.has(right)) continue;
+    counterpart.set(left, right);
+    taken.add(right);
+  }
+  if (counterpart.size === shared.size) return undefined;
+  return (i, j) => counterpart.get(originalFields.get(i)?.start ?? -1) === revisedFields.get(j)?.start;
 }
 
 function lcsPairs(
@@ -602,9 +651,9 @@ function lcsPairs(
     numberingIdentities: ReadonlyMap<WmlElement, string>,
   ): string => JSON.stringify([field ?? null, alignmentKey(element, numberingIdentities)]);
   const originalKeys = original.map((element, index) => cellKeys?.original.get(element) ??
-    key(element, originalFields.get(index), originalNumberingIdentities));
+    key(element, originalFields.get(index)?.instruction, originalNumberingIdentities));
   const revisedKeys = revised.map((element, index) => cellKeys?.revised.get(element) ??
-    key(element, revisedFields.get(index), revisedNumberingIdentities));
+    key(element, revisedFields.get(index)?.instruction, revisedNumberingIdentities));
   const interned = internKeys(originalKeys, revisedKeys);
   // Keys hold only a paragraph's list and level. Among equally long
   // alignments, prefer pairing paragraphs that show the same list label, so
@@ -622,12 +671,19 @@ function lcsPairs(
     revised: revised.map((element) => revisedNumberingIdentities.get(element)),
   });
   if (uniform) preferred = undefined;
-  const textOnly = anchorPairs(interned.original, interned.revised, undefined, preferred);
+  const align = (accept?: (i: number, j: number) => boolean): Array<[number, number]> => {
+    const pairs = anchorPairs(interned.original, interned.revised, accept, preferred);
+    const sameField = oneFieldPerField(original, pairs, originalFields, revisedFields);
+    return sameField
+      ? anchorPairs(interned.original, interned.revised, (i, j) => sameField(i, j) && (!accept || accept(i, j)), preferred)
+      : pairs;
+  };
+  const textOnly = align();
   const consistentAnchor = contentConsistentRunAnchors(original, revised);
   // When every anchor is consistent, as with no self-contained run on either
   // side, the second alignment would repeat the first.
   if (!consistentAnchor || textOnly.every(([i, j]) => consistentAnchor(i, j))) return textOnly;
-  const consistent = anchorPairs(interned.original, interned.revised, consistentAnchor, preferred);
+  const consistent = align(consistentAnchor);
   // Use the text-consistent anchors only when every gap they change can be
   // re-aligned by gap refinement; otherwise a rejected anchor would turn
   // unchanged structural content into a delete-plus-insert.
