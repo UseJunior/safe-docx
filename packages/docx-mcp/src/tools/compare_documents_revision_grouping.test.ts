@@ -3,11 +3,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { DocxArchive, parseXml, OOXML } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '@usejunior/docx-core/testing';
-import {
-  acceptAllChanges,
-  extractTextWithParagraphs,
-  rejectAllChanges,
-} from '@usejunior/docx-compare';
+import { acceptAllChanges, rejectAllChanges } from '@usejunior/docx-compare';
+import { extractTextWithParagraphs } from '@usejunior/docx-compare/testing';
 
 import { compareDocuments_tool } from './compare_documents.js';
 import { MCP_TOOLS } from '../server.js';

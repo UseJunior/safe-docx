@@ -15,13 +15,8 @@ import { readFile } from 'fs/promises';
 import { join, dirname } from 'path';
 import { DocxArchive } from '../shared/docx/DocxArchive.js';
 // Use AST-based implementation for better reliability with nested structures
-import {
-  compareDocuments,
-  acceptAllChanges,
-  rejectAllChanges,
-  extractRoundTripComparisonText,
-  compareTexts,
-} from '@usejunior/docx-compare';
+import { compareDocuments, acceptAllChanges, rejectAllChanges } from '@usejunior/docx-compare';
+import { extractRoundTripComparisonText, compareTexts } from '@usejunior/docx-compare/testing';
 import {
   FIXTURE_STABLE_DATE,
   writeIntegrationArtifact,

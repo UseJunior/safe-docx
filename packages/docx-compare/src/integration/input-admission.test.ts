@@ -13,8 +13,8 @@ import {
   startOperationCounting,
   stopOperationCounting,
 } from '@usejunior/docx-core/testing';
-import { compareDocuments, comparisonErrorInfo, DEFAULT_COMPARISON_LIMITS, DocumentTooLargeError, type ComparisonLimits } from '../index.js';
-import { admitComparisonInputs, countWordprocessingParagraphs, enforceParagraphLimit } from '../admission.js';
+import { compareDocuments, comparisonErrorInfo, DocumentTooLargeError, type ComparisonLimits } from '../index.js';
+import { admitComparisonInputs, countWordprocessingParagraphs, DEFAULT_COMPARISON_LIMITS, enforceParagraphLimit } from '../admission.js';
 import { compareDocumentsAtomizer } from '../tagged/pipeline.js';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 

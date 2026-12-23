@@ -11,7 +11,8 @@
 
 import { describe, expect, test } from 'vitest';
 import JSZip from 'jszip';
-import { AncillaryStorySafetyError, compareDocuments } from '@usejunior/docx-compare';
+import { compareDocuments } from '@usejunior/docx-compare';
+import { AncillaryStorySafetyError } from '@usejunior/docx-compare/testing';
 
 // Comparisons here pass errorDetail: 'full' because the tests read failure
 // details, which the default 'redacted' removes.

@@ -20,12 +20,8 @@ import { generateDocx } from './compile.js';
 import { compareDocuments as compareDocumentsRedacted } from '@usejunior/docx-compare';
 import type { CompareResult } from '@usejunior/docx-compare';
 import { DocxArchive } from '../shared/docx/DocxArchive.js';
-import {
-  acceptAllChanges,
-  rejectAllChanges,
-  extractTextWithParagraphs,
-  compareTexts,
-} from '@usejunior/docx-compare';
+import { acceptAllChanges, rejectAllChanges } from '@usejunior/docx-compare';
+import { extractTextWithParagraphs, compareTexts } from '@usejunior/docx-compare/testing';
 import type { BlockSpec, BorderSpec, DocumentSpec, HeaderFooterSpec, TableSpec } from './types.js';
 
 // These tests read refusal details, which the default errorDetail

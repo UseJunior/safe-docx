@@ -12,12 +12,8 @@ import { readFile } from 'fs/promises';
 import { join, dirname } from 'path';
 import { compareDocuments } from '@usejunior/docx-compare';
 import { DocxArchive } from '../shared/docx/DocxArchive.js';
-import {
-  acceptAllChanges,
-  compareTexts,
-  extractTextWithParagraphs,
-  rejectAllChanges,
-} from '@usejunior/docx-compare';
+import { acceptAllChanges, rejectAllChanges } from '@usejunior/docx-compare';
+import { compareTexts, extractTextWithParagraphs } from '@usejunior/docx-compare/testing';
 
 
 interface SemanticView {
