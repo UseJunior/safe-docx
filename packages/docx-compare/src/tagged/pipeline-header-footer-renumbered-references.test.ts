@@ -158,6 +158,27 @@ describe('an unchanged header or footer whose reference a save renumbered (#1666
       });
     }
 
+    // A bookmark named like a relationship id leaves the story unresolved, so
+    // the relationships are compared instead, whatever their order in the file.
+    for (const [name, address, expected] of [
+      ['lists', 'https://example.com/two', [{ scope: kind, kind: 'changed', sectionIndex: 0, role: 'default' }]],
+      ['does not list', 'https://example.com/one', []],
+    ] as const) {
+      // @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
+      test(`${kind}: ${name} a story that cannot be resolved when its link address is ${expected.length ? 'new' : 'unchanged'}`, async () => {
+        const unresolved = async (link: string, save: Save, spacing: string) => {
+          const archive = await DocxArchive.load(await build([{ text: 'Body.', stories: [{ kind, text: 'Terms', link, id: 'rId30' }] }], save));
+          const path = `word/${kind}1.xml`;
+          archive.setFile(path, (await archive.getFile(path))!.replace('<w:hyperlink', '<w:bookmarkStart w:id="0" w:name="rId1"/><w:bookmarkEnd w:id="0"/><w:hyperlink'));
+          const relationships = `word/_rels/${kind}1.xml.rels`;
+          archive.setFile(relationships, (await archive.getFile(relationships))!.replace('<Relationship ', `${spacing}<Relationship `));
+          return archive.save();
+        };
+        const { listed } = await compared(await unresolved('https://example.com/one', FIRST_SAVE, ''), await unresolved(address, LATER_SAVE, '\n'));
+        expect(listed).toEqual(expected);
+      });
+    }
+
     // The first-page reference is new, and listed; the default one is not.
     // @conformance ECMA-376 edition 5, Part 1 § 17.16.22
     test(`${kind}: a link that leads elsewhere is listed beside an added first-page ${kind}`, async () => {

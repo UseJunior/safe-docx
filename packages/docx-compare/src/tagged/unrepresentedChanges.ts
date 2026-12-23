@@ -27,8 +27,8 @@ import {
   resolveEffectiveStoryBindings,
   type EffectiveStoryBindings,
 } from './effectiveStoryBindings.js';
-import { createResolvedStoryReader, owningRelationshipsPath, type ResolvedStoryReader } from './storyRelationshipIdentity.js';
-import { removePictureReferences } from './picturePayload.js';
+import { createResolvedStoryReader, type ResolvedStoryReader } from './storyRelationshipIdentity.js';
+import { PayloadFingerprints, removePictureReferences } from './picturePayload.js';
 import { canonicalNode } from './opaquePassthrough.js';
 import { rethrowIfAborting } from '../errors.js';
 import { MC_NAMESPACE } from '../markupCompatibility.js';
@@ -344,8 +344,9 @@ export async function detectUnrepresentedChanges(
 }
 
 /**
- * The slots `listed` does not name that the publication gate has to be told
- * about before it can accept a reference Reject All leaves as the revised
+ * The slots `listed` does not name although their parts are not the same bytes
+ * or the parts' relationships differ. The publication gate has to know them
+ * before it can accept a reference Reject All leaves as the revised
  * document's (`sectionDivergenceIsReported`). Word writes new relationship
  * ids, and new editing-session ids inside the parts, on an ordinary save, and
  * comparison itself gives an original part the revised part's `mc:Ignorable`
@@ -403,8 +404,10 @@ export async function respelledStorySlots(
     if (settled) {
       // Unresolved on both sides, the relationships themselves are what is left to compare.
       if (before === undefined && after === undefined) {
-        const relationships = owningRelationshipsPath(targetPath);
-        same = await original.getFile(relationships) === await revised.getFile(relationships);
+        const relationshipsOf = async (archive: DocxArchive): Promise<string> =>
+          JSON.stringify([...await new PayloadFingerprints(archive).relationshipsOf(targetPath)]
+            .sort(([left], [right]) => (left < right ? -1 : 1)));
+        same = await relationshipsOf(original) === await relationshipsOf(revised);
       }
       // The gate has nothing to accept for an unchanged reference to an unchanged story.
       if (same) continue;

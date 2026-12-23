@@ -275,6 +275,8 @@ export interface StandaloneTaggedPackageResult {
   unrepresentedChanges?: UnrepresentedChange[];
   /** See `TaggedCompareResult.respelledSlots`. */
   respelledSlots?: UnrepresentedChange[];
+  /** See `TaggedCompareResult.relationshipOnlySlots`. */
+  relationshipOnlySlots?: UnrepresentedChange[];
 }
 
 /**
@@ -980,6 +982,7 @@ async function buildTaggedPackage(
     unrepresentedChanges:
       changes.length > 0 ? changes : undefined,
     respelledSlots: respelledSlots.alike,
+    relationshipOnlySlots: respelledSlots.changed,
   };
 }
 
@@ -1273,6 +1276,8 @@ export interface AtomizerOptions {
 export interface TaggedCompareResult extends CompareResult {
   /** Header/footer slots that read alike in both inputs, still to be checked in the finished redline (`respelledStorySlots`). @internal */
   respelledSlots?: UnrepresentedChange[];
+  /** Listed header/footer slots with the same markup in both inputs, whose relationships differ (`respelledStorySlots`). @internal */
+  relationshipOnlySlots?: UnrepresentedChange[];
   /** Exact tagged revision ranges requested through private attribution input. @internal */
   revisionAttributions?: RevisionAttribution[];
 }
@@ -1963,6 +1968,7 @@ async function compareDocumentsTaggedCore(
     engine: 'tagged-tree',
     unrepresentedChanges: standalone.unrepresentedChanges,
     respelledSlots: standalone.respelledSlots,
+    relationshipOnlySlots: standalone.relationshipOnlySlots,
     ancillaryFieldEvidence: standalone.ancillaryFieldEvidence,
     revisionAttributions: standalone.revisionAttributions,
   };
@@ -2522,10 +2528,14 @@ async function compareDocumentsTagged(
         : undefined,
   });
   // Nor may such a redline list a header/footer it did not track: the
-  // projection check reads displayed pages only (#1502).
+  // projection check reads displayed pages only (#1502). A slot listed for its
+  // relationships alone has no markup to track (#1993).
   if (textBoxPlan.exactAncillaryProjectionRequired) {
     await assertListedStoryPartsCompared(revised, {
-      changes: result.unrepresentedChanges ?? [],
+      changes: (result.unrepresentedChanges ?? []).filter((change) =>
+        !outerResult.relationshipOnlySlots?.some((slot) =>
+          slot.scope === change.scope && slot.kind === change.kind &&
+          slot.sectionIndex === change.sectionIndex && slot.role === change.role)),
       comparedPartPaths: new Set(storyResults.map(({ partPath }) => partPath)),
     });
   }
@@ -2545,7 +2555,7 @@ async function compareDocumentsTagged(
 async function withRepresentedPackageChangesRemoved(
   original: Buffer,
   revised: Buffer,
-  { respelledSlots = [], ...result }: TaggedCompareResult,
+  { respelledSlots = [], relationshipOnlySlots: _relationshipOnlySlots, ...result }: TaggedCompareResult,
 ): Promise<TaggedCompareResult> {
   const changes = result.unrepresentedChanges ?? [];
   if (respelledSlots.length === 0 && !changes.some((change) => (PACKAGE_SCOPES as ReadonlySet<string>).has(change.scope))) {

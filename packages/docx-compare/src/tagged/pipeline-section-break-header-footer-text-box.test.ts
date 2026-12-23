@@ -522,6 +522,36 @@ describe('a section break beside a retained or a final section whose footer hold
     await expectRoundTrip(original, revised, result);
   });
 
+  // The link's markup is the same in both, so only the address is left to list.
+  for (const reference of ['the same', 'a renumbered'] as const) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.16.22
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+    test(`lists a cover header link that leads elsewhere under ${reference} reference beside the same shape (#1993)`, async () => {
+      const build = async (edited: boolean): Promise<Buffer> => {
+        const cover: PartSpec = {
+          id: edited && reference === 'a renumbered' ? 'rIdH7' : 'rIdH1', kind: 'header', target: 'header1.xml',
+          xml: paragraph(`<w:hyperlink r:id="rId1">${text('Cover header')}</w:hyperlink>`),
+        };
+        const middle: PartSpec = { id: 'rIdH3', kind: 'header', target: 'header3.xml', xml: paragraph(text('Middle header')) };
+        const last: PartSpec = {
+          id: 'rIdH5', kind: 'header', target: 'header5.xml',
+          xml: storyXml('DrawingML', { ...BASE_STORY, legend: edited ? 'Header final' : 'Header draft', boxText: 'Header box' }),
+        };
+        const footer = edited ? LEADING_EDITED : LEADING;
+        const archive = await DocxArchive.load(await sectionedPackage(
+          ['First.', 'Second.', 'Third.', ...(edited ? ['Added last.'] : [])],
+          [[cover, footer], [middle], [last], ...(edited ? [[]] : [])], [cover, middle, last, footer]));
+        archive.setFile('word/_rels/header1.xml.rels', `<Relationships xmlns="${PKG_NS}"><Relationship Id="rId1"` +
+          ` Type="${R_NS}/hyperlink" Target="https://example.com/${edited ? 'two' : 'one'}" TargetMode="External"/></Relationships>`);
+        return archive.save();
+      };
+      const [original, revised] = [await build(false), await build(true)];
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      expect(result.unrepresentedChanges).toEqual([{ scope: 'header', kind: 'changed', sectionIndex: 0, role: 'default' }]);
+      await expectRoundTrip(original, revised, result);
+    });
+  }
+
   for (const direction of ['added', 'removed'] as const) {
     // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
     // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
