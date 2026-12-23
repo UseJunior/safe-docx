@@ -191,9 +191,10 @@ Errors may also carry `hint` and `detail`.
 
 The package root exports two of the error classes: `ComparisonError`, the base
 class of the errors the comparison raises itself, and `DocumentTooLargeError`.
-Any other class named in this README is the error's `name`, not something to
-import. `instanceof ComparisonError` also misses the errors that
-`@usejunior/docx-core` raises during a comparison, such as
+The other error classes cannot be imported. The names in the table's first
+column are families, the values of `comparisonErrorInfo(error)?.family`; some
+of them look like class names. `instanceof ComparisonError` also misses the
+errors that `@usejunior/docx-core` raises during a comparison, such as
 `XML_PART_UNPARSEABLE` and `UNSUPPORTED_CONFORMANCE_CLASS`;
 `comparisonErrorInfo` covers them.
 
