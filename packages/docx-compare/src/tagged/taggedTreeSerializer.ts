@@ -1323,8 +1323,10 @@ function normalizeTerminalWholeParagraphMoveOwnership(
     // Accept All merges the predecessor into the removed last paragraph, and
     // the merged paragraph takes the last one's properties. Where they differ
     // the marks stay on the moved paragraph, as for a deleted last paragraph,
-    // so that the predecessor keeps its own (#2022).
-    if (source.terminal && !sameMergeProperties(sourceTarget, source.paragraph)) continue;
+    // so that the predecessor keeps its own (#2022). A w:pPrChange either
+    // already holds does not count: Accept All drops it before the merge.
+    if (source.terminal &&
+        paragraphPropertySignature(sourceTarget) !== paragraphPropertySignature(source.paragraph)) continue;
     replaceMarker(source, sourceMarker, sourceTarget, 'del');
     replaceMarker(destination, destinationMarker, destinationTarget, 'ins');
     containWholeParagraphMoveRange(root, source, 'From', relation.sourceRangeId, true, markers);
