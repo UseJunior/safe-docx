@@ -55,7 +55,7 @@ describe('Traceability: Accept Tracked Changes', () => {
   );
 
   test(
-    'counts one resolved property change',
+    'accept property changes by removing change records',
     async () => {
       const input = [
         '<w:p>',
@@ -72,11 +72,15 @@ describe('Traceability: Accept Tracked Changes', () => {
       result = runAcceptChanges(input);
 
       expect(result.summary.propertyChangesResolved).toBe(1);
+
+      expect(result.xml.includes('rPrChange')).toBe(false);
+
+      expect(result.xml.includes('Stable text')).toBe(true);
     },
   );
 
   test(
-    'counts the source and the destination of an accepted move',
+    'accept moves by keeping destination and removing source',
     async () => {
       const input = [
         '<w:p>',
@@ -91,6 +95,44 @@ describe('Traceability: Accept Tracked Changes', () => {
       result = runAcceptChanges(input);
 
       expect(result.summary.movesResolved).toBe(2);
+
+      expect(result.xml.includes('<w:moveFrom')).toBe(false);
+
+      expect(result.xml.includes('<w:moveTo')).toBe(false);
+
+      expect(result.xml.includes('Old location')).toBe(false);
+
+      expect(result.xml.includes('New location')).toBe(true);
+    },
+  );
+
+  test(
+    'bottom-up processing resolves nested revisions',
+    async () => {
+      const input = [
+        '<w:p>',
+        '<w:ins>',
+        '<w:r><w:t>Start </w:t></w:r>',
+        '<w:del><w:r><w:delText>remove-me</w:delText></w:r></w:del>',
+        '<w:r><w:t>end</w:t></w:r>',
+        '</w:ins>',
+        '</w:p>',
+      ].join('');
+
+      let result: { xml: string; summary: ReturnType<typeof acceptChanges> };
+
+
+      result = runAcceptChanges(input);
+
+      expect(result.xml.includes('<w:ins')).toBe(false);
+
+      expect(result.xml.includes('<w:del')).toBe(false);
+
+      expect(result.xml.includes('remove-me')).toBe(false);
+
+      expect(result.xml.includes('Start ')).toBe(true);
+
+      expect(result.xml.includes('end')).toBe(true);
     },
   );
 
