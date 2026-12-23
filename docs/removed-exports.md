@@ -1,6 +1,6 @@
 # Names and import paths removed since 0.30.0
 
-If an import from a SafeDocx package worked in 0.30.0 and fails now, search this page for the name. Names that left a package root are all listed. If you imported a file inside a package, start with [Import paths](#import-paths).
+If an import from a SafeDocx package worked in 0.30.0 and fails now, search this page for the name. Every name that left a published entry is listed: a package root, or `@usejunior/docx-core/node`. If you imported a file inside a package, start with [Import paths](#import-paths).
 
 - [How to read this page](#how-to-read-this-page)
 - [`@usejunior/docx-core`](#usejuniordocx-core)
@@ -14,12 +14,14 @@ No name was removed from the package roots of `@usejunior/safe-docx`, `docx-mcp`
 - "(type)" marks a name that exists only in TypeScript.
 - A replacement comes from the root of the package whose section it is in, unless another package or entry is named.
 - `DocxDocument.addComment()` means the method of a loaded `DocxDocument`, not a static method. The exception is `DocxDocument.load()`.
+- `DocxDocument.buildDocumentView()` and the exports built on it (`toHtml()`, `toMarkdown()`, `toPlainText()`) leave out every paragraph without a SafeDocx id. Call `DocxDocument.insertParagraphBookmarks()` first, or the result can be empty.
+- "No direct replacement" means that the closest function gives different results. The row says how.
 - "No replacement" means that no package exports the function or type any more. Where a short expression or a literal does the same, it is given.
 - The remaining names are in [`docx-core/API_REPORT.md`](../packages/docx-core/API_REPORT.md) and [`docx-compare/API_REPORT.md`](../packages/docx-compare/API_REPORT.md), with their signatures.
 
 ## `@usejunior/docx-core`
 
-The root had 834 names in 0.30.0 and has 438 now. 396 were removed. `@usejunior/docx-core/node` exports the same names as the root, so it lost the same 396, and four more that only it had.
+The root had 834 names in 0.30.0 and has 438 now. 396 were removed. `@usejunior/docx-core/node`, the Node.js build, lost the same 396 and [four more](#only-in-the-nodejs-build). In Node.js, the root loads that build too, so the four could also be imported from the root there.
 
 ### Revision builders, ids and element names: import from `/revisions`
 
@@ -47,10 +49,10 @@ Where an old function took a paragraph element, the method takes the paragraph's
 
 | Removed | Use instead |
 |---|---|
-| `acceptChanges` | `DocxDocument.acceptChanges()`. It also resolves the headers and footers in use, notes, comments, styles and numbering; the old function changed only the `Document` it was given. For a single `document.xml` string, `acceptAllChanges(xml)` from `@usejunior/docx-compare` returns a new string. It is a separate implementation. Neither takes a `filter`. |
-| `rejectChanges` | `DocxDocument.rejectChanges()`, or `rejectAllChanges(xml)` from `@usejunior/docx-compare`, with the same differences. |
-| `acceptAIEdits` | `DocxDocument.acceptAIEdits()`. It covers the whole package, and its result has no `overlaps` field. |
-| `rejectAIEdits` | `DocxDocument.rejectAIEdits()`. It covers the whole package, and its result has no `overlaps` field. |
+| `acceptChanges` | `DocxDocument.acceptChanges()`, which covers the whole package: also the headers and footers in use, notes, comments, styles and numbering. After it accepts a deletion in the body, it removes every footnote definition that the body does not reference. For a single `document.xml` string, `acceptAllChanges(xml)` from `@usejunior/docx-compare` returns a new string. Neither takes a `filter`. |
+| `rejectChanges` | `DocxDocument.rejectChanges()`, which covers the whole package in the same way. After it rejects an insertion in the body, it removes every footnote definition that the body does not reference. For a single `document.xml` string, `rejectAllChanges(xml)` from `@usejunior/docx-compare`. |
+| `acceptAIEdits` | `DocxDocument.acceptAIEdits()`, which covers the whole package. After it accepts a deletion in the body, it removes unreferenced footnote definitions, except those that hold a change you did not select. Its result has no `overlaps` field. |
+| `rejectAIEdits` | `DocxDocument.rejectAIEdits()`, which covers the whole package. After it rejects an insertion in the body, it removes unreferenced footnote definitions, except those that hold a change you did not select. Its result has no `overlaps` field. |
 | `SelectiveAcceptResult` (type) | `Awaited<ReturnType<DocxDocument['acceptAIEdits']>>`, which has no `overlaps` field. |
 | `SelectiveRejectResult` (type) | `Awaited<ReturnType<DocxDocument['rejectAIEdits']>>`, which has no `overlaps` field. |
 | `detectAmbiguousOverlaps` | No function that only checks. `DocxDocument.acceptAIEdits()` and `DocxDocument.rejectAIEdits()` throw `AmbiguousRevisionOverlapError`, which lists the overlaps, unless `normalizeFirst` is set. |
@@ -59,8 +61,8 @@ Where an old function took a paragraph element, the method takes the paragraph's
 | `matchedSelectedIds` | `selectedIds` in the result of `DocxDocument.acceptAIEdits()` or `DocxDocument.rejectAIEdits()`. |
 | `revisionElementId` | `getAttributeSafe(el, W_NS, 'id', 'w', { bareFallback: false })` |
 | `RevisionFilter` (type) | No replacement. It was `(el: Element) => boolean`. |
-| `acceptStylePropertyChanges`, `acceptNumberingPropertyChanges` | `DocxDocument.acceptChanges()`, which resolves the whole package and not only this part. |
-| `rejectStylePropertyChanges`, `rejectNumberingPropertyChanges` | `DocxDocument.rejectChanges()`, which resolves the whole package and not only this part. |
+| `acceptStylePropertyChanges`, `acceptNumberingPropertyChanges` | No direct replacement. Closest: `DocxDocument.acceptChanges()`, which resolves every tracked change in the package, not only the ones in this part. |
+| `rejectStylePropertyChanges`, `rejectNumberingPropertyChanges` | No direct replacement. Closest: `DocxDocument.rejectChanges()`, which resolves every tracked change in the package, not only the ones in this part. |
 
 #### Comments
 
@@ -91,12 +93,12 @@ Where an old function took a paragraph element, the method takes the paragraph's
 | `bootstrapFootnoteParts` | Not needed. `DocxDocument.addFootnote()` creates a missing footnotes part. |
 | `BootstrapFootnoteResult` (type) | No replacement. |
 | `isReservedFootnote` | No replacement. It was true when the `w:type` of the note is `separator`, `continuationSeparator` or `continuationNotice`. |
-| `getFootnoteMarkersForParagraph` | No replacement. |
-| `findFootnoteById` | `DocxDocument.getFootnote(id)` gives the data of the note. For the element, search the children of `DocxDocument.getFootnotesXmlClone()`, which is a copy. |
-| `findEndnoteById` | No endnote accessor. `DocxDocument.getRevisionStoryClones()` includes a copy of the endnotes part; `DocxDocument.getPartPaths()` gives its name. Search its children by `w:id`. |
-| `findReferencesInOrder` | `findAllByTagName(root, tagName)`. The old function also returned `root` itself when it matched. |
-| `extractNoteText` | `text` of a `Footnote` from `DocxDocument.getFootnotes()`, which separates paragraphs with a line break; the old function did not. For any note element: `findAllByTagName(note, 'w:t').map((t) => getLeafText(t) ?? '').join('')`. |
-| `FootnoteNumberingTracker` | `displayNumber` of each `Footnote` from `DocxDocument.getFootnotes()`. No replacement for endnotes. |
+| `getFootnoteMarkersForParagraph` | No direct replacement. Closest, for a loaded document: `footnote_refs` of each node from `DocxDocument.buildDocumentView()` has the note ids and display numbers, and `referencePoints` of each `Footnote` from `DocxDocument.getFootnotes()` has paragraph ids and text offsets. Neither takes a display map of your own. An offset is now the place of the reference itself, not the end of its run. |
+| `findFootnoteById` | No direct replacement. Search the children of `DocxDocument.getFootnotesXmlClone()` by `w:id`; it is a copy, and `null` when there is no footnotes part. `DocxDocument.getFootnote(id)` gives the data of a note, but takes a number and returns `null` for reserved notes such as separators. |
+| `findEndnoteById` | No direct replacement. `DocxDocument.getRevisionStoryClones()` includes a copy of the endnotes part, and `DocxDocument.getPartPaths()` gives its name. Search its children by `w:id`. |
+| `findReferencesInOrder` | `findAllByTagName(root, tagName)`, which gives the same order but never returns `root` itself. The old function returned `root` too when it matched. |
+| `extractNoteText` | `findAllByTagName(note, 'w:t').map((t) => getLeafText(t) ?? '').join('')`. `text` of a `Footnote` can differ: it puts a line break between paragraphs and leaves out runs that hold the note's own mark. |
+| `FootnoteNumberingTracker` | No direct replacement. Closest, for footnotes: `displayNumber` of each `Footnote` from `DocxDocument.getFootnotes()`. It also counts notes with a custom mark, which the old class skipped, so later numbers can differ. It is `0` for a note without a reference. |
 | `FootnoteReference` (type) | No replacement. |
 | `isReservedId`, `RESERVED_FOOTNOTE_IDS` | No replacement. The ids were the strings `'0'` (separator) and `'1'` (continuation separator). |
 
@@ -145,12 +147,12 @@ Where an old function took a paragraph element, the method takes the paragraph's
 | `visibleLengthForEl` | `runContentVisibleLength(el)`, the same calculation. |
 | `getDirectContentElements` | `childElements(run).filter((el) => el.namespaceURI === W_NS && el.localName !== 'rPr')` |
 | `mergeRuns` | `DocxDocument.mergeRunsOnly()` |
-| `simplifyRedlines` | `DocxDocument.normalize()`, which also merges runs and adjusts the footnote and endnote reference styles. It merges neighbouring changes only when they share an id; the old function by default also merged changes of one author with different ids. |
+| `simplifyRedlines` | No direct replacement. Closest: `DocxDocument.normalize()`, which merges neighbouring changes only when they share an id; by default the old function also merged changes of one author with different ids. It also merges runs and adjusts the footnote and endnote reference styles. |
 | `SimplifyRedlinesResult` (type) | `NormalizationResult`, which has `wrappersConsolidated` and other counts. |
-| `preventDoubleElevation` | `DocxDocument.normalize()`, which also merges runs and neighbouring changes. It has no `targetStyleIds` option. |
+| `preventDoubleElevation` | No direct replacement. Closest: `DocxDocument.normalize()`, which also merges runs and neighbouring changes, and has no `targetStyleIds` option. |
 | `PreventDoubleElevationResult` (type) | `NormalizationResult`, which has `doubleElevationsFixed` and other counts. |
-| `restoreUntouchedBlocks` | `DocxDocument.toBuffer({ cleanBookmarks: true, minimalReserialization: true })` |
-| `getParagraphBookmarkNames` | No function returns every name. `getParagraphBookmarkId(p)` returns the SafeDocx id (`_bk_…`), and `findParagraphByBookmarkId(document, name)` finds a paragraph by a name. |
+| `restoreUntouchedBlocks` | `DocxDocument.toBuffer({ cleanBookmarks: true, minimalReserialization: true })`. It compares with the document as it was loaded; you cannot pass another original. Without `cleanBookmarks` the other option does nothing. |
+| `getParagraphBookmarkNames` | No direct replacement. Closest: `getParagraphBookmarkId(p)`, which returns only the SafeDocx id (`_bk_…`), or `null`. |
 | `ParagraphBookmark` (type) | No replacement. |
 | `getW14ParaId` | `getAttributeSafe(p, OOXML.W14_NS, 'paraId', 'w14', { emptyIsMissing: true })?.toLowerCase() ?? null` |
 
@@ -184,13 +186,13 @@ The constants for these parts have no replacement. Their values were:
 
 | Removed | Use instead |
 |---|---|
-| `buildDocumentView` | `DocxDocument.buildDocumentView()`. For XML you parsed yourself, `buildNodesForDocumentView()` is still exported; it takes the list of paragraphs with their ids. |
+| `buildDocumentView` | `DocxDocument.buildDocumentView()`. For XML you parsed yourself, `buildNodesForDocumentView()` is still exported. It takes a list of paragraphs with their ids, and gives no `table_context` unless you pass `tableContext` for each paragraph. |
 | `BuildDocumentViewOptions` (type) | `Parameters<DocxDocument['buildDocumentView']>[0]`, where `include_semantic_tags` is named `includeSemanticTags`. |
 | `collectViewParagraphs` | No replacement. `DocxDocument.buildDocumentView()` does this step itself. |
-| `discoverStyles` | `styles` in the result of `DocxDocument.buildDocumentView()` or `buildNodesForDocumentView()`. |
-| `serializeToHtml` | `DocxDocument.toHtml()`, which converts the whole document; it takes no list of nodes. |
-| `serializeToMarkdown` | `DocxDocument.toMarkdown()`, which converts the whole document; it takes no list of nodes. |
-| `serializeToPlainText` | `DocxDocument.toPlainText()`, which converts the whole document; it takes no list of nodes. |
+| `discoverStyles` | `styles` in the result of `DocxDocument.buildDocumentView()` or `buildNodesForDocumentView()`. It covers all nodes of that view; you cannot pass a selection. |
+| `serializeToHtml` | `DocxDocument.toHtml()`, which converts the whole document, not a list of nodes. Call `DocxDocument.insertParagraphBookmarks()` first: paragraphs without an id are left out. |
+| `serializeToMarkdown` | `DocxDocument.toMarkdown()`, which converts the whole document, not a list of nodes. Call `DocxDocument.insertParagraphBookmarks()` first: paragraphs without an id are left out. |
+| `serializeToPlainText` | `DocxDocument.toPlainText()`, which converts the whole document, not a list of nodes. Call `DocxDocument.insertParagraphBookmarks()` first: paragraphs without an id are left out. |
 | `collectSerializerBlocks` | `Array.from(iterateSerializerBlocks(nodes, options))` |
 | `defaultIsStructuralHeading` | `iterateSerializerBlocks()` applies it when no `isHeading` is given. By itself: `node.heading?.source === 'word_style' && typeof node.heading.level === 'number'`. |
 | `inlineTagsToHtml`, `inlineTagsToMarkdown` | No replacement. `tokenizeToonInline(text)` splits tagged text into tags and text for your own conversion. |
@@ -208,7 +210,7 @@ The constants for these parts have no replacement. Their values were:
 | `AI_REVISION_VALIDATION_STORY_PARTS` | No replacement. The values were `word/footnotes.xml`, `word/endnotes.xml`, `word/comments.xml` and `word/glossary/document.xml`. |
 | `validateStructuralInsertion` | `validateStructuralInsertions(nodes, [context])`. Without its third argument it runs the same checks. |
 | `structuralValidators` | No replacement. `validateStructuralInsertions()` runs them. |
-| `isRunInHeadingParagraph` | `collectRunInHeadingIds([paragraph]).size > 0`, for a paragraph that has a SafeDocx id. |
+| `isRunInHeadingParagraph` | `collectRunInHeadingIds([paragraph]).size > 0`, only for a paragraph that has a SafeDocx id. Without one the result is always `false`. |
 
 ### WordprocessingML constants
 
@@ -325,21 +327,21 @@ These have no replacement as constants. `W_NS`, `R_NS`, `WP_NS` and `A_NS` are s
 |---|---|
 | `NSMAP` | No replacement. It mapped the prefixes `w`, `r`, `wp`, `a`, `v` and `m` to their namespaces. |
 | `PREFIX_MAP` | No replacement. It was the reverse of `NSMAP`. |
-| `clarkToPrefixed`, `prefixedToClark`, `localName` | No replacement. On a DOM node, `namespaceURI`, `localName` and `nodeName` give the same parts. |
+| `clarkToPrefixed`, `prefixedToClark`, `localName` | No replacement. On a DOM node, `namespaceURI` and `localName` give the parts. `nodeName` has the prefix that the document uses, which need not be `w`. |
 
 ### Formatting, labels and list numbers
 
 | Removed | Use instead |
 |---|---|
-| `stripFormattingTags`, `stripHighlightTags`, `stripFontTags` | `stripAllInlineTags(text)`, which removes every kind of inline tag, not only one. `stripHyperlinkTags()` is still exported. |
+| `stripFormattingTags`, `stripHighlightTags`, `stripFontTags` | No direct replacement. Closest: `stripAllInlineTags(text)`, which removes every kind of inline tag, not only one. `stripHyperlinkTags()` is still exported. |
 | `hasFormattingTags`, `hasFontTags` | No replacement. `hasHighlightTags()` and `hasHyperlinkTags()` are still exported. |
 | `HIGHLIGHT_TAG` | No replacement. It was `'highlight'`. |
 | `emitFormattingTags`, `mergeAdjacentTags`, `computeModalBaseline`, `computeParagraphFontBaseline`, `AnnotatedRun` (type), `FormattingBaseline` (type), `FontBaseline` (type) | No replacement for the functions. `DocxDocument.buildDocumentView({ showFormatting: true })` gives the tagged text of each paragraph in `tagged_text`. |
 | `escapeHtmlAttribute` | No replacement. |
-| `extractParagraphFormatting`, `ParagraphFormatting` (type) | No replacement for the function. `style_fingerprint` of each node from `DocxDocument.buildDocumentView()` has the style name, alignment and indents. It has no outline level or style id. |
+| `extractParagraphFormatting`, `ParagraphFormatting` (type) | No direct replacement. Closest, for a loaded document: each node from `DocxDocument.buildDocumentView()` has `style_fingerprint` (style name, alignment, and indents rounded to 0.1 point) and `paragraph_style_id`. There is no outline level. |
 | `extractListLabel`, `stripListLabel`, `ListLabelResult` (type) | No replacement for text you pass in. `list_metadata` of each node from `DocxDocument.buildDocumentView()` has the label and its `LabelType`. |
 | `computeListLabelForParagraph` | `advanceListLabel(model, counters, params)?.label ?? ''` |
-| `resolveDisplayedListNumbering` | `resolveParagraphNumbering(paragraph, styles, numbering)`. The old function also returned `null` when `numbering` was `null` or `numbering.nums` did not have the resulting `numId`. |
+| `resolveDisplayedListNumbering` | With `const found = numbering && resolveParagraphNumbering(paragraph, styles, numbering)`: `found && numbering.nums.has(found.numId) ? found : null`. Keep both checks: `resolveParagraphNumbering()` throws when `numbering` is `null`, and returns a result for a `numId` that `numbering` does not define. |
 | `collectNumberingLinkedStyleIds` | No replacement. |
 | `renderListLevelText`, `renderReferenceNumber`, `resolveReferenceNumber`, `ReferenceNumberForm` (type), `ReferenceNumberRefusal` (type), `RelativeReferenceContext` (type) | No replacement. |
 
@@ -362,10 +364,10 @@ The older list-number functions counted numbers with their own rules. `parseNumb
 | `setLeafText`, `unwrapElement`, `createWmlElement`, `createWmlTextElement` | No replacement. Use the DOM: for example `doc.createElementNS(W_NS, 'w:p')`. `unwrapAllByTagName()` unwraps every descendant with one tag name. |
 | `attributeXmlParseError` | `isUnattributedXmlParseError(error) ? (await findUnparseableXmlPart(buffer, source)) ?? error : error` |
 | `removeRepeatedNamespaceDeclarations` | No replacement. `parseXml()` applies it when a parse fails for this reason. |
-| `detectWmlConformanceClass` | `assertTransitionalWordprocessingML(part)`, which throws `UnsupportedConformanceClassError` for a Strict document. It does not tell a Transitional root from an unknown one. |
+| `detectWmlConformanceClass` | No direct replacement. Closest: `assertTransitionalWordprocessingML(part)`, which throws `UnsupportedConformanceClassError` for a Strict document and otherwise returns nothing. It does not tell a Transitional root from an unknown one. |
 | `WmlConformanceClass` (type) | No replacement. It was `'transitional' \| 'strict'`. |
 | `WML_STRICT_NS` | No replacement. It was `http://purl.oclc.org/ooxml/wordprocessingml/main`. |
-| `symbolRunCoordinateCharacter` | `runContentVisibleText(element)` gives the same character for a `w:sym`. For other elements it returns their text or `null`, not `undefined`. |
+| `symbolRunCoordinateCharacter` | For a `w:sym` element, `runContentVisibleText(element)` gives the same character. For any other element it can return text; the old function returned `undefined`. |
 | `SYM_LOCAL_NAME`, `UNRESOLVED_SYMBOL_CHARACTER` | No replacement. They were `'sym'` and `'\uFFFD'`. |
 | `escapeXmlAttr` | No replacement. Set the attribute on a DOM element and call `serializeXml()`, which escapes it. |
 | `OoxmlVocabularyEntry` (type) | No replacement. It described the entries of `WML`, which is still exported. |
@@ -376,26 +378,27 @@ The older list-number functions counted numbers with their own rules. `parseNumb
 | Removed | Use instead |
 |---|---|
 | `readZipText` | `(await DocxZip.load(buffer)).readTextOrNull(path)`. `DocxZip.load()` refuses an archive with unsafe or duplicate entry names; the old function did not check them. |
-| `createZipBuffer`, `ZipCompression` (type) | For a Word document, `DocxArchive.create()`, then `DocxArchive.setFile()` and `DocxArchive.save()`. It starts from a minimal document and always compresses. For any other ZIP, use a ZIP library such as `jszip`. |
+| `createZipBuffer`, `ZipCompression` (type) | No direct replacement. For a Word document, use `DocxArchive.create()`, then `DocxArchive.setFile()` and `DocxArchive.save()`. It starts from a minimal document and always compresses. For any other ZIP, use a ZIP library such as `jszip`. |
 | `isSafeArchiveEntryName` | No check of a single name. `assertSafeZipEntryNames(bytes, names)` checks a whole archive and throws. |
-| `resolveDocxPartPathsSync` | `resolveDocxPartPaths(source)`, which is asynchronous. |
+| `resolveDocxPartPathsSync` | `await resolveDocxPartPaths(source)`. `source` is an object with `readTextOrNull` and `hasFile`, such as a `DocxZip`, not a read function. |
 | `CONVENTIONAL_DOCX_PART_PATHS` | `await resolveDocxPartPaths({ readTextOrNull: async () => null, hasFile: () => false })` gives the same names. |
 | `CONVENTIONAL_MAIN_DOCUMENT_PART_PATH` | `DOCX_PATHS.DOCUMENT`, the same string. |
 | `PACKAGE_RELATIONSHIPS_PART_PATH` | No replacement. It was `_rels/.rels`. |
 | `OFFICE_DOCUMENT_RELATIONSHIP_TYPES` | No replacement. The values were `http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument` and `http://purl.oclc.org/ooxml/officeDocument/relationships/officeDocument`. |
-| `findRelatedPartPathInRelationships` | `findRelatedPartPath(source, ownerPart, types)`, which is asynchronous and reads the relationships from the package. |
-| `relatedPartRelationshipTypes` | No list of types. `DocxArchive.mainDocumentRelatedPartPath(part)` finds the part itself. |
+| `findRelatedPartPathInRelationships` | `await findRelatedPartPath(source, ownerPart, types)`, which reads the relationships of `ownerPart` from the package itself. For the package's own relationships (`_rels/.rels`), pass `''` as `ownerPart`. With `'/'` it finds nothing. |
+| `relatedPartRelationshipTypes` | No replacement. To find a part and not its types, `await resolveDocxPartPaths(source)` gives the path of each. |
 | `siblingPartPath`, `claimedRelationshipTargets`, `partCreationPath` | No replacement. |
 | `relationshipTargetFrom` | For an owner part inside a folder: `posix.relative(posix.dirname(ownerPart), partPath)`. For one at the package root: `partPath`. |
-| `parseHyperlinkRelEntries`, `parseHyperlinkRelTargets` | `parseRelationshipEntries(relsDocument)`; keep the entries whose `type` is `OOXML.HYPERLINK_REL_TYPE`. They have `target` and `targetMode`. For external links only, `parseDocumentRels()` maps ids to addresses. |
-| `HyperlinkRelEntry` (type) | `RelationshipEntry`, which has `targetMode` in place of `external`. |
+| `parseHyperlinkRelEntries` | `parseRelationshipEntries(relsDocument)`. Keep the entries whose `type` is `OOXML.HYPERLINK_REL_TYPE` and whose `target` is not empty. `external` was `targetMode === 'External'`. |
+| `parseHyperlinkRelTargets` | `parseRelationshipEntries(relsDocument)`, with the same two conditions. The old value was not the bare target but `` `${targetMode ?? 'Internal'}:${target}` ``; keep the mode if you compare links. For the bare addresses of external links, use `parseDocumentRels()`. |
+| `HyperlinkRelEntry` (type) | `RelationshipEntry`, which has `targetMode` in place of `external`. `target` and `targetMode` can be `null`. |
 | `listRelationshipIds` | `new Set(parseRelationshipEntries(relsDocument).keys())` |
 | `ensureExternalHyperlinkRelationships` | No replacement. |
-| `collectRevisionFidelityParts` | `readRevisionFidelityParts(bytes)`, which takes the DOCX bytes instead of an open archive. |
+| `collectRevisionFidelityParts` | `readRevisionFidelityParts(bytes)`, which takes the DOCX bytes. For an open `DocxArchive`, pass the result of `DocxArchive.save()`. |
 | `setEmittedDocumentXmlCapture`, `maybeCaptureEmittedDocumentXml` | No replacement. In Node, setting `SDX_SCHEMA_CORPUS_DIR` still writes the saved `document.xml` files to that folder. |
 | `REVISION_STORY_PART_PATHS` | No replacement. The values were `word/footnotes.xml`, `word/endnotes.xml`, `word/comments.xml` and `word/glossary/document.xml`. |
 | `REVISION_SIDE_PART_PATHS` | No replacement. The values were `word/comments.xml`, `word/commentsExtended.xml`, `word/people.xml`, `word/footnotes.xml` and `word/endnotes.xml`. |
-| `enumerateRevisionStoryPartPaths` | `enumerateSelectedRevisionStoryPartPaths(zip)` from `@usejunior/docx-core/revisions`. It is asynchronous, follows the relationships of the document, and leaves out headers and footers that no section uses. |
+| `enumerateRevisionStoryPartPaths` | No direct replacement. Closest: `enumerateSelectedRevisionStoryPartPaths(zip)` from `@usejunior/docx-core/revisions`. It is asynchronous, follows the relationships of the document, and leaves out headers and footers that no section uses. |
 | `isRevisionHeaderFooterPart`, `NUMBERED_HEADER_FOOTER_RE` | No replacement. The expression was `/^word\/(?:header\|footer)\d*\.xml$/`. `DocxDocument.getSelectedHeaderFooterPartPaths()` lists the headers and footers in use. |
 
 ### Fields
@@ -405,7 +408,7 @@ The older list-number functions counted numbers with their own rules. `parseNumb
 | `refreshDocxFields`, `refreshDocumentFieldsXml` | No replacement. No package recalculates field results in an existing document. |
 | `FieldRefreshError`, `FieldRefreshErrorCode` (type), `FieldRefreshOptions` (type), `FieldRefreshOutcome` (type), `FieldRefreshReport` (type), `FieldRefreshStatus` (type), `FieldLocator` (type), `FieldDocxRefreshResult` (type), `FieldXmlRefreshResult` (type) | No replacement. |
 | `buildBodyFieldRuns`, `groupBodyFieldRuns` | No replacement. |
-| `collectFieldStructureIssues` | `collectStrictFieldStructureIssues(input)`, which returns these issues and also field-order issues such as `FIELD_STRAY_SEPARATOR`. |
+| `collectFieldStructureIssues` | No direct replacement. Closest: `collectStrictFieldStructureIssues(input)`, which returns these issues and also field-order issues such as `FIELD_STRAY_SEPARATOR`, so its list can be non-empty where the old one was empty. |
 | `validateStrictFieldStructure` | `collectStrictFieldStructureIssues(input)`, ignoring the codes `TEXT_INSIDE_DELETION`, `INSTRUCTION_TEXT_INSIDE_DELETION` and `DELETED_TEXT_OUTSIDE_DELETION`. The old result was `true` when no other issue is left. `validateFieldStructure()` is still exported but checks less. |
 | `hasFldCharInsideDel` | No replacement. |
 
@@ -439,7 +442,7 @@ No current function takes or returns these. To compare documents, use `compareDo
 | `ComparisonStats` (type) | `CompareStats` from `@usejunior/docx-compare`, with other fields. |
 | `WmlComparerRevision` (type), `WmlComparerRevisionType`, `FormatChangeDetails` (type), `AlignmentResult` (type), `DiffOp` (type), `RunDiffResult` (type), `Revision` (type), `RunInfo` (type), `RunProperties` (type), `ParagraphInfo` (type), `NumberingInfo` (type), `FieldInfo` (type), `OpcPart` (type) | No replacement. |
 
-### Only in `@usejunior/docx-core/node`
+### Only in the Node.js build
 
 | Removed | Use instead |
 |---|---|
@@ -451,7 +454,7 @@ The root had 96 names in 0.30.0. 52 were removed, and `@usejunior/docx-compare/n
 
 ### Error classes
 
-Use `comparisonErrorInfo(error)`, which returns `{ code, family }`, in place of `instanceof`. `ComparisonError` and `DocumentTooLargeError` are still exported.
+In place of `instanceof`, use `comparisonErrorInfo(error)?.code` or `comparisonErrorInfo(error)?.family`. The function returns `undefined` for an error that is not a coded comparison error, such as the `TypeError` for an unsupported option: throw such an error again. `ComparisonError` and `DocumentTooLargeError` are still exported.
 
 | Removed | Use instead |
 |---|---|
@@ -484,8 +487,8 @@ The fields of these errors have no exported types. An error still carries them, 
 | Removed | Use instead |
 |---|---|
 | `validateFieldStructure` | `validateFieldStructure` from `@usejunior/docx-core`, the same function. |
-| `parseDocumentXml` | `parseXml(xml).documentElement`, with `parseXml` from `@usejunior/docx-core`. It keeps the namespace prefixes of the document; the old function renamed other prefixes for the WordprocessingML namespace to `w:`. |
-| `extractTextWithParagraphs` | No exact replacement. For a loaded document, `DocxDocument.getParagraphs()` with `getParagraphText(paragraph)`, both from `@usejunior/docx-core`. The old function also included deleted text and left out tabs and line breaks. |
+| `parseDocumentXml` | No direct replacement. Closest: `parseXml(xml).documentElement`, with `parseXml` from `@usejunior/docx-core`. It keeps the namespace prefixes of the document; the old function renamed other prefixes for the WordprocessingML namespace to `w:`. |
+| `extractTextWithParagraphs` | No direct replacement. Closest, for a loaded document: `DocxDocument.getParagraphs()` with `getParagraphText(paragraph)`, both from `@usejunior/docx-core`. The old function also included deleted text, and left out tabs and line breaks. |
 | `compareProjectedFormattingFidelity` | Call `compareFormattingFidelity()` on the `acceptAllChanges()` results of both documents, and again on the `rejectAllChanges()` results. The old `score` is the lower of the two scores. |
 | `ProjectedFormattingFidelity` (type) | No replacement. It was `{ accept: FormattingFidelityReport; reject: FormattingFidelityReport; score: number }`. |
 | `compareSourceProjectedFormattingFidelity`, `canonicalizeParagraphPropertiesForIdentity` | No replacement. |
@@ -502,9 +505,9 @@ The fields of these errors have no exported types. An error still carries them, 
 | `docx-core` | any file under `dist/` | `.`, `/node`, `/revisions`, `/package.json` |
 | `docx-mcp`, `docx-markdoc`, `odf-core`, `google-docs-core` | any file in the package | `.`, `/package.json` |
 
-Any other path fails in Node with `ERR_PACKAGE_PATH_NOT_EXPORTED`, and in TypeScript with error TS2307 under the module resolution `Node16`, `NodeNext` or `Bundler`. The older `node10` resolution does not read the `exports` map: there the import still type-checks and fails at run time.
+Any other path fails in Node with `ERR_PACKAGE_PATH_NOT_EXPORTED`, and in TypeScript with error TS2307 under the module resolution `Node16`, `NodeNext` or `Bundler`. The older `node10` resolution does not read the `exports` map. There the import can still type-check, if the package still contains the file, and then fails at run time.
 
-Import the name from the package root instead. For a file path into `docx-core`:
+For a file path into `docx-core`:
 
 1. If the name is in the [`docx-core` tables](#usejuniordocx-core) above, follow the table.
 2. Otherwise, if `@usejunior/docx-core` or `@usejunior/docx-core/revisions` exports it, import it from there.
