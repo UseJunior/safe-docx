@@ -6,7 +6,7 @@
  * missing from `files`, an export-map path that does not exist, declarations
  * that need types the consumer lacks. This packs every published package
  * (PUBLISH_DIRS in scripts/check-release-isolation.mjs) as npm would publish
- * it, installs the tarballs into fresh projects, and checks seven things.
+ * it, installs the tarballs into fresh projects, and checks eight things.
  * The first four install only docx-core and docx-compare:
  *
  *   1. Node, TypeScript, `@types/node`, `skipLibCheck: false`: imports the
@@ -31,6 +31,8 @@
  *      compares, and throws errors that are instances of docx-compare's own
  *      `ComparisonError`. docx-compare can only come from safe-docx's own
  *      dependency there. check:api-report covers its names.
+ *   8. No tarball holds a TypeScript build cache, a `.map` file, or a file
+ *      that ends with a sourceMappingURL comment (buildLeftovers).
  *
  * Needs the workspace built (`npm run build`) and network access for the
  * tarballs' third-party dependencies.
@@ -48,7 +50,7 @@ import { buildDocxFromParts } from '@usejunior/docx-core/testing';
 import { PUBLISH_DIRS } from '../../../scripts/check-release-isolation.mjs';
 import { UNPUBLISHED_ENTRIES } from '../../../scripts/lib/unpublished-entries.mjs';
 import {
-  INSTALL_ARGS, entrySpecifiers, importEveryEntrySource, importUnpublishedEntrySource, isNetworkFailure, retry, testSupportFiles,
+  INSTALL_ARGS, buildLeftovers, entrySpecifiers, importEveryEntrySource, importUnpublishedEntrySource, isNetworkFailure, retry, testSupportFiles,
 } from './packed-entries.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
@@ -257,6 +259,19 @@ try {
       writeFileSync(join(dir, 'run.mjs'), importUnpublishedEntrySource(specifier, target));
       return `${specifier}: ${run(process.execPath, ['run.mjs'], dir).trim()}`;
     }).join('\n');
+  });
+
+  check('Build leftovers are not published', () => {
+    const dir = join(work, 'unpacked');
+    const leftovers = packed.flatMap(({ name, files }) => {
+      const unpacked = join(dir, name);
+      mkdirSync(unpacked, { recursive: true });
+      run('tar', ['-xzf', tarballOf.get(name), '-C', unpacked], work);
+      return buildLeftovers(files.map((file) => file.path), (file) => readFileSync(join(unpacked, 'package', file), 'utf8'))
+        .map((file) => `${name}: ${file}`);
+    });
+    if (leftovers.length) throw new Error(`build leftovers in a tarball:\n${leftovers.join('\n')}`);
+    return `${packed.length} tarballs`;
   });
 } finally {
   rmSync(work, { recursive: true, force: true });

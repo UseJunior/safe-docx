@@ -231,7 +231,7 @@ export interface StandaloneTaggedPackageOptions {
   author: string;
   /** The revision date; `null` writes revisions without `w:date`. */
   date: Date | null;
-  moveDetection: MoveDetectionSettings;
+  moveDetection: Pick<MoveDetectionSettings, 'detectMoves'>;
   formatDetection: FormatDetectionSettings;
   numbering: NumberingIntegrationOptions;
   revisionAttributionRanges?: readonly import('../compare-types.js').RevisionAttributionRange[];
@@ -668,9 +668,6 @@ async function buildTaggedPackage(
       date: options.date,
       detectFormatChanges: options.formatDetection.detectFormatChanges,
       detectMoves: options.moveDetection.detectMoves,
-      moveSimilarityThreshold: options.moveDetection.moveSimilarityThreshold,
-      moveMinimumWordCount: options.moveDetection.moveMinimumWordCount,
-      caseInsensitiveMove: options.moveDetection.caseInsensitiveMove,
       numberingEnabled: options.numbering.enabled,
       originalNumberingXml: originalNumberingXml ?? undefined,
       revisedNumberingXml: revisedNumberingXml ?? undefined,
@@ -1253,7 +1250,7 @@ export interface AtomizerOptions {
   /** Timestamp for track changes; `null` writes revisions without `w:date`. Default: current time */
   date?: Date | null;
   /** Move detection settings */
-  moveDetection?: Partial<MoveDetectionSettings>;
+  moveDetection?: Partial<Pick<MoveDetectionSettings, 'detectMoves'>>;
   /** Format detection settings */
   formatDetection?: Partial<FormatDetectionSettings>;
   /** Numbering integration settings. */
@@ -1941,8 +1938,7 @@ async function compareDocumentsTaggedCore(
     author: options.author ?? 'Comparison',
     date: revisionDate(options),
     moveDetection: {
-      ...DEFAULT_MOVE_DETECTION_SETTINGS,
-      ...options.moveDetection,
+      detectMoves: options.moveDetection?.detectMoves ?? DEFAULT_MOVE_DETECTION_SETTINGS.detectMoves,
     },
     formatDetection: {
       ...DEFAULT_FORMAT_DETECTION_SETTINGS,

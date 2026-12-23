@@ -2,18 +2,12 @@ import type { WmlElement } from '@usejunior/docx-core';
 import {
   childElements,
   countOperation,
-  DEFAULT_MOVE_DETECTION_SETTINGS,
   findParagraphByBookmarkId,
   getParagraphRuns,
 } from '@usejunior/docx-core';
 import type { RevisionAttributionRange } from '../compare-types.js';
 import { getChangedPropertyNames } from '../propertyNaming.js';
 import { alignKeyedSequences } from '../textAlignment.js';
-import {
-  countWhitespaceWords,
-  normalizedWordSequence,
-  wordSequenceSimilarity,
-} from '../textSimilarity.js';
 import {
   allocateRevisionId,
   buildSectPrBaseSnapshot,
@@ -37,13 +31,14 @@ import {
   type ContentPiece,
   type ContentToken,
 } from './runContent.js';
-import { contentChildren, isWordSaveMarker } from './wordSaveMarkers.js';
+import { contentChildren, isWordSaveId, isWordSaveMarker } from './wordSaveMarkers.js';
 import {
   isTableLevelPropertyElement,
   tableLevelPropertyOf,
 } from './tableLevelProperties.js';
 import {
   contentSignature,
+  elementSignature,
   PROPERTY_SCOPE_ELEMENT,
   revisionProvenance,
   subtreeSignature,
@@ -59,6 +54,7 @@ import {
   type TaggedNode,
 } from './taggedTree.js';
 import { recordDegradation } from '../degradations.js';
+import { GENERATED_NAME_PREFIX } from './bookmarkProjectionCompatibility.js';
 import { appendAll } from '@usejunior/docx-core';
 import { currentTimeBudget } from '../timeBudget.js';
 import { anchorLcsPairs, internKeys, preferenceIsUniform } from './anchorAlignment.js';
@@ -379,16 +375,6 @@ function tableGridDelta(original: WmlElement, revised: WmlElement): PropertyDelt
  * @see https://github.com/UseJunior/safe-docx/issues/1979
  */
 const MAX_RUN_ANCHOR_ALIGNMENT_CELLS = 4_000_000;
-
-/**
- * Assignment cells past which similarity moves are not searched. The
- * assignment over `s` unpaired source and `d` unpaired destination
- * paragraphs is a dense `s × (d + s)` table (one dummy column per source
- * row), held twice as Float64Array: 1,000,000 cells is 16 MB. Measuring the
- * score pairs `s × d` instead let 10,000 sources against one destination
- * allocate about 1.6 GB. Exact moves are still detected past the cap.
- */
-export const MAX_FUZZY_MOVE_ASSIGNMENT_CELLS = 1_000_000;
 
 /** Content that gap refinement can step over or re-align (#1022, #743). */
 const REFINABLE_GAP_MARKERS = new Set([
@@ -1095,12 +1081,6 @@ export interface TaggedTreeConstructionOptions {
   detectFormatChanges?: boolean;
   /** Classify equal-content side-only nodes as moves. Default: true. */
   detectMoves?: boolean;
-  /** Minimum fuzzy word-set score. Default: 0.8. */
-  moveSimilarityThreshold?: number;
-  /** Minimum words on both fuzzy candidates. Default: 5. */
-  moveMinimumWordCount?: number;
-  /** Fold case while scoring fuzzy candidates. Default: true. */
-  caseInsensitiveMove?: boolean;
   /** Enable rendered numbering identities during tagged alignment. Default: true. */
   numberingEnabled?: boolean;
   /** Original package numbering definitions used only for virtual alignment identity. */
@@ -1120,19 +1100,13 @@ export interface TaggedTreeConstructionOptions {
    * that does.
    */
   revisionIds?: RevisionIdState;
-  /** @internal Fuzzy-move assignment-cell cap. Default: MAX_FUZZY_MOVE_ASSIGNMENT_CELLS. */
-  maxFuzzyMoveAssignmentCells?: number;
 }
 
 type ResolvedTaggedTreeConstructionOptions = Required<Pick<
   TaggedTreeConstructionOptions,
   | 'detectFormatChanges'
   | 'detectMoves'
-  | 'moveSimilarityThreshold'
-  | 'moveMinimumWordCount'
-  | 'caseInsensitiveMove'
   | 'revisionAttributionRanges'
-  | 'maxFuzzyMoveAssignmentCells'
 >> & Pick<TaggedTreeConstructionOptions, 'onBodyAlignmentKeys'>;
 
 function constructBoth(
@@ -1580,7 +1554,6 @@ function collectSideOnly(
 
 interface TaggedMoveCandidate<T extends OriginalNode | RevisedNode> {
   node: T;
-  text: string;
   order: number;
   paragraphOwner?: BothNode;
 }
@@ -1650,7 +1623,6 @@ function moveCandidates<T extends OriginalNode | RevisedNode>(
     if (candidates.some((candidate) => candidate.node.node.contains(node.node))) return;
     candidates.push({
       node,
-      text: node.node.textContent ?? '',
       order,
       paragraphOwner,
     });
@@ -1678,199 +1650,78 @@ function collectMoveCandidates(tree: TaggedNode): {
   };
 }
 
-/**
- * @internal Deterministic maximum-weight matcher used by tagged fuzzy moves.
- *
- * Maximum-weight bipartite assignment; among maximum-weight assignments, the
- * one with the smallest sum of document-order ranks (`row * columns + column`).
- * Costs are exact integer pairs (primary: the negated score quantized to
- * 1e-9, secondary: the rank) compared lexicographically, so a tie-break can
- * never outweigh a real score difference. A float epsilon did: its rank term
- * grew with the matrix and passed the pairing margin at about a million cells.
- */
-export function globallyPairCandidates(
-  scores: ReadonlyArray<ReadonlyArray<number | undefined>>,
-): Array<[number, number]> {
-  const originalColumnCount = scores[0]?.length ?? 0;
-  // A row or column with no eligible score always takes a zero-cost dummy
-  // column, so dropping it leaves the optimum unchanged and keeps the solver
-  // proportional to the candidates that can actually pair.
-  const activeRows = scores.flatMap((row, index) =>
-    row.some((score) => score !== undefined) ? [index] : []);
-  const activeColumns = Array.from({ length: originalColumnCount }, (_, index) => index)
-    .filter((column) => scores.some((row) => row[column] !== undefined));
-  const rowCount = activeRows.length;
-  const realColumnCount = activeColumns.length;
-  if (rowCount === 0 || realColumnCount === 0) return [];
-  const columnCount = realColumnCount + rowCount;
-  countOperation('assignment.globallyPairCandidates.cells', rowCount * columnCount);
-  const budget = currentTimeBudget();
-  // Primary units: 1e-9 of a score. An eligible pair beats a dummy column by
-  // PAIRING_MARGIN even at score 0; an ineligible one costs more than any pair.
-  const SCALE = 1e9;
-  const PAIRING_MARGIN = 100;
-  const INELIGIBLE = SCALE;
-  const costPrimary = new Float64Array((rowCount + 1) * (columnCount + 1));
-  const costSecondary = new Float64Array((rowCount + 1) * (columnCount + 1));
-  for (let row = 1; row <= rowCount; row++) {
-    budget.check('assignment.globallyPairCandidates');
-    const originalRow = activeRows[row - 1]!;
-    for (let column = 1; column <= realColumnCount; column++) {
-      const originalColumn = activeColumns[column - 1]!;
-      const score = scores[originalRow]?.[originalColumn];
-      const at = row * (columnCount + 1) + column;
-      if (score === undefined) {
-        costPrimary[at] = INELIGIBLE;
-      } else {
-        costPrimary[at] = -(Math.round(score * SCALE) + PAIRING_MARGIN);
-        costSecondary[at] = originalRow * originalColumnCount + originalColumn;
-      }
-    }
-  }
-  const uP = new Float64Array(rowCount + 1);
-  const uS = new Float64Array(rowCount + 1);
-  const vP = new Float64Array(columnCount + 1);
-  const vS = new Float64Array(columnCount + 1);
-  const matchedRow = new Int32Array(columnCount + 1);
-  const previousColumn = new Int32Array(columnCount + 1);
-  const minimumP = new Float64Array(columnCount + 1);
-  const minimumS = new Float64Array(columnCount + 1);
-  const used = new Uint8Array(columnCount + 1);
-  const less = (aP: number, aS: number, bP: number, bS: number): boolean => aP < bP || (aP === bP && aS < bS);
-  for (let row = 1; row <= rowCount; row++) {
-    matchedRow[0] = row;
-    let column0 = 0;
-    minimumP.fill(Number.POSITIVE_INFINITY);
-    minimumS.fill(Number.POSITIVE_INFINITY);
-    used.fill(0);
-    do {
-      used[column0] = 1;
-      const activeRow = matchedRow[column0]!;
-      let deltaP = Number.POSITIVE_INFINITY;
-      let deltaS = Number.POSITIVE_INFINITY;
-      let column1 = 0;
-      const base = activeRow * (columnCount + 1);
-      for (let column = 1; column <= columnCount; column++) {
-        if (used[column]) continue;
-        const currentP = costPrimary[base + column]! - uP[activeRow]! - vP[column]!;
-        const currentS = costSecondary[base + column]! - uS[activeRow]! - vS[column]!;
-        if (less(currentP, currentS, minimumP[column]!, minimumS[column]!)) {
-          minimumP[column] = currentP;
-          minimumS[column] = currentS;
-          previousColumn[column] = column0;
-        }
-        if (less(minimumP[column]!, minimumS[column]!, deltaP, deltaS)) {
-          deltaP = minimumP[column]!;
-          deltaS = minimumS[column]!;
-          column1 = column;
-        }
-      }
-      for (let column = 0; column <= columnCount; column++) {
-        if (used[column]) {
-          const assignedRow = matchedRow[column]!;
-          uP[assignedRow] = uP[assignedRow]! + deltaP;
-          uS[assignedRow] = uS[assignedRow]! + deltaS;
-          vP[column] = vP[column]! - deltaP;
-          vS[column] = vS[column]! - deltaS;
-        } else {
-          minimumP[column] = minimumP[column]! - deltaP;
-          minimumS[column] = minimumS[column]! - deltaS;
-        }
-      }
-      column0 = column1;
-    } while (matchedRow[column0] !== 0);
-    do {
-      const column1 = previousColumn[column0]!;
-      matchedRow[column0] = matchedRow[column1]!;
-      column0 = column1;
-    } while (column0 !== 0);
-  }
-  return Array.from(matchedRow).flatMap((row, column) => {
-    if (row === 0 || column === 0 || column > realColumnCount) return [];
-    const pair: [number, number] = [activeRows[row - 1]!, activeColumns[column - 1]!];
-    return scores[pair[0]]?.[pair[1]] !== undefined ? [pair] : [];
-  })
-    .sort(([left], [right]) => left - right);
+/** A moved element's signature, and the bookmark names it defines. */
+interface MoveContent {
+  signature: string;
+  bookmarkNames: string[];
 }
 
+/**
+ * What decides whether two places hold the same content. The ids Word writes
+ * on save and the ids of bookmarks do not. Bookmark names are kept apart: the
+ * comparison renames an original-side bookmark that would appear twice in the
+ * redline, and Word keeps the source's own bookmarks when it undoes a move. A
+ * link's target does count, renamed or not, because Word puts the
+ * destination's link back at the source.
+ *
+ * The parts are joined flat, each element with its number of children.
+ * Quoting them inside one another would double every quote at each level and
+ * exhaust memory on a drawing or an equation.
+ */
+function moveContent(element: WmlElement): MoveContent {
+  const parts: string[] = [];
+  const bookmarkNames: string[] = [];
+  const read = (current: WmlElement): void => {
+    const bookmark = current.namespaceURI === WML_NAMESPACE &&
+      (current.localName === 'bookmarkStart' || current.localName === 'bookmarkEnd');
+    if (bookmark) bookmarkNames.push(current.getAttributeNS(WML_NAMESPACE, 'name') ?? '');
+    const children = contentChildren(current);
+    parts.push(elementSignature(current, (attribute) => isWordSaveId(attribute) ||
+      (bookmark && attribute.namespaceURI === WML_NAMESPACE && ['id', 'name'].includes(attribute.localName))),
+    String(children.length));
+    children.forEach(read);
+  };
+  read(element);
+  return { signature: parts.join('\u0001'), bookmarkNames };
+}
+
+/** Whether the source's bookmark names are the destination's, or were renamed by the comparison. */
+function sameBookmarkNames(source: readonly string[], destination: readonly string[]): boolean {
+  return source.every((name, index) => name === destination[index] || name.startsWith(GENERATED_NAME_PREFIX));
+}
+
+/**
+ * Pair side-only content that the other side holds unchanged elsewhere.
+ *
+ * Only identical content and formatting is a move. Word undoes a move by
+ * putting the destination's content back at the source, so an edited or
+ * reformatted move would keep the revised wording or formatting after Reject
+ * All (#2019). That content is tracked as a deletion and an insertion.
+ */
 function classifyMoves(
   tree: TaggedNode,
   allocateRangeId: () => number,
-  settings: Required<Pick<
-    TaggedTreeConstructionOptions,
-    'moveSimilarityThreshold' | 'moveMinimumWordCount' | 'caseInsensitiveMove' | 'maxFuzzyMoveAssignmentCells'
-  >>,
 ): TaggedMoveRelation[] {
   const { originals: originalCandidates, revised: revisedCandidates } =
     collectMoveCandidates(tree);
-  const revisedBySignature = new Map<string, Array<TaggedMoveCandidate<RevisedNode>>>();
+  const revisedBySignature = new Map<string, Array<TaggedMoveCandidate<RevisedNode> & { bookmarkNames: string[] }>>();
   for (const candidate of revisedCandidates) {
-    const signature = contentSignature(candidate.node.node);
+    const { signature, bookmarkNames } = moveContent(candidate.node.node);
     const bucket = revisedBySignature.get(signature) ?? [];
-    bucket.push(candidate);
+    bucket.push({ ...candidate, bookmarkNames });
     revisedBySignature.set(signature, bucket);
   }
   const relations: TaggedMoveRelation[] = [];
-  const bound = new Set<TaggedNode>();
   for (const source of originalCandidates) {
-    const bucket = revisedBySignature.get(contentSignature(source.node.node));
+    const { signature, bookmarkNames } = moveContent(source.node.node);
+    const bucket = revisedBySignature.get(signature);
     const destinationIndex = bucket?.findIndex((candidate) =>
-      !source.paragraphOwner || candidate.paragraphOwner !== source.paragraphOwner);
+      (!source.paragraphOwner || candidate.paragraphOwner !== source.paragraphOwner) &&
+      sameBookmarkNames(bookmarkNames, candidate.bookmarkNames));
     const destination = destinationIndex === undefined || destinationIndex < 0
       ? undefined
       : bucket?.splice(destinationIndex, 1)[0];
     if (!destination) continue;
-    relations.push({
-      source: source.node,
-      destination: destination.node,
-      name: `taggedMove${relations.length + 1}`,
-      sourceRangeId: allocateRangeId(),
-      destinationRangeId: allocateRangeId(),
-    });
-    bound.add(source.node);
-    bound.add(destination.node);
-  }
-  // Only content the in-order alignment leaves unpaired can move by
-  // similarity (#1498). Side-only content inside a paragraph that pairs in
-  // sequence is an in-place edit of that paragraph: fuzzily pairing it with
-  // another paragraph's edit turns two word-level edits into whole-run
-  // moveFrom/moveTo pairs even when nothing was reordered. Identical content
-  // relocated between paired paragraphs still moves through the exact pass.
-  const residualOriginals = originalCandidates.filter((candidate) =>
-    !candidate.paragraphOwner &&
-    !bound.has(candidate.node) && countWhitespaceWords(candidate.text) >= settings.moveMinimumWordCount);
-  const residualRevised = revisedCandidates.filter((candidate) =>
-    !candidate.paragraphOwner &&
-    !bound.has(candidate.node) && countWhitespaceWords(candidate.text) >= settings.moveMinimumWordCount);
-  // The assignment table is residualOriginals × (residualRevised +
-  // residualOriginals) cells (one dummy column per source row), and the
-  // score matrix is smaller; past the cap only the exact moves found above
-  // are kept (plan Step 4.5).
-  if (residualOriginals.length * (residualRevised.length + residualOriginals.length) > settings.maxFuzzyMoveAssignmentCells) {
-    countOperation('cap.fuzzyMoveCandidates');
-    recordDegradation('fuzzyMoveCandidatesCapped');
-    return relations;
-  }
-  const originalSequences = residualOriginals.map((candidate) =>
-    normalizedWordSequence(candidate.text, settings.caseInsensitiveMove));
-  const revisedSequences = residualRevised.map((candidate) =>
-    normalizedWordSequence(candidate.text, settings.caseInsensitiveMove));
-  // The two sides of a move must resemble each other as spans (#1498): word
-  // sets alone let a short phrase pair with any long paragraph that shares
-  // its vocabulary, or two clauses built from the same words in another
-  // order.
-  const scores = residualOriginals.map((_source, sourceIndex) => residualRevised.map((_destination, destinationIndex) => {
-    const score = wordSequenceSimilarity(
-      originalSequences[sourceIndex]!,
-      revisedSequences[destinationIndex]!,
-      settings.moveSimilarityThreshold,
-    );
-    return score >= settings.moveSimilarityThreshold ? score : undefined;
-  }));
-  for (const [sourceIndex, destinationIndex] of globallyPairCandidates(scores)
-    .sort(([left], [right]) => left - right)) {
-    const source = residualOriginals[sourceIndex]!;
-    const destination = residualRevised[destinationIndex]!;
     relations.push({
       source: source.node,
       destination: destination.node,
@@ -1901,14 +1752,7 @@ export function constructTaggedTree(
   const settings: ResolvedTaggedTreeConstructionOptions = {
     detectFormatChanges: options.detectFormatChanges ?? true,
     detectMoves: options.detectMoves ?? true,
-    moveSimilarityThreshold:
-      options.moveSimilarityThreshold ?? DEFAULT_MOVE_DETECTION_SETTINGS.moveSimilarityThreshold,
-    moveMinimumWordCount:
-      options.moveMinimumWordCount ?? DEFAULT_MOVE_DETECTION_SETTINGS.moveMinimumWordCount,
-    caseInsensitiveMove:
-      options.caseInsensitiveMove ?? DEFAULT_MOVE_DETECTION_SETTINGS.caseInsensitiveMove,
     revisionAttributionRanges: options.revisionAttributionRanges ?? [],
-    maxFuzzyMoveAssignmentCells: options.maxFuzzyMoveAssignmentCells ?? MAX_FUZZY_MOVE_ASSIGNMENT_CELLS,
     onBodyAlignmentKeys: options.onBodyAlignmentKeys,
   };
   const numberingEnabled = options.numberingEnabled ?? true;
@@ -1940,7 +1784,7 @@ export function constructTaggedTree(
   }
   const ids = revisionIds;
   const moves = settings.detectMoves
-    ? classifyMoves(tree, () => allocateRevisionId(ids), settings)
+    ? classifyMoves(tree, () => allocateRevisionId(ids))
     : [];
   const moveViolations = verifyMoveRelations(moves, tree);
   if (moveViolations.length > 0) throw new Error(`constructed move relation is invalid: ${moveViolations[0]!.detail}`);
