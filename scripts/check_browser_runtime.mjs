@@ -99,12 +99,8 @@ for (const path of ['', '.', '..', '/', '//', '//a', '///a', 'a/', 'a//b', '../a
 }
 
 const builtins = new Set(builtinModules.flatMap(name => [name, `node:${name}`]));
-const result = await build({
-  stdin: { contents: `import * as core from '@usejunior/docx-core';
-    import * as compare from '@usejunior/docx-compare';
-    import { importRelationshipTarget } from './packages/docx-compare/dist/tagged/relationshipIdCollision.js';
-    import { toBase64 } from './packages/docx-core/dist/runtime/bytes.js';
-    globalThis.runtime = { core, compare, importRelationshipTarget, toBase64 };`, resolveDir: process.cwd() },
+const browserBuild = contents => build({
+  stdin: { contents, resolveDir: process.cwd() },
   platform: 'browser', format: 'iife', bundle: true, write: false, metafile: true,
   // Check every reachable import even if tree shaking could hide it today.
   treeShaking: false,
@@ -114,6 +110,19 @@ const result = await build({
     });
   } }],
 });
+const result = await browserBuild(`import * as core from '@usejunior/docx-core';
+    import * as compare from '@usejunior/docx-compare';
+    import { importRelationshipTarget } from './packages/docx-compare/dist/tagged/relationshipIdCollision.js';
+    import { toBase64 } from './packages/docx-core/dist/runtime/bytes.js';
+    globalThis.runtime = { core, compare, importRelationshipTarget, toBase64 };`);
+// The entry for callers who install only @usejunior/safe-docx, bundled on its own.
+const safeDocxResult = await browserBuild(`
+    import * as safeDocxCompare from '@usejunior/safe-docx/compare';
+    globalThis.safeDocxCompare = safeDocxCompare;`);
+const safeDocxInputs = Object.keys(safeDocxResult.metafile.inputs);
+assert.ok(safeDocxInputs.includes('packages/safe-docx/compare.js'), 'safe-docx/compare is in its own bundle');
+assert.deepEqual(safeDocxInputs.filter(path => /packages\/docx-mcp\/|@modelcontextprotocol/.test(path)), [],
+  '@usejunior/safe-docx/compare must not load the MCP server');
 const browserErrors = [];
 const context = createContext({ TextEncoder, TextDecoder, Uint8Array, ArrayBuffer, DataView, setTimeout, clearTimeout,
   console: { ...console, error: (...args) => browserErrors.push(args.map(String).join(' ')) } });
@@ -132,6 +141,7 @@ if (process.argv[2]) context.realFixture = new Uint8Array(await readFile(process
 context.self = context;
 context.window = context;
 runInContext(result.outputFiles[0].text, context);
+runInContext(safeDocxResult.outputFiles[0].text, context);
 await runInContext(`(async () => {
   if (typeof Buffer !== 'undefined' || typeof process !== 'undefined' || typeof require !== 'undefined') throw Error('Node global leaked');
   const {core, compare} = runtime;
@@ -160,6 +170,12 @@ await runInContext(`(async () => {
   }
   if (JSON.stringify(differential.stats) !== expectedStats || JSON.stringify(differential.unrepresentedChanges) !== expectedWarnings) throw Error('Browser/Node comparison evidence differs');
   console.log('PASS: browser and native Node comparison part bytes, stats and warnings are identical.');
+  const viaSafeDocx = await safeDocxCompare.compareDocuments(differentialPair[0], differentialPair[1], {author:'Differential', date:null});
+  if (runtime.toBase64(viaSafeDocx.document) !== runtime.toBase64(differential.document)) throw Error('safe-docx/compare result differs');
+  let refusal;
+  try { await safeDocxCompare.compareDocuments(new Uint8Array(4), differentialPair[1]); } catch (error) { refusal = error; }
+  if (!(refusal instanceof safeDocxCompare.ComparisonError) || safeDocxCompare.comparisonErrorInfo(refusal)?.code !== 'INPUT_NOT_ZIP') throw Error('safe-docx/compare refusal is not classified');
+  console.log('PASS: @usejunior/safe-docx/compare, bundled alone without docx-mcp, gives the same redline.');
   // Exercise binary relationship imports and auxiliary XML decoding with a real image-bearing DOCX.
   const mediaArchive = await core.DocxArchive.load(imageFixture);
   const mediaPath = mediaArchive.listFiles().find(path => path.startsWith('word/media/') && !path.endsWith('/'));
