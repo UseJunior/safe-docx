@@ -24,7 +24,7 @@
  * @see https://github.com/UseJunior/safe-docx/issues/1493
  */
 
-import { childElements, findAllByTagName } from '@usejunior/docx-core';
+import { childElements, findAllByTagName, resolveCustomXmlRangeRevisions } from '@usejunior/docx-core';
 import { REVISION_WRAPPER_ELEMENT_NAME_SET } from '@usejunior/docx-core/revisions';
 import { isRsidAttribute, isWordSaveMarker } from './wordSaveMarkers.js';
 import { parseDocumentXml, serializeToXml } from './xmlToWmlElement.js';
@@ -243,6 +243,14 @@ export function stampSurvivingMarkProperties(
   const removed = MARK_REMOVED_BY[projection];
   let stamped = false;
   const paragraphs = Array.from(root.getElementsByTagNameNS(W_NS, 'p')).reverse();
+  const successorsBeforeUnwrapping = new Map(paragraphs.map((paragraph) => [paragraph, findFollowingSiblingParagraph(paragraph)]));
+  // The projection unwraps a removed content control before it merges marks, so
+  // the control's last paragraph merges into the paragraph after the control.
+  // Unwrap here too, or that merge is missed.
+  resolveCustomXmlRangeRevisions(root, projection, false);
+  // Paragraphs whose merges end at a table or the end of the story, so that no
+  // mark after them is known to survive.
+  const withoutSurvivor = new Set<Element>();
   for (const paragraph of paragraphs) {
     const pPr = directChild(paragraph, 'pPr');
     const markProperties = pPr && directChild(pPr, 'rPr');
@@ -254,7 +262,14 @@ export function stampSurvivingMarkProperties(
     if (!resolvesAway) continue;
     // The acceptor's own merge-target lookup, which skips block-level range
     // markers between the paragraphs.
-    const successor = findFollowingSiblingParagraph(paragraph);
+    let successor = findFollowingSiblingParagraph(paragraph);
+    if (!successor || withoutSurvivor.has(successor)) {
+      // Carry properties no further than the control the paragraph was in. The
+      // table may be removed as well, and the merge then ends at a paragraph
+      // with other properties than the control's last one.
+      withoutSurvivor.add(paragraph);
+      successor = successorsBeforeUnwrapping.get(paragraph);
+    }
     if (!successor) continue;
     const successorProperties = directChild(successor, 'pPr');
     const isW = (child: ChildNode, ...localNames: string[]): boolean =>

@@ -636,6 +636,29 @@ function oneFieldPerField(
   return (i, j) => counterpart.get(originalFields.get(i)?.start ?? -1) === revisedFields.get(j)?.start;
 }
 
+/**
+ * Whether a gap's deleted paragraphs must follow its inserted content. Accept
+ * All merges a deleted paragraph into the paragraph after it. Directly before
+ * an inserted table or content control there is none, and a paragraph whose
+ * text was in a hyperlink then stays as a blank line: Word and the acceptors
+ * keep it for the emptied link. Placed after the inserted block, the deleted
+ * paragraphs merge into the paragraph that follows the gap.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+ */
+function deletedLinksNeedFollowingParagraph(
+  deleted: readonly WmlElement[],
+  inserted: readonly WmlElement[],
+  nextOriginal: WmlElement | undefined,
+  nextRevised: WmlElement | undefined,
+): boolean {
+  const isParagraph = (element: WmlElement | undefined): boolean => element?.localName === 'p';
+  return inserted.length > 0 && ['tbl', 'sdt'].includes(inserted[0]!.localName) &&
+    deleted.length > 0 && deleted.every(isParagraph) &&
+    isParagraph(nextOriginal) && isParagraph(nextRevised) &&
+    deleted.some((paragraph) => paragraph.getElementsByTagNameNS(paragraph.namespaceURI!, 'hyperlink').length > 0);
+}
+
 function lcsPairs(
   original: readonly WmlElement[],
   revised: readonly WmlElement[],
@@ -1338,8 +1361,12 @@ function constructBoth(
         const type = fieldChar.getAttributeNS(W, 'fldCharType');
         return sum + (type === 'begin' ? 1 : type === 'end' ? -1 : 0);
       }, 0), 0);
-    const insertedFirst = fieldDepth(originalChildren.slice(oi, originalEnd)) > 0
-      && fieldDepth(revisedChildren.slice(ri, revisedEnd)) < 0;
+    const deletedDepth = fieldDepth(originalChildren.slice(oi, originalEnd));
+    const insertedDepth = fieldDepth(revisedChildren.slice(ri, revisedEnd));
+    const insertedFirst = (deletedDepth > 0 && insertedDepth < 0)
+      || (deletedDepth === 0 && insertedDepth === 0 && deletedLinksNeedFollowingParagraph(
+        originalChildren.slice(oi, originalEnd), revisedChildren.slice(ri, revisedEnd),
+        originalChildren[originalEnd], revisedChildren[revisedEnd]));
     if (insertedFirst) {
       while (ri < revisedEnd) children.push({ tag: 'revised', node: revisedChildren[ri++]!, children: [], opaque: true });
     }
