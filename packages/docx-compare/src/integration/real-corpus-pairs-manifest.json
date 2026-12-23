@@ -249,7 +249,7 @@
       ],
       "sha256": "43c7e8b70daf21779253921143b6bc71419ec3b59dba1071469cdc5f557a7f8e"
     },
-    "expected": "proofFailure:acceptParagraphProperties,acceptParagraphTopology"
+    "expected": "success"
   },
   {
     "id": "cp-csa-full-v1-to-v2.1",

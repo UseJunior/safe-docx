@@ -24,7 +24,7 @@
  * @see https://github.com/UseJunior/safe-docx/issues/1493
  */
 
-import { childElements, findAllByTagName } from '@usejunior/docx-core';
+import { childElements, findAllByTagName, resolveCustomXmlRangeRevisions } from '@usejunior/docx-core';
 import { REVISION_WRAPPER_ELEMENT_NAME_SET } from '@usejunior/docx-core/revisions';
 import { isRsidAttribute, isWordSaveMarker } from './wordSaveMarkers.js';
 import { parseDocumentXml, serializeToXml } from './xmlToWmlElement.js';
@@ -242,6 +242,11 @@ export function stampSurvivingMarkProperties(
 ): boolean {
   const removed = MARK_REMOVED_BY[projection];
   let stamped = false;
+  // The projection unwraps a removed content control before it merges marks, so
+  // the control's last paragraph merges into the paragraph after the control.
+  // Unwrap here too, or that merge is missed. Word keeps the later paragraph's
+  // properties there as well.
+  resolveCustomXmlRangeRevisions(root, projection, false);
   const paragraphs = Array.from(root.getElementsByTagNameNS(W_NS, 'p')).reverse();
   for (const paragraph of paragraphs) {
     const pPr = directChild(paragraph, 'pPr');
