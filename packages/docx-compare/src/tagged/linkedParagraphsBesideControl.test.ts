@@ -19,8 +19,8 @@ const run = (value: string) => `<w:r><w:t xml:space="preserve">${value}</w:t></w
 const plain = (value: string, properties = '') => `<w:p>${properties}${run(value)}</w:p>`;
 const linked = (value: string, properties = '') =>
   `<w:p>${properties}<w:hyperlink w:anchor="target">${run(value)}</w:hyperlink></w:p>`;
-const control = (content: string) =>
-  `<w:sdt><w:sdtPr><w:id w:val="7"/></w:sdtPr><w:sdtContent>${content}</w:sdtContent></w:sdt>`;
+const control = (content: string, id = 7) =>
+  `<w:sdt><w:sdtPr><w:id w:val="${id}"/></w:sdtPr><w:sdtContent>${content}</w:sdtContent></w:sdt>`;
 const table = (content: string) =>
   `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:tcPr/>${content}</w:tc></w:tr></w:tbl>`;
 
@@ -54,5 +54,17 @@ describe('deleted paragraphs with links beside a content control or table', () =
     // Read as Word and the publication check do: a merge keeps the properties of the mark that stays.
     expect(paragraphs(projectWithSurvivingMarkProperties(xml, 'accept'))).toEqual(paragraphs(await documentXml(revised)));
     expect(paragraphs(projectWithSurvivingMarkProperties(xml, 'reject'))).toEqual(paragraphs(await documentXml(original)));
+  });
+
+  // Published before the check unwrapped controls: the deleted paragraphs end
+  // at the deleted table, so the control's last style is not what survives.
+  test('publish when the control around them and the table after it are removed', async () => {
+    const CONTENTS_STYLE = '<w:pPr><w:pStyle w:val="TOC1"/></w:pPr>';
+    const inner = control(linked('Fees', CONTENTS_STYLE) + linked('Term') + linked('Notices'), 8);
+    const last = plain('Definitions', CONTENTS_STYLE);
+    const { document } = await compareDocuments(
+      await buildDocxFromBodyXml(around(control(plain('Interpretation') + inner + last) + table(plain('Fees')))),
+      await buildDocxFromBodyXml(around(plain('Interpretation') + inner + last)), { author: 'Comparator' });
+    expect(document.length).toBeGreaterThan(0);
   });
 });
