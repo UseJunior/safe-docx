@@ -65,7 +65,7 @@ export interface CompareOptions {
   date?: Date | null;
   /** Ignore formatting differences. Default: false */
   ignoreFormatting?: boolean;
-  /** Detect content moved within the document. Default: true */
+  /** Mark unchanged content that moved within the document as a move. Default: true */
   detectMoves?: boolean;
   /**
    * How generated run revisions are grouped. `'readable-semantic'` (the
@@ -945,7 +945,7 @@ export type ComparisonDegradationKind =
   | 'alignmentPreferenceCapped'
   /** The statistics alignment of a paragraph passed its cell cap; its counts come from an unweighted alignment. */
   | 'statisticsAlignmentCapped'
-  /** Too many unpaired paragraphs to search for similar moved text; only exact moves were detected. */
+  /** No longer reported: the comparison no longer searches for moved text that was edited (#2019). */
   | 'fuzzyMoveCandidatesCapped';
 
 export interface ComparisonDegradation {

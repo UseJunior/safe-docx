@@ -43,7 +43,7 @@ Package ownership:
 | `docx-compare` | DOCX comparison and redline construction |
 | `odf-core` | ODF editing and tracked changes |
 | `google-docs-core` | Google Docs reads, writes, and anchors |
-| `safe-docx` | Stable end-user executable name |
+| `safe-docx` | Stable end-user executable name, and the comparison entry `@usejunior/safe-docx/compare` |
 
 ## Domain Boundaries
 
@@ -63,7 +63,7 @@ Packages depend on each other in one direction. `docx-core` is at the bottom and
 | `docx-compare`, `odf-core` | `docx-core` |
 | `docx-markdoc` | `docx-core`, `docx-compare` |
 | `docx-mcp` | `docx-core`, `docx-compare`, `odf-core`, `google-docs-core` |
-| `safe-docx` | `docx-mcp` |
+| `safe-docx` | `docx-compare`, `docx-mcp` |
 | `safe-docx-mcpb` | `safe-docx` |
 
 The table is written once, as data, in `scripts/dependency-direction.json`. A relative path that leaves a package and lands in another one (`../../docx-core/src/...`) is never allowed, whatever the direction, because it bypasses the package's public entry. Top-level `scripts/` may import any package by name, but not by such a relative path.
@@ -96,9 +96,9 @@ The same check reads each manifest. No package may have a wildcard key in `expor
 
 ## Public API Reports
 
-Each published package has an `API_REPORT.md`: every entry of its `exports` and every export of each entry, with signatures. One script, `scripts/generate-api-report.mjs`, writes them all from the TypeScript sources. `npm run lint` in each package fails when its report is stale, so adding or removing an export, or turning a value export into a type-only one, always shows in the diff. The `./testing` entries of `docx-core` and `docx-compare` are named in the reports but not itemised, because they are not published. After an intended change, build, then run `npm run generate:api-report -w @usejunior/<name>` and commit the report. A package that re-exports another one (`safe-docx` re-exports `docx-mcp`) needs its report regenerated too.
+Each published package has an `API_REPORT.md`: every entry of its `exports` and every export of each entry, with signatures. One script, `scripts/generate-api-report.mjs`, writes them all from the TypeScript sources. `npm run lint` in each package fails when its report is stale, so adding or removing an export, or turning a value export into a type-only one, always shows in the diff. The `./testing` entries of `docx-core` and `docx-compare` are named in the reports but not itemised, because they are not published. After an intended change, build, then run `npm run generate:api-report -w @usejunior/<name>` and commit the report. A package that re-exports another one (`safe-docx` re-exports `docx-mcp`, and part of `docx-compare` as `./compare`) needs its report regenerated too.
 
-`npm run check:packed-consumers -w @usejunior/docx-compare` packs every published package, installs the tarballs into fresh projects and imports every entry of every package, with its types. It also checks that no tarball holds a `*.test.*` or `*.spec.*` file or a file under a `testing/`, `integration/`, `fixtures/`, `benchmark/` or `benchmarks/` directory, and that `@usejunior/docx-core/testing` and `@usejunior/docx-compare/testing` cannot be imported. It needs a build and the network, and runs in CI's lint job.
+`npm run check:packed-consumers -w @usejunior/docx-compare` packs every published package, installs the tarballs into fresh projects and imports every entry of every package, with its types. It also checks that no tarball holds a `*.test.*` or `*.spec.*` file or a file under a `testing/`, `integration/`, `fixtures/`, `benchmark/`, `benchmarks/` or `__tests__/` directory, that none holds a `.tsbuildinfo` file, a `.map` file or a file that ends with a `sourceMappingURL` comment, and that `@usejunior/docx-core/testing` and `@usejunior/docx-compare/testing` cannot be imported. A project that installs only `safe-docx`, with `docx-mcp` left out, compares two documents through `@usejunior/safe-docx/compare`. It needs a build and the network, and runs in CI's lint job.
 
 ## Before You Start
 

@@ -11,7 +11,13 @@
       "types": "./index.d.ts",
       "import": "./index.js",
       "default": "./index.js"
-    }
+    },
+    "./compare": {
+      "types": "./compare.d.ts",
+      "import": "./compare.js",
+      "default": "./compare.js"
+    },
+    "./package.json": "./package.json"
   },
   "scripts": {
     "build": "node -e \"console.log('safe-docx wrapper package: no build step required')\"",
@@ -28,6 +34,7 @@
     "safedocx": "./bin/safe-docx.js"
   },
   "dependencies": {
+    "@usejunior/docx-compare": "^0.30.0",
     "@usejunior/docx-mcp": "^0.30.0"
   },
   "engines": {
@@ -44,6 +51,8 @@
     "bin",
     "index.js",
     "index.d.ts",
+    "compare.js",
+    "compare.d.ts",
     "README.md",
     "server.json",
     "NOTICE"

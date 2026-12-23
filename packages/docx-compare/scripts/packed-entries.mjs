@@ -22,10 +22,22 @@ export function entrySpecifiers(manifest) {
 
 /**
  * Files of a tarball that are test support: test files, and anything under a
- * testing/, integration/, fixtures/, benchmark/ or benchmarks/ directory.
+ * testing/, integration/, fixtures/, benchmark/, benchmarks/ or __tests__/
+ * directory.
  */
 export function testSupportFiles(files) {
-  return files.filter((file) => /(?:^|\/)(?:testing|integration|fixtures|benchmarks?)\/|\.(?:test|spec)\.[^/]+$/.test(file));
+  return files.filter((file) => /(?:^|\/)(?:testing|integration|fixtures|benchmarks?|__tests__)\/|\.(?:test|spec)\.[^/]+$/.test(file));
+}
+
+/**
+ * Files of a tarball that only the build uses: TypeScript build caches, any
+ * `.map` file, and files that end with a sourceMappingURL comment, which names
+ * a map that is not shipped. The same text inside a string, or before the end
+ * of the file, is content. `read` returns a file's text.
+ */
+export function buildLeftovers(files, read) {
+  return files.filter((file) => /\.(?:tsbuildinfo|map)$/.test(file)
+    || /\/[/*][#@]\s*sourceMappingURL=[^\s'"`]+(?:\s*\*\/)?$/.test(read(file).trimEnd()));
 }
 
 /**
