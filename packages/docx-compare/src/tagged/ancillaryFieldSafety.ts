@@ -24,6 +24,7 @@ import {
   classifyFieldInstruction,
   type SupportedComplexField,
 } from './opaquePassthrough.js';
+import { isReservedNoteEntry } from './reservedNoteEntry.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import { ComparisonError, rethrowIfAborting } from '../errors.js';
 import { compareCodeUnits } from '@usejunior/docx-core';
@@ -450,6 +451,21 @@ function entryMap(entries: NoteEntry[]): Map<string, Element> {
 }
 
 /**
+ * Ids of the reserved note entries a document cites. No citation should lead
+ * to one: it shows the entry in place of the text of a note.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.18.33
+ */
+function citedReservedIds(documentXml: string, kind: 'footnote' | 'endnote', entries: readonly NoteEntry[]): Set<string> {
+  const reserved = new Set(entries.filter(({ element }) => isReservedNoteEntry(element)).map(({ id }) => id));
+  const name = `${kind}Reference`;
+  if (reserved.size === 0 || !documentXml.includes(name)) return new Set();
+  return new Set(Array.from(parseXml(documentXml).getElementsByTagNameNS(OOXML.W_NS, name))
+    .map((citation) => canonicalNoteId(citation.getAttributeNS(OOXML.W_NS, 'id') ?? ''))
+    .filter((id): id is string => id !== undefined && reserved.has(id)));
+}
+
+/**
  * Validate and inventory ancillary stories at the final package boundary.
  *
  * Header/footer structure follows the existing section binding audit. Complex
@@ -602,6 +618,27 @@ async function evaluateAncillaryFieldSafetyUnsafe(
         locator: packageLocator(note.path),
       });
       continue;
+    }
+
+    const citedReserved = citedReservedIds(resultDocumentXml, note.storyKind, finalInspection.entries);
+    if (citedReserved.size > 0) {
+      // An input that already cites its own reserved entry keeps that citation.
+      const inherited = citedReservedIds(await input.baseArchive.getDocumentXml(), note.storyKind, baseInspection.entries);
+      try {
+        const entries = sourceXml === null ? [] : inspectNotePart(sourceXml, note.path, note.root, note.entry).entries;
+        for (const id of citedReservedIds(await input.mergeSourceArchive.getDocumentXml(), note.storyKind, entries)) inherited.add(id);
+      } catch (error) {
+        rethrowIfAborting(error); // An unreadable part vouches for no citation.
+      }
+      for (const entryId of citedReserved) {
+        if (inherited.has(entryId)) continue;
+        issues.push({
+          category: 'canonical_evidence',
+          code: 'NOTE_REFERENCE_IDENTITY_UNSAFE',
+          detail: `A ${note.storyKind} citation leads to the reserved entry '${entryId}' instead of a note`,
+          locator: { locatorType: 'note_entry', normalizedPartPath: note.path, entryId },
+        });
+      }
     }
 
     if (issues.length > noteIssueStart) continue;

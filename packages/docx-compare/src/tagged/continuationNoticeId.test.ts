@@ -14,6 +14,7 @@ import { describe, expect, test } from 'vitest';
 import { DocxArchive, parseXml } from '@usejunior/docx-core';
 import { buildSyntheticDocx } from '@usejunior/docx-core/testing';
 import { compareDocuments } from '../index.js';
+import { moveNotesOffReservedIds } from './noteRenumberAlignment.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -120,9 +121,10 @@ describe('reserved footnote entries in a comparison', () => {
   });
 
   // Word may give the continuation notice an id the other document uses for a
-  // cited note. The deleted citation led to the notice, so the note's text was
-  // in the redline nowhere and Word reported unreadable content
-  // (nvca-spa-2024-to-2025).
+  // cited note. On nvca-spa-2024-to-2025 the deleted citation then led to the
+  // notice, the note's text was in the redline nowhere, and Word reported
+  // unreadable content. An edited note kept its text, but the redline lost the
+  // notice, which settings.xml still named.
   describe.each(['footnote', 'endnote'] as const)('a cited %s whose id the other document reserves', (kind) => {
     const opening = { text: 'The opening clause is the same in both documents' };
     const closing = { text: 'The closing clause is the same in both documents' };
@@ -170,5 +172,57 @@ describe('reserved footnote entries in a comparison', () => {
       expect(await citedNotes(document, kind, acceptAllChanges)).toEqual(['Advice for counsel']);
       expect(await citedNotes(document, kind, rejectAllChanges)).toEqual([]);
     });
+
+    test('is deleted when the other document reserves it for a continuation separator', async () => {
+      // @conformance ECMA-376 edition 5, Part 1 § 17.18.33
+      const original = await withClauses(kind, [opening, cited, closing], { 1: 'Advice for counsel' });
+      const archive = await DocxArchive.load(await withClauses(kind, [opening, closing], {}));
+      // LibreOffice numbers the separators 0 and 1.
+      archive.setFile(`word/${kind}s.xml`, (await archive.getFile(`word/${kind}s.xml`))!
+        .replace('w:id="0"', 'w:id="1"').replace('w:id="-1"', 'w:id="0"'));
+      const { document } = await compareDocuments(original, await archive.save(), { author: 'Comparator', date: null });
+      expect(await citedNotes(document, kind, rejectAllChanges)).toEqual(['Advice for counsel']);
+    });
+
+    // A notes part that cannot be read keeps its ids, so the text of the note
+    // cannot be recovered. The comparison published without it.
+    test('is refused when its notes part is malformed', async () => {
+      const archive = await DocxArchive.load(await withClauses(kind, [opening, cited, closing], { 1: 'Advice for counsel' }));
+      archive.setFile(`word/${kind}s.xml`, (await archive.getFile(`word/${kind}s.xml`))!.replace(`</w:${kind}s>`, `<w:broken></w:${kind}s>`));
+      const revised = await withClauses(kind, [opening, closing], {}, '1');
+      await expect(compareDocuments(await archive.save(), revised, { author: 'Comparator', date: null, errorDetail: 'full' })).rejects.toMatchObject({
+        code: 'ANCILLARY_STORY_UNSAFE',
+        issues: [expect.objectContaining({ code: 'NOTE_REFERENCE_IDENTITY_UNSAFE', locator: expect.objectContaining({ entryId: '1' }) })],
+      });
+    });
+
+    test('does not refuse a document that already cites its own reserved entry', async () => {
+      const citing = await withClauses(kind, [opening, cited, closing], {}, '1');
+      const plain = await withClauses(kind, [opening, closing], {}, '1');
+      const inserted = await compareDocuments(plain, citing, { author: 'Comparator', date: null });
+      expect(await citedNotes(inserted.document, kind, acceptAllChanges)).toEqual(['continuationNotice']);
+      const deleted = await compareDocuments(citing, plain, { author: 'Comparator', date: null });
+      expect(await citedNotes(deleted.document, kind, rejectAllChanges)).toEqual(['continuationNotice']);
+    });
+  });
+
+  test('moves an endnote cited from a footnote', async () => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.11.7
+    const archive = await DocxArchive.load(await withClauses('endnote', [
+      { text: 'The opening clause is the same in both documents' }, { text: 'The seller shall deliver every certificate' },
+    ], { 1: 'Endnote advice' }));
+    const withFootnote = await DocxArchive.load(await withClauses('footnote', [{ text: 'x', note: '2' }], { 2: 'Footnote advice' }));
+    archive.setDocumentXml((await archive.getDocumentXml()).replace('every certificate</w:t></w:r>', 'every certificate</w:t></w:r><w:r><w:footnoteReference w:id="2"/></w:r>'));
+    archive.setFile('word/footnotes.xml', (await withFootnote.getFile('word/footnotes.xml'))!
+      .replace('Footnote advice</w:t></w:r>', 'Footnote advice</w:t></w:r><w:r><w:endnoteReference w:id="1"/></w:r>'));
+    const revised = await DocxArchive.load(await archive.save());
+    revised.setFile('word/endnotes.xml', (await revised.getFile('word/endnotes.xml'))!
+      .replace('w:id="1"', 'w:id="4"').replace('<w:endnote w:id="4"', '<w:endnote w:type="continuationNotice" w:id="1"><w:p/></w:endnote><w:endnote w:id="4"'));
+    await moveNotesOffReservedIds(archive, revised);
+    const endnotes = parseXml((await archive.getFile('word/endnotes.xml'))!).getElementsByTagNameNS(W, 'endnote');
+    const citation = parseXml((await archive.getFile('word/footnotes.xml'))!).getElementsByTagNameNS(W, 'endnoteReference')[0]!;
+    const cited = Array.from(endnotes).find((note) => note.getAttributeNS(W, 'id') === citation.getAttributeNS(W, 'id'));
+    expect(citation.getAttributeNS(W, 'id')).toBe('5');
+    expect(cited?.textContent).toBe('Endnote advice');
   });
 });

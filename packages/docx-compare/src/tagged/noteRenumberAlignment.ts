@@ -174,6 +174,7 @@ function alignByKey(left: string[], right: string[]): Array<[number, number]> {
  * original note and its citations take an identifier neither document uses.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.11.14
+ * @conformance ECMA-376 edition 5, Part 1 § 17.11.7
  * @conformance ECMA-376 edition 5, Part 1 § 17.18.33
  * @see https://github.com/UseJunior/safe-docx/issues/1666
  */
@@ -181,46 +182,48 @@ export async function moveNotesOffReservedIds(
   originalArchive: DocxArchive,
   revisedArchive: DocxArchive,
 ): Promise<void> {
+  const idOf = (element: Element) => canonicalNoteId(element.getAttributeNS(W, 'id') ?? '');
   for (const kind of ['footnote', 'endnote'] as const) {
     const part = `word/${kind}s.xml`;
     const [originalXml, revisedXml] = await Promise.all([originalArchive.getFile(part), revisedArchive.getFile(part)]);
     if (!originalXml || !revisedXml) continue;
+    const entriesOf = (notes: Document) => Array.from(notes.getElementsByTagNameNS(W, kind));
     const stories = new Map<string, Document>();
-    let revised: Document;
     try {
-      revised = parseXml(revisedXml);
+      const original = parseXml(originalXml);
+      const revisedEntries = entriesOf(parseXml(revisedXml));
+      const reserved = new Set(revisedEntries.filter(isReservedNoteEntry).map(idOf));
+      const colliding = entriesOf(original).filter((entry) => {
+        const id = idOf(entry);
+        return id !== undefined && !isReservedNoteEntry(entry) && reserved.has(id);
+      });
+      if (colliding.length === 0) continue;
+      stories.set(part, original);
       for (const path of originalArchive.listFiles()) {
-        if (!/^word\/[^/]+\.xml$/u.test(path)) continue;
-        const xml = path === part ? originalXml : await originalArchive.getFile(path);
-        if (path === part || xml?.includes(`${kind}Reference`)) stories.set(path, parseXml(xml!));
+        if (path === part || !/^word\/[^/]+\.xml$/u.test(path)) continue;
+        const xml = await originalArchive.getFile(path);
+        if (xml?.includes(`${kind}Reference`)) stories.set(path, parseXml(xml));
+      }
+      const citations = [...stories.values()].flatMap((story) =>
+        Array.from(story.getElementsByTagNameNS(W, `${kind}Reference`)));
+      let next = 1n;
+      for (const element of [...entriesOf(original), ...revisedEntries, ...citations]) {
+        const id = idOf(element);
+        if (id !== undefined && BigInt(id) >= next) next = BigInt(id) + 1n;
+      }
+      const moved = new Map<string, string>();
+      for (const entry of colliding) {
+        const id = idOf(entry)!;
+        if (!moved.has(id)) moved.set(id, (next++).toString());
+        entry.setAttributeNS(W, 'w:id', moved.get(id)!);
+      }
+      for (const citation of citations) {
+        const target = moved.get(idOf(citation) ?? '');
+        if (target !== undefined) citation.setAttributeNS(W, 'w:id', target);
       }
     } catch (error) {
       rethrowIfAborting(error);
-      continue; // Publication diagnoses malformed parts.
-    }
-    const entriesOf = (notes: Document) => Array.from(notes.getElementsByTagNameNS(W, kind));
-    const idOf = (element: Element) => canonicalNoteId(element.getAttributeNS(W, 'id') ?? '');
-    const originalEntries = entriesOf(stories.get(part)!);
-    const revisedEntries = entriesOf(revised);
-    const reserved = new Set(revisedEntries.filter(isReservedNoteEntry).map(idOf));
-    const citations = [...stories.values()].flatMap((story) =>
-      Array.from(story.getElementsByTagNameNS(W, `${kind}Reference`)));
-    let next = 1n;
-    for (const element of [...originalEntries, ...revisedEntries, ...citations]) {
-      const id = idOf(element);
-      if (id !== undefined && BigInt(id) >= next) next = BigInt(id) + 1n;
-    }
-    const moved = new Map<string, string>();
-    for (const entry of originalEntries) {
-      const id = idOf(entry);
-      if (id === undefined || isReservedNoteEntry(entry) || !reserved.has(id)) continue;
-      if (!moved.has(id)) moved.set(id, (next++).toString());
-      entry.setAttributeNS(W, 'w:id', moved.get(id)!);
-    }
-    if (moved.size === 0) continue;
-    for (const citation of citations) {
-      const target = moved.get(idOf(citation) ?? '');
-      if (target !== undefined) citation.setAttributeNS(W, 'w:id', target);
+      continue; // The publication check refuses a citation this leaves on a reserved entry.
     }
     for (const [path, story] of stories) originalArchive.setFile(path, serializer.serializeToString(story));
   }
