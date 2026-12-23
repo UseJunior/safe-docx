@@ -1,6 +1,6 @@
 import { OOXML, W } from './namespaces.js';
 import { getAttributeSafe, getFirstChild } from './xml-helpers.js';
-import { getParagraphText, getParagraphRuns } from './text.js';
+import { belongsToParagraph, getParagraphText, getParagraphRuns } from './text.js';
 import { runContentVisibleLength } from './run_content_visible_text.js';
 import { getParagraphBookmarkId } from './bookmarks.js';
 import { buildTableMetaMap, deriveTableContext } from './table_context.js';
@@ -326,7 +326,7 @@ export function getFootnoteMarkersForParagraph(
   let fieldState = 0; // 0=outside, 1=in_code, 2=in_result
 
   for (const r of rElems) {
-    if (isInsideRemovedRevisionWrapper(r, p)) continue;
+    if (!belongsToParagraph(r, p) || isInsideRemovedRevisionWrapper(r, p)) continue;
     let runVisibleLen = 0;
     let hasFootnoteRef = false;
     let footnoteId = -1;

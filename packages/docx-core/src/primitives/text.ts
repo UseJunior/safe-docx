@@ -461,7 +461,8 @@ const FORMAT_RANGE_CONTENT_LOCALS: ReadonlySet<string> = new Set([
   'lastRenderedPageBreak',
 ]);
 
-function belongsToParagraph(run: Element, paragraph: Element): boolean {
+/** Whether the run is in the paragraph itself, not in a text box anchored in it. */
+export function belongsToParagraph(run: Element, paragraph: Element): boolean {
   for (let parent = run.parentNode; parent; parent = parent.parentNode) {
     if (parent.nodeType === 1 && isW(parent as Element, W.p)) return parent === paragraph;
   }

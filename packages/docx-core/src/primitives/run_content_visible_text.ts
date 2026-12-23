@@ -5,8 +5,8 @@
  * `getParagraphText` is the definition of that space: paragraph editing
  * (`replaceParagraphTextRange`), run splitting, comment range metadata,
  * footnote reference insertion, the document view's footnote markers,
- * `read_file`'s comment-marker run lengths and table cell text are all
- * expressed in it. Each of those walkers used to decide for itself which run
+ * `read_file`'s comment-marker run lengths and table cell text (but see
+ * issue #2046) are all expressed in it. Each of those walkers used to decide for itself which run
  * content elements count and how much, so a change to one (for example letting
  * a `w:sym` glyph count as a character) would have left the others addressing
  * different characters. Every raw-offset walker named in issue #1045 now asks
@@ -41,8 +41,9 @@ import { SYM_LOCAL_NAME, symbolRunCoordinateCharacter } from './symbol_run_conte
  * coordinate space: the element's text for `w:t`, `\t` for `w:tab`, `\n` for
  * `w:br`, the glyph's character for `w:sym`. Returns `null` for an element
  * that contributes no characters (run properties, field markers, note and
- * comment references, drawings, and anything outside the WordprocessingML
- * namespace).
+ * comment references, drawings). It also returns `null` for an element outside
+ * the WordprocessingML namespace, whose text sits in the elements inside it:
+ * {@link runContentVisibleLength} adds those up.
  *
  * An empty `w:t` returns `''`, not `null`: it is a text-carrying element with
  * no characters, which walkers that track field-result provenance still treat
