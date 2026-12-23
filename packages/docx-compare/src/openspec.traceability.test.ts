@@ -113,14 +113,6 @@ describe('OpenSpec traceability: tagged docx comparison', () => {
     expect(result.moves).toEqual([]);
   });
 
-  test('uses the configured fuzzy move threshold', () => {
-    const original = paragraphs(['anchor', 'one two three four', 'end']);
-    const revised = paragraphs(['anchor', 'end', 'one two five six']);
-    expect(constructTaggedTree(original, revised, {
-      moveSimilarityThreshold: 0.3, moveMinimumWordCount: 1,
-    }).moves).toHaveLength(1);
-  });
-
   test('returns one for identical word sets', () => {
     expect(jaccardWordSimilarity('hello world', 'hello world')).toBe(1);
   });

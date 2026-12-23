@@ -72,8 +72,10 @@ An unknown option value or a non-positive limit throws a `TypeError`.
 - Run, paragraph and table formatting (`w:rPrChange`, `w:pPrChange`, table
   property changes), unless `ignoreFormatting` is set.
 - Whole paragraphs and table rows inserted or deleted, cells, nested tables.
-- Moves (`w:moveFrom`/`w:moveTo`), of unchanged and of edited text, unless
-  `detectMoves` is `false`.
+- Moves (`w:moveFrom`/`w:moveTo`) of unchanged content, unless `detectMoves`
+  is `false`. Content that moved and also changed, in text or in formatting,
+  is a deletion and an insertion: Word undoes a move with the destination's
+  content, so its Reject All would keep the change.
 - A paragraph split into several or several merged into one, recorded as the
   paragraph mark alone.
 - Headers and footers, footnotes and endnotes, text boxes, and the
@@ -492,7 +494,7 @@ deliberately took a coarser path than its best one, as
 | `numberingPartUnreadable` | A numbering part could not be parsed; list labels were compared without it. |
 | `alignmentCellCapExceeded` | An alignment passed its size cap (about 2 billion cells); only content found exactly once on each side was paired, so more shows as deleted and inserted. |
 | `alignmentPreferenceCapped` | An alignment passed its size cap (1 billion cells) for choosing among equally long alignments by formatting or list label; the longest one was kept without that choice. |
-| `fuzzyMoveCandidatesCapped` | With move detection on, too many paragraphs were left unpaired (an assignment table over 1,000,000 cells, one row per unpaired source paragraph) to search for moved text that was also edited; only moves of unchanged text were detected. |
+| `fuzzyMoveCandidatesCapped` | No longer reported. Earlier versions also searched for moved text that was edited, and reported here that the search was skipped. |
 | `statisticsAlignmentCapped` | The statistics for a very long paragraph passed their size cap; its counts come from a simpler alignment and may differ slightly. |
 
 An empty list means the comparison took its best path everywhere. A
