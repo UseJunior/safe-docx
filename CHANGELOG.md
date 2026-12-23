@@ -76,6 +76,31 @@ tools, you have nothing to change.
   `ANCILLARY_STORY_UNSAFE`. The known case is an original whose notes part
   cannot be read. A reference that led to no note in its own document is
   not refused. (#2010)
+- A moved paragraph that was also edited now shows as deleted in one place
+  and inserted in the other. Only unchanged content is tracked as a move.
+  Word's Reject All puts the moved text back as it was revised, so an
+  edited move kept the revised wording there. The warning
+  `fuzzyMoveCandidatesCapped` stays in the types and is no longer
+  reported. (#2023)
+- Comparison publishes more real documents that it used to refuse. The
+  checks on text and structure are as strict as before.
+  - The formatting of a paragraph and of a section both differ after
+    Reject All, and each difference is listed. (#2018)
+  - The last paragraph moved past one with different formatting. (#2024)
+  - A content control or table replaced paragraphs that hold links, such
+    as an older contents table. (#2034)
+  - The first or last entry of a contents table changed. (#2036)
+  - A section was removed, and a header or footer with a text box differs
+    only in the ids Word writes on each save. (#2038)
+  - A blank line was added before a section break. (#2039)
+- A cross-reference keeps its code and its result when the same clause is
+  referred to twice in a paragraph and one reference is removed or edited.
+  Before, Accept All could leave both references broken. (#2031)
+- Word's Reject All no longer breaks a contents table whose first or last
+  entry changed. (#2036)
+- Comparing documents with deeply nested tables or content controls no
+  longer stops the Node process with an out-of-memory error. Tables
+  nested 14 deep were enough. (#2043)
 
 ## 0.30.0
 
