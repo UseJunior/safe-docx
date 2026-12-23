@@ -141,6 +141,13 @@ describe('a footnote separator or continuation notice that differs', () => {
     const failures = await finalPackageProofFailures(original, revised, await damaged.save(), { unrepresentedChanges, schema: false });
     expect(failures.map((failure) => failure.check)).toEqual(['fidelity:comparison', 'fidelity:core']);
     for (const { detail } of failures) expect(detail).toMatch(/^accept word\/footnotes\.xml#separator/u);
+    // Nor may Accept All lose a blank notice the revised document has.
+    const lost = await DocxArchive.load(document);
+    lost.setFile('word/footnotes.xml', (await lost.getFile('word/footnotes.xml'))!
+      .replace(/<w:footnote w:type="continuationNotice"[\s\S]*?<\/w:footnote>/u, ''));
+    const withoutNotice = await finalPackageProofFailures(original, revised, await lost.save(), { unrepresentedChanges, schema: false });
+    expect(withoutNotice.map((failure) => failure.check)).toEqual(['fidelity:comparison', 'fidelity:core']);
+    for (const { detail } of withoutNotice) expect(detail).toMatch(/^accept word\/footnotes\.xml#continuationNotice/u);
   });
 
   test('a formatting-only difference is listed unless format detection is off', async () => {

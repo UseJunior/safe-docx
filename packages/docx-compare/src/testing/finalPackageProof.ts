@@ -182,17 +182,18 @@ function storyBindings(documentXml: string, parts: RevisionFidelityParts) {
 /**
  * A blank continuation notice on one side and none on the other. Word writes
  * the blank entry when it saves; it shows a reader nothing, and the
- * comparison does not list it (#2011).
+ * comparison does not list it (#2011). Only Reject All may differ this way,
+ * since the redline carries the revised document's entries.
  */
 function onlyBlankNotice(failure: RevisionFidelityViolation['failures'][number]): boolean {
-  if (!failure.part.endsWith('#continuationNotice')) return false;
+  if (failure.side !== 'reject' || !failure.part.endsWith('#continuationNotice')) return false;
   const sides = [JSON.stringify(failure.expected), JSON.stringify(failure.actual)];
   return sides.includes('{"missing":true}') && sides.includes('[["p",[]]]');
 }
 
 function describeViolation(error: unknown, permitted: ReadonlySet<string>): string | undefined {
   if (error instanceof RevisionFidelityViolation) {
-    const remaining = error.failures.filter((failure) => 
+    const remaining = error.failures.filter((failure) =>
       !permitted.has(failure.part) && !permitted.has(`${failure.side} ${failure.part}`) && !onlyBlankNotice(failure));
     if (remaining.length === 0) return undefined;
     return remaining
