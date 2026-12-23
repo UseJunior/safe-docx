@@ -885,6 +885,7 @@ function lcsPairs(
   originalNumberingIdentities: ReadonlyMap<WmlElement, string>,
   revisedNumberingIdentities: ReadonlyMap<WmlElement, string>,
   cellKeys?: { original: ReadonlyMap<WmlElement, string>; revised: ReadonlyMap<WmlElement, string> },
+  preferSectionBreaks = false,
 ): Array<[number, number]> {
   const originalFields = fieldContexts(original);
   const revisedFields = fieldContexts(revised);
@@ -907,9 +908,9 @@ function lcsPairs(
   };
   // Every empty paragraph has the same key, so a blank line inserted in a
   // section would pair with the empty paragraph that ends it, and the break be
-  // tracked as removed and added. Among equally long alignments, prefer those
-  // that pair no break with a blank line. As a preference and not part of the
-  // key, this never shortens the alignment.
+  // tracked as removed and added. With `preferSectionBreaks`, among equally
+  // long alignments, prefer those that pair no break with a blank line. As a
+  // preference and not part of the key, this never shortens the alignment.
   // Every other pair counts alike: leaving text out would favor pairing blank
   // lines over pairing text.
   const roles = {
@@ -918,7 +919,7 @@ function lcsPairs(
   };
   // A preference that holds for every equal-key pair, or for none, cannot
   // change the alignment.
-  const preferences = [labels, roles].filter((values) =>
+  const preferences = [labels, ...(preferSectionBreaks ? [roles] : [])].filter((values) =>
     !preferenceIsUniform(interned.original, interned.revised, values));
   const preferred = preferences.length === 0 ? undefined : (i: number, j: number): number =>
     preferences.filter((values) => values.original[i] !== undefined && values.original[i] === values.revised[j]).length;
@@ -1328,6 +1329,8 @@ export interface TaggedTreeConstructionOptions {
    * with (#1740).
    */
   onBodyAlignmentKeys?: (original: readonly string[], revised: readonly string[]) => void;
+  /** Among equally long alignments, prefer those that pair no section break with a blank line. */
+  preferSectionBreaks?: boolean;
   /** Emit direct-formatting revisions. Default: true. */
   detectFormatChanges?: boolean;
   /** Classify equal-content side-only nodes as moves. Default: true. */
@@ -1358,7 +1361,7 @@ type ResolvedTaggedTreeConstructionOptions = Required<Pick<
   | 'detectFormatChanges'
   | 'detectMoves'
   | 'revisionAttributionRanges'
->> & Pick<TaggedTreeConstructionOptions, 'onBodyAlignmentKeys'>;
+>> & Pick<TaggedTreeConstructionOptions, 'onBodyAlignmentKeys' | 'preferSectionBreaks'>;
 
 function constructBoth(
   original: WmlElement,
@@ -1400,6 +1403,7 @@ function constructBoth(
     originalNumberingIdentities,
     revisedNumberingIdentities,
     cellKeys,
+    options.preferSectionBreaks,
   );
   const children: TaggedNode[] = [];
   const emitAlignedPair = (left: WmlElement, right: WmlElement): void => {
@@ -1998,6 +2002,7 @@ export function constructTaggedTree(
     detectMoves: options.detectMoves ?? true,
     revisionAttributionRanges: options.revisionAttributionRanges ?? [],
     onBodyAlignmentKeys: options.onBodyAlignmentKeys,
+    preferSectionBreaks: options.preferSectionBreaks,
   };
   const numberingEnabled = options.numberingEnabled ?? true;
   const originalNumberingIdentities = computeNumberingIdentities(

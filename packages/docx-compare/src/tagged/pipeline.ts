@@ -247,6 +247,8 @@ export interface StandaloneTaggedPackageOptions {
   onOriginalBookmarkRenames?: (renames: ReadonlyMap<string, string>) => void;
   /** @internal The keys the body's children are aligned by (#1740). */
   onBodyAlignmentKeys?: (original: readonly string[], revised: readonly string[]) => void;
+  /** @internal See `TaggedTreeConstructionOptions.preferSectionBreaks`. */
+  preferSectionBreaks?: boolean;
   /** @internal Original header/footer parts whose `mc:Ignorable` list was aligned with the revised part's (#1984). */
   respelledStoryParts?: ReadonlySet<string>;
   /** @internal First package-wide ID available to generated comparison revisions. */
@@ -679,6 +681,7 @@ async function buildTaggedPackage(
       minimumRevisionId: options.minimumRevisionId,
       guardTableTopology: options.guardTableTopology ?? true,
       onBodyAlignmentKeys: options.onBodyAlignmentKeys,
+      preferSectionBreaks: options.preferSectionBreaks,
     });
     return {
       taggedOriginalXml,
@@ -1262,6 +1265,8 @@ export interface AtomizerOptions {
   onOriginalBookmarkRenames?: StandaloneTaggedPackageOptions['onOriginalBookmarkRenames'];
   /** @internal The keys the body's children are aligned by (#1740). */
   onBodyAlignmentKeys?: StandaloneTaggedPackageOptions['onBodyAlignmentKeys'];
+  /** @internal Set for the second attempt; see `compareAdmittedDocuments`. */
+  preferSectionBreaks?: boolean;
   /** @internal Original header/footer parts whose `mc:Ignorable` list was aligned with the revised part's (#1984). */
   respelledStoryParts?: StandaloneTaggedPackageOptions['respelledStoryParts'];
   /** @internal Test seam for exercising fail-safe publication without malformed fixtures. */
@@ -1957,6 +1962,7 @@ async function compareDocumentsTaggedCore(
     bookmarkNameReservations,
     onOriginalBookmarkRenames: options.onOriginalBookmarkRenames,
     onBodyAlignmentKeys: options.onBodyAlignmentKeys,
+    preferSectionBreaks: options.preferSectionBreaks,
     respelledStoryParts: options.respelledStoryParts,
     minimumRevisionId,
     guardTableTopology,
@@ -2733,6 +2739,45 @@ async function planElision(
   }
 }
 
+/** Whether a paragraph of the body ends a section, as in every document with more than one. */
+async function hasSectionBreak(document: Buffer): Promise<boolean> {
+  return countSections(await (await DocxArchive.load(document)).getDocumentXml()) > 1;
+}
+
+/**
+ * {@link compareAlignedDocuments}, with a second attempt for a redline that
+ * fails the publication checks. An unchanged section break can be aligned with
+ * a blank line that was added before it. It is then tracked as removed and
+ * added, and its header references move on Reject All, which the checks
+ * refuse. The second attempt aligns breaks with breaks where that is as good.
+ *
+ * It is not the first attempt because it can also make a redline worse: the
+ * edit in a table above the break is then tracked by replacing the table. What
+ * the first attempt publishes therefore stays as it is. When the second fails
+ * too, the first refusal stands.
+ * @internal
+ */
+export async function compareAdmittedDocuments(
+  original: Buffer,
+  revised: Buffer,
+  options: AtomizerOptions,
+  dateless: boolean,
+  admitted: AdmittedComparisonInputs,
+): Promise<TaggedCompareResult> {
+  try {
+    return await compareAlignedDocuments(original, revised, options, dateless, admitted);
+  } catch (refusal) {
+    if (!(refusal instanceof TaggedPublicationSafetyError) ||
+        !await hasSectionBreak(original) || !await hasSectionBreak(revised)) throw refusal;
+    countOperation('alignment.sectionBreakAttempt');
+    try {
+      return await compareAlignedDocuments(original, revised, { ...options, preferSectionBreaks: true }, dateless, admitted);
+    } catch {
+      throw refusal;
+    }
+  }
+}
+
 /**
  * The comparison for inputs that have already passed admission, recording
  * degradations. compareDocuments calls it after admitting its inputs itself,
@@ -2745,7 +2790,7 @@ async function planElision(
  * When the runs cannot be put back exactly, the full documents are compared.
  * @internal
  */
-export async function compareAdmittedDocuments(
+async function compareAlignedDocuments(
   original: Buffer,
   revised: Buffer,
   options: AtomizerOptions,
