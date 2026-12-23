@@ -423,7 +423,7 @@
       ],
       "sha256": "a3edb3f57f97e9e88dc0028e04b5e05ef5ec60b2fda915c2b53bc2c86d24b5a8"
     },
-    "expected": "proofFailure:acceptText"
+    "expected": "success"
   },
   {
     "id": "nhs-subcontract-full-2024-to-2025",

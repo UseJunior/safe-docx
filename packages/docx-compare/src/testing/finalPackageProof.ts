@@ -29,17 +29,22 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   assertRevisionFidelity,
+  parseXml,
   readRevisionFidelityParts,
   RevisionFidelityViolation,
+  serializeXml,
   type RevisionFidelityParts,
 } from '@usejunior/docx-core';
+import { acceptChanges, rejectChanges } from '@usejunior/docx-core/testing';
 import type { CompareOptions, UnrepresentedChange } from '../compare-types.js';
 import { DEFAULT_COMPARE_REVISION_GROUPING } from '../compare-types.js';
 import { compareDocumentsAtomizer } from '../tagged/pipeline.js';
 import { renameBookmarkTargetsInXml } from '../tagged/bookmarkProjectionCompatibility.js';
 import { resolveEffectiveStoryBindings } from '../tagged/effectiveStoryBindings.js';
 import { alignEvenAndOddHeaders } from '../tagged/evenAndOddHeadersAlignment.js';
+import { stampSurvivingMarkProperties } from '../tagged/paragraphPropertyParity.js';
 import { settingsXmlFromParts } from '../tagged/settingsPart.js';
+import { parseDocumentXml, serializeToXml } from '../tagged/xmlToWmlElement.js';
 import { normalizeVolatilePagerefCachesForComparison } from '../fieldComparisonSemantics.js';
 import {
   acceptAllChanges,
@@ -124,6 +129,20 @@ function unwrapEmptyHyperlinks(xml: string): string {
   if (!xml.includes('<w:hyperlink')) return xml;
   return xml.replace(HYPERLINK_PATTERN, (whole, inner: string | undefined) =>
     inner !== undefined && VISIBLE_INLINE_CONTENT.test(inner) ? whole : inner ?? '');
+}
+
+/**
+ * `xml` with the properties each merged paragraph has in Word: those of the
+ * mark that survives. Both acceptors keep the first paragraph's instead. The
+ * proof compares no paragraph properties, but it knows a contents entry, whose
+ * page number is a live field and not text, by the paragraph's style. Read from
+ * a removed paragraph, that style can make the same page number text on one
+ * side only (seriesseedfi-sha-no-investors-2020-to-2021, #2017).
+ */
+function withSurvivingContentsStyles(xml: string, side: 'accept' | 'reject'): string {
+  if (!/PAGEREF/iu.test(xml)) return xml;
+  const root = parseDocumentXml(xml);
+  return stampSurvivingMarkProperties(root, side) ? serializeToXml(root) : xml;
 }
 
 function normalizeForProof(
@@ -247,15 +266,17 @@ export async function finalPackageProofFailures(
     if (noteSeparator) permitted.add(`reject ${noteSeparator.partPath}#${noteSeparator.type}`);
   }
   for (const acceptor of acceptors) {
+    const checkFormatting = acceptor === 'core' && (options.checkFormatting ?? false);
     try {
       assertRevisionFidelity({ source, intended, output: result }, {
-        ...(acceptor === 'comparison'
-          ? {
-              project: (xml: string, side: 'accept' | 'reject') =>
-                side === 'accept' ? acceptAllChanges(xml) : rejectAllChanges(xml),
-              checkFormatting: false,
-            }
-          : { checkFormatting: options.checkFormatting ?? false }),
+        project: (xml, side) => {
+          const read = checkFormatting ? xml : withSurvivingContentsStyles(xml, side);
+          if (acceptor === 'comparison') return side === 'accept' ? acceptAllChanges(read) : rejectAllChanges(read);
+          const document = parseXml(read);
+          if (side === 'accept') acceptChanges(document); else rejectChanges(document);
+          return serializeXml(document);
+        },
+        checkFormatting,
         normalizeXml: (xml, side) => normalizeForProof(xml, side, options.bookmarkRenames),
         normalizeText: normalizeLayoutPreservingText,
         resolveStoryBindings: storyBindings,

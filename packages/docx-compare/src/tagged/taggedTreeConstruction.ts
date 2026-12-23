@@ -16,7 +16,7 @@ import {
   type RevisionIdState,
 } from '@usejunior/docx-core/revisions';
 import { computeNumberingIdentities, numberingListMembership } from './numberingIntegration.js';
-import { detectParagraphJoins } from './paragraphJoinDetection.js';
+import { detectParagraphJoins, type ParagraphJoinGroup } from './paragraphJoinDetection.js';
 import { rowShape } from './tableTopologyGuard.js';
 import { isBlockContainer } from './blockContainer.js';
 import {
@@ -55,6 +55,7 @@ import {
 } from './taggedTree.js';
 import { recordDegradation } from '../degradations.js';
 import { GENERATED_NAME_PREFIX } from './bookmarkProjectionCompatibility.js';
+import { isTocParagraphStyle } from '../fieldComparisonSemantics.js';
 import { appendAll } from '@usejunior/docx-core';
 import { currentTimeBudget } from '../timeBudget.js';
 import { anchorLcsPairs, internKeys, preferenceIsUniform } from './anchorAlignment.js';
@@ -539,6 +540,218 @@ function contentConsistentRunAnchors(
       return true;
     });
   };
+}
+
+/** Whether two side-only siblings at the same place in an equal-count gap can be the same element, edited. */
+function samePositionIdentity(left: WmlElement, right: WmlElement): boolean {
+  return (left.namespaceURI ?? '') === (right.namespaceURI ?? '') &&
+    (left.localName ?? left.tagName) === (right.localName ?? right.tagName) &&
+    semanticAttributeSignature(left) === semanticAttributeSignature(right) &&
+    (contentChildren(left).length > 0 || contentChildren(right).length > 0) &&
+    canRecursivelyAlignContent(left, right) &&
+    (left.localName !== 'r' || (
+      left.textContent === right.textContent &&
+      left.getElementsByTagNameNS(
+        'http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'fldChar',
+      ).length === 0 &&
+      right.getElementsByTagNameNS(
+        'http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'fldChar',
+      ).length === 0 &&
+      left.getElementsByTagNameNS(
+        'http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'instrText',
+      ).length === 0 &&
+      right.getElementsByTagNameNS(
+        'http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'instrText',
+      ).length === 0
+    ));
+}
+
+/** Siblings of both documents from `originalStart`/`revisedStart` up to the ends, between two aligned pairs. */
+interface SiblingGap { originalStart: number; originalEnd: number; revisedStart: number; revisedEnd: number }
+interface FieldBoundary { index: number; type: 'begin' | 'end' }
+
+function fieldCharacterTypes(element: WmlElement): Array<string | null> {
+  return Array.from(element.getElementsByTagNameNS(WML_NAMESPACE, 'fldChar'), (field) =>
+    field.getAttributeNS(WML_NAMESPACE, 'fldCharType'));
+}
+
+/**
+ * The paragraph that opens a complex field the siblings from `start` to `end`
+ * do not close (`begin`), or closes one they do not open (`end`), when they
+ * cross exactly one field boundary. A boundary inside a table or block
+ * container is left to the comparison of that element's own children.
+ */
+function fieldBoundaryParagraph(siblings: readonly WmlElement[], start: number, end: number): FieldBoundary | undefined {
+  const open: number[] = [];
+  const closing: number[] = [];
+  for (let index = start; index < end; index++) {
+    for (const type of fieldCharacterTypes(siblings[index]!)) {
+      if (type === 'begin') open.push(index);
+      else if (type === 'end' && open.pop() === undefined) closing.push(index);
+    }
+  }
+  if (open.length + closing.length !== 1) return undefined;
+  const index = open[0] ?? closing[0]!;
+  return siblings[index]!.localName === 'p' ? { index, type: open.length ? 'begin' : 'end' } : undefined;
+}
+
+/** The sibling outside `start` to `end` that holds the other end of the field crossing that boundary. */
+function otherFieldEnd(
+  siblings: readonly WmlElement[], start: number, end: number, type: FieldBoundary['type'],
+): number | undefined {
+  const [step, opposite] = type === 'begin' ? [1, 'end'] : [-1, 'begin'];
+  let nested = 0;
+  for (let index = type === 'begin' ? end : start - 1; index >= 0 && index < siblings.length; index += step) {
+    const types = fieldCharacterTypes(siblings[index]!);
+    for (const found of type === 'begin' ? types : types.reverse()) {
+      if (found === type) nested++;
+      else if (found === opposite && nested-- === 0) return index;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Whether a paragraph's page number is read as its live field, which its style
+ * decides: once per style the paragraph has, or had before a tracked change.
+ */
+function contentsStyleReadings(paragraph: WmlElement): boolean[] {
+  const pPr = childElements(paragraph).find((child) => child.localName === 'pPr');
+  const previous = pPr && childElements(pPr).find((child) => child.localName === 'pPrChange');
+  const properties = [pPr, previous && childElements(previous).find((child) => child.localName === 'pPr')];
+  return properties.slice(0, previous ? 2 : 1).map((element) => isTocParagraphStyle(
+    element && childElements(element).find((child) => child.localName === 'pStyle')?.getAttributeNS(WML_NAMESPACE, 'val')));
+}
+
+/**
+ * Whether one redline paragraph can stand for both: as for any other pair, one
+ * pending mark insertion cannot be published for two marks that disagree. A
+ * paragraph with a page reference also needs one reading of it, since Reject
+ * All keeps the revised style when formatting is not compared.
+ */
+function canShareFieldParagraph(left: WmlElement, right: WmlElement, detectFormatChanges: boolean): boolean {
+  if (!canRecursivelyAlignContent(left, right)) return false;
+  const holdsPageReference = [left, right].some((paragraph) =>
+    Array.from(paragraph.getElementsByTagNameNS(WML_NAMESPACE, 'instrText'))
+      .some((instruction) => /PAGEREF/iu.test(instruction.textContent ?? '')));
+  if (!holdsPageReference) return true;
+  const [before, after] = [contentsStyleReadings(left), contentsStyleReadings(right)];
+  const uniform = (readings: readonly boolean[]): boolean => readings.every((reading) => reading === readings[0]);
+  return detectFormatChanges ? uniform(before) && uniform(after) : uniform([...before, ...after]);
+}
+
+/**
+ * The two paragraphs of `gap` that open, or close, one field, as the gap would
+ * pair them: not across a pair of `containers`, given by offset into the gap,
+ * since pairs stay in document order on both sides.
+ */
+function fieldBoundaryPair(
+  original: readonly WmlElement[],
+  revised: readonly WmlElement[],
+  gap: SiblingGap,
+  containers: ReadonlyArray<[number, number]>,
+  detectFormatChanges: boolean,
+): { left: number; right: number; type: FieldBoundary['type'] } | undefined {
+  const left = fieldBoundaryParagraph(original, gap.originalStart, gap.originalEnd);
+  const right = fieldBoundaryParagraph(revised, gap.revisedStart, gap.revisedEnd);
+  if (!left || !right || left.type !== right.type ||
+      !canShareFieldParagraph(original[left.index]!, revised[right.index]!, detectFormatChanges)) return undefined;
+  const crossed = containers.some(([i, j]) =>
+    (i < left.index - gap.originalStart) !== (j < right.index - gap.revisedStart));
+  return crossed ? undefined : { left: left.index, right: right.index, type: left.type };
+}
+
+/** The gap between two aligned pairs that holds both siblings, or undefined when no one gap does. */
+function gapAround(
+  anchors: ReadonlyArray<[number, number]>, left: number, right: number, originalLength: number, revisedLength: number,
+): SiblingGap | undefined {
+  const next = anchors.findIndex(([i, j]) => i >= left || j >= right);
+  const [originalEnd, revisedEnd] = next < 0 ? [originalLength, revisedLength] : anchors[next]!;
+  const previous = next < 0 ? anchors[anchors.length - 1] : anchors[next - 1];
+  const gap = { originalStart: previous ? previous[0] + 1 : 0, originalEnd, revisedStart: previous ? previous[1] + 1 : 0, revisedEnd };
+  return left >= gap.originalStart && left < originalEnd && right >= gap.revisedStart && right < revisedEnd ? gap : undefined;
+}
+
+/**
+ * The part of `gap` that holds both siblings once the gap is cut at its split
+ * and merged paragraphs, or undefined when no one part does.
+ */
+function partAround(
+  gap: SiblingGap, joins: ReadonlyArray<ParagraphJoinGroup>, left: number, right: number,
+): SiblingGap | undefined {
+  let { originalStart, revisedStart } = gap;
+  for (const join of [...joins, undefined]) {
+    const originalEnd = join ? gap.originalStart + join.originalStart : gap.originalEnd;
+    const revisedEnd = join ? gap.revisedStart + join.revisedStart : gap.revisedEnd;
+    if (left < originalEnd || right < revisedEnd) {
+      return left >= originalStart && left < originalEnd && right >= revisedStart && right < revisedEnd
+        ? { originalStart, originalEnd, revisedStart, revisedEnd }
+        : undefined;
+    }
+    if (join) {
+      originalStart = originalEnd + join.originalCount;
+      revisedStart = revisedEnd + join.revisedCount;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * `containers`, the pairs of a gap given by offset into it, plus the two
+ * paragraphs that open, or close, one field whose other end is paired too.
+ * Left unpaired, the redline holds a deleted and an inserted `begin` for one
+ * unrevised `end`. Each projection still nests, but Word pairs field
+ * characters across the whole redline before it resolves revisions, so its
+ * Reject All left the original contents table as text with the field code
+ * showing (#2017). Paired, the field stays one field and only what changed
+ * inside it is tracked.
+ *
+ * The other end is paired when `anchors`, the aligned siblings around the
+ * gaps, holds it, or when its own gap pairs it: by position from the start of
+ * an equal-count gap for as long as the siblings match, and by this same rule
+ * in what remains. `joinsIn` finds the split and merged paragraphs at which a
+ * gap is cut first; each part then pairs on its own. If it is tracked as deleted and inserted, so is this end.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+ */
+function withFieldBoundaryPair(
+  original: readonly WmlElement[],
+  revised: readonly WmlElement[],
+  gap: SiblingGap,
+  containers: Array<[number, number]>,
+  anchors: ReadonlyArray<[number, number]>,
+  detectFormatChanges: boolean,
+  joinsIn: (gap: SiblingGap) => ParagraphJoinGroup[],
+): Array<[number, number]> {
+  const boundary = fieldBoundaryPair(original, revised, gap, containers, detectFormatChanges);
+  if (!boundary) return containers;
+  const farLeft = otherFieldEnd(original, gap.originalStart, gap.originalEnd, boundary.type);
+  const farRight = otherFieldEnd(revised, gap.revisedStart, gap.revisedEnd, boundary.type);
+  if (farLeft === undefined || farRight === undefined) return containers;
+  const farIsPaired = (): boolean => {
+    if (!canShareFieldParagraph(original[farLeft]!, revised[farRight]!, detectFormatChanges)) return false;
+    if (anchors.some(([i, j]) => i === farLeft && j === farRight)) return true;
+    const whole = gapAround(anchors, farLeft, farRight, original.length, revised.length);
+    const far = whole && partAround(whole, joinsIn(whole), farLeft, farRight);
+    if (!far) return false;
+    if (far.originalEnd - far.originalStart === far.revisedEnd - far.revisedStart) {
+      while (far.originalStart < far.originalEnd &&
+          samePositionIdentity(original[far.originalStart]!, revised[far.revisedStart]!)) {
+        if (far.originalStart === farLeft || far.revisedStart === farRight) {
+          return far.originalStart === farLeft && far.revisedStart === farRight;
+        }
+        far.originalStart++;
+        far.revisedStart++;
+      }
+    }
+    const pair = fieldBoundaryPair(original, revised, far, blockContainerPairs(
+      original.slice(far.originalStart, far.originalEnd), revised.slice(far.revisedStart, far.revisedEnd),
+    ), detectFormatChanges);
+    return pair?.left === farLeft && pair.right === farRight;
+  };
+  if (!farIsPaired()) return containers;
+  const pair: [number, number] = [boundary.left - gap.originalStart, boundary.right - gap.revisedStart];
+  return [...containers, pair].sort(([a], [b]) => a - b);
 }
 
 /** The complex field that spans each sibling, by index: its instruction and the index it starts at. */
@@ -1195,6 +1408,16 @@ function constructBoth(
       revisedNumberingIdentities,
     ));
   };
+  // A split or merge pairs one paragraph with several. It is recorded as a
+  // relation over the side-only members (#873); markdoc attribution ranges
+  // keep the plain path because their provenance is node-based.
+  const joinsIn = (gap: SiblingGap): ParagraphJoinGroup[] => options.revisionAttributionRanges.length > 0
+    ? []
+    : detectParagraphJoins(
+      originalChildren.slice(gap.originalStart, gap.originalEnd),
+      revisedChildren.slice(gap.revisedStart, gap.revisedEnd),
+      (left, right) => constructBoth(left, right, options, originalNumberingIdentities, revisedNumberingIdentities),
+    );
   const emitPlainGap = (originalEnd: number, revisedEnd: number): void => {
     // Content-control property elements are singletons under w:sdt, so pair
     // them by name whatever the gap lengths: an added w:sdtEndPr must not turn
@@ -1216,27 +1439,6 @@ function constructBoth(
       ...originalChildren.slice(oi, originalEnd),
       ...revisedChildren.slice(ri, revisedEnd),
     ].some((element) => isTableRow(element) && isLegacyRow(element));
-    const samePositionIdentity = (left: WmlElement, right: WmlElement): boolean =>
-      (left.namespaceURI ?? '') === (right.namespaceURI ?? '') &&
-      (left.localName ?? left.tagName) === (right.localName ?? right.tagName) &&
-      semanticAttributeSignature(left) === semanticAttributeSignature(right) &&
-      (contentChildren(left).length > 0 || contentChildren(right).length > 0) &&
-      canRecursivelyAlignContent(left, right) &&
-      (left.localName !== 'r' || (
-        left.textContent === right.textContent &&
-        left.getElementsByTagNameNS(
-          'http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'fldChar',
-        ).length === 0 &&
-        right.getElementsByTagNameNS(
-          'http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'fldChar',
-        ).length === 0 &&
-        left.getElementsByTagNameNS(
-          'http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'instrText',
-        ).length === 0 &&
-        right.getElementsByTagNameNS(
-          'http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'instrText',
-        ).length === 0
-      ));
     // Rows with the same skeleton never pair by position alone: in an
     // equal-count gap they pair through the gap's similarity pairing, so one
     // confident edit beside an inserted row is not split into two mediocre
@@ -1314,13 +1516,22 @@ function constructBoth(
     // gap matcher: that interleaves one source field with multiple revised
     // fields and produces projection-invalid partial complexes. A gap holding
     // a field, whole or in part, pairs only its same-identity block
-    // containers (#1459), each diffed child by child through this same guard.
+    // containers (#1459), each diffed child by child through this same guard,
+    // and the two paragraphs that open or close one shared field.
     // A field crossing a container boundary is then tracked as the deletion
     // and insertion of the paragraphs holding its halves, which the
     // serializer keeps deleted as one field (#1462), and the container is
     // not churned whole around it.
     const similarityPairs = gapElements.some((element) => !fieldsCompleteWithin(element) || holdsFieldControl(element))
-      ? blockContainerPairs(originalGap, revisedGap)
+      ? withFieldBoundaryPair(
+        originalChildren,
+        revisedChildren,
+        { originalStart: gapOriginalStart, originalEnd, revisedStart: gapRevisedStart, revisedEnd },
+        blockContainerPairs(originalGap, revisedGap),
+        pairs,
+        options.detectFormatChanges ?? true,
+        joinsIn,
+      )
       : similarParagraphPairs(
         originalGap,
         revisedGap,
@@ -1374,16 +1585,7 @@ function constructBoth(
     while (ri < revisedEnd) children.push({ tag: 'revised', node: revisedChildren[ri++]!, children: [], opaque: true });
   };
   const emitGap = (originalEnd: number, revisedEnd: number): void => {
-    // A split or merge pairs one paragraph with several. Record it as a
-    // relation over the side-only members (#873); markdoc attribution ranges
-    // keep the plain path because their provenance is node-based.
-    const joins = options.revisionAttributionRanges.length > 0
-      ? []
-      : detectParagraphJoins(
-        originalChildren.slice(oi, originalEnd),
-        revisedChildren.slice(ri, revisedEnd),
-        (left, right) => constructBoth(left, right, options, originalNumberingIdentities, revisedNumberingIdentities),
-      );
+    const joins = joinsIn({ originalStart: oi, originalEnd, revisedStart: ri, revisedEnd });
     const gapOriginalStart = oi;
     const gapRevisedStart = ri;
     for (const group of joins) {
