@@ -450,19 +450,39 @@ function entryMap(entries: NoteEntry[]): Map<string, Element> {
   return new Map(entries.map((entry) => [entry.id, entry.element]));
 }
 
+/** Ids of the notes of one kind cited in the main story or in a note. A part that does not parse adds none. */
+async function citedNoteIds(archive: DocxArchive, kind: 'footnote' | 'endnote'): Promise<Set<string>> {
+  const cited = new Set<string>();
+  for (const path of ['word/document.xml', ...NOTE_PARTS.map((note) => note.path)]) {
+    const xml = await archive.getFile(path);
+    if (!xml?.includes(`${kind}Reference`)) continue;
+    let story: Document;
+    try { story = parseXml(xml); } catch (error) { rethrowIfAborting(error); continue; }
+    for (const citation of Array.from(story.getElementsByTagNameNS(OOXML.W_NS, `${kind}Reference`))) {
+      const id = canonicalNoteId(citation.getAttributeNS(OOXML.W_NS, 'id') ?? '');
+      if (id !== undefined) cited.add(id);
+    }
+  }
+  return cited;
+}
+
 /**
- * Ids of the reserved note entries a document cites. No citation should lead
- * to one: it shows the entry in place of the text of a note.
- *
- * @conformance ECMA-376 edition 5, Part 1 § 17.18.33
+ * Citations of an input that lead to no note of its own: the entry is reserved
+ * or missing. They have no text to lose. An unreadable part vouches for none.
  */
-function citedReservedIds(documentXml: string, kind: 'footnote' | 'endnote', entries: readonly NoteEntry[]): Set<string> {
-  const reserved = new Set(entries.filter(({ element }) => isReservedNoteEntry(element)).map(({ id }) => id));
-  const name = `${kind}Reference`;
-  if (reserved.size === 0 || !documentXml.includes(name)) return new Set();
-  return new Set(Array.from(parseXml(documentXml).getElementsByTagNameNS(OOXML.W_NS, name))
-    .map((citation) => canonicalNoteId(citation.getAttributeNS(OOXML.W_NS, 'id') ?? ''))
-    .filter((id): id is string => id !== undefined && reserved.has(id)));
+async function citationsWithoutNote(archive: DocxArchive, note: typeof NOTE_PARTS[number]): Promise<Set<string>> {
+  const xml = await archive.getFile(note.path);
+  let entries: Map<string, Element>;
+  try {
+    entries = entryMap(xml === null ? [] : inspectNotePart(xml, note.path, note.root, note.entry).entries);
+  } catch (error) {
+    rethrowIfAborting(error);
+    return new Set();
+  }
+  return new Set([...await citedNoteIds(archive, note.storyKind)].filter((id) => {
+    const entry = entries.get(id);
+    return !entry || isReservedNoteEntry(entry);
+  }));
 }
 
 /**
@@ -620,18 +640,17 @@ async function evaluateAncillaryFieldSafetyUnsafe(
       continue;
     }
 
-    const citedReserved = citedReservedIds(resultDocumentXml, note.storyKind, finalInspection.entries);
-    if (citedReserved.size > 0) {
-      // An input that already cites its own reserved entry keeps that citation.
-      const inherited = citedReservedIds(await input.baseArchive.getDocumentXml(), note.storyKind, baseInspection.entries);
-      try {
-        const entries = sourceXml === null ? [] : inspectNotePart(sourceXml, note.path, note.root, note.entry).entries;
-        for (const id of citedReservedIds(await input.mergeSourceArchive.getDocumentXml(), note.storyKind, entries)) inherited.add(id);
-      } catch (error) {
-        rethrowIfAborting(error); // An unreadable part vouches for no citation.
-      }
-      for (const entryId of citedReserved) {
-        if (inherited.has(entryId)) continue;
+    // A citation that leads to a reserved entry shows that entry in place of the
+    // text of a note (ECMA-376 Part 1, ST_FtnEdn), so the text would be lost.
+    const reservedIds = new Set(finalInspection.entries.filter(({ element }) => isReservedNoteEntry(element)).map(({ id }) => id));
+    const citedReserved = reservedIds.size === 0 ? []
+      : [...await citedNoteIds(input.resultArchive, note.storyKind)].filter((id) => reservedIds.has(id));
+    if (citedReserved.length > 0) {
+      const inherited = new Set([
+        ...await citationsWithoutNote(input.baseArchive, note),
+        ...await citationsWithoutNote(input.mergeSourceArchive, note),
+      ]);
+      for (const entryId of citedReserved.filter((id) => !inherited.has(id))) {
         issues.push({
           category: 'canonical_evidence',
           code: 'NOTE_REFERENCE_IDENTITY_UNSAFE',

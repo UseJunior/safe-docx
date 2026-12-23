@@ -196,6 +196,13 @@ describe('reserved footnote entries in a comparison', () => {
       });
     });
 
+    test('does not refuse a citation whose note the original never defined', async () => {
+      const original = await withClauses(kind, [opening, cited, closing], {});
+      const revised = await withClauses(kind, [opening, closing], {}, '1');
+      const { document } = await compareDocuments(original, revised, { author: 'Comparator', date: null });
+      expect(await citedNotes(document, kind, acceptAllChanges)).toEqual([]);
+    });
+
     test('does not refuse a document that already cites its own reserved entry', async () => {
       const citing = await withClauses(kind, [opening, cited, closing], {}, '1');
       const plain = await withClauses(kind, [opening, closing], {}, '1');
@@ -206,23 +213,39 @@ describe('reserved footnote entries in a comparison', () => {
     });
   });
 
-  test('moves an endnote cited from a footnote', async () => {
-    // @conformance ECMA-376 edition 5, Part 1 § 17.11.7
-    const archive = await DocxArchive.load(await withClauses('endnote', [
-      { text: 'The opening clause is the same in both documents' }, { text: 'The seller shall deliver every certificate' },
-    ], { 1: 'Endnote advice' }));
-    const withFootnote = await DocxArchive.load(await withClauses('footnote', [{ text: 'x', note: '2' }], { 2: 'Footnote advice' }));
-    archive.setDocumentXml((await archive.getDocumentXml()).replace('every certificate</w:t></w:r>', 'every certificate</w:t></w:r><w:r><w:footnoteReference w:id="2"/></w:r>'));
-    archive.setFile('word/footnotes.xml', (await withFootnote.getFile('word/footnotes.xml'))!
-      .replace('Footnote advice</w:t></w:r>', 'Footnote advice</w:t></w:r><w:r><w:endnoteReference w:id="1"/></w:r>'));
-    const revised = await DocxArchive.load(await archive.save());
-    revised.setFile('word/endnotes.xml', (await revised.getFile('word/endnotes.xml'))!
-      .replace('w:id="1"', 'w:id="4"').replace('<w:endnote w:id="4"', '<w:endnote w:type="continuationNotice" w:id="1"><w:p/></w:endnote><w:endnote w:id="4"'));
-    await moveNotesOffReservedIds(archive, revised);
-    const endnotes = parseXml((await archive.getFile('word/endnotes.xml'))!).getElementsByTagNameNS(W, 'endnote');
-    const citation = parseXml((await archive.getFile('word/footnotes.xml'))!).getElementsByTagNameNS(W, 'endnoteReference')[0]!;
-    const cited = Array.from(endnotes).find((note) => note.getAttributeNS(W, 'id') === citation.getAttributeNS(W, 'id'));
-    expect(citation.getAttributeNS(W, 'id')).toBe('5');
-    expect(cited?.textContent).toBe('Endnote advice');
+  describe('an endnote cited from a footnote', () => {
+    const texts = ['The opening clause is the same in both documents', 'The seller shall deliver every certificate'];
+
+    /** The second clause cites footnote 2, whose body cites endnote 1. */
+    async function withEndnoteInFootnote(): Promise<DocxArchive> {
+      const archive = await DocxArchive.load(await withClauses('endnote', texts.map((text) => ({ text })), { 1: 'Endnote advice' }));
+      const withFootnote = await DocxArchive.load(await withClauses('footnote', [{ text: 'x', note: '2' }], { 2: 'Footnote advice' }));
+      archive.setDocumentXml((await archive.getDocumentXml()).replace(`${texts[1]}</w:t></w:r>`, `${texts[1]}</w:t></w:r><w:r><w:footnoteReference w:id="2"/></w:r>`));
+      archive.setFile('word/footnotes.xml', (await withFootnote.getFile('word/footnotes.xml'))!
+        .replace('Footnote advice</w:t></w:r>', 'Footnote advice</w:t></w:r><w:r><w:endnoteReference w:id="1"/></w:r>'));
+      return archive;
+    }
+
+    test('moves with its citation', async () => {
+      // @conformance ECMA-376 edition 5, Part 1 § 17.11.7
+      const archive = await withEndnoteInFootnote();
+      const revised = await DocxArchive.load(await withClauses('endnote', [{ text: texts[0]! }], {}, '1'));
+      await moveNotesOffReservedIds(archive, revised);
+      const endnotes = parseXml((await archive.getFile('word/endnotes.xml'))!).getElementsByTagNameNS(W, 'endnote');
+      const citation = parseXml((await archive.getFile('word/footnotes.xml'))!).getElementsByTagNameNS(W, 'endnoteReference')[0]!;
+      const id = citation.getAttributeNS(W, 'id');
+      expect(id).toBe('2');
+      expect(Array.from(endnotes).find((note) => note.getAttributeNS(W, 'id') === id)?.textContent).toBe('Endnote advice');
+    });
+
+    test('is refused when the endnotes part is malformed', async () => {
+      const archive = await withEndnoteInFootnote();
+      archive.setFile('word/endnotes.xml', (await archive.getFile('word/endnotes.xml'))!.replace('</w:endnotes>', '<w:broken></w:endnotes>'));
+      const revised = await withClauses('endnote', [{ text: texts[0]! }], {}, '1');
+      await expect(compareDocuments(await archive.save(), revised, { author: 'Comparator', date: null, errorDetail: 'full' })).rejects.toMatchObject({
+        code: 'ANCILLARY_STORY_UNSAFE',
+        issues: [expect.objectContaining({ code: 'NOTE_REFERENCE_IDENTITY_UNSAFE', locator: expect.objectContaining({ entryId: '1' }) })],
+      });
+    });
   });
 });
