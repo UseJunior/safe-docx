@@ -90,9 +90,9 @@ describe('content read without run divisions (#1979)', () => {
     }
   });
 
-  // Issue #2041. A table 14 deep exhausted the memory when each level was a string inside the next.
   // @conformance ECMA-376 edition 5, Part 1 § 17.4.37
-  test('the signature of nested tables grows with their content, not with their depth', () => {
+  // Tables 14 deep exhausted the memory when each level was a string inside the next (#2041).
+  test('the signature of nested tables grows by the same length with every level', () => {
     const nested = (depth: number, innermost: string): string => {
       const cell = depth === 0 ? innermost : nested(depth - 1, innermost);
       return `<w:tbl><w:tr><w:tc>${cell}<w:p/></w:tc></w:tr></w:tbl>`;
