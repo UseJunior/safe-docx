@@ -1,5 +1,6 @@
 import { OOXML, W } from './namespaces.js';
 import { SafeDocxError } from './errors.js';
+import { assertOutsideDataBoundControl, isInsideDataBoundControl } from './bound_content_control.js';
 import {
   buildRPrChangeElement,
   createRevisionContainer,
@@ -1242,9 +1243,27 @@ export function replaceParagraphTextRange(
     throw new Error(`Invalid range [${start}, ${end}) for paragraph length ${fullText.length}`);
   }
 
-  const { startRunIdx, startOffset, endRunIdx, endOffset } = findOffsetInRuns(runs, start, end);
+  let { startRunIdx, startOffset, endRunIdx, endOffset } = findOffsetInRuns(runs, start, end);
+  // Text inserted right after a data-bound control goes into the next run, so
+  // Word keeps it. Text inserted right before one already lands outside.
+  const nextRun = runs[startRunIdx + 1];
+  if (start === end && nextRun && startOffset === runs[startRunIdx]!.text.length
+    && isInsideDataBoundControl(runs[startRunIdx]!.r.parentNode) && !isInsideDataBoundControl(nextRun.r.parentNode)) {
+    startRunIdx += 1;
+    endRunIdx = startRunIdx;
+    startOffset = 0;
+    endOffset = 0;
+  }
   const startRun = runs[startRunIdx]!;
   const endRun = runs[endRunIdx]!;
+
+  // Word keeps a formatting change inside a data-bound control, but not new text.
+  const newText = typeof replacement === 'string' ? replacement : replacement.map((part) => part.text).join('');
+  if (newText !== fullText.slice(start, end)) {
+    for (const run of runs.slice(startRunIdx, endRunIdx + 1)) {
+      if (run.text.length > 0 || start === end) assertOutsideDataBoundControl(run.r.parentNode);
+    }
+  }
 
   const containerBoundaryError = getContainerBoundaryError(
     runs,

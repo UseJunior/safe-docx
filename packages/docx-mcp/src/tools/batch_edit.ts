@@ -597,6 +597,25 @@ async function executeSteps(
  * batch_edit has no replace or insert logic of its own.
  */
 function executeStepOnDoc(doc: DocxDocument, step: NormalizedStep, ctx?: RevisionContext): void {
+  try {
+    applyStepToDoc(doc, step, ctx);
+  } catch (e: unknown) {
+    if (!isDataBoundRefusal(e)) throw e;
+    throw new SafeDocxError(e.code, `Step '${step.step_id}': ${e.message} No step was applied.`, e.hint);
+  }
+}
+
+function isDataBoundRefusal(e: unknown): e is SafeDocxError {
+  return e instanceof SafeDocxError && e.code === 'DATA_BOUND_CONTENT_CONTROL';
+}
+
+/** Whether the body holds a content control whose text Word takes from custom XML. */
+function hasDataBinding(doc: DocxDocument): boolean {
+  const body = doc.getParagraphs()[0]?.ownerDocument;
+  return !!body && body.getElementsByTagNameNS('*', 'dataBinding').length > 0;
+}
+
+function applyStepToDoc(doc: DocxDocument, step: NormalizedStep, ctx?: RevisionContext): void {
   if (step.operation === 'replace_text') {
     applyReplaceTextToDocument(doc, {
       target_paragraph_id: step.fields.target_paragraph_id as string,
@@ -804,6 +823,14 @@ async function applyBatch(
   // there too, before earlier steps can commit.
   if (!session.aiAuthor && steps.some(step => step.fields.preserve_references)) {
     executeStepsOnDoc(session.doc.fork(), steps, cloneRevisionContext(ctx));
+  } else if (!session.aiAuthor && hasDataBinding(session.doc)) {
+    // A step refused for a data-bound control refuses the whole batch (#1810).
+    // Any other failure is reported by the real run, as in other documents.
+    try {
+      executeStepsOnDoc(session.doc.fork(), steps, cloneRevisionContext(ctx));
+    } catch (e: unknown) {
+      if (isDataBoundRefusal(e)) throw e;
+    }
   }
   const revisionPreflight = await preflightAiRevisionMutation(
     session,
@@ -958,7 +985,8 @@ export async function batchEdit(
     // preview and every step see one document, so a refused batch leaves
     // the session untouched even when other edits arrive meanwhile (#1549).
     const apply = () => applyBatch(manager, session, steps, emptyNumberedPolicy);
-    const hold = emptyNumberedPolicy === 'error' || steps.some(step => step.fields.preserve_references);
+    const hold = emptyNumberedPolicy === 'error' || steps.some(step => step.fields.preserve_references)
+      || hasDataBinding(session.doc);
     return hold ? await manager.holdSession(session, apply) : await apply();
   } catch (e: unknown) {
     if (e instanceof SafeDocxError) {
