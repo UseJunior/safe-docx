@@ -242,11 +242,11 @@ export function stampSurvivingMarkProperties(
 ): boolean {
   const removed = MARK_REMOVED_BY[projection];
   let stamped = false;
+  const paragraphs = Array.from(root.getElementsByTagNameNS(W_NS, 'p')).reverse();
+  const successorsBeforeUnwrapping = new Map(paragraphs.map((paragraph) => [paragraph, findFollowingSiblingParagraph(paragraph)]));
   // The projection unwraps a removed content control before it merges marks, so
   // the control's last paragraph merges into the paragraph after the control.
   // Unwrap here too, or that merge is missed.
-  const paragraphs = Array.from(root.getElementsByTagNameNS(W_NS, 'p')).reverse();
-  const successorsInControl = new Map(paragraphs.map((paragraph) => [paragraph, findFollowingSiblingParagraph(paragraph)]));
   resolveCustomXmlRangeRevisions(root, projection, false);
   // Paragraphs whose merges end at a table or the end of the story, so that no
   // mark after them is known to survive.
@@ -268,7 +268,7 @@ export function stampSurvivingMarkProperties(
       // table may be removed as well, and the merge then ends at a paragraph
       // with other properties than the control's last one.
       withoutSurvivor.add(paragraph);
-      successor = successorsInControl.get(paragraph);
+      successor = successorsBeforeUnwrapping.get(paragraph);
     }
     if (!successor) continue;
     const successorProperties = directChild(successor, 'pPr');
