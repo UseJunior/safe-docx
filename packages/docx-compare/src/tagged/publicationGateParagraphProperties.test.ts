@@ -17,7 +17,7 @@ import type { UnrepresentedChange } from '../compare-types.js';
 import { formatUnrepresentedChangeWarnings, summarizeUnrepresentedChanges } from '../unrepresented-change-warnings.js';
 import { compareSourceProjectedFormattingFidelity } from './formattingFidelity.js';
 import { DocxArchive } from '@usejunior/docx-core';
-import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
+import { buildDocxFromBodyXml, buildDocxWithDefaultHeaderXml } from '../testing/ooxml-fixtures.js';
 import {
   compareDocumentsAtomizer as compareDocumentsAtomizerRedacted,
   evaluateSafetyChecks,
@@ -257,6 +257,69 @@ describe('publication gate: paragraph-property parity (#1493)', () => {
         projection: 'reject', paragraphIndex: 0, properties: ['w:pPr'],
       } }]);
     });
+
+  // Reject All cannot restore header references, so an added header always
+  // leaves a section divergence. The header story accounts for that one, and
+  // the paragraph drift needs its own report (nvca-spa-2024-to-2025).
+  describe('a section divergence beside paragraph drift', () => {
+    type Fidelity = NonNullable<NonNullable<Parameters<typeof compareDocumentsAtomizer>[2]>['taggedTreeFormattingFidelityEvaluator']>;
+    const driftTo = (value: string) => (original: string): string => original.replace(LEFT, `<w:jc w:val="${value}"/>`);
+
+    async function withAddedHeader(original: (xml: string) => string, candidate = (xml: string) => xml) {
+      const evaluator: Fidelity = (originalXml, revisedXml, candidateXml) =>
+        compareSourceProjectedFormattingFidelity(original(originalXml), revisedXml, candidate(candidateXml));
+      return compareDocumentsAtomizer(
+        await buildDocxFromBodyXml(p('Title', LEFT) + p('Body')),
+        await buildDocxWithDefaultHeaderXml(p('Title', LEFT) + p('Body text'), p('A new header')),
+        { ...OPTIONS, taggedTreeFormattingFidelityEvaluator: evaluator },
+      );
+    }
+
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+    test('publishes when the header is tracked and the drift is located', async () => {
+      const result = await withAddedHeader(driftTo('center'));
+      expect(result.unrepresentedChanges).toMatchObject([{ scope: 'formatting', formatting: {
+        projection: 'reject', paragraphIndex: 0, properties: ['alignment'],
+      } }]);
+      const header = (await (await DocxArchive.load(result.document)).getFile('word/header1.xml'))!;
+      expect(acceptAllChanges(header)).toContain('A new header');
+      expect(rejectAllChanges(header)).not.toContain('A new header');
+    });
+
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+    test('refuses when another section property is not reported', async () => {
+      const pageSize = (xml: string): string => xml.replace('</w:sectPr>', '<w:pgSz w:w="9000" w:h="9000"/></w:sectPr>');
+      await expect(withAddedHeader((xml) => pageSize(driftTo('center')(xml)))).rejects.toMatchObject({
+        failedChecks: ['formattingFidelity'],
+        formattingFidelity: { reject: { divergences: expect.arrayContaining([
+          expect.objectContaining({ scope: 'section', property: 'w:pgSz' }),
+          expect.objectContaining({ scope: 'paragraph', paragraphIndex: 0 }),
+        ]) } },
+      });
+    });
+
+    // The first section's title page is listed; the second section's columns are not.
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
+    test('refuses when the only section entry names another section', async () => {
+      const body = (title: string, text: string) => p('Title', LEFT) +
+        `<w:p><w:pPr><w:sectPr>${title}</w:sectPr></w:pPr></w:p>${p(text)}`;
+      const run = async (drift: (xml: string) => string, columns: (xml: string) => string) => compareDocumentsAtomizer(
+        await buildDocxFromBodyXml(body('', 'Body')), await buildDocxFromBodyXml(body('<w:titlePg/>', 'Body text')),
+        { ...OPTIONS, taggedTreeFormattingFidelityEvaluator: (originalXml, revisedXml, candidateXml) =>
+          compareSourceProjectedFormattingFidelity(columns(drift(originalXml)), revisedXml, candidateXml) },
+      );
+      const same = (xml: string) => xml;
+      const columns = (xml: string) => xml.replace(/<w:sectPr\/>(?=<\/w:body>)/u, '<w:sectPr><w:cols w:num="2"/></w:sectPr>');
+      expect((await run(driftTo('center'), same)).unrepresentedChanges).toContainEqual({ scope: 'section', kind: 'changed', sectionIndex: 0 });
+      await expect(run(driftTo('center'), columns)).rejects.toMatchObject({ failedChecks: ['formattingFidelity'] });
+    });
+
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+    test('refuses when Accept All loses formatting', async () => {
+      await expect(withAddedHeader((xml) => xml, (xml) => xml.replace(LEFT, '<w:jc w:val="right"/>')))
+        .rejects.toMatchObject({ failedChecks: ['formattingFidelity'] });
+    });
+  });
 
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('publishes a tracked paragraph-property change and a whole-paragraph deletion between equal properties',

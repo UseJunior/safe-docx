@@ -69,7 +69,7 @@
       ],
       "sha256": "b2c76452fa82dcda72f1fa9f82ba0ce28ea9445441c897f9cb7ac6663930dcab"
     },
-    "expected": "proofFailure:formattingFidelity"
+    "expected": "success"
   },
   {
     "id": "nvca-spa-2025-oct1-to-oct28",
