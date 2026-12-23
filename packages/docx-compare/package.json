@@ -53,6 +53,7 @@
   },
   "files": [
     "dist",
+    "!dist/.tsbuildinfo",
     "!dist/testing",
     "NOTICE"
   ],
