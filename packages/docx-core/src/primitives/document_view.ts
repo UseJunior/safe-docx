@@ -334,9 +334,8 @@ export function getFootnoteMarkersForParagraph(
     for (const child of Array.from(r.childNodes)) {
       if (child.nodeType !== 1) continue;
       const el = child as Element;
-      if (el.namespaceURI !== OOXML.W_NS) continue;
 
-      if (el.localName === W.fldChar) {
+      if (el.namespaceURI === OOXML.W_NS && el.localName === W.fldChar) {
         const typ = getWAttr(el, 'fldCharType') ?? '';
         if (typ === 'begin') fieldState = 1;
         else if (typ === 'separate') fieldState = 2;
@@ -347,7 +346,7 @@ export function getFootnoteMarkersForParagraph(
       if (fieldState === 1) continue; // skip field code
 
       runVisibleLen += runContentVisibleLength(el);
-      if (el.localName === W.footnoteReference) {
+      if (el.namespaceURI === OOXML.W_NS && el.localName === W.footnoteReference) {
         hasFootnoteRef = true;
         const idStr = getWAttr(el, 'id');
         if (idStr) footnoteId = parseInt(idStr, 10);

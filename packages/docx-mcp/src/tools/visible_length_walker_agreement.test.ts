@@ -31,16 +31,27 @@ import { buildParagraphRunLengths } from './read_file.js';
  *
  * The symbol variant adds a w:sym mid-run (after "ta") and a sym-only run
  * (after the footnote reference): each is one character (issue #1046).
+ *
+ * The emoji variant does the same with an emoji, which Word stores in
+ * mc:AlternateContent: two UTF-16 units each. The text box in its last run
+ * holds a paragraph of its own and has no length here (issue #2000).
  */
 type AgreementFixture = {
   name: string;
   paragraphXml: string;
   text: string;
   runLengths: number[];
+  /** The table reader still walks runs its own way for this content. */
+  tableTextDiffers?: boolean;
 };
 
 const SYM = '<w:sym w:font="Wingdings" w:char="F0A8"/>';
 const GLYPH = '\uF0A8';
+const MC = 'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"';
+const SMILE = '\u{1F60A}';
+const EMOJI = `<mc:AlternateContent ${MC}><mc:Choice xmlns:w16se="http://schemas.microsoft.com/office/word/2015/wordml/symex" Requires="w16se">` +
+  `<w16se:symEx w16se:font="Segoe UI Emoji" w16se:char="1F60A"/></mc:Choice><mc:Fallback><w:t>${SMILE}</w:t></mc:Fallback></mc:AlternateContent>`;
+const TEXT_BOX = `<mc:AlternateContent ${MC}><mc:Fallback><w:pict><w:txbxContent><w:p><w:r><w:t>Box</w:t></w:r></w:p></w:txbxContent></w:pict></mc:Fallback></mc:AlternateContent>`;
 
 function paragraphXml(midRunSymbol: string, symbolRun: string): string {
   return '<w:p><w:bookmarkStart w:id="9" w:name="_bk_agree"/>' +
@@ -69,6 +80,13 @@ const FIXTURES: AgreementFixture[] = [
     paragraphXml: paragraphXml(SYM, `<w:r><w:rPr><w:rFonts w:ascii="Wingdings" w:hAnsi="Wingdings"/></w:rPr>${SYM}</w:r>`),
     text: `Alpha\tBeta${GLYPH}\nGa${GLYPH}\tmma\nTail`,
     runLengths: [8, 0, 6, 0, 1, 5, 0, 4],
+  },
+  {
+    name: 'an emoji in mc:AlternateContent (mid-run and in its own run)',
+    paragraphXml: paragraphXml(EMOJI, `<w:r>${EMOJI}${TEXT_BOX}</w:r>`),
+    text: `Alpha\tBeta${SMILE}\nGa${SMILE}\tmma\nTail`,
+    runLengths: [8, 0, 7, 0, 2, 5, 0, 4],
+    tableTextDiffers: true,
   },
 ];
 
@@ -125,7 +143,8 @@ for (const fixture of FIXTURES) {
       { offset: text.indexOf('Ga') + 2, id: 7, display: 1 },
     ]);
 
-    // Table cell text is the paragraph text.
+    // Table cell text is the paragraph text, except for issue #2046.
+    if (fixture.tableTextDiffers) return;
     const [table] = extractTables(documentXml, { rejectMergedCells: false, trimCellText: false }).tables;
     expect(table!.rawRows[0]!.cells[0]!.paragraphs[0]).toBe(text);
   });

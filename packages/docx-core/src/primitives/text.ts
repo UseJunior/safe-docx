@@ -249,13 +249,13 @@ export function visibleLengthForEl(el: Element): number {
 }
 
 export function getDirectContentElements(run: Element): Element[] {
-  // Direct children excluding rPr; preserves unknown nodes without duplicating them on splits.
+  // Every direct child element except rPr, whatever its namespace, so a split
+  // puts each one on exactly one side.
   const out: Element[] = [];
   for (const child of Array.from(run.childNodes)) {
     if (child.nodeType !== 1) continue;
     const el = child as Element;
-    if (el.namespaceURI !== OOXML.W_NS) continue;
-    if (el.localName === W.rPr) continue;
+    if (isW(el, W.rPr)) continue;
     out.push(el);
   }
   return out;
@@ -430,7 +430,7 @@ const DELETABLE_ZERO_LENGTH_LOCALS: ReadonlySet<string> = new Set([
  */
 function runCarriesDeletableContent(run: Element): boolean {
   if (getRunVisibleLength(run) > 0) return true;
-  return getDirectContentElements(run).some((el) => DELETABLE_ZERO_LENGTH_LOCALS.has(el.localName ?? ''));
+  return getDirectContentElements(run).some((el) => el.namespaceURI === OOXML.W_NS && DELETABLE_ZERO_LENGTH_LOCALS.has(el.localName ?? ''));
 }
 
 // Run content a text replacement keeps live, in place. OOXML embedded content
@@ -442,6 +442,10 @@ function runCarriesDeletableContent(run: Element): boolean {
 // after accept-all, or, when it sat alone in its run, drop it untracked
 // (issue #1083). None of these carry visible text length, so a caller-approved
 // text match never covers them — a text replacement must not destroy them.
+// The same goes for every element outside the main namespace that holds no
+// visible text, above all the mc:AlternateContent in which Word stores a text
+// box or shape. One that holds visible text, an emoji, is deleted with the
+// text around it (issue #2000).
 const EMBEDDED_CONTENT_LOCALS: ReadonlySet<string> = new Set([
   W.drawing,
   W.pict,
@@ -465,15 +469,15 @@ function belongsToParagraph(run: Element, paragraph: Element): boolean {
 }
 
 function isEmbeddedContentElement(node: Node): boolean {
-  return (
-    node.nodeType === 1 &&
-    (node as Element).namespaceURI === OOXML.W_NS &&
-    EMBEDDED_CONTENT_LOCALS.has((node as Element).localName ?? '')
-  );
+  if (node.nodeType !== 1) return false;
+  const el = node as Element;
+  return el.namespaceURI === OOXML.W_NS
+    ? EMBEDDED_CONTENT_LOCALS.has(el.localName ?? '')
+    : runContentVisibleLength(el) === 0;
 }
 
 function getEmbeddedContentElements(run: Element): Element[] {
-  return getDirectContentElements(run).filter((el) => EMBEDDED_CONTENT_LOCALS.has(el.localName ?? ''));
+  return getDirectContentElements(run).filter(isEmbeddedContentElement);
 }
 
 export type AddRunProps = {

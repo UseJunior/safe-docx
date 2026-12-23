@@ -1473,6 +1473,100 @@ function paragraphContentSequence(p: Element): string[] {
   return out;
 }
 
+// Word stores a modern text box, with a VML copy for older readers, in
+// mc:AlternateContent. Both copies hold paragraphs of their own.
+const TEXT_BOX =
+  '<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">' +
+  '<mc:Choice xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" Requires="wps">' +
+  '<w:drawing><wps:wsp><wps:txbx><w:txbxContent><w:p><w:r><w:t>Box</w:t></w:r></w:p></w:txbxContent></wps:txbx></wps:wsp></w:drawing></mc:Choice>' +
+  '<mc:Fallback><w:pict><w:txbxContent><w:p><w:r><w:t>Box</w:t></w:r></w:p></w:txbxContent></w:pict></mc:Fallback>' +
+  '</mc:AlternateContent>';
+const EMOJI =
+  '<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">' +
+  '<mc:Choice xmlns:w16se="http://schemas.microsoft.com/office/word/2015/wordml/symex" Requires="w16se"><w16se:symEx w16se:font="Segoe UI Emoji" w16se:char="1F60A"/></mc:Choice>' +
+  '<mc:Fallback><w:t>\u{1F60A}</w:t></mc:Fallback></mc:AlternateContent>';
+
+/** Visible text of the paragraph's own runs, with `[box]` where an mc:AlternateContent stands. */
+function textWithBoxes(p: Element, skipDeleted = true): string {
+  const visit = (node: Node): string => Array.from(node.childNodes).map((child) => {
+    const el = child as Element;
+    if (child.nodeType !== 1 || isWElement(el, W.rPr) || (skipDeleted && isWElement(el, W.del))) return '';
+    if (el.localName === 'AlternateContent') return '[box]';
+    return isWElement(el, W.t) || isWElement(el, 'delText') ? el.textContent ?? '' : visit(el);
+  }).join('');
+  return visit(p);
+}
+
+describe('runs that hold mc:AlternateContent', () => {
+  test('a split leaves the content on one side only', () => {
+    for (const [content, left, right] of [
+      [`${TEXT_BOX}<w:t>Hello</w:t>`, '[box]He', 'llo'],
+      [`<w:t>Hello</w:t>${TEXT_BOX}`, 'He', 'llo[box]'],
+      [`<w:t>He</w:t>${TEXT_BOX}<w:t>llo</w:t>`, 'He', '[box]llo'],
+    ]) {
+      const run = firstParagraph(makeDoc(`<w:p><w:r>${content}</w:r></w:p>`)).firstChild as Element;
+      const split = splitRunAtVisibleOffset(run, 2);
+      expect([textWithBoxes(split.left), textWithBoxes(split.right)]).toEqual([left, right]);
+    }
+  });
+
+  const cases = [
+    ['before the text', `<w:r>${TEXT_BOX}<w:t>The Buyer pays.</w:t></w:r>`, '[box]The Seller pays.', '[box]The Buyer pays.'],
+    ['after the text', `<w:r><w:t>The Buyer pays.</w:t>${TEXT_BOX}</w:r>`, 'The Seller pays.[box]', 'The Buyer pays.[box]'],
+    ['inside the replaced word', `<w:r><w:t>The Buy</w:t>${TEXT_BOX}<w:t>er pays.</w:t></w:r>`, 'The [box]Seller pays.', 'The Buy[box]er pays.'],
+    ['alone in a run inside the replaced word', `<w:r><w:t>The Buy</w:t></w:r><w:r>${TEXT_BOX}</w:r><w:r><w:t>er pays.</w:t></w:r>`, 'The [box]Seller pays.', 'The Buy[box]er pays.'],
+  ] as const;
+  test.each(cases)('a replacement keeps content %s, tracked and untracked', (_name, body, accepted, rejected) => {
+    const untracked = firstParagraph(makeDoc(`<w:p>${body}</w:p>`));
+    replaceParagraphTextRange(untracked, 4, 9, 'Seller');
+    expect(textWithBoxes(untracked)).toBe(accepted);
+
+    const tracked = () => {
+      const doc = makeDoc(`<w:p>${body}</w:p>`);
+      replaceParagraphTextRange(firstParagraph(doc), 4, 9, 'Seller', trackedCtx());
+      return doc;
+    };
+    const edited = tracked();
+    expect(firstParagraph(edited).getElementsByTagName('mc:AlternateContent').length).toBe(1);
+    acceptChanges(edited);
+    expect(textWithBoxes(firstParagraph(edited))).toBe(accepted);
+    const undone = tracked();
+    rejectChanges(undone);
+    expect(textWithBoxes(firstParagraph(undone))).toBe(rejected);
+  });
+
+  test('an emoji counts as text and is replaced with the words around it', () => {
+    const body = `<w:p><w:r><w:t>The Buy</w:t>${EMOJI}<w:t>er pays.</w:t></w:r></w:p>`;
+    const doc = () => makeDoc(body);
+    const beside = doc();
+    expect(getParagraphText(firstParagraph(beside))).toBe('The Buy\u{1F60A}er pays.');
+    replaceParagraphTextRange(firstParagraph(beside), 12, 16, 'owes');
+    expect(getParagraphText(firstParagraph(beside))).toBe('The Buy\u{1F60A}er owes.');
+    expect(firstParagraph(beside).getElementsByTagName('mc:AlternateContent').length).toBe(1);
+
+    const untracked = doc();
+    replaceParagraphTextRange(firstParagraph(untracked), 4, 11, 'Seller');
+    expect(getParagraphText(firstParagraph(untracked))).toBe('The Seller pays.');
+
+    const [accepted, rejected] = [doc(), doc()];
+    for (const tracked of [accepted, rejected]) replaceParagraphTextRange(firstParagraph(tracked), 4, 11, 'Seller', trackedCtx());
+    acceptChanges(accepted);
+    expect(getParagraphText(firstParagraph(accepted))).toBe('The Seller pays.');
+    rejectChanges(rejected);
+    expect(getParagraphText(firstParagraph(rejected))).toBe('The Buy\u{1F60A}er pays.');
+    expect(serialize(rejected)).not.toContain('delText');
+  });
+
+  test('blanking the text keeps the content and its paragraph', () => {
+    for (const ctx of [undefined, trackedCtx()]) {
+      const doc = makeDoc(`<w:p><w:r>${TEXT_BOX}<w:t>Caption</w:t></w:r></w:p><w:p><w:r><w:t>Next</w:t></w:r></w:p>`);
+      replaceParagraphTextRange(firstParagraph(doc), 0, 7, '', ctx);
+      if (ctx) acceptChanges(doc);
+      expect(textWithBoxes(firstParagraph(doc))).toBe('[box]');
+    }
+  });
+});
+
 describe('replaceParagraphTextRange — embedded object preservation', () => {
   test('clean full blanking preserves a drawing-only run between text runs', async () => {
     let p: Element;
