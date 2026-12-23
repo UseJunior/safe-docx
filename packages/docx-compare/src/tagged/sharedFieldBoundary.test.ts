@@ -13,6 +13,7 @@ import { describe, expect, test } from 'vitest';
 import { DocxArchive, parseXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml, completeField, fldChar, instrText } from '@usejunior/docx-core/testing';
 import { compareDocuments } from '../index.js';
+import { finalPackageProofFailures } from '../testing/finalPackageProof.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 
 const VML = { namespaces: { v: 'urn:schemas-microsoft-com:vml' } };
@@ -73,7 +74,9 @@ const MATCHED = new Set(['kept-kept', 'ins-ins', 'del-del']);
 
 async function compare(before: string, after: string, options: { ignoreFormatting?: boolean } = {}): Promise<string> {
   const [original, revised] = [await buildDocxFromBodyXml(before, [], VML), await buildDocxFromBodyXml(after, [], VML)];
-  return documentXml((await compareDocuments(original, revised, { author: 'Comparator', ...options })).document);
+  const { document, unrepresentedChanges } = await compareDocuments(original, revised, { author: 'Comparator', ...options });
+  expect(await finalPackageProofFailures(original, revised, document, { schema: false, unrepresentedChanges })).toEqual([]);
+  return documentXml(document);
 }
 
 /** Every field's two ends are tracked alike, and Accept All and Reject All restore the documents. */
