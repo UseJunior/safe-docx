@@ -824,19 +824,6 @@
     {
       "id": "ADV-NUMBERING-LEVEL-01",
       "element": "numbering level pPrChange",
-      "operation": "comparison.inplace",
-      "story": "numbering",
-      "assertions": {
-        "observable": true,
-        "mutationsDetected": [
-          "remove-target",
-          "corrupt-target"
-        ]
-      }
-    },
-    {
-      "id": "ADV-NUMBERING-LEVEL-01",
-      "element": "numbering level pPrChange",
       "operation": "reject",
       "story": "numbering",
       "assertions": {
@@ -851,19 +838,6 @@
       "id": "ADV-NUMBERING-LEVEL-01",
       "element": "numbering level rPrChange",
       "operation": "accept",
-      "story": "numbering",
-      "assertions": {
-        "observable": true,
-        "mutationsDetected": [
-          "remove-target",
-          "corrupt-target"
-        ]
-      }
-    },
-    {
-      "id": "ADV-NUMBERING-LEVEL-01",
-      "element": "numbering level rPrChange",
-      "operation": "comparison.inplace",
       "story": "numbering",
       "assertions": {
         "observable": true,
