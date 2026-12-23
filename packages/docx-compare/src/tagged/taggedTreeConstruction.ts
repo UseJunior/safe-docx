@@ -9,8 +9,6 @@ import type { RevisionAttributionRange } from '../compare-types.js';
 import { getChangedPropertyNames } from '../propertyNaming.js';
 import { alignKeyedSequences } from '../textAlignment.js';
 import {
-} from '../textSimilarity.js';
-import {
   allocateRevisionId,
   buildSectPrBaseSnapshot,
   createRevisionIdState,
@@ -33,7 +31,7 @@ import {
   type ContentPiece,
   type ContentToken,
 } from './runContent.js';
-import { contentChildren, isWordSaveMarker } from './wordSaveMarkers.js';
+import { contentChildren, isWordSaveId, isWordSaveMarker } from './wordSaveMarkers.js';
 import {
   isTableLevelPropertyElement,
   tableLevelPropertyOf,
@@ -1596,31 +1594,39 @@ function collectMoveCandidates(tree: TaggedNode): {
   };
 }
 
-/** A moved element's signature, and the bookmark names it defines or links to. */
+/** A moved element's signature, and the bookmark names it defines. */
 interface MoveContent {
   signature: string;
   bookmarkNames: string[];
 }
 
 /**
- * What decides whether two elements hold the same content for a move: as
- * {@link contentSignature}, but with bookmark names listed apart and bookmark
- * identifiers left out. Word renumbers those identifiers, and the comparison
- * renames an original-side bookmark that would appear twice in the redline.
+ * What decides whether two places hold the same content. The ids Word writes
+ * on save and the ids of bookmarks do not. Bookmark names are kept apart: the
+ * comparison renames an original-side bookmark that would appear twice in the
+ * redline, and Word keeps the source's own bookmarks when it undoes a move. A
+ * link's target does count, renamed or not, because Word puts the
+ * destination's link back at the source.
+ *
+ * The parts are joined flat, each element with its number of children.
+ * Quoting them inside one another would double every quote at each level and
+ * exhaust memory on a drawing or an equation.
  */
 function moveContent(element: WmlElement): MoveContent {
+  const parts: string[] = [];
   const bookmarkNames: string[] = [];
-  const read = (current: WmlElement): string => {
-    let own = current;
-    if (current.namespaceURI === WML_NAMESPACE && ['bookmarkStart', 'bookmarkEnd', 'hyperlink'].includes(current.localName)) {
-      own = current.cloneNode(false) as WmlElement;
-      const named = current.localName === 'hyperlink' ? ['anchor'] : ['name', 'id'];
-      bookmarkNames.push(current.getAttributeNS(WML_NAMESPACE, named[0]!) ?? '');
-      for (const attribute of named) own.removeAttributeNS(WML_NAMESPACE, attribute);
-    }
-    return JSON.stringify([elementSignature(own), ...contentChildren(current).map(read)]);
+  const read = (current: WmlElement): void => {
+    const bookmark = current.namespaceURI === WML_NAMESPACE &&
+      (current.localName === 'bookmarkStart' || current.localName === 'bookmarkEnd');
+    if (bookmark) bookmarkNames.push(current.getAttributeNS(WML_NAMESPACE, 'name') ?? '');
+    const children = contentChildren(current);
+    parts.push(elementSignature(current, (attribute) => isWordSaveId(attribute) ||
+      (bookmark && attribute.namespaceURI === WML_NAMESPACE && ['id', 'name'].includes(attribute.localName))),
+    String(children.length));
+    children.forEach(read);
   };
-  return { signature: read(element), bookmarkNames };
+  read(element);
+  return { signature: parts.join('\u0001'), bookmarkNames };
 }
 
 /** Whether the source's bookmark names are the destination's, or were renamed by the comparison. */

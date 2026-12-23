@@ -404,7 +404,10 @@ const SIGNATURE_SEPARATOR = '\u0001';
  * `a="x b=y"` and `a="x" b="y"` collapse to the same string — and a false
  * equality here silently passes a wrong projection.
  */
-export function elementSignature(element: WmlElement): string {
+export function elementSignature(
+  element: WmlElement,
+  ignored: (attribute: Attr) => boolean = () => false,
+): string {
   const attrs: Array<[string, string, string]> = [];
   const attributes = element.attributes;
   for (let i = 0; i < attributes.length; i++) {
@@ -413,7 +416,7 @@ export function elementSignature(element: WmlElement): string {
     // Namespace declarations describe the serialization rather than the
     // content, and the writer re-emits them; comparing them would report a
     // difference where the projected content is the same.
-    if (attr.name === 'xmlns' || attr.name.startsWith('xmlns:')) continue;
+    if (attr.name === 'xmlns' || attr.name.startsWith('xmlns:') || ignored(attr)) continue;
     attrs.push([attr.namespaceURI ?? '', attr.localName ?? attr.name, attr.value]);
   }
   attrs.sort((a, b) => (a[0] === b[0] ? compareCodeUnits(a[1], b[1]) : compareCodeUnits(a[0], b[0])));

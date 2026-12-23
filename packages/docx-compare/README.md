@@ -74,7 +74,7 @@ An unknown option value or a non-positive limit throws a `TypeError`.
 - Whole paragraphs and table rows inserted or deleted, cells, nested tables.
 - Moves (`w:moveFrom`/`w:moveTo`) of unchanged content, unless `detectMoves`
   is `false`. Content that moved and also changed, in text or in formatting,
-  is a deletion and an insertion: Word undoes a move with the destination's
+  is a deletion and an insertion, with `ignoreFormatting` as well: Word undoes a move with the destination's
   content, so its Reject All would keep the change.
 - A paragraph split into several or several merged into one, recorded as the
   paragraph mark alone.

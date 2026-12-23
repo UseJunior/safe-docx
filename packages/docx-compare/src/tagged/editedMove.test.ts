@@ -64,12 +64,33 @@ describe('a paragraph that moved and changed', () => {
     expect(paragraphs(rejectAllChanges(result.xml))[1]).toBe(clause('sixty'));
   });
 
-  test('with an unchanged link to a bookmark that moves as well', async () => {
+  test.each([
+    ['the ids Word writes on save', 'w:rsidR="00A1B2C3" w:rsidRDefault="00A1B2C3"', 'w:rsidR="00D4E5F6" w:rsidRDefault="00D4E5F6"'],
+    ['nothing', '', ''],
+  ])('is a move when it changed only in %s', async (_name, before, after) => {
+    const saved = (ids: string) => `<w:p ${ids}><w:r><w:t>${clause('sixty')}</w:t></w:r></w:p>`;
+    expect((await redline(saved(before), saved(after))).moved.from).toBe(clause('sixty'));
+  });
+
+  // Signatures nested in one another once doubled every quote at each level,
+  // and one inserted drawing or equation exhausted memory.
+  test('is compared in little memory when it holds deeply nested content', async () => {
+    const nested = `<w:p>${'<w:smartTag w:element="part">'.repeat(40)}<w:r><w:t>${clause('sixty')}</w:t></w:r>${'</w:smartTag>'.repeat(40)}</w:p>`;
+    expect((await redline(nested, nested)).moved.from).toBe(clause('sixty'));
+  });
+
+  // Word puts the destination's link back at the source, and the original's
+  // bookmark is renamed in the redline: a move would leave the link pointing
+  // at a bookmark Reject All removes, or at the revised target.
+  test.each([
+    ['an unchanged link', 'Payment'],
+    ['a link to another bookmark', 'Invoices'],
+  ])('is no move for %s to a bookmark that moves as well', async (_name, anchor) => {
     const target = `<w:p><w:bookmarkStart w:id="7" w:name="Payment"/><w:r><w:t>${clause('thirty')}</w:t></w:r><w:bookmarkEnd w:id="7"/></w:p>`;
-    const link = '<w:p><w:hyperlink w:anchor="Payment"><w:r><w:t>See the payment clause above.</w:t></w:r></w:hyperlink></w:p>';
-    const result = await redline(target + link, target + link);
-    expect(result.moved.from).toBe(`${clause('thirty')}See the payment clause above.`);
-    expect(result.deleted).toBe('');
+    const link = (to: string) => `<w:p><w:hyperlink w:anchor="${to}"><w:r><w:t>See the payment clause above.</w:t></w:r></w:hyperlink></w:p>`;
+    const result = await redline(target + link('Payment'), target + link(anchor));
+    expect(result.moved.from).toBe(clause('thirty'));
+    expect([result.deleted, result.inserted]).toEqual(['See the payment clause above.', 'See the payment clause above.']);
   });
 
   test.each([
