@@ -144,6 +144,20 @@ describe('an unchanged header or footer whose reference a save renumbered (#1666
       }
     }
 
+    for (const [name, defaultId] of [['is renumbered', undefined], ['has the same reference', 'rId20']] as const) {
+      // @conformance ECMA-376 edition 5, Part 1 § 17.16.22
+      test(`${kind}: a link that leads elsewhere in one section is listed when another section's ${kind} ${name}`, async () => {
+        const sections = (link: string) => [
+          { text: 'One.', stories: [{ kind, text: 'Agreement', id: defaultId }] },
+          { text: 'Two.', stories: [{ kind, text: 'Terms', link, id: 'rId30' }] },
+        ];
+        const { listed } = await compared(
+          await build(sections('https://example.com/one'), FIRST_SAVE),
+          await build(sections('https://example.com/two'), LATER_SAVE));
+        expect(listed).toEqual([{ scope: kind, kind: 'changed', sectionIndex: 1, role: 'default' }]);
+      });
+    }
+
     // The first-page reference is new, and listed; the default one is not.
     // @conformance ECMA-376 edition 5, Part 1 § 17.16.22
     test(`${kind}: a link that leads elsewhere is listed beside an added first-page ${kind}`, async () => {

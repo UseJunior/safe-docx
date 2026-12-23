@@ -27,7 +27,8 @@ import {
   resolveEffectiveStoryBindings,
   type EffectiveStoryBindings,
 } from './effectiveStoryBindings.js';
-import { createResolvedStoryReader, type ResolvedStoryReader } from './storyRelationshipIdentity.js';
+import { createResolvedStoryReader, owningRelationshipsPath, type ResolvedStoryReader } from './storyRelationshipIdentity.js';
+import { removePictureReferences } from './picturePayload.js';
 import { canonicalNode } from './opaquePassthrough.js';
 import { rethrowIfAborting } from '../errors.js';
 import { MC_NAMESPACE } from '../markupCompatibility.js';
@@ -356,17 +357,17 @@ export async function detectUnrepresentedChanges(
  * where the finished redline does not show that story on both sides
  * (`subtractRepresentedPackageChanges`). In a `changed` slot something the
  * markup only names, such as a link's target, differs, and that is reported.
- * So is a slot whose story cannot be resolved, for example because it names a
- * missing part: nothing shows that it is unchanged.
+ * So is a slot with a new reference whose story cannot be resolved, for
+ * example because it names a missing part: nothing shows that it is unchanged.
  *
- * The gate accepts all of a section's header references together, and all of
- * its footer references. Once one of them differs, every slot of that kind is
- * therefore compared, also one whose own reference is the same on both sides.
- * Where none differs the gate has nothing to accept, and a story that changed
- * only through its relationships is not found here (#1993).
+ * A slot whose own reference is the same on both sides is compared too. Its
+ * link can lead elsewhere while the markup stays the same (#1993), and Reject
+ * All then shows the new address. A replaced picture in such a slot is left to
+ * `auditPicturePayloads`, which names the picture.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.10.5
  * @see https://github.com/UseJunior/safe-docx/issues/1984
+ * @see https://github.com/UseJunior/safe-docx/issues/1993
  * @see https://github.com/UseJunior/safe-docx/issues/1666
  */
 export async function respelledStorySlots(
@@ -379,28 +380,35 @@ export async function respelledStorySlots(
   const bindingsOf = async (archive: DocxArchive): Promise<SectPrBinding[]> =>
     auditSectPr(await archive.getDocumentXml(), await archive.getFile('word/_rels/document.xml.rels')).bindings;
   const readStory = createResolvedStoryReader();
-  const storyOf = async (archive: DocxArchive, path: string): Promise<string | undefined> => {
-    const xml = await archive.getFile(path);
-    return xml === null ? undefined : (await readStory(archive, path, normalizedStoryXml(xml)))?.semantic;
+  const storyOf = async (archive: DocxArchive, path: string, pictures: boolean): Promise<string | undefined> => {
+    let xml = await archive.getFile(path);
+    if (xml === null) return undefined;
+    if (!pictures) {
+      const story = parseXml(xml);
+      removePictureReferences(story.documentElement);
+      xml = new XMLSerializer().serializeToString(story);
+    }
+    return (await readStory(archive, path, normalizedStoryXml(xml)))?.semantic;
   };
-  const [originalBindings, revisedBindings] = [await bindingsOf(original), await bindingsOf(revised)];
-  const referencesOf = (bindings: readonly SectPrBinding[], { kind, sectionOrdinal }: SectPrBinding): string =>
-    JSON.stringify(bindings
-      .filter((binding) => binding.kind === kind && binding.sectionOrdinal === sectionOrdinal)
-      .map(({ role, rid, targetPath }) => [role, rid, targetPath])
-      .sort());
-  for (const binding of originalBindings) {
-    const { kind, role, sectionOrdinal, targetPath, rid } = binding;
+  const revisedBindings = await bindingsOf(revised);
+  for (const { kind, role, sectionOrdinal, targetPath, rid } of await bindingsOf(original)) {
     const opposite = revisedBindings.find((candidate) =>
       candidate.kind === kind && candidate.role === role && candidate.sectionOrdinal === sectionOrdinal);
     if (!opposite || listed.some((change) =>
       change.scope === kind && change.role === role && change.sectionIndex === sectionOrdinal)) continue;
-    const respelled = respelledParts.has(targetPath);
-    if (!respelled && referencesOf(originalBindings, binding) === referencesOf(revisedBindings, binding)) continue;
-    const story = await storyOf(original, targetPath);
-    const same = story !== undefined && story === await storyOf(revised, opposite.targetPath);
-    // The gate has nothing to accept for an unchanged slot whose own reference is the same.
-    if (same && !respelled && rid === opposite.rid && targetPath === opposite.targetPath) continue;
+    const settled = rid === opposite.rid && targetPath === opposite.targetPath && !respelledParts.has(targetPath);
+    const before = await storyOf(original, targetPath, !settled);
+    const after = await storyOf(revised, opposite.targetPath, !settled);
+    let same = before !== undefined && before === after;
+    if (settled) {
+      // Unresolved on both sides, the relationships themselves are what is left to compare.
+      if (before === undefined && after === undefined) {
+        const relationships = owningRelationshipsPath(targetPath);
+        same = await original.getFile(relationships) === await revised.getFile(relationships);
+      }
+      // The gate has nothing to accept for an unchanged reference to an unchanged story.
+      if (same) continue;
+    }
     slots[same ? 'alike' : 'changed'].push({ scope: kind, kind: 'changed', sectionIndex: sectionOrdinal, role });
   }
   return slots;
