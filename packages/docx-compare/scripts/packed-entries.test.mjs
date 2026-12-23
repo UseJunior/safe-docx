@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  INSTALL_ARGS, entrySpecifiers, importEveryEntrySource, importUnpublishedEntrySource, isNetworkFailure, retry, testSupportFiles,
+  INSTALL_ARGS, buildLeftovers, entrySpecifiers, importEveryEntrySource, importUnpublishedEntrySource, isNetworkFailure, retry, testSupportFiles,
 } from './packed-entries.mjs';
 
 test('every exports key is an entry, wildcard keys apart', () => {
@@ -32,8 +32,18 @@ test('test files and files under a test-support directory are test support', () 
   const support = [
     'dist/testing/entry.js', 'dist/integration/oracle.d.ts', 'dist/a/testing/b.js.map', 'integration/x.js',
     'dist/fixtures/pr-probe.js', 'dist/benchmark/runner.js', 'benchmarks/run.mjs', 'dist/a.test.js', 'dist/a.test.d.ts.map', 'dist/b.spec.js',
+    'dist/__tests__/e2e/helper.js',
   ];
   assert.deepEqual(testSupportFiles(['dist/index.js', 'dist/integration.js', 'dist/a/testing-notes.js', 'dist/latest.js', 'dist/test.js', ...support]), support);
+});
+
+test('build caches, source maps and files that name a map are build leftovers', () => {
+  const texts = {
+    'dist/.tsbuildinfo': '{}', 'tsconfig.build.tsbuildinfo': '{}', 'dist/a.js.map': '{}', 'dist/a.d.ts.map': '{}',
+    'dist/a.js': 'export {};\n//# sourceMappingURL=a.js.map', 'dist/a.d.ts': 'export {};\n//# sourceMappingURL=a.d.ts.map\n',
+  };
+  const clean = { 'dist/map.js': 'export {};\n', 'dist/b.js': "const text = '//# sourceMappingURL=b.js.map';\n" };
+  assert.deepEqual(buildLeftovers(Object.keys({ ...clean, ...texts }), (file) => ({ ...clean, ...texts })[file]), Object.keys(texts));
 });
 
 test('the unpublished-entry program passes only when the entry file itself is absent', () => {

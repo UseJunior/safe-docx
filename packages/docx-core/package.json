@@ -42,6 +42,7 @@
   },
   "files": [
     "dist",
+    "!dist/.tsbuildinfo",
     "!dist/integration",
     "!dist/testing",
     "NOTICE"
