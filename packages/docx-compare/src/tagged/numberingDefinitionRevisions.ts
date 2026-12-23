@@ -270,9 +270,11 @@ export async function listNumberingDefinitionChanges(
   // An abstract definition is in use when an instance binds it or a numbering
   // style links to it; a difference in an unused definition changes nothing a
   // reader sees, so it is not listed.
+  // Every instance counts here, one with a repeated `w:numId` included.
   const used = new Set<string>();
-  for (const num of comparedNums.values()) {
-    const bound = num ? childValue(num, 'abstractNumId') : undefined;
+  for (const num of children(comparedRoot)) {
+    if (num.namespaceURI !== W || num.localName !== 'num') continue;
+    const bound = childValue(num, 'abstractNumId');
     if (bound !== undefined) used.add(bound);
   }
   for (const [abstractNumId, abstract] of comparedAbstracts) {

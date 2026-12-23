@@ -402,6 +402,12 @@ describe('list definitions that differ between the two documents (#1644)', () =>
       expect(formatUnrepresentedChangeWarnings(changes)[0]).toContain('abstract list definition 1 (w:styleLink)');
     });
 
+    test('lists a level change of a definition whose only instance has a repeated numId', async () => {
+      const body = (indent: string) => abstract('0', lvl('0', `<w:pPr><w:ind w:left="${indent}"/></w:pPr>`), 'AAAA0000') +
+        num('9', bind('0')) + num('9', bind('0'));
+      expect((await run(body('720'), body('1800'))).listed).toEqual(['changed abstractNum 0/0 w:pPr']);
+    });
+
     test('lists duplicated, unbound and rebound instances and every kind of level-override difference', async () => {
       const { changes, listed } = await run(
         abstract('3', lvl('0')) + abstract('4', lvl('0'), 'DDDD0000') + abstract('5', lvl('0'), 'EEEE0000') +

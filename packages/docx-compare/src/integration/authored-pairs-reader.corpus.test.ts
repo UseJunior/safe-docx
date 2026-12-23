@@ -79,7 +79,8 @@ reader('authored corpus pairs read back by LibreOffice', () => {
     const divergence = KNOWN_READER_DIVERGENCES[pair.id];
     if (divergence) {
       test(`${pair.id}: LibreOffice still disagrees (${divergence})`, async () => {
-        const agrees = await readerAgrees(pair).catch(() => false);
+        // Not caught: LibreOffice crashing or saving nothing is a failure, not a known misreading.
+        const agrees = await readerAgrees(pair);
         expect(agrees, 'LibreOffice now agrees: remove the pair from KNOWN_READER_DIVERGENCES').toBe(false);
       }, TIMEOUT_MS);
       continue;

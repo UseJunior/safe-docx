@@ -506,8 +506,8 @@ function childrenForm(host: Element, name: string): string {
  * two documents by its type and `w:styleId`; a duplicated identifier is not
  * listed. `sectionIndex` is 0: a style applies wherever it is referenced.
  *
- * Document defaults that differ, or that one document lacks, are listed
- * first, as one `documentDefaults` entry. The schema allows a change record
+ * Document defaults that differ, or that only one of the two styles parts
+ * holds, are listed first, as one `documentDefaults` entry. The schema allows a change record
  * in them, but Word's Reject All ignores it and LibreOffice crashes on a
  * document that holds one (#2035), so none is written.
  *
