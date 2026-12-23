@@ -72,7 +72,7 @@ Parameters and behavior for each tool are in the [tool reference](https://github
 
 ## Compare Documents From Code
 
-`@usejunior/safe-docx/compare` compares two DOCX files without starting the server. It is an ES module. Use Node 20.16 or later, or 22.3 or later on Node 22: on older versions the comparison runs, but `timeBudgetMs` has no effect and some checks on untrusted input are off.
+`@usejunior/safe-docx/compare` compares two DOCX files without starting the server. It is an ES module. Use 20.16 or later on Node 20, 22.3 or later on Node 22, or any later major version. On Node 18, on Node 21 and on earlier releases of Node 20 and 22 the comparison runs, but `timeBudgetMs` has no effect and the limit on XML nesting depth is not applied.
 
 ```js
 import { readFile, writeFile } from 'node:fs/promises';
@@ -92,9 +92,9 @@ try {
 }
 ```
 
-`redline.docx` is the revised document with the differences as tracked changes. `comparisonErrorInfo` returns `undefined` for any other error, such as the `TypeError` for an unsupported option.
+`redline.docx` is the revised document with tracked changes against the original. Differences that cannot be written as tracked changes are listed in the result's `unrepresentedChanges`, or the comparison throws. For the `TypeError` that an unsupported option throws, `comparisonErrorInfo` returns `undefined`.
 
-The entry also exports `ComparisonError`, `DocumentTooLargeError` and the types of the options and the result. Options, limits and error codes are described in the [`@usejunior/docx-compare` README](https://github.com/UseJunior/safe-docx/blob/main/packages/docx-compare/README.md).
+The entry also exports `ComparisonError`, `DocumentTooLargeError` and the types of the options and the result. Options, limits and error handling are described in the [`@usejunior/docx-compare` README](https://github.com/UseJunior/safe-docx/blob/main/packages/docx-compare/README.md).
 
 ## Not Optimized For
 
