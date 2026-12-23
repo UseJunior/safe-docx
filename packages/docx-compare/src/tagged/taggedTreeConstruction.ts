@@ -541,6 +541,54 @@ function contentConsistentRunAnchors(
   };
 }
 
+/**
+ * The paragraph of a gap that opens a complex field the gap does not close
+ * (`begin`), or closes one it does not open (`end`), when the gap crosses
+ * exactly one field boundary. A boundary inside a table or block container is
+ * left to the comparison of that element's own children.
+ */
+function fieldBoundaryParagraph(gap: readonly WmlElement[]): { index: number; type: 'begin' | 'end' } | undefined {
+  const open: number[] = [];
+  const closing: number[] = [];
+  gap.forEach((element, index) => {
+    for (const field of Array.from(element.getElementsByTagNameNS(WML_NAMESPACE, 'fldChar'))) {
+      const type = field.getAttributeNS(WML_NAMESPACE, 'fldCharType');
+      if (type === 'begin') open.push(index);
+      else if (type === 'end' && open.pop() === undefined) closing.push(index);
+    }
+  });
+  if (open.length + closing.length !== 1) return undefined;
+  const index = open[0] ?? closing[0]!;
+  return gap[index]!.localName === 'p' ? { index, type: open.length ? 'begin' : 'end' } : undefined;
+}
+
+/**
+ * `pairs` plus the two paragraphs that open, or close, a field whose other end
+ * lies outside the gap on both sides and so is shared. Left unpaired, the
+ * redline holds a deleted and an inserted `begin` for one unrevised `end`. Each
+ * projection still nests, but Word pairs field characters across the whole
+ * redline before it resolves revisions, so its Reject All left the original
+ * contents table as text with the field code showing. Paired, the field stays
+ * one field and only what changed inside it is tracked, its code included.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+ */
+function withFieldBoundaryPair(
+  original: readonly WmlElement[],
+  revised: readonly WmlElement[],
+  pairs: Array<[number, number]>,
+): Array<[number, number]> {
+  const left = fieldBoundaryParagraph(original);
+  const right = fieldBoundaryParagraph(revised);
+  if (!left || !right || left.type !== right.type) return pairs;
+  const at = pairs.findIndex(([i]) => i > left.index);
+  const before = at < 0 ? pairs : pairs.slice(0, at);
+  const after = at < 0 ? [] : pairs.slice(at);
+  // Pairs stay in document order on both sides.
+  if (before.some(([, j]) => j >= right.index) || after.some(([, j]) => j <= right.index)) return pairs;
+  return [...before, [left.index, right.index], ...after];
+}
+
 /** The complex field that spans each sibling, by index: its instruction and the index it starts at. */
 function fieldContexts(elements: readonly WmlElement[]): Map<number, { instruction: string; start: number }> {
   const contexts = new Map<number, { instruction: string; start: number }>();
@@ -1291,13 +1339,14 @@ function constructBoth(
     // gap matcher: that interleaves one source field with multiple revised
     // fields and produces projection-invalid partial complexes. A gap holding
     // a field, whole or in part, pairs only its same-identity block
-    // containers (#1459), each diffed child by child through this same guard.
+    // containers (#1459), each diffed child by child through this same guard,
+    // and the two paragraphs that open or close one shared field.
     // A field crossing a container boundary is then tracked as the deletion
     // and insertion of the paragraphs holding its halves, which the
     // serializer keeps deleted as one field (#1462), and the container is
     // not churned whole around it.
     const similarityPairs = gapElements.some((element) => !fieldsCompleteWithin(element) || holdsFieldControl(element))
-      ? blockContainerPairs(originalGap, revisedGap)
+      ? withFieldBoundaryPair(originalGap, revisedGap, blockContainerPairs(originalGap, revisedGap))
       : similarParagraphPairs(
         originalGap,
         revisedGap,

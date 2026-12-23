@@ -877,9 +877,14 @@ async function buildTaggedPackage(
       }
     }
   }
+  // Measured under the same surviving-mark reading as the candidate, so a
+  // source that already holds pending mark revisions is not judged by a
+  // different convention than the redline (#1493).
+  const originalReadingXml = survivingMarkProjection(originalXml, 'reject', rejectAllChanges, originalProjectionXml);
+  const revisedReadingXml = survivingMarkProjection(revisedXml, 'accept', acceptAllChanges, revisedProjectionXml);
   const publicationSafety = (options.publicationSafetyEvaluator ?? evaluateSafetyChecks)(
-    extractRoundTripComparisonText(originalProjectionXml, { layoutCharacters: true }),
-    extractRoundTripComparisonText(revisedProjectionXml, { layoutCharacters: true }),
+    extractRoundTripComparisonText(originalReadingXml, { layoutCharacters: true }),
+    extractRoundTripComparisonText(revisedReadingXml, { layoutCharacters: true }),
     collectBookmarkDiagnostics(originalXml),
     collectBookmarkDiagnostics(revisedXml),
     taggedXml,
@@ -891,15 +896,10 @@ async function buildTaggedPackage(
     {
       // As for formatting fidelity: with format detection off, Reject All may
       // intentionally keep revised properties, so only Accept is held to them.
-      // Measured under the same surviving-mark reading as the candidate, so
-      // a source that already holds pending mark revisions is not judged by
-      // a different convention than the redline (#1493).
       original: options.formatDetection.detectFormatChanges
-        ? extractRoundTripParagraphProperties(
-          survivingMarkProjection(originalXml, 'reject', rejectAllChanges, originalProjectionXml)).properties
+        ? extractRoundTripParagraphProperties(originalReadingXml).properties
         : undefined,
-      revised: extractRoundTripParagraphProperties(
-        survivingMarkProjection(revisedXml, 'accept', acceptAllChanges, revisedProjectionXml)).properties,
+      revised: extractRoundTripParagraphProperties(revisedReadingXml).properties,
     },
   );
   // The sources are read the way the candidate is (#1664): a source that
@@ -1738,30 +1738,33 @@ export function evaluateSafetyChecks(
 } {
   const acceptedXml = acceptAllChanges(candidateXml);
   const rejectedXml = rejectAllChanges(candidateXml);
-  const acceptedText = extractRoundTripComparisonText(acceptedXml, { layoutCharacters: true });
-  const rejectedText = extractRoundTripComparisonText(rejectedXml, { layoutCharacters: true });
+  // The text projection reads a contents entry's page number as its live field,
+  // and knows the entry by its paragraph style. Where removed paragraphs merge
+  // into the entry, the style is the surviving mark's, as in Word.
+  const acceptedReading = survivingMarkProjection(candidateXml, 'accept', acceptAllChanges, acceptedXml);
+  const rejectedReading = survivingMarkProjection(candidateXml, 'reject', rejectAllChanges, rejectedXml);
+  const acceptedText = extractRoundTripComparisonText(acceptedReading, { layoutCharacters: true });
+  const rejectedText = extractRoundTripComparisonText(rejectedReading, { layoutCharacters: true });
   // Stamp whole inserted or deleted block containers first, so the shell
   // each leaves in the projection removing its content is recognised.
   const topologyProjection = (
     revision: 'w:ins' | 'w:del',
     project: (xml: string) => string,
     projected: string,
+    reading: string,
   ): { texts: string[]; properties: string[] } => {
     const { xml: stamped, marker } = markWholeTrackedContainers(candidateXml, revision);
-    const texts = extractRoundTripParagraphProperties(
-      stamped === candidateXml ? projected : project(stamped), marker).texts;
+    const resolved = stamped === candidateXml ? projected : project(stamped);
+    const texts = extractRoundTripParagraphProperties(resolved, marker).texts;
     if (!expectedParagraphProperties) return { texts, properties: [] };
     // Measure properties on a copy whose removed marks already carry the
     // properties of the mark that survives each merge (#1493).
-    const root = parseDocumentXml(stamped);
-    const survivorStamped = stampSurvivingMarkProperties(root, revision === 'w:del' ? 'accept' : 'reject');
-    const properties = !survivorStamped && stamped === candidateXml
-      ? extractRoundTripParagraphProperties(projected, marker).properties
-      : extractRoundTripParagraphProperties(project(survivorStamped ? serializeToXml(root) : stamped), marker).properties;
-    return { texts, properties };
+    const measured = stamped === candidateXml ? reading : survivingMarkProjection(
+      stamped, revision === 'w:del' ? 'accept' : 'reject', project, resolved);
+    return { texts, properties: extractRoundTripParagraphProperties(measured, marker).properties };
   };
-  const acceptParagraphs = topologyProjection('w:del', acceptAllChanges, acceptedXml);
-  const rejectParagraphs = topologyProjection('w:ins', rejectAllChanges, rejectedXml);
+  const acceptParagraphs = topologyProjection('w:del', acceptAllChanges, acceptedXml, acceptedReading);
+  const rejectParagraphs = topologyProjection('w:ins', rejectAllChanges, rejectedXml, rejectedReading);
   const acceptTopologyMismatch = compareParagraphTopology(
     expectedParagraphTopology.revised,
     acceptParagraphs.texts,
