@@ -24,6 +24,33 @@ export {
   runLibreOfficeOracle,
   type OracleJob,
 } from '../integration/libreoffice-oracle.js';
+// Library code that the package root does not export and that tests, scripts or benchmarks of
+// other packages exercise directly (#1912).
+export { FootnoteNumberingTracker, findReferencesInOrder } from '../footnotes.js';
+export {
+  createNumberingState,
+  detectContinuationPattern,
+  processNumberedParagraph,
+} from '../numbering.js';
+export type { ListLevelInfo } from '../core-types.js';
+export { acceptChanges } from '../primitives/accept_changes.js';
+export { rejectChanges } from '../primitives/reject_changes.js';
+export { getComments } from '../primitives/comments.js';
+export { WML_STRICT_NS } from '../primitives/conformance.js';
+export { getFootnoteMarkersForParagraph } from '../primitives/document_view.js';
+export { addFootnote, bootstrapFootnoteParts } from '../primitives/footnotes.js';
+export { computeListLabelForParagraph } from '../primitives/numbering.js';
+export { validateStructuralInsertion } from '../primitives/structural_validation.js';
+export { getDirectContentElements, visibleLengthForEl } from '../primitives/text.js';
+export { removeRepeatedNamespaceDeclarations } from '../primitives/xml.js';
+export { createZipBuffer, readZipText } from '../primitives/zip.js';
+export { escapeXmlAttr } from '../revisions/emit.js';
+export { hash } from '../runtime/hash.js';
+export {
+  startOperationCounting,
+  stopOperationCounting,
+} from '../shared/diagnostics/operationCounters.js';
+export { collectFieldStructureIssues, validateStrictFieldStructure } from '../shared/field-structure.js';
 // Used by scripts/oracle/word/accept-reject.
 export {
   applyToStoryParts,

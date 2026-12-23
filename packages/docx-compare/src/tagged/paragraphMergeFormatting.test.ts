@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { parseXml, serializeXml, acceptChanges, rejectChanges } from '@usejunior/docx-core';
-import { buildDocxFromParts } from '@usejunior/docx-core/testing';
+import { parseXml, serializeXml } from '@usejunior/docx-core';
+import { buildDocxFromParts, acceptChanges, rejectChanges } from '@usejunior/docx-core/testing';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import { fldChar, delInstrText, resultText, completeField } from '../testing/ooxml-fixtures.js';
 import { constructTaggedTree } from './taggedTreeConstruction.js';

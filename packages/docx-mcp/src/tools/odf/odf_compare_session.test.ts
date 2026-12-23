@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createZipBuffer } from '@usejunior/docx-core';
+import { createZipBuffer } from '@usejunior/docx-core/testing';
 import { OdfArchive } from '@usejunior/odf-core';
 
 import { dispatchToolCall } from '../../server.js';

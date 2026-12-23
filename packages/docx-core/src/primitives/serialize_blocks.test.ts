@@ -7,10 +7,9 @@ import {
 import { node as createNode, tableCell as createTableCell } from '../testing/serializer-fixtures.js';
 import type { DocumentViewNode } from './document_view.js';
 import { LabelType } from './list_labels.js';
-import {
-  serializeToHtml, serializeToMarkdown, iterateSerializerBlocks as publicIterator,
-  collectSerializerBlocks as publicCollector, type SerializerBlockOptions,
-} from '../index.js';
+import { serializeToHtml } from './serialize_html.js';
+import { serializeToMarkdown } from './serialize_markdown.js';
+import { iterateSerializerBlocks as publicIterator, type SerializerBlockOptions } from '../index.js';
 
 test(
   'package-root iterator preserves frozen input and node identity',
@@ -21,7 +20,7 @@ test(
     const options: SerializerBlockOptions = {};
     const blocks: SerializerBlock[] = [...publicIterator(nodes, options)];
     expect(publicIterator).toBe(iterateSerializerBlocks);
-    expect(publicCollector(nodes)).toEqual(blocks);
+    expect(collectSerializerBlocks(nodes)).toEqual(blocks);
     expect(blocks.map((block) => block.kind)).toEqual(['list', 'paragraph', 'list']);
     const flattened = blocks.flatMap((block) => 'nodes' in block ? block.nodes : [block.node]);
     flattened.forEach((node, index) => expect(node).toBe(nodes[index]));

@@ -1,20 +1,22 @@
 import { expect, test } from 'vitest';
 import {
-  addFootnote,
-  bootstrapFootnoteParts,
   buildParagraphIndex,
   DocxZip,
   extractTables,
-  getComments,
-  getDirectContentElements,
-  getFootnoteMarkersForParagraph,
   getParagraphRuns,
   getParagraphText,
   OOXML,
   parseXml,
-  visibleLengthForEl,
 } from '@usejunior/docx-core';
-import { buildDocxFromBodyXml } from '@usejunior/docx-core/testing';
+import {
+  buildDocxFromBodyXml,
+  addFootnote,
+  bootstrapFootnoteParts,
+  getComments,
+  getDirectContentElements,
+  getFootnoteMarkersForParagraph,
+  visibleLengthForEl,
+} from '@usejunior/docx-core/testing';
 import { buildParagraphRunLengths } from './read_file.js';
 
 /**

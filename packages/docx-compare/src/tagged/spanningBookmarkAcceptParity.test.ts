@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { parseXml, serializeXml, acceptChanges, rejectChanges } from '@usejunior/docx-core';
+import { parseXml, serializeXml } from '@usejunior/docx-core';
+import { acceptChanges, rejectChanges } from '@usejunior/docx-core/testing';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 
 // #1019: accepting a wholly deleted paragraph must keep a bookmark boundary

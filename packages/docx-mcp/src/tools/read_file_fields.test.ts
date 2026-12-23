@@ -1,12 +1,12 @@
 import { expect, test } from 'vitest';
 import { parseXml, OOXML } from '@usejunior/docx-core';
-import { readZipText } from '@usejunior/docx-core';
 import {
   buildDocxFromBodyXml,
   COMPLETE_PAGE_FIELD,
   fldChar,
   instrText,
   resultText,
+  readZipText,
 } from '@usejunior/docx-core/testing';
 import { buildParagraphRunLengths, readFile } from './read_file.js';
 import { assertSuccess, openSession, registerCleanup } from '../testing/session-test-utils.js';

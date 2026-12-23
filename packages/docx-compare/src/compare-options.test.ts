@@ -1,7 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DocxArchive, parseXml, collectFieldStructureIssues } from '@usejunior/docx-core';
+import { DocxArchive, parseXml } from '@usejunior/docx-core';
+import { collectFieldStructureIssues } from '@usejunior/docx-core/testing';
 import { describe, expect, test } from 'vitest';
 import { compareDocuments, type CompareOptions } from './index.js';
 import { acceptAllChanges, rejectAllChanges } from './tagged/trackChangesAcceptorAst.js';

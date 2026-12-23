@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { DocxArchive, OOXML, UnsupportedConformanceClassError, WML_STRICT_NS } from '@usejunior/docx-core';
-import { buildSyntheticDocx } from '@usejunior/docx-core/testing';
+import { DocxArchive, OOXML, UnsupportedConformanceClassError } from '@usejunior/docx-core';
+import { buildSyntheticDocx, WML_STRICT_NS } from '@usejunior/docx-core/testing';
 import { compareDocuments as compareDocumentsRedacted } from '../index.js';
 
 // These tests read refusal details, which the default errorDetail

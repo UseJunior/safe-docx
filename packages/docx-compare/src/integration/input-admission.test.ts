@@ -7,8 +7,12 @@
 
 import JSZip from 'jszip';
 import { afterEach, beforeEach, describe, expect, vi, type MockInstance, test } from 'vitest';
-import { parseXml, startOperationCounting, stopOperationCounting } from '@usejunior/docx-core';
-import { buildSyntheticDocx } from '@usejunior/docx-core/testing';
+import { parseXml } from '@usejunior/docx-core';
+import {
+  buildSyntheticDocx,
+  startOperationCounting,
+  stopOperationCounting,
+} from '@usejunior/docx-core/testing';
 import { compareDocuments, comparisonErrorInfo, DEFAULT_COMPARISON_LIMITS, DocumentTooLargeError, type ComparisonLimits } from '../index.js';
 import { admitComparisonInputs, countWordprocessingParagraphs, enforceParagraphLimit } from '../admission.js';
 import { compareDocumentsAtomizer } from '../tagged/pipeline.js';

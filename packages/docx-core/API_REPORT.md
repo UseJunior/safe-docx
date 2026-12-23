@@ -26,43 +26,7 @@ Wildcard exports: none.
 
 Not published, so not itemised here: `./testing` (test support for this repository; left out of the tarball).
 
-Exports: 830
-
-## `AI_REVISION_VALIDATION_STORY_PARTS` (value)
-
-```ts
-readonly ["word/footnotes.xml", "word/endnotes.xml", "word/comments.xml", "word/glossary/document.xml"]
-```
-
-## `ALIGN_CENTER` (value)
-
-```ts
-"center"
-```
-
-## `ALIGN_JUSTIFY` (value)
-
-```ts
-"both"
-```
-
-## `ALIGN_LEFT` (value)
-
-```ts
-"left"
-```
-
-## `ALIGN_RIGHT` (value)
-
-```ts
-"right"
-```
-
-## `APP_DOCUMENT_PROPERTY_NAMES` (value)
-
-```ts
-Array<"application" | "appVersion" | "company" | "manager" | "template">
-```
+Exports: 438
 
 ## `A_NS` (value)
 
@@ -94,18 +58,6 @@ Array<"application" | "appVersion" | "company" | "manager" | "template">
 { insertionsAccepted: number; deletionsAccepted: number; movesResolved: number; propertyChangesResolved: number; unresolvedRowRevisions: number; }
 ```
 
-## `AddCommentParams` (type)
-
-```ts
-{ paragraphEl: Element; start?: number; end?: number; author: string; text: string; initials?: string; body?: CommentBodyParagraph[]; date?: string | null; }
-```
-
-## `AddCommentReplyParams` (type)
-
-```ts
-{ parentCommentId: number; author: string; text: string; initials?: string; body?: CommentBodyParagraph[]; date?: string | null; }
-```
-
 ## `AddCommentReplyResult` (type)
 
 ```ts
@@ -116,12 +68,6 @@ Array<"application" | "appVersion" | "company" | "manager" | "template">
 
 ```ts
 { commentId: number; }
-```
-
-## `AddFootnoteParams` (type)
-
-```ts
-{ paragraphEl: Element; afterText?: string; visibleOffset?: number; text: string; presentation?: FootnoteNotePresentation; }
 ```
 
 ## `AddFootnoteResult` (type)
@@ -170,27 +116,13 @@ outerLocalName: string
 ## `AiRevisionSeverity` (type)
 
 ```ts
-"error" | "warning"
-```
-
-## `AiRevisionStoryInput` (type)
-
-```ts
-{ part: string; doc: Document; }
+"warning" | "error"
 ```
 
 ## `AiRevisionValidationTouchedContext` (type)
 
 ```ts
 { revisionIds?: Iterable<string | number>; rangeIds?: Iterable<string | number>; relationshipParts?: Iterable<string>; sideParts?: Iterable<string>; }
-```
-
-## `AlignmentResult` (interface)
-
-```ts
-deleted: Array<ParagraphInfo>
-inserted: Array<ParagraphInfo>
-matched: Array<{ original: ParagraphInfo; revised: ParagraphInfo; similarity: number; }>
 ```
 
 ## `AmbiguousRevisionOverlapError` (class)
@@ -206,12 +138,6 @@ readonly overlaps: Array<AiRevisionOverlap>
 stack?: string | undefined
 ```
 
-## `AnnotatedRun` (type)
-
-```ts
-{ text: string; formatting: RunFormatting; hyperlinkUrl: string | null; charCount: number; isHeaderRun: boolean; }
-```
-
 ## `AppDocumentPropertyName` (type)
 
 ```ts
@@ -222,12 +148,6 @@ stack?: string | undefined
 
 ```ts
 { emptyIsMissing?: boolean; bareFallback?: boolean; }
-```
-
-## `BOOKMARK_NAME_MAX_LENGTH` (value)
-
-```ts
-40
 ```
 
 ## `BlockSpec` (type)
@@ -270,18 +190,6 @@ stack?: string | undefined
 "invalid_slug" | "name_collision"
 ```
 
-## `BootstrapFootnoteResult` (type)
-
-```ts
-{ partsCreated: string[]; }
-```
-
-## `BootstrapResult` (type)
-
-```ts
-{ partsCreated: string[]; }
-```
-
 ## `BorderSpec` (type)
 
 ```ts
@@ -294,64 +202,10 @@ stack?: string | undefined
 { kind: "break"; breakType?: "line" | "page"; }
 ```
 
-## `BuildDocumentViewOptions` (type)
-
-```ts
-{ include_semantic_tags?: boolean; }
-```
-
 ## `BuildParagraphIndexOptions` (type)
 
 ```ts
 { skipTrackedDeletions?: boolean; }
-```
-
-## `CONVENTIONAL_DOCX_PART_PATHS` (value)
-
-```ts
-DocxPartPaths
-```
-
-## `CONVENTIONAL_MAIN_DOCUMENT_PART_PATH` (value)
-
-```ts
-"word/document.xml"
-```
-
-## `CORE_DOCUMENT_PROPERTY_NAMES` (value)
-
-```ts
-Array<"title" | "subject" | "creator" | "keywords" | "description" | "category" | "contentStatus" | "language" | "identifier" | "version" | "lastModifiedBy" | "revision" | "created" | "modified" | "lastPrinted">
-```
-
-## `CORE_PROPERTIES_CONTENT_TYPE` (value)
-
-```ts
-"application/vnd.openxmlformats-package.core-properties+xml"
-```
-
-## `CORE_PROPERTIES_NS` (value)
-
-```ts
-"http://schemas.openxmlformats.org/package/2006/metadata/core-properties"
-```
-
-## `CORE_PROPERTIES_REL_TYPES` (value)
-
-```ts
-readonly ["http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties", "http://schemas.openxmlformats.org/officedocument/2006/relationships/metadata/core-properties"]
-```
-
-## `CROSS_REFERENCE_NUMBERS` (value)
-
-```ts
-readonly ["fullContext", "paragraph", "relative", "bare"]
-```
-
-## `CROSS_REFERENCE_SHOWS` (value)
-
-```ts
-readonly ["number", "text"]
 ```
 
 ## `ColumnInsertRowAction` (type)
@@ -390,28 +244,10 @@ readonly ["number", "text"]
 { kind: "commentRange"; edge: "start" | "end"; key: string; notes?: DraftingNoteSpec[]; }
 ```
 
-## `ComparisonStats` (interface)
-
-```ts
-avgSpanLength: number
-deletions: number
-insertions: number
-modifications: number
-originalParagraphs: number
-revisedParagraphs: number
-```
-
 ## `ConformanceGateContext` (type)
 
 ```ts
 { partPath?: string; side?: "original" | "revised"; }
-```
-
-## `ContinuationInfo` (interface)
-
-```ts
-effectiveLevel: number
-isContinuation: boolean
 ```
 
 ## `ConvertCommentsToFootnotesOptions` (type)
@@ -453,7 +289,7 @@ typeof CorrelationStatus
 ## `CrossReferenceNumber` (type)
 
 ```ts
-"fullContext" | "paragraph" | "relative" | "bare"
+"paragraph" | "fullContext" | "relative" | "bare"
 ```
 
 ## `CrossReferenceShow` (type)
@@ -472,30 +308,6 @@ typeof CorrelationStatus
 
 ```ts
 { insertions: number; deletions: number; moves: number; }
-```
-
-## `DCMITYPE_NS` (value)
-
-```ts
-"http://purl.org/dc/dcmitype/"
-```
-
-## `DCTERMS_NS` (value)
-
-```ts
-"http://purl.org/dc/terms/"
-```
-
-## `DC_NS` (value)
-
-```ts
-"http://purl.org/dc/elements/1.1/"
-```
-
-## `DEFAULT_COMPARER_SETTINGS` (value)
-
-```ts
-WmlComparerSettings
 ```
 
 ## `DEFAULT_FORMAT_DETECTION_SETTINGS` (value)
@@ -556,12 +368,6 @@ MoveDetectionSettings
 
 ```ts
 "word_style" | "list_metadata" | "outline_level"
-```
-
-## `DiffOp` (type)
-
-```ts
-[0 | 1 | -1, string]
 ```
 
 ## `DirectParagraphNumbering` (type)
@@ -819,30 +625,6 @@ static load(buffer: Uint8Array<ArrayBufferLike>): Promise<DocxZip>
 { text: string; author?: string; dateIso?: string; }
 ```
 
-## `EXTENDED_PROPERTIES_CONTENT_TYPE` (value)
-
-```ts
-"application/vnd.openxmlformats-officedocument.extended-properties+xml"
-```
-
-## `EXTENDED_PROPERTIES_NS` (value)
-
-```ts
-"http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"
-```
-
-## `EXTENDED_PROPERTIES_REL_TYPES` (value)
-
-```ts
-readonly ["http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties", "http://purl.oclc.org/ooxml/officeDocument/relationships/extendedProperties"]
-```
-
-## `EXTENDED_PROPERTIES_STRICT_NS` (value)
-
-```ts
-"http://purl.oclc.org/ooxml/officeDocument/extendedProperties"
-```
-
 ## `ExtractRevisionsResult` (type)
 
 ```ts
@@ -887,53 +669,16 @@ text: string
 cells: Array<ExtractedTableCell>
 ```
 
-## `FLDCHAR_BEGIN` (value)
-
-```ts
-"begin"
-```
-
-## `FLDCHAR_END` (value)
-
-```ts
-"end"
-```
-
-## `FLDCHAR_SEPARATE` (value)
-
-```ts
-"separate"
-```
-
 ## `FOOTNOTE_NUMBER_SEPARATORS` (value)
 
 ```ts
 readonly ["space", "tab", "none"]
 ```
 
-## `FieldDocxRefreshResult` (interface)
-
-```ts
-changed: boolean
-document: Buffer<ArrayBufferLike>
-outcomes: Array<FieldRefreshOutcome>
-skippedStories: Array<string>
-```
-
 ## `FieldEvaluationClass` (type)
 
 ```ts
 "deterministic-ref" | "layout-dependent" | "recognized-unsupported" | "unknown"
-```
-
-## `FieldInfo` (interface)
-
-```ts
-end: number
-instruction: string
-result: string
-start: number
-type: string
 ```
 
 ## `FieldInstructionClassification` (interface)
@@ -947,62 +692,6 @@ reason?: string | undefined
 switches: Array<string>
 target?: string | undefined
 unsupportedSwitches: Array<string>
-```
-
-## `FieldLocator` (interface)
-
-```ts
-fieldOrdinal: number
-paragraphOrdinal?: number | undefined
-```
-
-## `FieldRefreshError` (class)
-
-```ts
-extends Error
-constructor(code: "MALFORMED_FIELD_TOPOLOGY", message: string): FieldRefreshError
-cause?: unknown
-readonly code: "MALFORMED_FIELD_TOPOLOGY"
-message: string
-name: string
-stack?: string | undefined
-```
-
-## `FieldRefreshErrorCode` (type)
-
-```ts
-"MALFORMED_FIELD_TOPOLOGY"
-```
-
-## `FieldRefreshOptions` (interface)
-
-```ts
-markLayoutDependentDirty?: boolean | undefined
-```
-
-## `FieldRefreshOutcome` (interface)
-
-```ts
-index: number
-instruction: string
-kind: WordFieldKind
-locator: FieldLocator
-reason?: string | undefined
-status: FieldRefreshStatus
-target?: string | undefined
-```
-
-## `FieldRefreshReport` (interface)
-
-```ts
-changed: boolean
-outcomes: Array<FieldRefreshOutcome>
-```
-
-## `FieldRefreshStatus` (type)
-
-```ts
-"evaluated" | "dirtied" | "unchanged" | "preserved" | "unsupported"
 ```
 
 ## `FieldSpec` (type)
@@ -1033,20 +722,6 @@ finish(): void
 isInsideFieldCode(): boolean
 ```
 
-## `FieldXmlRefreshResult` (interface)
-
-```ts
-changed: boolean
-documentXml: string
-outcomes: Array<FieldRefreshOutcome>
-```
-
-## `FontBaseline` (type)
-
-```ts
-{ modalColor: string | null; colorSuppressed: boolean; modalFontSizePt: number; fontSizeSuppressed: boolean; modalFontName: string; fontNameSuppressed: boolean; }
-```
-
 ## `Footnote` (type)
 
 ```ts
@@ -1068,36 +743,13 @@ outcomes: Array<FieldRefreshOutcome>
 ## `FootnoteNumberSeparator` (type)
 
 ```ts
-"space" | "tab" | "none"
-```
-
-## `FootnoteNumberingTracker` (class)
-
-```ts
-constructor(documentRoot: Element): FootnoteNumberingTracker
-getDisplayNumber(xmlId: string): number | undefined
-getEndnoteCount(): number
-getEndnoteDisplayNumber(xmlId: string): number | undefined
-getEndnoteReferences(): Array<FootnoteReference>
-getFootnoteCount(): number
-getFootnoteDisplayNumber(xmlId: string): number | undefined
-getFootnoteReferences(): Array<FootnoteReference>
-hasEndnoteCustomMark(xmlId: string): boolean
-hasFootnoteCustomMark(xmlId: string): boolean
+"none" | "tab" | "space"
 ```
 
 ## `FootnoteParagraph` (type)
 
 ```ts
 { text: string; tagged_text: string; style: string | null; }
-```
-
-## `FootnoteReference` (interface)
-
-```ts
-customMarkFollows: boolean
-displayNumber?: number | undefined
-xmlId: string
 ```
 
 ## `FootnoteReferencePoint` (type)
@@ -1124,24 +776,10 @@ xmlId: string
 { text: string; style?: FootnoteRunStyle; hyperlink?: { destination: string; }; field?: BodyRunField; }
 ```
 
-## `FormatChangeDetails` (interface)
-
-```ts
-addedProperties: Array<string>
-changedProperties: Array<string>
-removedProperties: Array<string>
-```
-
 ## `FormatDetectionSettings` (interface)
 
 ```ts
 detectFormatChanges: boolean
-```
-
-## `FormattingBaseline` (type)
-
-```ts
-{ bold: boolean | null; italic: boolean | null; underline: boolean | null; suppressed: boolean; }
 ```
 
 ## `FormattingFingerprint` (type)
@@ -1190,114 +828,6 @@ stack?: string | undefined
 
 ```ts
 "empty_sections" | "unsupported_feature" | "dangling_style_reference" | "dangling_numbering_reference" | "dangling_bookmark_reference" | "invalid_value" | "grid_mismatch"
-```
-
-## `HEADER_FOOTER_TYPES` (value)
-
-```ts
-ReadonlyArray<HeaderFooterType>
-```
-
-## `HIGHLIGHT_BLACK` (value)
-
-```ts
-"black"
-```
-
-## `HIGHLIGHT_BLUE` (value)
-
-```ts
-"blue"
-```
-
-## `HIGHLIGHT_CYAN` (value)
-
-```ts
-"cyan"
-```
-
-## `HIGHLIGHT_DARK_BLUE` (value)
-
-```ts
-"darkBlue"
-```
-
-## `HIGHLIGHT_DARK_CYAN` (value)
-
-```ts
-"darkCyan"
-```
-
-## `HIGHLIGHT_DARK_GRAY` (value)
-
-```ts
-"darkGray"
-```
-
-## `HIGHLIGHT_DARK_GREEN` (value)
-
-```ts
-"darkGreen"
-```
-
-## `HIGHLIGHT_DARK_MAGENTA` (value)
-
-```ts
-"darkMagenta"
-```
-
-## `HIGHLIGHT_DARK_RED` (value)
-
-```ts
-"darkRed"
-```
-
-## `HIGHLIGHT_DARK_YELLOW` (value)
-
-```ts
-"darkYellow"
-```
-
-## `HIGHLIGHT_GREEN` (value)
-
-```ts
-"green"
-```
-
-## `HIGHLIGHT_LIGHT_GRAY` (value)
-
-```ts
-"lightGray"
-```
-
-## `HIGHLIGHT_MAGENTA` (value)
-
-```ts
-"magenta"
-```
-
-## `HIGHLIGHT_NONE` (value)
-
-```ts
-"none"
-```
-
-## `HIGHLIGHT_RED` (value)
-
-```ts
-"red"
-```
-
-## `HIGHLIGHT_TAG` (value)
-
-```ts
-"highlight"
-```
-
-## `HIGHLIGHT_YELLOW` (value)
-
-```ts
-"yellow"
 ```
 
 ## `HeaderFooterError` (class)
@@ -1363,7 +893,7 @@ stack?: string | undefined
 ## `HeadingSource` (type)
 
 ```ts
-HeuristicHeadingSource | DeterministicHeadingSource
+DeterministicHeadingSource | HeuristicHeadingSource
 ```
 
 ## `HeadingValue` (type)
@@ -1376,13 +906,6 @@ HeuristicHeadingSource | DeterministicHeadingSource
 
 ```ts
 "run_in_header" | "title_with_period" | "title_with_colon" | "title_caps_centered" | "title_bare"
-```
-
-## `HyperlinkRelEntry` (interface)
-
-```ts
-external: boolean
-target: string
 ```
 
 ## `IGNORE_XML_DIAGNOSTICS` (value)
@@ -1412,7 +935,7 @@ typeof INLINE_COMMENT_MARKER_RUNTIME
 ## `InlineSpec` (type)
 
 ```ts
-TableOfContentsEntrySpec | PageReferenceSpec | BreakSpec | CommentRangeSpec | CrossReferenceSpec | FieldSpec | FootnoteSpec | RunSpec | TabSpec
+BreakSpec | CommentRangeSpec | CrossReferenceSpec | FieldSpec | FootnoteSpec | RunSpec | TabSpec | TableOfContentsEntrySpec | PageReferenceSpec
 ```
 
 ## `InsertSectionBreakMutation` (type)
@@ -1457,26 +980,10 @@ TableOfContentsEntrySpec | PageReferenceSpec | BreakSpec | CommentRangeSpec | Cr
 typeof LabelType
 ```
 
-## `ListLabelResult` (type)
-
-```ts
-{ label: string | null; label_type: LabelType | null; match_end: number; }
-```
-
 ## `ListLabelSnapshot` (type)
 
 ```ts
 { numId: string; abstractNumId: string; ilvl: number; label: string; levelValues: readonly number[]; levelsAtStartValue?: readonly number[]; }
-```
-
-## `ListLevelInfo` (interface)
-
-```ts
-ilvl: number
-isLgl?: boolean | undefined
-lvlText: string
-numFmt: string
-start: number
 ```
 
 ## `ListMetadata` (type)
@@ -1515,12 +1022,6 @@ unresolved: boolean
 { kind: "section"; headingText?: string; headingRegex?: string; headingStyleId?: string; untilLevel?: number; } | { kind: "regex"; pattern: string; flags?: string; group?: number; } | { kind: "contextual"; contextPattern: string; targetPattern: string; rowLabelPattern?: string; } | { kind: "fingerprint"; contentFingerprint: string; }
 ```
 
-## `M_NS` (value)
-
-```ts
-"http://schemas.openxmlformats.org/officeDocument/2006/math"
-```
-
 ## `MainDocumentRelatedPart` (type)
 
 ```ts
@@ -1549,7 +1050,7 @@ unresolved: boolean
 
 ```ts
 cellIndex: number
-mergeType: "gridSpan" | "hMerge" | "vMerge"
+mergeType: "gridSpan" | "vMerge" | "hMerge"
 rowIndex: number
 tableIndex: number
 ```
@@ -1567,18 +1068,6 @@ moveSimilarityThreshold: number
 
 ```ts
 { readonly ELEMENT: 1; readonly TEXT: 3; readonly PROCESSING_INSTRUCTION: 7; readonly COMMENT: 8; readonly DOCUMENT: 9; }
-```
-
-## `NSMAP` (value)
-
-```ts
-Record<string, string>
-```
-
-## `NUMBERED_HEADER_FOOTER_RE` (value)
-
-```ts
-RegExp
 ```
 
 ## `NormalizationResult` (type)
@@ -1624,28 +1113,12 @@ missingFootnoteRefs: Array<string>
 Map<string, Array<number>>
 ```
 
-## `NumberingDefinition` (interface)
-
-```ts
-abstractNumId: number
-levels: Array<ListLevelInfo>
-numId: number
-```
-
 ## `NumberingDiagnostics` (interface)
 
 ```ts
 invalidLevels: Array<string>
 missingAbstractNumIds: Array<string>
 missingNumIds: Array<string>
-```
-
-## `NumberingInfo` (interface)
-
-```ts
-ilvl: number
-label?: string | undefined
-numId: number
 ```
 
 ## `NumberingInstanceSpec` (type)
@@ -1708,43 +1181,10 @@ record: Element
 { numId: string; levels: NumberingLevelSpec[]; instances?: NumberingInstanceSpec[]; }
 ```
 
-## `NumberingState` (interface)
-
-```ts
-counters: Map<string, Array<number>>
-lastUsedLevel?: Map<string, number> | undefined
-levelUsed: Map<string, Array<boolean>>
-```
-
-## `OFFICE_DOCUMENT_RELATIONSHIP_TYPES` (value)
-
-```ts
-ReadonlyArray<string>
-```
-
 ## `OOXML` (value)
 
 ```ts
 { readonly W_NS: "http://schemas.openxmlformats.org/wordprocessingml/2006/main"; readonly A_NS: "http://schemas.openxmlformats.org/drawingml/2006/main"; readonly REL_NS: "http://schemas.openxmlformats.org/package/2006/relationships"; readonly R_NS: "http://schemas.openxmlformats.org/officeDocument/2006/relationships"; readonly HYPERLINK_REL_TYPE: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink"; readonly W14_NS: "http://schemas.microsoft.com/office/word/2010/wordml"; readonly W15_NS: "http://schemas.microsoft.com/office/word/2012/wordml"; readonly WPC_NS: "http://schemas.microsoft.com/office/word/2012/wordml"; readonly CT_NS: "http://schemas.openxmlformats.org/package/2006/content-types"; }
-```
-
-## `OoxmlVocabularyEntry` (interface)
-
-```ts
-readonly clarkName: string
-readonly kind: "element" | "attribute"
-readonly localName: string
-readonly namespaceUri: string
-readonly preferredPrefix: string
-readonly qname: string
-readonly sourceLocators: ReadonlyArray<string>
-```
-
-## `OpcPart` (interface)
-
-```ts
-contentType: string
-uri: string
 ```
 
 ## `OpcRelationshipTargetError` (class)
@@ -1771,18 +1211,6 @@ stack?: string | undefined
 "Internal" | "External"
 ```
 
-## `PACKAGE_RELATIONSHIPS_PART_PATH` (value)
-
-```ts
-"_rels/.rels"
-```
-
-## `PREFIX_MAP` (value)
-
-```ts
-Record<string, string>
-```
-
 ## `PackagePartSource` (interface)
 
 ```ts
@@ -1802,33 +1230,10 @@ readTextOrNull(path: string): Promise<string | null>
 "LEFT" | "CENTER" | "RIGHT" | "JUSTIFY"
 ```
 
-## `ParagraphBookmark` (type)
-
-```ts
-{ name: string; numericId: number; }
-```
-
-## `ParagraphFormatting` (type)
-
-```ts
-{ styleId: string | null; styleName: string; alignment: ParagraphAlignment; leftIndentPt: number; firstLineIndentPt: number; outlineLevel: number | null; }
-```
-
 ## `ParagraphIndex` (type)
 
 ```ts
 { paragraph: Element; text: string; nodes: IndexedParagraphNode[]; runs: IndexedParagraphNode[]; fields: IndexedField[]; }
-```
-
-## `ParagraphInfo` (interface)
-
-```ts
-hash?: string | undefined
-id?: string | undefined
-numbering?: NumberingInfo | undefined
-runs: Array<RunInfo>
-style?: string | undefined
-text: string
 ```
 
 ## `ParagraphJustification` (type)
@@ -1846,7 +1251,7 @@ ListLabelSnapshot & { source: ParagraphNumberingSource; }
 ## `ParagraphNodeKind` (type)
 
 ```ts
-"symbol" | "text" | "tab" | "bookmark" | "break" | "run" | "comment-range-start" | "comment-range-end" | "comment-reference" | "footnote-reference" | "endnote-reference" | "field-code" | "other"
+"symbol" | "text" | "tab" | "run" | "break" | "comment-range-start" | "comment-range-end" | "comment-reference" | "footnote-reference" | "endnote-reference" | "field-code" | "bookmark" | "other"
 ```
 
 ## `ParagraphNumberingMutation` (type)
@@ -1953,94 +1358,16 @@ partName?: string | undefined
 { sectionIndex: number; relationshipId: string; partName: string | null; partCreated: boolean; }
 ```
 
-## `PreventDoubleElevationResult` (type)
-
-```ts
-{ doubleElevationsFixed: number; }
-```
-
-## `RESERVED_FOOTNOTE_IDS` (value)
-
-```ts
-{ readonly SEPARATOR: "0"; readonly CONTINUATION_SEPARATOR: "1"; }
-```
-
-## `REVISION_ANNOTATION_ELEMENT_NAMES` (value)
-
-```ts
-ReadonlyArray<string>
-```
-
-## `REVISION_ID_ELEMENT_NAMES` (value)
-
-```ts
-readonly ["ins", "del", "moveFrom", "moveTo", "pPrChange", "rPrChange", "sectPrChange", "tblPrChange", "tblPrExChange", "trPrChange", "tcPrChange", "tblGridChange", "numberingChange", "cellIns", "cellDel", "cellMerge", "moveFromRangeStart", "moveFromRangeEnd", "moveToRangeStart", "moveToRangeEnd", "customXmlInsRangeStart", "customXmlInsRangeEnd", "customXmlDelRangeStart", "customXmlDelRangeEnd", "customXmlMoveFromRangeStart", "customXmlMoveFromRangeEnd", "customXmlMoveToRangeStart", "customXmlMoveToRangeEnd"]
-```
-
-## `REVISION_ID_ELEMENT_NAME_SET` (value)
-
-```ts
-Set<string>
-```
-
-## `REVISION_RANGE_ELEMENT_NAMES` (value)
-
-```ts
-readonly ["moveFromRangeStart", "moveFromRangeEnd", "moveToRangeStart", "moveToRangeEnd", "customXmlInsRangeStart", "customXmlInsRangeEnd", "customXmlDelRangeStart", "customXmlDelRangeEnd", "customXmlMoveFromRangeStart", "customXmlMoveFromRangeEnd", "customXmlMoveToRangeStart", "customXmlMoveToRangeEnd"]
-```
-
-## `REVISION_SIDE_PART_PATHS` (value)
-
-```ts
-readonly ["word/comments.xml", "word/commentsExtended.xml", "word/people.xml", "word/footnotes.xml", "word/endnotes.xml"]
-```
-
-## `REVISION_STORY_PART_PATHS` (value)
-
-```ts
-readonly ["word/footnotes.xml", "word/endnotes.xml", "word/comments.xml", "word/glossary/document.xml"]
-```
-
-## `REVISION_WRAPPER_ELEMENT_NAMES` (value)
-
-```ts
-readonly ["ins", "del", "moveFrom", "moveTo"]
-```
-
-## `REVISION_WRAPPER_ELEMENT_NAME_SET` (value)
-
-```ts
-ReadonlySet<string>
-```
-
 ## `RUN_PROPERTY_FRIENDLY_NAMES` (value)
 
 ```ts
 Record<string, string>
 ```
 
-## `R_ID` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
-```
-
 ## `R_NS` (value)
 
 ```ts
 "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
-```
-
-## `ReferenceNumberForm` (type)
-
-```ts
-"fullContext" | "paragraph" | "relative" | "bare"
-```
-
-## `ReferenceNumberRefusal` (type)
-
-```ts
-"unusedLevel" | "deeperLevel" | "undefinedLevel" | "unmeasuredBare"
 ```
 
 ## `RejectChangesResult` (type)
@@ -2056,12 +1383,6 @@ id: string
 target: string | null
 targetMode: string | null
 type: string | null
-```
-
-## `RelativeReferenceContext` (type)
-
-```ts
-Pick<ListLabelSnapshot, "numId" | "ilvl" | "levelValues" | "levelsAtStartValue"> | null
 ```
 
 ## `RelsMap` (type)
@@ -2104,15 +1425,6 @@ ReplacementControls & { paragraphIsNumbered?: boolean; removeBookmarkedNumberedP
 
 ```ts
 { numId: string; ilvl: number; source: ParagraphNumberingSource; }
-```
-
-## `Revision` (interface)
-
-```ts
-author: string
-date: Date
-id: number
-type: "insertion" | "deletion" | "move" | "format"
 ```
 
 ## `RevisionComment` (type)
@@ -2190,24 +1502,6 @@ name: string
 stack?: string | undefined
 ```
 
-## `RevisionFilter` (type)
-
-```ts
-(el: Element) => boolean
-```
-
-## `RevisionIdAllocator` (class)
-
-```ts
-constructor(seed: () => Promise<RevisionIdState>, readyState?: RevisionIdState | undefined): RevisionIdAllocator
-allocate(): number
-ensureReady(): Promise<RevisionIdState>
-fork(): RevisionIdAllocator
-publish(child: RevisionIdAllocator): boolean
-readyState: RevisionIdState | null
-status: "unseeded" | "seeding" | "ready"
-```
-
 ## `RevisionIdState` (interface)
 
 ```ts
@@ -2218,7 +1512,7 @@ reserved?: Set<string> | undefined
 ## `RevisionStory` (type)
 
 ```ts
-"footnote" | "glossary" | "body" | "comment" | "header" | "footer" | "endnote" | "style_definitions" | "numbering_definitions"
+"glossary" | "body" | "header" | "footer" | "footnote" | "endnote" | "comment" | "style_definitions" | "numbering_definitions"
 ```
 
 ## `RevisionType` (type)
@@ -2230,15 +1524,7 @@ reserved?: Set<string> | undefined
 ## `RowHeightRule` (type)
 
 ```ts
-"auto" | "atLeast" | "exact"
-```
-
-## `RunDiffResult` (interface)
-
-```ts
-mergedRuns: Array<RunInfo>
-originalRuns: Array<RunInfo>
-revisedRuns: Array<RunInfo>
+"auto" | "exact" | "atLeast"
 ```
 
 ## `RunFormatting` (type)
@@ -2253,29 +1539,6 @@ revisedRuns: Array<RunInfo>
 { formattingMode?: ReplacementControls["formattingMode"]; length: number; addRunProps?: AddRunProps; clearHighlight?: boolean; }
 ```
 
-## `RunInfo` (interface)
-
-```ts
-end: number
-properties?: RunProperties | undefined
-revision?: Revision | undefined
-start: number
-text: string
-```
-
-## `RunProperties` (interface)
-
-```ts
-bold?: boolean | undefined
-color?: string | undefined
-fontFamily?: string | undefined
-fontSize?: number | undefined
-highlight?: string | undefined
-italic?: boolean | undefined
-strikethrough?: boolean | undefined
-underline?: string | undefined
-```
-
 ## `RunProps` (type)
 
 ```ts
@@ -2286,12 +1549,6 @@ underline?: string | undefined
 
 ```ts
 { kind: "text"; text: string; characterStyleId?: string; } & RunProps
-```
-
-## `SYM_LOCAL_NAME` (value)
-
-```ts
-"sym"
 ```
 
 ## `SafeDocxError` (class)
@@ -2368,13 +1625,13 @@ targetPath: string
 ## `SectionBoundaryLocation` (type)
 
 ```ts
-"paragraph" | "body"
+"body" | "paragraph"
 ```
 
 ## `SectionBreakType` (type)
 
 ```ts
-"nextPage" | "continuous" | "oddPage" | "evenPage" | "nextColumn"
+"nextPage" | "nextColumn" | "continuous" | "evenPage" | "oddPage"
 ```
 
 ## `SectionHeaderFooters` (type)
@@ -2410,7 +1667,7 @@ stack?: string | undefined
 ## `SectionMutationErrorCode` (type)
 
 ```ts
-"INVALID_SECTION_INDEX" | "SECTION_NOT_FOUND" | "INVALID_SECTION_ANCHOR" | "SECTION_ANCHOR_NOT_FOUND" | "SECTION_ANCHOR_NOT_BODY" | "SECTION_BOUNDARY_EXISTS" | "SECTION_INSERTION_INVARIANT" | "INVALID_SECTION_BREAK_TYPE" | "INVALID_INHERIT_PROPERTIES" | "INVALID_PAGE_NUMBER_START" | "EMPTY_SECTION_MUTATION" | "INVALID_PAGE_SIZE" | "INVALID_PAGE_ORIENTATION" | "INCOMPLETE_PAGE_SIZE" | "INVALID_PAGE_MARGINS" | "INCOMPLETE_PAGE_MARGINS"
+"SECTION_NOT_FOUND" | "INVALID_SECTION_INDEX" | "INVALID_SECTION_ANCHOR" | "SECTION_ANCHOR_NOT_FOUND" | "SECTION_ANCHOR_NOT_BODY" | "SECTION_BOUNDARY_EXISTS" | "SECTION_INSERTION_INVARIANT" | "INVALID_SECTION_BREAK_TYPE" | "INVALID_INHERIT_PROPERTIES" | "INVALID_PAGE_NUMBER_START" | "EMPTY_SECTION_MUTATION" | "INVALID_PAGE_SIZE" | "INVALID_PAGE_ORIENTATION" | "INCOMPLETE_PAGE_SIZE" | "INVALID_PAGE_MARGINS" | "INCOMPLETE_PAGE_MARGINS"
 ```
 
 ## `SectionPageNumberMutation` (type)
@@ -2459,22 +1716,6 @@ stack?: string | undefined
 
 ```ts
 { page?: { sizeTwips?: { w: number; h: number; }; orientation?: "portrait" | "landscape"; marginsTwips?: { top?: number; right?: number; bottom?: number; left?: number; header?: number; footer?: number; gutter?: number; }; }; breakType?: "nextPage" | "continuous" | "oddPage" | "evenPage"; breakPlacement?: "ownParagraph" | "lastParagraph"; pageNumbering?: { start?: number; format?: "decimal" | "lowerRoman" | "upperRoman" | "lowerLetter" | "upperLetter"; }; titlePg?: boolean; headers?: HeaderFooterSet; footers?: HeaderFooterSet; blocks: BlockSpec[]; }
-```
-
-## `SelectiveAcceptResult` (interface)
-
-```ts
-overlaps: Array<AiRevisionOverlap>
-result: AcceptChangesResult
-selectedIds: Array<string>
-```
-
-## `SelectiveRejectResult` (interface)
-
-```ts
-overlaps: Array<AiRevisionOverlap>
-result: RejectChangesResult
-selectedIds: Array<string>
 ```
 
 ## `SerializeHtmlOptions` (interface)
@@ -2559,16 +1800,10 @@ readonly tableId: string
 { kind: "content"; paragraphs: HeaderFooterParagraphContent[]; } | { kind: "existing"; relationshipId: string; } | { kind: "link_to_previous"; }
 ```
 
-## `SimplifyRedlinesResult` (type)
-
-```ts
-{ wrappersConsolidated: number; }
-```
-
 ## `SpacingLineRule` (type)
 
 ```ts
-"auto" | "atLeast" | "exact"
+"auto" | "exact" | "atLeast"
 ```
 
 ## `SplitTableCellParams` (type)
@@ -2616,7 +1851,7 @@ readonly tableId: string
 ## `StructuralDiagnosticSeverity` (type)
 
 ```ts
-"error" | "warning"
+"warning" | "error"
 ```
 
 ## `StructuralIssue` (type)
@@ -2685,24 +1920,6 @@ tableStyleCondition?: string | undefined
 { byId: Map<string, StyleDef>; docDefaultsRPr?: Element | null; defaultTableStyleId?: string | null; defaultParagraphStyleId?: string | null; tableStyleRPrs?: Element[]; }
 ```
 
-## `TOON_INLINE_TAG_RE` (value)
-
-```ts
-RegExp
-```
-
-## `TRACKED_CHANGE_ELEMENT_NAMES` (value)
-
-```ts
-readonly ["ins", "del", "moveFrom", "moveTo", "pPrChange", "rPrChange", "sectPrChange", "tblPrChange", "tblPrExChange", "trPrChange", "tcPrChange", "tblGridChange", "numberingChange", "cellIns", "cellDel", "cellMerge"]
-```
-
-## `TRACKED_CHANGE_ELEMENT_NAME_SET` (value)
-
-```ts
-Set<string>
-```
-
 ## `TabSpec` (type)
 
 ```ts
@@ -2745,32 +1962,20 @@ Set<string>
 { widthTwips?: number; gridSpan?: number; vMerge?: "restart" | "continue"; borders?: TableBorders; shadingHex?: string; themeFill?: ThemeColorSlot; themeFillTint?: string; themeFillShade?: string; vAlign?: "top" | "center" | "bottom"; marginsTwips?: { top?: number; right?: number; bottom?: number; left?: number; }; blocks: BlockSpec[]; }
 ```
 
-## `TableColumnEditDetail` (type)
-
-```ts
-{ anchorId: string; tableIndex: number; rowIndex: number; columnIndex: number; cellIndex?: number; feature: string; }
-```
-
 ## `TableContext` (type)
 
 ```ts
 { table_id: string; table_index: number; row_index: number; col_index: number; col_header: string; total_rows: number; total_cols: number; is_header_row: boolean; para_in_cell: number; cell_para_count: number; }
 ```
 
-## `TableMeta` (type)
-
-```ts
-{ tableIndex: number; tableId: string; rows: Element[]; headers: string[]; totalCols: number; }
-```
-
 ## `TableOccupancyError` (class)
 
 ```ts
 extends Error
-constructor(feature: "occupancy" | "gridSpan" | "hMerge" | "vMerge" | "gridBefore" | "gridAfter" | "topologyRevision", rowIndex: number, cellIndex: number | undefined, message: string): TableOccupancyError
+constructor(feature: "gridSpan" | "vMerge" | "occupancy" | "hMerge" | "gridBefore" | "gridAfter" | "topologyRevision", rowIndex: number, cellIndex: number | undefined, message: string): TableOccupancyError
 cause?: unknown
 readonly cellIndex: number | undefined
-readonly feature: "occupancy" | "gridSpan" | "hMerge" | "vMerge" | "gridBefore" | "gridAfter" | "topologyRevision"
+readonly feature: "gridSpan" | "vMerge" | "occupancy" | "hMerge" | "gridBefore" | "gridAfter" | "topologyRevision"
 message: string
 name: string
 readonly rowIndex: number
@@ -2787,18 +1992,6 @@ stack?: string | undefined
 
 ```ts
 { levels: { from: number; to: number; }; pageNumbers?: true; }
-```
-
-## `TableRowEditDetail` (type)
-
-```ts
-{ anchorId: string; tableIndex: number; rowIndex: number; cellIndex?: number; childIndex?: number; feature: TableRowEditFeature; }
-```
-
-## `TableRowEditFeature` (type)
-
-```ts
-"occupancy" | "gridSpan" | "hMerge" | "vMerge" | "gridBefore" | "gridAfter" | "topologyRevision" | "nestedTable" | "rowContainer" | "cellContainer" | "tblPrEx" | "trailingParagraph" | "lastRow" | "nestedAnchor" | "alreadyInserted" | "alreadyDeleted"
 ```
 
 ## `TableRowHeightMutation` (type)
@@ -2867,12 +2060,6 @@ Map<string, Array<ToonCommentMarker>>
 { kind: "tag"; value: string; } | { kind: "text"; value: string; }
 ```
 
-## `TrackedChangeElementName` (type)
-
-```ts
-"ins" | "del" | "moveFrom" | "moveTo" | "pPrChange" | "rPrChange" | "sectPrChange" | "tblPrChange" | "tblPrExChange" | "trPrChange" | "tcPrChange" | "tblGridChange" | "numberingChange" | "cellIns" | "cellDel" | "cellMerge"
-```
-
 ## `TrackedRevisionLocator` (type)
 
 ```ts
@@ -2883,54 +2070,6 @@ Map<string, Array<ToonCommentMarker>>
 
 ```ts
 "ins" | "del" | "moveFrom" | "moveTo"
-```
-
-## `UNDERLINE_DASHED` (value)
-
-```ts
-"dash"
-```
-
-## `UNDERLINE_DOTTED` (value)
-
-```ts
-"dotted"
-```
-
-## `UNDERLINE_DOUBLE` (value)
-
-```ts
-"double"
-```
-
-## `UNDERLINE_NONE` (value)
-
-```ts
-"none"
-```
-
-## `UNDERLINE_SINGLE` (value)
-
-```ts
-"single"
-```
-
-## `UNDERLINE_WAVY` (value)
-
-```ts
-"wave"
-```
-
-## `UNDERLINE_WORDS` (value)
-
-```ts
-"words"
-```
-
-## `UNRESOLVED_SYMBOL_CHARACTER` (value)
-
-```ts
-"�"
 ```
 
 ## `UniqueSubstringMatchResult` (type)
@@ -2969,24 +2108,6 @@ readonly side?: "original" | "revised" | undefined
 stack?: string | undefined
 ```
 
-## `UpdateCommentBodyParams` (type)
-
-```ts
-{ commentId: number; text: string; body?: CommentBodyParagraph[]; }
-```
-
-## `V_NS` (value)
-
-```ts
-"urn:schemas-microsoft-com:vml"
-```
-
-## `ValidateAiRevisionsOptions` (type)
-
-```ts
-{ aiAuthor: string; stories: AiRevisionStoryInput[]; packageZip?: DocxZip; touched?: AiRevisionValidationTouchedContext; }
-```
-
 ## `ValidateAiRevisionsResult` (type)
 
 ```ts
@@ -3017,436 +2138,16 @@ stack?: string | undefined
 { readonly FLD_CHAR: { readonly namespaceUri: "http://schemas.openxmlformats.org/wordprocessingml/2006/main"; readonly preferredPrefix: "w"; readonly localName: "fldChar"; readonly qname: "w:fldChar"; readonly clarkName: "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}fldChar"; readonly kind: "element"; readonly sourceLocators: readonly ["OfficeOpenXML-XMLSchema-Transitional.zip!/wml.xsd#group:EG_RunInnerContent/element:fldChar"]; }; readonly INSTR_TEXT: { readonly namespaceUri: "http://schemas.openxmlformats.org/wordprocessingml/2006/main"; readonly preferredPrefix: "w"; readonly localName: "instrText"; readonly qname: "w:instrText"; readonly clarkName: "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}instrText"; readonly kind: "element"; readonly sourceLocators: readonly ["OfficeOpenXML-XMLSchema-Transitional.zip!/wml.xsd#group:EG_RunInnerContent/element:instrText"]; }; readonly DEL_INSTR_TEXT: { readonly namespaceUri: "http://schemas.openxmlformats.org/wordprocessingml/2006/main"; readonly preferredPrefix: "w"; readonly localName: "delInstrText"; readonly qname: "w:delInstrText"; readonly clarkName: "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}delInstrText"; readonly kind: "element"; readonly sourceLocators: readonly ["OfficeOpenXML-XMLSchema-Transitional.zip!/wml.xsd#group:EG_RunInnerContent/element:delInstrText"]; }; readonly INS: { readonly namespaceUri: "http://schemas.openxmlformats.org/wordprocessingml/2006/main"; readonly preferredPrefix: "w"; readonly localName: "ins"; readonly qname: "w:ins"; readonly clarkName: "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}ins"; readonly kind: "element"; readonly sourceLocators: readonly ["OfficeOpenXML-XMLSchema-Transitional.zip!/wml.xsd#complexType:CT_NumPr/element:ins", "OfficeOpenXML-XMLSchema-Transitional.zip!/wml.xsd#complexType:CT_TrPr/element:ins", "OfficeOpenXML-XMLSchema-Transitional.zip!/wml.xsd#group:EG_ParaRPrTrackChanges/element:ins", "OfficeOpenXML-XMLSchema-Transitional.zip!/wml.xsd#group:EG_RPrMath/element:ins", "OfficeOpenXML-XMLSchema-Transitional.zip!/wml.xsd#group:EG_RunLevelElts/element:ins"]; }; readonly DEL: { readonly namespaceUri: "http://schemas.openxmlformats.org/wordprocessingml/2006/main"; readonly preferredPrefix: "w"; readonly localName: "del"; readonly qname: "w:del"; readonly clarkName: "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}del"; readonly kind: "element"; readonly sourceLocators: readonly ["OfficeOpenXML-XMLSchema-Transitional.zip!/wml.xsd#complexType:CT_MathCtrlIns/element:del", "OfficeOpenXML-XMLSchema-Transitional.zip!/wml.xsd#complexType:CT_TrPr/element:del", "OfficeOpenXML-XMLSchema-Transitional.zip!/wml.xsd#group:EG_ParaRPrTrackChanges/element:del", "OfficeOpenXML-XMLSchema-Transitional.zip!/wml.xsd#group:EG_RPrMath/element:del", "OfficeOpenXML-XMLSchema-Transitional.zip!/wml.xsd#group:EG_RunLevelElts/element:del"]; }; readonly FLD_CHAR_TYPE: { readonly namespaceUri: "http://schemas.openxmlformats.org/wordprocessingml/2006/main"; readonly preferredPrefix: "w"; readonly localName: "fldCharType"; readonly qname: "w:fldCharType"; readonly clarkName: "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}fldCharType"; readonly kind: "attribute"; readonly sourceLocators: readonly ["OfficeOpenXML-XMLSchema-Transitional.zip!/wml.xsd#complexType:CT_FldChar/attribute:fldCharType"]; }; readonly ID: { readonly namespaceUri: "http://schemas.openxmlformats.org/wordprocessingml/2006/main"; readonly preferredPrefix: "w"; readonly localName: "id"; readonly qname: "w:id"; readonly clarkName: "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}id"; readonly kind: "attribute"; readonly sourceLocators: readonly ["OfficeOpenXML-XMLSchema-Transitional.zip!/wml.xsd#complexType:CT_Div/attribute:id", "OfficeOpenXML-XMLSchema-Transitional.zip!/wml.xsd#complexType:CT_EastAsianLayout/attribute:id", "OfficeOpenXML-XMLSchema-Transitional.zip!/wml.xsd#complexType:CT_FitText/attribute:id", "OfficeOpenXML-XMLSchema-Transitional.zip!/wml.xsd#complexType:CT_FtnEdn/attribute:id", "OfficeOpenXML-XMLSchema-Transitional.zip!/wml.xsd#complexType:CT_FtnEdnRef/attribute:id", "OfficeOpenXML-XMLSchema-Transitional.zip!/wml.xsd#complexType:CT_FtnEdnSepRef/attribute:id", "OfficeOpenXML-XMLSchema-Transitional.zip!/wml.xsd#complexType:CT_Markup/attribute:id", "OfficeOpenXML-XMLSchema-Transitional.zip!/wml.xsd#complexType:CT_Perm/attribute:id", "OfficeOpenXML-XMLSchema-Transitional.zip!/wml.xsd#complexType:CT_Tc/attribute:id"]; }; readonly AUTHOR: { readonly namespaceUri: "http://schemas.openxmlformats.org/wordprocessingml/2006/main"; readonly preferredPrefix: "w"; readonly localName: "author"; readonly qname: "w:author"; readonly clarkName: "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}author"; readonly kind: "attribute"; readonly sourceLocators: readonly ["OfficeOpenXML-XMLSchema-Transitional.zip!/wml.xsd#complexType:CT_MoveBookmark/attribute:author", "OfficeOpenXML-XMLSchema-Transitional.zip!/wml.xsd#complexType:CT_TrackChange/attribute:author"]; }; readonly DATE: { readonly namespaceUri: "http://schemas.openxmlformats.org/wordprocessingml/2006/main"; readonly preferredPrefix: "w"; readonly localName: "date"; readonly qname: "w:date"; readonly clarkName: "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}date"; readonly kind: "attribute"; readonly sourceLocators: readonly ["OfficeOpenXML-XMLSchema-Transitional.zip!/wml.xsd#complexType:CT_MoveBookmark/attribute:date", "OfficeOpenXML-XMLSchema-Transitional.zip!/wml.xsd#complexType:CT_TrackChange/attribute:date"]; }; }
 ```
 
-## `WML_STRICT_NS` (value)
-
-```ts
-"http://purl.oclc.org/ooxml/wordprocessingml/main"
-```
-
 ## `WP_NS` (value)
 
 ```ts
 "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
 ```
 
-## `WRITABLE_CORE_DOCUMENT_PROPERTY_NAMES` (value)
-
-```ts
-readonly ["title", "subject", "creator", "keywords", "description", "category", "contentStatus", "language", "lastModifiedBy", "revision", "created", "modified"]
-```
-
-## `W_AUTHOR` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}author"
-```
-
-## `W_B` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}b"
-```
-
-## `W_BODY` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}body"
-```
-
-## `W_BOOKMARK_END` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}bookmarkEnd"
-```
-
-## `W_BOOKMARK_START` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}bookmarkStart"
-```
-
-## `W_BR` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}br"
-```
-
-## `W_B_CS` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}bCs"
-```
-
-## `W_CAPS` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}caps"
-```
-
-## `W_COLOR` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}color"
-```
-
-## `W_COMMENT_RANGE_END` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}commentRangeEnd"
-```
-
-## `W_COMMENT_RANGE_START` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}commentRangeStart"
-```
-
-## `W_DATE` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}date"
-```
-
-## `W_DEL` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}del"
-```
-
-## `W_DELTEXT` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}delText"
-```
-
-## `W_DIRTY` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}dirty"
-```
-
-## `W_DOCUMENT` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}document"
-```
-
-## `W_DSTRIKE` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}dstrike"
-```
-
-## `W_FLDCHAR` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}fldChar"
-```
-
-## `W_FLDCHARTYPE` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}fldCharType"
-```
-
-## `W_FLDSIMPLE` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}fldSimple"
-```
-
-## `W_FOOTERREFERENCE` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}footerReference"
-```
-
-## `W_HEADERREFERENCE` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}headerReference"
-```
-
-## `W_HIGHLIGHT` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}highlight"
-```
-
-## `W_HYPERLINK` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}hyperlink"
-```
-
-## `W_I` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}i"
-```
-
-## `W_ID` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}id"
-```
-
-## `W_ILVL` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}ilvl"
-```
-
-## `W_INS` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}ins"
-```
-
-## `W_INSTRTEXT` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}instrText"
-```
-
-## `W_I_CS` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}iCs"
-```
-
-## `W_JC` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}jc"
-```
-
-## `W_MOVEFROM` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}moveFrom"
-```
-
-## `W_MOVETO` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}moveTo"
-```
-
-## `W_NAME` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}name"
-```
-
 ## `W_NS` (value)
 
 ```ts
 "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
-```
-
-## `W_NUMID` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}numId"
-```
-
-## `W_NUMPR` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}numPr"
-```
-
-## `W_P` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}p"
-```
-
-## `W_PPR` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}pPr"
-```
-
-## `W_PPRCHANGE` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}pPrChange"
-```
-
-## `W_PSTYLE` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}pStyle"
-```
-
-## `W_R` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}r"
-```
-
-## `W_RFONTS` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}rFonts"
-```
-
-## `W_RPR` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}rPr"
-```
-
-## `W_RPRCHANGE` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}rPrChange"
-```
-
-## `W_RSTYLE` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}rStyle"
-```
-
-## `W_SECTPR` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}sectPr"
-```
-
-## `W_SECTTYPE` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}type"
-```
-
-## `W_SHD` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}shd"
-```
-
-## `W_SMALLCAPS` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}smallCaps"
-```
-
-## `W_STRIKE` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}strike"
-```
-
-## `W_SZ` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}sz"
-```
-
-## `W_SZ_CS` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}szCs"
-```
-
-## `W_T` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}t"
-```
-
-## `W_TAB` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}tab"
-```
-
-## `W_TBL` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}tbl"
-```
-
-## `W_TBLPR` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}tblPr"
-```
-
-## `W_TC` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}tc"
-```
-
-## `W_TCPR` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}tcPr"
-```
-
-## `W_TR` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}tr"
-```
-
-## `W_U` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}u"
-```
-
-## `W_VAL` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}val"
-```
-
-## `W_VANISH` (value)
-
-```ts
-"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}vanish"
-```
-
-## `WmlComparerRevision` (interface)
-
-```ts
-author: string
-date: Date
-formatChangeDetails?: FormatChangeDetails | undefined
-moveName?: string | undefined
-revisionId: number
-text: string
-type: WmlComparerRevisionType
-```
-
-## `WmlComparerRevisionType` (value)
-
-```ts
-typeof WmlComparerRevisionType
-```
-
-## `WmlComparerSettings` (interface)
-
-```ts
-author: string
-caseInsensitiveMove: boolean
-dateTime: Date
-detectFormatChanges: boolean
-detectMoves: boolean
-moveMinimumWordCount: number
-moveSimilarityThreshold: number
-```
-
-## `WmlConformanceClass` (type)
-
-```ts
-"transitional" | "strict"
 ```
 
 ## `WmlElement` (type)
@@ -3473,16 +2174,10 @@ Element
 "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
 ```
 
-## `XSI_NS` (value)
-
-```ts
-"http://www.w3.org/2001/XMLSchema-instance"
-```
-
 ## `XmlDiagnosticLevel` (type)
 
 ```ts
-"error" | "warning" | "fatalError"
+"warning" | "error" | "fatalError"
 ```
 
 ## `XmlDiagnosticSink` (type)
@@ -3552,76 +2247,16 @@ stack?: string | undefined
 Date
 ```
 
-## `ZeroLengthAtOffsetSide` (type)
-
-```ts
-"left" | "right"
-```
-
-## `ZipCompression` (type)
-
-```ts
-"STORE" | "DEFLATE"
-```
-
 ## `ZipEntryInfo` (type)
 
 ```ts
 { name: string; isDirectory: boolean; compressedSize: number; uncompressedSize: number; }
 ```
 
-## `absorbTableCell` (function)
-
-```ts
-(doc: Document, params: AbsorbTableCellParams, ctx?: RevisionContext | undefined): AbsorbTableCellResult
-```
-
-## `acceptAIEdits` (function)
-
-```ts
-(doc: Document, selector: AiEditSelector): SelectiveAcceptResult
-```
-
-## `acceptChanges` (function)
-
-```ts
-(doc: Document, opts?: { filter?: RevisionFilter | undefined; } | undefined): AcceptChangesResult
-```
-
-## `acceptNumberingPropertyChanges` (function)
-
-```ts
-(numberingDoc: Document, opts?: { filter?: NumberingRevisionFilter | undefined; } | undefined): number
-```
-
-## `acceptStylePropertyChanges` (function)
-
-```ts
-(stylesDoc: Document, opts?: { filter?: StyleRevisionFilter | undefined; } | undefined): number
-```
-
 ## `acceptedSectionBreakRemovalContainer` (function)
 
 ```ts
 (change: Element): Element | null
-```
-
-## `addComment` (function)
-
-```ts
-(documentXml: Document, zip: DocxZip, params: AddCommentParams, ctx?: RevisionContext | undefined): Promise<AddCommentResult>
-```
-
-## `addCommentReply` (function)
-
-```ts
-(_documentXml: Document, zip: DocxZip, params: AddCommentReplyParams, ctx?: RevisionContext | undefined): Promise<AddCommentReplyResult>
-```
-
-## `addFootnote` (function)
-
-```ts
-(documentXml: Document, zip: DocxZip, params: AddFootnoteParams, ctx?: RevisionContext | undefined): Promise<AddFootnoteResult>
 ```
 
 ## `addTrackedRangeComments` (function)
@@ -3634,12 +2269,6 @@ Date
 
 ```ts
 (model: NumberingModel, counters: NumberingCounters, params: { numId: string; ilvl: number; }): ListLabelSnapshot | null
-```
-
-## `allocateRevisionId` (function)
-
-```ts
-(state: RevisionIdState): number
 ```
 
 ## `appendAll` (function)
@@ -3672,12 +2301,6 @@ Date
 (part: Document, context?: ConformanceGateContext): void
 ```
 
-## `attributeXmlParseError` (function)
-
-```ts
-(error: unknown, buffer: Uint8Array<ArrayBufferLike> | Buffer<ArrayBufferLike>, source?: string | undefined): Promise<unknown>
-```
-
 ## `auditSectPr` (function)
 
 ```ts
@@ -3696,52 +2319,10 @@ Date
 (slugs: Iterable<string>): Map<string, string>
 ```
 
-## `bootstrapCommentParts` (function)
-
-```ts
-(zip: DocxZip): Promise<BootstrapResult>
-```
-
-## `bootstrapFootnoteParts` (function)
-
-```ts
-(zip: DocxZip): Promise<BootstrapFootnoteResult>
-```
-
-## `buildBodyFieldRuns` (function)
-
-```ts
-(doc: Document, instruction: string, resultRuns: ReadonlyArray<Element>): Array<Element>
-```
-
-## `buildCleanToRawOffsetMap` (function)
-
-```ts
-(node: Pick<DocumentViewNode, "clean_text" | "raw_text">): Array<number>
-```
-
-## `buildDocumentView` (function)
-
-```ts
-(params: { documentXml: Document; stylesXml: Document | null; themeXml?: Document | null | undefined; numberingXml: Document | null; footnotesXml?: Document | null | undefined; relsMap?: RelsMap | undefined; opts?: (BuildDocumentViewOptions & { show_formatting?: boolean | undefined; formatting_mode?: FormattingMode | undefined; }) | undefined; }): { nodes: Array<DocumentViewNode>; styles: DocumentStyles; }
-```
-
-## `buildHeaderFooterPartXml` (function)
-
-```ts
-(kind: HeaderFooterKind, paragraphs: Array<HeaderFooterParagraphContent>, styleId: string | null): string
-```
-
 ## `buildNodesForDocumentView` (function)
 
 ```ts
 (params: { paragraphs: Array<ViewParagraph>; stylesXml: Document | null; themeXml?: Document | null | undefined; numberingXml: Document | null; include_semantic_tags?: boolean | undefined; show_formatting?: boolean | undefined; formatting_mode?: FormattingMode | undefined; relsMap?: RelsMap | undefined; documentXml?: Document | undefined; footnotesXml?: Document | null | undefined; }): { nodes: Array<DocumentViewNode>; styles: DocumentStyles; }
-```
-
-## `buildPPrChangeElement` (function)
-
-```ts
-(oldPPr: Element | null, ctx: RevisionContext): Element
 ```
 
 ## `buildParagraphIndex` (function)
@@ -3750,52 +2331,10 @@ Date
 (paragraph: Element, options?: BuildParagraphIndexOptions): ParagraphIndex
 ```
 
-## `buildRPrChangeElement` (function)
-
-```ts
-(oldRPr: Element | null, ctx: RevisionContext, options?: { id?: number | undefined; } | undefined): Element
-```
-
-## `buildSectPrBaseSnapshot` (function)
-
-```ts
-(oldSectPr: Element | null | undefined, ownerDocument: Document): Element
-```
-
-## `buildTableMetaMap` (function)
-
-```ts
-(body: Element): Map<Element, TableMeta>
-```
-
-## `buildTcPrChangeElement` (function)
-
-```ts
-(oldTcPr: Element | null, ctx: RevisionContext): Element
-```
-
-## `buildTrPrBaseSnapshot` (function)
-
-```ts
-(oldTrPr: Element | null, doc: Document): Element
-```
-
-## `buildTrPrChangeElement` (function)
-
-```ts
-(oldTrPr: Element | null, ctx: RevisionContext, options?: { id?: number | undefined; } | undefined): Element
-```
-
 ## `canSafelyRemoveEmptyParagraph` (function)
 
 ```ts
 (p: Element): boolean
-```
-
-## `carryForwardHeaderFooterRefs` (function)
-
-```ts
-(removed: Element, survivor: Element): boolean
 ```
 
 ## `carryHeaderFooterRefsFromRemovedBoundary` (function)
@@ -3816,18 +2355,6 @@ Date
 (el: Element | Node): Array<Element>
 ```
 
-## `claimedRelationshipTargets` (function)
-
-```ts
-(source: PackagePartSource, ownerPart: string, exceptTypes?: ReadonlyArray<string>): Promise<Set<string>>
-```
-
-## `clarkToPrefixed` (function)
-
-```ts
-(clarkName: string): string
-```
-
 ## `classifyFieldInstruction` (function)
 
 ```ts
@@ -3838,12 +2365,6 @@ Date
 
 ```ts
 (doc: Document): RevisionStory | null
-```
-
-## `cleanToRawOffset` (function)
-
-```ts
-(node: Pick<DocumentViewNode, "clean_text" | "raw_text">, cleanOffset: number): number
 ```
 
 ## `cleanupInternalBookmarks` (function)
@@ -3858,52 +2379,16 @@ Date
 (docs: Iterable<Document>): BookmarkReservation
 ```
 
-## `collectFieldStructureIssues` (function)
-
-```ts
-(input: string | Array<FieldStory>): Array<FieldStructureIssue>
-```
-
-## `collectIds` (function)
-
-```ts
-(root: Element, tagName: string, attributeName: string): { values: Set<string>; duplicates: Array<string>; }
-```
-
 ## `collectInlineCommentMarkers` (function)
 
 ```ts
 (nodes: ReadonlyArray<DocumentViewNode>): ToonCommentMarkerMap
 ```
 
-## `collectNumberingLinkedStyleIds` (function)
-
-```ts
-(numbering: NumberingModel): Set<string>
-```
-
-## `collectRevisionElements` (function)
-
-```ts
-(root: Element | Document): Array<Element>
-```
-
-## `collectRevisionFidelityParts` (function)
-
-```ts
-(archive: { listFiles(): Array<string>; getFile(path: string): Promise<string | null>; getFileBuffer(path: string): Promise<Uint8Array<ArrayBufferLike> | null>; }): Promise<Readonly<Record<string, string>>>
-```
-
 ## `collectRunInHeadingIds` (function)
 
 ```ts
 (paragraphs: Iterable<Element>): Set<string>
-```
-
-## `collectSerializerBlocks` (function)
-
-```ts
-(nodes: ReadonlyArray<DocumentViewNode>, options?: SerializerBlockOptions): Array<SerializerBlock>
 ```
 
 ## `collectStrictFieldStructureIssues` (function)
@@ -3918,12 +2403,6 @@ Date
 (nodes: ReadonlyArray<Pick<DocumentViewNode, "table_context">>): Map<number, { id: string; totalRows: number; totalCols: number; }>
 ```
 
-## `collectViewParagraphs` (function)
-
-```ts
-(documentXml: Document): Array<ViewParagraph>
-```
-
 ## `compareCodeUnits` (function)
 
 ```ts
@@ -3934,24 +2413,6 @@ Date
 
 ```ts
 (rawVisibleText: string): string
-```
-
-## `computeListLabelForParagraph` (function)
-
-```ts
-(model: NumberingModel, counters: NumberingCounters, params: { numId: string; ilvl: number; }): string
-```
-
-## `computeModalBaseline` (function)
-
-```ts
-(runs: Array<AnnotatedRun>, options?: { formattingMode?: FormattingMode | undefined; } | undefined): FormattingBaseline
-```
-
-## `computeParagraphFontBaseline` (function)
-
-```ts
-(runs: Array<AnnotatedRun>, options?: { formattingMode?: FormattingMode | undefined; } | undefined): FontBaseline
 ```
 
 ## `computeParagraphListLabels` (function)
@@ -3972,12 +2433,6 @@ Date
 (source: Buffer<ArrayBufferLike>, options?: ConvertCommentsToFootnotesOptions): Promise<ConvertCommentsToFootnotesResult>
 ```
 
-## `convertSerializedDeletionContent` (function)
-
-```ts
-(content: string): string
-```
-
 ## `countOperation` (function)
 
 ```ts
@@ -3990,160 +2445,10 @@ Date
 (algorithm: HashAlgorithm): { update(chunk: string | Uint8Array<ArrayBufferLike>, _encoding?: "utf8" | undefined): any; digest(_encoding: "hex"): string; }
 ```
 
-## `createNumberingState` (function)
-
-```ts
-(): NumberingState
-```
-
-## `createRevisionContainer` (function)
-
-```ts
-(doc: Document, kind: "ins" | "del" | "moveFrom" | "moveTo", ctx: RevisionContext, options?: { id?: number | undefined; } | undefined): Element
-```
-
 ## `createRevisionContext` (function)
 
 ```ts
 (options: RevisionContextOptions): RevisionContext
-```
-
-## `createRevisionIdState` (function)
-
-```ts
-(startId?: number): RevisionIdState
-```
-
-## `createWmlElement` (function)
-
-```ts
-(doc: Document, localTag: string, attrs?: Record<string, string> | undefined): Element
-```
-
-## `createWmlTextElement` (function)
-
-```ts
-(doc: Document, text: string): Element
-```
-
-## `createZipBuffer` (function)
-
-```ts
-(files: Record<string, string | Uint8Array<ArrayBufferLike> | Buffer<ArrayBufferLike>>, opts?: { compression?: ZipCompression | undefined; compressionLevel?: number | undefined; fileDate?: Date | undefined; } | undefined): Promise<Buffer<ArrayBufferLike>>
-```
-
-## `defaultIsStructuralHeading` (function)
-
-```ts
-(node: DocumentViewNode): boolean
-```
-
-## `deleteComment` (function)
-
-```ts
-(documentXml: Document, zip: DocxZip, params: { commentId: number; }, ctx?: RevisionContext | undefined): Promise<void>
-```
-
-## `deleteFootnote` (function)
-
-```ts
-(documentXml: Document, zip: DocxZip, params: { noteId: number; }, ctx?: RevisionContext | undefined): Promise<void>
-```
-
-## `deleteTableColumn` (function)
-
-```ts
-(doc: Document, params: DeleteTableColumnParams, ctx?: RevisionContext | undefined): DeleteTableColumnResult
-```
-
-## `deleteTableRow` (function)
-
-```ts
-(doc: Document, params: DeleteTableRowParams, ctx?: RevisionContext | undefined): DeleteTableRowResult
-```
-
-## `deriveTableContext` (function)
-
-```ts
-(p: Element, tableMetaMap: Map<Element, TableMeta>): TableContext | undefined
-```
-
-## `detectAmbiguousOverlaps` (function)
-
-```ts
-(root: Element | Document, selectedIds: Set<string>): Array<AiRevisionOverlap>
-```
-
-## `detectContinuationPattern` (function)
-
-```ts
-(ilvl: number, startValue: number, levelNumbers: Array<number>): ContinuationInfo
-```
-
-## `detectWmlConformanceClass` (function)
-
-```ts
-(part: Document): WmlConformanceClass | null
-```
-
-## `discoverStyles` (function)
-
-```ts
-(nodes: Array<DocumentViewNode>): DocumentStyles
-```
-
-## `emitFormattingTags` (function)
-
-```ts
-(params: { runs: Array<AnnotatedRun>; baseline: FormattingBaseline; fontBaseline?: FontBaseline | null | undefined; formattingMode?: FormattingMode | undefined; }): string
-```
-
-## `ensureExternalHyperlinkRelationships` (function)
-
-```ts
-(zip: DocxZip, sourcePartPath: string, destinations: Iterable<string>): Promise<Map<string, string>>
-```
-
-## `enumerateRevisionStoryPartPaths` (function)
-
-```ts
-(zip: DocxZip): Array<string>
-```
-
-## `enumerateSelectedHeaderFooterPartPaths` (function)
-
-```ts
-(zip: DocxZip): Promise<Array<string>>
-```
-
-## `enumerateSelectedRevisionStoryPartPaths` (function)
-
-```ts
-(zip: DocxZip): Promise<Array<string>>
-```
-
-## `escapeHtmlAttribute` (function)
-
-```ts
-(value: string): string
-```
-
-## `escapeXmlAttr` (function)
-
-```ts
-(text: string): string
-```
-
-## `expandLevelText` (function)
-
-```ts
-(lvlText: string, counters: Array<number>, levels: Array<ListLevelInfo>): string
-```
-
-## `expandLevelTextWithLegal` (function)
-
-```ts
-(lvlText: string, counters: Array<number>, levels: Array<ListLevelInfo>, currentLevel: number): string
 ```
 
 ## `extractAnnotationRunFormatting` (function)
@@ -4162,24 +2467,6 @@ Date
 
 ```ts
 (params: { run: Element; paragraphPPr: Element | null; paragraphStyleId: string | null; styles: StylesModel; theme?: ThemeModel | null | undefined; }): RunFormatting
-```
-
-## `extractListLabel` (function)
-
-```ts
-(text: string): ListLabelResult
-```
-
-## `extractNoteText` (function)
-
-```ts
-(noteElement: Element): string
-```
-
-## `extractParagraphFormatting` (function)
-
-```ts
-(pPr: Element | null, styles: StylesModel): ParagraphFormatting
 ```
 
 ## `extractRevisions` (function)
@@ -4206,28 +2493,10 @@ Date
 (root: Element, tagName: string): Array<Element>
 ```
 
-## `findChild` (function)
-
-```ts
-(parent: Element | Document, tagName: string): Element | null
-```
-
 ## `findChildByTagName` (function)
 
 ```ts
 (el: Element, tagName: string): Element | null
-```
-
-## `findEndnoteById` (function)
-
-```ts
-(endnotesRoot: Element, xmlId: string): Element | undefined
-```
-
-## `findFootnoteById` (function)
-
-```ts
-(footnotesRoot: Element, xmlId: string): Element | undefined
 ```
 
 ## `findParagraphByBookmarkId` (function)
@@ -4236,28 +2505,16 @@ Date
 (doc: Document, bookmarkId: string): Element | null
 ```
 
-## `findReferencesInOrder` (function)
-
-```ts
-(element: Element, tagName: "w:footnoteReference" | "w:endnoteReference"): Array<Element>
-```
-
 ## `findRelatedPartPath` (function)
 
 ```ts
 (source: PackagePartSource, ownerPart: string, types: ReadonlyArray<string>): Promise<string | undefined>
 ```
 
-## `findRelatedPartPathInRelationships` (function)
-
-```ts
-(relationshipsXml: string | null | undefined, ownerPart: string, types: ReadonlyArray<string>, hasPart: HasPart): string | undefined
-```
-
 ## `findUniqueSubstringMatch` (function)
 
 ```ts
-(haystack: string, needle: string, options?: { mode?: MatchMode | "default" | undefined; }): UniqueSubstringMatchResult
+(haystack: string, needle: string, options?: { mode?: "default" | MatchMode | undefined; }): UniqueSubstringMatchResult
 ```
 
 ## `findUnparseableXmlPart` (function)
@@ -4266,40 +2523,10 @@ Date
 (buffer: Uint8Array<ArrayBufferLike> | Buffer<ArrayBufferLike>, source?: string | undefined): Promise<XmlPartParseError | null>
 ```
 
-## `followingSectionProperties` (function)
-
-```ts
-(paragraph: Element): Element | null
-```
-
-## `formatDate` (function)
-
-```ts
-(date: Date): string
-```
-
-## `formatNumber` (function)
-
-```ts
-(value: number, format: string): string
-```
-
-## `formatParagraphTextRange` (function)
-
-```ts
-(paragraph: Element, start: number, end: number, format: TextRangeRunFormat): void
-```
-
 ## `formatTableMarker` (function)
 
 ```ts
 (info: { id: string; totalRows: number; totalCols: number; }): string
-```
-
-## `formatToonCommentEndnoteLines` (function)
-
-```ts
-(node: Pick<DocumentViewNode, "id" | "comments">): Array<string>
 ```
 
 ## `formatToonCommentLines` (function)
@@ -4344,76 +2571,16 @@ Date
 (el: Element, ns: string, localName: string, prefix?: string | undefined, options?: AttributeSafeOptions | undefined): string | null
 ```
 
-## `getComment` (function)
-
-```ts
-(zip: DocxZip, documentXml: Document, commentId: number): Promise<Comment | null>
-```
-
-## `getComments` (function)
-
-```ts
-(zip: DocxZip, documentXml: Document, styles?: StylesModel, theme?: ThemeModel): Promise<Array<Comment>>
-```
-
-## `getCounters` (function)
-
-```ts
-(state: NumberingState, numId: number, maxLevels?: number): Array<number>
-```
-
 ## `getDirectChildrenByName` (function)
 
 ```ts
 (parent: Element, localName: string): Array<Element>
 ```
 
-## `getDirectContentElements` (function)
-
-```ts
-(run: Element): Array<Element>
-```
-
-## `getDirectParagraphNumbering` (function)
-
-```ts
-(doc: Document, paragraphId: string): DirectParagraphNumbering | null
-```
-
-## `getDocumentSections` (function)
-
-```ts
-(doc: Document): Array<DocumentSection>
-```
-
-## `getEffectiveLevel` (function)
-
-```ts
-(ilvl: number, startValue: number, levelNumbers: Array<number>): number
-```
-
 ## `getFirstChild` (function)
 
 ```ts
 (parent: Element | Document, ns: string, localName: string): Element | null
-```
-
-## `getFootnote` (function)
-
-```ts
-(zip: DocxZip, documentXml: Document, noteId: number, styles?: StylesModel | undefined, theme?: ThemeModel | undefined): Promise<Footnote | null>
-```
-
-## `getFootnoteMarkersForParagraph` (function)
-
-```ts
-(p: Element, displayMap: Map<number, number>): Array<ParagraphFootnoteRef>
-```
-
-## `getFootnotes` (function)
-
-```ts
-(zip: DocxZip, documentXml: Document, styles?: StylesModel | undefined, theme?: ThemeModel | undefined): Promise<Array<Footnote>>
 ```
 
 ## `getLeafText` (function)
@@ -4434,12 +2601,6 @@ Date
 (p: Element): string | null
 ```
 
-## `getParagraphBookmarkNames` (function)
-
-```ts
-(p: Element): Array<string>
-```
-
 ## `getParagraphRuns` (function)
 
 ```ts
@@ -4450,42 +2611,6 @@ Date
 
 ```ts
 (p: Element): string
-```
-
-## `getSidePartRevisionSeedDocs` (function)
-
-```ts
-(archive: DocxZip | Buffer<ArrayBufferLike>): Promise<Array<Document>>
-```
-
-## `getW14ParaId` (function)
-
-```ts
-(p: Element): string | null
-```
-
-## `groupBodyFieldRuns` (function)
-
-```ts
-<Run extends { field?: BodyRunField; hyperlink?: unknown; }>(runs: ReadonlyArray<Run>): Array<{ field?: BodyRunField | undefined; runs: Array<Run>; }>
-```
-
-## `hasFldCharInsideDel` (function)
-
-```ts
-(documentXml: string): boolean
-```
-
-## `hasFontTags` (function)
-
-```ts
-(text: string): boolean
-```
-
-## `hasFormattingTags` (function)
-
-```ts
-(text: string): boolean
 ```
 
 ## `hasHighlightTags` (function)
@@ -4500,28 +2625,10 @@ Date
 (text: string): boolean
 ```
 
-## `hash` (function)
-
-```ts
-(input: HashInput, algorithm?: HashAlgorithm): string
-```
-
 ## `inferStartingRevisionIdState` (function)
 
 ```ts
 (...docs: Array<Document>): RevisionIdState
-```
-
-## `inlineTagsToHtml` (function)
-
-```ts
-(text: string, refs?: FootnoteRefs | undefined): string
-```
-
-## `inlineTagsToMarkdown` (function)
-
-```ts
-(text: string): string
 ```
 
 ## `insertAfterElement` (function)
@@ -4542,28 +2649,10 @@ Date
 (doc: Document, _attachmentId: string, reservation?: BookmarkReservation | undefined): { indexedParagraphs: number; }
 ```
 
-## `insertSectionBreak` (function)
-
-```ts
-(doc: Document, mutation: InsertSectionBreakMutation, ctx?: RevisionContext | undefined, bookmarkReservation?: BookmarkReservation | undefined): InsertSectionBreakResult
-```
-
 ## `insertSingleParagraphBookmark` (function)
 
 ```ts
 (doc: Document, p: Element, reservation?: BookmarkReservation | undefined): string
-```
-
-## `insertTableColumn` (function)
-
-```ts
-(doc: Document, params: InsertTableColumnParams, ctx?: RevisionContext | undefined, reservation?: BookmarkReservation | undefined): InsertTableColumnResult
-```
-
-## `insertTableRow` (function)
-
-```ts
-(doc: Document, params: InsertTableRowParams, ctx?: RevisionContext | undefined, bookmarkReservation?: BookmarkReservation | undefined): InsertTableRowResult
 ```
 
 ## `inspectZipEntries` (function)
@@ -4584,12 +2673,6 @@ Date
 (p: Element): boolean
 ```
 
-## `isCountingOperations` (function)
-
-```ts
-(): boolean
-```
-
 ## `isDeterministicHeadingSource` (function)
 
 ```ts
@@ -4608,12 +2691,6 @@ Date
 (element: Element): boolean
 ```
 
-## `isLegalNumberingActive` (function)
-
-```ts
-(levels: Array<ListLevelInfo>, currentLevel: number): boolean
-```
-
 ## `isParagraphMarkTrackedDeleted` (function)
 
 ```ts
@@ -4624,36 +2701,6 @@ Date
 
 ```ts
 (nodes: ReadonlyArray<DocumentViewNode>, contexts: ReadonlyArray<ResolvedInsertionContext>, options?: StructuralValidationOptions): boolean
-```
-
-## `isReservedFootnote` (function)
-
-```ts
-(footnoteEl: Element): boolean
-```
-
-## `isReservedId` (function)
-
-```ts
-(xmlId: string): boolean
-```
-
-## `isRevisionHeaderFooterPart` (function)
-
-```ts
-(path: string): boolean
-```
-
-## `isRunInHeadingParagraph` (function)
-
-```ts
-(paragraph: Element): boolean
-```
-
-## `isSafeArchiveEntryName` (function)
-
-```ts
-(name: string): boolean
 ```
 
 ## `isSafeHref` (function)
@@ -4674,18 +2721,6 @@ Date
 (el: Element | null | undefined, localName: string): boolean
 ```
 
-## `isW3cdtfDate` (function)
-
-```ts
-(value: string): boolean
-```
-
-## `isWordBookmarkName` (function)
-
-```ts
-(name: string): boolean
-```
-
 ## `isXmlPartPath` (function)
 
 ```ts
@@ -4704,28 +2739,10 @@ Date
 (numberingDoc: Document, opts?: { filter?: NumberingRevisionFilter | undefined; } | undefined): Array<NumberingPropertyChange>
 ```
 
-## `listRelationshipIds` (function)
-
-```ts
-(relsDoc: Document | null): Set<string>
-```
-
 ## `listStylePropertyChanges` (function)
 
 ```ts
 (stylesDoc: Document, opts?: { filter?: StyleRevisionFilter | undefined; } | undefined): Array<StylePropertyChange>
-```
-
-## `localName` (function)
-
-```ts
-(clarkName: string): string
-```
-
-## `matchedSelectedIds` (function)
-
-```ts
-(revisionElements: Array<Element>, selectedIds: Set<string>): Array<string>
 ```
 
 ## `maxOf` (function)
@@ -4734,34 +2751,10 @@ Date
 (floor: number, values: Iterable<number>): number
 ```
 
-## `maybeCaptureEmittedDocumentXml` (function)
-
-```ts
-(xml: string): void
-```
-
-## `mergeAdjacentTags` (function)
-
-```ts
-(tagged: string): string
-```
-
-## `mergeRuns` (function)
-
-```ts
-(doc: Document, opts?: MergeRunsOptions): MergeRunsResult
-```
-
 ## `normalizeOpcRelationshipTarget` (function)
 
 ```ts
 (options: NormalizeOpcRelationshipTargetOptions): NormalizedOpcRelationshipTarget
-```
-
-## `pageReferenceInstruction` (function)
-
-```ts
-(reference: Pick<PageReferenceSpec, "bookmark">): string
 ```
 
 ## `paragraphHasVisibleContent` (function)
@@ -4770,34 +2763,10 @@ Date
 (paragraph: Element): boolean
 ```
 
-## `parseAbstractNumElement` (function)
-
-```ts
-(abstractNumElement: Element): Array<ListLevelInfo>
-```
-
 ## `parseDocumentRels` (function)
 
 ```ts
 (relsDoc: Document | null): RelsMap
-```
-
-## `parseHyperlinkRelEntries` (function)
-
-```ts
-(relsDoc: Document | null): Map<string, HyperlinkRelEntry>
-```
-
-## `parseHyperlinkRelTargets` (function)
-
-```ts
-(relsDoc: Document | null): RelsMap
-```
-
-## `parseLevelElement` (function)
-
-```ts
-(lvlElement: Element): ListLevelInfo
 ```
 
 ## `parseNumberingXml` (function)
@@ -4830,40 +2799,10 @@ Date
 (xml: string, options?: ParseXmlOptions | undefined): Document
 ```
 
-## `partCreationPath` (function)
-
-```ts
-(source: PackagePartSource, ownerPart: string, types: ReadonlyArray<string>, fallback: string): Promise<string>
-```
-
 ## `posix` (value)
 
 ```ts
 { normalize: (path: string) => string; dirname: (path: string) => string; basename: (path: string) => string; extname: (path: string) => string; join: (...paths: string[]) => string; relative: (from: string, to: string) => string; }
-```
-
-## `prefixedToClark` (function)
-
-```ts
-(prefixedName: string): string
-```
-
-## `prepareElementForDeletion` (function)
-
-```ts
-(element: Element): Element
-```
-
-## `preventDoubleElevation` (function)
-
-```ts
-(stylesDoc: Document, options?: { targetStyleIds?: Array<string> | undefined; } | undefined): PreventDoubleElevationResult
-```
-
-## `processNumberedParagraph` (function)
-
-```ts
-(state: NumberingState, numId: number, ilvl: number, levelInfo: ListLevelInfo): number
 ```
 
 ## `projectSymbolRun` (function)
@@ -4878,76 +2817,16 @@ Date
 (zip: DocxZip): Promise<DocumentProperties>
 ```
 
-## `readEvenAndOddHeaders` (function)
-
-```ts
-(settingsXml: string | null): boolean
-```
-
 ## `readRevisionFidelityParts` (function)
 
 ```ts
 (bytes: Uint8Array<ArrayBufferLike>): Promise<Readonly<Record<string, string>>>
 ```
 
-## `readZipText` (function)
-
-```ts
-(buffer: Buffer<ArrayBufferLike>, path: string): Promise<string | null>
-```
-
-## `refreshDocumentFieldsXml` (function)
-
-```ts
-(documentXml: string, options?: FieldRefreshOptions): FieldXmlRefreshResult
-```
-
-## `refreshDocxFields` (function)
-
-```ts
-(document: Buffer<ArrayBufferLike>, options?: FieldRefreshOptions): Promise<FieldDocxRefreshResult>
-```
-
-## `rejectAIEdits` (function)
-
-```ts
-(doc: Document, selector: AiEditSelector): SelectiveRejectResult
-```
-
-## `rejectChanges` (function)
-
-```ts
-(doc: Document, opts?: { filter?: RevisionFilter | undefined; } | undefined): RejectChangesResult
-```
-
-## `rejectNumberingPropertyChanges` (function)
-
-```ts
-(numberingDoc: Document, opts?: { filter?: NumberingRevisionFilter | undefined; } | undefined): number
-```
-
-## `rejectStylePropertyChanges` (function)
-
-```ts
-(stylesDoc: Document, opts?: { filter?: StyleRevisionFilter | undefined; } | undefined): number
-```
-
-## `relatedPartRelationshipTypes` (function)
-
-```ts
-(part: MainDocumentRelatedPart): ReadonlyArray<string>
-```
-
 ## `relationshipPartPath` (function)
 
 ```ts
 (sourcePartPath: string): string
-```
-
-## `relationshipTargetFrom` (function)
-
-```ts
-(ownerPart: string, partPath: string): string
 ```
 
 ## `removeAllByTagName` (function)
@@ -4962,46 +2841,10 @@ Date
 (p: Element, ctx: RevisionContext | undefined, paragraphIsNumbered: boolean): void
 ```
 
-## `removeOrphanedRangeEndpointsForSubtree` (function)
-
-```ts
-(root: Element, subtree: Element): void
-```
-
-## `removeRepeatedNamespaceDeclarations` (function)
-
-```ts
-(xml: string): string | null
-```
-
-## `removeResolvedRowMarker` (function)
-
-```ts
-(marker: Element): void
-```
-
-## `removeTableRowAndEmptyTable` (function)
-
-```ts
-(root: Element, row: Element): void
-```
-
 ## `renameElement` (function)
 
 ```ts
 (el: Element, newTagName: string): Element
-```
-
-## `renderListLevelText` (function)
-
-```ts
-(model: NumberingModel, numId: string, ilvl: number, levelValues: ReadonlyArray<number>): string
-```
-
-## `renderReferenceNumber` (function)
-
-```ts
-(model: NumberingModel, snapshot: Pick<ListLabelSnapshot, "numId" | "ilvl" | "levelValues" | "levelsAtStartValue">, form: ReferenceNumberForm, context?: RelativeReferenceContext): string | null
 ```
 
 ## `renderToon` (function)
@@ -5028,22 +2871,10 @@ Date
 (root: Element, mode: "accept" | "reject", selective: boolean): CustomXmlRangeResolution
 ```
 
-## `resolveDisplayedListNumbering` (function)
-
-```ts
-(paragraph: Element, styles: StylesModel, numbering: NumberingModel | null): ResolvedParagraphNumbering | null
-```
-
 ## `resolveDocxPartPaths` (function)
 
 ```ts
 (source: PackagePartSource): Promise<DocxPartPaths>
-```
-
-## `resolveDocxPartPathsSync` (function)
-
-```ts
-(read: SyncRead, hasPart?: HasPart): DocxPartPaths
 ```
 
 ## `resolveLocator` (function)
@@ -5058,52 +2889,16 @@ Date
 (paragraph: Element, styles: StylesModel, numbering: NumberingModel, linked?: ReadonlySet<string>): ResolvedParagraphNumbering | null
 ```
 
-## `resolveReferenceNumber` (function)
-
-```ts
-(model: NumberingModel, snapshot: Pick<ListLabelSnapshot, "numId" | "ilvl" | "levelValues" | "levelsAtStartValue">, form: ReferenceNumberForm, context?: RelativeReferenceContext): { text: string; } | { refused: ReferenceNumberRefusal; }
-```
-
-## `resolveSectionHeaderFooters` (function)
-
-```ts
-(doc: Document, relsDoc: Document | null, ownerPart?: string): Array<SectionHeaderFooters>
-```
-
-## `resolveSelectedIds` (function)
-
-```ts
-(revisionElements: Array<Element>, selector: AiEditSelector): Set<string>
-```
-
 ## `resolveTableCellRevisions` (function)
 
 ```ts
 (root: Element, mode: "accept" | "reject", filter?: (element: Element) => boolean): { insertions: number; deletions: number; merges: number; }
 ```
 
-## `restoreUntouchedBlocks` (function)
-
-```ts
-(currentDoc: Document, originalXmlText: string): number
-```
-
 ## `retainLeadingParagraphFormatting` (function)
 
 ```ts
 (leading: Element, following: Element): void
-```
-
-## `revisionElementId` (function)
-
-```ts
-(el: Element): string | null
-```
-
-## `revisionStoryPartPathsFor` (function)
-
-```ts
-(paths: DocxPartPaths): Array<string>
 ```
 
 ## `runContentVisibleLength` (function)
@@ -5118,151 +2913,13 @@ Date
 (element: Element): string | null
 ```
 
-## `selectedIdFilter` (function)
-
-```ts
-(selectedIds: Set<string>): RevisionFilter
-```
-
-## `serializeToHtml` (function)
-
-```ts
-(nodes: Array<DocumentViewNode>, footnotes?: Array<Footnote>, opts?: SerializeHtmlOptions): string
-```
-
-## `serializeToMarkdown` (function)
-
-```ts
-(nodes: Array<DocumentViewNode>, footnotes?: Array<Footnote>, _opts?: SerializeMarkdownOptions): string
-```
-
-## `serializeToPlainText` (function)
-
-```ts
-(nodes: Array<DocumentViewNode>, footnotes?: Array<Footnote>, _opts?: SerializePlainTextOptions): string
-```
-
 ## `serializeXml` (function)
 
 ```ts
 (doc: Document): string
 ```
 
-## `setDirectParagraphNumbering` (function)
-
-```ts
-(documentDoc: Document, numberingDoc: Document | null, mutation: ParagraphNumberingMutation, ctx?: RevisionContext | undefined): ParagraphNumberingMutationResult
-```
-
-## `setDocumentProperties` (function)
-
-```ts
-(zip: DocxZip, mutation: DocumentPropertiesMutation): Promise<DocumentPropertiesMutationResult>
-```
-
-## `setEmittedDocumentXmlCapture` (function)
-
-```ts
-(sink: ((xml: string) => void) | undefined): void
-```
-
-## `setHeaderFooter` (function)
-
-```ts
-(zip: DocxZip, doc: Document, mutation: SetHeaderFooterMutation, ctx?: RevisionContext | undefined, reusableRelationshipIds?: ReadonlySet<string>): Promise<SetHeaderFooterResult>
-```
-
-## `setLeafText` (function)
-
-```ts
-(el: Element, text: string): void
-```
-
-## `setParagraphProperties` (function)
-
-```ts
-(doc: Document, mutation: ParagraphPropertiesMutation, ctx?: RevisionContext | undefined): ParagraphPropertiesMutationResult
-```
-
-## `setParagraphSpacing` (function)
-
-```ts
-(doc: Document, mutation: ParagraphSpacingMutation, ctx?: RevisionContext | undefined): ParagraphSpacingMutationResult
-```
-
-## `setSectionPageNumberStart` (function)
-
-```ts
-(doc: Document, mutation: SectionPageNumberMutation, ctx?: RevisionContext | undefined): SectionPageNumberMutationResult
-```
-
-## `setTableCellPadding` (function)
-
-```ts
-(doc: Document, mutation: TableCellPaddingMutation, ctx?: RevisionContext | undefined): TableCellPaddingMutationResult
-```
-
-## `setTableRowHeight` (function)
-
-```ts
-(doc: Document, mutation: TableRowHeightMutation, ctx?: RevisionContext | undefined): TableRowHeightMutationResult
-```
-
-## `siblingPartPath` (function)
-
-```ts
-(ownerPart: string, name: string): string
-```
-
-## `simplifyRedlines` (function)
-
-```ts
-(doc: Document, options?: { preserveRevisionIds?: boolean | undefined; }): SimplifyRedlinesResult
-```
-
-## `splitRunAtVisibleOffset` (function)
-
-```ts
-(run: Element, offset: number, zeroLengthAtOffset?: ZeroLengthAtOffsetSide): { left: Element; right: Element; }
-```
-
-## `splitTableCell` (function)
-
-```ts
-(doc: Document, params: SplitTableCellParams, ctx?: RevisionContext | undefined, reservation?: BookmarkReservation | undefined): SplitTableCellResult
-```
-
-## `startOperationCounting` (function)
-
-```ts
-(): void
-```
-
-## `stopOperationCounting` (function)
-
-```ts
-(): Record<string, number>
-```
-
 ## `stripAllInlineTags` (function)
-
-```ts
-(text: string): string
-```
-
-## `stripFontTags` (function)
-
-```ts
-(text: string): string
-```
-
-## `stripFormattingTags` (function)
-
-```ts
-(text: string): string
-```
-
-## `stripHighlightTags` (function)
 
 ```ts
 (text: string): string
@@ -5274,52 +2931,16 @@ Date
 (text: string): string
 ```
 
-## `stripListLabel` (function)
-
-```ts
-(text: string): { stripped_text: string; result: ListLabelResult; }
-```
-
 ## `stripXmlLeadingNoise` (function)
 
 ```ts
 (xml: string): string
 ```
 
-## `structuralValidators` (value)
-
-```ts
-ReadonlyArray<StructuralValidator>
-```
-
-## `symbolRunCoordinateCharacter` (function)
-
-```ts
-(element: Element): string | undefined
-```
-
-## `tableOfContentsEntryInstruction` (function)
-
-```ts
-(entry: Pick<TableOfContentsEntrySpec, "text" | "level">): string
-```
-
 ## `tableOfContentsInstruction` (function)
 
 ```ts
 (field: TableOfContentsFieldSpec): string
-```
-
-## `textContent` (function)
-
-```ts
-(node: Node | null | undefined): string
-```
-
-## `toBase64` (function)
-
-```ts
-(bytes: Uint8Array<ArrayBufferLike>): string
 ```
 
 ## `tokenizeToonInline` (function)
@@ -5334,46 +2955,10 @@ ReadonlyArray<StructuralValidator>
 (root: Element, tagName: string): number
 ```
 
-## `unwrapElement` (function)
-
-```ts
-(el: Element): void
-```
-
-## `updateCommentBody` (function)
-
-```ts
-(zip: DocxZip, params: UpdateCommentBodyParams): Promise<void>
-```
-
-## `updateFootnoteText` (function)
-
-```ts
-(zip: DocxZip, params: { noteId: number; newText: string; }, ctx?: RevisionContext | undefined): Promise<void>
-```
-
-## `updateSectionProperties` (function)
-
-```ts
-(doc: Document, mutation: SectionPropertiesMutation, ctx?: RevisionContext | undefined): SectionPropertiesMutationResult
-```
-
-## `validateAiRevisions` (function)
-
-```ts
-(options: ValidateAiRevisionsOptions): Promise<ValidateAiRevisionsResult>
-```
-
 ## `validateBookmarkIntegrity` (function)
 
 ```ts
 (documentXml: string): BookmarkDiagnostics
-```
-
-## `validateDocument` (function)
-
-```ts
-(doc: Document): ValidateDocumentResult
 ```
 
 ## `validateDocumentPropertyValue` (function)
@@ -5400,28 +2985,10 @@ ReadonlyArray<StructuralValidator>
 (documentXml: string, numberingXml: string | null): NumberingDiagnostics
 ```
 
-## `validateStrictFieldStructure` (function)
-
-```ts
-(input: string | Array<FieldStory>): boolean
-```
-
-## `validateStructuralInsertion` (function)
-
-```ts
-(nodes: ReadonlyArray<DocumentViewNode>, context: ResolvedInsertionContext): Array<StructuralDiagnostic>
-```
-
 ## `validateStructuralInsertions` (function)
 
 ```ts
 (nodes: ReadonlyArray<DocumentViewNode>, contexts: ReadonlyArray<ResolvedInsertionContext>, options?: StructuralValidationOptions): Array<StructuralDiagnostic>
-```
-
-## `visibleLengthForEl` (function)
-
-```ts
-(el: Element): number
 ```
 
 ## `withXmlDiagnosticSink` (function)
@@ -5440,30 +3007,6 @@ ReadonlyArray<StructuralValidator>
 
 ```ts
 (target: Node, wrapper: Element): void
-```
-
-## `wrapElementWithDel` (function)
-
-```ts
-(element: Element, ctx: RevisionContext): Element
-```
-
-## `wrapElementWithIns` (function)
-
-```ts
-(element: Element, ctx: RevisionContext): Element
-```
-
-## `wrapSerializedContentWithDel` (function)
-
-```ts
-(content: string, ctx: RevisionContext): string
-```
-
-## `wrapSerializedContentWithIns` (function)
-
-```ts
-(content: string, ctx: RevisionContext): string
 ```
 
 # Subpath `./node`
@@ -5688,7 +3231,7 @@ Set<string>
 ## `getSidePartRevisionSeedDocs` (function)
 
 ```ts
-(archive: DocxZip | Buffer<ArrayBufferLike>): Promise<Array<Document>>
+(archive: Buffer<ArrayBufferLike> | DocxZip): Promise<Array<Document>>
 ```
 
 ## `inferStartingRevisionIdState` (function)

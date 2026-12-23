@@ -10,7 +10,7 @@
  * Production-hardening plan item 0.1.
  */
 
-import { startOperationCounting, stopOperationCounting } from '@usejunior/docx-core';
+import { startOperationCounting, stopOperationCounting } from '@usejunior/docx-core/testing';
 import { compareDocuments } from '../src/index.js';
 import { buildCase, PROFILES, TIERS, type Profile, type Tier } from '../src/testing/scalingCases.js';
 

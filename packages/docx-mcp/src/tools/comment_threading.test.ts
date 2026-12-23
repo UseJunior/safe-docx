@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { DocxZip, escapeXmlAttr, OOXML } from '@usejunior/docx-core';
-import { buildSyntheticDocx } from '@usejunior/docx-core/testing';
+import { DocxZip, OOXML } from '@usejunior/docx-core';
+import { buildSyntheticDocx, escapeXmlAttr } from '@usejunior/docx-core/testing';
 import {
   assertSuccess,
   createTestSessionManager,

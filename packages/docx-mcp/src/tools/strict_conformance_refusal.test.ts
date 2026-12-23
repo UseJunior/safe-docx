@@ -1,8 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { WML_STRICT_NS } from '@usejunior/docx-core';
-import { buildSyntheticDocx } from '@usejunior/docx-core/testing';
+import { buildSyntheticDocx, WML_STRICT_NS } from '@usejunior/docx-core/testing';
 import { makeStrictDocx } from '../testing/docx_test_utils.js';
 import {
   assertFailure,

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { parseXml, serializeXml, acceptChanges, rejectChanges, DocxArchive } from '@usejunior/docx-core';
-import { buildSyntheticDocx } from '@usejunior/docx-core/testing';
+import { parseXml, serializeXml, DocxArchive } from '@usejunior/docx-core';
+import { buildSyntheticDocx, acceptChanges, rejectChanges } from '@usejunior/docx-core/testing';
 import { compareDocuments } from '../index.js';
 import { acceptAllChanges, rejectAllChanges, extractTextWithParagraphs } from './trackChangesAcceptorAst.js';
 

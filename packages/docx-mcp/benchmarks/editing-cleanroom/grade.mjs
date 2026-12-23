@@ -14,7 +14,8 @@
  * the output snapshot. See README.md for what each assertion means.
  */
 import { readFileSync } from 'node:fs';
-import { DocxZip, parseXml, acceptChanges, rejectChanges, getParagraphRuns, getParagraphText } from '@usejunior/docx-core';
+import { DocxZip, parseXml, getParagraphRuns, getParagraphText } from '@usejunior/docx-core';
+import { acceptChanges, rejectChanges } from '@usejunior/docx-core/testing';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
