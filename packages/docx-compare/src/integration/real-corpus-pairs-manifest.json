@@ -503,7 +503,7 @@
       ],
       "sha256": "69f1ab342247d1ea64ed6f223dd9d1161e59d9b2038a7017de81e083a889beb9"
     },
-    "expected": "proofFailure:formattingFidelity"
+    "expected": "success"
   },
   {
     "id": "nhs-standard-contract-particulars-shorter-2024-to-2025",

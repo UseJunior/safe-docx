@@ -71,7 +71,9 @@ export interface FinalPackageProofOptions {
    * The comparison's `unrepresentedChanges`. A header/footer slot listed there
    * carries the revised story untracked, so its Reject All cannot reproduce
    * the original: that mismatch is a reported limitation, not a proof
-   * failure, and is permitted. Every other slot must still match.
+   * failure, and is permitted. Every other slot must still match. The same
+   * holds on Reject All for a note separator or a content control's changed
+   * properties listed there.
    */
   unrepresentedChanges?: readonly UnrepresentedChange[];
   /**
@@ -145,12 +147,31 @@ function withSurvivingContentsStyles(xml: string, side: 'accept' | 'reject'): st
   return stampSurvivingMarkProperties(root, side) ? serializeToXml(root) : xml;
 }
 
+// Not `<w:sdtPr/>`: a match from there would run to a later control's end tag
+// and take the text between them along.
+const CONTROL_PROPERTIES_PATTERN = /<w:sdtPr\b[^>]*(?<!\/)>([\s\S]*?)<\/w:sdtPr>/gu;
+
+/**
+ * Empty the `w:sdtPr` of each content control whose changed properties the
+ * comparison listed. No revision records `w:sdtPr`, so the redline carries the
+ * revised properties and only Reject All may differ. A control is named by its
+ * `w:id`; one listed without an id is not excused.
+ */
+function withoutListedControlProperties(xml: string, controlIds: ReadonlySet<string>): string {
+  if (controlIds.size === 0) return xml;
+  return xml.replace(CONTROL_PROPERTIES_PATTERN, (whole, inner: string) => {
+    const id = /<w:id\b[^>]*?\sw:val="([^"]*)"/u.exec(inner)?.[1];
+    return id !== undefined && controlIds.has(id) ? '<w:sdtPr/>' : whole;
+  });
+}
+
 function normalizeForProof(
   xml: string,
   side: 'accept' | 'reject',
   renames: ReadonlyMap<string, string> | undefined,
+  listedControlIds: ReadonlySet<string>,
 ): string {
-  let normalized = xml;
+  let normalized = side === 'reject' ? withoutListedControlProperties(xml, listedControlIds) : xml;
   if (renames) {
     if (side === 'reject' && renames.size > 0) normalized = renameBookmarkTargetsInXml(normalized, renames).xml;
   } else {
@@ -265,6 +286,8 @@ export async function finalPackageProofFailures(
   for (const { noteSeparator } of options.unrepresentedChanges ?? []) {
     if (noteSeparator) permitted.add(`reject ${noteSeparator.partPath}#${noteSeparator.type}`);
   }
+  const listedControlIds = new Set((options.unrepresentedChanges ?? []).flatMap(({ kind, contentControl }) =>
+    kind === 'changed' && contentControl?.element === 'sdtPr' && contentControl.id !== undefined ? [contentControl.id] : []));
   for (const acceptor of acceptors) {
     const checkFormatting = acceptor === 'core' && (options.checkFormatting ?? false);
     try {
@@ -277,7 +300,7 @@ export async function finalPackageProofFailures(
           return serializeXml(document);
         },
         checkFormatting,
-        normalizeXml: (xml, side) => normalizeForProof(xml, side, options.bookmarkRenames),
+        normalizeXml: (xml, side) => normalizeForProof(xml, side, options.bookmarkRenames, listedControlIds),
         normalizeText: normalizeLayoutPreservingText,
         resolveStoryBindings: storyBindings,
       });
