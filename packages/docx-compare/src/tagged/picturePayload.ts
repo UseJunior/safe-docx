@@ -258,6 +258,17 @@ function pictureReferences(root: Element): PictureReference[] {
   return references;
 }
 
+/** Remove what `auditPicturePayloads` compares, so that a caller can compare the rest of the story. */
+export function removePictureReferences(root: Element): void {
+  for (const { container } of pictureReferences(root)) {
+    for (const element of [container, ...Array.from(container.getElementsByTagName('*'))]) {
+      for (const attribute of Array.from(element.attributes)) {
+        if (isRelationshipReference(attribute)) element.removeAttributeNode(attribute);
+      }
+    }
+  }
+}
+
 /**
  * Main-story relationship ids that a picture or object references on the
  * original side and that resolve to the same type and target on both sides,
