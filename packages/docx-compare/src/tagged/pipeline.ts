@@ -138,7 +138,7 @@ import { resolveTaggedRevisionAttributions } from './taggedTreeSerializer.js';
 import { enforceConsumerCompatibility } from './consumerCompatibility.js';
 import { coalesceProjectionEquivalentBookmarkSplits } from './bookmarkSplitCoalescing.js';
 import { canonicalizeNoteArchiveIds, copiedParagraphNoteIds } from './noteReferenceIdentity.js';
-import { alignRenumberedNoteIds } from './noteRenumberAlignment.js';
+import { alignRenumberedNoteIds, moveNotesOffReservedIds } from './noteRenumberAlignment.js';
 import { alignedInlineNoteAnchorPair } from './inlineFootnoteAnchorPair.js';
 import { markLifecycleNoteBodies, separateNoteReferencesInLifecycleOrder } from './noteLifecycleMarking.js';
 import {
@@ -597,6 +597,7 @@ async function buildTaggedPackage(
   const revisedArchive = await DocxArchive.load(revised);
   await canonicalizeNoteArchiveIds(originalArchive);
   await canonicalizeNoteArchiveIds(revisedArchive);
+  await moveNotesOffReservedIds(originalArchive, revisedArchive);
   // An unchanged note renumbered by an earlier insertion or deletion keeps
   // one live reference (#1387).
   await alignRenumberedNoteIds(originalArchive, revisedArchive);
