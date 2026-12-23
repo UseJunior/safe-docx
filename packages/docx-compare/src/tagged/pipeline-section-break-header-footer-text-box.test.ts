@@ -842,6 +842,31 @@ describe('a section break beside a retained or a final section whose footer hold
     await expectRoundTrip(original, revised, result);
   });
 
+  // The unedited copy would match the original footer and leave its edited
+  // version, with the edit, untracked.
+  test('publishes a full redline or refuses when a copy of a footer is added and the footer itself is edited and saved again', async () => {
+    const other = (session: string, target: string): PartSpec =>
+      saved(session, { ...FINAL, id: `rId${target.replace('.xml', '')}`, target });
+    const boxed = (session: string, target: string, boxText = 'Confidential'): PartSpec =>
+      saved(session, FOOTER(`rId${target.replace('.xml', '')}`, target, 'Legend draft', boxText));
+    const [d, a] = [other('00AA0001', 'footer1.xml'), boxed('00AA0002', 'footer2.xml')];
+    const [copy, d2, edited] = [
+      boxed('00BB0001', 'footer3.xml'), other('00BB0002', 'footer2.xml'),
+      boxed('00BB0003', 'footer1.xml', 'Confidential draft'),
+    ];
+    const [original, revised] = await Promise.all([
+      sectionedPackage(['One.', 'Two.', 'Three.', 'Four.'], [[d], [a], [d], [d]], [d, a]),
+      sectionedPackage(['New.', 'One.', 'Two.', 'Three.', 'Four.'], [[copy], [d2], [edited], [d2], [d2]], [copy, d2, edited]),
+    ]);
+    const outcome = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS).catch((error: unknown) => error);
+    if (outcome instanceof Error) {
+      expect(outcome).toBeInstanceOf(UnsupportedTextBoxRevisionError);
+      return;
+    }
+    expect((outcome as TaggedCompareResult).unrepresentedChanges).toBeUndefined();
+    await expectRoundTrip(original, revised, outcome as TaggedCompareResult);
+  });
+
   test('tracks an edited footer when a section with a copy of the unedited one is added before it', async () => {
     const [original, revised] = await Promise.all([
       sectionedPackage(['Second.'], [[saved('00AA0001')]], [saved('00AA0001')]),

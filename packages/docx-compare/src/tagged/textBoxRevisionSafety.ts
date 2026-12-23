@@ -2737,7 +2737,9 @@ function sectionBoundLifecycleStories(
  * again: the same but for Word's save ids, and the only one like it in either
  * document. Copies of one footer inside a document often differ in nothing
  * but those ids, so the other keys keep them, and this runs only where the
- * comparison would be refused without it.
+ * comparison would be refused without it. The pairs are taken only when, with
+ * them, every story holding a text box is paired: one left over may be the
+ * edited original beside a copy of it, whose edit would then go untracked.
  */
 function withStoriesSavedAgain(
   paired: ReturnType<typeof pairSelectedAncillaryStories>,
@@ -2759,12 +2761,10 @@ function withStoriesSavedAgain(
     });
   }
   const matched = new Set(pairs.flatMap((pair) => [pair.original, pair.revised]));
-  return {
-    ...paired,
-    pairs,
-    unpairedOriginal: paired.unpairedOriginal.filter((story) => !matched.has(story)),
-    unpairedRevised: paired.unpairedRevised.filter((story) => !matched.has(story)),
-  };
+  const unpairedOriginal = paired.unpairedOriginal.filter((story) => !matched.has(story));
+  const unpairedRevised = paired.unpairedRevised.filter((story) => !matched.has(story));
+  if ([...unpairedOriginal, ...unpairedRevised].some((story) => story.textBoxes.length > 0)) return paired;
+  return { ...paired, pairs, unpairedOriginal, unpairedRevised };
 }
 
 /**
