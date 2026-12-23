@@ -64,6 +64,7 @@ export type {
   UnrepresentedNumberingChange,
   UnrepresentedStyleChange,
   UnrepresentedSettingChange,
+  UnrepresentedNoteSeparatorChange,
 } from './compare-types.js';
 
 /**

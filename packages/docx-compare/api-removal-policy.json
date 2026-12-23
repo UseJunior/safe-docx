@@ -43,6 +43,7 @@
       "UnrepresentedPictureChange",
       "UnrepresentedTableChange",
       "UnrepresentedSettingChange",
+      "UnrepresentedNoteSeparatorChange",
       "UnrepresentedNumberingChange",
       "UnrepresentedStyleChange"
     ]

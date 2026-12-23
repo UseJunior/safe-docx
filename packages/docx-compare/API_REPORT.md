@@ -26,7 +26,7 @@ Wildcard exports: none.
 
 Not published, so not itemised here: `./testing` (test support for this repository; left out of the tarball).
 
-Exports: 44
+Exports: 45
 
 ## `AncillaryBindingLocator` (interface)
 
@@ -298,6 +298,7 @@ contentControl?: UnrepresentedContentControlChange | undefined
 drawing?: UnrepresentedDrawingChange | undefined
 formatting?: { projection: "reject"; partPath: string; outputPartPath?: string; textBoxIndex?: number; paragraphIndex: number; properties: string[]; } | undefined
 kind: UnrepresentedChangeKind
+noteSeparator?: UnrepresentedNoteSeparatorChange | undefined
 numbering?: UnrepresentedNumberingChange | undefined
 picture?: UnrepresentedPictureChange | undefined
 role?: "default" | "first" | "even" | undefined
@@ -317,7 +318,7 @@ table?: UnrepresentedTableChange | undefined
 ## `UnrepresentedChangeScope` (type)
 
 ```ts
-"header" | "footer" | "formatting" | "section" | "contentControl" | "picture" | "drawing" | "table" | "numbering" | "style" | "settings"
+"header" | "footer" | "formatting" | "section" | "contentControl" | "picture" | "drawing" | "table" | "numbering" | "style" | "settings" | "noteSeparator"
 ```
 
 ## `UnrepresentedContentControlChange` (interface)
@@ -343,6 +344,13 @@ index: number
 name?: string | undefined
 partPath: string
 story: "header" | "footer" | "body"
+```
+
+## `UnrepresentedNoteSeparatorChange` (interface)
+
+```ts
+partPath: "word/footnotes.xml" | "word/endnotes.xml"
+type: "separator" | "continuationSeparator" | "continuationNotice"
 ```
 
 ## `UnrepresentedNumberingChange` (interface)

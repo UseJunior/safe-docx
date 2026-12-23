@@ -86,7 +86,7 @@ A difference it cannot represent as a revision is either refused with an
 `result.unrepresentedChanges`. A non-empty `unrepresentedChanges` means the
 redline omits real differences: each entry names the scope (`section`,
 `header`, `footer`, `contentControl`, `picture`, `drawing`, `table`,
-`numbering` or `style`), the kind (`added`, `removed` or `changed`) and the
+`numbering`, `style`, `settings` or `noteSeparator`), the kind (`added`, `removed` or `changed`) and the
 section, and the redline carries the revised side's version of that content
 untracked.
 
@@ -586,7 +586,7 @@ Publication fails closed with `TaggedPublicationSafetyError` (code `PUBLICATION_
 
 ### After 0.30.0
 
-The package root exports 44 names instead of 96: what callers import and the
+The package root exports 45 names instead of 96: what callers import and the
 types those names use (`API_REPORT.md` lists them). The 52 removed names are in
 `API_REMOVAL_INVENTORY.md`. `./node` still equals the root and `./markdoc` is
 unchanged.
