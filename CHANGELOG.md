@@ -53,7 +53,7 @@ tools, you have nothing to change.
   is listed too, with the scope `numbering`. Redlines no longer carry
   tracked changes for either: Word's Reject All ignored them, and
   LibreOffice crashed on the document. The statistic
-  `numberingLevelChanges` is now always 0. (#2035)
+  `numberingLevelChanges` is now always 0. (#2040)
 - You can compare two documents from code with only
   `@usejunior/safe-docx` installed: import `compareDocuments` from
   `@usejunior/safe-docx/compare`. It does not start the MCP server. The
@@ -76,28 +76,37 @@ tools, you have nothing to change.
   `ANCILLARY_STORY_UNSAFE`. The known case is an original whose notes part
   cannot be read. A reference that led to no note in its own document is
   not refused. (#2010)
-- A moved paragraph that was also edited now shows as deleted in one place
-  and inserted in the other. Only unchanged content is tracked as a move.
-  Word's Reject All puts the moved text back as it was revised, so an
-  edited move kept the revised wording there. The warning
+- A paragraph that was moved and also changed, in text or in formatting,
+  now shows as deleted in one place and inserted in the other. Only
+  unchanged content is tracked as a move. Before, an edited move was
+  tracked as a move, and Word's Reject All put the paragraph back in its
+  old place with the revised wording. The statistics `moves`,
+  `movedParagraphs`, `moveFromRanges` and `moveToRanges` are lower for
+  such documents, and `insertions` and `deletions` are higher. The warning
   `fuzzyMoveCandidatesCapped` stays in the types and is no longer
   reported. (#2023)
-- Comparison publishes more real documents that it used to refuse. The
-  checks on text and structure are as strict as before.
-  - The formatting of a paragraph and of a section both differ after
-    Reject All, and each difference is listed. (#2018)
+- Comparison now returns a redline for more documents that it used to
+  refuse. Text and paragraph structure are still checked against both
+  inputs after Accept All and Reject All.
+  - After Reject All, a paragraph's formatting and a section's settings,
+    such as a header or the page size, both differ from the original.
+    Each difference is listed in `unrepresentedChanges`. (#2018)
   - The last paragraph moved past one with different formatting. (#2024)
   - A content control or table replaced paragraphs that hold links, such
-    as an older contents table. (#2034)
-  - The first or last entry of a contents table changed. (#2036)
-  - A section was removed, and a header or footer with a text box differs
-    only in the ids Word writes on each save. (#2038)
+    as an older contents table, or a content control that holds links was
+    removed. (#2034)
+  - A section was added or removed, and a header or footer with a text box
+    differs only in the ids Word writes on each save. (#2038)
   - A blank line was added before a section break. (#2039)
 - A cross-reference keeps its code and its result when the same clause is
   referred to twice in a paragraph and one reference is removed or edited.
   Before, Accept All could leave both references broken. (#2031)
-- Word's Reject All no longer breaks a contents table whose first or last
-  entry changed. (#2036)
+- A contents table that was rebuilt with an entry added or removed stays
+  one field in the redline. Before, Word's Reject All could turn the
+  original table into plain text with its field code showing, and nothing
+  reported it. Some such documents were refused; they now return a
+  redline. A field whose other end also changed can still be split.
+  (#2036)
 - Comparing documents with deeply nested tables or content controls no
   longer stops the Node process with an out-of-memory error. Tables
   nested 14 deep were enough. (#2043)
