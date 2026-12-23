@@ -57,9 +57,6 @@ export interface TaggedTreeShadowInput {
   fixtureIdentity?: string;
   detectFormatChanges?: boolean;
   detectMoves?: boolean;
-  moveSimilarityThreshold?: number;
-  moveMinimumWordCount?: number;
-  caseInsensitiveMove?: boolean;
   numberingEnabled?: boolean;
   originalNumberingXml?: string;
   revisedNumberingXml?: string;
@@ -666,9 +663,6 @@ export function buildTaggedTreePublication(
   const constructed = constructTaggedTree(original, revised, {
     detectFormatChanges: input.detectFormatChanges,
     detectMoves: input.detectMoves,
-    moveSimilarityThreshold: input.moveSimilarityThreshold,
-    moveMinimumWordCount: input.moveMinimumWordCount,
-    caseInsensitiveMove: input.caseInsensitiveMove,
     numberingEnabled: input.numberingEnabled,
     originalNumberingXml: input.originalNumberingXml,
     revisedNumberingXml: input.revisedNumberingXml,
@@ -755,9 +749,6 @@ export function runTaggedTreeShadow(input: TaggedTreeShadowInput): TaggedTreeSha
   const constructed = constructTaggedTree(original, revised, {
     detectFormatChanges: input.detectFormatChanges,
     detectMoves: input.detectMoves,
-    moveSimilarityThreshold: input.moveSimilarityThreshold,
-    moveMinimumWordCount: input.moveMinimumWordCount,
-    caseInsensitiveMove: input.caseInsensitiveMove,
     numberingEnabled: input.numberingEnabled,
     originalNumberingXml: input.originalNumberingXml,
     revisedNumberingXml: input.revisedNumberingXml,

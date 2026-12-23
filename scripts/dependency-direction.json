@@ -9,7 +9,7 @@
     "odf-core": ["docx-core"],
     "docx-markdoc": ["docx-compare", "docx-core"],
     "docx-mcp": ["docx-compare", "docx-core", "google-docs-core", "odf-core"],
-    "safe-docx": ["docx-mcp"],
+    "safe-docx": ["docx-compare", "docx-mcp"],
     "safe-docx-mcpb": ["safe-docx"]
   }
 }
