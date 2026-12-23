@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { buildDocxFromParts } from '@usejunior/docx-core';
+import { buildDocxFromParts } from '@usejunior/docx-core/testing';
 import { describe, expect, test } from 'vitest';
 import {
   assertSuccess,

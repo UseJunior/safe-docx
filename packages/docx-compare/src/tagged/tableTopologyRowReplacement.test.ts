@@ -468,7 +468,7 @@ reader('LibreOffice reads row replacements as the source tables', () => {
   // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
   test(
     'accepts and rejects every synthetic row replacement to the revised and original tables', async () => {
-      const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
+      const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
       // LibreOffice drops the row marker of any row holding legacy `w:hMerge`
       // cells on import (a plain whole-row insertion of such a row leaves an
       // empty spanned row on Reject too), so that case is Word-verified only.
@@ -498,7 +498,7 @@ reader('LibreOffice reads row replacements as the source tables', () => {
   // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
   test(
     'replaces a merged row in the NVCA investors rights agreement governance table beside a body edit', async () => {
-      const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
+      const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
       const corpus = process.env[REAL_CORPUS_ENV];
       const sourcePath = corpus ? join(corpus, 'nvca-investors-rights-agreement', 'source.docx') : '';
       expect(existsSync(sourcePath), `${REAL_CORPUS_ENV} must hold the NVCA corpus`).toBe(true);

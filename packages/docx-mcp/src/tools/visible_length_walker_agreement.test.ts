@@ -14,15 +14,8 @@ import {
   parseXml,
   visibleLengthForEl,
 } from '@usejunior/docx-core';
+import { buildDocxFromBodyXml } from '@usejunior/docx-core/testing';
 import { buildParagraphRunLengths } from './read_file.js';
-
-// Core's test fixtures are excluded from its published build. Resolve the
-// source at test runtime so MCP's composite build does not require unpublished
-// declarations; keep package shapes owned by the shared fixtures.
-const { buildDocxFromBodyXml }: {
-  buildDocxFromBodyXml(body: string): Promise<Buffer>;
-} = await import(new URL('../../../docx-core/src/testing/ooxml-fixtures.ts', import.meta.url).href);
-
 
 /**
  * One paragraph whose runs mix w:t, w:tab and w:br — within a run and across

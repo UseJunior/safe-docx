@@ -1,19 +1,47 @@
 /** The parts of check-packed-consumers.mjs that packed-entries.test.mjs tests on their own. */
 
 import { normaliseExports } from '../../../scripts/check_package_subpath_imports.mjs';
+import { isUnpublishedEntry } from '../../../scripts/lib/unpublished-entries.mjs';
 
 /**
  * The specifiers a caller can write for a package, one per key of `exports`
- * (the root alone without the map). A wildcard key names no single module, so
- * it is returned apart.
+ * (the root alone without the map). Two kinds are returned apart: a wildcard
+ * key, which names no single module, and an entry listed in
+ * scripts/lib/unpublished-entries.mjs, which must not be importable.
  */
 export function entrySpecifiers(manifest) {
   const keys = Object.keys(normaliseExports(manifest.exports, manifest.name) ?? { '.': null });
-  const specifiers = keys.map((key) => manifest.name + key.slice(1));
+  const specifiers = (accept) => keys.filter(accept).map((key) => manifest.name + key.slice(1));
+  const isUnpublished = (key) => isUnpublishedEntry(manifest.name, key);
   return {
-    entries: specifiers.filter((specifier) => !specifier.includes('*')),
-    wildcards: specifiers.filter((specifier) => specifier.includes('*')),
+    entries: specifiers((key) => !key.includes('*') && !isUnpublished(key)),
+    wildcards: specifiers((key) => key.includes('*')),
+    unpublished: specifiers(isUnpublished),
   };
+}
+
+/**
+ * Files of a tarball that are test support: test files, and anything under a
+ * testing/, integration/, fixtures/, benchmark/ or benchmarks/ directory.
+ */
+export function testSupportFiles(files) {
+  return files.filter((file) => /(?:^|\/)(?:testing|integration|fixtures|benchmarks?)\/|\.(?:test|spec)\.[^/]+$/.test(file));
+}
+
+/**
+ * A program that imports an unpublished entry and prints the error an outside
+ * caller sees. It throws when the import succeeds, or fails for another reason
+ * than the entry's own file being absent from the installed package.
+ */
+export function importUnpublishedEntrySource(specifier, target) {
+  return [
+    'let error;',
+    `try { await import('${specifier}'); } catch (caught) { error = caught; }`,
+    `if (!error) throw new Error('${specifier} can be imported from the published package');`,
+    `if (error.code !== 'ERR_MODULE_NOT_FOUND' || !error.message.includes("${target.slice(1)}' imported from")) throw error;`,
+    "console.log(error.code + ': ' + error.message);",
+    '',
+  ].join('\n');
 }
 
 /**

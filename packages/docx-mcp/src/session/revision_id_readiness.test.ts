@@ -4,14 +4,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { OOXML } from '@usejunior/docx-core';
 import { createRevisionContext, createRevisionIdState, allocateRevisionId, reserveRevisionId } from '@usejunior/docx-core/revisions';
+import { buildDocxFromBodyXml } from '@usejunior/docx-core/testing';
 import { makeDocxWithDocumentXml } from '../testing/docx_test_utils.js';
 import { SessionManager, getRevisionContextForSession } from './manager.js';
 import { replaceText } from '../tools/replace_text.js';
 import { ok, err } from '../tools/types.js';
-
-// Shared source fixtures are deliberately excluded from core's published build.
-const { buildDocxFromBodyXml }: { buildDocxFromBodyXml(body: string): Promise<Buffer> } =
-  await import(new URL('../../../docx-core/src/testing/ooxml-fixtures.ts', import.meta.url).href);
 
 const managers: SessionManager[] = [];
 const dirs: string[] = [];

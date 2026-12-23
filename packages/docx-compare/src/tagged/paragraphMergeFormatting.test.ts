@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { buildDocxFromParts, parseXml, serializeXml, acceptChanges, rejectChanges } from '@usejunior/docx-core';
+import { parseXml, serializeXml, acceptChanges, rejectChanges } from '@usejunior/docx-core';
+import { buildDocxFromParts } from '@usejunior/docx-core/testing';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import { fldChar, delInstrText, resultText, completeField } from '../testing/ooxml-fixtures.js';
 import { constructTaggedTree } from './taggedTreeConstruction.js';
@@ -76,7 +77,7 @@ describe('paragraph merge formatting decision table', () => {
       expect(ps[0]!.getElementsByTagNameNS(W, 'jc')[0]!.getAttributeNS(W, 'val')).toBe('right');
     }
     if (process.env.SAFE_DOCX_NOTE_READER_REQUIRED === '1') {
-      const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
+      const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
       const [actual] = await runLibreOfficeOracle([{ op, documentXml: xml }]);
       const ps = parseXml(actual!).getElementsByTagNameNS(W, 'p');
       expect(ps).toHaveLength(1);
@@ -102,7 +103,7 @@ const reader = process.env.SAFE_DOCX_NOTE_READER_REQUIRED === '1' ? describe : d
 reader('independent paragraph merge formatting decision table', () => {
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('emitted multiple-field paragraph deletion retains the following paragraph formatting in the reader', async () => {
-    const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
+    const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
     const fields = completeField(' REF Removed \\h ', '1') + completeField(' REF Removed \\h ', '1');
     const survivor = '<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:t>SURVIVOR</w:t></w:r></w:p>';
     const original = parseXml(wrap(`<w:p><w:pPr><w:jc w:val="right"/></w:pPr><w:bookmarkStart w:id="1" w:name="Removed"/>${fields}<w:bookmarkEnd w:id="1"/></w:p>` + survivor)).documentElement;
@@ -117,7 +118,7 @@ reader('independent paragraph merge formatting decision table', () => {
   }, 180_000);
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('characterizes empty runs and surviving field delimiters independently of paragraph removal', async () => {
-    const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
+    const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
     for (const residual of ['<w:r><w:rPr><w:b/></w:rPr></w:r>', '<w:r><w:t/></w:r>', fldChar('begin') + fldChar('separate') + fldChar('end')]) {
       for (const op of ['accept', 'reject'] as const) {
         const tag = op === 'accept' ? 'del' : 'ins';
@@ -131,7 +132,7 @@ reader('independent paragraph merge formatting decision table', () => {
   }, 180_000);
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('characterizes deleted field instructions and results with unwrapped field delimiters', async () => {
-    const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
+    const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
     const deleted = (xml: string) => `<w:del w:id="2" w:author="T">${xml}</w:del>`;
     const field = fldChar('begin') + deleted(delInstrText(' REF Removed \\h ')) + fldChar('separate') + deleted(resultText('1').replaceAll('w:t', 'w:delText')) + fldChar('end');
     const xml = wrap(`<w:p><w:pPr><w:jc w:val="right"/><w:rPr><w:del w:id="1" w:author="T"/></w:rPr></w:pPr>${field}</w:p><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:t>SECOND</w:t></w:r></w:p>`);
@@ -147,7 +148,7 @@ reader('independent paragraph merge formatting decision table', () => {
   }, 180_000);
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('measures the leading paragraph-mark font on Accept and Reject', async () => {
-    const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
+    const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
     for (const op of ['accept', 'reject'] as const) {
       const tag = op === 'accept' ? 'del' : 'ins';
       const [xml] = await runLibreOfficeOracle([{ op, documentXml: wrap(`<w:p><w:pPr><w:jc w:val="right"/><w:rPr><w:color w:val="FF0000"/><w:sz w:val="40"/><w:${tag} w:id="1" w:author="T"/></w:rPr></w:pPr><w:r><w:t>FIRST</w:t></w:r></w:p><w:p><w:pPr><w:jc w:val="center"/><w:rPr><w:color w:val="0000FF"/><w:sz w:val="20"/></w:rPr></w:pPr><w:r><w:t>SECOND</w:t></w:r></w:p>`) }]);
@@ -158,7 +159,7 @@ reader('independent paragraph merge formatting decision table', () => {
   }, 180_000);
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('checks inherited, direct and suppressed numbering against independently loaded clean controls', async () => {
-    const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
+    const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
     const stylesXml = `<w:styles xmlns:w="${W}"><w:style w:type="paragraph" w:styleId="Alpha"><w:name w:val="Alpha"/><w:pPr><w:numPr><w:numId w:val="1"/></w:numPr><w:jc w:val="right"/></w:pPr></w:style><w:style w:type="paragraph" w:styleId="Beta"><w:name w:val="Beta"/><w:pPr><w:numPr><w:numId w:val="2"/></w:numPr><w:jc w:val="center"/></w:pPr></w:style></w:styles>`;
     const numberingXml = `<w:numbering xmlns:w="${W}">${[1, 2].map(id => `<w:abstractNum w:abstractNumId="${id}"><w:multiLevelType w:val="singleLevel"/><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:lvlJc w:val="left"/></w:lvl></w:abstractNum>`).join('')}${[1, 2].map(id => `<w:num w:numId="${id}"><w:abstractNumId w:val="${id}"/></w:num>`).join('')}</w:numbering>`;
     const pack = (bodyXml: string) => buildDocxFromParts({ bodyXml, stylesXml, numberingXml, documentRelEntries: ['styles', 'numbering'].map(name => `<Relationship Id="${name}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/${name}" Target="${name}.xml"/>`) });
@@ -184,7 +185,7 @@ reader('independent paragraph merge formatting decision table', () => {
   }, 180_000);
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('checks the complete survival matrix in LibreOffice, including the all-empty asymmetry', async () => {
-    const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
+    const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
     const results = await runLibreOfficeOracle(await Promise.all(cases.map(async c => ({ op: c.op, docx: await buildDocxFromParts({ bodyXml: c.body }), saveAs: 'odt' as const }))));
     const T = 'urn:oasis:names:tc:opendocument:xmlns:text:1.0';
     const S = 'urn:oasis:names:tc:opendocument:xmlns:style:1.0';

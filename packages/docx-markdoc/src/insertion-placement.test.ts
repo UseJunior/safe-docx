@@ -1,7 +1,7 @@
 import JSZip from 'jszip';
 import { describe, expect, test } from 'vitest';
 import { generateDocx, OOXML, parseXml, type InlineSpec } from '@usejunior/docx-core';
-import { buildDocxFromBodyXml } from '../../docx-core/src/testing/ooxml-fixtures.js';
+import { buildDocxFromBodyXml } from '@usejunior/docx-core/testing';
 import { compileMarkdoc, placeInsertionHunks, type RunSpan } from './compile.js';
 import { importDocxToMarkdoc } from './import.js';
 

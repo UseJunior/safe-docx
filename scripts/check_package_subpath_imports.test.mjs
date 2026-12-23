@@ -282,3 +282,130 @@ test('an array entry with no matching condition falls through; only null blocks'
     { coreExports: { '.': './i.js', './x': { node: [{ browser: './b.js' }, null], default: './index.js' } } });
   assert.equal(check(blocked).code, 1);
 });
+
+const TESTING = '@usejunior/docx-core/testing';
+const LOAD = `import { x } from '${TESTING}';\n`;
+const BUILD_CONFIG = JSON.stringify({ include: ['src/**/*'], exclude: ['src/**/*.test.ts', 'src/testing/**/*', 'src/integration/**/*', 'src/benchmark/**/*'] });
+
+/** A tree whose docx-core has the unpublished `./testing` entry, and whose packages build what BUILD_CONFIG says. */
+function unpublishedEntryCheck(files) {
+  return check(fixture({
+    'packages/docx-core/package.json': JSON.stringify({
+      name: '@usejunior/docx-core',
+      private: true,
+      exports: { '.': './dist/index.js', './testing': './dist/testing/entry.js' },
+    }),
+    'packages/docx-core/tsconfig.build.json': BUILD_CONFIG,
+    'packages/loose/tsconfig.build.json': BUILD_CONFIG,
+    ...files,
+  }));
+}
+
+/** Every one of `files` is refused, and nothing else is. */
+function assertRefused(files) {
+  const r = unpublishedEntryCheck(files);
+  assert.equal(r.code, 1);
+  for (const file of Object.keys(files)) assert.ok(r.err.includes(`${file}:`), `${file} was not refused:\n${r.err}`);
+  assert.equal(r.err.match(/this entry is left out of the published package/g).length, Object.keys(files).length, r.err);
+}
+
+test('only code that is not shipped may import an entry that is left out of the tarball', () => {
+  const allowed = unpublishedEntryCheck({
+    'packages/loose/src/a.test.ts': LOAD,
+    'packages/loose/src/testing/fixture.ts': LOAD,
+    'packages/loose/src/integration/fixture.ts': LOAD,
+    'packages/loose/src/benchmark/runner.ts': LOAD,
+    'packages/loose/benchmarks/run.mjs': LOAD,
+    'packages/loose/scripts/check.mjs': LOAD,
+    'packages/loose/test-primitives/x.ts': LOAD,
+    'packages/loose/vitest.config.ts': `export default { alias: { '${TESTING}': 'src/testing/entry.ts' } };\n`,
+    'scripts/oracle.mjs': `await import('${TESTING}');\n`,
+  });
+  assert.equal(allowed.code, 0, allowed.err);
+  assert.match(allowed.out, /8 exact/);
+  assertRefused({
+    'packages/loose/src/a.ts': LOAD,
+    'packages/loose/src/b.ts': `export type T = import('${TESTING}').T;\n`,
+    'packages/docx-core/src/index.ts': `export {\n  x,\n} from '${TESTING}';\n`,
+    'packages/loose/bin/benchmark/x.js': LOAD,
+    'site/src/page.ts': LOAD,
+    'site/tests/x.test.ts': LOAD,
+    'examples/run.mts': LOAD,
+    'packages/loose/README.md': `\`\`\`ts\n${LOAD}\`\`\`\n`,
+    'docs/guide.md': `\`\`\`ts\n${LOAD}\`\`\`\n`,
+  });
+});
+
+test('a file under src/ that the package builds is refused, whatever its folder or name', () => {
+  assertRefused({
+    'packages/docx-core/src/fixtures/pr-probe.ts': `export { buildDocxFromParts } from '${TESTING}';\n`,
+    'packages/loose/src/__fixtures__/x.ts': LOAD,
+    'packages/loose/src/tests/x.ts': LOAD,
+    'packages/loose/src/foo-test-helpers.ts': LOAD,
+    'packages/loose/src/tools/integration/x.ts': LOAD,
+  });
+  // The build config decides: without the exclusion, testing/ ships too.
+  const r = unpublishedEntryCheck({
+    'packages/loose/tsconfig.build.json': JSON.stringify({ include: ['src/**/*'], exclude: ['src/**/*.test.ts'] }),
+    'packages/loose/src/testing/fixture.ts': LOAD,
+    'packages/loose/src/a.test.ts': LOAD,
+  });
+  assert.equal(r.code, 1);
+  assert.match(r.err, /src\/testing\/fixture\.ts:1/);
+  assert.doesNotMatch(r.err, /a\.test\.ts/);
+});
+
+test('a file that the build compiles because a built file imports it is refused, even from an excluded folder', () => {
+  const probe = 'packages/loose/src/benchmark/pr-probe.ts';
+  const helper = 'packages/loose/src/testing/helper.ts';
+  const files = {
+    [probe]: `export { buildDocxFromParts } from '${TESTING}';\n`,
+    [helper]: LOAD,
+    'packages/loose/src/benchmark/runner.ts': LOAD,
+    'packages/loose/src/a.test.ts': `import './benchmark/runner.js';\n${LOAD}`,
+  };
+  assert.equal(unpublishedEntryCheck(files).code, 0);
+  // Reached directly and through another excluded file; a type import is compiled too.
+  const r = unpublishedEntryCheck({
+    ...files,
+    'packages/loose/src/pr-root.ts': "export * from './benchmark/pr-probe.js';\nexport type T = import('./testing/link.js').T;\n",
+    'packages/loose/src/testing/link.ts': "export type { T } from './helper.js';\n",
+  });
+  assert.equal(r.code, 1);
+  assert.ok(r.err.includes(`${probe}:1`), r.err);
+  assert.ok(r.err.includes(`${helper}:1`), r.err);
+  assert.match(r.out, /2 failing/);
+});
+
+test('a package without a build config may import the entry from src/ only in test files', () => {
+  const files = { 'packages/loose-dir/src/a.test.ts': LOAD, 'packages/loose-dir/src/testing/x.ts': LOAD };
+  const r = unpublishedEntryCheck(files);
+  assert.equal(r.code, 1);
+  assert.match(r.err, /src\/testing\/x\.ts:1/);
+  assert.doesNotMatch(r.err, /a\.test\.ts/);
+});
+
+test('shipped code may not hold the specifier in a string either, but a comment may name it', () => {
+  assertRefused({
+    'packages/loose/src/a.ts': `const entry = '${TESTING}';\nawait import(entry);\n`,
+    'packages/loose/src/b.ts': `const entry = \`${TESTING}\`;\nawait import(entry);\n`,
+    'packages/loose/src/c.ts': "await import('@usejunior/docx-core' + '/testing');\n",
+    'packages/loose/src/d.ts': "const entry = '@usejunior/docx-core/\\x74esting';\nawait import(entry);\n",
+    'packages/loose/src/e.ts': "const entry = `@usejunior/docx-core/\\u0074esting`;\nawait import(entry);\n",
+  });
+  const comment = unpublishedEntryCheck({
+    'packages/loose/src/a.ts': `// See '${TESTING}'.\n/** import('${TESTING}') */\nexport const x = 'about ${TESTING}';\n`,
+  });
+  assert.equal(comment.code, 0, comment.err);
+});
+
+test('a file that a manifest names is shipped, wherever it is', () => {
+  const r = unpublishedEntryCheck({
+    'packages/tool/package.json': JSON.stringify({ name: '@usejunior/tool', private: true, bin: './scripts/cli.mjs' }),
+    'packages/tool/scripts/cli.mjs': LOAD,
+    'packages/tool/scripts/other.mjs': LOAD,
+  });
+  assert.equal(r.code, 1);
+  assert.match(r.err, /scripts\/cli\.mjs:1/);
+  assert.doesNotMatch(r.err, /other\.mjs/);
+});

@@ -7,7 +7,8 @@
  * text.
  */
 
-import { buildSyntheticDocx, startOperationCounting, stopOperationCounting } from '@usejunior/docx-core';
+import { startOperationCounting, stopOperationCounting } from '@usejunior/docx-core';
+import { buildSyntheticDocx } from '@usejunior/docx-core/testing';
 import { describe, expect, vi, test } from 'vitest';
 import { compareDocuments } from '../index.js';
 import { defaultSuitePairs, directions } from '../testing/comparisonPairs.js';

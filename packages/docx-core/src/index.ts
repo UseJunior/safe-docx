@@ -75,16 +75,6 @@ export {
   type RunFormatting,
 } from './primitives/styles.js';
 
-// Synthetic-DOCX fixture builders re-exported for downstream packages' test suites
-// (odf-core's DOCX→ODT conversion tests build their inputs with these). They live under
-// `integration/` because `src/testing/**` is excluded from the package build.
-export {
-  buildSyntheticDocx,
-  buildDocxFromParts,
-  type SyntheticDocxOptions,
-  type DocxPartsOptions,
-} from './integration/synthetic-docx-fixture.js';
-
 // From-scratch generation (OpenSpec capability: docx-generation). Public as of
 // the final phase of add-docx-generation: compatibility matrix recorded, all
 // scenario coverage enforced strictly in CI.

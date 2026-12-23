@@ -56,6 +56,14 @@
  * it comes from the docx-core root or `./node` (#1911; see
  * revisionEntryNames).
  *
+ * It also fails an import of an entry that is left out of the tarball
+ * (UNPUBLISHED_ENTRIES in lib/unpublished-entries.mjs) in a file that is
+ * shipped or shown to readers (#1912; see unpublishedEntryRule). In such a
+ * file any string literal or template without substitutions whose value is the
+ * entry's specifier fails too, escapes included, so
+ * `const entry = '…/testing'; import(entry)` does not pass. A specifier
+ * assembled from parts outside an import call is out of scope.
+ *
  * Not handled, on purpose: a locally declared function named `require` is
  * read as the CommonJS loader; `import.meta.resolve(...)` and computed
  * specifiers are not read; the `types` condition TypeScript uses for type
@@ -69,7 +77,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PUBLISH_DIRS } from './check-release-isolation.mjs';
-import { extractImports, loadTypeScript, toPosix, walk } from './check_dependency_direction.mjs';
+import { classifyScope, collectEntryFiles, extractImports, loadTypeScript, toPosix, walk } from './check_dependency_direction.mjs';
+import { UNPUBLISHED_ENTRIES } from './lib/unpublished-entries.mjs';
 
 const SCOPE = '@usejunior/';
 const EXTRA_DIRS = ['site', 'skills', 'examples', 'docs'];
@@ -91,7 +100,7 @@ const GAPS_REL = 'scripts/package-surface-gaps.json';
 
 class ConfigError extends Error {}
 
-/** Workspace packages by name: directory, `private` flag and parsed `exports` (undefined when absent). */
+/** Workspace packages by name: directory, `private` flag, parsed `exports` (undefined when absent) and the files the manifest names. */
 export function loadPackages(root) {
   const pkgsDir = path.join(root, 'packages');
   const byName = new Map();
@@ -104,7 +113,9 @@ export function loadPackages(root) {
     } catch (err) {
       throw new ConfigError(`cannot read ${manifest}: ${err.message}`);
     }
-    if (pkg.name) byName.set(pkg.name, { dir, private: pkg.private === true, exports: normaliseExports(pkg.exports, pkg.name) });
+    const entryFiles = new Set();
+    collectEntryFiles(pkg, `packages/${dir}`, entryFiles);
+    if (pkg.name) byName.set(pkg.name, { dir, private: pkg.private === true, exports: normaliseExports(pkg.exports, pkg.name), entryFiles });
   }
   return byName;
 }
@@ -346,9 +357,73 @@ export function rootImportsOfRevisionNames(ts, file, text, names) {
   return out;
 }
 
+/** Specifiers of the entries that are left out of the tarballs. */
+const UNPUBLISHED_SPECIFIERS = UNPUBLISHED_ENTRIES.map((item) => item.package + item.entry.slice(1));
+
+/**
+ * Files that packages/<dir>/tsconfig.build.json compiles, repository-relative;
+ * null without that config. `exclude` only trims the starting files: tsc also
+ * compiles every file they import, so this asks the compiler for its program.
+ * Imports that lead into node_modules are not followed, which keeps it quick
+ * and independent of whether the packages are built.
+ */
+function builtFiles(ts, root, dir) {
+  const packageRoot = path.join(root, 'packages', dir);
+  const configPath = path.join(packageRoot, 'tsconfig.build.json');
+  if (!fs.existsSync(configPath)) return null;
+  const { config, error } = ts.readConfigFile(configPath, ts.sys.readFile);
+  if (error) throw new ConfigError(`cannot read ${configPath}: ${ts.flattenDiagnosticMessageText(error.messageText, ' ')}`);
+  const parsed = ts.parseJsonConfigFileContent(config, ts.sys, packageRoot, undefined, configPath);
+  const options = { ...parsed.options, noLib: true, types: [] };
+  const host = ts.createCompilerHost(options);
+  host.resolveModuleNameLiterals = (literals, containingFile, redirected, compilerOptions, sourceFile) => literals.map((literal) => {
+    const mode = ts.getModeForUsageLocation(sourceFile, literal, compilerOptions);
+    const found = ts.resolveModuleName(literal.text, containingFile, compilerOptions, host, undefined, redirected, mode);
+    return found.resolvedModule?.isExternalLibraryImport ? { resolvedModule: undefined } : found;
+  });
+  const program = ts.createProgram(parsed.fileNames, options, host);
+  return new Set(program.getSourceFiles().map((file) => toPosix(path.relative(root, file.fileName))));
+}
+
+/**
+ * A function that says whether the file at `rel` (repository-relative, posix)
+ * may import an entry that is left out of the tarball. Such an import works in
+ * this repository and fails for whoever installs the package, so only code
+ * that is not shipped may hold one:
+ *   - under packages/<pkg>/src/, a file that the package's build leaves out.
+ *     The compiler decides, not the folder's name (builtFiles): a fixtures/
+ *     folder that is built is shipped, and so is a file in an excluded folder
+ *     that a built file imports. Without tsconfig.build.json, only *.test.*
+ *     and *.spec.* files;
+ *   - elsewhere in a package, test code as check_dependency_direction.mjs
+ *     defines it (classifyScope: scripts/, directories named test…, tool
+ *     config files), and benchmark/ and benchmarks/ directories, but never
+ *     bin/;
+ *   - top-level scripts/.
+ * A file that a manifest names is shipped wherever it is. Everything else is
+ * refused, including any file or Markdown code fence under site/, skills/,
+ * examples/ and docs/, where a reader copies it.
+ */
+function unpublishedEntryRule(ts, root, entryFiles) {
+  const builtByPackage = new Map();
+  return (rel) => {
+    if (!SOURCE_EXT.test(rel) || entryFiles.has(rel)) return false;
+    const [top, dir, ...inside] = rel.split('/');
+    if (top === 'scripts') return true;
+    if (top !== 'packages' || inside[0] === 'bin') return false;
+    if (inside[0] === 'src') {
+      if (!builtByPackage.has(dir)) builtByPackage.set(dir, builtFiles(ts, root, dir));
+      const built = builtByPackage.get(dir);
+      return built ? !built.has(rel) : /\.(?:test|spec)\.[^.]+$/.test(rel);
+    }
+    return classifyScope(rel, entryFiles) === 'test' || inside.slice(0, -1).some((name) => /^benchmarks?$/.test(name));
+  };
+}
+
 export function analyze(root) {
   const ts = loadTypeScript(root);
   const packages = loadPackages(root);
+  const entryFiles = new Set([...packages.values()].flatMap((pkg) => [...pkg.entryFiles]));
   const sources = [];
   const isSource = (name) => SOURCE_EXT.test(name);
   for (const dir of fs.readdirSync(path.join(root, 'packages')).sort()) walk(path.join(root, 'packages', dir), sources, isSource);
@@ -363,6 +438,8 @@ export function analyze(root) {
   const results = [];
   const revisionNames = revisionEntryNames(ts, root);
   const revisionRootImports = [];
+  const unpublishedImports = [];
+  const mayImportUnpublishedEntry = unpublishedEntryRule(ts, root, entryFiles);
   for (const unit of units) {
     const rel = toPosix(path.relative(root, unit.abs));
     const owner = rel.split('/');
@@ -371,7 +448,17 @@ export function analyze(root) {
         revisionRootImports.push({ file: rel, ...hit, line: hit.line + unit.lineOffset });
       }
     }
-    for (const imp of extractImports(ts, unit.file, unit.text).found) {
+    const unpublishedUses = new Map(); // line -> specifier
+    const imports = extractImports(ts, unit.file, unit.text, (value, line) => {
+      if (UNPUBLISHED_SPECIFIERS.includes(value)) unpublishedUses.set(line(), value);
+    }).found;
+    // An import call may fold its specifier from parts, which is no single string.
+    // (With a string found, the file is reported already; an import over several lines would be reported twice.)
+    if (!unpublishedUses.size) for (const imp of imports) if (UNPUBLISHED_SPECIFIERS.includes(imp.spec)) unpublishedUses.set(imp.line, imp.spec);
+    if (unpublishedUses.size && !mayImportUnpublishedEntry(rel)) {
+      for (const [line, spec] of unpublishedUses) unpublishedImports.push({ file: rel, line: line + unit.lineOffset, spec });
+    }
+    for (const imp of imports) {
       const parsed = splitSpecifier(imp.spec);
       if (!parsed) continue;
       const pkg = packages.get(parsed.name);
@@ -384,7 +471,7 @@ export function analyze(root) {
       results.push({ ...base, form: imp.form, ...resolveSubpath(pkg.exports, parsed.subpath, imp.form), keys: Object.keys(pkg.exports) });
     }
   }
-  return { packages, fileCount: new Set(units.map((u) => u.abs)).size, results, revisionRootImports };
+  return { packages, fileCount: new Set(units.map((u) => u.abs)).size, results, revisionRootImports, unpublishedImports };
 }
 
 export function run(argv, { log = console.log, error = console.error, publishDirs = PUBLISH_DIRS } = {}) {
@@ -411,7 +498,7 @@ export function run(argv, { log = console.log, error = console.error, publishDir
     }
     throw err;
   }
-  const { fileCount, results, revisionRootImports } = analysis;
+  const { fileCount, results, revisionRootImports, unpublishedImports } = analysis;
   const where = (r) => `${r.file}:${r.line}: ${r.spec}`;
   const keysOf = (r) => `available keys of ${r.name}: ${r.keys.join(', ')}`;
   for (const r of results) {
@@ -422,6 +509,9 @@ export function run(argv, { log = console.log, error = console.error, publishDir
   }
   for (const r of revisionRootImports) {
     failures.push(`${r.file}:${r.line}: ${r.spec}: import ${r.names.join(', ')} from '@usejunior/docx-core/revisions' instead (#1911)`);
+  }
+  for (const r of unpublishedImports) {
+    failures.push(`${where(r)}: this entry is left out of the published package, so only code that is not shipped may use it (#1912)`);
   }
   const count = (s) => results.filter((r) => r.status === s).length;
   if (verbose) {

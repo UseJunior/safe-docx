@@ -12,7 +12,6 @@
     "src/testing/**/*",
     "src/debug/**/*",
     "src/benchmark/**/*",
-    "src/integration/strategy-differential-fixtures.ts",
-    "src/integration/strategy-differential-harness.ts"
+    "src/integration/**/*"
   ]
 }

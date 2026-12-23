@@ -389,7 +389,7 @@ reader('LibreOffice on a layered formatting span beside a word replacement (#148
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.30
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
   test('resolves a plain deletion and insertion but keeps both copies of a layered span on Accept All and Reject All', async () => {
-    const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
+    const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
     const sentence = 'The Company is not bound by any agreement or understanding with any other person.';
     const prior = '<w:rPrChange w:id="101" w:author="Prior" w:date="2026-10-01T00:00:00Z"><w:rPr/></w:rPrChange>';
     const control = await compareBodies(paragraph(run('Old text')), paragraph(run('New text')));

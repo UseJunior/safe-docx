@@ -15,9 +15,9 @@ import {
   DEFAULT_MOVE_DETECTION_SETTINGS,
   DocxArchive,
   DocxDocument,
-  buildSyntheticDocx,
   parseXml,
 } from '@usejunior/docx-core';
+import { buildSyntheticDocx } from '@usejunior/docx-core/testing';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import { DEFAULT_NUMBERING_OPTIONS } from './numberingIntegration.js';
 import { compareSourceProjectedFormattingFidelity } from './formattingFidelity.js';

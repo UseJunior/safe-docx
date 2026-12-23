@@ -776,7 +776,7 @@ reader('LibreOffice accepts and rejects header and footer table rows as compared
     // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
     // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
     test(`shows the revised rows after Accept All and the original rows after Reject All for ${readerCase.name}`, async () => {
-      const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
+      const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
       const original = await storyPackage('Body draft', () => story(...readerCase.original));
       const revised = await storyPackage('Body final', () => story(...readerCase.revised));
       const { document } = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
@@ -829,7 +829,7 @@ reader('LibreOffice accepts and rejects header and footer table rows holding fie
     // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
     // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
     test(`shows the revised rows and fields after Accept All and the original after Reject All for ${readerCase.name}`, async () => {
-      const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
+      const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
       const original = await storyPackage('Body draft', () => story(...readerCase.original));
       const revised = await storyPackage('Body final', () => story(...readerCase.revised));
       const { document } = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);

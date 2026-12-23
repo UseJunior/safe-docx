@@ -11,7 +11,8 @@
  */
 
 import { describe, expect, test } from 'vitest';
-import { DocxArchive, buildSyntheticDocx, parseXml } from '@usejunior/docx-core';
+import { DocxArchive, parseXml } from '@usejunior/docx-core';
+import { buildSyntheticDocx } from '@usejunior/docx-core/testing';
 import { compareDocuments } from '../index.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';

@@ -16,13 +16,17 @@ package.json "exports", as written:
 - `./node` [default] → `./dist/node.js`
 - `./revisions` [types] → `./dist/revisions/entry.d.ts`
 - `./revisions` [default] → `./dist/revisions/entry.js`
+- `./testing` [types] → `./dist/testing/entry.d.ts`
+- `./testing` [default] → `./dist/testing/entry.js`
 - `./package.json` → `./package.json`
 
 Entries, from package.json "exports": `.`, `./node`, `./revisions`.
 
 Wildcard exports: none.
 
-Exports: 834
+Not published, so not itemised here: `./testing` (test support for this repository; left out of the tarball).
+
+Exports: 830
 
 ## `AI_REVISION_VALIDATION_STORY_PARTS` (value)
 
@@ -792,15 +796,6 @@ readonly people: string
 readonly settings: string
 readonly styles: string
 readonly theme: string
-```
-
-## `DocxPartsOptions` (interface)
-
-```ts
-bodyXml: string
-documentRelEntries?: Array<string> | undefined
-numberingXml?: string | undefined
-stylesXml?: string | undefined
 ```
 
 ## `DocxZip` (class)
@@ -2690,29 +2685,6 @@ tableStyleCondition?: string | undefined
 { byId: Map<string, StyleDef>; docDefaultsRPr?: Element | null; defaultTableStyleId?: string | null; defaultParagraphStyleId?: string | null; tableStyleRPrs?: Element[]; }
 ```
 
-## `SyntheticDocxOptions` (interface)
-
-```ts
-bookmarkOnParagraph?: { paragraph: number; name: string; id?: number; } | undefined
-commentAncillaryParts?: boolean | undefined
-commentAuthor?: string | undefined
-commentOnParagraph?: number | undefined
-commentSpanParagraphs?: { start: number; end: number; } | undefined
-commentText?: string | undefined
-endnoteOnParagraph?: number | undefined
-endnoteText?: string | undefined
-footnoteOnParagraph?: number | undefined
-footnoteText?: string | undefined
-paragraphs: Array<string>
-permSpanParagraphs?: { start: number; end: number; id?: number; } | undefined
-replyAuthor?: string | undefined
-replyText?: string | undefined
-siblingBookmarkBefore?: { index: number; name: string; id?: number; } | undefined
-siblingCommentRange?: { startBeforeParagraph: number; endAfterParagraph: number; } | undefined
-siblingPermBefore?: { index: number; id?: number; } | undefined
-trackedMove?: { from: number; to: number; name: string; author?: string; firstId?: number; } | undefined
-```
-
 ## `TOON_INLINE_TAG_RE` (value)
 
 ```ts
@@ -3754,12 +3726,6 @@ Date
 (params: { documentXml: Document; stylesXml: Document | null; themeXml?: Document | null | undefined; numberingXml: Document | null; footnotesXml?: Document | null | undefined; relsMap?: RelsMap | undefined; opts?: (BuildDocumentViewOptions & { show_formatting?: boolean | undefined; formatting_mode?: FormattingMode | undefined; }) | undefined; }): { nodes: Array<DocumentViewNode>; styles: DocumentStyles; }
 ```
 
-## `buildDocxFromParts` (function)
-
-```ts
-(opts: DocxPartsOptions): Promise<Buffer<ArrayBufferLike>>
-```
-
 ## `buildHeaderFooterPartXml` (function)
 
 ```ts
@@ -3794,12 +3760,6 @@ Date
 
 ```ts
 (oldSectPr: Element | null | undefined, ownerDocument: Document): Element
-```
-
-## `buildSyntheticDocx` (function)
-
-```ts
-(opts: SyntheticDocxOptions): Promise<Buffer<ArrayBufferLike>>
 ```
 
 ## `buildTableMetaMap` (function)
@@ -5508,33 +5468,9 @@ ReadonlyArray<StructuralValidator>
 
 # Subpath `./node`
 
-Re-exports every export of `.` (listed above) except 0, and adds 4.
+Re-exports every export of `.` (listed above) except 0, and adds 0.
 
-Exports: 4
-
-## `OracleJob` (type)
-
-```ts
-{ op: OracleOp; documentXml: string; } | { op: OracleOp; odt: Buffer; } | { op: OracleOp; docx: Buffer; saveAs: "odt" | "docx"; }
-```
-
-## `probeSofficeUsable` (function)
-
-```ts
-(soffice: string): Promise<boolean>
-```
-
-## `resolveSoffice` (function)
-
-```ts
-(): string | null
-```
-
-## `runLibreOfficeOracle` (function)
-
-```ts
-(jobs: Array<OracleJob>, soffice?: string | null, captureOutput?: ((index: number, packageBytes: Buffer<ArrayBufferLike>) => void | Promise<void>) | undefined): Promise<Array<string>>
-```
+Exports: 0
 
 # Subpath `./revisions`
 

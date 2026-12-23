@@ -1,11 +1,10 @@
 import path from 'node:path';
 import { afterEach, describe, expect, vi, test } from 'vitest';
 import { DocxDocument, readZipText } from '@usejunior/docx-core';
+import { buildDocxFromBodyXml } from '@usejunior/docx-core/testing';
 import { SessionManager, type DocxSession } from './manager.js';
 import { createTrackedTempDir, registerCleanup } from '../testing/session-test-utils.js';
 
-const { buildDocxFromBodyXml }: { buildDocxFromBodyXml(body: string): Promise<Buffer> } =
-  await import(new URL('../../../docx-core/src/testing/ooxml-fixtures.ts', import.meta.url).href);
 const fragmented = '<w:p><w:r><w:t>By</w:t></w:r><w:r><w:t>laws</w:t></w:r></w:p>'
   + '<w:p><w:r><w:t>Un</w:t></w:r><w:r><w:t>touched</w:t></w:r></w:p>';
 

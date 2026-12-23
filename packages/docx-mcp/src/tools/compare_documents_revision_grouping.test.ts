@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { DocxArchive, parseXml, OOXML } from '@usejunior/docx-core';
+import { buildDocxFromBodyXml } from '@usejunior/docx-core/testing';
 import {
   acceptAllChanges,
   extractTextWithParagraphs,
@@ -17,13 +18,6 @@ import {
   createTrackedTempDir,
   registerCleanup,
 } from '../testing/session-test-utils.js';
-
-// Core's test fixtures are excluded from its published build. Resolve the
-// source at test runtime so MCP's composite build does not require unpublished
-// declarations; keep package shapes owned by the shared fixtures.
-const { buildDocxFromBodyXml }: {
-  buildDocxFromBodyXml(body: string): Promise<Buffer>;
-} = await import(new URL('../../../docx-core/src/testing/ooxml-fixtures.ts', import.meta.url).href);
 
 const W_NS = OOXML.W_NS;
 

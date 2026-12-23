@@ -97,7 +97,7 @@ async function readBack(pair: AuthoredPair) {
     date: new Date('2026-01-02T03:04:05Z'),
     limits: CORPUS_COMPARISON_LIMITS,
   });
-  const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
+  const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
   const [originalRead, revisedRead, accepted, rejected] = (await runLibreOfficeOracle([
     { op: 'identity', docx: original, saveAs: 'odt' },
     { op: 'identity', docx: revised, saveAs: 'odt' },

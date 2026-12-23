@@ -90,9 +90,8 @@ Node `Buffer` type for compatibility, except binary part reads, which are typed
 values, even where the legacy return declaration says `Buffer`. For example,
 pass `toBase64(result.buffer)` to Office.js `insertFileFromBase64`.
 
-Node resolution retains the LibreOffice oracle and opt-in `SDX_SCHEMA_CORPUS_DIR`
-filesystem capture. These are also available explicitly from
-`@usejunior/docx-core/node`. The portable entry exposes
+Node resolution retains the opt-in `SDX_SCHEMA_CORPUS_DIR` filesystem capture,
+also available explicitly from `@usejunior/docx-core/node`. The portable entry exposes
 `setEmittedDocumentXmlCapture` for a host-provided synchronous capture sink.
 
 After `npm run build`, `npm run check:browser-runtime` bundles both public entries with all reachable

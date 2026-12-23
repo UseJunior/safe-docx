@@ -829,7 +829,7 @@ reader('LibreOffice reads a footer text-box redline across a section break (#148
     // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
     // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
     test(`accepts to the revised footer and rejects to the original one when a section break is ${direction}`, async () => {
-      const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
+      const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
       const part = (story: Story): PartSpec =>
         ({ id: 'rIdStory', kind: 'footer', target: 'footer1.xml', xml: storyXml('DrawingML', story) });
       const before = part(BASE_STORY);

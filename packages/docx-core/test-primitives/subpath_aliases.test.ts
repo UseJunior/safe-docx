@@ -34,6 +34,12 @@ const ALIASING_CONFIGS = [
  */
 const NOT_ALIASED = new Set(['.', './node', './package.json']);
 
+/**
+ * `./testing` is test support: only test configurations alias it. A site build
+ * may not import it (`npm run check:package-subpath-imports`).
+ */
+const TEST_ONLY = new Set(['./testing']);
+
 function candidateConfigFiles(): string[] {
   const tracked = execFileSync('git', ['ls-files'], { cwd: repoRoot, encoding: 'utf8' }).split('\n');
   // Any tool configuration (vitest, vite, esbuild, tsup, rollup, ...) and the
@@ -61,6 +67,7 @@ describe('docx-core subpath aliases', () => {
     for (const file of ALIASING_CONFIGS) {
       const text = readFileSync(resolve(repoRoot, file), 'utf8');
       for (const subpath of subpaths) {
+        if (TEST_ONLY.has(subpath) && !file.includes('vitest')) continue;
         const specifier = `@usejunior/docx-core/${subpath.slice(2)}`;
         expect(hasAliasKey(text, specifier), `${file} lacks an alias for '${specifier}'`).toBe(true);
       }

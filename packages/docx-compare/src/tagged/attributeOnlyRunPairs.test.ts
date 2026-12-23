@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { DocxArchive, DocxDocument, buildSyntheticDocx, parseXml } from '@usejunior/docx-core';
+import { DocxArchive, DocxDocument, parseXml } from '@usejunior/docx-core';
+import { buildSyntheticDocx } from '@usejunior/docx-core/testing';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import { compareDocuments, acceptAllChanges, rejectAllChanges } from '../index.js';
 

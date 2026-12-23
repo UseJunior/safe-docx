@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import JSZip from 'jszip';
 import { expect, test } from 'vitest';
 import { DocxDocument, childElements, parseXml, serializeXml } from '@usejunior/docx-core';
-import { buildDocxWithAncillaryParts } from '../../docx-core/src/testing/ooxml-fixtures.js';
+import { buildDocxWithAncillaryParts } from '@usejunior/docx-core/testing';
 import { importDocxToMarkdoc } from './import.js';
 import { compileMarkdoc } from './compile.js';
 import { requireMarkdoc } from './markdoc.js';

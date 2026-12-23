@@ -125,7 +125,7 @@ test('public Mutual NDA supports real width edits and appended/deleted columns',
 // Word-verified: LibreOffice only votes on resolved row content here.
 const readerTest=process.env.SAFE_DOCX_TABLE_TOPOLOGY_READER_REQUIRED==='1'?test:test.skip;
 readerTest('LibreOffice resolves real NDA row content for width, insertion and deletion redlines',async()=>{
- const {runLibreOfficeOracle}=await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
+ const {runLibreOfficeOracle}=await import('@usejunior/docx-core/testing');
  const pairs=await realDocumentPairs();
  const jobs=[];
  for(const [original,revised]of pairs){const redline=(await compareDocuments(original,revised)).document;
