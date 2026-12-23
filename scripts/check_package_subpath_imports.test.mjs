@@ -9,14 +9,11 @@ import { run, resolveSubpath, resolveTarget, normaliseExports, markdownFences } 
 const CORE_EXPORTS = {
   '.': { types: './dist/index.d.ts', default: './dist/index.js' },
   './node': './dist/node.js',
-  './dist/*': './dist/*',
-  './internal/*': null,
 };
+// The check refuses the wildcard keys themselves too, so a tree with these never passes.
+const WILDCARD_EXPORTS = { ...CORE_EXPORTS, './dist/*': './dist/*', './internal/*': null };
 
-// `core` has wildcard keys, so every fixture lists them as known gaps unless it says otherwise.
-const wildcardGaps = (map) => Object.entries(map).filter(([key]) => key.includes('*')).map(([key, target]) => ({ package: 'core', gap: 'wildcard-export', key, target }));
-
-function fixture(files, { coreExports = CORE_EXPORTS, gaps = wildcardGaps(coreExports) } = {}) {
+function fixture(files, { coreExports = CORE_EXPORTS } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'subpath-imports-'));
   const write = (rel, body) => {
     fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
@@ -26,7 +23,6 @@ function fixture(files, { coreExports = CORE_EXPORTS, gaps = wildcardGaps(coreEx
   write('packages/core/package.json', JSON.stringify({ name: '@usejunior/core', exports: coreExports }));
   write('packages/loose/package.json', JSON.stringify({ name: '@usejunior/loose', private: true, main: 'dist/index.js' }));
   write('packages/loose-dir/package.json', JSON.stringify({ name: '@usejunior/other-name', private: true, exports: { '.': './i.js' } }));
-  write('scripts/package-surface-gaps.json', JSON.stringify({ entries: gaps }));
   write('packages/core/src/index.ts', 'export const x = 1;\n');
   for (const [rel, body] of Object.entries(files)) write(rel, body);
   return root;
@@ -50,7 +46,7 @@ test('a clean tree passes', () => {
 test('a made-up subpath fails with file, line, specifier and the available keys', () => {
   const r = check(fixture({ 'packages/loose/src/a.ts': "// header\nimport { x } from '@usejunior/core/nope';\n" }));
   assert.equal(r.code, 1);
-  assert.match(r.err, /packages\/loose\/src\/a\.ts:2: @usejunior\/core\/nope: no "exports" key matches; available keys of @usejunior\/core: \., \.\/node, \.\/dist\/\*, \.\/internal\/\*/);
+  assert.match(r.err, /packages\/loose\/src\/a\.ts:2: @usejunior\/core\/nope: no "exports" key matches; available keys of @usejunior\/core: \., \.\/node$/m);
 });
 
 test('an exact key passes', () => {
@@ -59,54 +55,31 @@ test('an exact key passes', () => {
   assert.match(r.out, /1 exact, 0 wildcard-only/);
 });
 
-test('a wildcard-only import fails, even where the wildcard key is a known gap', () => {
-  const r = check(fixture({ 'packages/loose/src/a.ts': "import { x } from '@usejunior/core/dist/foo/bar.js';\n" }));
+test('a wildcard-only import fails', () => {
+  const r = check(fixture({ 'packages/loose/src/a.ts': "import { x } from '@usejunior/core/dist/foo/bar.js';\n" }, { coreExports: WILDCARD_EXPORTS }));
   assert.equal(r.code, 1);
   assert.match(r.err, /packages\/loose\/src\/a\.ts:1: @usejunior\/core\/dist\/foo\/bar\.js: matches only the wildcard key "\.\/dist\/\*"/);
   assert.match(r.out, /0 exact, 1 wildcard-only/);
 });
 
-test('a manifest gap fails unless it is listed, and a listed gap that is gone fails too', () => {
-  const plain = { '.': './i.js' };
-  const wildcard = { package: 'core', gap: 'wildcard-export', key: './dist/*', target: './dist/*', removedBy: 'step 2' };
-  const withWildcard = { ...plain, './dist/*': './dist/*' };
-  const unlisted = check(fixture({}, { coreExports: withWildcard, gaps: [] }));
-  assert.equal(unlisted.code, 1);
-  assert.match(unlisted.err, /packages\/core\/package\.json: wildcard-export "\.\/dist\/\*": "\.\/dist\/\*": not a known gap/);
-  assert.equal(check(fixture({}, { coreExports: withWildcard, gaps: [wildcard] })).code, 0);
-  const stale = check(fixture({}, { coreExports: plain, gaps: [wildcard] }));
-  assert.equal(stale.code, 1);
-  assert.match(stale.err, /wildcard-export "\.\/dist\/\*": "\.\/dist\/\*": no longer exists; delete its entry/);
-  // A second wildcard key is its own gap.
-  assert.equal(check(fixture({}, { coreExports: { ...withWildcard, './src/*': './src/*' }, gaps: [wildcard] })).code, 1);
-});
-
-test('a wildcard key pointed at another target is a new gap, and its old entry is stale', () => {
-  const entry = { package: 'core', gap: 'wildcard-export', key: './dist/*', target: './dist/*' };
-  for (const target of ['./*', { import: './dist/*', default: './*' }]) {
-    const r = check(fixture({}, { coreExports: { '.': './i.js', './dist/*': target }, gaps: [entry] }));
-    assert.equal(r.code, 1);
-    assert.ok(r.err.includes(`wildcard-export "./dist/*": ${JSON.stringify(target)}: not a known gap`), r.err);
-    assert.match(r.err, /wildcard-export "\.\/dist\/\*": "\.\/dist\/\*": no longer exists/);
-  }
-});
-
-test('a duplicate gap entry is a configuration error, whatever its removedBy says', () => {
-  const [entry] = wildcardGaps(CORE_EXPORTS);
-  const r = check(fixture({}, { gaps: [...wildcardGaps(CORE_EXPORTS), { ...entry, removedBy: 'step 9' }] }));
-  assert.equal(r.code, 2);
-  assert.match(r.err, /package-surface-gaps\.json: duplicate entry: packages\/core\/package\.json: wildcard-export/);
+test('a wildcard key fails, even when no import uses it', () => {
+  const r = check(fixture({}, { coreExports: { '.': './i.js', './dist/*': './dist/*', './src/*': { import: './src/*' } } }));
+  assert.equal(r.code, 1);
+  assert.match(r.err, /packages\/core\/package\.json: wildcard key "\.\/dist\/\*": "\.\/dist\/\*" in "exports"/);
+  assert.match(r.err, /packages\/core\/package\.json: wildcard key "\.\/src\/\*": \{"import":"\.\/src\/\*"\} in "exports"/);
+  assert.match(r.out, /2 failing/);
 });
 
 test('a published package needs an exports map; an unpublished one must be private', () => {
   const published = check(fixture({}), { publishDirs: ['packages/core', 'packages/loose'] });
   assert.equal(published.code, 1);
-  assert.match(published.err, /packages\/loose\/package\.json: no-exports-map: not a known gap/);
+  assert.match(published.err, /packages\/loose\/package\.json: published without an "exports" map/);
+  assert.match(published.out, /1 failing/);
 
   const neither = check(fixture({}), { publishDirs: [] });
   assert.equal(neither.code, 1);
-  assert.match(neither.err, /packages\/core\/package\.json: unpublished-not-private: not a known gap/);
-  assert.doesNotMatch(neither.err, /loose/);
+  assert.match(neither.err, /packages\/core\/package\.json: not in PUBLISH_DIRS .* and not marked "private": true/);
+  assert.match(neither.out, /1 failing/);
 });
 
 test('a package without "exports" is informational, not a failure', () => {
@@ -133,7 +106,7 @@ test('import type, dynamic import, vi.mock and Markdown fences are seen', () => 
 });
 
 test('a null target blocks the subpath', () => {
-  const r = check(fixture({ 'packages/loose/src/a.ts': "import '@usejunior/core/internal/x.js';\n" }));
+  const r = check(fixture({ 'packages/loose/src/a.ts': "import '@usejunior/core/internal/x.js';\n" }, { coreExports: WILDCARD_EXPORTS }));
   assert.equal(r.code, 1);
   assert.match(r.err, /a\.ts:1: @usejunior\/core\/internal\/x\.js: key "\.\/internal\/\*" has no target for import/);
 });
@@ -161,7 +134,7 @@ test('a wildcard capture must be non-empty, and keys ending in / are not pattern
   assert.deepEqual(resolveSubpath(map, './old/'), { status: 'missing' });
   // A pattern key ending in / is still a pattern.
   assert.deepEqual(resolveSubpath(normaliseExports({ './x/*/': './x/*/' }), './x/a/'), { status: 'wildcard', key: './x/*/' });
-  const r = check(fixture({ 'packages/loose/src/a.ts': "import '@usejunior/core/dist/';\n" }));
+  const r = check(fixture({ 'packages/loose/src/a.ts': "import '@usejunior/core/dist/';\n" }, { coreExports: WILDCARD_EXPORTS }));
   assert.equal(r.code, 1);
   assert.match(r.err, /a\.ts:1: @usejunior\/core\/dist\/: no "exports" key matches/);
 });

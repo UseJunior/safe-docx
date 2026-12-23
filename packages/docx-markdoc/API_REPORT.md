@@ -6,7 +6,15 @@ Every export of the package root and of each subpath, with its full
 signature or members. A change to this file is a change to the public
 surface: review it as one.
 
-package.json has no "exports", so every file in the tarball can be imported. Entry, from "main" (`dist/index.js`): `.`.
+package.json "exports", as written:
+
+- `.` [types] → `./dist/index.d.ts`
+- `.` [default] → `./dist/index.js`
+- `./package.json` → `./package.json`
+
+Entries, from package.json "exports": `.`.
+
+Wildcard exports: none.
 
 Exports: 330
 

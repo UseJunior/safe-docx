@@ -38,18 +38,13 @@
  *     counted as informational, not failures;
  *   - no matching key, a blocked target or an invalid target: fails.
  *
- * It also checks each manifest (#1912). These are gaps:
- *   - `wildcard-export`: a package's `exports` has a `*` key, which makes
- *     files public that nobody chose to publish. Its entry records the key and
- *     its target, so a key pointed at more files is a new gap;
- *   - `no-exports-map`: a published package (one in PUBLISH_DIRS of
- *     check-release-isolation.mjs) has no `exports`, so every file in its
- *     tarball can be imported;
- *   - `unpublished-not-private`: a package is not in PUBLISH_DIRS and not
- *     marked `"private": true`, so nothing says which of the two it is.
- * A gap fails unless scripts/package-surface-gaps.json lists it. A listed gap
- * that no longer exists fails too, so whoever closes one deletes its entry. A
- * duplicate entry is a configuration error.
+ * It also checks each manifest (#1912). It fails when:
+ *   - a package's `exports` has a `*` key, which makes files public that
+ *     nobody chose to publish;
+ *   - a published package (one in PUBLISH_DIRS of check-release-isolation.mjs)
+ *     has no `exports`, so every file in its tarball can be imported;
+ *   - a package is not in PUBLISH_DIRS and not marked `"private": true`, so
+ *     nothing says which of the two it is.
  *
  * It also fails a named import or re-export, in docx-compare, docx-mcp or
  * docx-markdoc, of a name that `@usejunior/docx-core/revisions` exports, when
@@ -96,7 +91,6 @@ const FENCE_LANGS = new Map([
   ['js', 'x.js'], ['javascript', 'x.js'], ['jsx', 'x.jsx'], ['mjs', 'x.mjs'], ['cjs', 'x.cjs'],
 ]);
 const USAGE = 'usage: check_package_subpath_imports.mjs [--root DIR] [--verbose]';
-const GAPS_REL = 'scripts/package-surface-gaps.json';
 
 class ConfigError extends Error {}
 
@@ -205,33 +199,19 @@ export function resolveSubpath(exportsMap, subpath, form = 'import') {
   return { status: 'blocked', key };
 }
 
-/** The gaps in the workspace's manifests (see the header), as { package, gap, key?, target? }. */
-export function manifestGaps(packages, publishDirs) {
-  const gaps = [];
+/** Failure lines for the workspace's manifests (see the header). */
+function manifestFailures(packages, publishDirs) {
+  const failures = [];
   for (const { dir, private: isPrivate, exports: map } of packages.values()) {
+    const manifest = `packages/${dir}/package.json`;
     const published = publishDirs.includes(`packages/${dir}`);
     for (const [key, target] of Object.entries(map ?? {})) {
-      if (key.includes('*')) gaps.push({ package: dir, gap: 'wildcard-export', key, target });
+      if (key.includes('*')) failures.push(`${manifest}: wildcard key "${key}": ${JSON.stringify(target)} in "exports"; list each entry instead`);
     }
-    if (published && map === undefined) gaps.push({ package: dir, gap: 'no-exports-map' });
-    if (!published && !isPrivate) gaps.push({ package: dir, gap: 'unpublished-not-private' });
+    if (published && map === undefined) failures.push(`${manifest}: published without an "exports" map, so every file in its tarball can be imported`);
+    if (!published && !isPrivate) failures.push(`${manifest}: not in PUBLISH_DIRS (scripts/check-release-isolation.mjs) and not marked "private": true`);
   }
-  return gaps;
-}
-
-/** Failure lines for gaps that are not listed and for listed gaps that no longer exist. */
-function gapFailures(root, packages, publishDirs) {
-  const file = path.join(root, GAPS_REL);
-  const listed = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')).entries : [];
-  const describe = (g) => `packages/${g.package}/package.json: ${g.gap}${g.key ? ` "${g.key}": ${JSON.stringify(g.target)}` : ''}`;
-  const found = manifestGaps(packages, publishDirs).map(describe);
-  const known = listed.map(describe);
-  const duplicate = known.find((g, i) => known.indexOf(g) !== i);
-  if (duplicate) throw new ConfigError(`${GAPS_REL}: duplicate entry: ${duplicate}`);
-  return [
-    ...found.filter((g) => !known.includes(g)).map((g) => `${g}: not a known gap in ${GAPS_REL}`),
-    ...known.filter((g) => !found.includes(g)).map((g) => `${g}: no longer exists; delete its entry from ${GAPS_REL}`),
-  ];
+  return failures;
 }
 
 /** Split `@usejunior/name/sub/path` into the package name and `./sub/path`; null for a bare name. */
@@ -490,7 +470,7 @@ export function run(argv, { log = console.log, error = console.error, publishDir
   let failures;
   try {
     analysis = analyze(root);
-    failures = gapFailures(root, analysis.packages, publishDirs);
+    failures = manifestFailures(analysis.packages, publishDirs);
   } catch (err) {
     if (err instanceof ConfigError || err.code === 'ENOENT') {
       error(`package-subpath-imports: ${err.message}`);
