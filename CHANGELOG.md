@@ -116,6 +116,12 @@ tools, you have nothing to change.
 - Comparing documents with deeply nested tables or content controls no
   longer stops the Node process with an out-of-memory error. Tables
   nested 14 deep were enough. (#2043)
+- Comparing documents no longer writes a redline from which Word loses text
+  when a field that runs across paragraphs is added, removed or ends in a
+  different paragraph. Such a field can be a link or a contents table. Word
+  removed every line inside the field with it, or joined two paragraphs.
+  Those paragraphs are now tracked as deleted and inserted, so more text is
+  marked than before. (#2033, #2015)
 
 ## 0.30.0
 

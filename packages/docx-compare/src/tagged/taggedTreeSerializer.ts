@@ -33,6 +33,7 @@ import { getChangedPropertyNames } from '../propertyNaming.js';
 import { collectMoveContentIssues, placeParagraphMarkRevisionMarker } from './revisionMarkup.js';
 import { groupReadableSemanticRevisions } from './readableSemanticGrouping.js';
 import { isBlockContainer } from './blockContainer.js';
+import { holdsUnbalancedField } from './crossParagraphFields.js';
 import {
   contentPieces,
   contentTokens,
@@ -1540,6 +1541,11 @@ function normalizeWholeParagraphRevisionBoundaries(
     if (!predecessor) return;
     // Never combine independent edits on one paragraph mark.
     if (carriesParagraphMarkRevision(predecessor)) return;
+    // A field that runs on into the next paragraph holds this paragraph's
+    // break. Word removes a deleted field with every break inside it, so the
+    // break must be the deleted one: with the one before it marked instead,
+    // Word joined two paragraphs that both documents keep apart (#2033).
+    if (holdsUnbalancedField(paragraph)) return;
     // A w:sectPr boundary changes how the merged paragraph resolves on Reject All.
     if (carriesSection(paragraph) || carriesSection(predecessor)) return;
     // Accept All merges the predecessor into the deleted container (Reject

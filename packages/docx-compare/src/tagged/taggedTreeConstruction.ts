@@ -19,6 +19,7 @@ import { computeNumberingIdentities, numberingListMembership } from './numbering
 import { detectParagraphJoins, type ParagraphJoinGroup } from './paragraphJoinDetection.js';
 import { rowShape } from './tableTopologyGuard.js';
 import { isBlockContainer } from './blockContainer.js';
+import { replaceParagraphsInOneSidedFields } from './crossParagraphFields.js';
 import {
   contentPieces,
   contentString,
@@ -1635,7 +1636,7 @@ function constructBoth(
     tag: 'both',
     original,
     revised,
-    children: withWordSaveMarkers(children, original, revised),
+    children: withWordSaveMarkers(replaceParagraphsInOneSidedFields(children), original, revised),
     propertyDelta: options.detectFormatChanges ? propertyDelta(original, revised) : undefined,
     ...(exceptionsDelta ? { rowExceptionsDelta: exceptionsDelta } : {}),
     ...(gridDelta ? { gridDelta } : {}),
@@ -1760,7 +1761,7 @@ function collectSideOnly(
   insideComplexField = false,
 ): void {
   // Split/merge members are already related to their counterparts (#873).
-  if (node.tag !== 'both' && node.paragraphJoin) return;
+  if (node.tag !== 'both' && (node.paragraphJoin || node.inReplacedField)) return;
   const ownElement = node.tag === 'both' ? node.original : node.node;
   if (isWordSaveMarker(ownElement)) return;
   // Range boundaries describe their enclosing content; moving an individual
