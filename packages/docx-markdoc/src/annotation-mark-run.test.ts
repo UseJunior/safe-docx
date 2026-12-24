@@ -48,6 +48,8 @@ describe('a note whose number mark shares a run with its text', () => {
         const document = await DocxDocument.load(tracked);
         const notes = kind === 'footnote' ? await document.getFootnotes() : await document.getComments();
         expect(notes.map((note) => note.text.trim())).toEqual(['Old text.']);
+        // Compile writes one space after a footnote's number; the source's own must not be added to it.
+        if (kind === 'footnote') expect(notes[0]!.text).not.toMatch(/^\s{2}/u);
       }, 30_000);
     }
   }

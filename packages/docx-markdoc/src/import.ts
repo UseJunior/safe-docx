@@ -287,7 +287,9 @@ const COMPLEX_SCRIPT_TEXT = /[\u0590-\u08FF\u0900-\u0DFF\u0E00-\u0FFF\u1000-\u10
  * note's number and its text. It is part of the note's presentation, not of
  * its body: compile writes it again when it re-emits the note, so keeping it
  * in the body would double it on every round trip. Only a run holding exactly
- * one space, the first text after the `w:footnoteRef` mark, is that separator.
+ * one space, the first text after the `w:footnoteRef` mark, is that separator,
+ * or the first space after the mark when the mark shares a run with the text
+ * (#2081).
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.11.13
  */
@@ -299,13 +301,24 @@ function withoutMarkSeparatorSpace(body: AnnotationParagraph[], footnoteElement:
   // A tab in place of the space (create's footnoteFormat numberSeparator "tab") is the separator; it reads as no text,
   // so the body's own leading text, whatever it is, stays.
   if (markIndex !== -1 && runs[markIndex + 1] && isMarkSeparatorTabRun(runs[markIndex + 1]!, runs[markIndex]!)) return body;
+  const sharedText = markIndex === -1 ? textRightAfterMark(runs) : undefined;
   const firstText = runs.slice(markIndex + 1).find((run) => run.getElementsByTagNameNS(OOXML.W_NS, W.t).length > 0);
   const separatorText = firstText ? Array.from(firstText.getElementsByTagNameNS(OOXML.W_NS, W.t)).map((t) => (t as Element).textContent ?? '').join('') : '';
   const leading = body[0]?.runs[0];
-  if (markIndex === -1 || separatorText !== ' ' || !leading?.text.startsWith(' ')) return body;
+  const separated = markIndex === -1 ? sharedText?.startsWith(' ') : separatorText === ' ';
+  if (!separated || !leading?.text.startsWith(' ')) return body;
   const rest = leading.text.slice(1);
   const runsAfter = rest ? [{ ...leading, text: rest }, ...body[0]!.runs.slice(1)] : body[0]!.runs.slice(1);
   return [{ ...body[0]!, runs: runsAfter }, ...body.slice(1)];
+}
+
+/** The text that follows the number mark in the mark's own run, when no text stands before the mark. */
+function textRightAfterMark(runs: Element[]): string | undefined {
+  const texts = (run: Element) => Array.from(run.getElementsByTagNameNS(OOXML.W_NS, W.t));
+  const markRun = runs.find((run) => run.getElementsByTagNameNS(OOXML.W_NS, 'footnoteRef').length > 0);
+  if (!markRun || runs.slice(0, runs.indexOf(markRun)).some((run) => texts(run).length > 0)) return undefined;
+  const content = Array.from(markRun.childNodes).filter((node): node is Element => node.nodeType === 1 && (node as Element).localName !== W.rPr);
+  return content[0]?.localName === 'footnoteRef' && content[1]?.localName === W.t ? content[1].textContent ?? undefined : undefined;
 }
 
 /**

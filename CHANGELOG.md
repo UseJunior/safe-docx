@@ -164,7 +164,9 @@ tools, you have nothing to change.
   and the tool reported success. `get_footnotes` and `get_comments` left such
   text out, a tracked `delete_footnote` did not mark it as deleted, and
   `updateCommentBody` kept it. Importing such a note into Markdoc lost the
-  text. Files saved by Word are not affected. (#2080, #2081)
+  text; now it is kept, or the import stops if the text has formatting that
+  Markdoc cannot hold. Reject All no longer moves a note's number behind text
+  that stood before it. Files saved by Word are not affected. (#2080, #2081)
 
 ## 0.30.0
 
