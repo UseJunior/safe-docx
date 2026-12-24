@@ -397,9 +397,15 @@ function markFinalMarkMerges(root: Element, projection: 'accept' | 'reject'): bo
     return mark ? childElements(mark as never) as unknown as Element[] : [];
   };
   const endsStory = (paragraph: Element): boolean => followingBlockKind(paragraph) === 'end';
+  // A revision cannot hold a hyperlink: a removed link is one whose whole content is.
+  const isRemoved = (child: ChildNode): boolean => {
+    if (!isW(child, new Set(['hyperlink']))) return isW(child, removedContent);
+    const content = childElements(child as never) as unknown as ChildNode[];
+    return content.length > 0 && content.every(isRemoved);
+  };
   const losesItsContent = (paragraph: Element): boolean => (Array.from(paragraph.childNodes) as ChildNode[]).every((child) =>
     child.nodeType !== 1 || isWordSaveMarker(child) || isW(child, new Set(['pPr'])) || isW(child, RANGE_MARKERS) ||
-    isW(child, removedContent));
+    isRemoved(child));
   let marked = false;
   for (const paragraph of Array.from(root.getElementsByTagNameNS(W_NS, 'p'))) {
     if (!markRevisions(paragraph).some((child) => isW(child, removedMark))) continue;
@@ -407,7 +413,7 @@ function markFinalMarkMerges(root: Element, projection: 'accept' | 'reject'): bo
     if (!last || !endsStory(last) || !losesItsContent(last)) continue;
     // The comparator deletes a last blank paragraph this way. It never inserts
     // one so, and Reject All stays measured there.
-    if (projection === 'reject' && !childElements(last).some((child) => isW(child, removedContent))) continue;
+    if (projection === 'reject' && !childElements(last).some((child) => isRemoved(child))) continue;
     // The last mark must carry no revision of its own: the comparator leaves
     // it revision-free, and any other change there stays measured.
     if (markRevisions(last).some((child) => isW(child, MARK_REVISIONS_AND_CHANGES))) continue;

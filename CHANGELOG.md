@@ -164,8 +164,11 @@ tools, you have nothing to change.
   as before (#2055). (#2052)
 - `compare`: a deleted last paragraph whose text is a link no longer leaves an
   empty paragraph after Accept All. In a table cell, or beside a new or
-  emptied content control, such a pair was refused; now it compares. The check
-  on empty paragraphs at the end is stricter, too. (#2074, #2076)
+  emptied content control, such a pair was refused; now it compares. So does
+  a link paragraph that was added at the end of a cell: Reject All may leave a
+  blank line there, as for plain text (#2055). A deleted link paragraph inside
+  the document is now marked in the same way as one with plain text. The check
+  on empty paragraphs at the end is stricter. (#2074, #2076)
 - `compare` now finds footnotes, endnotes and comments that a document keeps
   at another path than Word does (`word/footnotes.xml` and so on). Before,
   an edit to such a note was neither tracked nor listed. The redline has the

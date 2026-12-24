@@ -1543,7 +1543,8 @@ function normalizeWholeParagraphRevisionBoundaries(
   const isRevised = (content: WmlElement, kind: string): boolean => {
     if (content.namespaceURI !== W_NS) return false;
     if (content.localName === kind) return revisionWasGenerated(content);
-    return content.localName === 'hyperlink' && childElements(content).every((child) => isRevised(child, kind));
+    const linked = content.localName === 'hyperlink' ? childElements(content) : [];
+    return linked.length > 0 && linked.every((child) => isRevised(child, kind));
   };
 
   /**

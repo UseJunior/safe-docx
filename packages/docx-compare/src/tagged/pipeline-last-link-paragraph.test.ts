@@ -17,10 +17,13 @@ import { DocxArchive, OOXML, parseXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '@usejunior/docx-core/testing';
 import { describe, expect, test } from 'vitest';
 import { compareDocumentsAtomizer, evaluateSafetyChecks, TaggedPublicationSafetyError } from './pipeline.js';
+import { isMarkedFinalMarkMerge, projectWithSurvivingMarkProperties } from './paragraphPropertyParity.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 
 const run = (text: string) => `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`;
 const RIGHT = '<w:pPr><w:jc w:val="right"/></w:pPr>';
+const MARK = (properties: string) => `<w:pPr><w:rPr>${properties}</w:rPr></w:pPr>`;
+const DELETED = '<w:del w:id="900" w:author="Another author" w:date="2026-01-01T00:00:00Z"/>';
 const plain = (text: string, pPr = '') => `<w:p>${pPr}${run(text)}</w:p>`;
 const link = (text: string, pPr = '', before = '') =>
   `<w:p>${pPr}${before}<w:hyperlink w:anchor="top">${run(text)}</w:hyperlink></w:p>`;
@@ -71,6 +74,14 @@ describe('a deleted last paragraph whose text is a link', () => {
     'after a control that is emptied': [TOP + control(plain('Kept.')) + link('Two'), TOP + control('')],
     'after a control that stays': [TOP + control(plain('Kept.')) + link('Two', RIGHT), TOP + control(plain('Kept.'))],
     'when it was added instead, after a control': [TOP + control(plain('Kept.')), TOP + control(plain('Kept.')) + link('Two')],
+    'with a bold paragraph mark': [TOP + link('Two', MARK('<w:b/>')), TOP],
+    'with a paragraph mark in the link style': [TOP + link('Two', MARK('<w:rStyle w:val="Hyperlink"/>')), TOP],
+    'with a bold paragraph mark and text beside the link': [TOP + link('Two', MARK('<w:b/>'), run('See ')), TOP],
+    'with a bold paragraph mark, after another one': [TOP + link('Two', MARK('<w:b/>')) + link('Three', MARK('<w:b/>')), TOP],
+    'with a bold paragraph mark, in a table cell': [
+      TOP + table(plain('Cell') + link('Two', MARK('<w:b/>'))) + plain('End'), TOP + table(plain('Cell')) + plain('End')],
+    'after a link paragraph whose break another author had deleted': [
+      TOP + plain('Mid') + link('Two', MARK(DELETED)) + link('Three'), TOP + plain('Mid')],
     'at the end of a table cell': [TOP + table(plain('Cell') + link('Two')) + plain('End'), TOP + table(plain('Cell')) + plain('End')],
   };
   for (const [name, [before, after]] of Object.entries(pairs)) {
@@ -83,7 +94,8 @@ describe('a deleted last paragraph whose text is a link', () => {
 
   // Word cannot remove the last break of a cell: with it marked as deleted,
   // Word moved the text before it out of the table (#2052).
-  for (const name of ['at the end of the document', 'with text beside the link', 'after another deleted link paragraph', 'at the end of a table cell']) {
+  for (const name of ['at the end of the document', 'with text beside the link', 'after another deleted link paragraph', 'at the end of a table cell',
+    'with a bold paragraph mark', 'after a link paragraph whose break another author had deleted']) {
     test(`marks the break before it as deleted, not its own, ${name}`, async () => {
       const paragraphs = Array.from(parseXml(await redlineOf(...pairs[name]!)).getElementsByTagNameNS(OOXML.W_NS, 'p'));
       const last = paragraphs.map((paragraph) => paragraph.getElementsByTagNameNS(OOXML.W_NS, 'hyperlink').length > 0).lastIndexOf(true);
@@ -124,6 +136,23 @@ describe('a deleted last paragraph whose text is a link', () => {
 async function documentXml(body: string): Promise<string> {
   return (await DocxArchive.load(await buildDocxFromBodyXml(body))).getDocumentXml();
 }
+
+// The last mark keeps its formatting, which the check on formatting allows
+// only if the paragraph loses all its content.
+describe('the check on the formatting of the last paragraph mark', () => {
+  const gone = '<w:del w:id="901" w:author="A" w:date="2026-01-01T00:00:00Z"><w:r><w:delText>Two</w:delText></w:r></w:del>';
+  for (const [name, content, merges] of [
+    ['a deleted link', gone, true], ['a link that keeps some text', gone + run('kept'), false],
+    ['a link that keeps its text', run('Two'), false], ['a link that was empty', '', false],
+  ] as const) {
+    test(`${merges ? 'allows' : 'does not allow'} it for ${name}`, async () => {
+      const last = `<w:p><w:hyperlink w:anchor="top">${content}</w:hyperlink></w:p>`;
+      const xml = await documentXml(plain('One', MARK('<w:del w:id="902" w:author="A" w:date="2026-01-01T00:00:00Z"/>')) + last);
+      const projected = parseXml(projectWithSurvivingMarkProperties(xml, 'accept', { markFinalMarkMerges: true }));
+      expect(Array.from(projected.getElementsByTagNameNS(OOXML.W_NS, 'p')).some(isMarkedFinalMarkMerge)).toBe(merges);
+    });
+  }
+});
 
 describe('the check on an empty paragraph at the end', () => {
   const mark = (kind: 'ins' | 'del') => `<w:pPr><w:rPr><w:${kind} w:id="901" w:author="A" w:date="2026-01-01T00:00:00Z"/></w:rPr></w:pPr>`;
