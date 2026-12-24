@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DocxDocument } from '@usejunior/docx-core';
-import { buildSyntheticDocx } from '@usejunior/docx-core/testing';
+import { buildDocxFromBodyXml, buildSyntheticDocx } from '@usejunior/docx-core/testing';
 import { importDocxToMarkdoc } from './import.js';
 import { parseMarkdoc, requireMarkdoc } from './markdoc.js';
 import { compileMarkdoc } from './compile.js';
@@ -47,6 +47,23 @@ describe('Markdoc phase boundaries', () => {
       ir.annotations = [annotation('child', 'parent'), { ...annotation('parent'), presentation }];
       await expect(projectAnnotations(imported.anchoredSource, ir)).rejects.toMatchObject({ code: 'ANNOTATION_REPLY_PROJECTION_UNRESOLVABLE' });
     }
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.44
+  it('warns when a comment on part of a plain-text content control is placed around all of it', async () => {
+    const control = '<w:sdt><w:sdtPr><w:text/></w:sdtPr><w:sdtContent><w:r><w:t>ACME Ltd</w:t></w:r></w:sdtContent></w:sdt>';
+    const imported = await importDocxToMarkdoc(await buildDocxFromBodyXml(
+      `<w:p><w:r><w:t xml:space="preserve">Supplier: </w:t></w:r>${control}<w:r><w:t>.</w:t></w:r></w:p>`));
+    const ir = requireMarkdoc(imported.markdoc);
+    const at = (offset: number) => ({ paragraphId: ir.scaffold[0]!.id, offset });
+    const annotate = async (start: number, end: number) => {
+      const anchor = { kind: 'range', start: at(start), end: at(end) } as const;
+      ir.annotations = [{ id: 'name', body: [{ runs: [{ text: 'Check' }] }], audience: 'unspecified', semanticRole: 'note',
+        sourcePresentation: 'comment', presentation: 'comment', sourceAnchor: anchor, anchor }];
+      return (await projectAnnotations(imported.anchoredSource, ir)).warnings;
+    };
+    expect(await annotate(0, 8)).toEqual([]);
+    expect(await annotate(10, 14)).toEqual([expect.stringMatching(/^name: .*around a whole content control/u)]);
   });
 
   it('rejects cyclic reply declarations during parsing', async () => {

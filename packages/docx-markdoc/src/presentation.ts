@@ -342,7 +342,7 @@ export async function projectAnnotations(buffer: Buffer, ir: MarkdocEditIR, requ
       text: flatText(annotation), body: mergedBody(annotation, rule?.bodyStyle),
     }, revisionCtx);
     if (result.widenedToContentControl) {
-      warnings.push(`Annotation ${annotation.id} is anchored to a whole content control instead of part of its text: the control holds only text, and Word accepts a comment only around it.`);
+      warnings.push(`${annotation.id}: The comment was placed ${anchor.kind === 'point' ? 'after' : 'around'} a whole content control instead of in its text: the control holds only text, and Word does not accept a comment inside it.`);
     }
     commentIds.set(annotation.id, result.commentId);
   }
