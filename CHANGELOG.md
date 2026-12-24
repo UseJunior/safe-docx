@@ -148,6 +148,11 @@ tools, you have nothing to change.
   with `REVISION_FIDELITY_VIOLATION`, wherever it was. (#2062)
 - An edit next to an emoji in the same paragraph works. Before, it was
   refused with `REPLACE_POSTCONDITION_FAILED`. (#2000)
+- Reject All of an inserted paragraph no longer changes the formatting of
+  an empty paragraph after it, as in Word. `insert_paragraph` before such a
+  paragraph works with tracking on; before, it could be refused with
+  `REVISION_FIDELITY_VIOLATION`. Comparison no longer warns about this
+  formatting. (#2058)
 - A comment or footnote on a content control that holds only text no longer
   makes Word report the file as unreadable. This applies to plain-text,
   date, combo box, drop-down list and data-bound controls. The comment or

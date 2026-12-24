@@ -349,9 +349,9 @@ function canSafelyRemoveEmptyParagraph(p: Element): boolean {
  * Resolve a paragraph whose paragraph MARK revision was applied (deleted mark
  * accepted, or inserted mark rejected): the paragraph break disappears, so the
  * paragraph's remaining content merges into the FOLLOWING paragraph. The
- * base formatting follows the surviving leading content when present. An
- * all-empty rejected split retains leading formatting; otherwise following
- * formatting stays. This is reader-characterized separately from break removal.
+ * base formatting follows the surviving leading content when present, as in
+ * LibreOffice. When none survives, the following paragraph keeps its own,
+ * empty or not, as in Word 16.118.
  *
  * The revision targets only the mark, never the paragraph's contents, so the
  * contents must not be dropped wholesale (they are removed only via their own
@@ -365,10 +365,7 @@ function canSafelyRemoveEmptyParagraph(p: Element): boolean {
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
  * @see https://github.com/UseJunior/safe-docx/issues/431
  */
-function resolveParagraphMarkRevision(
-  p: Element,
-  projection: 'accept' | 'reject',
-): void {
+function resolveParagraphMarkRevision(p: Element): void {
   const parent = p.parentNode;
   if (!parent) return;
 
@@ -381,7 +378,7 @@ function resolveParagraphMarkRevision(
     return;
   }
 
-  if (paragraphHasContent(p, true) || (projection === 'reject' && !paragraphHasContent(target, true))) {
+  if (paragraphHasContent(p, true)) {
     retainLeadingParagraphFormatting(p, target);
   }
   // The merged content precedes the target's own content in document order.
@@ -898,7 +895,7 @@ function projectAccepted(documentXml: string): string {
     ...findAllByTagName(root, 'w:bookmarkStart'), ...findAllByTagName(root, 'w:bookmarkEnd')]);
   for (const p of markDeletedParagraphs) {
     rescueBookmarksFromUnmergedEmptyParagraph(root, p, bookmarksById);
-    resolveParagraphMarkRevision(p, 'accept');
+    resolveParagraphMarkRevision(p);
   }
 
   return serializeToXml(root);
@@ -1066,7 +1063,7 @@ function projectRejected(documentXml: string): string {
   // leading format after the merge. Process in document order so consecutive
   // inserted paragraph breaks still cascade into the first surviving one.
   for (const p of markInsertedParagraphs) {
-    resolveParagraphMarkRevision(p, 'reject');
+    resolveParagraphMarkRevision(p);
   }
 
   // Strip paragraph-level markers now that changes are rejected.
