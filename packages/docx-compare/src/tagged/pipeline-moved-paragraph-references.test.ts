@@ -151,16 +151,47 @@ describe('a header or footer that refers to a paragraph that moves', () => {
   const link = REFERENCES['a link by anchor'];
   const reference = (path: string) => `<w:sectPr><w:headerReference w:type="default" r:id="rId_${path}"/></w:sectPr>`;
 
-  test('the header of a removed section leads to the paragraph; the one that stays is listed', async () => {
-    const stays: Story = { path: 'header2', kind: 'header', content: `<w:p>${run('Second ')}${link}</w:p>` };
-    const goes: Story = { path: 'header1', kind: 'header', content: `<w:p>${run('First ')}${link}</w:p>` };
-    const { document, unrepresentedChanges } = await compareDocuments(
-      await storied(`<w:p>${run('Only in the first section.')}</w:p><w:p><w:pPr>${reference('header1')}</w:pPr></w:p>${HEADING}${OTHERS}`, [goes, stays], reference('header2')),
-      await storied(OTHERS + HEADING, [stays], reference('header2')),
+  for (const [name, form] of Object.entries(REFERENCES)) for (const stayingRefers of [true, false]) {
+    test(`${name}: lists the header of a removed section${stayingRefers ? ' and the one that stays' : ' only, when the one that stays does not refer'}`, async () => {
+      const goes: Story = { path: 'header1', kind: 'header', content: `<w:p>${run('First ')}${form}</w:p>` };
+      const stays: Story = { path: 'header2', kind: 'header', content: `<w:p>${run('Second ')}${stayingRefers ? form : ''}</w:p>` };
+      const { document, unrepresentedChanges } = await compareDocuments(
+        await storied(`<w:p>${run('Only in the first section.')}</w:p><w:p><w:pPr>${reference('header1')}</w:pPr></w:p>${HEADING}${OTHERS}`, [goes, stays], reference('header2')),
+        await storied(OTHERS + HEADING, [stays], reference('header2')),
+        { errorDetail: 'full' },
+      );
+      const expected = [
+        ...(stayingRefers ? [{ scope: 'header', kind: 'changed', sectionIndex: 0, role: 'default' }] : []),
+        { scope: 'header', kind: 'removed', sectionIndex: 0, role: 'default' },
+      ];
+      // A renamed field code also makes the two headers differ as wholes, which has always been listed.
+      expect(unrepresentedChanges).toEqual(name.startsWith('a link') ? expected : expect.arrayContaining(expected));
+      expect(await storyText(document, 'word/header1.xml', rejectAllChanges)).toMatch(/^First /);
+    });
+  }
+
+  test('lists the header when the paragraph moved and was edited too, which leaves its bookmark elsewhere', async () => {
+    const header: Story = { path: 'header1', kind: 'header', content: `<w:p>${run('See ')}${link}</w:p>` };
+    const paragraphs = OTHERS.split(/(?<=<\/w:p>)/u);
+    const edited = HEADING.replace('Limitation of liability', 'Limitation of liability and indemnity');
+    expect(edited).not.toBe(HEADING);
+    const { unrepresentedChanges } = await compareDocuments(
+      await storied(HEADING + OTHERS, [header], reference('header1')),
+      await storied([...paragraphs.slice(0, 3), edited, ...paragraphs.slice(3)].join(''), [header], reference('header1')),
       { errorDetail: 'full' },
     );
     expect(unrepresentedChanges).toEqual([{ scope: 'header', kind: 'changed', sectionIndex: 0, role: 'default' }]);
-    expect(await storyText(document, 'word/header1.xml', rejectAllChanges)).toBe('First [_safe_docx_original_1]Liability');
+  });
+
+  test('lists nothing when the header refers to a bookmark of its own', async () => {
+    const own = `<w:bookmarkStart w:id="9" w:name="_RefOwn"/>${run('Here')}<w:bookmarkEnd w:id="9"/>`;
+    const header: Story = { path: 'header1', kind: 'header', content: `<w:p>${own}${link.replace('_Ref100', '_RefOwn')}</w:p>` };
+    const { unrepresentedChanges } = await compareDocuments(
+      await storied(HEADING + OTHERS, [header], reference('header1')),
+      await storied(OTHERS + HEADING, [header], reference('header1')),
+      { errorDetail: 'full' },
+    );
+    expect(unrepresentedChanges ?? []).toEqual([]);
   });
 
   test('the header of an added section is not listed; the one that both have is', async () => {

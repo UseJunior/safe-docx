@@ -126,9 +126,9 @@ tools, you have nothing to change.
   removed or given another field code. The change is tracked, as in the
   body. (#2089)
 - `compare`: when a paragraph moves, a cross-reference or link to it in a
-  footnote, endnote or text box still works after Reject All. Before, it could
-  lead nowhere. In a header or footer the reference cannot be corrected, so
-  that part is now listed in `unrepresentedChanges`. (#2086)
+  footnote, an endnote or a text box of the body still works after Reject
+  All. Before, it could lead nowhere. A reference in a header or footer is
+  not corrected; that part is now listed in `unrepresentedChanges`. (#2086)
 - An edit next to an emoji in the same paragraph works. Before, it was
   refused with `REPLACE_POSTCONDITION_FAILED`. (#2000)
 - A comment or footnote on a content control that holds only text no longer

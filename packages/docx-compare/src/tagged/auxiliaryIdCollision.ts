@@ -331,7 +331,7 @@ export class LazyArchiveXml {
 export async function renumberCollidingAuxiliaryIds(
   originalArchive: DocxArchive,
   revisedArchive: DocxArchive,
-  notesOnly = false,
+  { notesOnly = false }: { readonly notesOnly?: boolean } = {},
 ): Promise<RenumberedAuxiliaryId[]> {
   // Phase 1: detect collisions per descriptor (read-only).
   const plans: Array<{ descriptor: AuxiliaryPartDescriptor; collidingIds: string[] }> = [];
