@@ -186,12 +186,14 @@ function annotationParagraphContext(paragraph: Element): AnnotationParagraphCont
 
 /**
  * Whether a run holds a note's or comment's number mark and no text. Text that
- * shares a run with the mark is part of the note, and is imported (#2081). A
- * no-break space is text; ordinary spaces only separate the mark (#2092).
+ * shares a run with the mark is part of the note, and is imported (#2081).
+ * Blanks alone, no-break spaces too, belong to the mark, as in docx-core's
+ * `isMarkRun`: compile keeps them in a comment's mark run, so importing them
+ * would add one at every round.
  */
 function isMarkRunWithoutText(run: Element, marker: 'annotationRef' | 'footnoteRef'): boolean {
   return run.getElementsByTagNameNS(OOXML.W_NS, marker).length > 0
-    && Array.from(run.getElementsByTagNameNS(OOXML.W_NS, W.t)).every((text) => /^[ \t\n]*$/u.test(text.textContent ?? ''));
+    && Array.from(run.getElementsByTagNameNS(OOXML.W_NS, W.t)).every((text) => (text.textContent ?? '').trim() === '');
 }
 
 /**
