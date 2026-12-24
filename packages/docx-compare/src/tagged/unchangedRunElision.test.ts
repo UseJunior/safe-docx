@@ -9,9 +9,10 @@
  */
 
 import { describe, expect, test } from 'vitest';
-import { DocxArchive, parseXml } from '@usejunior/docx-core';
+import { DocxArchive, OOXML, parseXml } from '@usejunior/docx-core';
 import {
   acceptChanges,
+  buildDocxWithAncillaryParts,
   rejectChanges,
   startOperationCounting,
   stopOperationCounting,
@@ -392,13 +393,16 @@ describe('unchanged-run elision', () => {
 
   // The comparison renames the original's copy of a bookmark whose range
   // neither side's name can carry in both projections: here StraddlingRange.
-  const straddlingPair = async (withBlock: (index: number) => string | undefined) => [
-    await buildDocxFromBodyXml(
+  const straddlingPair = async (
+    withBlock: (index: number) => string | undefined,
+    build: (bodyXml: string) => Promise<Buffer> = buildDocxFromBodyXml,
+  ) => [
+    await build(
       '<w:p><w:r><w:t xml:space="preserve">doomed paragraph </w:t></w:r>' +
         '<w:bookmarkStart w:id="1" w:name="StraddlingRange"/><w:r><w:t>more doomed</w:t></w:r></w:p>' +
         '<w:p><w:r><w:t xml:space="preserve">surviving </w:t></w:r><w:r><w:t xml:space="preserve">text </w:t></w:r>' +
         '<w:bookmarkEnd w:id="1"/><w:r><w:t>tail</w:t></w:r></w:p>' + body(30, withBlock)),
-    await buildDocxFromBodyXml(
+    await build(
       '<w:p><w:r><w:t xml:space="preserve">surviving </w:t></w:r><w:bookmarkStart w:id="1" w:name="StraddlingRange"/>' +
         '<w:r><w:t xml:space="preserve">text </w:t></w:r><w:bookmarkEnd w:id="1"/><w:r><w:t>tail</w:t></w:r></w:p>' +
         body(30, withBlock)),
@@ -440,6 +444,27 @@ describe('unchanged-run elision', () => {
       expect(references.join('|')).toMatch(/_safe_docx_original_\d+/u);
     }
   }, 240_000);
+
+  test('a renamed bookmark that a link names in a relationship comes out as in the full comparison: such a paragraph is never set aside', async () => {
+    const link = '<w:p><w:hyperlink r:id="rIdLink"><w:r><w:t>clause</w:t></w:r></w:hyperlink></w:p>';
+    const [original, revised] = await straddlingPair((index) => (index === 15 ? link : undefined), (bodyXml) => buildDocxWithAncillaryParts({
+      bodyXml, sectPrXml: '<w:sectPr/>', parts: [],
+      relationships: [{ id: 'rIdLink', type: `${OOXML.R_NS}/hyperlink`, target: '#StraddlingRange' }],
+    }));
+    const { elided, operations } = await compareWithRenames(original, revised);
+    expect(operations['elision.restoreFallback']).toBeUndefined();
+    const relationships = parseXml((await (await DocxArchive.load(elided.document)).getFile('word/_rels/document.xml.rels'))!);
+    const targets = new Map(Array.from(relationships.getElementsByTagName('Relationship'))
+      .map((relationship) => [relationship.getAttribute('Id'), relationship.getAttribute('Target')]));
+    for (const [resolve, target] of [[acceptChanges, /^#StraddlingRange$/u], [rejectChanges, /^#_safe_docx_original_\d+$/u]] as const) {
+      const side = parseXml(await documentXml(elided.document));
+      resolve(side);
+      const links = Array.from(side.getElementsByTagName('w:hyperlink')).filter((element) => element.textContent)
+        .map((element) => targets.get(element.getAttribute('r:id')));
+      expect(links).toHaveLength(1);
+      expect(links[0]).toMatch(target);
+    }
+  }, 120_000);
 
   test('blocks inside a complex field that opens in an earlier block are not set aside, so a renamed target split across them fails as in the full comparison', async () => {
     // The field characters are read as the parser reads them, however their type is spelled.

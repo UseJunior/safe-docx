@@ -304,6 +304,13 @@ const TERMINAL_MARK_REVISIONS: Record<'accept' | 'reject', { live: readonly stri
   reject: { live: ['w:ins', 'w:moveTo'], snapshot: ['w:ins', 'w:moveTo'] },
 };
 
+/** The paragraph that ends the body, if a paragraph does. */
+function finalBodyParagraph(root: ReturnType<typeof parseDocumentXml>): ReturnType<typeof childElements>[number] | undefined {
+  const body = findAllByTagName(root, 'w:body')[0];
+  const last = body && childElements(body).filter((child) => child.tagName !== 'w:sectPr').at(-1);
+  return last?.tagName === 'w:p' ? last : undefined;
+}
+
 /**
  * True when the main story's final paragraph is a body-level paragraph whose
  * own mark carries a revision that `projection` resolves by removing the mark.
@@ -311,8 +318,8 @@ const TERMINAL_MARK_REVISIONS: Record<'accept' | 'reject', { live: readonly stri
  * A story's last paragraph mark cannot be removed, so resolving such a mark
  * leaves the final paragraph in place, empty once its tracked content is gone.
  * The serializer leaves the revision there instead of relocating it to the
- * preceding mark (#891) when the paragraph's content sits in a hyperlink or
- * its mark carries pre-existing revisions; LibreOffice also keeps the empty
+ * preceding mark (#891) when, for example, a table comes before the paragraph
+ * or its mark carries pre-existing revisions; LibreOffice also keeps the empty
  * final paragraph.
  *
  * @see https://github.com/UseJunior/safe-docx/issues/891
@@ -321,11 +328,8 @@ export function finalParagraphMarkResolvesAway(
   candidateXml: string,
   projection: 'accept' | 'reject',
 ): boolean {
-  const body = findAllByTagName(parseDocumentXml(candidateXml), 'w:body')[0];
-  if (!body) return false;
-  const blocks = childElements(body).filter((child) => child.tagName !== 'w:sectPr');
-  const last = blocks[blocks.length - 1];
-  if (!last || last.tagName !== 'w:p') return false;
+  const last = finalBodyParagraph(parseDocumentXml(candidateXml));
+  if (!last) return false;
   const pPr = childElements(last).find((child) => child.tagName === 'w:pPr');
   const markProperties = pPr && childElements(pPr).find((child) => child.tagName === 'w:rPr');
   if (!markProperties) return false;
@@ -393,9 +397,15 @@ function markFinalMarkMerges(root: Element, projection: 'accept' | 'reject'): bo
     return mark ? childElements(mark as never) as unknown as Element[] : [];
   };
   const endsStory = (paragraph: Element): boolean => followingBlockKind(paragraph) === 'end';
+  // A revision cannot hold a hyperlink: a removed link is one whose whole content is.
+  const isRemoved = (child: ChildNode): boolean => {
+    if (!isW(child, new Set(['hyperlink']))) return isW(child, removedContent);
+    const content = childElements(child as never) as unknown as ChildNode[];
+    return content.length > 0 && content.every(isRemoved);
+  };
   const losesItsContent = (paragraph: Element): boolean => (Array.from(paragraph.childNodes) as ChildNode[]).every((child) =>
     child.nodeType !== 1 || isWordSaveMarker(child) || isW(child, new Set(['pPr'])) || isW(child, RANGE_MARKERS) ||
-    isW(child, removedContent));
+    isRemoved(child));
   let marked = false;
   for (const paragraph of Array.from(root.getElementsByTagNameNS(W_NS, 'p'))) {
     if (!markRevisions(paragraph).some((child) => isW(child, removedMark))) continue;
@@ -403,7 +413,7 @@ function markFinalMarkMerges(root: Element, projection: 'accept' | 'reject'): bo
     if (!last || !endsStory(last) || !losesItsContent(last)) continue;
     // The comparator deletes a last blank paragraph this way. It never inserts
     // one so, and Reject All stays measured there.
-    if (projection === 'reject' && !childElements(last).some((child) => isW(child, removedContent))) continue;
+    if (projection === 'reject' && !childElements(last).some((child) => isRemoved(child))) continue;
     // The last mark must carry no revision of its own: the comparator leaves
     // it revision-free, and any other change there stays measured.
     if (markRevisions(last).some((child) => isW(child, MARK_REVISIONS_AND_CHANGES))) continue;
@@ -458,15 +468,23 @@ export function projectWithSurvivingMarkProperties(
     changed = true;
   }
   if (options.markTerminalResidue) {
-    const body = findAllByTagName(root as never, 'w:body')[0] as unknown as Element | undefined;
-    const blocks = body
-      ? (childElements(body as never) as unknown as Element[]).filter((child) => child.tagName !== 'w:sectPr')
-      : [];
-    const last = blocks[blocks.length - 1];
-    if (last?.tagName === 'w:p') {
+    const last = finalBodyParagraph(root as never) as unknown as Element | undefined;
+    if (last) {
       last.setAttributeNS(TERMINAL_RESIDUE_NAMESPACE, TERMINAL_RESIDUE_ATTRIBUTE, '1');
       changed = true;
     }
   }
   return project(changed ? serializeToXml(root) : xml);
+}
+
+/**
+ * Whether `projection` removes the main story's final paragraph mark and
+ * leaves the paragraph that carried it last in the story. Only that paragraph
+ * is the mark's residue: another empty one at the end is an added line (#2076).
+ */
+export function finalMarkParagraphStays(candidateXml: string, projection: 'accept' | 'reject'): boolean {
+  if (!finalParagraphMarkResolvesAway(candidateXml, projection)) return false;
+  const projected = parseDocumentXml(projectWithSurvivingMarkProperties(candidateXml, projection, { markTerminalResidue: true }));
+  const last = finalBodyParagraph(projected as never);
+  return !!last && isMarkedTerminalResidue(last as never);
 }
