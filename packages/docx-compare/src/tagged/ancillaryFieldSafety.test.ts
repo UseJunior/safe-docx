@@ -621,6 +621,44 @@ describe('source-first ancillary canonical inventories', () => {
  *
  * @see https://github.com/UseJunior/safe-docx/issues/1797
  */
+/**
+ * A field in one element (`w:fldSimple`) was not counted at all (#2089).
+ * @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+ */
+describe('simple fields in the inventories', () => {
+  const simple = (code: string, result: string) => `<w:fldSimple w:instr="${code}">${resultText(result)}</w:fldSimple>`;
+  const evaluate = async (base: string, result: string) => evaluateAncillaryFieldSafety({
+    resultArchive: await archiveWith({ footer: footer(result) }),
+    baseArchive: await archiveWith({ footer: footer(base) }),
+    mergeSourceArchive: await archiveWith({}),
+    baseSide: 'original',
+    mergeSourceSide: 'revised',
+    noteMergeResults: noteMergeResults(),
+  });
+
+  for (const [name, result, code] of [
+    ['has another result', simple(' PAGE ', '9'), 'FIELD_RANGE_CANONICAL_MISMATCH'],
+    ['has another code', simple(' NUMPAGES ', '1'), 'FIELD_RANGE_KIND_MISMATCH'],
+    ['is missing', resultText('1'), 'FIELD_RANGE_MISSING'],
+    ['stands twice', simple(' PAGE ', '1') + simple(' PAGE ', '1'), 'FIELD_RANGE_EXTRA'],
+  ] as const) {
+    test(`refuses a footer whose simple field ${name}`, async () => {
+      await expect(evaluate(simple(' PAGE ', '1'), result)).rejects.toMatchObject({ issues: [{ code }] });
+    });
+  }
+
+  test('accepts an unchanged simple field, and does not count one that holds or is part of another field', async () => {
+    const nested = `<w:fldSimple w:instr=" REF a ">${simple(' PAGE ', '1')}</w:fldSimple>`
+      + fldChar('begin') + instrText(' REF a ') + simple(' PAGE ', '1') + fldChar('end');
+    const footerXml = simple(' PAGE ', '1') + nested;
+    const { ranges } = await evaluate(footerXml, footerXml);
+    expect(ranges).toEqual([expect.objectContaining({
+      instructionKind: 'PAGE',
+      locator: expect.objectContaining({ eligibleFieldOrdinal: 0 }),
+    })]);
+  });
+});
+
 describe('stories imported under a collision name', () => {
   const RENAMED = 'word/footer1_merged1.xml';
   const sourceFooter = footer(resultText('- ') + COMPLETE_PAGE_FIELD);
