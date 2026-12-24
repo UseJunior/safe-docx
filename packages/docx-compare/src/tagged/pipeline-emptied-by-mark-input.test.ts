@@ -204,7 +204,7 @@ describe('an input container carrying the emptied-container mark (#1953)', () =>
       const { xml, marker } = markWholeTrackedContainers(candidate(carrier), 'w:ins');
       expect(marker, carrier).toBe(expected);
       const sdts = Array.from(parseXml(xml).getElementsByTagName('w:sdt'));
-      expect(sdts.map((sdt) => sdt.getAttribute(marker)), carrier).toEqual([null, 'w:ins']);
+      expect(sdts.map((sdt) => sdt.getAttribute(marker)), carrier).toEqual([null, 'w:ins 1']);
       // Reject All empties the inserted container: its placeholder is left out,
       // the carrier's empty paragraph is kept.
       expect(extractRoundTripParagraphTopology(rejectAllChanges(xml), marker), carrier).toEqual(['Before.', '', 'After.']);
