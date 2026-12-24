@@ -157,8 +157,8 @@ tools, you have nothing to change.
   usual paths. Files saved by Word are not affected. (#2013)
 - A Markdoc build with rationale comments no longer fails with
   `RATIONALE_ANCHOR_AMBIGUOUS` when a header or footer is edited too.
-  `compareWithRevisionAttribution` failed whenever a header, footer or text
-  box differed, wherever the requested ranges were. (#1966)
+  `compareWithRevisionAttribution` failed on such a pair, and when a text
+  box differed, even if every requested range was in the body. (#1966)
 
 ## 0.30.0
 
