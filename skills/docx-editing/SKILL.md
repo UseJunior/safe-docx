@@ -239,6 +239,8 @@ For DOCX body paragraphs, `replace_text` and each `batch_edit` replacement step 
 
 Set `preserve_references: true` to stop before removing a footnote or endnote. On `REFERENCE_IN_REPLACEMENT_RANGE`, edit the words on either side separately if both are outside revisions. On a revision boundary, stop and review. Splitting there can make selective acceptance and rejection ambiguous. See the [runnable example](../../examples/preserve-formatting/README.md).
 
+`DATA_BOUND_CONTENT_CONTROL` means the text belongs to a content control that Word fills from custom XML, such as a document property. Word would replace the edit with the bound value, so `replace_text`, `insert_paragraph` and the whole `batch_edit` are refused and nothing changes. Edit text outside the control, or tell the user which control holds the value.
+
 ## Heading Detection (read_file JSON output)
 
 `read_file(format="json")` returns an optional top-level `heading` object per paragraph:
