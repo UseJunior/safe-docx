@@ -71,16 +71,18 @@ function marksById(story: Document): Map<string, CommentMarks> {
  */
 function renumberMarks(marks: CommentMarks, index: number, id: string, kept: Element): void {
   const paragraph = paragraphOf(marks.reference[index]!);
+  const keptParagraph = paragraphOf(kept);
   for (const boundary of [marks.start, marks.end]) {
     if (boundary.length === 0) continue;
-    // Only this reference's document may have a range at all.
+    // Only one of the documents may have a range at all.
     const own = boundary.length === marks.reference.length ? boundary[index]
-      : paragraph === paragraphOf(kept) ? undefined : boundary.find((mark) => paragraphOf(mark) === paragraph);
+      : paragraph === keptParagraph ? undefined : boundary.find((mark) => paragraphOf(mark) === paragraph);
     if (own) {
       setId(own, id);
       continue;
     }
     const shared = boundary[Math.min(index, boundary.length - 1)]!;
+    if (paragraph !== keptParagraph && paragraphOf(shared) === keptParagraph && marks.start.length === marks.end.length) continue;
     const double = shared.cloneNode(true) as Element;
     setId(double, id);
     shared.parentNode!.insertBefore(double, shared.nextSibling);
@@ -144,8 +146,9 @@ export async function separateRepeatedComments(document: Buffer): Promise<Buffer
   const parts = (await Promise.all(archive.listFiles()
     .filter((path) => /^word\/[^/]+\.xml$/u.test(path)).map((path) => archive.getFile(path)))).map((xml) => xml ?? '');
   const allocateHexId = hexIdAllocator(parts);
-  const usedIds = new Set(parts.flatMap((xml) =>
-    [...xml.matchAll(/<w:comment(?:RangeStart|RangeEnd|Reference)?\s[^>]*?w:id="(\d+)"/gu)].map((match) => Number(match[1]))));
+  // The marks of every story, and what was read above however it is written.
+  const usedIds = new Set([...definitions.keys(), ...references.keys(), ...parts.flatMap((xml) =>
+    [...xml.matchAll(/<w:comment(?:RangeStart|RangeEnd|Reference)?\s[^>]*?w:id="(\d+)"/gu)].map((match) => match[1]!))].map(Number));
   let nextId = 0;
   const allocateId = (): string => {
     while (usedIds.has(nextId)) nextId++;
@@ -228,6 +231,7 @@ export async function separateRepeatedComments(document: Buffer): Promise<Buffer
     }
     for (const row of rows) {
       const parentParagraph = paragraphIdOf(row, 'paraIdParent');
+      const writtenParent = attribute(row, 'paraIdParent')?.value ?? '';
       const parents = instances.get(commentByParagraph.get(parentParagraph) ?? '');
       const own = instancesOf(commentByParagraph.get(paragraphIdOf(row, 'paraId')) ?? '');
       own.forEach(({ reference, paragraphIds }, index) => {
@@ -241,7 +245,7 @@ export async function separateRepeatedComments(document: Buffer): Promise<Buffer
           parents.find((parent) => parent.reference && paragraphOf(parent.reference) === paragraphOf(reference)) ??
           parents.find((parent) => parent.reference && isDeleted(parent.reference) === isDeleted(reference));
         const answered = answers?.paragraphIds.get(parentParagraph);
-        if (answered !== undefined) attribute(target, 'paraIdParent')!.value = answered;
+        attribute(target, 'paraIdParent')!.value = answered ?? writtenParent;
       });
     }
   }

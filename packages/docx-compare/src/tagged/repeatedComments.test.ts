@@ -102,6 +102,7 @@ describe('a comment in a paragraph that is both deleted and inserted', () => {
     ['moved', commented(DELIVERY, 3) + MORE + p(run(PAYMENT)), MORE + p(run(PAYMENT)) + commented(DELIVERY, 3)],
     ['rewritten without a range', p(run(DELIVERY) + '<w:r><w:commentReference w:id="3"/></w:r>'), p(run(PAYMENT) + '<w:r><w:commentReference w:id="3"/></w:r>') + MORE],
     ['whose range one version lost', commented(DELIVERY, 3), p(run(PAYMENT) + '<w:r><w:commentReference w:id="3"/></w:r>') + MORE],
+    ['whose range one version gained', p(run(DELIVERY) + '<w:r><w:commentReference w:id="3"/></w:r>'), commented(PAYMENT, 3) + MORE],
     ['at the end of a range that starts in unchanged text', p(run('Keep this. ') + starts(3) + run('As agreed.')) + p(run(DELIVERY) + ends(3)), p(run('Keep this. ') + starts(3) + run('As agreed.')) + p(run(PAYMENT) + ends(3)) + MORE],
     ['with another in one range', p(starts(3) + run(DELIVERY)) + p(run('As agreed.') + ends(3)), p(starts(3) + run(PAYMENT)) + MORE + p(run('Subject to contract.') + ends(3))],
     ['in a table row', table([commented(DELIVERY, 3), p(run('Alpha'))], [p(run('B')), p(run('C'))]), table([p(run('B')), p(run('C'))], [commented(PAYMENT, 3), p(run('Omega'))])],
@@ -110,6 +111,9 @@ describe('a comment in a paragraph that is both deleted and inserted', () => {
   test.each(cases)('is copied, so that no two references name one comment: %s', async (_name, before, after) => {
     const { archive, references } = await compareCommented(await build(HEADING + before + CLOSING), await build(HEADING + after + CLOSING));
     expect(references).toHaveLength(2);
+    // No range mark is written for a side that has none.
+    const marks = (xml: string) => xml.split('<w:commentRange').length - 1;
+    expect(marks(await archive.getDocumentXml())).toBe(marks(before) + marks(after));
     // The reference that Accept All keeps still names the comment of the inputs.
     expect(elements(acceptAllChanges(await archive.getDocumentXml()), 'commentReference').map((element) => value(element, 'id'))).toEqual(['3']);
   });
@@ -161,6 +165,16 @@ describe('a comment in a paragraph that is both deleted and inserted', () => {
       + `<mc:Fallback><w:pict><w:txbxContent>${commented(DELIVERY, 3)}</w:txbxContent></w:pict></mc:Fallback></mc:AlternateContent></w:r></w:p>`;
     const document = await build(HEADING + both + CLOSING);
     expect(await separateRepeatedComments(document)).toBe(document);
+  });
+
+  test('gets a number no other comment has, however the numbers are written', async () => {
+    const quoted = async (body: string) => {
+      const archive = await DocxArchive.load(await build(body, [FIRST, { id: 0, text: 'Not in the text' }]));
+      archive.setFile('word/comments.xml', (await archive.getFile('word/comments.xml'))!.replace(/w:id="(\d)"/gu, "w:id='$1'"));
+      return archive.save();
+    };
+    const { comments } = await compareCommented(await quoted(HEADING + commented(DELIVERY, 3) + CLOSING), await quoted(HEADING + commented(PAYMENT, 3) + MORE + CLOSING));
+    expect(comments).toHaveLength(3);
   });
 
   test('gets a number of its own in the body and in a text box', async () => {
