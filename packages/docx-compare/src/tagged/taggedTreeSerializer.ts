@@ -1536,19 +1536,28 @@ function normalizeWholeParagraphRevisionBoundaries(
     );
   };
 
-  /** Whether the break of a paragraph is deleted, also when another author's pending insertion holds it. */
-  const markIsDeleted = (paragraph: WmlElement): boolean => {
+  /**
+   * Whether this comparison deletes `paragraph`, its break included. When
+   * another author had deleted the break already, the text decides: a
+   * paragraph that keeps its text only joins the next one.
+   */
+  const paragraphIsDeleted = (paragraph: WmlElement): boolean => {
     const properties = paragraphProperties(paragraph);
     const mark = properties && childElements(properties).find((child) => child.localName === 'rPr');
-    return !!mark && childElements(mark).some((child) => child.namespaceURI === W_NS && child.localName === 'del');
+    const isDeletion = (child: WmlElement): boolean => child.namespaceURI === W_NS && child.localName === 'del';
+    const deletions = mark ? childElements(mark).filter(isDeletion) : [];
+    if (deletions.length === 0 || deletions.some(revisionWasGenerated)) return deletions.length > 0;
+    const content = childElements(paragraph).filter((child) =>
+      child !== properties && !RANGE_BOUNDARY_LOCALS.has(child.localName));
+    return content.length > 0 && content.every((child) => isDeletion(child) && revisionWasGenerated(child));
   };
 
-  /** The paragraphs from `paragraph` on, up to the first whose break is not deleted or another block. */
+  /** The deleted paragraphs from `paragraph` on, up to the first that is not, or another block. */
   const deletedRunFrom = (paragraph: WmlElement): WmlElement[] => {
     const run = [paragraph];
     for (let next = paragraph.nextSibling as WmlElement | null; next; next = next.nextSibling as WmlElement | null) {
       if (next.nodeType !== 1 || isRangeMarkBlock(next as unknown as Element)) continue;
-      if (next.localName !== 'p' || !markIsDeleted(next)) break;
+      if (next.localName !== 'p' || !paragraphIsDeleted(next)) break;
       run.push(next);
     }
     return run;
@@ -1556,40 +1565,14 @@ function normalizeWholeParagraphRevisionBoundaries(
 
   const rangeMarksIn = (paragraph: WmlElement): WmlElement[] =>
     childElements(paragraph).filter((child) => RANGE_BOUNDARY_LOCALS.has(child.localName));
-  const rangeMarkKey = (mark: WmlElement): string => `${mark.localName} ${mark.getAttributeNS(W_NS, 'id')}`;
-  let rangeMarksByKey: Map<string, WmlElement[]> | undefined;
-  const rangeMarksWithKey = (key: string): readonly WmlElement[] => {
-    if (!rangeMarksByKey) {
-      rangeMarksByKey = new Map();
-      for (const local of RANGE_BOUNDARY_LOCALS) {
-        for (const mark of Array.from(root.getElementsByTagNameNS(W_NS, local)) as WmlElement[]) {
-          const same = rangeMarksByKey.get(rangeMarkKey(mark));
-          if (same) same.push(mark);
-          else rangeMarksByKey.set(rangeMarkKey(mark), [mark]);
-        }
-      }
-    }
-    return rangeMarksByKey.get(key) ?? [];
-  };
-
   /**
    * The bookmark and comment marks to delete with `run`, the deleted
    * paragraphs that end their story: the last one's break stays, and so would
-   * they. A mark stays when Accept All keeps its other end and no second copy
-   * of the mark itself, so that no half of a pair is left.
+   * they. `enforceConsumerCompatibility` takes a bookmark mark out of its
+   * deletion again when its other end stays in the document.
    */
-  const rangeMarksDeletedWith = (run: readonly WmlElement[]): WmlElement[] => {
-    const inRun = new Set(run);
-    const staysOutside = (mark: WmlElement): boolean => {
-      const holder = mark.parentNode as WmlElement;
-      return holder.localName !== 'del' && !inRun.has(holder);
-    };
-    const otherEnd = (key: string): string =>
-      key.replace(/(Start|End) /u, (_match, end: string) => end === 'Start' ? 'End ' : 'Start ');
-    return run.flatMap(rangeMarksIn).filter((mark) => !mark.localName.startsWith('move') &&
-      (!rangeMarksWithKey(otherEnd(rangeMarkKey(mark))).some(staysOutside) ||
-        rangeMarksWithKey(rangeMarkKey(mark)).some(staysOutside)));
-  };
+  const rangeMarksDeletedWith = (run: readonly WmlElement[]): WmlElement[] =>
+    run.flatMap(rangeMarksIn).filter((mark) => !mark.localName.startsWith('move'));
 
   /**
    * Give the mark of `paragraph` to `predecessor`. `finalRun` holds the deleted
@@ -1718,7 +1701,7 @@ function normalizeWholeParagraphRevisionBoundaries(
       }
       if (runAhead > 0) {
         runAhead--;
-      } else if (markIsDeleted(child)) {
+      } else if (paragraphIsDeleted(child)) {
         // Word cannot remove the last break of a table cell or document. When
         // deleted paragraphs stand there, the break to leave alone is the last
         // one's, and the one before the first of them is deleted instead. With

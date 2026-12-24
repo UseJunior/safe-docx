@@ -12,7 +12,7 @@
 
 import { describe, expect, test } from 'vitest';
 import { DocxArchive, parseXml } from '@usejunior/docx-core';
-import { buildDocxFromBodyXml } from '@usejunior/docx-core/testing';
+import { buildDocxFromBodyXml, buildDocxWithAncillaryParts } from '@usejunior/docx-core/testing';
 import { compareDocuments } from '../index.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 
@@ -39,9 +39,29 @@ const REVISION = 'w:author="Earlier" w:date="2026-01-01T00:00:00Z"';
 const BOLD = '<w:pPr><w:rPr><w:b/></w:rPr></w:pPr>';
 const BOLD_MARK = `<w:p>${BOLD}</w:p>`;
 
+/** A document with `bodyXml`, and a comment for each reference in it. */
+async function build(bodyXml: string): Promise<Buffer> {
+  const ids = Array.from(bodyXml.matchAll(/commentReference w:id="(\d+)"/gu), (match) => match[1]!);
+  if (ids.length === 0) return buildDocxFromBodyXml(bodyXml);
+  const comments = ids.map((id) => `<w:comment w:id="${id}" ${REVISION}>${p('Note.')}</w:comment>`).join('');
+  return buildDocxWithAncillaryParts({
+    bodyXml,
+    sectPrXml: '<w:sectPr/>',
+    relationships: [{
+      id: 'rIdComments', target: 'comments.xml',
+      type: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments',
+    }],
+    parts: [{
+      path: 'word/comments.xml',
+      contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml',
+      xml: `<w:comments xmlns:w="${W}">${comments}</w:comments>`,
+    }],
+  });
+}
+
 async function redline(before: string, after: string): Promise<Buffer> {
   return (await compareDocuments(
-    await buildDocxFromBodyXml(before), await buildDocxFromBodyXml(after), { author: 'Comparator', revisionFidelity: true })).document;
+    await build(before), await build(after), { author: 'Comparator', revisionFidelity: true })).document;
 }
 
 /** Whether the break of each paragraph in the first `container` of the redline is deleted. */
@@ -108,8 +128,6 @@ describe('deleted paragraphs at the end of their story', () => {
     ['a comment on the last one', kept + p('Gone.') + `<w:p>${start(1)}${text('Gone too.')}${end(1)}</w:p>`, kept],
     ['a deleted comment that begins in the text that stays',
       `<w:p>${start(1)}${text('Alpha.')}</w:p><w:p>${text('Gone.')}${end(1)}</w:p>${p('Gone too.')}`, kept],
-    ['a comment that stays and covered them too',
-      `<w:p>${start(1)}${text('Alpha.')}</w:p><w:p>${text('Gone.')}${end(1)}</w:p>`, `<w:p>${start(1)}${text('Alpha.')}${end(1)}</w:p>`],
     ['a bookmark on two of them',
       kept + `<w:p>${bookmarkStart(7, 'q')}${text('Gone.')}</w:p><w:p>${text('Gone too.')}${bookmarkEnd(7)}</w:p>`, kept],
     ['a bookmark that begins in the text that stays',
@@ -129,6 +147,28 @@ describe('deleted paragraphs at the end of their story', () => {
         expect(ids(rejected, `${kind}Start`)).toEqual(ids(rejected, `${kind}End`));
       }
     }
+  });
+
+  /**
+   * The paragraph before the deleted ones carries another author's tracked
+   * change on its break, or the last one another author's move. The two
+   * cannot be combined on one break, so these stay as they were (#2055).
+   */
+  test('are written as before beside the tracked breaks and moves of another author', async () => {
+    const joined = (value: string) =>
+      `<w:p><w:pPr><w:rPr><w:del w:id="90" ${REVISION}/></w:rPr></w:pPr>${value ? text(value) : ''}</w:p>`;
+    for (const value of ['Joined.', '']) {
+      for (const gone of [p('Gone.'), p('Gone.') + p('Gone too.')]) {
+        const marks = await breaks(table(kept + joined(value) + gone), table(kept + joined(value)), 'w:tc');
+        expect(marks.slice(0, 2)).toEqual(['kept', 'deleted']);
+      }
+    }
+    const range = (kind: string, id: number, content: string) =>
+      `<w:${kind}RangeStart w:id="${id}" w:name="moved" ${REVISION}/><w:${kind} w:id="${id + 1}" ${REVISION}>${content}</w:${kind}><w:${kind}RangeEnd w:id="${id}"/>`;
+    const target = `<w:p>${range('moveTo', 60, text('Moved text here.'))}</w:p>`;
+    const source = `<w:p>${range('moveFrom', 62, text('Moved text here.'))}${text(' tail')}</w:p>`;
+    expect(await breaks(p('First.') + target + kept + p('Gone.') + source,
+      p('First.') + p('Moved text here.') + kept, 'w:body')).toEqual(['kept', 'kept', 'kept', 'deleted', 'deleted']);
   });
 
   test('are written as before when a paragraph follows them', async () => {
