@@ -147,7 +147,7 @@ describe('a tracked field that crosses paragraphs', () => {
     // Word cannot remove a document's last break. With the break before the
     // field left alone, Accept All ended the document in a blank line.
     const breaks = items(await redline(FIELD, '', '')).filter((item) => item.kind === 'break');
-    expect(breaks.map((item) => item.mark)).toEqual(['del', '', 'del']);
+    expect(breaks.map((item) => item.mark)).toEqual(['del', 'del', '']);
   });
 
   test('that ends the document before new text keeps no break of its own', async () => {

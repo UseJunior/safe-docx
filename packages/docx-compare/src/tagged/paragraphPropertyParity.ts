@@ -357,8 +357,9 @@ const FINAL_MARK_MERGE_ATTRIBUTE = 'sdxResidue:finalMarkMerge';
  * (`markFinalMarkMerges`) as part of a merge into its story's last paragraph
  * mark: a paragraph whose mark the projection removes, followed by the
  * story's last paragraph, whose own mark stays and whose whole content the
- * projection removes. This is the shape the comparator emits when it moves a
- * final whole-paragraph deletion onto the preceding mark (#891). Word resolves
+ * projection removes, or which is blank and Accept All merges into. This is
+ * the shape the comparator emits when it moves the deletion of the last
+ * paragraphs onto the mark before them (#891, #2052). Word resolves
  * no revision on a story's last paragraph mark, so that mark carries none and
  * the merged paragraph takes its run properties (#1664).
  */
@@ -392,18 +393,20 @@ function markFinalMarkMerges(root: Element, projection: 'accept' | 'reject'): bo
     return mark ? childElements(mark as never) as unknown as Element[] : [];
   };
   const endsStory = (paragraph: Element): boolean => followingBlockKind(paragraph) === 'end';
+  const losesItsContent = (paragraph: Element): boolean => (Array.from(paragraph.childNodes) as ChildNode[]).every((child) =>
+    child.nodeType !== 1 || isWordSaveMarker(child) || isW(child, new Set(['pPr'])) || isW(child, RANGE_MARKERS) ||
+    isW(child, removedContent));
   let marked = false;
   for (const paragraph of Array.from(root.getElementsByTagNameNS(W_NS, 'p'))) {
     if (!markRevisions(paragraph).some((child) => isW(child, removedMark))) continue;
     const last = findFollowingSiblingParagraph(paragraph);
-    if (!last || !endsStory(last)) continue;
+    if (!last || !endsStory(last) || !losesItsContent(last)) continue;
+    // The comparator deletes a last blank paragraph this way. It never inserts
+    // one so, and Reject All stays measured there.
+    if (projection === 'reject' && !childElements(last).some((child) => isW(child, removedContent))) continue;
     // The last mark must carry no revision of its own: the comparator leaves
     // it revision-free, and any other change there stays measured.
     if (markRevisions(last).some((child) => isW(child, MARK_REVISIONS_AND_CHANGES))) continue;
-    const content = (Array.from(last.childNodes) as ChildNode[]).filter((child) =>
-      child.nodeType === 1 && !isWordSaveMarker(child) &&
-      !isW(child, new Set(['pPr'])) && !isW(child, RANGE_MARKERS));
-    if (content.length === 0 || !content.every((child) => isW(child, removedContent))) continue;
     for (const tagged of [paragraph, last]) {
       tagged.setAttributeNS(TERMINAL_RESIDUE_NAMESPACE, FINAL_MARK_MERGE_ATTRIBUTE, '1');
     }

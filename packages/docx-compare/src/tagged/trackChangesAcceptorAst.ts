@@ -262,7 +262,7 @@ const RANGE_MARKUP_BLOCK_SIBLING_TAGS = new Set([
 
 /**
  * Find the next sibling paragraph a paragraph-mark revision can merge into,
- * skipping block-level range/annotation markers. Returns undefined when the
+ * skipping block-level range/annotation markers, tracked ones too. Returns undefined when the
  * next block is not a paragraph (table, sdt, sectPr, end of parent).
  */
 export function findFollowingSiblingParagraph(p: Element): Element | undefined {
@@ -274,10 +274,21 @@ export function findFollowingSiblingParagraph(p: Element): Element | undefined {
   for (let i = idx + 1; i < siblings.length; i++) {
     const sibling = siblings[i]!;
     if (sibling.tagName === 'w:p') return sibling;
-    if (RANGE_MARKUP_BLOCK_SIBLING_TAGS.has(sibling.tagName)) continue;
+    if (isRangeMarkBlock(sibling)) continue;
     return undefined;
   }
   return undefined;
+}
+
+/**
+ * Whether `block` is a bookmark, comment or other range mark between
+ * paragraphs, or the tracked insertion or deletion of such marks only.
+ */
+export function isRangeMarkBlock(block: Element): boolean {
+  if (RANGE_MARKUP_BLOCK_SIBLING_TAGS.has(block.tagName)) return true;
+  if (block.tagName !== 'w:del' && block.tagName !== 'w:ins') return false;
+  const children = childElements(block);
+  return children.length > 0 && children.every((child) => RANGE_MARKUP_BLOCK_SIBLING_TAGS.has(child.tagName));
 }
 
 /**
@@ -294,7 +305,7 @@ export function followingBlockKind(p: Element): 'paragraph' | 'table' | 'content
   for (let i = siblings.indexOf(p) + 1; i > 0 && i < siblings.length; i++) {
     const sibling = siblings[i]!;
     if (sibling.tagName === 'w:p') return 'paragraph';
-    if (RANGE_MARKUP_BLOCK_SIBLING_TAGS.has(sibling.tagName) || sibling.tagName === 'w:sectPr') continue;
+    if (isRangeMarkBlock(sibling) || sibling.tagName === 'w:sectPr') continue;
     if (sibling.tagName === 'w:tbl') return 'table';
     if (sibling.tagName === 'w:sdt') return 'contentControl';
     return 'other';

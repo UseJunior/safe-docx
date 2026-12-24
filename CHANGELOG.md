@@ -145,6 +145,12 @@ tools, you have nothing to change.
   marked than before. A field around a table, content control or section
   break that both documents have is still written as it was (#2051).
   (#2033, #2015)
+- Accept All in Word no longer breaks a table when the last paragraphs of a
+  cell were deleted. Before, the text left in the cell moved out of the
+  table, or joined the next cell, or Word failed. One deleted blank line at
+  the end was enough. At the end of a document, a blank line stayed. Some
+  documents that already had tracked paragraph breaks there are still written
+  as before (#2055). (#2052)
 
 ## 0.30.0
 
