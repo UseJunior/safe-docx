@@ -87,7 +87,8 @@ async function answered(document: Buffer, place: Place, side: 'accept' | 'reject
  * A relationship target `#name` leads to a bookmark in the same document. It
  * was resolved as the path of a part, which may not hold `#`, so comparing any
  * document with such a link ended in an internal error (#2079).
- * @conformance-gap ECMA-376 edition 5, Part 2 § 6.5.3.4 — an internal target that starts with "#" is read as a bookmark name instead of being refused
+ * After Accept All and Reject All each link must lead where its relationship says.
+ * @conformance ECMA-376 edition 5, Part 1 § 17.16.22
  */
 describe('comparing documents with a link to a bookmark stored as a relationship', () => {
   for (const place of PLACES) for (const kind of ['text', 'picture'] as const) for (const next of ['#bmk1', '#bmk2']) {
