@@ -121,6 +121,9 @@ tools, you have nothing to change.
   `REVISION_FIDELITY_VIOLATION`. With tracking off, the saved file had a
   second copy of the text box, or lost it when the edit covered text on
   both sides, and a footnote could land after the wrong word. (#2000)
+- Tracked edits now work in a document that has a link or a linked picture
+  stored with the target `#bookmark`. Before, every tracked edit was refused
+  with `REVISION_FIDELITY_VIOLATION`, wherever it was. (#2062)
 - An edit next to an emoji in the same paragraph works. Before, it was
   refused with `REPLACE_POSTCONDITION_FAILED`. (#2000)
 - A comment or footnote on a content control that holds only text no longer
@@ -132,11 +135,19 @@ tools, you have nothing to change.
   control wraps, fails with `UNSUPPORTED_EDIT`. The same applies to
   `DocxDocument.addComment` and `addFootnote`, where the result field
   `widenedToContentControl` takes the place of the warning. (#2044)
+- `delete_comment` with tracked changes no longer fails when the comment's
+  mark is next to text with the same formatting. Before, it was refused with
+  `REVISION_FIDELITY_VIOLATION`. A program that called `docx-core` directly
+  got a deletion that covered the text too. (#2067)
 - Comparing two versions of a document in which a commented paragraph was
   moved, or was rewritten beside a new paragraph, no longer gives a redline
   that Word reports as unreadable. The deleted and the inserted paragraph
   no longer refer to one comment: one of them gets a copy of it, with its
   replies, so Accept All and Reject All each leave the comment once. (#2049)
+- A Markdoc build with rationale comments no longer fails with
+  `RATIONALE_ANCHOR_AMBIGUOUS` when a header or footer is edited too.
+  `compareWithRevisionAttribution` failed on such a pair, and when a text
+  box differed, even if every requested range was in the body. (#1966)
 - Comparing documents no longer writes a redline from which Word loses text
   when a field that runs across paragraphs is added, removed or ends in a
   different paragraph. Such a field can be a link or a contents table. Word
