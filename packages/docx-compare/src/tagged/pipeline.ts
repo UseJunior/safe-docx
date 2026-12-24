@@ -138,6 +138,7 @@ import {
 import { resolveTaggedRevisionAttributions } from './taggedTreeSerializer.js';
 import { enforceConsumerCompatibility } from './consumerCompatibility.js';
 import { coalesceProjectionEquivalentBookmarkSplits } from './bookmarkSplitCoalescing.js';
+import { leadsToPackagePart } from './relationshipTarget.js';
 import { separateRepeatedComments } from './repeatedComments.js';
 import { canonicalizeNoteArchiveIds, copiedParagraphNoteIds } from './noteReferenceIdentity.js';
 import { alignRenumberedNoteIds, moveNotesOffReservedIds } from './noteRenumberAlignment.js';
@@ -728,6 +729,8 @@ async function buildTaggedPackage(
     const renames = createOriginalBookmarkRenameMap(generatedDuplicateNames, reservedNames);
     for (const name of renames.values()) reservedNames.add(name);
     await renameOriginalBookmarkTargetsAcrossWordParts(originalArchive, renames);
+    // A link stored as a relationship now leads elsewhere than the revised one (#2079).
+    await renumberCollidingRelationshipIds(originalArchive, revisedArchive);
     options.onOriginalBookmarkRenames?.(renames);
     originalXml = await originalArchive.getDocumentXml();
     originalNumberingXml = await originalArchive.getNumberingXml();
@@ -1134,11 +1137,11 @@ async function relationshipClosureDigest(
         const type = relationship.getAttribute('Type') ?? '';
         const target = relationship.getAttribute('Target') ?? '';
         const mode = relationship.getAttribute('TargetMode') ?? '';
-        const identity = mode === 'External'
-          ? target
-          : await relationshipClosureDigest(
+        const identity = leadsToPackagePart(target, mode)
+          ? await relationshipClosureDigest(
             archive, relationshipPartPath(partPath, target), nextAncestors, cache,
-          );
+          )
+          : target;
         const semantics = JSON.stringify([type, mode, identity]);
         children.push(semantics);
         if (id) childSemanticsById.set(id, semantics);
@@ -1184,9 +1187,8 @@ async function relationshipSemanticsById(archive: DocxArchive): Promise<Map<stri
     const type = relationship.getAttribute('Type') ?? '';
     const target = relationship.getAttribute('Target') ?? '';
     const mode = relationship.getAttribute('TargetMode') ?? '';
-    const identity = mode === 'External'
-      ? target
-      : await relationshipClosureDigest(
+    const identity = leadsToPackagePart(target, mode)
+      ? await relationshipClosureDigest(
         archive,
         relationshipPartPath('word/document.xml', target),
         new Set(),
@@ -1194,7 +1196,8 @@ async function relationshipSemanticsById(archive: DocxArchive): Promise<Map<stri
         // promises between roots can deadlock when A and B reference each
         // other from separate concurrent traversals.
         new Map(),
-      );
+      )
+      : target;
     return [id, JSON.stringify([type, mode, identity])] as const;
   }));
   return new Map(entries.filter(([id]) => id.length > 0));
