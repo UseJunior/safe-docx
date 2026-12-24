@@ -4205,6 +4205,54 @@
       ]
     },
     {
+      "id": "ECMA-PART1-17-5-2-44",
+      "title": "w:text plain text structured document tag",
+      "classification": "targeted",
+      "citation": {
+        "standard": "ECMA-376",
+        "edition": 5,
+        "part": 1,
+        "section": "17.5.2.44"
+      },
+      "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
+      "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_SdtText",
+      "claimRationale": "`w:sdtPr/w:text` makes a structured document tag a plain text box. Its contents\nmay hold only a single run, except for soft line breaks. safe-docx therefore\nputs a comment or footnote reference beside such a tag, or refuses it. Word\nrejects a reference in date, combo box, drop-down list and data-bound tags as\nwell, so safe-docx treats those the same way.",
+      "evidence": [
+        {
+          "kind": "source",
+          "path": "packages/docx-core/src/primitives/text_only_control.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-core/src/primitives/text_only_control.test.ts"
+        }
+      ]
+    },
+    {
+      "id": "ECMA-PART1-17-5-2-6",
+      "title": "w:dataBinding XML mapping of a structured document tag",
+      "classification": "targeted",
+      "citation": {
+        "standard": "ECMA-376",
+        "edition": 5,
+        "part": 1,
+        "section": "17.5.2.6"
+      },
+      "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
+      "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_DataBinding",
+      "claimRationale": "`w:sdtPr/w:dataBinding` maps a structured document tag to an XML element in a\ncustom XML part. When the mapping finds an element, the contents of that\nelement replace the run content of the tag. safe-docx refuses a text edit\ninside such a tag, because the bound value would overwrite it. The clause says\nto ignore the mapping on a rich-text tag; Word applies it there, so safe-docx\nrefuses those edits as well.",
+      "evidence": [
+        {
+          "kind": "source",
+          "path": "packages/docx-core/src/primitives/bound_content_control.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-core/src/primitives/bound_content_control.test.ts"
+        }
+      ]
+    },
+    {
       "id": "ECMA-PART1-17-6-11",
       "title": "w:pgMar page margin emission",
       "classification": "targeted",
@@ -7850,6 +7898,19 @@
       ]
     },
     {
+      "id": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_DataBinding",
+      "schemaPath": "spec-compliance/ecma-376/schemas/transitional/wml.xsd",
+      "conformanceClass": "transitional",
+      "targetNamespace": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+      "kind": "type",
+      "name": "CT_DataBinding",
+      "occurrences": [
+        {
+          "contextPath": "schema/type:CT_DataBinding"
+        }
+      ]
+    },
+    {
       "id": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_Fonts",
       "schemaPath": "spec-compliance/ecma-376/schemas/transitional/wml.xsd",
       "conformanceClass": "transitional",
@@ -7989,6 +8050,19 @@
       "occurrences": [
         {
           "contextPath": "schema/type:CT_SdtRun"
+        }
+      ]
+    },
+    {
+      "id": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_SdtText",
+      "schemaPath": "spec-compliance/ecma-376/schemas/transitional/wml.xsd",
+      "conformanceClass": "transitional",
+      "targetNamespace": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+      "kind": "type",
+      "name": "CT_SdtText",
+      "occurrences": [
+        {
+          "contextPath": "schema/type:CT_SdtText"
         }
       ]
     },
