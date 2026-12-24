@@ -155,6 +155,10 @@ tools, you have nothing to change.
   at another path than Word does (`word/footnotes.xml` and so on). Before,
   an edit to such a note was neither tracked nor listed. The redline has the
   usual paths. Files saved by Word are not affected. (#2013)
+- `delete_comment` with tracked changes no longer fails when the comment's
+  mark is next to text with the same formatting. Before, it was refused with
+  `REVISION_FIDELITY_VIOLATION`. A program that called `docx-core` directly
+  got a deletion that covered the text too. (#2067)
 
 ## 0.30.0
 
