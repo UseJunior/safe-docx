@@ -54,6 +54,12 @@ tools, you have nothing to change.
   tracked changes for either: Word's Reject All ignored them, and
   LibreOffice crashed on the document. The statistic
   `numberingLevelChanges` is now always 0. (#2040)
+- **Breaking change** — a text edit inside a data-bound content control now
+  fails with `DATA_BOUND_CONTENT_CONTROL` and leaves the document as it was.
+  Before, the edit was reported as done, but Word replaced it with the bound
+  value when it opened the file, tracked changes included. The error names
+  the control. In a batch, no step is applied. You can still change the
+  formatting inside such a control and the text around it. (#1810)
 - You can compare two documents from code with only
   `@usejunior/safe-docx` installed: import `compareDocuments` from
   `@usejunior/safe-docx/compare`. It does not start the MCP server. The

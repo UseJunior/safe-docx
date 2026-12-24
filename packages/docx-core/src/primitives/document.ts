@@ -32,6 +32,7 @@ import {
   insertSingleParagraphBookmark,
   type BookmarkReservation,
 } from './bookmarks.js';
+import { assertOutsideDataBoundControl } from './bound_content_control.js';
 import { formatParagraphTextRange, getParagraphRuns, getParagraphText, replaceParagraphTextRange, type ReplacementControls, type ReplacementPart, type TextRangeRunFormat } from './text.js';
 import {
   createRevisionContainer,
@@ -1405,6 +1406,7 @@ export class DocxDocument {
     const doc = this.documentXml;
     const parent = anchorP.parentNode;
     if (!parent) throw new Error('Anchor paragraph has no parent');
+    assertOutsideDataBoundControl(parent);
 
     function isWTag(el: Element | null, localName: string): boolean {
       return !!el && el.namespaceURI === OOXML.W_NS && el.localName === localName;

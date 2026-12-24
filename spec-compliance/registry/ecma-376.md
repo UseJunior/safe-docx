@@ -858,6 +858,24 @@ other element (statistics, heading pairs, titles of parts) untouched, creates
 a missing part in the strict namespace when the main document relationship is
 strict (§15.2.12.3), and lets generation omit `Application`.
 
+## [ECMA-PART1-17-5-2-6] w:dataBinding XML mapping of a structured document tag
+
+```yaml
+edition: 5
+part: 1
+section: "17.5.2.6"
+url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
+schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_DataBinding
+verifiedBy: packages/docx-core/src/primitives/bound_content_control.ts; packages/docx-core/src/primitives/bound_content_control.test.ts
+```
+
+`w:sdtPr/w:dataBinding` maps a structured document tag to an XML element in a
+custom XML part. When the mapping finds an element, the contents of that
+element replace the run content of the tag. safe-docx refuses a text edit
+inside such a tag, because the bound value would overwrite it. The clause says
+to ignore the mapping on a rich-text tag; Word applies it there, so safe-docx
+refuses those edits as well.
+
 ## [ECMA-PART1-17-5-2-18] w:id structured document tag unique ID
 
 ```yaml
