@@ -124,15 +124,17 @@ test('compares a link to a bookmark by its name, on text and on a picture', () =
 });
 
 // @conformance ECMA-376 edition 5, Part 1 § 17.16.22
-test('an external address is not the bookmark link that is spelled the same', () => {
+test('the kind of relationship and its mode count, not only the spelling of the target', () => {
   const source = linkedText('#bmk1');
+  const image = { ...source, 'word/_rels/document.xml.rels': source['word/_rels/document.xml.rels']!.replace(`${REL}/hyperlink`, `${REL}/image`) };
+  expect(() => assertRevisionFidelity({ source, intended: source, output: image })).toThrow(RevisionFidelityViolation);
   const external = { ...source, 'word/_rels/document.xml.rels': source['word/_rels/document.xml.rels']!.replace('Target="#bmk1"', 'Target="#bmk1" TargetMode="External"') };
   expect(() => assertRevisionFidelity({ source, intended: source, output: external })).toThrow(RevisionFidelityViolation);
 });
 
 // @conformance ECMA-376 edition 5, Part 1 § 17.16.22
 test('still refuses a target that is a path with a bookmark or an unsafe path', () => {
-  for (const target of ['media/image1.png#bmk1', '%23bmk1', '../../outside.xml', 'a%2Fb.xml', 'C:/file.xml', '']) {
+  for (const target of ['media/image1.png#bmk1', ' #bmk1', '%23bmk1', '../../outside.xml', 'a%2Fb.xml', 'C:/file.xml', '']) {
     for (const linked of [linkedText, linkedPicture]) {
       const source = linked(target);
       expect(() => assertRevisionFidelity({ source, intended: source, output: source }), target).toThrow(RevisionFidelityViolation);
