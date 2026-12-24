@@ -155,6 +155,13 @@ tools, you have nothing to change.
   at another path than Word does (`word/footnotes.xml` and so on). Before,
   an edit to such a note was neither tracked nor listed. The redline has the
   usual paths. Files saved by Word are not affected. (#2013)
+- `compare` no longer refuses a document in which an earlier author inserted
+  or deleted the whole content of a content control with tracking. Before, it
+  stopped with `PUBLICATION_PROOF_FAILED`, even when the edit was elsewhere or
+  the two documents were the same. One rare case that compared before is now
+  refused, because its redline was wrong: next to such a control, a control
+  that holds only a table loses the table. Rejecting all changes left an extra
+  empty line there (#2075). (#1971)
 
 ## 0.30.0
 
