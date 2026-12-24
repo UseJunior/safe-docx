@@ -124,6 +124,10 @@ tools, you have nothing to change.
 - `compare` no longer refuses two documents because a cross-reference in a
   footnote or endnote, written as a simple field (`w:fldSimple`), has another
   field code. The change is tracked, as in the body. (#2089)
+- `compare`: when a paragraph moves, a cross-reference or link to it in a
+  footnote, endnote or text box still works after Reject All. Before, it could
+  lead nowhere. In a header or footer the reference cannot be corrected, so
+  that part is now listed in `unrepresentedChanges`. (#2086)
 - An edit next to an emoji in the same paragraph works. Before, it was
   refused with `REPLACE_POSTCONDITION_FAILED`. (#2000)
 - A comment or footnote on a content control that holds only text no longer

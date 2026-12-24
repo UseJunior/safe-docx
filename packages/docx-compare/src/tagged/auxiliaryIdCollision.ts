@@ -324,11 +324,14 @@ export class LazyArchiveXml {
  * Word allows comments anchored on footnote/endnote text, so a renumbered
  * comment's anchor may live inside footnotes.xml/endnotes.xml.
  *
+ * With `notesOnly`, comments keep their ids.
+ *
  * Returns the applied renumberings (empty on the no-collision fast path).
  */
 export async function renumberCollidingAuxiliaryIds(
   originalArchive: DocxArchive,
   revisedArchive: DocxArchive,
+  notesOnly = false,
 ): Promise<RenumberedAuxiliaryId[]> {
   // Phase 1: detect collisions per descriptor (read-only).
   const plans: Array<{ descriptor: AuxiliaryPartDescriptor; collidingIds: string[] }> = [];
@@ -337,7 +340,7 @@ export async function renumberCollidingAuxiliaryIds(
   // still bind a comment whose text changed, and that note must then count as
   // changed too (#1452).
   const collidingCommentIds = new Set<string>();
-  const detectionOrder = [...AUXILIARY_PARTS].sort(
+  const detectionOrder = AUXILIARY_PARTS.filter(({ label }) => !notesOnly || label !== 'comment').sort(
     (a, b) => Number(b.label === 'comment') - Number(a.label === 'comment'),
   );
   for (const descriptor of detectionOrder) {

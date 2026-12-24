@@ -149,7 +149,9 @@ import {
   collectWordPartBookmarkNames,
   createOriginalBookmarkRenameMap,
   disambiguateOriginalBookmarkIds,
+  GENERATED_NAME_PREFIX,
   renameOriginalBookmarkTargetsAcrossWordParts,
+  writeBookmarkLinksAsAnchors,
 } from './bookmarkProjectionCompatibility.js';
 import {
   allocateRevisionId,
@@ -731,6 +733,11 @@ async function buildTaggedPackage(
     await renameOriginalBookmarkTargetsAcrossWordParts(originalArchive, renames);
     // A link stored as a relationship now leads elsewhere than the revised one (#2079).
     await renumberCollidingRelationshipIds(originalArchive, revisedArchive);
+    // So does a cross-reference in a note, which makes the notes differ (#2086).
+    // A comment with one stays a single comment: two copies would look changed.
+    if ((await renumberCollidingAuxiliaryIds(originalArchive, revisedArchive, true)).length > 0) {
+      revisedXml = await revisedArchive.getDocumentXml();
+    }
     options.onOriginalBookmarkRenames?.(renames);
     originalXml = await originalArchive.getDocumentXml();
     originalNumberingXml = await originalArchive.getNumberingXml();
@@ -2041,18 +2048,26 @@ async function compareDocumentsTagged(
   const reserveBookmarkNames = (): Promise<Set<string>> =>
     collectWordPartBookmarkNames([originalArchive, revisedArchive]);
   let bookmarkNameReservations = preparedPlan ? await reserveBookmarkNames() : undefined;
+  const renamedInBody = new Map<string, string>();
+  const outerOptions: AtomizerOptions = {
+    ...options,
+    onOriginalBookmarkRenames: (renames) => {
+      for (const [name, renamed] of renames) renamedInBody.set(name, renamed);
+      options.onOriginalBookmarkRenames?.(renames);
+    },
+  };
   const outerResult = preparedPlan
     ? await compareDocumentsTaggedCore(
       preparedPlan.outerOriginal,
       preparedPlan.outerRevised,
-      options,
+      outerOptions,
       bookmarkNameReservations,
       undefined,
       true,
       true,
       deferStoryCheck,
     )
-    : await compareDocumentsTaggedCore(original, revised, options, undefined, undefined, true, true, deferStoryCheck);
+    : await compareDocumentsTaggedCore(original, revised, outerOptions, undefined, undefined, true, true, deferStoryCheck);
   let sectionAligned: Awaited<ReturnType<typeof sectionAlignedOrdinaryStoryInputs>> | undefined;
   if (!preparedPlan) {
     // No text-box or topology-matched story to split out. A header/footer
@@ -2335,7 +2350,19 @@ async function compareDocumentsTagged(
       story,
     });
   };
-  for (const story of textBoxPlan.stories) await compareStory(story);
+  for (const story of textBoxPlan.stories) {
+    // The plan was made before the body comparison renamed bookmarks. A text
+    // box in the body, and the story of a removed section, take the new names
+    // (#2086). A changed field code in any other header or footer would keep
+    // the whole part from being tracked, so those are left and listed
+    // (`withBrokenReferencesListed`).
+    if (renamedInBody.size > 0 && (story.partPath === 'word/document.xml' || story.ancillaryMode === 'deleted')) {
+      const archive = await DocxArchive.load(story.original);
+      await renameOriginalBookmarkTargetsAcrossWordParts(archive, renamedInBody);
+      story.original = await archive.save();
+    }
+    await compareStory(story);
+  }
   // Every part no story above wrote is open to section-aligned pairing (#1390).
   // These stories prove their own pages right in both projections
   // (`pairStoriesThroughSectionAlignment`), so they do not ask for the
@@ -2626,6 +2653,42 @@ async function withPicturePayloadAudit(
   const pictures = await auditPicturePayloads(originalArchive, revisedArchive, outputArchive, reported);
   if (pictures.length === 0) return result;
   return { ...result, unrepresentedChanges: [...reported, ...pictures] };
+}
+
+/**
+ * List each header or footer whose link or cross-reference leads to no
+ * bookmark after Reject All, although the original's leads to one. That is so
+ * when the paragraph with the bookmark moves: the redline holds it twice, and
+ * the original's copy has another name (#2086).
+ */
+async function withBrokenReferencesListed(
+  original: Buffer,
+  revised: Buffer,
+  result: TaggedCompareResult,
+): Promise<TaggedCompareResult> {
+  const output = await DocxArchive.load(result.document);
+  const documentXml = await output.getDocumentXml();
+  if (!documentXml.includes(GENERATED_NAME_PREFIX)) return result;
+  const revisedArchive = await DocxArchive.load(revised);
+  const originalNames = await collectWordPartBookmarkNames([await DocxArchive.load(original)]);
+  const kept = new Set(collectBookmarkDiagnostics(rejectAllChanges(documentXml)).startNames);
+  const listed = [...(result.unrepresentedChanges ?? [])];
+  // The redline keeps the revised parts at their paths.
+  const { bindings } = auditSectPr(
+    await revisedArchive.getDocumentXml(),
+    await revisedArchive.getFile('word/_rels/document.xml.rels'),
+  );
+  for (const { kind: scope, sectionOrdinal: sectionIndex, role, targetPath } of bindings) {
+    const xml = await output.getFile(targetPath);
+    if (!xml) continue;
+    const relationships = await output.getFile(relationshipPartRelsPath(targetPath)) ?? undefined;
+    const broken = collectBookmarkReferenceNamesInXml(writeBookmarkLinksAsAnchors(rejectAllChanges(xml), relationships))
+      .some((name) => originalNames.has(name) && !kept.has(name));
+    if (!broken || listed.some((change) => change.scope === scope && change.kind === 'changed' &&
+      change.sectionIndex === sectionIndex && change.role === role)) continue;
+    listed.push({ scope, kind: 'changed', sectionIndex, role });
+  }
+  return { ...result, unrepresentedChanges: listed.length > 0 ? listed : undefined };
 }
 
 /** Whether a nested story package's body holds a text box (`w:txbxContent`). */
@@ -2927,7 +2990,7 @@ async function runTaggedComparison(
     };
     const displacedCopyPartPaths = new Set<string>();
     let deferredStoryFailure: TaggedPublicationSafetyError | undefined;
-    const audited = await withPicturePayloadAudit(
+    const audited = await withBrokenReferencesListed(normalized.original, normalized.revised, await withPicturePayloadAudit(
       normalized.original,
       normalized.revised,
       await compareDocumentsTagged(
@@ -2940,7 +3003,7 @@ async function runTaggedComparison(
         },
         displacedCopyPartPaths,
       ),
-    );
+    ));
     checkTimeBudget('renumber');
     // Revision identifiers are unique across the document, not per part (#1466).
     const result = {
