@@ -41,6 +41,7 @@ import { posix } from '@usejunior/docx-core';
 import { XMLSerializer } from '@xmldom/xmldom';
 import { normalizeOpcRelationshipTarget, parseXml } from '@usejunior/docx-core';
 import type { DocxArchive } from '@usejunior/docx-core';
+import { leadsToPackagePart } from './relationshipTarget.js';
 import { storedEntry } from './storedPartPath.js';
 import { PayloadFingerprints } from './picturePayload.js';
 
@@ -361,7 +362,7 @@ async function copyPartClosure(
   // own rels must then point at wherever it actually landed.
   const nestedRewrites = new Map<string, string>();
   for (const entry of nested.values()) {
-    if (entry.targetMode === 'External') continue;
+    if (!leadsToPackagePart(entry.target, entry.targetMode)) continue;
     const sourceTarget = resolveTarget(partPath, entry.target);
     const landedTarget = await copyPartClosure(
       sourceArchive,
@@ -433,7 +434,7 @@ export async function importRelationshipTarget(
   resultArchive: DocxArchive,
   resultOwnerPart: string,
 ): Promise<string> {
-  if (relationship.targetMode === 'External') return relationship.target;
+  if (!leadsToPackagePart(relationship.target, relationship.targetMode)) return relationship.target;
   const sourceTarget = resolveTarget(sourceOwnerPart, relationship.target);
   const landedTarget = await copyPartClosure(
     sourceArchive,
@@ -530,7 +531,7 @@ export async function importReferencedRelationships(
   for (const entry of importable) {
     let target = entry.target;
     let parts: Pick<ImportedRelationship, 'sourcePartPath' | 'partPath'> = {};
-    if (entry.targetMode !== 'External') {
+    if (leadsToPackagePart(entry.target, entry.targetMode)) {
       const sourceTarget = resolveTarget(DOCUMENT_PART, entry.target);
       const landedTarget = await copyPartClosure(
         mergeSourceArchive,

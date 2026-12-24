@@ -60,6 +60,15 @@ tools, you have nothing to change.
   value when it opened the file, tracked changes included. The error names
   the control. In a batch, no step is applied. You can still change the
   formatting inside such a control and the text around it. (#1810)
+- **Behaviour change** — `delete_comment` no longer tracks the deletion.
+  Before, with an author set, the comment was removed but its mark stayed in
+  the text as a tracked deletion. Microsoft Word cannot open such a document.
+  This also affects 0.30.0. Now the comment and its mark are both removed, and
+  the save report says so. Reject All does not bring the comment back; it did
+  not before either. To repair a document that has such a mark, open it in
+  SafeDocx, use `accept_ai_edits` with the author who deleted the comment and
+  save it. `accept_changes` also repairs it, but accepts every other tracked
+  change too. Do not reject the changes first: that keeps the mark. (#2085)
 - You can compare two documents from code with only
   `@usejunior/safe-docx` installed: import `compareDocuments` from
   `@usejunior/safe-docx/compare`. It does not start the MCP server. The
@@ -170,10 +179,22 @@ tools, you have nothing to change.
   the end was enough. At the end of a document, a blank line stayed. Some
   documents that already had tracked paragraph breaks there are still written
   as before (#2055). (#2052)
+- `compare`: a deleted last paragraph whose text is a link no longer leaves an
+  empty paragraph after Accept All. In a table cell, or beside a new or
+  emptied content control, such a pair was refused; now it compares. So does
+  a link paragraph that was added at the end of a cell: Reject All may leave a
+  blank line there, as for plain text (#2055). A deleted link paragraph inside
+  the document is now marked in the same way as one with plain text. The check
+  on empty paragraphs at the end is stricter. (#2074, #2076)
 - `compare` now finds footnotes, endnotes and comments that a document keeps
   at another path than Word does (`word/footnotes.xml` and so on). Before,
   an edit to such a note was neither tracked nor listed. The redline has the
   usual paths. Files saved by Word are not affected. (#2013)
+- `compare` no longer ends in an internal error when a document has a link or
+  a linked picture stored with the target `#bookmark`. A link that now names
+  another bookmark is reported like a changed external address. When the
+  bookmark's paragraph moves, Reject All also gives a link in the body the
+  right bookmark. (#2079)
 - `compare` no longer refuses a document in which an earlier author inserted
   or deleted the whole content of a content control with tracking. Before, it
   stopped with `PUBLICATION_PROOF_FAILED`, even when the edit was elsewhere or
