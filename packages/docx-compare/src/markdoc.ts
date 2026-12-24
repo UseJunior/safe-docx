@@ -17,7 +17,11 @@ export type { RevisionAttribution, RevisionAttributionRange } from './compare-ty
 
 /** Options for {@link compareWithRevisionAttribution}. */
 export interface RevisionAttributionOptions {
-  /** Source ranges whose generated revisions must be reported. */
+  /**
+   * Source ranges whose generated revisions must be reported. They name
+   * paragraphs of the document body; a range cannot name a paragraph of a
+   * header, footer, note or text box.
+   */
   revisionAttributionRanges: RevisionAttributionRange[];
   /** Author name for the tracked changes. Default: "Comparison". */
   author?: string;
