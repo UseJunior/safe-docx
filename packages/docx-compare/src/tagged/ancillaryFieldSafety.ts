@@ -265,6 +265,20 @@ function fieldCharType(element: Element): string | null {
     element.getAttribute('w:fldCharType');
 }
 
+/**
+ * Whether the element is a simple field (`w:fldSimple`) that neither holds nor
+ * is part of another field. It counts like a complex field: the redline writes
+ * a changed simple field in the complex form (#2089).
+ */
+function isWholeSimpleField(element: Element): boolean {
+  if (element.namespaceURI !== OOXML.W_NS || element.localName !== 'fldSimple') return false;
+  if (['fldSimple', 'fldChar'].some((name) => element.getElementsByTagNameNS(OOXML.W_NS, name).length > 0)) return false;
+  for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+    if (parent.namespaceURI === OOXML.W_NS && parent.localName === 'fldSimple') return false;
+  }
+  return true;
+}
+
 function inventoryEligibleFields(
   xml: string,
   normalizedPartPath: string,
@@ -330,6 +344,11 @@ function inventoryEligibleFields(
           !stack[stack.length - 1]!.separated
         ) {
           stack[stack.length - 1]!.instruction.push(element.textContent ?? '');
+        } else if (stack.length === 0 && isWholeSimpleField(element)) {
+          const own = directParagraphChild(paragraph, element);
+          if (own) {
+            completed.push({ beginChild: own, endChild: own, instruction: element.getAttributeNS(OOXML.W_NS, 'instr') ?? '' });
+          }
         }
         scan(element);
       }
