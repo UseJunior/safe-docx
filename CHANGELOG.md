@@ -160,6 +160,13 @@ tools, you have nothing to change.
   another bookmark is reported like a changed external address. When the
   bookmark's paragraph moves, Reject All also gives a link in the body the
   right bookmark. (#2079)
+- `compare` no longer refuses a document in which an earlier author inserted
+  or deleted the whole content of a content control with tracking. Before, it
+  stopped with `PUBLICATION_PROOF_FAILED`, even when the edit was elsewhere or
+  the two documents were the same. One rare case that compared before is now
+  refused, because its redline was wrong: next to such a control, a control
+  that holds only a table loses the table. Rejecting all changes left an extra
+  empty line there (#2075). (#1971)
 
 ## 0.30.0
 

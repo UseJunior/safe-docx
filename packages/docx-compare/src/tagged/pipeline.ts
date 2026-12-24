@@ -913,6 +913,7 @@ async function buildTaggedPackage(
         : undefined,
       revised: extractRoundTripParagraphProperties(revisedReadingXml).properties,
     },
+    { original: originalProjectionXml, revised: revisedProjectionXml },
   );
   // The sources are read the way the candidate is (#1664): a source that
   // already holds pending paragraph-mark revisions merges under the surviving
@@ -1742,6 +1743,12 @@ export function evaluateSafetyChecks(
     original?: readonly string[];
     revised: readonly string[];
   },
+  /**
+   * The source sides that `expectedParagraphTopology` was read from: the
+   * original after Reject All and the revised document after Accept All.
+   * Without them, no container counts as emptied in a source already (#1971).
+   */
+  sourceProjections?: { readonly original: string; readonly revised: string },
 ): {
   safe: boolean;
   checks: PublicationSafetyEvaluatorChecks;
@@ -1767,7 +1774,8 @@ export function evaluateSafetyChecks(
     projected: string,
     reading: string,
   ): { texts: string[]; properties: string[] } => {
-    const { xml: stamped, marker } = markWholeTrackedContainers(candidateXml, revision);
+    const { xml: stamped, marker } = markWholeTrackedContainers(
+      candidateXml, revision, revision === 'w:ins' ? sourceProjections?.original : sourceProjections?.revised);
     const resolved = stamped === candidateXml ? projected : project(stamped);
     const texts = extractRoundTripParagraphProperties(resolved, marker).texts;
     if (!expectedParagraphProperties) return { texts, properties: [] };
