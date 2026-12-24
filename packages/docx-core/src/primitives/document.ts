@@ -155,6 +155,9 @@ import {
   deleteCommentDefinitions,
   collectCommentReferenceIds,
   removeCommentMarkers,
+  removeSideStoryCommentMarkers,
+  readCommentIds,
+  type CommentReferenceIds,
   updateCommentBody as updateCommentBodyImpl,
   type AddCommentResult,
   type AddCommentReplyResult,
@@ -674,12 +677,12 @@ export class DocxDocument {
    * Add the ids of the comments that a side story, such as the footnotes,
    * refers to. The glossary document has comments and ids of its own.
    */
-  private async addSideStoryCommentReferences(ids: Set<number>, storyPaths: readonly string[]): Promise<void> {
+  private async addSideStoryCommentReferences(ids: CommentReferenceIds, storyPaths: readonly string[]): Promise<void> {
     for (const partPath of storyPaths) {
       if (partPath === this.partPaths.glossary) continue;
       const xml = await this.zip.readTextOrNull(partPath);
       if (!xml?.includes('commentReference')) continue;
-      for (const id of collectCommentReferenceIds(parseXml(xml))) ids.add(id);
+      collectCommentReferenceIds(parseXml(xml), ids);
     }
   }
 
@@ -693,32 +696,38 @@ export class DocxDocument {
    * With `keepReferencedReplies`, a reply that still has a reference outlives
    * its thread. Resolving one author's changes must not touch another's.
    *
+   * SafeDocx 0.30 could write a tracked deletion around the reference of a
+   * comment that was gone (#2085). When rejecting puts such a reference back
+   * into the text, it goes too: it refers to nothing, and no tool can remove
+   * it (#2087).
+   *
    * @see https://github.com/UseJunior/safe-docx/issues/2050
    */
   private async pruneCommentsLeftBehind(
-    referencedBefore: ReadonlySet<number>,
+    before: CommentReferenceIds,
     storyPaths: readonly string[],
     { keepReferencedReplies = false } = {},
   ): Promise<void> {
-    if (referencedBefore.size === 0) return;
-    const referenced = collectCommentReferenceIds(this.documentXml);
-    await this.addSideStoryCommentReferences(referenced, storyPaths);
-    const leftBehind = new Set([...referencedBefore].filter((id) => !referenced.has(id)));
-    if (leftBehind.size === 0) return;
+    if (before.all.size === 0) return;
+    const after = collectCommentReferenceIds(this.documentXml);
+    await this.addSideStoryCommentReferences(after, storyPaths);
+    const leftBehind = new Set([...before.all].filter((id) => !after.all.has(id)));
+    const restored = [...before.deleted].filter((id) => after.all.has(id) && !after.deleted.has(id));
+    const existing = restored.length > 0 ? await readCommentIds(this.zip) : new Set<number>();
+    const withoutComment = restored.filter((id) => !existing.has(id));
+    if (leftBehind.size === 0 && withoutComment.length === 0) return;
 
-    const removed = await deleteCommentDefinitions(this.zip, leftBehind, keepReferencedReplies ? referenced : undefined);
-    const markers = new Set([...leftBehind, ...removed]);
+    const removed = await deleteCommentDefinitions(this.zip, leftBehind, keepReferencedReplies ? after.all : undefined);
+    const markers = new Set([...leftBehind, ...removed, ...withoutComment]);
     removeCommentMarkers(this.documentXml, markers);
-    for (const partPath of storyPaths) {
-      if (partPath === this.partPaths.glossary) continue;
-      const xml = await this.zip.readTextOrNull(partPath);
-      if (!xml || !/commentRange|commentReference/u.test(xml)) continue;
-      const story = parseXml(xml);
-      if (removeCommentMarkers(story, markers) === 0) continue;
-      this.zip.writeText(partPath, serializeXml(story));
-      if (partPath === this.partPaths.footnotes) this.footnotesXml = story;
-    }
+    await this.reloadFootnotesIfIn(await removeSideStoryCommentMarkers(this.zip, storyPaths, markers));
     this.markMutated();
+  }
+
+  /** Read the footnotes again when a step that works on the package changed them. */
+  private async reloadFootnotesIfIn(changedParts: readonly string[]): Promise<void> {
+    if (!changedParts.includes(this.partPaths.footnotes)) return;
+    this.footnotesXml = parseXml(await this.zip.readText(this.partPaths.footnotes));
   }
 
   private async selectedStoryDocument(partPath: string): Promise<Document> {
@@ -2025,9 +2034,17 @@ export class DocxDocument {
     return getCommentImpl(this.zip, this.documentXml, commentId);
   }
 
-  async deleteComment(params: { commentId: number }, ctx?: RevisionContext): Promise<void> {
-    await deleteCommentImpl(this.documentXml, this.zip, params, ctx);
+  /**
+   * Delete a comment with its replies and their marks in every part.
+   * `partsWithMarks` names the parts whose text had any.
+   */
+  async deleteComment(params: { commentId: number }, ctx?: RevisionContext): Promise<{ partsWithMarks: string[] }> {
+    const partsWithMarks = await deleteCommentImpl(
+      this.documentXml, this.zip, params, ctx, await this.getSelectedRevisionStoryPartPaths(),
+    );
+    await this.reloadFootnotesIfIn(partsWithMarks);
     this.markMutated();
+    return { partsWithMarks };
   }
 
   async updateCommentBody(params: {

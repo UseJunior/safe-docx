@@ -78,6 +78,14 @@ tools, you have nothing to change.
   its reference when you answer it. A reply to a comment in a footnote still
   does not show in Word (#2070): `add_comment` returns a warning, and
   `addCommentReply` returns `withoutReference: true`. (#2068)
+- `delete_comment` now also removes the comment's marks from footnotes,
+  endnotes, headers and footers, and the save report names those parts.
+  Before, they stayed, and the report only said that the main document was
+  unchanged. A new comment no longer gets the id of a mark that an older
+  version left behind; it was then tied to that mark too. Rejecting the
+  tracked deletion of a comment mark that 0.30 wrote (#2085) now removes the
+  mark if its comment is gone. `DocxDocument.deleteComment` returns the parts
+  that had marks. (#2087)
 - Accept All and Reject All no longer leave a comment in the file when they
   remove its mark from the text. Before, `get_comments` still listed it, and
   its range marks could stay in the text. Its replies go with it, as in

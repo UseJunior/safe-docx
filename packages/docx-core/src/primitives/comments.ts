@@ -26,6 +26,7 @@ import {
   createRevisionContainer,
   type RevisionContext,
 } from '../revisions/emit.js';
+import { enumerateSelectedRevisionStoryPartPaths } from '../revisions/parts.js';
 
 // ── Relationship types ──────────────────────────────────────────────────
 
@@ -335,6 +336,7 @@ export async function addTrackedRangeComments(
   const partPaths = await resolveDocxPartPaths(zip);
   const documentXml = parseXml(await zip.readText(partPaths.document));
   const commentsDoc = parseXml(await zip.readText(partPaths.comments));
+  const marked = await markedCommentIds(documentXml, zip);
 
   for (const params of comments) {
     const startRevision = findUniqueRevision(documentXml, params.startRevision);
@@ -350,7 +352,7 @@ export async function addTrackedRangeComments(
 
     assertRevisionAcceptsReference(endRevision);
 
-    const commentId = allocateNextCommentId(commentsDoc);
+    const commentId = allocateNextCommentId(commentsDoc, marked);
     const rangeStart = documentXml.createElementNS(OOXML.W_NS, 'w:commentRangeStart');
     rangeStart.setAttribute('w:id', String(commentId));
     const rangeEnd = documentXml.createElementNS(OOXML.W_NS, 'w:commentRangeEnd');
@@ -416,7 +418,7 @@ export async function addComment(
   const commentsDoc = parseXml(commentsXml);
 
   // Allocate next comment ID
-  const commentId = allocateNextCommentId(commentsDoc);
+  const commentId = allocateNextCommentId(commentsDoc, await markedCommentIds(documentXml, zip));
 
   // Insert range markers and reference in document body
   const widened = insertCommentMarkers(documentXml, paragraphEl, commentId, start, end, ctx);
@@ -521,7 +523,7 @@ export async function addCommentReply(
   const parentParaId = findCommentParaId(commentsDoc, parentCommentId)!;
 
   // Allocate ID and add reply comment
-  const commentId = allocateNextCommentId(commentsDoc);
+  const commentId = allocateNextCommentId(commentsDoc, await markedCommentIds(documentXml, zip));
   const replyParaId = generateParaId();
   const hyperlinkRelationshipIds = await ensureExternalHyperlinkRelationships(
     zip,
@@ -769,7 +771,32 @@ export async function updateCommentBody(
 
 // ── Internal helpers ────────────────────────────────────────────────────
 
-function allocateNextCommentId(commentsDoc: Document): number {
+/**
+ * The ids that comment marks in the package use. A mark can outlive its
+ * comment (#2087), and a new comment with its id would be tied to that mark.
+ */
+async function markedCommentIds(documentXml: Document, zip: DocxZip): Promise<Set<number>> {
+  const ids = new Set<number>();
+  for (const name of [W.commentRangeStart, W.commentRangeEnd, W.commentReference]) {
+    for (const mark of Array.from(documentXml.getElementsByTagNameNS(OOXML.W_NS, name))) {
+      const id = getCommentMarkerId(mark);
+      if (id !== null) ids.add(id);
+    }
+  }
+  const partPaths = await resolveDocxPartPaths(zip);
+  for (const path of zip.listFiles()) {
+    if (!path.endsWith('.xml') || path === partPaths.document || path === partPaths.comments) continue;
+    // Reading the text is enough here: an id too many does no harm.
+    const xml = await zip.readTextOrNull(path) ?? '';
+    for (const [tag] of xml.matchAll(/<(?:\w+:)?comment(?:RangeStart|RangeEnd|Reference)\s[^>]*>/gu)) {
+      const id = /\s(?:\w+:)?id\s*=\s*["'](\d+)["']/u.exec(tag);
+      if (id) ids.add(Number(id[1]));
+    }
+  }
+  return ids;
+}
+
+function allocateNextCommentId(commentsDoc: Document, marked: ReadonlySet<number>): number {
   const commentEls = commentsDoc.getElementsByTagNameNS(OOXML.W_NS, W.comment);
   let maxId = -1;
   for (let i = 0; i < commentEls.length; i++) {
@@ -780,7 +807,9 @@ function allocateNextCommentId(commentsDoc: Document): number {
       if (id > maxId) maxId = id;
     }
   }
-  return maxId + 1;
+  let next = maxId + 1;
+  while (marked.has(next)) next += 1;
+  return next;
 }
 
 function findCommentParaId(commentsDoc: Document, commentId: number): string | null {
@@ -1491,27 +1520,66 @@ function findCommentById(comments: Comment[], id: number): Comment | null {
  * - Removes comment elements from comments.xml
  * - Removes commentEx entries from commentsExtended.xml (if present)
  * - Removes their commentRangeStart, commentRangeEnd, and commentReference
- *   from document.xml (element-level; run removed only if empty)
+ *   from document.xml and from `storyPaths`, by default every note, header
+ *   and footer (element-level; run removed only if empty)
  * - Transitive cascade: deleting any node also deletes all descendants
  *
  * The deletion is never tracked, also when a revision context is given. The
  * comment itself cannot be part of a tracked change, and Word cannot open a
  * document that keeps only its reference in a `w:del` (#2085). Rejecting all
  * changes does not bring the comment back.
+ *
+ * Returns the parts whose text had marks of the deleted comments.
  */
 export async function deleteComment(
   documentXml: Document,
   zip: DocxZip,
   params: { commentId: number },
   _ctx?: RevisionContext,
-): Promise<void> {
+  storyPaths?: readonly string[],
+): Promise<string[]> {
   const { commentId } = params;
   const commentsText = await zip.readTextOrNull((await resolveDocxPartPaths(zip)).comments);
   if (!commentsText || !findCommentElementById(parseXml(commentsText), commentId)) {
     throw new Error(`Comment ID ${commentId} not found`);
   }
   const deleted = await deleteCommentDefinitions(zip, new Set([commentId]));
-  removeCommentMarkers(documentXml, deleted);
+  const changed = await removeSideStoryCommentMarkers(zip, storyPaths ?? await enumerateSelectedRevisionStoryPartPaths(zip), deleted);
+  if (removeCommentMarkers(documentXml, deleted) > 0) changed.unshift((await resolveDocxPartPaths(zip)).document);
+  return changed;
+}
+
+/**
+ * Remove the marks of comments from side stories: notes, headers and footers.
+ * Returns the parts that had any. The glossary document has comments and ids
+ * of its own, so it is left alone.
+ */
+export async function removeSideStoryCommentMarkers(
+  zip: DocxZip,
+  storyPaths: readonly string[],
+  commentIds: ReadonlySet<number>,
+): Promise<string[]> {
+  const { glossary } = await resolveDocxPartPaths(zip);
+  const changed: string[] = [];
+  for (const partPath of storyPaths) {
+    if (partPath === glossary) continue;
+    const xml = await zip.readTextOrNull(partPath);
+    if (!xml || !/commentRange|commentReference/u.test(xml)) continue;
+    const story = parseXml(xml);
+    if (removeCommentMarkers(story, commentIds) === 0) continue;
+    zip.writeText(partPath, serializeXml(story));
+    changed.push(partPath);
+  }
+  return changed;
+}
+
+/** The ids of the comments that the package holds. */
+export async function readCommentIds(zip: DocxZip): Promise<Set<number>> {
+  const xml = await zip.readTextOrNull((await resolveDocxPartPaths(zip)).comments);
+  if (!xml) return new Set();
+  return new Set(Array.from(parseXml(xml).getElementsByTagNameNS(OOXML.W_NS, W.comment))
+    .map(getCommentMarkerId)
+    .filter((id): id is number => id !== null));
 }
 
 /**
@@ -1845,9 +1913,21 @@ function extractCommentParagraphs(commentEl: Element, styles: StylesModel, theme
   return result;
 }
 
-/** The ids of the comments that a story refers to. */
-export function collectCommentReferenceIds(story: Document): Set<number> {
-  return new Set(Array.from(story.getElementsByTagNameNS(OOXML.W_NS, W.commentReference))
-    .map(getCommentMarkerId)
-    .filter((id): id is number => id !== null));
+/** The ids of the comments that stories refer to, and of those with a reference in a tracked deletion. */
+export type CommentReferenceIds = { all: Set<number>; deleted: Set<number> };
+
+/** Add the ids of the comments that a story refers to. */
+export function collectCommentReferenceIds(
+  story: Document,
+  ids: CommentReferenceIds = { all: new Set(), deleted: new Set() },
+): CommentReferenceIds {
+  for (const reference of Array.from(story.getElementsByTagNameNS(OOXML.W_NS, W.commentReference))) {
+    const id = getCommentMarkerId(reference);
+    if (id === null) continue;
+    ids.all.add(id);
+    let node = reference.parentNode as Element | null;
+    while (node && node.nodeType === 1 && !isW(node, 'del')) node = node.parentNode as Element | null;
+    if (node?.nodeType === 1) ids.deleted.add(id);
+  }
+  return ids;
 }

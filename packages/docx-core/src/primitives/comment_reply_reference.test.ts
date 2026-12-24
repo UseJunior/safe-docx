@@ -50,6 +50,17 @@ async function rootOn(target: Awaited<ReturnType<typeof open>>, paragraph: numbe
   return (await addComment(target.doc, target.zip, { paragraphEl, author: 'Ann', text: 'Root' }, ctx)).commentId;
 }
 
+/** A comment that only the references in a text box refer to. */
+async function rootOnBox(target: Awaited<ReturnType<typeof open>>): Promise<number> {
+  const root = await rootOn(target, 0);
+  const paragraph = target.doc.getElementsByTagNameNS(OOXML.W_NS, 'p').item(0)!;
+  paragraph.removeChild(paragraph.lastChild!);
+  for (const reference of Array.from(target.doc.getElementsByTagNameNS(OOXML.W_NS, 'commentReference'))) {
+    reference.setAttributeNS(OOXML.W_NS, 'w:id', String(root));
+  }
+  return root;
+}
+
 async function replyTo(target: Awaited<ReturnType<typeof open>>, parentCommentId: number, ctx?: ReturnType<typeof trackedAs>) {
   return (await addCommentReply(target.doc, target.zip, { parentCommentId, author: 'Bob', text: 'Reply' }, ctx)).commentId;
 }
@@ -149,16 +160,14 @@ describe('the reference of a comment reply', () => {
     const box = '<w:txbxContent><w:p><w:r><w:t>Box</w:t></w:r><w:r><w:commentReference w:id="0"/></w:r></w:p></w:txbxContent>';
     const target = await open('<w:p><w:r><mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">'
       + `<mc:Choice Requires="wps">${box}</mc:Choice><mc:Fallback>${box}</mc:Fallback></mc:AlternateContent></w:r></w:p>`);
-    await rootOn(target, 0);
-    const paragraph = target.doc.getElementsByTagNameNS(OOXML.W_NS, 'p').item(0)!;
-    paragraph.removeChild(paragraph.lastChild!); // Only the text box refers to the comment.
+    const root = await rootOnBox(target);
 
-    await replyTo(target, 0);
+    const reply = await replyTo(target, root);
 
     const [choice, fallback] = Array.from(target.doc.getElementsByTagNameNS(OOXML.W_NS, 'txbxContent')).map((copy) =>
       Array.from(copy.getElementsByTagNameNS(OOXML.W_NS, 'commentReference')).map((reference) => reference.getAttribute('w:id')));
-    expect(choice).toEqual(['0', '1']);
-    expect(fallback).toEqual(['0']);
+    expect(choice).toEqual([root, reply].map(String));
+    expect(fallback).toEqual([String(root)]);
   });
 
   test('is left out beside a reference that is not in a run', async () => {
@@ -205,15 +214,13 @@ describe('the reference of a comment reply', () => {
     const target = await open('<w:p><w:ins w:id="90" w:author="Human"><w:r><w:pict><w:txbxContent>'
       + '<w:p><w:r><w:t>Box</w:t></w:r><w:r><w:commentReference w:id="0"/></w:r></w:p>'
       + '</w:txbxContent></w:pict></w:r></w:ins></w:p>');
-    await rootOn(target, 0);
-    const paragraph = target.doc.getElementsByTagNameNS(OOXML.W_NS, 'p').item(0)!;
-    paragraph.removeChild(paragraph.lastChild!); // Only the text box refers to the comment.
+    const root = await rootOnBox(target);
 
-    await replyTo(target, 0, trackedAs('AI'));
+    const reply = await replyTo(target, root, trackedAs('AI'));
 
     const box = target.doc.getElementsByTagNameNS(OOXML.W_NS, 'txbxContent').item(0)!;
     expect(Array.from(box.getElementsByTagNameNS(OOXML.W_NS, 'commentReference')).map((el) => el.getAttribute('w:id')))
-      .toEqual(['0', '1']);
+      .toEqual([root, reply].map(String));
   });
 });
 
