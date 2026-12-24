@@ -11,13 +11,8 @@ import { readFile } from 'fs/promises';
 import { join, dirname } from 'path';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import { DocxArchive } from '../shared/docx/DocxArchive.js';
-import {
-  compareDocuments,
-  acceptAllChanges,
-  rejectAllChanges,
-  extractTextWithParagraphs,
-  compareTexts,
-} from '@usejunior/docx-compare';
+import { compareDocuments, acceptAllChanges, rejectAllChanges } from '@usejunior/docx-compare';
+import { extractTextWithParagraphs, compareTexts } from '@usejunior/docx-compare/testing';
 
 const fixturesPath = join(dirname(import.meta.url.replace('file://', '')), '../../../docx-compare/src/testing/fixtures');
 

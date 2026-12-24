@@ -10,7 +10,7 @@ import { createHash } from '../runtime/hash.js';
 import { OOXML, W } from './namespaces.js';
 import { parseXml, serializeXml } from './xml.js';
 import { DocxZip } from './zip.js';
-import { getParagraphRuns, getParagraphText, splitRunAtVisibleOffset, type TextRun } from './text.js';
+import { getDirectContentElements, getParagraphRuns, getParagraphText, splitRunAtVisibleOffset, type TextRun } from './text.js';
 import { getParagraphBookmarkId } from './bookmarks.js';
 import { isW } from './dom-helpers.js';
 import { buildParagraphIndex, type IndexedParagraphNode, type ParagraphIndex } from './paragraph-index.js';
@@ -1601,8 +1601,8 @@ function removeCommentMarkersFromDocument(
       continue;
     }
     run.removeChild(ref);
-    // Remove run only if it has no visible content after removing the reference
-    if (!hasVisibleRunContent(run)) {
+    // Remove run only if it has no content after removing the reference
+    if (getDirectContentElements(run).length === 0) {
       const runParent = run.parentNode as Element | null;
       runParent?.removeChild(run);
       // If the run lived inside a tracked-change wrapper (e.g., the comment
@@ -1615,17 +1615,6 @@ function removeCommentMarkersFromDocument(
       }
     }
   }
-}
-
-function hasVisibleRunContent(run: Element): boolean {
-  for (const child of Array.from(run.childNodes)) {
-    if (child.nodeType !== 1) continue;
-    const el = child as Element;
-    if (el.namespaceURI !== OOXML.W_NS) continue;
-    if (el.localName === W.rPr) continue;
-    return true;
-  }
-  return false;
 }
 
 function hasElementChildren(element: Element): boolean {

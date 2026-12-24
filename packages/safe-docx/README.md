@@ -70,6 +70,32 @@ See [installation and verification](https://github.com/UseJunior/safe-docx/blob/
 
 Parameters and behavior for each tool are in the [tool reference](https://github.com/UseJunior/safe-docx/blob/main/packages/docx-mcp/docs/tool-reference.generated.md).
 
+## Compare Documents From Code
+
+`@usejunior/safe-docx/compare` compares two DOCX files without starting the server. It is an ES module. Use 20.16 or later on Node 20, 22.3 or later on Node 22, or any later major version. On Node 18, on Node 21 and on earlier releases of Node 20 and 22 the comparison runs, but `timeBudgetMs` has no effect and the limit on XML nesting depth is not applied.
+
+```js
+import { readFile, writeFile } from 'node:fs/promises';
+import { compareDocuments, comparisonErrorInfo } from '@usejunior/safe-docx/compare';
+
+const original = await readFile('original.docx');
+const revised = await readFile('revised.docx');
+
+try {
+  const { document, stats } = await compareDocuments(original, revised, { author: 'Reviewer' });
+  await writeFile('redline.docx', document);
+  console.log(stats.insertions, stats.deletions);
+} catch (error) {
+  const info = comparisonErrorInfo(error);
+  if (!info) throw error;
+  console.error(info.code, info.family);
+}
+```
+
+`redline.docx` is the revised document with tracked changes against the original. Differences that the comparison finds but cannot write as tracked changes are listed in the result's `unrepresentedChanges`, or it throws. It does not report every difference: a changed document title, for example, is taken from the revised file and not listed. For the `TypeError` that an unsupported option throws, `comparisonErrorInfo` returns `undefined`.
+
+The entry also exports `ComparisonError`, `DocumentTooLargeError` and the types of the options and the result. Options, limits and error handling are described in the [`@usejunior/docx-compare` README](https://github.com/UseJunior/safe-docx/blob/main/packages/docx-compare/README.md).
+
 ## Not Optimized For
 
 Safe Docx is not a visual editor or layout engine. It does not provide browser rendering, real-time collaboration, or pixel-level pagination guarantees. `.dotx` templates must be converted to `.docx` before use.

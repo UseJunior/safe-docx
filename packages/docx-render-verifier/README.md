@@ -2,6 +2,7 @@
 
 An optional independent renderer check for finished tracked DOCX paths. It has
 no dependency on Safe DOCX generators, mutators, comparison engines, or IR.
+It is private to this repository and is not published to npm.
 
 `verifyRenderedMarkup` renders a disposable configured LibreOffice profile
 (blue/underlined insertions, red/struck deletions) and a same-input by-author

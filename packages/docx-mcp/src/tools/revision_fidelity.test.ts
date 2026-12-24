@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, test } from 'vitest';
-import { buildSyntheticDocx } from '@usejunior/docx-core';
+import { buildSyntheticDocx } from '@usejunior/docx-core/testing';
 import { SessionManager, getRevisionContextForSession } from '../session/manager.js';
 import { preflightAiRevisionMutation } from './ai_revision_guard.js';
 import { compareDocuments_tool } from './compare_documents.js';

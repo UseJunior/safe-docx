@@ -4,10 +4,8 @@ import {
   FRAGMENTED_NUMPAGES_MODIFICATION as MODIFIED_FIELD_FRAGMENTED,
 } from '../testing/ooxml-fixtures.js';
 import { splitStories, validateFieldStructure } from './pipeline.js';
-import {
-  collectStrictFieldStructureIssues,
-  validateStrictFieldStructure,
-} from '@usejunior/docx-core';
+import { collectStrictFieldStructureIssues } from '@usejunior/docx-core';
+import { validateStrictFieldStructure } from '@usejunior/docx-core/testing';
 
 const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
 

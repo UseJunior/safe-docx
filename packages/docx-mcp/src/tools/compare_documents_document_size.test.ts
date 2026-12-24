@@ -12,16 +12,11 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { buildDocxFromBodyXml } from '@usejunior/docx-core/testing';
 import { createTestSessionManager, createTrackedTempDir, registerCleanup } from '../testing/session-test-utils.js';
 import { compareDocuments_tool } from './compare_documents.js';
 import { COMPARE_MAX_PARAGRAPHS_ENV } from './document_size_refusal.js';
 import { createProgram } from '../cli/index.js';
-
-// Core's test fixtures are not part of the published build MCP depends on.
-const { buildDocxFromBodyXml }: {
-  buildDocxFromBodyXml(body: string): Promise<Buffer>;
-} = await import(new URL('../../../docx-core/src/testing/ooxml-fixtures.ts', import.meta.url).href);
-
 
 registerCleanup();
 

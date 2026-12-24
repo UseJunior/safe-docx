@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { XMLSerializer } from '@xmldom/xmldom';
-import { parseXml, serializeXml, acceptChanges, rejectChanges } from '@usejunior/docx-core';
+import { parseXml, serializeXml } from '@usejunior/docx-core';
+import { acceptChanges, rejectChanges } from '@usejunior/docx-core/testing';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const subtree = (element: Element) => new XMLSerializer().serializeToString(element);

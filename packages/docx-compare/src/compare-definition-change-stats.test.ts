@@ -90,7 +90,7 @@ describe('public comparison statistics report definition formatting changes (#17
   );
 
   test(
-    'counts one record per changed property container across style definitions and the document defaults',
+    'counts style records only: changed document defaults are listed, not recorded',
     async () => {
       const original = await build();
       const revised = await build({
@@ -102,15 +102,18 @@ describe('public comparison statistics report definition formatting changes (#17
       const result = await compareDocuments(original, revised, { date: DATE });
       const records = await propertyChangeRecords(result.document, 'word/styles.xml');
 
-      // Normal's w:rPr, the defaults' w:rPr and the defaults' w:pPr.
-      expect(records).toBe(3);
+      // Normal's w:rPr.
+      expect(records).toBe(1);
       expect(result.stats).toMatchObject({ ...ZERO_STORY_STATS, styleDefinitionChanges: records, numberingLevelChanges: 0 });
+      expect(result.unrepresentedChanges?.map((change) => [change.style?.type, change.style?.elements])).toEqual([
+        ['documentDefaults', ['w:rPrDefault', 'w:pPrDefault']],
+      ]);
     },
     COMPARISON_TIMEOUT_MS,
   );
 
   test(
-    'reports a list-level indent change in numberingLevelChanges',
+    'lists a list-level indent change and counts no record for it (#2035)',
     async () => {
       const original = await build();
       const revised = await build({ numbering: LEVEL_INDENT });
@@ -119,9 +122,10 @@ describe('public comparison statistics report definition formatting changes (#17
       const result = await compareDocuments(original, revised, { date: DATE });
       const records = await propertyChangeRecords(result.document, 'word/numbering.xml');
 
-      expect(records).toBeGreaterThan(0);
-      expect(result.stats).toMatchObject({ ...ZERO_STORY_STATS, numberingLevelChanges: records });
-      expect(result.stats.styleDefinitionChanges).toBe(0);
+      expect(records).toBe(0);
+      expect(result.stats).toMatchObject({ ...ZERO_STORY_STATS, styleDefinitionChanges: 0, numberingLevelChanges: 0 });
+      expect(result.unrepresentedChanges?.length).toBeGreaterThan(0);
+      expect(result.unrepresentedChanges?.every((change) => change.numbering?.elements.join() === 'w:pPr')).toBe(true);
     },
     COMPARISON_TIMEOUT_MS,
   );

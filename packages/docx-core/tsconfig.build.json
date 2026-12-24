@@ -3,9 +3,16 @@
   "compilerOptions": {
     "rootDir": "src",
     "outDir": "dist",
-    "declaration": true,
-    "declarationMap": true
+    "declaration": true
   },
+  "files": [
+    "src/testing/entry.ts",
+    "src/testing/ooxml-fixtures.ts",
+    "src/integration/libreoffice-oracle.ts",
+    "src/integration/soffice-lock.ts",
+    "src/integration/synthetic-docx-fixture.ts",
+    "src/integration/word-accept-reject-oracle.ts"
+  ],
   "include": ["src/**/*"],
-  "exclude": ["src/**/*.test.ts", "src/testing/**/*", "src/debug/**/*", "src/benchmark/**/*"]
+  "exclude": ["src/**/*.test.ts", "src/integration/**/*", "src/testing/**/*", "src/debug/**/*", "src/benchmark/**/*"]
 }

@@ -1,5 +1,6 @@
 import { OOXML, W } from './namespaces.js';
 import { SafeDocxError } from './errors.js';
+import { assertOutsideDataBoundControl, isRunDirectlyAfterDataBoundControl } from './bound_content_control.js';
 import {
   buildRPrChangeElement,
   createRevisionContainer,
@@ -249,13 +250,13 @@ export function visibleLengthForEl(el: Element): number {
 }
 
 export function getDirectContentElements(run: Element): Element[] {
-  // Direct children excluding rPr; preserves unknown nodes without duplicating them on splits.
+  // Every direct child element except rPr, whatever its namespace, so a split
+  // puts each one on exactly one side.
   const out: Element[] = [];
   for (const child of Array.from(run.childNodes)) {
     if (child.nodeType !== 1) continue;
     const el = child as Element;
-    if (el.namespaceURI !== OOXML.W_NS) continue;
-    if (el.localName === W.rPr) continue;
+    if (isW(el, W.rPr)) continue;
     out.push(el);
   }
   return out;
@@ -430,7 +431,7 @@ const DELETABLE_ZERO_LENGTH_LOCALS: ReadonlySet<string> = new Set([
  */
 function runCarriesDeletableContent(run: Element): boolean {
   if (getRunVisibleLength(run) > 0) return true;
-  return getDirectContentElements(run).some((el) => DELETABLE_ZERO_LENGTH_LOCALS.has(el.localName ?? ''));
+  return getDirectContentElements(run).some((el) => el.namespaceURI === OOXML.W_NS && DELETABLE_ZERO_LENGTH_LOCALS.has(el.localName ?? ''));
 }
 
 // Run content a text replacement keeps live, in place. OOXML embedded content
@@ -442,6 +443,10 @@ function runCarriesDeletableContent(run: Element): boolean {
 // after accept-all, or, when it sat alone in its run, drop it untracked
 // (issue #1083). None of these carry visible text length, so a caller-approved
 // text match never covers them — a text replacement must not destroy them.
+// The same goes for every element outside the main namespace that holds no
+// visible text, above all the mc:AlternateContent in which Word stores a text
+// box or shape. One that holds visible text, an emoji, is deleted with the
+// text around it (issue #2000).
 const EMBEDDED_CONTENT_LOCALS: ReadonlySet<string> = new Set([
   W.drawing,
   W.pict,
@@ -457,7 +462,8 @@ const FORMAT_RANGE_CONTENT_LOCALS: ReadonlySet<string> = new Set([
   'lastRenderedPageBreak',
 ]);
 
-function belongsToParagraph(run: Element, paragraph: Element): boolean {
+/** Whether the run is in the paragraph itself, not in a text box anchored in it. */
+export function belongsToParagraph(run: Element, paragraph: Element): boolean {
   for (let parent = run.parentNode; parent; parent = parent.parentNode) {
     if (parent.nodeType === 1 && isW(parent as Element, W.p)) return parent === paragraph;
   }
@@ -465,15 +471,15 @@ function belongsToParagraph(run: Element, paragraph: Element): boolean {
 }
 
 function isEmbeddedContentElement(node: Node): boolean {
-  return (
-    node.nodeType === 1 &&
-    (node as Element).namespaceURI === OOXML.W_NS &&
-    EMBEDDED_CONTENT_LOCALS.has((node as Element).localName ?? '')
-  );
+  if (node.nodeType !== 1) return false;
+  const el = node as Element;
+  return el.namespaceURI === OOXML.W_NS
+    ? EMBEDDED_CONTENT_LOCALS.has(el.localName ?? '')
+    : runContentVisibleLength(el) === 0;
 }
 
 function getEmbeddedContentElements(run: Element): Element[] {
-  return getDirectContentElements(run).filter((el) => EMBEDDED_CONTENT_LOCALS.has(el.localName ?? ''));
+  return getDirectContentElements(run).filter(isEmbeddedContentElement);
 }
 
 export type AddRunProps = {
@@ -1242,9 +1248,30 @@ export function replaceParagraphTextRange(
     throw new Error(`Invalid range [${start}, ${end}) for paragraph length ${fullText.length}`);
   }
 
-  const { startRunIdx, startOffset, endRunIdx, endOffset } = findOffsetInRuns(runs, start, end);
+  let { startRunIdx, startOffset, endRunIdx, endOffset } = findOffsetInRuns(runs, start, end);
+  // Text inserted right after a data-bound control goes into the run that
+  // follows the control, so Word keeps it. Between two runs, text inserted
+  // right before a control already lands in the run before it. At the start of
+  // a paragraph there is no such run, and the edit is refused below.
+  const nextRun = runs[startRunIdx + 1];
+  if (start === end && nextRun && !nextRun.isFieldResult && startOffset === runs[startRunIdx]!.text.length
+    && isRunDirectlyAfterDataBoundControl(runs[startRunIdx]!.r, nextRun.r)) {
+    startRunIdx += 1;
+    endRunIdx = startRunIdx;
+    startOffset = 0;
+    endOffset = 0;
+  }
   const startRun = runs[startRunIdx]!;
   const endRun = runs[endRunIdx]!;
+
+  // Word keeps a formatting change inside a data-bound control, also as a
+  // tracked deletion and insertion of the same text, but not new text.
+  const newText = typeof replacement === 'string' ? replacement : replacement.map((part) => part.text).join('');
+  if (newText !== fullText.slice(start, end)) {
+    for (const run of runs.slice(startRunIdx, endRunIdx + 1)) {
+      assertOutsideDataBoundControl(run.r.parentNode);
+    }
+  }
 
   const containerBoundaryError = getContainerBoundaryError(
     runs,

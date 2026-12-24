@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, vi, test } from 'vitest';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { DocxArchive, OOXML, parseXml } from '@usejunior/docx-core';
+import { buildDocxFromBodyXml } from '@usejunior/docx-core/testing';
 import { compareDocuments, type CompareOptions } from '@usejunior/docx-compare';
 import {
   assertSuccess,
@@ -24,11 +25,7 @@ import {
 import { compareDocuments_tool } from '../tools/compare_documents.js';
 import { createProgram } from './index.js';
 
-// Core's test fixtures and the docx-comparison CLI module are not part of the
-// published builds MCP depends on; load their sources at test runtime.
-const { buildDocxFromBodyXml }: {
-  buildDocxFromBodyXml(body: string): Promise<Buffer>;
-} = await import(new URL('../../../docx-core/src/testing/ooxml-fixtures.ts', import.meta.url).href);
+// The docx-comparison CLI module is not an entry of docx-compare; load its source at test runtime.
 const { runCompareCli }: {
   runCompareCli(argv: string[]): Promise<{ help?: boolean; output?: string }>;
 } = await import(new URL('../../../docx-compare/src/cli/compare-two.ts', import.meta.url).href);

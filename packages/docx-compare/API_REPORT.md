@@ -16,13 +16,17 @@ package.json "exports", as written:
 - `./node` [default] → `./dist/node.js`
 - `./markdoc` [types] → `./dist/markdoc.d.ts`
 - `./markdoc` [default] → `./dist/markdoc.js`
+- `./testing` [types] → `./dist/testing/entry.d.ts`
+- `./testing` [default] → `./dist/testing/entry.js`
 - `./package.json` → `./package.json`
 
 Entries, from package.json "exports": `.`, `./node`, `./markdoc`.
 
 Wildcard exports: none.
 
-Exports: 96
+Not published, so not itemised here: `./testing` (test support for this repository; left out of the tarball).
+
+Exports: 45
 
 ## `AncillaryBindingLocator` (interface)
 
@@ -70,30 +74,6 @@ provenance: "base" | "imported"
 sourceSide: "original" | "revised"
 ```
 
-## `AncillaryHeaderFooterStoryLocator` (interface)
-
-```ts
-locatorType: "header_footer_story"
-normalizedPartPath: string
-selectingBindings: Array<AncillaryBindingLocator>
-```
-
-## `AncillaryNoteStoryLocator` (interface)
-
-```ts
-entryId: string
-locatorType: "note_entry"
-normalizedPartPath: "word/footnotes.xml" | "word/endnotes.xml"
-sourceSide?: "original" | "revised" | undefined
-```
-
-## `AncillaryPackageLocator` (interface)
-
-```ts
-locatorType: "package_part"
-normalizedPartPath: string
-```
-
 ## `AncillarySelectedBindingSummary` (interface)
 
 ```ts
@@ -102,43 +82,6 @@ normalizedPartPath: string
 relationshipId: string
 role: "default" | "first" | "even"
 sectionOrdinal: number
-```
-
-## `AncillaryStoryLocator` (type)
-
-```ts
-AncillaryBindingLocator | AncillaryFieldLocator | AncillaryHeaderFooterStoryLocator | AncillaryNoteStoryLocator | AncillaryPackageLocator
-```
-
-## `AncillaryStorySafetyCategory` (type)
-
-```ts
-"binding_resolution" | "strict_field_structure" | "canonical_evidence"
-```
-
-## `AncillaryStorySafetyError` (class)
-
-```ts
-extends ComparisonError
-constructor(issues: Array<AncillaryStorySafetyIssue>, cause?: unknown): AncillaryStorySafetyError
-cause?: unknown
-readonly code: string
-readonly detail?: unknown
-readonly family: ComparisonErrorFamily
-readonly hint?: string | undefined
-readonly issues: Array<AncillaryStorySafetyIssue>
-message: string
-name: string
-stack?: string | undefined
-```
-
-## `AncillaryStorySafetyIssue` (interface)
-
-```ts
-category: AncillaryStorySafetyCategory
-code: string
-detail: string
-locator: AncillaryStoryLocator
 ```
 
 ## `AncillaryStorySummary` (interface)
@@ -151,24 +94,6 @@ selectingBindings?: Array<AncillaryBindingLocator> | undefined
 sourceSide?: "original" | "revised" | undefined
 storyKind: "header" | "footer" | "footnote" | "endnote"
 strictFieldStructure: "passed"
-```
-
-## `COMPARE_REVISION_GROUPINGS` (value)
-
-```ts
-ReadonlyArray<CompareRevisionGrouping>
-```
-
-## `COMPARISON_ERROR_DETAILS` (value)
-
-```ts
-ReadonlyArray<ComparisonErrorDetail>
-```
-
-## `COMPARISON_ERROR_FAMILIES` (value)
-
-```ts
-ReadonlyArray<ComparisonErrorFamily>
 ```
 
 ## `CompareOptions` (interface)
@@ -261,12 +186,6 @@ name: string
 stack?: string | undefined
 ```
 
-## `ComparisonErrorDetail` (type)
-
-```ts
-"redacted" | "full"
-```
-
 ## `ComparisonErrorFamily` (type)
 
 ```ts
@@ -281,36 +200,6 @@ code: string
 detail?: unknown
 family: ComparisonErrorFamily
 hint?: string | undefined
-```
-
-## `ComparisonInputError` (class)
-
-```ts
-extends ComparisonError
-constructor(code: string, message: string, options?: { hint?: string | undefined; detail?: unknown; cause?: unknown; }): ComparisonInputError
-cause?: unknown
-readonly code: string
-readonly detail?: unknown
-readonly family: ComparisonErrorFamily
-readonly hint?: string | undefined
-message: string
-name: string
-stack?: string | undefined
-```
-
-## `ComparisonInternalError` (class)
-
-```ts
-extends ComparisonError
-constructor(cause: unknown): ComparisonInternalError
-cause?: unknown
-readonly code: string
-readonly detail?: unknown
-readonly family: ComparisonErrorFamily
-readonly hint?: string | undefined
-message: string
-name: string
-stack?: string | undefined
 ```
 
 ## `ComparisonLimits` (interface)
@@ -332,31 +221,10 @@ original: number
 revised: number
 ```
 
-## `ComparisonTimeoutError` (class)
-
-```ts
-extends ComparisonError
-constructor(message: string, options?: { detail?: unknown; }): ComparisonTimeoutError
-cause?: unknown
-readonly code: string
-readonly detail?: unknown
-readonly family: ComparisonErrorFamily
-readonly hint?: string | undefined
-message: string
-name: string
-stack?: string | undefined
-```
-
 ## `DEFAULT_COMPARE_REVISION_GROUPING` (value)
 
 ```ts
 CompareRevisionGrouping
-```
-
-## `DEFAULT_COMPARISON_LIMITS` (value)
-
-```ts
-Readonly<ComparisonLimits>
 ```
 
 ## `DocumentTooLargeError` (class)
@@ -423,131 +291,6 @@ unalignedExpectedParagraphs: number
 "section" | "table" | "paragraph" | "run"
 ```
 
-## `MC_NAMESPACE` (value)
-
-```ts
-"http://schemas.openxmlformats.org/markup-compatibility/2006"
-```
-
-## `MarkupCompatibilityGroup` (interface)
-
-```ts
-selected: Element
-unbalanced: boolean
-unselected: Array<Element>
-```
-
-## `MarkupCompatibilityOptions` (interface)
-
-```ts
-isChoiceSatisfiable?: ((choice: Element, requires: readonly RequiredNamespace[]) => boolean) | undefined
-```
-
-## `NoteDefinitionComparisonDeclinedError` (class)
-
-```ts
-extends ComparisonError
-constructor(reason: string): NoteDefinitionComparisonDeclinedError
-cause?: unknown
-readonly code: string
-readonly detail?: unknown
-readonly family: ComparisonErrorFamily
-readonly hint?: string | undefined
-message: string
-name: string
-stack?: string | undefined
-```
-
-## `ParagraphPropertyMismatchDetails` (interface)
-
-```ts
-actualProperties: string
-expectedProperties: string
-mismatchedParagraphCount: number
-paragraphIndex: number
-paragraphText: string
-```
-
-## `ParagraphTopologyMismatchDetails` (interface)
-
-```ts
-actualEmptyParagraphCount: number
-actualParagraphCount: number
-actualParagraphEmpty: boolean | null
-expectedEmptyParagraphCount: number
-expectedParagraphCount: number
-expectedParagraphEmpty: boolean | null
-firstDifferingParagraphIndex: number
-precedingExpectedParagraph: string
-```
-
-## `ProjectedFormattingFidelity` (interface)
-
-```ts
-accept: FormattingFidelityReport
-reject: FormattingFidelityReport
-score: number
-```
-
-## `RequiredNamespace` (interface)
-
-```ts
-namespaceURI: string | null
-prefix: string
-```
-
-## `TaggedPublicationSafetyCheckName` (type)
-
-```ts
-ReconstructionSafetyCheckName | "acceptParagraphTopology" | "rejectParagraphTopology" | "acceptParagraphProperties" | "rejectParagraphProperties" | "formattingFidelity"
-```
-
-## `TaggedPublicationSafetyChecks` (interface)
-
-```ts
-acceptBookmarks: boolean
-acceptParagraphProperties: boolean
-acceptParagraphTopology: boolean
-acceptText: boolean
-fieldStructure: boolean
-formattingFidelity: boolean
-rejectBookmarks: boolean
-rejectParagraphProperties: boolean
-rejectParagraphTopology: boolean
-rejectText: boolean
-```
-
-## `TaggedPublicationSafetyError` (class)
-
-```ts
-extends ComparisonError
-constructor(options: { checks: TaggedPublicationSafetyChecks; failedChecks: Array<TaggedPublicationSafetyCheckName>; failureDetails?: ReconstructionSafetyFailureDetails | undefined; firstDiffSummary?: ReconstructionSafetyFailureSummary | undefined; formattingFidelity: ProjectedFormattingFidelity; }): TaggedPublicationSafetyError
-cause?: unknown
-readonly checks: TaggedPublicationSafetyChecks
-readonly code: string
-readonly detail?: unknown
-readonly failedChecks: Array<TaggedPublicationSafetyCheckName>
-readonly failureDetails?: ReconstructionSafetyFailureDetails | undefined
-readonly family: ComparisonErrorFamily
-readonly firstDiffSummary?: ReconstructionSafetyFailureSummary | undefined
-readonly formattingFidelity: ProjectedFormattingFidelity
-readonly hint?: string | undefined
-message: string
-name: string
-stack?: string | undefined
-```
-
-## `TextBoxRevisionChange` (interface)
-
-```ts
-container?: string | undefined
-index: number
-originalParagraphId?: string | undefined
-partPath?: string | undefined
-reason?: string | undefined
-revisedParagraphId?: string | undefined
-```
-
 ## `UnrepresentedChange` (interface)
 
 ```ts
@@ -555,6 +298,7 @@ contentControl?: UnrepresentedContentControlChange | undefined
 drawing?: UnrepresentedDrawingChange | undefined
 formatting?: { projection: "reject"; partPath: string; outputPartPath?: string; textBoxIndex?: number; paragraphIndex: number; properties: string[]; } | undefined
 kind: UnrepresentedChangeKind
+noteSeparator?: UnrepresentedNoteSeparatorChange | undefined
 numbering?: UnrepresentedNumberingChange | undefined
 picture?: UnrepresentedPictureChange | undefined
 role?: "default" | "first" | "even" | undefined
@@ -574,7 +318,7 @@ table?: UnrepresentedTableChange | undefined
 ## `UnrepresentedChangeScope` (type)
 
 ```ts
-"header" | "footer" | "formatting" | "section" | "contentControl" | "picture" | "drawing" | "table" | "numbering" | "style" | "settings"
+"header" | "footer" | "formatting" | "section" | "contentControl" | "picture" | "drawing" | "table" | "numbering" | "style" | "settings" | "noteSeparator"
 ```
 
 ## `UnrepresentedContentControlChange` (interface)
@@ -600,6 +344,13 @@ index: number
 name?: string | undefined
 partPath: string
 story: "header" | "footer" | "body"
+```
+
+## `UnrepresentedNoteSeparatorChange` (interface)
+
+```ts
+partPath: "word/footnotes.xml" | "word/endnotes.xml"
+type: "separator" | "continuationSeparator" | "continuationNotice"
 ```
 
 ## `UnrepresentedNumberingChange` (interface)
@@ -640,7 +391,7 @@ projection?: "reject" | "accept" | undefined
 elements: Array<string>
 partPath: string
 styleId: string
-type: "table" | "numbering" | "paragraph" | "character"
+type: "table" | "numbering" | "paragraph" | "character" | "documentDefaults"
 ```
 
 ## `UnrepresentedTableChange` (interface)
@@ -650,102 +401,10 @@ index: number
 story: "body"
 ```
 
-## `UnsupportedBlockContainerRevisionError` (class)
-
-```ts
-extends ComparisonError
-constructor(change: "insert" | "delete", container: "sdt" | "customXml", partPath?: string): UnsupportedBlockContainerRevisionError
-cause?: unknown
-readonly change: "insert" | "delete"
-readonly code: string
-readonly container: "sdt" | "customXml"
-readonly detail?: unknown
-readonly family: ComparisonErrorFamily
-readonly hint?: string | undefined
-message: string
-name: string
-readonly partPath: string
-stack?: string | undefined
-```
-
-## `UnsupportedTableTopologyComparisonError` (class)
-
-```ts
-extends ComparisonError
-constructor(feature: UnsupportedTableTopologyFeature, tableIndex: number, rowIndex?: number | undefined, cellIndex?: number | undefined, columnIndex?: number | undefined, projectionMismatch?: TableProjectionMismatch | undefined, cause?: unknown): UnsupportedTableTopologyComparisonError
-cause?: unknown
-readonly cellIndex?: number | undefined
-readonly code: string
-readonly columnIndex?: number | undefined
-readonly detail?: unknown
-readonly family: ComparisonErrorFamily
-readonly feature: UnsupportedTableTopologyFeature
-readonly hint?: string | undefined
-message: string
-name: string
-readonly partPath: "word/document.xml"
-readonly projectionMismatch?: TableProjectionMismatch | undefined
-readonly rowIndex?: number | undefined
-stack?: string | undefined
-readonly tableIndex: number
-```
-
-## `UnsupportedTextBoxRevisionError` (class)
-
-```ts
-extends ComparisonError
-constructor(changes: Array<TextBoxRevisionChange>): UnsupportedTextBoxRevisionError
-cause?: unknown
-readonly changes: Array<TextBoxRevisionChange>
-readonly code: string
-readonly detail?: unknown
-readonly family: ComparisonErrorFamily
-readonly hint?: string | undefined
-message: string
-name: string
-stack?: string | undefined
-```
-
 ## `acceptAllChanges` (function)
 
 ```ts
 (documentXml: string): string
-```
-
-## `alignComparisonSequences` (function)
-
-```ts
-<T>(original: ReadonlyArray<T>, revised: ReadonlyArray<T>, equal: (original: T, revised: T) => boolean, prefer?: ((original: T, revised: T) => boolean) | undefined): SequenceAlignment
-```
-
-## `areNormalizedRunPropertiesEqual` (function)
-
-```ts
-(left: Element | null, right: Element | null): boolean
-```
-
-## `areRunPropertiesEqual` (function)
-
-```ts
-(left: Element | null, right: Element | null): boolean
-```
-
-## `assertTextBoxContentUnchanged` (function)
-
-```ts
-(originalDocumentXml: string, revisedDocumentXml: string): void
-```
-
-## `canonicalizeParagraphPropertiesForIdentity` (function)
-
-```ts
-(pPr: Element | null | undefined): string
-```
-
-## `categorizePropertyChanges` (function)
-
-```ts
-(original: Element | null, revised: Element | null): { added: Array<string>; removed: Array<string>; changed: Array<string>; }
 ```
 
 ## `compareDocuments` (function)
@@ -760,40 +419,10 @@ stack?: string | undefined
 (expectedDocumentXml: string, actualDocumentXml: string): FormattingFidelityReport
 ```
 
-## `compareProjectedFormattingFidelity` (function)
-
-```ts
-(expectedCandidateXml: string, actualCandidateXml: string): ProjectedFormattingFidelity
-```
-
-## `compareSourceProjectedFormattingFidelity` (function)
-
-```ts
-(originalXml: string, revisedXml: string, candidateXml: string): ProjectedFormattingFidelity
-```
-
-## `compareTexts` (function)
-
-```ts
-(expected: string, actual: string, normalize?: (text: string) => string): { identical: boolean; normalizedIdentical: boolean; expectedLength: number; actualLength: number; differences: Array<string>; }
-```
-
 ## `comparisonErrorInfo` (function)
 
 ```ts
 (error: unknown): { code: string; family: ComparisonErrorFamily; } | undefined
-```
-
-## `extractRoundTripComparisonText` (function)
-
-```ts
-(documentXml: string, options?: RoundTripComparisonTextOptions): string
-```
-
-## `extractTextWithParagraphs` (function)
-
-```ts
-(documentXml: string): string
 ```
 
 ## `formatUnrepresentedChangeWarnings` (function)
@@ -802,46 +431,10 @@ stack?: string | undefined
 (changes: ReadonlyArray<UnrepresentedChange> | undefined): Array<string>
 ```
 
-## `getChangedPropertyNames` (function)
-
-```ts
-(original: Element | null, revised: Element | null): Array<string>
-```
-
-## `groupElementsByTagNameNS` (function)
-
-```ts
-(root: Node, namespaceURI: string, localName: string, options?: MarkupCompatibilityOptions): Array<MarkupCompatibilityGroup>
-```
-
-## `jaccardWordSimilarity` (function)
-
-```ts
-(text1: string, text2: string, caseInsensitive?: boolean): number
-```
-
-## `normalizeRunProperties` (function)
-
-```ts
-(properties: Element | null): NormalizedProperties
-```
-
-## `normalizeText` (function)
-
-```ts
-(text: string): string
-```
-
 ## `parseCompareRevisionGrouping` (function)
 
 ```ts
 (value: string, flagName?: string): CompareRevisionGrouping
-```
-
-## `parseDocumentXml` (function)
-
-```ts
-(xml: string): Element
 ```
 
 ## `rejectAllChanges` (function)
@@ -850,40 +443,10 @@ stack?: string | undefined
 (documentXml: string): string
 ```
 
-## `selectAlternateContentBranch` (function)
-
-```ts
-(alternateContent: Element, options?: MarkupCompatibilityOptions): Element | undefined
-```
-
-## `selectedElementsByTagNameNS` (function)
-
-```ts
-(root: Node, namespaceURI: string, localName: string, options?: MarkupCompatibilityOptions): Array<Element>
-```
-
 ## `summarizeUnrepresentedChanges` (function)
 
 ```ts
 (changes: ReadonlyArray<UnrepresentedChange> | undefined): string | undefined
-```
-
-## `tokenizeComparisonText` (function)
-
-```ts
-(text: string): Array<string>
-```
-
-## `validateFieldStructure` (function)
-
-```ts
-(input: string | Array<FieldStory>): boolean
-```
-
-## `wordContainmentSimilarity` (function)
-
-```ts
-(text1: string, text2: string, caseInsensitive?: boolean): number
 ```
 
 # Subpath `./node`

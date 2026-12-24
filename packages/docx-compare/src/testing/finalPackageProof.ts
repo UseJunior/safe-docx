@@ -29,17 +29,22 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   assertRevisionFidelity,
+  parseXml,
   readRevisionFidelityParts,
   RevisionFidelityViolation,
+  serializeXml,
   type RevisionFidelityParts,
 } from '@usejunior/docx-core';
+import { acceptChanges, rejectChanges } from '@usejunior/docx-core/testing';
 import type { CompareOptions, UnrepresentedChange } from '../compare-types.js';
 import { DEFAULT_COMPARE_REVISION_GROUPING } from '../compare-types.js';
 import { compareDocumentsAtomizer } from '../tagged/pipeline.js';
 import { renameBookmarkTargetsInXml } from '../tagged/bookmarkProjectionCompatibility.js';
 import { resolveEffectiveStoryBindings } from '../tagged/effectiveStoryBindings.js';
 import { alignEvenAndOddHeaders } from '../tagged/evenAndOddHeadersAlignment.js';
+import { stampSurvivingMarkProperties } from '../tagged/paragraphPropertyParity.js';
 import { settingsXmlFromParts } from '../tagged/settingsPart.js';
+import { parseDocumentXml, serializeToXml } from '../tagged/xmlToWmlElement.js';
 import { normalizeVolatilePagerefCachesForComparison } from '../fieldComparisonSemantics.js';
 import {
   acceptAllChanges,
@@ -66,7 +71,9 @@ export interface FinalPackageProofOptions {
    * The comparison's `unrepresentedChanges`. A header/footer slot listed there
    * carries the revised story untracked, so its Reject All cannot reproduce
    * the original: that mismatch is a reported limitation, not a proof
-   * failure, and is permitted. Every other slot must still match.
+   * failure, and is permitted. Every other slot must still match. The same
+   * holds on Reject All for a note separator or a content control's changed
+   * properties listed there.
    */
   unrepresentedChanges?: readonly UnrepresentedChange[];
   /**
@@ -126,12 +133,45 @@ function unwrapEmptyHyperlinks(xml: string): string {
     inner !== undefined && VISIBLE_INLINE_CONTENT.test(inner) ? whole : inner ?? '');
 }
 
+/**
+ * `xml` with the properties each merged paragraph has in Word: those of the
+ * mark that survives. Both acceptors keep the first paragraph's instead. The
+ * proof compares no paragraph properties, but it knows a contents entry, whose
+ * page number is a live field and not text, by the paragraph's style. Read from
+ * a removed paragraph, that style can make the same page number text on one
+ * side only (seriesseedfi-sha-no-investors-2020-to-2021, #2017).
+ */
+function withSurvivingContentsStyles(xml: string, side: 'accept' | 'reject'): string {
+  if (!/PAGEREF/iu.test(xml)) return xml;
+  const root = parseDocumentXml(xml);
+  return stampSurvivingMarkProperties(root, side) ? serializeToXml(root) : xml;
+}
+
+// Not `<w:sdtPr/>`: a match from there would run to a later control's end tag
+// and take the text between them along.
+const CONTROL_PROPERTIES_PATTERN = /<w:sdtPr\b[^>]*(?<!\/)>([\s\S]*?)<\/w:sdtPr>/gu;
+
+/**
+ * Empty the `w:sdtPr` of each content control whose changed properties the
+ * comparison listed. No revision records `w:sdtPr`, so the redline carries the
+ * revised properties and only Reject All may differ. A control is named by its
+ * `w:id`; one listed without an id is not excused.
+ */
+function withoutListedControlProperties(xml: string, controlIds: ReadonlySet<string>): string {
+  if (controlIds.size === 0) return xml;
+  return xml.replace(CONTROL_PROPERTIES_PATTERN, (whole, inner: string) => {
+    const id = /<w:id\b[^>]*?\sw:val="([^"]*)"/u.exec(inner)?.[1];
+    return id !== undefined && controlIds.has(id) ? '<w:sdtPr/>' : whole;
+  });
+}
+
 function normalizeForProof(
   xml: string,
   side: 'accept' | 'reject',
   renames: ReadonlyMap<string, string> | undefined,
+  listedControlIds: ReadonlySet<string>,
 ): string {
-  let normalized = xml;
+  let normalized = side === 'reject' ? withoutListedControlProperties(xml, listedControlIds) : xml;
   if (renames) {
     if (side === 'reject' && renames.size > 0) normalized = renameBookmarkTargetsInXml(normalized, renames).xml;
   } else {
@@ -179,9 +219,22 @@ function storyBindings(documentXml: string, parts: RevisionFidelityParts) {
   }).slots.flatMap((slot) => (slot.targetPath ? [{ ...slot, targetPath: slot.targetPath }] : []));
 }
 
+/**
+ * A blank continuation notice on one side and none on the other. Word writes
+ * the blank entry when it saves; it shows a reader nothing, and the
+ * comparison does not list it (#2011). Only Reject All may differ this way,
+ * since the redline carries the revised document's entries.
+ */
+function onlyBlankNotice(failure: RevisionFidelityViolation['failures'][number]): boolean {
+  if (failure.side !== 'reject' || !failure.part.endsWith('#continuationNotice')) return false;
+  const sides = [JSON.stringify(failure.expected), JSON.stringify(failure.actual)];
+  return sides.includes('{"missing":true}') && sides.includes('[["p",[]]]');
+}
+
 function describeViolation(error: unknown, permitted: ReadonlySet<string>): string | undefined {
   if (error instanceof RevisionFidelityViolation) {
-    const remaining = error.failures.filter((failure) => !permitted.has(failure.part));
+    const remaining = error.failures.filter((failure) =>
+      !permitted.has(failure.part) && !permitted.has(`${failure.side} ${failure.part}`) && !onlyBlankNotice(failure));
     if (remaining.length === 0) return undefined;
     return remaining
       .map((failure) => `${failure.side} ${failure.part} ${failure.location}: expected ${JSON.stringify(failure.expected)} actual ${JSON.stringify(failure.actual)}`)
@@ -228,17 +281,26 @@ export async function finalPackageProofFailures(
     readRevisionFidelityParts(output),
   ]);
   const permitted = unrepresentedSlotKeys(options.unrepresentedChanges, result);
+  // A listed note separator (#2011), by the key the fidelity check gives it.
+  // Only Reject All may differ there: Accept All must still show the revised one.
+  for (const { noteSeparator } of options.unrepresentedChanges ?? []) {
+    if (noteSeparator) permitted.add(`reject ${noteSeparator.partPath}#${noteSeparator.type}`);
+  }
+  const listedControlIds = new Set((options.unrepresentedChanges ?? []).flatMap(({ kind, contentControl }) =>
+    kind === 'changed' && contentControl?.element === 'sdtPr' && contentControl.id !== undefined ? [contentControl.id] : []));
   for (const acceptor of acceptors) {
+    const checkFormatting = acceptor === 'core' && (options.checkFormatting ?? false);
     try {
       assertRevisionFidelity({ source, intended, output: result }, {
-        ...(acceptor === 'comparison'
-          ? {
-              project: (xml: string, side: 'accept' | 'reject') =>
-                side === 'accept' ? acceptAllChanges(xml) : rejectAllChanges(xml),
-              checkFormatting: false,
-            }
-          : { checkFormatting: options.checkFormatting ?? false }),
-        normalizeXml: (xml, side) => normalizeForProof(xml, side, options.bookmarkRenames),
+        project: (xml, side) => {
+          const read = checkFormatting ? xml : withSurvivingContentsStyles(xml, side);
+          if (acceptor === 'comparison') return side === 'accept' ? acceptAllChanges(read) : rejectAllChanges(read);
+          const document = parseXml(read);
+          if (side === 'accept') acceptChanges(document); else rejectChanges(document);
+          return serializeXml(document);
+        },
+        checkFormatting,
+        normalizeXml: (xml, side) => normalizeForProof(xml, side, options.bookmarkRenames, listedControlIds),
         normalizeText: normalizeLayoutPreservingText,
         resolveStoryBindings: storyBindings,
       });

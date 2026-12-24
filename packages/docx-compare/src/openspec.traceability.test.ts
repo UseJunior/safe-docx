@@ -4,16 +4,18 @@ import * as publicApi from './index.js';
 import {
   CorrelationStatus,
   DEFAULT_FORMAT_DETECTION_SETTINGS,
+  extractRevisions,
+  insertParagraphBookmarks,
+  parseXml,
+} from '@usejunior/docx-core';
+import {
   FootnoteNumberingTracker,
   createNumberingState,
   detectContinuationPattern,
-  extractRevisions,
   findReferencesInOrder,
-  insertParagraphBookmarks,
-  parseXml,
   processNumberedParagraph,
   type ListLevelInfo,
-} from '@usejunior/docx-core';
+} from '@usejunior/docx-core/testing';
 import {
   areRunPropertiesEqual,
   getChangedPropertyNames,
@@ -109,14 +111,6 @@ describe('OpenSpec traceability: tagged docx comparison', () => {
     const result = constructTaggedTree(paragraphs(['anchor', 'one two three four', 'end']),
       paragraphs(['anchor', 'end', 'one two three four']), { detectMoves: false });
     expect(result.moves).toEqual([]);
-  });
-
-  test('uses the configured fuzzy move threshold', () => {
-    const original = paragraphs(['anchor', 'one two three four', 'end']);
-    const revised = paragraphs(['anchor', 'end', 'one two five six']);
-    expect(constructTaggedTree(original, revised, {
-      moveSimilarityThreshold: 0.3, moveMinimumWordCount: 1,
-    }).moves).toHaveLength(1);
   });
 
   test('returns one for identical word sets', () => {

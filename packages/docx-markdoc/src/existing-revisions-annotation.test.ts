@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import JSZip from 'jszip';
 import { DocxDocument, getParagraphRuns } from '@usejunior/docx-core';
-import { buildDocxFromBodyXml } from '../../docx-core/src/testing/ooxml-fixtures.js';
+import { buildDocxFromBodyXml } from '@usejunior/docx-core/testing';
 import { compileMarkdoc } from './compile.js';
 import { verifyRevisionPreservation } from './revision-preservation.js';
 import { importDocxToMarkdoc } from './import.js';

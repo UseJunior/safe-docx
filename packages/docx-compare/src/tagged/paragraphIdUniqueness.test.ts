@@ -6,7 +6,8 @@
  */
 
 import { describe, expect, test } from 'vitest';
-import { DocxArchive, buildSyntheticDocx } from '@usejunior/docx-core';
+import { DocxArchive } from '@usejunior/docx-core';
+import { buildSyntheticDocx } from '@usejunior/docx-core/testing';
 import { removeDuplicateParagraphIds } from './paragraphIdUniqueness.js';
 
 const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"';

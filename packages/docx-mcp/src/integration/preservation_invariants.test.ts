@@ -1,7 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { parseXml, readZipText } from '@usejunior/docx-core';
+import { parseXml } from '@usejunior/docx-core';
+import { readZipText } from '@usejunior/docx-core/testing';
 import { SessionManager } from '../session/manager.js';
 import { openSession, assertSuccess, registerCleanup } from '../testing/session-test-utils.js';
 import { replaceText } from '../tools/replace_text.js';

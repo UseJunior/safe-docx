@@ -80,40 +80,6 @@ function allW(root: Document | Element, localName: string): Element[] {
 }
 
 /**
- * @deprecated `w:fldChar` inside `<w:del>` is valid, so a `true` result is not a
- * defect. Word and Aspose both emit it. Retained only so existing callers keep
- * compiling; do not gate on it. See {@link collectFieldStructureIssues}.
- */
-export function hasFldCharInsideDel(documentXml: string): boolean {
-  const root = parseXml(documentXml).documentElement;
-  let insideDelDepth = 0;
-  let violation = false;
-
-  function scan(node: Element): void {
-    if (violation) return;
-    for (let child = node.firstChild; child; child = child.nextSibling) {
-      if (child.nodeType !== 1) continue;
-      const el = child as Element;
-      if (isW(el, 'del')) {
-        insideDelDepth++;
-        scan(el);
-        insideDelDepth--;
-        if (violation) return;
-        continue;
-      }
-      if (isW(el, 'fldChar') && insideDelDepth > 0) {
-        violation = true;
-        return;
-      }
-      scan(el);
-    }
-  }
-
-  scan(root);
-  return violation;
-}
-
-/**
  * Reports structural complex-field violations without evaluating field codes.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.16.18

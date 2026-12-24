@@ -67,7 +67,7 @@ import {
 } from './numberingIntegration.js';
 import { styleDefinitionPass } from './styleDefinitionRevisions.js';
 import { checkTimeBudget } from '../timeBudget.js';
-import { trackNumberingDefinitionChanges } from './numberingDefinitionRevisions.js';
+import { listNumberingDefinitionChanges } from './numberingDefinitionRevisions.js';
 export {
   validateFieldStructure,
   type FieldStory,
@@ -138,7 +138,7 @@ import { resolveTaggedRevisionAttributions } from './taggedTreeSerializer.js';
 import { enforceConsumerCompatibility } from './consumerCompatibility.js';
 import { coalesceProjectionEquivalentBookmarkSplits } from './bookmarkSplitCoalescing.js';
 import { canonicalizeNoteArchiveIds, copiedParagraphNoteIds } from './noteReferenceIdentity.js';
-import { alignRenumberedNoteIds } from './noteRenumberAlignment.js';
+import { alignRenumberedNoteIds, moveNotesOffReservedIds } from './noteRenumberAlignment.js';
 import { alignedInlineNoteAnchorPair } from './inlineFootnoteAnchorPair.js';
 import { markLifecycleNoteBodies, separateNoteReferencesInLifecycleOrder } from './noteLifecycleMarking.js';
 import {
@@ -207,6 +207,7 @@ import {
 import { relocateNumberingChanges } from './numberingDefinitionRevisions.js';
 import type { ComparisonLimits } from '../compare-types.js';
 import { inDegradationStory, recordDegradation, recordDegradations } from '../degradations.js';
+import { noteSeparatorChanges } from './noteSeparatorChanges.js';
 import { isReservedNoteEntry } from './reservedNoteEntry.js';
 
 const OFFICE_RELATIONSHIP_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -230,7 +231,7 @@ export interface StandaloneTaggedPackageOptions {
   author: string;
   /** The revision date; `null` writes revisions without `w:date`. */
   date: Date | null;
-  moveDetection: MoveDetectionSettings;
+  moveDetection: Pick<MoveDetectionSettings, 'detectMoves'>;
   formatDetection: FormatDetectionSettings;
   numbering: NumberingIntegrationOptions;
   revisionAttributionRanges?: readonly import('../compare-types.js').RevisionAttributionRange[];
@@ -246,6 +247,8 @@ export interface StandaloneTaggedPackageOptions {
   onOriginalBookmarkRenames?: (renames: ReadonlyMap<string, string>) => void;
   /** @internal The keys the body's children are aligned by (#1740). */
   onBodyAlignmentKeys?: (original: readonly string[], revised: readonly string[]) => void;
+  /** @internal See `TaggedTreeConstructionOptions.preferSectionBreaks`. */
+  preferSectionBreaks?: boolean;
   /** @internal Original header/footer parts whose `mc:Ignorable` list was aligned with the revised part's (#1984). */
   respelledStoryParts?: ReadonlySet<string>;
   /** @internal First package-wide ID available to generated comparison revisions. */
@@ -275,6 +278,8 @@ export interface StandaloneTaggedPackageResult {
   unrepresentedChanges?: UnrepresentedChange[];
   /** See `TaggedCompareResult.respelledSlots`. */
   respelledSlots?: UnrepresentedChange[];
+  /** See `TaggedCompareResult.relationshipOnlySlots`. */
+  relationshipOnlySlots?: UnrepresentedChange[];
 }
 
 /**
@@ -594,6 +599,7 @@ async function buildTaggedPackage(
   const revisedArchive = await DocxArchive.load(revised);
   await canonicalizeNoteArchiveIds(originalArchive);
   await canonicalizeNoteArchiveIds(revisedArchive);
+  await moveNotesOffReservedIds(originalArchive, revisedArchive);
   // An unchanged note renumbered by an earlier insertion or deletion keeps
   // one live reference (#1387).
   await alignRenumberedNoteIds(originalArchive, revisedArchive);
@@ -664,9 +670,6 @@ async function buildTaggedPackage(
       date: options.date,
       detectFormatChanges: options.formatDetection.detectFormatChanges,
       detectMoves: options.moveDetection.detectMoves,
-      moveSimilarityThreshold: options.moveDetection.moveSimilarityThreshold,
-      moveMinimumWordCount: options.moveDetection.moveMinimumWordCount,
-      caseInsensitiveMove: options.moveDetection.caseInsensitiveMove,
       numberingEnabled: options.numbering.enabled,
       originalNumberingXml: originalNumberingXml ?? undefined,
       revisedNumberingXml: revisedNumberingXml ?? undefined,
@@ -678,6 +681,7 @@ async function buildTaggedPackage(
       minimumRevisionId: options.minimumRevisionId,
       guardTableTopology: options.guardTableTopology ?? true,
       onBodyAlignmentKeys: options.onBodyAlignmentKeys,
+      preferSectionBreaks: options.preferSectionBreaks,
     });
     return {
       taggedOriginalXml,
@@ -876,9 +880,14 @@ async function buildTaggedPackage(
       }
     }
   }
+  // Measured under the same surviving-mark reading as the candidate, so a
+  // source that already holds pending mark revisions is not judged by a
+  // different convention than the redline (#1493).
+  const originalReadingXml = survivingMarkProjection(originalXml, 'reject', rejectAllChanges, originalProjectionXml);
+  const revisedReadingXml = survivingMarkProjection(revisedXml, 'accept', acceptAllChanges, revisedProjectionXml);
   const publicationSafety = (options.publicationSafetyEvaluator ?? evaluateSafetyChecks)(
-    extractRoundTripComparisonText(originalProjectionXml, { layoutCharacters: true }),
-    extractRoundTripComparisonText(revisedProjectionXml, { layoutCharacters: true }),
+    extractRoundTripComparisonText(originalReadingXml, { layoutCharacters: true }),
+    extractRoundTripComparisonText(revisedReadingXml, { layoutCharacters: true }),
     collectBookmarkDiagnostics(originalXml),
     collectBookmarkDiagnostics(revisedXml),
     taggedXml,
@@ -890,15 +899,10 @@ async function buildTaggedPackage(
     {
       // As for formatting fidelity: with format detection off, Reject All may
       // intentionally keep revised properties, so only Accept is held to them.
-      // Measured under the same surviving-mark reading as the candidate, so
-      // a source that already holds pending mark revisions is not judged by
-      // a different convention than the redline (#1493).
       original: options.formatDetection.detectFormatChanges
-        ? extractRoundTripParagraphProperties(
-          survivingMarkProjection(originalXml, 'reject', rejectAllChanges, originalProjectionXml)).properties
+        ? extractRoundTripParagraphProperties(originalReadingXml).properties
         : undefined,
-      revised: extractRoundTripParagraphProperties(
-        survivingMarkProjection(revisedXml, 'accept', acceptAllChanges, revisedProjectionXml)).properties,
+      revised: extractRoundTripParagraphProperties(revisedReadingXml).properties,
     },
   );
   // The sources are read the way the candidate is (#1664): a source that
@@ -980,6 +984,7 @@ async function buildTaggedPackage(
     unrepresentedChanges:
       changes.length > 0 ? changes : undefined,
     respelledSlots: respelledSlots.alike,
+    relationshipOnlySlots: respelledSlots.changed,
   };
 }
 
@@ -995,10 +1000,6 @@ function locatedRejectFormatting(
   if (fidelity.accept.score !== 1 || reject.unalignedExpectedParagraphs || reject.unalignedActualParagraphs) return;
   if (fidelity.score !== 1 && !reject.divergences.length) return;
   if (!propertyIndexes.length && !reject.divergences.length) return [];
-  // A paragraph warning cannot vouch for a changed section or story binding.
-  // Retain the existing separate exception only for purely listed sections.
-  if (reject.divergences.some((entry) => entry.scope === 'section') &&
-    (propertyIndexes.length || reject.divergences.some((entry) => entry.scope !== 'section'))) return;
   const locations = formattingLocations(originalXml);
   const grouped = new Map<number, UnrepresentedChange>();
   const paragraphFindings = new Set<number>();
@@ -1016,13 +1017,14 @@ function locatedRejectFormatting(
     }
     return true;
   }
+  const besideDrift = propertyIndexes.length > 0 || reject.divergences.some((entry) => entry.scope !== 'section');
   for (const divergence of reject.divergences) {
     if (divergence.scope === 'section') {
       // Story bindings and section topology need independent package evidence.
       if (!sectionDivergenceIsReported(divergence, reported, {
         projectedSectionCount: countSections(originalXml),
         revisedSectionCount: countSections(revisedXml),
-      })) return;
+      }, besideDrift)) return;
       continue;
     }
     const location = locations.measured[divergence.paragraphIndex];
@@ -1055,7 +1057,8 @@ const STORY_SCOPE_BY_REFERENCE_PROPERTY: Readonly<Record<string, 'header' | 'foo
  * cannot carry header/footer references, so reject keeps the live references;
  * a reference divergence must therefore be matched by an unrepresented
  * header/footer change on the same section (#944). Any other section property
- * divergence still needs an unrepresented section change.
+ * divergence still needs an unrepresented section change, on the same section
+ * when `sameSection` is set.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
  * @conformance ECMA-376 edition 5, Part 1 § 17.10.5
@@ -1065,10 +1068,11 @@ export function sectionDivergenceIsReported(
   divergence: Pick<FormattingDivergence, 'scope' | 'property' | 'sectionIndex'>,
   unrepresentedChanges: readonly UnrepresentedChange[],
   rejectProjection?: { projectedSectionCount: number; revisedSectionCount: number },
+  sameSection = false,
 ): boolean {
   if (divergence.scope !== 'section') return false;
   const storyScope = STORY_SCOPE_BY_REFERENCE_PROPERTY[divergence.property];
-  if (!storyScope) return unrepresentedChanges.some((change) => change.scope === 'section');
+  if (!storyScope && !sameSection) return unrepresentedChanges.some((change) => change.scope === 'section');
   // Unrepresented changes are indexed by the revised document's sections. A
   // Reject All divergence is indexed by the projection's sections, and when
   // the redline adds a section break the two differ: the projection's final
@@ -1084,7 +1088,7 @@ export function sectionDivergenceIsReported(
     reportedIndexes.add(rejectProjection.revisedSectionCount - 1);
   }
   return unrepresentedChanges.some((change) =>
-    change.scope === storyScope &&
+    change.scope === (storyScope ?? 'section') &&
     change.sectionIndex !== undefined &&
     reportedIndexes.has(change.sectionIndex));
 }
@@ -1248,7 +1252,7 @@ export interface AtomizerOptions {
   /** Timestamp for track changes; `null` writes revisions without `w:date`. Default: current time */
   date?: Date | null;
   /** Move detection settings */
-  moveDetection?: Partial<MoveDetectionSettings>;
+  moveDetection?: Partial<Pick<MoveDetectionSettings, 'detectMoves'>>;
   /** Format detection settings */
   formatDetection?: Partial<FormatDetectionSettings>;
   /** Numbering integration settings. */
@@ -1261,6 +1265,8 @@ export interface AtomizerOptions {
   onOriginalBookmarkRenames?: StandaloneTaggedPackageOptions['onOriginalBookmarkRenames'];
   /** @internal The keys the body's children are aligned by (#1740). */
   onBodyAlignmentKeys?: StandaloneTaggedPackageOptions['onBodyAlignmentKeys'];
+  /** @internal Set for the second attempt; see `compareAdmittedDocuments`. */
+  preferSectionBreaks?: boolean;
   /** @internal Original header/footer parts whose `mc:Ignorable` list was aligned with the revised part's (#1984). */
   respelledStoryParts?: StandaloneTaggedPackageOptions['respelledStoryParts'];
   /** @internal Test seam for exercising fail-safe publication without malformed fixtures. */
@@ -1271,8 +1277,10 @@ export interface AtomizerOptions {
 
 /** Internal tagged result metadata used by attribution-aware callers. */
 export interface TaggedCompareResult extends CompareResult {
-  /** Aligned header/footer slots still to be checked in the finished redline (`respelledStorySlots`). @internal */
+  /** Header/footer slots that read alike in both inputs, still to be checked in the finished redline (`respelledStorySlots`). @internal */
   respelledSlots?: UnrepresentedChange[];
+  /** Listed header/footer slots with the same markup in both inputs, whose relationships differ or cannot be resolved (`respelledStorySlots`). @internal */
+  relationshipOnlySlots?: UnrepresentedChange[];
   /** Exact tagged revision ranges requested through private attribution input. @internal */
   revisionAttributions?: RevisionAttribution[];
 }
@@ -1735,30 +1743,33 @@ export function evaluateSafetyChecks(
 } {
   const acceptedXml = acceptAllChanges(candidateXml);
   const rejectedXml = rejectAllChanges(candidateXml);
-  const acceptedText = extractRoundTripComparisonText(acceptedXml, { layoutCharacters: true });
-  const rejectedText = extractRoundTripComparisonText(rejectedXml, { layoutCharacters: true });
+  // The text projection reads a contents entry's page number as its live field,
+  // and knows the entry by its paragraph style. Where removed paragraphs merge
+  // into the entry, the style is the surviving mark's, as in Word.
+  const acceptedReading = survivingMarkProjection(candidateXml, 'accept', acceptAllChanges, acceptedXml);
+  const rejectedReading = survivingMarkProjection(candidateXml, 'reject', rejectAllChanges, rejectedXml);
+  const acceptedText = extractRoundTripComparisonText(acceptedReading, { layoutCharacters: true });
+  const rejectedText = extractRoundTripComparisonText(rejectedReading, { layoutCharacters: true });
   // Stamp whole inserted or deleted block containers first, so the shell
   // each leaves in the projection removing its content is recognised.
   const topologyProjection = (
     revision: 'w:ins' | 'w:del',
     project: (xml: string) => string,
     projected: string,
+    reading: string,
   ): { texts: string[]; properties: string[] } => {
     const { xml: stamped, marker } = markWholeTrackedContainers(candidateXml, revision);
-    const texts = extractRoundTripParagraphProperties(
-      stamped === candidateXml ? projected : project(stamped), marker).texts;
+    const resolved = stamped === candidateXml ? projected : project(stamped);
+    const texts = extractRoundTripParagraphProperties(resolved, marker).texts;
     if (!expectedParagraphProperties) return { texts, properties: [] };
     // Measure properties on a copy whose removed marks already carry the
     // properties of the mark that survives each merge (#1493).
-    const root = parseDocumentXml(stamped);
-    const survivorStamped = stampSurvivingMarkProperties(root, revision === 'w:del' ? 'accept' : 'reject');
-    const properties = !survivorStamped && stamped === candidateXml
-      ? extractRoundTripParagraphProperties(projected, marker).properties
-      : extractRoundTripParagraphProperties(project(survivorStamped ? serializeToXml(root) : stamped), marker).properties;
-    return { texts, properties };
+    const measured = stamped === candidateXml ? reading : survivingMarkProjection(
+      stamped, revision === 'w:del' ? 'accept' : 'reject', project, resolved);
+    return { texts, properties: extractRoundTripParagraphProperties(measured, marker).properties };
   };
-  const acceptParagraphs = topologyProjection('w:del', acceptAllChanges, acceptedXml);
-  const rejectParagraphs = topologyProjection('w:ins', rejectAllChanges, rejectedXml);
+  const acceptParagraphs = topologyProjection('w:del', acceptAllChanges, acceptedXml, acceptedReading);
+  const rejectParagraphs = topologyProjection('w:ins', rejectAllChanges, rejectedXml, rejectedReading);
   const acceptTopologyMismatch = compareParagraphTopology(
     expectedParagraphTopology.revised,
     acceptParagraphs.texts,
@@ -1934,8 +1945,7 @@ async function compareDocumentsTaggedCore(
     author: options.author ?? 'Comparison',
     date: revisionDate(options),
     moveDetection: {
-      ...DEFAULT_MOVE_DETECTION_SETTINGS,
-      ...options.moveDetection,
+      detectMoves: options.moveDetection?.detectMoves ?? DEFAULT_MOVE_DETECTION_SETTINGS.detectMoves,
     },
     formatDetection: {
       ...DEFAULT_FORMAT_DETECTION_SETTINGS,
@@ -1952,6 +1962,7 @@ async function compareDocumentsTaggedCore(
     bookmarkNameReservations,
     onOriginalBookmarkRenames: options.onOriginalBookmarkRenames,
     onBodyAlignmentKeys: options.onBodyAlignmentKeys,
+    preferSectionBreaks: options.preferSectionBreaks,
     respelledStoryParts: options.respelledStoryParts,
     minimumRevisionId,
     guardTableTopology,
@@ -1963,6 +1974,7 @@ async function compareDocumentsTaggedCore(
     engine: 'tagged-tree',
     unrepresentedChanges: standalone.unrepresentedChanges,
     respelledSlots: standalone.respelledSlots,
+    relationshipOnlySlots: standalone.relationshipOnlySlots,
     ancillaryFieldEvidence: standalone.ancillaryFieldEvidence,
     revisionAttributions: standalone.revisionAttributions,
   };
@@ -2522,10 +2534,16 @@ async function compareDocumentsTagged(
         : undefined,
   });
   // Nor may such a redline list a header/footer it did not track: the
-  // projection check reads displayed pages only (#1502).
+  // projection check reads displayed pages only (#1502). A slot listed for its
+  // relationships alone has no markup to track (#1993), unless a text-box
+  // story left uncompared falls on the same slot.
   if (textBoxPlan.exactAncillaryProjectionRequired) {
+    const names = (slots: readonly UnrepresentedChange[], change: UnrepresentedChange): boolean =>
+      slots.some((slot) => slot.scope === change.scope && slot.kind === change.kind &&
+        slot.sectionIndex === change.sectionIndex && slot.role === change.role);
     await assertListedStoryPartsCompared(revised, {
-      changes: result.unrepresentedChanges ?? [],
+      changes: (result.unrepresentedChanges ?? []).filter((change) =>
+        !names(outerResult.relationshipOnlySlots ?? [], change) || names(refusedPartChanges, change)),
       comparedPartPaths: new Set(storyResults.map(({ partPath }) => partPath)),
     });
   }
@@ -2545,7 +2563,7 @@ async function compareDocumentsTagged(
 async function withRepresentedPackageChangesRemoved(
   original: Buffer,
   revised: Buffer,
-  { respelledSlots = [], ...result }: TaggedCompareResult,
+  { respelledSlots = [], relationshipOnlySlots: _relationshipOnlySlots, ...result }: TaggedCompareResult,
 ): Promise<TaggedCompareResult> {
   const changes = result.unrepresentedChanges ?? [];
   if (respelledSlots.length === 0 && !changes.some((change) => (PACKAGE_SCOPES as ReadonlySet<string>).has(change.scope))) {
@@ -2721,6 +2739,56 @@ async function planElision(
   }
 }
 
+/** Whether a paragraph of the body ends a section, as in every document with more than one. */
+async function hasSectionBreak(document: Buffer): Promise<boolean> {
+  return countSections(await (await DocxArchive.load(document)).getDocumentXml()) > 1;
+}
+
+/**
+ * {@link compareAlignedDocuments}, with a second attempt for a redline that
+ * fails the publication checks. An unchanged section break can be aligned with
+ * a blank line that was added before it. It is then tracked as removed and
+ * added, and its header references move on Reject All, which the checks
+ * refuse. The second attempt aligns breaks with breaks where that is as good.
+ *
+ * It is not the first attempt because it can also make a redline worse: the
+ * edit in a table above the break is then tracked by replacing the table. What
+ * the first attempt publishes therefore stays as it is. When the second fails
+ * too, the first refusal stands.
+ * @internal
+ */
+export async function compareAdmittedDocuments(
+  original: Buffer,
+  revised: Buffer,
+  options: AtomizerOptions,
+  dateless: boolean,
+  admitted: AdmittedComparisonInputs,
+): Promise<TaggedCompareResult> {
+  const attempt = async (preferSectionBreaks: boolean): Promise<TaggedCompareResult> => {
+    // Reported only for the redline that is returned.
+    const renames: Array<ReadonlyMap<string, string>> = [];
+    const result = await compareAlignedDocuments(original, revised, {
+      ...options,
+      preferSectionBreaks,
+      onOriginalBookmarkRenames: options.onOriginalBookmarkRenames && ((map) => { renames.push(map); }),
+    }, dateless, admitted);
+    for (const map of renames) options.onOriginalBookmarkRenames?.(map);
+    return result;
+  };
+  try {
+    return await attempt(false);
+  } catch (refusal) {
+    if (!(refusal instanceof TaggedPublicationSafetyError) ||
+        !await hasSectionBreak(original) || !await hasSectionBreak(revised)) throw refusal;
+    countOperation('alignment.sectionBreakAttempt');
+    try {
+      return await attempt(true);
+    } catch {
+      throw refusal;
+    }
+  }
+}
+
 /**
  * The comparison for inputs that have already passed admission, recording
  * degradations. compareDocuments calls it after admitting its inputs itself,
@@ -2733,7 +2801,7 @@ async function planElision(
  * When the runs cannot be put back exactly, the full documents are compared.
  * @internal
  */
-export async function compareAdmittedDocuments(
+async function compareAlignedDocuments(
   original: Buffer,
   revised: Buffer,
   options: AtomizerOptions,
@@ -2867,22 +2935,20 @@ async function runTaggedComparison(
     // A style reference both sides share resolves through the revised
     // styles part; record the original definitions so Reject restores them
     // in every story (#1578).
-    // The same holds for a list reference: record the original list-level
-    // formatting and list what no revision record can carry (#1644).
+    // Word ignores such a record in a list definition or the document
+    // defaults, so what differs there is listed instead (#1644, #2035).
     let numberingChanges: UnrepresentedChange[] = [];
     if (options.formatDetection?.detectFormatChanges !== false) {
       const recordOptions = { author: options.author ?? 'Comparison', date: revisionDate(options) };
       // What no style revision record can carry is listed instead (#1593).
       const styles = await styleDefinitionPass(normalized.original, result.document, recordOptions);
       result.document = styles.document;
-      const numbering = await trackNumberingDefinitionChanges(normalized.original, result.document, recordOptions);
-      result.document = numbering.document;
+      const numbering = await listNumberingDefinitionChanges(normalized.original, result.document);
       result.stats = {
         ...result.stats,
         styleDefinitionChanges: styles.recordCount,
-        numberingLevelChanges: numbering.recordCount,
       };
-      numberingChanges = [...numbering.unrepresentedChanges, ...styles.unrepresentedChanges];
+      numberingChanges = [...numbering, ...styles.unrepresentedChanges];
     }
     if (deferredStoryFailure && !await acceptedStoryBindingsMatch(normalized.revised, result.document, displacedCopyPartPaths)) {
       throw deferredStoryFailure;
@@ -2890,12 +2956,19 @@ async function runTaggedComparison(
     const reported = result.unrepresentedChanges && normalized.slots.length > 0
       ? { ...result, unrepresentedChanges: reportSlotChangesAgainstInputs(result.unrepresentedChanges, normalized.slots) }
       : result;
+    // No revision is written in these entries, so what differs is listed (#2011).
+    const separatorChanges = await noteSeparatorChanges(
+      evenAndOdd.archives.original,
+      await DocxArchive.load(result.document),
+      { detectFormatChanges: options.formatDetection?.detectFormatChanges !== false },
+    );
     const appended = [
       ...(evenAndOdd.change ? [evenAndOdd.change] : []),
       ...(reported.unrepresentedChanges ?? []),
       ...numberingChanges,
+      ...separatorChanges,
     ];
-    return evenAndOdd.change || numberingChanges.length > 0
+    return evenAndOdd.change || numberingChanges.length > 0 || separatorChanges.length > 0
       ? { ...reported, unrepresentedChanges: appended }
       : reported;
   } catch (error) {

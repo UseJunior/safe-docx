@@ -9,14 +9,13 @@
  */
 
 import { describe, expect, test } from 'vitest';
+import { DocxArchive, parseXml } from '@usejunior/docx-core';
 import {
-  DocxArchive,
   acceptChanges,
-  parseXml,
   rejectChanges,
   startOperationCounting,
   stopOperationCounting,
-} from '@usejunior/docx-core';
+} from '@usejunior/docx-core/testing';
 import { compareDocuments, DocumentTooLargeError } from '../index.js';
 import { ComparisonTimeoutError } from '../errors.js';
 import { withTimeBudget } from '../timeBudget.js';

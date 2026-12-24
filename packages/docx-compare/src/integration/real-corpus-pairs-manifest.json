@@ -51,7 +51,7 @@
       ],
       "sha256": "7cdf5b9109c733f6ec95e533a32e0007d44214b80ae5c6a52dcfeb31419294b1"
     },
-    "expected": "error:UnsupportedContent:UNSUPPORTED_TEXT_BOX_REVISION"
+    "expected": "success"
   },
   {
     "id": "nvca-spa-2024-to-2025",
@@ -69,7 +69,7 @@
       ],
       "sha256": "b2c76452fa82dcda72f1fa9f82ba0ce28ea9445441c897f9cb7ac6663930dcab"
     },
-    "expected": "proofFailure:formattingFidelity"
+    "expected": "success"
   },
   {
     "id": "nvca-spa-2025-oct1-to-oct28",
@@ -87,7 +87,7 @@
       ],
       "sha256": "b2c76452fa82dcda72f1fa9f82ba0ce28ea9445441c897f9cb7ac6663930dcab"
     },
-    "expected": "proofFailure:formattingFidelity"
+    "expected": "success"
   },
   {
     "id": "nvca-va-2025-to-2026",
@@ -249,7 +249,7 @@
       ],
       "sha256": "43c7e8b70daf21779253921143b6bc71419ec3b59dba1071469cdc5f557a7f8e"
     },
-    "expected": "proofFailure:acceptParagraphProperties,acceptParagraphTopology"
+    "expected": "success"
   },
   {
     "id": "cp-csa-full-v1-to-v2.1",
@@ -423,7 +423,7 @@
       ],
       "sha256": "a3edb3f57f97e9e88dc0028e04b5e05ef5ec60b2fda915c2b53bc2c86d24b5a8"
     },
-    "expected": "proofFailure:acceptText"
+    "expected": "success"
   },
   {
     "id": "nhs-subcontract-full-2024-to-2025",
@@ -503,7 +503,7 @@
       ],
       "sha256": "69f1ab342247d1ea64ed6f223dd9d1161e59d9b2038a7017de81e083a889beb9"
     },
-    "expected": "proofFailure:formattingFidelity"
+    "expected": "success"
   },
   {
     "id": "nhs-standard-contract-particulars-shorter-2024-to-2025",

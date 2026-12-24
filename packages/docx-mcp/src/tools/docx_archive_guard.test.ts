@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { createZipBuffer } from '@usejunior/docx-core';
+import { createZipBuffer } from '@usejunior/docx-core/testing';
 import { validateDocxArchiveSafety } from './docx_archive_guard.js';
 
 

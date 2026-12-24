@@ -1237,6 +1237,8 @@ function carriesGeneratedRevisionId(element: WmlElement, generatedRevisionIds: R
  * marker stays on the moved paragraph at a non-terminal endpoint and moves to
  * the stable predecessor at a terminal endpoint. The moved run content remains
  * inside `moveFrom`/`moveTo` ranges.
+ * A last paragraph that moves away past a differently formatted one keeps its
+ * own marks (#2022).
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
@@ -1318,6 +1320,13 @@ function normalizeTerminalWholeParagraphMoveOwnership(
         !canOwn(destinationTarget, destinationTarget === destination.paragraph ? destinationMarker : undefined)) {
       continue;
     }
+    // Accept All merges the predecessor into the removed last paragraph, and
+    // the merged paragraph takes the last one's properties. Where they differ
+    // the marks stay on the moved paragraph, as for a deleted last paragraph,
+    // so that the predecessor keeps its own (#2022). A w:pPrChange either
+    // already holds does not count: Accept All drops it before the merge.
+    if (source.terminal &&
+        paragraphPropertySignature(sourceTarget) !== paragraphPropertySignature(source.paragraph)) continue;
     replaceMarker(source, sourceMarker, sourceTarget, 'del');
     replaceMarker(destination, destinationMarker, destinationTarget, 'ins');
     containWholeParagraphMoveRange(root, source, 'From', relation.sourceRangeId, true, markers);

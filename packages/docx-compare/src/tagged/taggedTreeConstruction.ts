@@ -2,18 +2,12 @@ import type { WmlElement } from '@usejunior/docx-core';
 import {
   childElements,
   countOperation,
-  DEFAULT_MOVE_DETECTION_SETTINGS,
   findParagraphByBookmarkId,
   getParagraphRuns,
 } from '@usejunior/docx-core';
 import type { RevisionAttributionRange } from '../compare-types.js';
 import { getChangedPropertyNames } from '../propertyNaming.js';
 import { alignKeyedSequences } from '../textAlignment.js';
-import {
-  countWhitespaceWords,
-  normalizedWordSequence,
-  wordSequenceSimilarity,
-} from '../textSimilarity.js';
 import {
   allocateRevisionId,
   buildSectPrBaseSnapshot,
@@ -22,7 +16,7 @@ import {
   type RevisionIdState,
 } from '@usejunior/docx-core/revisions';
 import { computeNumberingIdentities, numberingListMembership } from './numberingIntegration.js';
-import { detectParagraphJoins } from './paragraphJoinDetection.js';
+import { detectParagraphJoins, type ParagraphJoinGroup } from './paragraphJoinDetection.js';
 import { rowShape } from './tableTopologyGuard.js';
 import { isBlockContainer } from './blockContainer.js';
 import {
@@ -37,13 +31,14 @@ import {
   type ContentPiece,
   type ContentToken,
 } from './runContent.js';
-import { contentChildren, isWordSaveMarker } from './wordSaveMarkers.js';
+import { contentChildren, isWordSaveId, isWordSaveMarker } from './wordSaveMarkers.js';
 import {
   isTableLevelPropertyElement,
   tableLevelPropertyOf,
 } from './tableLevelProperties.js';
 import {
   contentSignature,
+  elementSignature,
   PROPERTY_SCOPE_ELEMENT,
   revisionProvenance,
   subtreeSignature,
@@ -59,6 +54,8 @@ import {
   type TaggedNode,
 } from './taggedTree.js';
 import { recordDegradation } from '../degradations.js';
+import { GENERATED_NAME_PREFIX } from './bookmarkProjectionCompatibility.js';
+import { isTocParagraphStyle } from '../fieldComparisonSemantics.js';
 import { appendAll } from '@usejunior/docx-core';
 import { currentTimeBudget } from '../timeBudget.js';
 import { anchorLcsPairs, internKeys, preferenceIsUniform } from './anchorAlignment.js';
@@ -380,16 +377,6 @@ function tableGridDelta(original: WmlElement, revised: WmlElement): PropertyDelt
  */
 const MAX_RUN_ANCHOR_ALIGNMENT_CELLS = 4_000_000;
 
-/**
- * Assignment cells past which similarity moves are not searched. The
- * assignment over `s` unpaired source and `d` unpaired destination
- * paragraphs is a dense `s × (d + s)` table (one dummy column per source
- * row), held twice as Float64Array: 1,000,000 cells is 16 MB. Measuring the
- * score pairs `s × d` instead let 10,000 sources against one destination
- * allocate about 1.6 GB. Exact moves are still detected past the cap.
- */
-export const MAX_FUZZY_MOVE_ASSIGNMENT_CELLS = 1_000_000;
-
 /** Content that gap refinement can step over or re-align (#1022, #743). */
 const REFINABLE_GAP_MARKERS = new Set([
   'bookmarkStart', 'bookmarkEnd', 'commentRangeStart', 'commentRangeEnd',
@@ -407,7 +394,7 @@ function anchorPairs(
   originalKeys: Int32Array,
   revisedKeys: Int32Array,
   accept: ((i: number, j: number) => boolean) | undefined,
-  preferred?: (i: number, j: number) => boolean,
+  preferred?: (i: number, j: number) => number,
 ): Array<[number, number]> {
   if (preferred) return preferredAnchorPairs(originalKeys, revisedKeys, accept, preferred);
   return anchorLcsPairs(originalKeys, revisedKeys, accept);
@@ -415,23 +402,24 @@ function anchorPairs(
 
 /**
  * The longest anchor alignment, as {@link anchorPairs}, that among the
- * alignments of that length keeps the most `preferred` pairs. With no
- * preferred pair it is the alignment `anchorPairs` returns.
+ * alignments of that length meets the most preferences: `preferred` counts
+ * those a pair meets, at most two. With no preference met it is the alignment
+ * `anchorPairs` returns.
  */
 function preferredAnchorPairs(
   originalKeys: Int32Array,
   revisedKeys: Int32Array,
   accept: ((i: number, j: number) => boolean) | undefined,
-  preferred: (i: number, j: number) => boolean,
+  preferred: (i: number, j: number) => number,
 ): Array<[number, number]> {
   const originalLength = originalKeys.length;
   const revisedLength = revisedKeys.length;
   const anchors = (i: number, j: number): boolean =>
     originalKeys[i] === revisedKeys[j] && (accept ? accept(i, j) : true);
-  // A pair outweighs every preference: score = pairs * scale + preferred pairs.
-  const scale = Math.min(originalLength, revisedLength) + 1;
+  // A pair outweighs every preference: score = pairs * scale + preferences met.
+  const scale = 2 * Math.min(originalLength, revisedLength) + 1;
   const pairs = weightedLcsPairs(originalLength, revisedLength,
-    (i, j) => anchors(i, j) ? scale + (preferred(i, j) ? 1 : 0) : 0,
+    (i, j) => anchors(i, j) ? scale + preferred(i, j) : 0,
     'dp.preferredAnchorPairs');
   if (pairs) return pairs;
   recordDegradation('alignmentPreferenceCapped');
@@ -555,9 +543,221 @@ function contentConsistentRunAnchors(
   };
 }
 
-/** The instruction of the complex field that spans each sibling, by index. */
-function fieldContexts(elements: readonly WmlElement[]): Map<number, string> {
-  const contexts = new Map<number, string>();
+/** Whether two side-only siblings at the same place in an equal-count gap can be the same element, edited. */
+function samePositionIdentity(left: WmlElement, right: WmlElement): boolean {
+  return (left.namespaceURI ?? '') === (right.namespaceURI ?? '') &&
+    (left.localName ?? left.tagName) === (right.localName ?? right.tagName) &&
+    semanticAttributeSignature(left) === semanticAttributeSignature(right) &&
+    (contentChildren(left).length > 0 || contentChildren(right).length > 0) &&
+    canRecursivelyAlignContent(left, right) &&
+    (left.localName !== 'r' || (
+      left.textContent === right.textContent &&
+      left.getElementsByTagNameNS(
+        'http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'fldChar',
+      ).length === 0 &&
+      right.getElementsByTagNameNS(
+        'http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'fldChar',
+      ).length === 0 &&
+      left.getElementsByTagNameNS(
+        'http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'instrText',
+      ).length === 0 &&
+      right.getElementsByTagNameNS(
+        'http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'instrText',
+      ).length === 0
+    ));
+}
+
+/** Siblings of both documents from `originalStart`/`revisedStart` up to the ends, between two aligned pairs. */
+interface SiblingGap { originalStart: number; originalEnd: number; revisedStart: number; revisedEnd: number }
+interface FieldBoundary { index: number; type: 'begin' | 'end' }
+
+function fieldCharacterTypes(element: WmlElement): Array<string | null> {
+  return Array.from(element.getElementsByTagNameNS(WML_NAMESPACE, 'fldChar'), (field) =>
+    field.getAttributeNS(WML_NAMESPACE, 'fldCharType'));
+}
+
+/**
+ * The paragraph that opens a complex field the siblings from `start` to `end`
+ * do not close (`begin`), or closes one they do not open (`end`), when they
+ * cross exactly one field boundary. A boundary inside a table or block
+ * container is left to the comparison of that element's own children.
+ */
+function fieldBoundaryParagraph(siblings: readonly WmlElement[], start: number, end: number): FieldBoundary | undefined {
+  const open: number[] = [];
+  const closing: number[] = [];
+  for (let index = start; index < end; index++) {
+    for (const type of fieldCharacterTypes(siblings[index]!)) {
+      if (type === 'begin') open.push(index);
+      else if (type === 'end' && open.pop() === undefined) closing.push(index);
+    }
+  }
+  if (open.length + closing.length !== 1) return undefined;
+  const index = open[0] ?? closing[0]!;
+  return siblings[index]!.localName === 'p' ? { index, type: open.length ? 'begin' : 'end' } : undefined;
+}
+
+/** The sibling outside `start` to `end` that holds the other end of the field crossing that boundary. */
+function otherFieldEnd(
+  siblings: readonly WmlElement[], start: number, end: number, type: FieldBoundary['type'],
+): number | undefined {
+  const [step, opposite] = type === 'begin' ? [1, 'end'] : [-1, 'begin'];
+  let nested = 0;
+  for (let index = type === 'begin' ? end : start - 1; index >= 0 && index < siblings.length; index += step) {
+    const types = fieldCharacterTypes(siblings[index]!);
+    for (const found of type === 'begin' ? types : types.reverse()) {
+      if (found === type) nested++;
+      else if (found === opposite && nested-- === 0) return index;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Whether a paragraph's page number is read as its live field, which its style
+ * decides: once per style the paragraph has, or had before a tracked change.
+ */
+function contentsStyleReadings(paragraph: WmlElement): boolean[] {
+  const pPr = childElements(paragraph).find((child) => child.localName === 'pPr');
+  const previous = pPr && childElements(pPr).find((child) => child.localName === 'pPrChange');
+  const properties = [pPr, previous && childElements(previous).find((child) => child.localName === 'pPr')];
+  return properties.slice(0, previous ? 2 : 1).map((element) => isTocParagraphStyle(
+    element && childElements(element).find((child) => child.localName === 'pStyle')?.getAttributeNS(WML_NAMESPACE, 'val')));
+}
+
+/**
+ * Whether one redline paragraph can stand for both: as for any other pair, one
+ * pending mark insertion cannot be published for two marks that disagree. A
+ * paragraph with a page reference also needs one reading of it, since Reject
+ * All keeps the revised style when formatting is not compared.
+ */
+function canShareFieldParagraph(left: WmlElement, right: WmlElement, detectFormatChanges: boolean): boolean {
+  if (!canRecursivelyAlignContent(left, right)) return false;
+  const holdsPageReference = [left, right].some((paragraph) =>
+    Array.from(paragraph.getElementsByTagNameNS(WML_NAMESPACE, 'instrText'))
+      .some((instruction) => /PAGEREF/iu.test(instruction.textContent ?? '')));
+  if (!holdsPageReference) return true;
+  const [before, after] = [contentsStyleReadings(left), contentsStyleReadings(right)];
+  const uniform = (readings: readonly boolean[]): boolean => readings.every((reading) => reading === readings[0]);
+  return detectFormatChanges ? uniform(before) && uniform(after) : uniform([...before, ...after]);
+}
+
+/**
+ * The two paragraphs of `gap` that open, or close, one field, as the gap would
+ * pair them: not across a pair of `containers`, given by offset into the gap,
+ * since pairs stay in document order on both sides.
+ */
+function fieldBoundaryPair(
+  original: readonly WmlElement[],
+  revised: readonly WmlElement[],
+  gap: SiblingGap,
+  containers: ReadonlyArray<[number, number]>,
+  detectFormatChanges: boolean,
+): { left: number; right: number; type: FieldBoundary['type'] } | undefined {
+  const left = fieldBoundaryParagraph(original, gap.originalStart, gap.originalEnd);
+  const right = fieldBoundaryParagraph(revised, gap.revisedStart, gap.revisedEnd);
+  if (!left || !right || left.type !== right.type ||
+      !canShareFieldParagraph(original[left.index]!, revised[right.index]!, detectFormatChanges)) return undefined;
+  const crossed = containers.some(([i, j]) =>
+    (i < left.index - gap.originalStart) !== (j < right.index - gap.revisedStart));
+  return crossed ? undefined : { left: left.index, right: right.index, type: left.type };
+}
+
+/** The gap between two aligned pairs that holds both siblings, or undefined when no one gap does. */
+function gapAround(
+  anchors: ReadonlyArray<[number, number]>, left: number, right: number, originalLength: number, revisedLength: number,
+): SiblingGap | undefined {
+  const next = anchors.findIndex(([i, j]) => i >= left || j >= right);
+  const [originalEnd, revisedEnd] = next < 0 ? [originalLength, revisedLength] : anchors[next]!;
+  const previous = next < 0 ? anchors[anchors.length - 1] : anchors[next - 1];
+  const gap = { originalStart: previous ? previous[0] + 1 : 0, originalEnd, revisedStart: previous ? previous[1] + 1 : 0, revisedEnd };
+  return left >= gap.originalStart && left < originalEnd && right >= gap.revisedStart && right < revisedEnd ? gap : undefined;
+}
+
+/**
+ * The part of `gap` that holds both siblings once the gap is cut at its split
+ * and merged paragraphs, or undefined when no one part does.
+ */
+function partAround(
+  gap: SiblingGap, joins: ReadonlyArray<ParagraphJoinGroup>, left: number, right: number,
+): SiblingGap | undefined {
+  let { originalStart, revisedStart } = gap;
+  for (const join of [...joins, undefined]) {
+    const originalEnd = join ? gap.originalStart + join.originalStart : gap.originalEnd;
+    const revisedEnd = join ? gap.revisedStart + join.revisedStart : gap.revisedEnd;
+    if (left < originalEnd || right < revisedEnd) {
+      return left >= originalStart && left < originalEnd && right >= revisedStart && right < revisedEnd
+        ? { originalStart, originalEnd, revisedStart, revisedEnd }
+        : undefined;
+    }
+    if (join) {
+      originalStart = originalEnd + join.originalCount;
+      revisedStart = revisedEnd + join.revisedCount;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * `containers`, the pairs of a gap given by offset into it, plus the two
+ * paragraphs that open, or close, one field whose other end is paired too.
+ * Left unpaired, the redline holds a deleted and an inserted `begin` for one
+ * unrevised `end`. Each projection still nests, but Word pairs field
+ * characters across the whole redline before it resolves revisions, so its
+ * Reject All left the original contents table as text with the field code
+ * showing (#2017). Paired, the field stays one field and only what changed
+ * inside it is tracked.
+ *
+ * The other end is paired when `anchors`, the aligned siblings around the
+ * gaps, holds it, or when its own gap pairs it: by position from the start of
+ * an equal-count gap for as long as the siblings match, and by this same rule
+ * in what remains. `joinsIn` finds the split and merged paragraphs at which a
+ * gap is cut first; each part then pairs on its own. If it is tracked as deleted and inserted, so is this end.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+ */
+function withFieldBoundaryPair(
+  original: readonly WmlElement[],
+  revised: readonly WmlElement[],
+  gap: SiblingGap,
+  containers: Array<[number, number]>,
+  anchors: ReadonlyArray<[number, number]>,
+  detectFormatChanges: boolean,
+  joinsIn: (gap: SiblingGap) => ParagraphJoinGroup[],
+): Array<[number, number]> {
+  const boundary = fieldBoundaryPair(original, revised, gap, containers, detectFormatChanges);
+  if (!boundary) return containers;
+  const farLeft = otherFieldEnd(original, gap.originalStart, gap.originalEnd, boundary.type);
+  const farRight = otherFieldEnd(revised, gap.revisedStart, gap.revisedEnd, boundary.type);
+  if (farLeft === undefined || farRight === undefined) return containers;
+  const farIsPaired = (): boolean => {
+    if (!canShareFieldParagraph(original[farLeft]!, revised[farRight]!, detectFormatChanges)) return false;
+    if (anchors.some(([i, j]) => i === farLeft && j === farRight)) return true;
+    const whole = gapAround(anchors, farLeft, farRight, original.length, revised.length);
+    const far = whole && partAround(whole, joinsIn(whole), farLeft, farRight);
+    if (!far) return false;
+    if (far.originalEnd - far.originalStart === far.revisedEnd - far.revisedStart) {
+      while (far.originalStart < far.originalEnd &&
+          samePositionIdentity(original[far.originalStart]!, revised[far.revisedStart]!)) {
+        if (far.originalStart === farLeft || far.revisedStart === farRight) {
+          return far.originalStart === farLeft && far.revisedStart === farRight;
+        }
+        far.originalStart++;
+        far.revisedStart++;
+      }
+    }
+    const pair = fieldBoundaryPair(original, revised, far, blockContainerPairs(
+      original.slice(far.originalStart, far.originalEnd), revised.slice(far.revisedStart, far.revisedEnd),
+    ), detectFormatChanges);
+    return pair?.left === farLeft && pair.right === farRight;
+  };
+  if (!farIsPaired()) return containers;
+  const pair: [number, number] = [boundary.left - gap.originalStart, boundary.right - gap.revisedStart];
+  return [...containers, pair].sort(([a], [b]) => a - b);
+}
+
+/** The complex field that spans each sibling, by index: its instruction and the index it starts at. */
+function fieldContexts(elements: readonly WmlElement[]): Map<number, { instruction: string; start: number }> {
+  const contexts = new Map<number, { instruction: string; start: number }>();
   const stack: Array<{ start: number; instruction: string[]; separated: boolean }> = [];
   for (let index = 0; index < elements.length; index++) {
     const element = elements[index]!;
@@ -577,9 +777,9 @@ function fieldContexts(elements: readonly WmlElement[]): Map<number, string> {
       else if (type === 'separate' && stack.length > 0) stack[stack.length - 1]!.separated = true;
       else if (type === 'end' && stack.length > 0) {
         const completed = stack.pop()!;
-        const identity = completed.instruction.join('').trim().replace(/\s+/gu, ' ');
-        if (identity) for (let member = completed.start; member <= index; member++) {
-          contexts.set(member, identity);
+        const instruction = completed.instruction.join('').trim().replace(/\s+/gu, ' ');
+        if (instruction) for (let member = completed.start; member <= index; member++) {
+          contexts.set(member, { instruction, start: completed.start });
         }
       }
     }
@@ -598,7 +798,85 @@ export function siblingAlignmentKeys(
 ): string[] {
   const fields = fieldContexts(elements);
   return elements.map((element, index) =>
-    JSON.stringify([fields.get(index) ?? null, alignmentKey(element, numberingIdentities)]));
+    JSON.stringify([fields.get(index)?.instruction ?? null, alignmentKey(element, numberingIdentities)]));
+}
+
+/** Whether `element` is content of a paragraph, not a block of a body, cell or text box. */
+function isInsideParagraph(element: WmlElement | undefined): boolean {
+  for (let node = element?.parentNode as WmlElement | null | undefined; node; node = node.parentNode as WmlElement | null) {
+    if (node.localName === 'p') return true;
+    if (['body', 'tc', 'txbxContent'].includes(node.localName)) return false;
+  }
+  return false;
+}
+
+/**
+ * Which sibling pairs keep each field paired with one field, or undefined when
+ * `pairs` already does. Fields with the same instruction have the same keys, so
+ * where a paragraph refers twice to one clause, a revised field could keep the
+ * begin of one original field and the end of the next. Its result was then
+ * accepted into a second field without an instruction. Each field keeps the
+ * counterpart it shares the most siblings with.
+ *
+ * Only for siblings inside a paragraph: unchanged-run elision assumes that the
+ * keys alone decide the alignment of the body's paragraphs (#1740).
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+ */
+function oneFieldPerField(
+  original: readonly WmlElement[],
+  pairs: ReadonlyArray<[number, number]>,
+  originalFields: ReturnType<typeof fieldContexts>,
+  revisedFields: ReturnType<typeof fieldContexts>,
+): ((i: number, j: number) => boolean) | undefined {
+  if (originalFields.size === 0 || revisedFields.size === 0 || !isInsideParagraph(original[0])) return undefined;
+  const shared = new Map<string, { left: number; right: number; siblings: number }>();
+  for (const [i, j] of pairs) {
+    const left = originalFields.get(i)?.start;
+    const right = revisedFields.get(j)?.start;
+    if (left === undefined || right === undefined) continue;
+    const candidate = shared.get(`${left}:${right}`) ?? { left, right, siblings: 0 };
+    candidate.siblings++;
+    shared.set(`${left}:${right}`, candidate);
+  }
+  const counterpart = new Map<number, number>();
+  const taken = new Set<number>();
+  for (const { left, right } of [...shared.values()].sort((a, b) => b.siblings - a.siblings)) {
+    if (counterpart.has(left) || taken.has(right)) continue;
+    counterpart.set(left, right);
+    taken.add(right);
+  }
+  if (counterpart.size === shared.size) return undefined;
+  return (i, j) => counterpart.get(originalFields.get(i)?.start ?? -1) === revisedFields.get(j)?.start;
+}
+
+/**
+ * Whether a gap's deleted paragraphs must follow its inserted content. Accept
+ * All merges a deleted paragraph into the paragraph after it. Directly before
+ * an inserted table or content control there is none, and a paragraph whose
+ * text was in a hyperlink then stays as a blank line: Word and the acceptors
+ * keep it for the emptied link. Placed after the inserted block, the deleted
+ * paragraphs merge into the paragraph that follows the gap.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+ */
+function deletedLinksNeedFollowingParagraph(
+  deleted: readonly WmlElement[],
+  inserted: readonly WmlElement[],
+  nextOriginal: WmlElement | undefined,
+  nextRevised: WmlElement | undefined,
+): boolean {
+  const isParagraph = (element: WmlElement | undefined): boolean => element?.localName === 'p';
+  return inserted.length > 0 && ['tbl', 'sdt'].includes(inserted[0]!.localName) &&
+    deleted.length > 0 && deleted.every(isParagraph) &&
+    isParagraph(nextOriginal) && isParagraph(nextRevised) &&
+    deleted.some((paragraph) => paragraph.getElementsByTagNameNS(paragraph.namespaceURI!, 'hyperlink').length > 0);
+}
+
+/** Whether `element` is an empty paragraph that ends a section (`w:pPr/w:sectPr`). */
+function isEmptySectionEnd(element: WmlElement): boolean {
+  return element.localName === 'p' && !element.textContent && childElements(element).some((child) =>
+    child.localName === 'pPr' && childElements(child).some((property) => isSectionProperties(property)));
 }
 
 function lcsPairs(
@@ -607,6 +885,7 @@ function lcsPairs(
   originalNumberingIdentities: ReadonlyMap<WmlElement, string>,
   revisedNumberingIdentities: ReadonlyMap<WmlElement, string>,
   cellKeys?: { original: ReadonlyMap<WmlElement, string>; revised: ReadonlyMap<WmlElement, string> },
+  preferSectionBreaks = false,
 ): Array<[number, number]> {
   const originalFields = fieldContexts(original);
   const revisedFields = fieldContexts(revised);
@@ -616,32 +895,47 @@ function lcsPairs(
     numberingIdentities: ReadonlyMap<WmlElement, string>,
   ): string => JSON.stringify([field ?? null, alignmentKey(element, numberingIdentities)]);
   const originalKeys = original.map((element, index) => cellKeys?.original.get(element) ??
-    key(element, originalFields.get(index), originalNumberingIdentities));
+    key(element, originalFields.get(index)?.instruction, originalNumberingIdentities));
   const revisedKeys = revised.map((element, index) => cellKeys?.revised.get(element) ??
-    key(element, revisedFields.get(index), revisedNumberingIdentities));
+    key(element, revisedFields.get(index)?.instruction, revisedNumberingIdentities));
   const interned = internKeys(originalKeys, revisedKeys);
   // Keys hold only a paragraph's list and level. Among equally long
   // alignments, prefer pairing paragraphs that show the same list label, so
   // duplicate clauses ("[Reserved]") pair by number (#1253).
-  let preferred = originalNumberingIdentities.size > 0 && revisedNumberingIdentities.size > 0
-    ? (i: number, j: number): boolean => {
-      const identity = originalNumberingIdentities.get(original[i]!);
-      return identity !== undefined && identity === revisedNumberingIdentities.get(revised[j]!);
-    }
-    : undefined;
-  // A list-label preference that holds for every equal-key pair, or for
-  // none, cannot change the alignment.
-  const uniform = preferred !== undefined && preferenceIsUniform(interned.original, interned.revised, {
+  const labels = {
     original: original.map((element) => originalNumberingIdentities.get(element)),
     revised: revised.map((element) => revisedNumberingIdentities.get(element)),
-  });
-  if (uniform) preferred = undefined;
-  const textOnly = anchorPairs(interned.original, interned.revised, undefined, preferred);
+  };
+  // Every empty paragraph has the same key, so a blank line inserted in a
+  // section would pair with the empty paragraph that ends it, and the break be
+  // tracked as removed and added. With `preferSectionBreaks`, among equally
+  // long alignments, prefer those that pair no break with a blank line. As a
+  // preference and not part of the key, this never shortens the alignment.
+  // Every other pair counts alike: leaving text out would favor pairing blank
+  // lines over pairing text.
+  const roles = {
+    original: original.map((element) => isEmptySectionEnd(element) ? 'section end' : 'other'),
+    revised: revised.map((element) => isEmptySectionEnd(element) ? 'section end' : 'other'),
+  };
+  // A preference that holds for every equal-key pair, or for none, cannot
+  // change the alignment.
+  const preferences = [labels, ...(preferSectionBreaks ? [roles] : [])].filter((values) =>
+    !preferenceIsUniform(interned.original, interned.revised, values));
+  const preferred = preferences.length === 0 ? undefined : (i: number, j: number): number =>
+    preferences.filter((values) => values.original[i] !== undefined && values.original[i] === values.revised[j]).length;
+  const align = (accept?: (i: number, j: number) => boolean): Array<[number, number]> => {
+    const pairs = anchorPairs(interned.original, interned.revised, accept, preferred);
+    const sameField = oneFieldPerField(original, pairs, originalFields, revisedFields);
+    return sameField
+      ? anchorPairs(interned.original, interned.revised, (i, j) => sameField(i, j) && (!accept || accept(i, j)), preferred)
+      : pairs;
+  };
+  const textOnly = align();
   const consistentAnchor = contentConsistentRunAnchors(original, revised);
   // When every anchor is consistent, as with no self-contained run on either
   // side, the second alignment would repeat the first.
   if (!consistentAnchor || textOnly.every(([i, j]) => consistentAnchor(i, j))) return textOnly;
-  const consistent = anchorPairs(interned.original, interned.revised, consistentAnchor, preferred);
+  const consistent = align(consistentAnchor);
   // Use the text-consistent anchors only when every gap they change can be
   // re-aligned by gap refinement; otherwise a rejected anchor would turn
   // unchanged structural content into a delete-plus-insert.
@@ -1035,16 +1329,12 @@ export interface TaggedTreeConstructionOptions {
    * with (#1740).
    */
   onBodyAlignmentKeys?: (original: readonly string[], revised: readonly string[]) => void;
+  /** Among equally long alignments, prefer those that pair no section break with a blank line. */
+  preferSectionBreaks?: boolean;
   /** Emit direct-formatting revisions. Default: true. */
   detectFormatChanges?: boolean;
   /** Classify equal-content side-only nodes as moves. Default: true. */
   detectMoves?: boolean;
-  /** Minimum fuzzy word-set score. Default: 0.8. */
-  moveSimilarityThreshold?: number;
-  /** Minimum words on both fuzzy candidates. Default: 5. */
-  moveMinimumWordCount?: number;
-  /** Fold case while scoring fuzzy candidates. Default: true. */
-  caseInsensitiveMove?: boolean;
   /** Enable rendered numbering identities during tagged alignment. Default: true. */
   numberingEnabled?: boolean;
   /** Original package numbering definitions used only for virtual alignment identity. */
@@ -1064,20 +1354,14 @@ export interface TaggedTreeConstructionOptions {
    * that does.
    */
   revisionIds?: RevisionIdState;
-  /** @internal Fuzzy-move assignment-cell cap. Default: MAX_FUZZY_MOVE_ASSIGNMENT_CELLS. */
-  maxFuzzyMoveAssignmentCells?: number;
 }
 
 type ResolvedTaggedTreeConstructionOptions = Required<Pick<
   TaggedTreeConstructionOptions,
   | 'detectFormatChanges'
   | 'detectMoves'
-  | 'moveSimilarityThreshold'
-  | 'moveMinimumWordCount'
-  | 'caseInsensitiveMove'
   | 'revisionAttributionRanges'
-  | 'maxFuzzyMoveAssignmentCells'
->> & Pick<TaggedTreeConstructionOptions, 'onBodyAlignmentKeys'>;
+>> & Pick<TaggedTreeConstructionOptions, 'onBodyAlignmentKeys' | 'preferSectionBreaks'>;
 
 function constructBoth(
   original: WmlElement,
@@ -1119,6 +1403,7 @@ function constructBoth(
     originalNumberingIdentities,
     revisedNumberingIdentities,
     cellKeys,
+    options.preferSectionBreaks,
   );
   const children: TaggedNode[] = [];
   const emitAlignedPair = (left: WmlElement, right: WmlElement): void => {
@@ -1142,6 +1427,16 @@ function constructBoth(
       revisedNumberingIdentities,
     ));
   };
+  // A split or merge pairs one paragraph with several. It is recorded as a
+  // relation over the side-only members (#873); markdoc attribution ranges
+  // keep the plain path because their provenance is node-based.
+  const joinsIn = (gap: SiblingGap): ParagraphJoinGroup[] => options.revisionAttributionRanges.length > 0
+    ? []
+    : detectParagraphJoins(
+      originalChildren.slice(gap.originalStart, gap.originalEnd),
+      revisedChildren.slice(gap.revisedStart, gap.revisedEnd),
+      (left, right) => constructBoth(left, right, options, originalNumberingIdentities, revisedNumberingIdentities),
+    );
   const emitPlainGap = (originalEnd: number, revisedEnd: number): void => {
     // Content-control property elements are singletons under w:sdt, so pair
     // them by name whatever the gap lengths: an added w:sdtEndPr must not turn
@@ -1163,27 +1458,6 @@ function constructBoth(
       ...originalChildren.slice(oi, originalEnd),
       ...revisedChildren.slice(ri, revisedEnd),
     ].some((element) => isTableRow(element) && isLegacyRow(element));
-    const samePositionIdentity = (left: WmlElement, right: WmlElement): boolean =>
-      (left.namespaceURI ?? '') === (right.namespaceURI ?? '') &&
-      (left.localName ?? left.tagName) === (right.localName ?? right.tagName) &&
-      semanticAttributeSignature(left) === semanticAttributeSignature(right) &&
-      (contentChildren(left).length > 0 || contentChildren(right).length > 0) &&
-      canRecursivelyAlignContent(left, right) &&
-      (left.localName !== 'r' || (
-        left.textContent === right.textContent &&
-        left.getElementsByTagNameNS(
-          'http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'fldChar',
-        ).length === 0 &&
-        right.getElementsByTagNameNS(
-          'http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'fldChar',
-        ).length === 0 &&
-        left.getElementsByTagNameNS(
-          'http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'instrText',
-        ).length === 0 &&
-        right.getElementsByTagNameNS(
-          'http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'instrText',
-        ).length === 0
-      ));
     // Rows with the same skeleton never pair by position alone: in an
     // equal-count gap they pair through the gap's similarity pairing, so one
     // confident edit beside an inserted row is not split into two mediocre
@@ -1261,13 +1535,22 @@ function constructBoth(
     // gap matcher: that interleaves one source field with multiple revised
     // fields and produces projection-invalid partial complexes. A gap holding
     // a field, whole or in part, pairs only its same-identity block
-    // containers (#1459), each diffed child by child through this same guard.
+    // containers (#1459), each diffed child by child through this same guard,
+    // and the two paragraphs that open or close one shared field.
     // A field crossing a container boundary is then tracked as the deletion
     // and insertion of the paragraphs holding its halves, which the
     // serializer keeps deleted as one field (#1462), and the container is
     // not churned whole around it.
     const similarityPairs = gapElements.some((element) => !fieldsCompleteWithin(element) || holdsFieldControl(element))
-      ? blockContainerPairs(originalGap, revisedGap)
+      ? withFieldBoundaryPair(
+        originalChildren,
+        revisedChildren,
+        { originalStart: gapOriginalStart, originalEnd, revisedStart: gapRevisedStart, revisedEnd },
+        blockContainerPairs(originalGap, revisedGap),
+        pairs,
+        options.detectFormatChanges ?? true,
+        joinsIn,
+      )
       : similarParagraphPairs(
         originalGap,
         revisedGap,
@@ -1308,8 +1591,12 @@ function constructBoth(
         const type = fieldChar.getAttributeNS(W, 'fldCharType');
         return sum + (type === 'begin' ? 1 : type === 'end' ? -1 : 0);
       }, 0), 0);
-    const insertedFirst = fieldDepth(originalChildren.slice(oi, originalEnd)) > 0
-      && fieldDepth(revisedChildren.slice(ri, revisedEnd)) < 0;
+    const deletedDepth = fieldDepth(originalChildren.slice(oi, originalEnd));
+    const insertedDepth = fieldDepth(revisedChildren.slice(ri, revisedEnd));
+    const insertedFirst = (deletedDepth > 0 && insertedDepth < 0)
+      || (deletedDepth === 0 && insertedDepth === 0 && deletedLinksNeedFollowingParagraph(
+        originalChildren.slice(oi, originalEnd), revisedChildren.slice(ri, revisedEnd),
+        originalChildren[originalEnd], revisedChildren[revisedEnd]));
     if (insertedFirst) {
       while (ri < revisedEnd) children.push({ tag: 'revised', node: revisedChildren[ri++]!, children: [], opaque: true });
     }
@@ -1317,16 +1604,7 @@ function constructBoth(
     while (ri < revisedEnd) children.push({ tag: 'revised', node: revisedChildren[ri++]!, children: [], opaque: true });
   };
   const emitGap = (originalEnd: number, revisedEnd: number): void => {
-    // A split or merge pairs one paragraph with several. Record it as a
-    // relation over the side-only members (#873); markdoc attribution ranges
-    // keep the plain path because their provenance is node-based.
-    const joins = options.revisionAttributionRanges.length > 0
-      ? []
-      : detectParagraphJoins(
-        originalChildren.slice(oi, originalEnd),
-        revisedChildren.slice(ri, revisedEnd),
-        (left, right) => constructBoth(left, right, options, originalNumberingIdentities, revisedNumberingIdentities),
-      );
+    const joins = joinsIn({ originalStart: oi, originalEnd, revisedStart: ri, revisedEnd });
     const gapOriginalStart = oi;
     const gapRevisedStart = ri;
     for (const group of joins) {
@@ -1524,7 +1802,6 @@ function collectSideOnly(
 
 interface TaggedMoveCandidate<T extends OriginalNode | RevisedNode> {
   node: T;
-  text: string;
   order: number;
   paragraphOwner?: BothNode;
 }
@@ -1594,7 +1871,6 @@ function moveCandidates<T extends OriginalNode | RevisedNode>(
     if (candidates.some((candidate) => candidate.node.node.contains(node.node))) return;
     candidates.push({
       node,
-      text: node.node.textContent ?? '',
       order,
       paragraphOwner,
     });
@@ -1622,199 +1898,78 @@ function collectMoveCandidates(tree: TaggedNode): {
   };
 }
 
-/**
- * @internal Deterministic maximum-weight matcher used by tagged fuzzy moves.
- *
- * Maximum-weight bipartite assignment; among maximum-weight assignments, the
- * one with the smallest sum of document-order ranks (`row * columns + column`).
- * Costs are exact integer pairs (primary: the negated score quantized to
- * 1e-9, secondary: the rank) compared lexicographically, so a tie-break can
- * never outweigh a real score difference. A float epsilon did: its rank term
- * grew with the matrix and passed the pairing margin at about a million cells.
- */
-export function globallyPairCandidates(
-  scores: ReadonlyArray<ReadonlyArray<number | undefined>>,
-): Array<[number, number]> {
-  const originalColumnCount = scores[0]?.length ?? 0;
-  // A row or column with no eligible score always takes a zero-cost dummy
-  // column, so dropping it leaves the optimum unchanged and keeps the solver
-  // proportional to the candidates that can actually pair.
-  const activeRows = scores.flatMap((row, index) =>
-    row.some((score) => score !== undefined) ? [index] : []);
-  const activeColumns = Array.from({ length: originalColumnCount }, (_, index) => index)
-    .filter((column) => scores.some((row) => row[column] !== undefined));
-  const rowCount = activeRows.length;
-  const realColumnCount = activeColumns.length;
-  if (rowCount === 0 || realColumnCount === 0) return [];
-  const columnCount = realColumnCount + rowCount;
-  countOperation('assignment.globallyPairCandidates.cells', rowCount * columnCount);
-  const budget = currentTimeBudget();
-  // Primary units: 1e-9 of a score. An eligible pair beats a dummy column by
-  // PAIRING_MARGIN even at score 0; an ineligible one costs more than any pair.
-  const SCALE = 1e9;
-  const PAIRING_MARGIN = 100;
-  const INELIGIBLE = SCALE;
-  const costPrimary = new Float64Array((rowCount + 1) * (columnCount + 1));
-  const costSecondary = new Float64Array((rowCount + 1) * (columnCount + 1));
-  for (let row = 1; row <= rowCount; row++) {
-    budget.check('assignment.globallyPairCandidates');
-    const originalRow = activeRows[row - 1]!;
-    for (let column = 1; column <= realColumnCount; column++) {
-      const originalColumn = activeColumns[column - 1]!;
-      const score = scores[originalRow]?.[originalColumn];
-      const at = row * (columnCount + 1) + column;
-      if (score === undefined) {
-        costPrimary[at] = INELIGIBLE;
-      } else {
-        costPrimary[at] = -(Math.round(score * SCALE) + PAIRING_MARGIN);
-        costSecondary[at] = originalRow * originalColumnCount + originalColumn;
-      }
-    }
-  }
-  const uP = new Float64Array(rowCount + 1);
-  const uS = new Float64Array(rowCount + 1);
-  const vP = new Float64Array(columnCount + 1);
-  const vS = new Float64Array(columnCount + 1);
-  const matchedRow = new Int32Array(columnCount + 1);
-  const previousColumn = new Int32Array(columnCount + 1);
-  const minimumP = new Float64Array(columnCount + 1);
-  const minimumS = new Float64Array(columnCount + 1);
-  const used = new Uint8Array(columnCount + 1);
-  const less = (aP: number, aS: number, bP: number, bS: number): boolean => aP < bP || (aP === bP && aS < bS);
-  for (let row = 1; row <= rowCount; row++) {
-    matchedRow[0] = row;
-    let column0 = 0;
-    minimumP.fill(Number.POSITIVE_INFINITY);
-    minimumS.fill(Number.POSITIVE_INFINITY);
-    used.fill(0);
-    do {
-      used[column0] = 1;
-      const activeRow = matchedRow[column0]!;
-      let deltaP = Number.POSITIVE_INFINITY;
-      let deltaS = Number.POSITIVE_INFINITY;
-      let column1 = 0;
-      const base = activeRow * (columnCount + 1);
-      for (let column = 1; column <= columnCount; column++) {
-        if (used[column]) continue;
-        const currentP = costPrimary[base + column]! - uP[activeRow]! - vP[column]!;
-        const currentS = costSecondary[base + column]! - uS[activeRow]! - vS[column]!;
-        if (less(currentP, currentS, minimumP[column]!, minimumS[column]!)) {
-          minimumP[column] = currentP;
-          minimumS[column] = currentS;
-          previousColumn[column] = column0;
-        }
-        if (less(minimumP[column]!, minimumS[column]!, deltaP, deltaS)) {
-          deltaP = minimumP[column]!;
-          deltaS = minimumS[column]!;
-          column1 = column;
-        }
-      }
-      for (let column = 0; column <= columnCount; column++) {
-        if (used[column]) {
-          const assignedRow = matchedRow[column]!;
-          uP[assignedRow] = uP[assignedRow]! + deltaP;
-          uS[assignedRow] = uS[assignedRow]! + deltaS;
-          vP[column] = vP[column]! - deltaP;
-          vS[column] = vS[column]! - deltaS;
-        } else {
-          minimumP[column] = minimumP[column]! - deltaP;
-          minimumS[column] = minimumS[column]! - deltaS;
-        }
-      }
-      column0 = column1;
-    } while (matchedRow[column0] !== 0);
-    do {
-      const column1 = previousColumn[column0]!;
-      matchedRow[column0] = matchedRow[column1]!;
-      column0 = column1;
-    } while (column0 !== 0);
-  }
-  return Array.from(matchedRow).flatMap((row, column) => {
-    if (row === 0 || column === 0 || column > realColumnCount) return [];
-    const pair: [number, number] = [activeRows[row - 1]!, activeColumns[column - 1]!];
-    return scores[pair[0]]?.[pair[1]] !== undefined ? [pair] : [];
-  })
-    .sort(([left], [right]) => left - right);
+/** A moved element's signature, and the bookmark names it defines. */
+interface MoveContent {
+  signature: string;
+  bookmarkNames: string[];
 }
 
+/**
+ * What decides whether two places hold the same content. The ids Word writes
+ * on save and the ids of bookmarks do not. Bookmark names are kept apart: the
+ * comparison renames an original-side bookmark that would appear twice in the
+ * redline, and Word keeps the source's own bookmarks when it undoes a move. A
+ * link's target does count, renamed or not, because Word puts the
+ * destination's link back at the source.
+ *
+ * The parts are joined flat, each element with its number of children.
+ * Quoting them inside one another would double every quote at each level and
+ * exhaust memory on a drawing or an equation.
+ */
+function moveContent(element: WmlElement): MoveContent {
+  const parts: string[] = [];
+  const bookmarkNames: string[] = [];
+  const read = (current: WmlElement): void => {
+    const bookmark = current.namespaceURI === WML_NAMESPACE &&
+      (current.localName === 'bookmarkStart' || current.localName === 'bookmarkEnd');
+    if (bookmark) bookmarkNames.push(current.getAttributeNS(WML_NAMESPACE, 'name') ?? '');
+    const children = contentChildren(current);
+    parts.push(elementSignature(current, (attribute) => isWordSaveId(attribute) ||
+      (bookmark && attribute.namespaceURI === WML_NAMESPACE && ['id', 'name'].includes(attribute.localName))),
+    String(children.length));
+    children.forEach(read);
+  };
+  read(element);
+  return { signature: parts.join('\u0001'), bookmarkNames };
+}
+
+/** Whether the source's bookmark names are the destination's, or were renamed by the comparison. */
+function sameBookmarkNames(source: readonly string[], destination: readonly string[]): boolean {
+  return source.every((name, index) => name === destination[index] || name.startsWith(GENERATED_NAME_PREFIX));
+}
+
+/**
+ * Pair side-only content that the other side holds unchanged elsewhere.
+ *
+ * Only identical content and formatting is a move. Word undoes a move by
+ * putting the destination's content back at the source, so an edited or
+ * reformatted move would keep the revised wording or formatting after Reject
+ * All (#2019). That content is tracked as a deletion and an insertion.
+ */
 function classifyMoves(
   tree: TaggedNode,
   allocateRangeId: () => number,
-  settings: Required<Pick<
-    TaggedTreeConstructionOptions,
-    'moveSimilarityThreshold' | 'moveMinimumWordCount' | 'caseInsensitiveMove' | 'maxFuzzyMoveAssignmentCells'
-  >>,
 ): TaggedMoveRelation[] {
   const { originals: originalCandidates, revised: revisedCandidates } =
     collectMoveCandidates(tree);
-  const revisedBySignature = new Map<string, Array<TaggedMoveCandidate<RevisedNode>>>();
+  const revisedBySignature = new Map<string, Array<TaggedMoveCandidate<RevisedNode> & { bookmarkNames: string[] }>>();
   for (const candidate of revisedCandidates) {
-    const signature = contentSignature(candidate.node.node);
+    const { signature, bookmarkNames } = moveContent(candidate.node.node);
     const bucket = revisedBySignature.get(signature) ?? [];
-    bucket.push(candidate);
+    bucket.push({ ...candidate, bookmarkNames });
     revisedBySignature.set(signature, bucket);
   }
   const relations: TaggedMoveRelation[] = [];
-  const bound = new Set<TaggedNode>();
   for (const source of originalCandidates) {
-    const bucket = revisedBySignature.get(contentSignature(source.node.node));
+    const { signature, bookmarkNames } = moveContent(source.node.node);
+    const bucket = revisedBySignature.get(signature);
     const destinationIndex = bucket?.findIndex((candidate) =>
-      !source.paragraphOwner || candidate.paragraphOwner !== source.paragraphOwner);
+      (!source.paragraphOwner || candidate.paragraphOwner !== source.paragraphOwner) &&
+      sameBookmarkNames(bookmarkNames, candidate.bookmarkNames));
     const destination = destinationIndex === undefined || destinationIndex < 0
       ? undefined
       : bucket?.splice(destinationIndex, 1)[0];
     if (!destination) continue;
-    relations.push({
-      source: source.node,
-      destination: destination.node,
-      name: `taggedMove${relations.length + 1}`,
-      sourceRangeId: allocateRangeId(),
-      destinationRangeId: allocateRangeId(),
-    });
-    bound.add(source.node);
-    bound.add(destination.node);
-  }
-  // Only content the in-order alignment leaves unpaired can move by
-  // similarity (#1498). Side-only content inside a paragraph that pairs in
-  // sequence is an in-place edit of that paragraph: fuzzily pairing it with
-  // another paragraph's edit turns two word-level edits into whole-run
-  // moveFrom/moveTo pairs even when nothing was reordered. Identical content
-  // relocated between paired paragraphs still moves through the exact pass.
-  const residualOriginals = originalCandidates.filter((candidate) =>
-    !candidate.paragraphOwner &&
-    !bound.has(candidate.node) && countWhitespaceWords(candidate.text) >= settings.moveMinimumWordCount);
-  const residualRevised = revisedCandidates.filter((candidate) =>
-    !candidate.paragraphOwner &&
-    !bound.has(candidate.node) && countWhitespaceWords(candidate.text) >= settings.moveMinimumWordCount);
-  // The assignment table is residualOriginals × (residualRevised +
-  // residualOriginals) cells (one dummy column per source row), and the
-  // score matrix is smaller; past the cap only the exact moves found above
-  // are kept (plan Step 4.5).
-  if (residualOriginals.length * (residualRevised.length + residualOriginals.length) > settings.maxFuzzyMoveAssignmentCells) {
-    countOperation('cap.fuzzyMoveCandidates');
-    recordDegradation('fuzzyMoveCandidatesCapped');
-    return relations;
-  }
-  const originalSequences = residualOriginals.map((candidate) =>
-    normalizedWordSequence(candidate.text, settings.caseInsensitiveMove));
-  const revisedSequences = residualRevised.map((candidate) =>
-    normalizedWordSequence(candidate.text, settings.caseInsensitiveMove));
-  // The two sides of a move must resemble each other as spans (#1498): word
-  // sets alone let a short phrase pair with any long paragraph that shares
-  // its vocabulary, or two clauses built from the same words in another
-  // order.
-  const scores = residualOriginals.map((_source, sourceIndex) => residualRevised.map((_destination, destinationIndex) => {
-    const score = wordSequenceSimilarity(
-      originalSequences[sourceIndex]!,
-      revisedSequences[destinationIndex]!,
-      settings.moveSimilarityThreshold,
-    );
-    return score >= settings.moveSimilarityThreshold ? score : undefined;
-  }));
-  for (const [sourceIndex, destinationIndex] of globallyPairCandidates(scores)
-    .sort(([left], [right]) => left - right)) {
-    const source = residualOriginals[sourceIndex]!;
-    const destination = residualRevised[destinationIndex]!;
     relations.push({
       source: source.node,
       destination: destination.node,
@@ -1845,15 +2000,9 @@ export function constructTaggedTree(
   const settings: ResolvedTaggedTreeConstructionOptions = {
     detectFormatChanges: options.detectFormatChanges ?? true,
     detectMoves: options.detectMoves ?? true,
-    moveSimilarityThreshold:
-      options.moveSimilarityThreshold ?? DEFAULT_MOVE_DETECTION_SETTINGS.moveSimilarityThreshold,
-    moveMinimumWordCount:
-      options.moveMinimumWordCount ?? DEFAULT_MOVE_DETECTION_SETTINGS.moveMinimumWordCount,
-    caseInsensitiveMove:
-      options.caseInsensitiveMove ?? DEFAULT_MOVE_DETECTION_SETTINGS.caseInsensitiveMove,
     revisionAttributionRanges: options.revisionAttributionRanges ?? [],
-    maxFuzzyMoveAssignmentCells: options.maxFuzzyMoveAssignmentCells ?? MAX_FUZZY_MOVE_ASSIGNMENT_CELLS,
     onBodyAlignmentKeys: options.onBodyAlignmentKeys,
+    preferSectionBreaks: options.preferSectionBreaks,
   };
   const numberingEnabled = options.numberingEnabled ?? true;
   const originalNumberingIdentities = computeNumberingIdentities(
@@ -1884,7 +2033,7 @@ export function constructTaggedTree(
   }
   const ids = revisionIds;
   const moves = settings.detectMoves
-    ? classifyMoves(tree, () => allocateRevisionId(ids), settings)
+    ? classifyMoves(tree, () => allocateRevisionId(ids))
     : [];
   const moveViolations = verifyMoveRelations(moves, tree);
   if (moveViolations.length > 0) throw new Error(`constructed move relation is invalid: ${moveViolations[0]!.detail}`);

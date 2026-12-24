@@ -1,5 +1,129 @@
 # Changelog
 
+## Unreleased
+
+If an import fails after you upgrade from 0.30.0, search for the name in
+[Names and import paths removed since 0.30.0](docs/removed-exports.md). It
+lists every name that left a published entry, with what to use instead or
+"no replacement". If you only run the MCP server or the command-line
+tools, you have nothing to change.
+
+- **Breaking change** — import only from the paths that a package lists in
+  its `exports`. A file path such as `@usejunior/docx-core/dist/index.js`
+  now fails with `ERR_PACKAGE_PATH_NOT_EXPORTED`. `docx-core` had allowed
+  every path under `dist/`; `docx-mcp`, `docx-markdoc`, `odf-core` and
+  `google-docs-core` had no `exports` and allowed every file. No name left
+  the root of the last four, so import from there. For `docx-core`, the
+  page says where each name is now, or that it is gone. (#1997, #2016)
+- **Breaking change** — the root of `@usejunior/docx-core` exports 438
+  names instead of 834. 30 of the 396 removed names are in
+  `@usejunior/docx-core/revisions`: change only the import path. Most
+  functions that edited a parsed XML `Document`, such as `addComment` and
+  `acceptChanges`, are methods of a loaded `DocxDocument`. Most
+  WordprocessingML name constants, XML helpers and older list-number
+  functions have no direct replacement. `@usejunior/docx-core/node` lost
+  the same names and four more. (#2005, #2009)
+- **Breaking change** — the root of `@usejunior/docx-compare` no longer
+  exports 52 of its 96 names. To tell comparison errors apart, use
+  `comparisonErrorInfo(error)?.code` or `?.family` instead of `instanceof`
+  with a specific error class. It returns `undefined` for other errors.
+  `ComparisonError` and `DocumentTooLargeError` stay. Text and similarity
+  helpers have no replacement. (#2012)
+- **Breaking change** — eight test helpers are gone and have no
+  replacement. `buildSyntheticDocx`, `buildDocxFromParts`,
+  `SyntheticDocxOptions` and `DocxPartsOptions` were in the root of
+  `@usejunior/docx-core` and in `@usejunior/docx-core/node`.
+  `resolveSoffice`, `probeSofficeUsable`, `runLibreOfficeOracle` and
+  `OracleJob` were only in the Node.js build: they are the four more names
+  above. To create a document, use `generateDocx`. (#2005)
+- **Breaking change (TypeScript)** — `UnrepresentedChange.scope` in
+  `@usejunior/docx-compare` has a new value, `noteSeparator`. A `switch`
+  that must handle every scope no longer type-checks until it handles this
+  one. The value is for a footnote or endnote separator, continuation
+  separator or continuation notice that Reject All does not restore. Such
+  a change is now listed in `unrepresentedChanges`, with its part and type
+  in the new `noteSeparator` field (`UnrepresentedNoteSeparatorChange`).
+  The MCP tool and the command-line tools print a warning for it. Before,
+  nothing reported it. (#2014)
+- **Breaking change (TypeScript)** — `UnrepresentedStyleChange.type` in
+  `@usejunior/docx-compare` has a new value, `documentDefaults`. It is for
+  changed default formatting, such as the default font size
+  (`w:docDefaults`), which is now listed in `unrepresentedChanges` with an
+  empty `styleId`. A changed indent or number format in a list definition
+  is listed too, with the scope `numbering`. Redlines no longer carry
+  tracked changes for either: Word's Reject All ignored them, and
+  LibreOffice crashed on the document. The statistic
+  `numberingLevelChanges` is now always 0. (#2040)
+- **Breaking change** — a text edit inside a data-bound content control now
+  fails with `DATA_BOUND_CONTENT_CONTROL` and leaves the document as it was.
+  Before, the edit was reported as done, but Word replaced it with the bound
+  value when it opened the file, tracked changes included. The error names
+  the control. In a batch, no step is applied. You can still change the
+  formatting inside such a control and the text around it. (#1810)
+- You can compare two documents from code with only
+  `@usejunior/safe-docx` installed: import `compareDocuments` from
+  `@usejunior/safe-docx/compare`. It does not start the MCP server. The
+  entry also exports `comparisonErrorInfo`, `ComparisonError`,
+  `DocumentTooLargeError` and the types of the options and the result.
+  (#2021)
+- The npm packages no longer contain source maps, TypeScript build caches
+  or compiled test helpers. The source maps pointed to files that were
+  never shipped. (#2005, #2025)
+- Comparison no longer refuses two documents because Word renumbered the
+  reference to a header or footer that did not change. A link in a header
+  or footer whose address changed while its text stayed the same is now
+  listed in `unrepresentedChanges`, with the scope `header` or `footer`.
+  Reject All keeps the new address. (#2008)
+- A deleted footnote or endnote keeps its text in the redline when the
+  other document uses the note's id for a separator, continuation
+  separator or continuation notice. Before, the text was lost and nothing
+  reported it. If a note reference in the redline would still lead to such
+  an entry in place of a note's text, the comparison is refused with
+  `ANCILLARY_STORY_UNSAFE`. The known case is an original whose notes part
+  cannot be read. A reference that led to no note in its own document is
+  not refused. (#2010)
+- A paragraph that was moved and also changed, in text or in formatting,
+  now shows as deleted in one place and inserted in the other. Only
+  unchanged content is tracked as a move. Before, an edited move was
+  tracked as a move, and Word's Reject All put the paragraph back in its
+  old place with the revised wording. The statistics `moves`,
+  `movedParagraphs`, `moveFromRanges` and `moveToRanges` are lower for
+  such documents, and `insertions` and `deletions` are higher. The warning
+  `fuzzyMoveCandidatesCapped` stays in the types and is no longer
+  reported. (#2023)
+- Comparison now returns a redline for more documents that it used to
+  refuse. Text and paragraph structure are still checked against both
+  inputs after Accept All and Reject All.
+  - After Reject All, a paragraph's formatting and a section's settings,
+    such as a header or the page size, both differ from the original.
+    Each difference is listed in `unrepresentedChanges`. (#2018)
+  - The last paragraph moved past one with different formatting. (#2024)
+  - A content control or table replaced paragraphs that hold links, such
+    as an older contents table, or a content control that holds links was
+    removed. (#2034)
+  - A section was added or removed, and a header or footer with a text box
+    differs only in the ids Word writes on each save. (#2038)
+  - A blank line was added before a section break. (#2039)
+- A cross-reference keeps its code and its result when the same clause is
+  referred to twice in a paragraph and one reference is removed or edited.
+  Before, Accept All could leave both references broken. (#2031)
+- A contents table that was rebuilt with an entry added or removed stays
+  one field in the redline. Before, Word's Reject All could turn the
+  original table into plain text with its field code showing, and nothing
+  reported it. Some such documents were refused; they now return a
+  redline. A field whose other end also changed can still be split.
+  (#2036)
+- Comparing documents with deeply nested tables or content controls no
+  longer stops the Node process with an out-of-memory error. Tables
+  nested 14 deep were enough. (#2043)
+- An edit, comment or footnote next to a text box or shape in the same
+  paragraph works with tracking on. Before, it was refused with
+  `REVISION_FIDELITY_VIOLATION`. With tracking off, the saved file had a
+  second copy of the text box, or lost it when the edit covered text on
+  both sides, and a footnote could land after the wrong word. (#2000)
+- An edit next to an emoji in the same paragraph works. Before, it was
+  refused with `REPLACE_POSTCONDITION_FAILED`. (#2000)
+
 ## 0.30.0
 
 - **Breaking change (TypeScript)** — in `@usejunior/docx-core`,

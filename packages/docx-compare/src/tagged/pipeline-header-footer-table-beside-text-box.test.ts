@@ -686,7 +686,7 @@ reader('LibreOffice accepts and rejects a header or footer table row beside a te
     // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
     // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
     test(`shows the revised rows and box after Accept All and the original after Reject All for ${besideCase.name} in a ${kind}`, async () => {
-      const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
+      const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
       const original = await storyPackage('Body draft', kind, besideBoxStory('DrawingML', besideCase.original));
       const revised = await storyPackage('Body final', kind, besideBoxStory('DrawingML', besideCase.revised));
       const { document } = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);

@@ -87,22 +87,25 @@ export const SLOTS: readonly PropertySlot[] = [
  * The properties a side shows once its own pending record is rejected: the
  * record's snapshot when there is one, else the current properties.
  */
-export function rejectedProperties(properties: Element | undefined, slot: PropertySlot): string {
+function rejectedProperties(properties: Element | undefined, slot: PropertySlot): string {
   const record = wChild(properties, slot.change);
   return record ? canonical(wChild(record, slot.container), '') : canonical(properties, slot.change);
 }
 
 /**
- * The style definitions and document defaults a redline's styles part holds,
- * keyed so the same definition can be found on the other side.
+ * Whether two property containers differ in what they show, either as they
+ * stand or once their own pending records are rejected. For a definition
+ * whose records Word ignores, both matter: Word shows the current
+ * properties, SafeDocx resolves the record.
  */
+export function propertiesDiffer(original: Element | undefined, compared: Element | undefined, slot: PropertySlot): boolean {
+  return canonical(original, slot.change) !== canonical(compared, slot.change) ||
+    rejectedProperties(original, slot) !== rejectedProperties(compared, slot);
+}
+
+/** The style definitions a styles part holds, keyed so the same style can be found on the other side. */
 function definitionHosts(root: Element): Map<string, Element> {
   const hosts = new Map<string, Element>();
-  const defaults = wChild(root, 'docDefaults');
-  const rPrDefault = wChild(defaults, 'rPrDefault');
-  const pPrDefault = wChild(defaults, 'pPrDefault');
-  if (rPrDefault) hosts.set('defaults|rPr', rPrDefault);
-  if (pPrDefault) hosts.set('defaults|pPr', pPrDefault);
   for (const style of children(root)) {
     if (style.namespaceURI !== W || style.localName !== 'style') continue;
     const key = `style|${style.getAttributeNS(W, 'type') || 'paragraph'}|${style.getAttributeNS(W, 'styleId') ?? ''}`;
@@ -114,11 +117,6 @@ function definitionHosts(root: Element): Map<string, Element> {
     hosts.set(key, style);
   }
   return hosts;
-}
-
-/** Whether a host may hold the slot (document defaults hold only their own). */
-function hostHolds(key: string, slot: PropertySlot): boolean {
-  return !key.startsWith('defaults|') || key === `defaults|${slot.container}`;
 }
 
 /** Insert a property container where CT_Style expects it (pPr before rPr, both after the header elements). */
@@ -143,10 +141,10 @@ function ensureContainer(host: Element, slot: PropertySlot): Element {
  * Reject projection (`snapshot`), for a new record built when its identifier
  * is known ({@link writeDefinitionRecords}).
  */
-export type DefinitionRecordSource = { carried: Element } | { snapshot: Element };
+type DefinitionRecordSource = { carried: Element } | { snapshot: Element };
 
 /** See {@link DefinitionRecordSource}. */
-export function originalPropertyRecord(
+function originalPropertyRecord(
   comparedDocument: Document,
   originalProperties: Element | undefined,
   comparedProperties: Element | undefined,
@@ -168,7 +166,7 @@ export function originalPropertyRecord(
 }
 
 /** A record {@link writeDefinitionRecords} places in `host`'s `slot` container. */
-export interface PendingDefinitionRecord {
+interface PendingDefinitionRecord {
   host: Element;
   slot: PropertySlot;
   source: DefinitionRecordSource;
@@ -186,13 +184,12 @@ export interface PendingDefinitionRecord {
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
  */
-export async function writeDefinitionRecords(
+async function writeDefinitionRecords(
   archive: DocxArchive,
   partPath: string,
   partDocument: Document,
   originalRoot: Element,
   pending: readonly PendingDefinitionRecord[],
-  ensureContainer: (host: Element, slot: PropertySlot) => Element,
   options: StyleDefinitionRevisionOptions,
 ): Promise<Buffer> {
   const root = partDocument.documentElement;
@@ -405,15 +402,13 @@ export interface StyleDefinitionRevisionResult {
 }
 
 /**
- * Track the formatting a style definition or the document defaults change
- * between the two documents. The redline is built on the revised package, so
+ * Track the formatting a style definition changes between the two documents. The redline is built on the revised package, so
  * its styles part holds the revised definitions; a paragraph or run whose
  * style reference is the same on both sides (in the body, a note or any other
  * story) would otherwise show the revised formatting after Reject All. Each
  * paired definition whose paragraph or run properties differ gets a
  * `w:pPrChange` / `w:rPrChange` holding the original's properties, the
- * revision record ECMA-376 allows inside a style's and the defaults'
- * property containers.
+ * revision record ECMA-376 allows inside a style's property containers.
  *
  * A record the original already carries is kept (with its author) when the
  * current properties are unchanged; otherwise the original's Reject
@@ -422,10 +417,10 @@ export interface StyleDefinitionRevisionResult {
  *
  * Left out: definitions only one side holds, and changes outside `w:pPr` /
  * `w:rPr` (`w:basedOn`, table-style properties), for which WordprocessingML
- * has no revision record; {@link unrepresentedStyleChanges} lists them.
+ * has no revision record, and the document defaults, whose records Word
+ * ignores (#2035); {@link unrepresentedStyleChanges} lists them.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
- * @conformance ECMA-376 edition 5, Part 1 § 17.7.5.1
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
  * @see https://github.com/UseJunior/safe-docx/issues/1578
@@ -471,7 +466,6 @@ export async function styleDefinitionPass(
     const originalHost = originalHosts.get(key);
     if (!comparedHost || !originalHost) continue;
     for (const slot of SLOTS) {
-      if (!hostHolds(key, slot)) continue;
       const originalProperties = wChild(originalHost, slot.container);
       const comparedProperties = wChild(comparedHost, slot.container);
       const target = rejectedProperties(originalProperties, slot);
@@ -481,7 +475,7 @@ export async function styleDefinitionPass(
   }
   if (pending.length === 0) return { document: compared, unrepresentedChanges, recordCount: 0 };
   const document = await writeDefinitionRecords(
-    comparedArchive, comparedPath, comparedDocument, originalRoot, pending, ensureContainer, options,
+    comparedArchive, comparedPath, comparedDocument, originalRoot, pending, options,
   );
   return { document, unrepresentedChanges, recordCount: pending.length };
 }
@@ -512,18 +506,35 @@ function childrenForm(host: Element, name: string): string {
  * two documents by its type and `w:styleId`; a duplicated identifier is not
  * listed. `sectionIndex` is 0: a style applies wherever it is referenced.
  *
+ * Document defaults that differ, or that only one of the two styles parts
+ * holds, are listed first, as one `documentDefaults` entry. The schema allows a change record
+ * in them, but Word's Reject All ignores it and LibreOffice crashes on a
+ * document that holds one (#2035), so none is written.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.7.5.1
  * @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
  * @see https://github.com/UseJunior/safe-docx/issues/1593
  */
 function unrepresentedStyleChanges(originalRoot: Element, comparedRoot: Element, comparedPath: string): UnrepresentedChange[] {
-  const styles = (hosts: Map<string, Element>) => new Map([...hosts].filter(([key]) => key.startsWith('style|')));
-  const originalStyles = styles(definitionHosts(originalRoot));
-  const comparedStyles = styles(definitionHosts(comparedRoot));
+  const originalStyles = definitionHosts(originalRoot);
+  const comparedStyles = definitionHosts(comparedRoot);
   const changes: UnrepresentedChange[] = [];
   const entry = (key: string, kind: UnrepresentedChange['kind'], elements: string[]): UnrepresentedChange => {
     const [, type, styleId] = key.split('|') as [string, UnrepresentedStyleChange['type'], string];
     return { scope: 'style', kind, sectionIndex: 0, style: { partPath: comparedPath, type, styleId, elements } };
   };
+  const defaults = (root: Element, slot: PropertySlot) =>
+    wChild(wChild(wChild(root, 'docDefaults'), `${slot.container}Default`), slot.container);
+  // CT_DocDefaults holds the run defaults before the paragraph defaults.
+  const differingDefaults = [...SLOTS].reverse()
+    .filter((slot) => propertiesDiffer(defaults(originalRoot, slot), defaults(comparedRoot, slot), slot))
+    .map((slot) => `w:${slot.container}Default`);
+  if (differingDefaults.length > 0) {
+    changes.push({
+      scope: 'style', kind: 'changed', sectionIndex: 0,
+      style: { partPath: comparedPath, type: 'documentDefaults', styleId: '', elements: differingDefaults },
+    });
+  }
   for (const [key, comparedHost] of comparedStyles) {
     const originalHost = originalStyles.get(key);
     if (!comparedHost || (originalStyles.has(key) && !originalHost)) continue;

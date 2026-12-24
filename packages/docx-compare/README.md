@@ -72,8 +72,10 @@ An unknown option value or a non-positive limit throws a `TypeError`.
 - Run, paragraph and table formatting (`w:rPrChange`, `w:pPrChange`, table
   property changes), unless `ignoreFormatting` is set.
 - Whole paragraphs and table rows inserted or deleted, cells, nested tables.
-- Moves (`w:moveFrom`/`w:moveTo`), of unchanged and of edited text, unless
-  `detectMoves` is `false`.
+- Moves (`w:moveFrom`/`w:moveTo`) of unchanged content, unless `detectMoves`
+  is `false`. Content that moved and also changed, in text or in formatting,
+  is a deletion and an insertion, with `ignoreFormatting` as well: Word undoes a move with the destination's
+  content, so its Reject All would keep the change.
 - A paragraph split into several or several merged into one, recorded as the
   paragraph mark alone.
 - Headers and footers, footnotes and endnotes, text boxes, and the
@@ -86,7 +88,7 @@ A difference it cannot represent as a revision is either refused with an
 `result.unrepresentedChanges`. A non-empty `unrepresentedChanges` means the
 redline omits real differences: each entry names the scope (`section`,
 `header`, `footer`, `contentControl`, `picture`, `drawing`, `table`,
-`numbering` or `style`), the kind (`added`, `removed` or `changed`) and the
+`numbering`, `style`, `settings` or `noteSeparator`), the kind (`added`, `removed` or `changed`) and the
 section, and the redline carries the revised side's version of that content
 untracked.
 
@@ -96,6 +98,14 @@ changed `w:basedOn`, `w:next` or table-style property, have no revision
 record in WordprocessingML; they are listed with scope `style` and the
 redline keeps the revised styles for them
 ([#1593](https://github.com/UseJunior/safe-docx/issues/1593)).
+
+Document defaults and list definitions: a changed default font, size or
+spacing (`w:docDefaults`) is listed with scope `style` and type
+`documentDefaults`. A changed list definition, such as a level's indent or
+label text, is listed with scope `numbering`. Neither is tracked: Word's
+Reject All ignores a change record there, and LibreOffice crashes on a
+document that holds one. Reject All keeps the revised value
+([#2035](https://github.com/UseJunior/safe-docx/issues/2035)).
 
 ## Revision grouping
 
@@ -188,6 +198,15 @@ try {
 | `ComparisonInternalError` | A defect. `cause` holds the original error. | `COMPARISON_INTERNAL_ERROR` |
 
 Errors may also carry `hint` and `detail`.
+
+The package root exports two of the error classes: `ComparisonError`, the base
+class of the errors the comparison raises itself, and `DocumentTooLargeError`.
+The other error classes cannot be imported. The names in the table's first
+column are families, the values of `comparisonErrorInfo(error)?.family`; some
+of them look like class names. `instanceof ComparisonError` also misses the
+errors that `@usejunior/docx-core` raises during a comparison, such as
+`XML_PART_UNPARSEABLE` and `UNSUPPORTED_CONFORMANCE_CLASS`;
+`comparisonErrorInfo` covers them.
 
 ### Keeping document text out of errors
 
@@ -482,8 +501,8 @@ deliberately took a coarser path than its best one, as
 | `noteLifecycleRerun` | Marking inserted or deleted notes failed a safety check and was undone and redone. |
 | `numberingPartUnreadable` | A numbering part could not be parsed; list labels were compared without it. |
 | `alignmentCellCapExceeded` | An alignment passed its size cap (about 2 billion cells); only content found exactly once on each side was paired, so more shows as deleted and inserted. |
-| `alignmentPreferenceCapped` | An alignment passed its size cap (1 billion cells) for choosing among equally long alignments by formatting or list label; the longest one was kept without that choice. |
-| `fuzzyMoveCandidatesCapped` | With move detection on, too many paragraphs were left unpaired (an assignment table over 1,000,000 cells, one row per unpaired source paragraph) to search for moved text that was also edited; only moves of unchanged text were detected. |
+| `alignmentPreferenceCapped` | An alignment passed its size cap (1 billion cells) for choosing among equally long alignments by formatting, list label or section break; the longest one was kept without that choice. |
+| `fuzzyMoveCandidatesCapped` | No longer reported. Earlier versions also searched for moved text that was edited, and reported here that the search was skipped. |
 | `statisticsAlignmentCapped` | The statistics for a very long paragraph passed their size cap; its counts come from a simpler alignment and may differ slightly. |
 
 An empty list means the comparison took its best path everywhere. A
@@ -500,9 +519,8 @@ does not track (see What it compares).
 
 `result.stats` (`CompareStats`) describes the redline the comparison
 publishes. Revisions already present in either input are never counted,
-with one exception: `styleDefinitionChanges` and `numberingLevelChanges`
-count an original's own definition record when the comparison writes it into
-the output, so that Reject All still shows the original.
+with one exception: `styleDefinitionChanges` counts an original's own
+definition record when the comparison writes it into the output, so that Reject All still shows the original.
 
 | Field | Meaning |
 |---|---|
@@ -514,8 +532,8 @@ the output, so that Reject All still shows the original.
 | `insertedTableRows` / `deletedTableRows` | Whole table rows the comparison marks as inserted or deleted, nested tables included. |
 | `moves` / `movedParagraphs` | Detected moves, one per source/destination pair, and those whose source is a whole paragraph. Moved content is never also counted as inserted or deleted: a pure move reports `moves > 0` with every insertion and deletion field at 0. |
 | `moveFromRanges` / `moveToRanges` | Move-source and move-destination revision ranges; one whole-paragraph move usually yields more than one of each. |
-| `styleDefinitionChanges` | Formatting changes recorded in style definitions and the document defaults: one per `w:pPrChange` / `w:rPrChange` the comparison writes into the styles part, an original's own record carried over included. A record already in the revised document that the comparison leaves alone is not counted. Style differences no record can carry (a style in one document only, or a changed `w:basedOn`, `w:next` or table-style property) are listed in `unrepresentedChanges` with scope `style` instead. A redline whose only difference is a style's paragraph or run formatting (for example `Normal`'s font size) reports this above 0 with every story count, `formatChanges` included, at 0. |
-| `numberingLevelChanges` | Formatting changes recorded in list levels, such as an indent: one per `w:pPrChange` / `w:rPrChange` the comparison writes into the numbering part, counted like `styleDefinitionChanges`. Other list-definition differences have no revision record. Those in a list instance (`w:num`), or in an abstract definition that an instance binds or a numbering style links to (`w:styleLink`), are listed in `unrepresentedChanges` instead. For abstract definitions, reporting requires a `w:num` binding or a `w:styleLink` in the revised numbering part. |
+| `styleDefinitionChanges` | Formatting changes recorded in style definitions: one per `w:pPrChange` / `w:rPrChange` the comparison writes into the styles part, an original's own record carried over included. A record already in the revised document that the comparison leaves alone is not counted. Style differences that are not recorded (a style in one document only, a changed `w:basedOn`, `w:next` or table-style property, or changed document defaults) are listed in `unrepresentedChanges` with scope `style` instead. A redline whose only difference is a style's paragraph or run formatting (for example `Normal`'s font size) reports this above 0 with every story count, `formatChanges` included, at 0. |
+| `numberingLevelChanges` | Always 0. A changed list definition, a level's indent included, is listed in `unrepresentedChanges` with scope `numbering`; see What it compares. |
 
 Known limitation: when moved content matches unmoved inserted or deleted
 text in the same paragraph, `insertedAtoms` and `deletedAtoms` can undercount
@@ -574,6 +592,20 @@ The output package always starts from the revised DOCX archive. Safe DOCX adds t
 Publication fails closed with `TaggedPublicationSafetyError` (code `PUBLICATION_PROOF_FAILED`) when the tagged result cannot satisfy its safety gates. The public API does not silently switch to a legacy reconstruction result.
 
 ## Breaking migration
+
+### After 0.30.0
+
+The package root exports 45 names instead of 96: what callers import and the
+types those names use (`API_REPORT.md` lists them). The 52 removed names are in
+`API_REMOVAL_INVENTORY.md`. `./node` still equals the root and `./markdoc` is
+unchanged.
+
+- Error classes other than `ComparisonError` and `DocumentTooLargeError`: branch
+  on `comparisonErrorInfo(error)` (see Errors).
+- `validateFieldStructure`: import it from `@usejunior/docx-core`.
+- `COMPARE_REVISION_GROUPINGS`: the type `CompareRevisionGrouping` holds the
+  values, and `parseCompareRevisionGrouping` checks a string and throws if it is
+  not one of them.
 
 ### 0.27.0
 

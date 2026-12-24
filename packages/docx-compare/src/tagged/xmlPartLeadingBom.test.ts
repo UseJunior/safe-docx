@@ -9,12 +9,8 @@
 
 import JSZip from 'jszip';
 import { describe, expect, test } from 'vitest';
-import {
-  buildDocxFromParts,
-  buildSyntheticDocx,
-  stripXmlLeadingNoise,
-  XmlPartParseError,
-} from '@usejunior/docx-core';
+import { stripXmlLeadingNoise, XmlPartParseError } from '@usejunior/docx-core';
+import { buildDocxFromParts, buildSyntheticDocx } from '@usejunior/docx-core/testing';
 import { compareDocuments as compareDocumentsRedacted, type CompareResult } from '../index.js';
 
 // These tests read refusal details, which the default errorDetail

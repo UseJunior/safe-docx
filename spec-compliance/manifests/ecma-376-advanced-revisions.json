@@ -624,7 +624,6 @@
         {
           "id": "ADV-COMPARE-MOVE-EMISSION-01",
           "sources": [
-            "packages/docx-compare/src/move-detection.ts",
             "packages/docx-compare/src/tagged/taggedTreeSerializer.ts"
           ],
           "test": {
@@ -801,7 +800,7 @@
         {
           "id": "ADV-COMPARE-MOVE-EMISSION-01",
           "sources": [
-            "packages/docx-compare/src/move-detection.ts"
+            "packages/docx-compare/src/tagged/taggedTreeSerializer.ts"
           ],
           "test": {
             "path": "packages/docx-core/src/integration/advanced-revision-classification.test.ts"
@@ -972,7 +971,7 @@
         "accept": "implemented",
         "reject": "implemented",
         "comparison": {
-          "inplace": "implemented",
+          "inplace": "non-goal",
           "rebuild": "non-goal"
         },
         "reconstruction": {
@@ -985,8 +984,7 @@
           "id": "ADV-NUMBERING-LEVEL-01",
           "sources": [
             "packages/docx-core/src/primitives/numbering_revisions.ts",
-            "packages/docx-core/src/primitives/document.ts",
-            "packages/docx-compare/src/tagged/numberingDefinitionRevisions.ts"
+            "packages/docx-core/src/primitives/document.ts"
           ],
           "test": {
             "path": "packages/docx-core/src/integration/advanced-revision-classification.test.ts"
@@ -1003,11 +1001,6 @@
               "story": "numbering"
             },
             {
-              "element": "numbering level pPrChange",
-              "operation": "comparison.inplace",
-              "story": "numbering"
-            },
-            {
               "element": "numbering level rPrChange",
               "operation": "accept",
               "story": "numbering"
@@ -1016,16 +1009,11 @@
               "element": "numbering level rPrChange",
               "operation": "reject",
               "story": "numbering"
-            },
-            {
-              "element": "numbering level rPrChange",
-              "operation": "comparison.inplace",
-              "story": "numbering"
             }
           ]
         }
       ],
-      "notes": "Covers w:pPrChange / w:rPrChange in the w:pPr (CT_PPrGeneral) and w:rPr (CT_RPr) of a w:lvl under w:abstractNum or w:num/w:lvlOverride in the numbering part. Package-wide and selective accept and reject resolve them in their own selection scope (#1644). Comparison records a paired level's paragraph and number-text run property change; the rest of a level (w:lvlText, w:numFmt, w:start, w:lvlRestart, w:pStyle, w:isLgl, w:suff, w:lvlJc), the w:num binding and level overrides have no revision record and are reported in unrepresentedChanges with scope numbering, while the redline carries the revised value. The paragraph-level numberingChange record is classified separately by advanced-revision.numbering-properties."
+      "notes": "Covers w:pPrChange / w:rPrChange in the w:pPr (CT_PPrGeneral) and w:rPr (CT_RPr) of a w:lvl under w:abstractNum or w:num/w:lvlOverride in the numbering part. Package-wide and selective accept and reject resolve them in their own selection scope (#1644). Comparison writes neither record: Word's Reject All ignores one in a list level, and LibreOffice crashes on a document that holds one (#2035). It lists every difference of a definition in use, a level's paragraph and number-text run properties included, in unrepresentedChanges with scope numbering, while the redline carries the revised value. The paragraph-level numberingChange record is classified separately by advanced-revision.numbering-properties."
     },
     {
       "id": "advanced-revision.table-grid-and-exceptions",

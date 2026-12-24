@@ -42,6 +42,9 @@
   },
   "files": [
     "dist",
+    "!dist/.tsbuildinfo",
+    "!dist/integration",
+    "!dist/testing",
     "NOTICE"
   ],
   "keywords": [
@@ -75,6 +78,10 @@
     "./revisions": {
       "types": "./dist/revisions/entry.d.ts",
       "default": "./dist/revisions/entry.js"
+    },
+    "./testing": {
+      "types": "./dist/testing/entry.d.ts",
+      "default": "./dist/testing/entry.js"
     },
     "./package.json": "./package.json"
   }

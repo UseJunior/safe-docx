@@ -31,16 +31,17 @@ await writeFile('hello.docx', document);
 
 `DocumentSpec` supports sections, headers and footers, fields, styles, tables, numbering, footnotes, and comments. The supported runtime uses `jszip` and `@xmldom/xmldom`; it does not require Word, LibreOffice, Python, or .NET.
 
+The package root exports what callers import and the types those names use; [`API_REPORT.md`](API_REPORT.md) lists every name with its signature. The functions behind `DocxDocument` (accepting and rejecting changes, comments, footnotes, tables, sections, headers and footers, document properties) are reached through its methods.
+
 For two-document comparison, use [`@usejunior/docx-compare`](../docx-compare). For agent-driven editing, use [`@usejunior/safe-docx`](../safe-docx).
 
 See the repository [architecture](../../docs/architecture.md), [support contract](SUPPORT.md), and [package source and examples](https://github.com/UseJunior/safe-docx/tree/main/packages/docx-core).
 
 ## Semantic serializer boundaries
 
-`iterateSerializerBlocks(nodes, options)` and `collectSerializerBlocks(nodes, options)`
-are exported from the package root. They traverse a document view in order, grouping
-only contiguous nodes with the same table ID and contiguous list items. A table ID
-that reappears after another block starts a new table group. Table classification
+`iterateSerializerBlocks(nodes, options)` is exported from the package root. It
+traverses a document view in order, grouping only contiguous nodes with the same
+table ID and contiguous list items. A table ID that reappears after another block starts a new table group. Table classification
 precedes headings, then lists, then paragraphs; empty paragraphs remain boundaries.
 
 HTML and Markdown use Word-style headings and retain their existing nesting and
@@ -85,15 +86,18 @@ operations when writing portable code. Existing output declarations retain their
 Node `Buffer` type for compatibility, except binary part reads, which are typed
 `Uint8Array` to prevent Buffer-only methods inside portable processing.
 
-**For base64 output, use `toBase64(bytes)` from the package root.** Calling
-`bytes.toString('base64')` in a browser produces a comma-separated list of byte
-values, even where the legacy return declaration says `Buffer`. For example,
-pass `toBase64(result.buffer)` to Office.js `insertFileFromBase64`.
+**For base64 output in a browser, encode the bytes yourself.** Calling
+`bytes.toString('base64')` there produces a comma-separated list of byte
+values, even where the legacy return declaration says `Buffer`. For example, for
+Office.js `insertFileFromBase64`:
 
-Node resolution retains the LibreOffice oracle and opt-in `SDX_SCHEMA_CORPUS_DIR`
-filesystem capture. These are also available explicitly from
-`@usejunior/docx-core/node`. The portable entry exposes
-`setEmittedDocumentXmlCapture` for a host-provided synchronous capture sink.
+```ts
+const base64 = btoa(Array.from(result.buffer, (byte) => String.fromCharCode(byte)).join(''));
+```
+
+Node resolution retains the opt-in `SDX_SCHEMA_CORPUS_DIR` filesystem capture,
+also available explicitly from `@usejunior/docx-core/node`. The portable entry has no
+capture.
 
 After `npm run build`, `npm run check:browser-runtime` bundles both public entries with all reachable
 imports checked for Node built-ins, then executes generation, editing and comparison
@@ -108,9 +112,11 @@ throughput on media-heavy documents. The portable graph uses synchronous JavaScr
 blocks that comparison and the MCP server use: revision vocabularies, story-part
 paths, revision ids and the builders for `w:ins`, `w:del`, property-change
 records, move and custom XML range markers, and the table-grid change record.
-Names the entry shares with the package root are the same bindings, and the
-root keeps its existing revision names. New revision plumbing is exported
-from this entry only. `API_REPORT.md` lists the entry's names.
+Revision building blocks are exported from this entry only, except
+`createRevisionContext`, `inferStartingRevisionIdState` and the types
+`RevisionContext`, `RevisionContextOptions` and `RevisionIdState`, which the
+package root exports too (the same bindings). `API_REPORT.md` lists the entry's
+names.
 
 ```ts
 import { createRevisionContext, wrapElementWithIns } from '@usejunior/docx-core/revisions';

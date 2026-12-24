@@ -4,7 +4,6 @@ import { OOXML } from './namespaces.js';
 import { DocxZip } from './zip.js';
 import {
   REVISION_SIDE_PART_PATHS,
-  REVISION_STORY_PART_PATHS,
 } from '../revisions/parts.js';
 import {
   REVISION_RANGE_ELEMENT_NAMES,
@@ -434,5 +433,3 @@ export async function validateAiRevisions(
     warnings,
   };
 }
-
-export const AI_REVISION_VALIDATION_STORY_PARTS = REVISION_STORY_PART_PATHS;

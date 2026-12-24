@@ -11,8 +11,12 @@ package.json "exports", as written:
 - `.` [types] → `./index.d.ts`
 - `.` [import] → `./index.js`
 - `.` [default] → `./index.js`
+- `./compare` [types] → `./compare.d.ts`
+- `./compare` [import] → `./compare.js`
+- `./compare` [default] → `./compare.js`
+- `./package.json` → `./package.json`
 
-Entries, from package.json "exports": `.`.
+Entries, from package.json "exports": `.`, `./compare`.
 
 Wildcard exports: none.
 
@@ -34,4 +38,341 @@ Exports: 3
 
 ```ts
 (): Promise<void>
+```
+
+# Subpath `./compare`
+
+Exports: 33
+
+## `AncillaryBindingLocator` (interface)
+
+```ts
+kind: "header" | "footer"
+locatorType: "section_binding"
+normalizedPartPath?: string | undefined
+role: "default" | "first" | "even"
+sectionOrdinal: number
+```
+
+## `AncillaryFieldEvidence` (interface)
+
+```ts
+ranges: Array<AncillaryFieldRangeEvidence>
+selectedBindings: Array<AncillarySelectedBindingSummary>
+status: "passed"
+stories: Array<AncillaryStorySummary>
+```
+
+## `AncillaryFieldInstructionKind` (type)
+
+```ts
+"PAGE" | "NUMPAGES" | "REF" | "PAGEREF"
+```
+
+## `AncillaryFieldLocator` (interface)
+
+```ts
+eligibleFieldOrdinal: number
+entryId?: string | undefined
+instructionKind: AncillaryFieldInstructionKind
+locatorType: "field_range"
+normalizedPartPath: string
+paragraphOrdinal: number
+```
+
+## `AncillaryFieldRangeEvidence` (interface)
+
+```ts
+canonicalMatch: true
+instructionKind: AncillaryFieldInstructionKind
+locator: AncillaryFieldLocator
+provenance: "base" | "imported"
+sourceSide: "original" | "revised"
+```
+
+## `AncillarySelectedBindingSummary` (interface)
+
+```ts
+kind: "header" | "footer"
+normalizedPartPath: string
+relationshipId: string
+role: "default" | "first" | "even"
+sectionOrdinal: number
+```
+
+## `AncillaryStorySummary` (interface)
+
+```ts
+entryId?: string | undefined
+normalizedPartPath: string
+provenance?: "base" | "imported" | undefined
+selectingBindings?: Array<AncillaryBindingLocator> | undefined
+sourceSide?: "original" | "revised" | undefined
+storyKind: "header" | "footer" | "footnote" | "endnote"
+strictFieldStructure: "passed"
+```
+
+## `CompareOptions` (interface)
+
+```ts
+author?: string | undefined
+date?: Date | null | undefined
+detectMoves?: boolean | undefined
+errorDetail?: "redacted" | "full" | undefined
+ignoreFormatting?: boolean | undefined
+limits?: Partial<ComparisonLimits> | undefined
+revisionFidelity?: boolean | undefined
+revisionGrouping?: CompareRevisionGrouping | undefined
+timeBudgetMs?: number | undefined
+```
+
+## `CompareResult` (interface)
+
+```ts
+ancillaryFieldEvidence?: AncillaryFieldEvidence | undefined
+diagnostics?: ComparisonDiagnostics | undefined
+document: Buffer<ArrayBufferLike>
+engine: "tagged-tree"
+stats: CompareStats
+unrepresentedChanges?: Array<UnrepresentedChange> | undefined
+```
+
+## `CompareRevisionGrouping` (type)
+
+```ts
+"token-minimal" | "readable-semantic"
+```
+
+## `CompareStats` (interface)
+
+```ts
+atomMetricVersion: "tagged-token-v1"
+deletedAtoms: number
+deletedRanges: number
+deletedTableRows: number
+deletions: number
+formatChangeAtoms: number
+formatChanges: number
+insertedAtoms: number
+insertedRanges: number
+insertedTableRows: number
+insertions: number
+modifications: number
+modifiedParagraphs: number
+moveFromRanges: number
+moveToRanges: number
+movedParagraphs: number
+moves: number
+numberingLevelChanges: number
+styleDefinitionChanges: number
+```
+
+## `ComparisonDegradation` (interface)
+
+```ts
+count: number
+kind: ComparisonDegradationKind
+story: string
+```
+
+## `ComparisonDegradationKind` (type)
+
+```ts
+"runAnchorAlignmentCapped" | "paragraphJoinGapCapped" | "paragraphJoinBudgetExhausted" | "noteDefinitionFallback" | "storyPartLeftUncompared" | "tableGuardRetried" | "noteLifecycleRerun" | "numberingPartUnreadable" | "alignmentCellCapExceeded" | "alignmentPreferenceCapped" | "statisticsAlignmentCapped" | "fuzzyMoveCandidatesCapped"
+```
+
+## `ComparisonDiagnostics` (interface)
+
+```ts
+degradations: Array<ComparisonDegradation>
+```
+
+## `ComparisonError` (class)
+
+```ts
+extends Error
+constructor(message: string, options: ComparisonErrorOptions): ComparisonError
+cause?: unknown
+readonly code: string
+readonly detail?: unknown
+readonly family: ComparisonErrorFamily
+readonly hint?: string | undefined
+message: string
+name: string
+stack?: string | undefined
+```
+
+## `ComparisonErrorFamily` (type)
+
+```ts
+"UnsupportedContent" | "ComparisonProofFailure" | "ComparisonInputError" | "ComparisonTimeout" | "ComparisonInternalError"
+```
+
+## `ComparisonErrorOptions` (interface)
+
+```ts
+cause?: unknown
+code: string
+detail?: unknown
+family: ComparisonErrorFamily
+hint?: string | undefined
+```
+
+## `ComparisonLimits` (interface)
+
+```ts
+maxCompressionRatio: number
+maxEntries: number
+maxEntryBytes: number
+maxInputBytes: number
+maxParagraphs: number
+maxTotalBytes: number
+maxXmlDepth: number
+```
+
+## `ComparisonParagraphCounts` (interface)
+
+```ts
+original: number
+revised: number
+```
+
+## `DocumentTooLargeError` (class)
+
+```ts
+extends ComparisonInputError
+constructor(paragraphs: ComparisonParagraphCounts, limit: number, documentParagraphs?: ComparisonParagraphCounts | undefined): DocumentTooLargeError
+cause?: unknown
+readonly code: string
+readonly detail?: unknown
+readonly documentParagraphs: ComparisonParagraphCounts
+readonly family: ComparisonErrorFamily
+readonly hint?: string | undefined
+readonly limit: number
+message: string
+name: string
+readonly paragraphs: ComparisonParagraphCounts
+stack?: string | undefined
+```
+
+## `UnrepresentedChange` (interface)
+
+```ts
+contentControl?: UnrepresentedContentControlChange | undefined
+drawing?: UnrepresentedDrawingChange | undefined
+formatting?: { projection: "reject"; partPath: string; outputPartPath?: string; textBoxIndex?: number; paragraphIndex: number; properties: string[]; } | undefined
+kind: UnrepresentedChangeKind
+noteSeparator?: UnrepresentedNoteSeparatorChange | undefined
+numbering?: UnrepresentedNumberingChange | undefined
+picture?: UnrepresentedPictureChange | undefined
+role?: "default" | "first" | "even" | undefined
+scope: UnrepresentedChangeScope
+sectionIndex: number
+setting?: UnrepresentedSettingChange | undefined
+style?: UnrepresentedStyleChange | undefined
+table?: UnrepresentedTableChange | undefined
+```
+
+## `UnrepresentedChangeKind` (type)
+
+```ts
+"added" | "removed" | "changed"
+```
+
+## `UnrepresentedChangeScope` (type)
+
+```ts
+"header" | "footer" | "formatting" | "section" | "contentControl" | "picture" | "drawing" | "table" | "numbering" | "style" | "settings" | "noteSeparator"
+```
+
+## `UnrepresentedContentControlChange` (interface)
+
+```ts
+alias?: string | undefined
+customXmlElement?: string | undefined
+customXmlUri?: string | undefined
+element: "sdtPr" | "sdtEndPr" | "customXmlPr" | "sdt" | "customXml"
+id?: string | undefined
+index: number
+noteId?: string | undefined
+partPath?: string | undefined
+story?: "footnote" | "endnote" | undefined
+tag?: string | undefined
+```
+
+## `UnrepresentedDrawingChange` (interface)
+
+```ts
+element: "object" | "drawing" | "pict"
+index: number
+name?: string | undefined
+partPath: string
+story: "header" | "footer" | "body"
+```
+
+## `UnrepresentedNoteSeparatorChange` (interface)
+
+```ts
+partPath: "word/footnotes.xml" | "word/endnotes.xml"
+type: "separator" | "continuationSeparator" | "continuationNotice"
+```
+
+## `UnrepresentedNumberingChange` (interface)
+
+```ts
+abstractNumId?: string | undefined
+definition: "abstractNum" | "num"
+elements: Array<string>
+ilvl?: string | undefined
+numId?: string | undefined
+partPath: string
+```
+
+## `UnrepresentedPictureChange` (interface)
+
+```ts
+element: "object" | "drawing" | "pict"
+index: number
+name?: string | undefined
+partPath: string
+projection: "reject" | "accept"
+relationshipId: string
+story: "header" | "footer" | "footnote" | "endnote" | "body"
+target?: string | undefined
+```
+
+## `UnrepresentedSettingChange` (interface)
+
+```ts
+name: string
+partPath: string
+projection?: "reject" | "accept" | undefined
+```
+
+## `UnrepresentedStyleChange` (interface)
+
+```ts
+elements: Array<string>
+partPath: string
+styleId: string
+type: "table" | "numbering" | "paragraph" | "character" | "documentDefaults"
+```
+
+## `UnrepresentedTableChange` (interface)
+
+```ts
+index: number
+story: "body"
+```
+
+## `compareDocuments` (function)
+
+```ts
+(original: Uint8Array<ArrayBufferLike>, revised: Uint8Array<ArrayBufferLike>, options?: CompareOptions | undefined): Promise<CompareResult>
+```
+
+## `comparisonErrorInfo` (function)
+
+```ts
+(error: unknown): { code: string; family: ComparisonErrorFamily; } | undefined
 ```

@@ -3,13 +3,12 @@ import { readFile } from 'fs/promises';
 import { dirname, join } from 'path';
 import { compareDocuments } from '@usejunior/docx-compare';
 import { DocxArchive } from '../shared/docx/DocxArchive.js';
+import { acceptAllChanges, rejectAllChanges } from '@usejunior/docx-compare';
 import {
-  acceptAllChanges,
   compareTexts,
   extractRoundTripComparisonText,
-  rejectAllChanges,
-} from '@usejunior/docx-compare';
-import { parseDocumentXml } from '@usejunior/docx-compare';
+  parseDocumentXml,
+} from '@usejunior/docx-compare/testing';
 import { findAllByTagName } from '../primitives/index.js';
 
 interface BookmarkSemanticDiagnostics {

@@ -4,18 +4,69 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { INSTALL_ARGS, entrySpecifiers, importEveryEntrySource, isNetworkFailure, retry } from './packed-entries.mjs';
+import {
+  INSTALL_ARGS, buildLeftovers, entrySpecifiers, importEveryEntrySource, importUnpublishedEntrySource, isNetworkFailure, retry, testSupportFiles,
+} from './packed-entries.mjs';
 
 test('every exports key is an entry, wildcard keys apart', () => {
   assert.deepEqual(
     entrySpecifiers({ name: '@x/a', exports: { '.': './i.js', './node': { default: './n.js' }, './dist/*': './dist/*', './package.json': './package.json' } }),
-    { entries: ['@x/a', '@x/a/node', '@x/a/package.json'], wildcards: ['@x/a/dist/*'] },
+    { entries: ['@x/a', '@x/a/node', '@x/a/package.json'], wildcards: ['@x/a/dist/*'], unpublished: [] },
   );
-  assert.deepEqual(entrySpecifiers({ name: '@x/a', exports: { import: './i.js' } }), { entries: ['@x/a'], wildcards: [] });
+  assert.deepEqual(entrySpecifiers({ name: '@x/a', exports: { import: './i.js' } }), { entries: ['@x/a'], wildcards: [], unpublished: [] });
 });
 
 test('a package without an exports map has its root as the only entry', () => {
-  assert.deepEqual(entrySpecifiers({ name: '@x/a', main: 'dist/index.js' }), { entries: ['@x/a'], wildcards: [] });
+  assert.deepEqual(entrySpecifiers({ name: '@x/a', main: 'dist/index.js' }), { entries: ['@x/a'], wildcards: [], unpublished: [] });
+});
+
+test('only the listed entry of the listed package is unpublished', () => {
+  const exportsMap = { '.': './i.js', './node': './n.js', './testing': './t.js' };
+  assert.deepEqual(entrySpecifiers({ name: '@usejunior/docx-core', exports: exportsMap }), {
+    entries: ['@usejunior/docx-core', '@usejunior/docx-core/node'], wildcards: [], unpublished: ['@usejunior/docx-core/testing'],
+  });
+  assert.deepEqual(entrySpecifiers({ name: '@usejunior/docx-markdoc', exports: exportsMap }).unpublished, []);
+});
+
+test('test files and files under a test-support directory are test support', () => {
+  const support = [
+    'dist/testing/entry.js', 'dist/integration/oracle.d.ts', 'dist/a/testing/b.js.map', 'integration/x.js',
+    'dist/fixtures/pr-probe.js', 'dist/benchmark/runner.js', 'benchmarks/run.mjs', 'dist/a.test.js', 'dist/a.test.d.ts.map', 'dist/b.spec.js',
+    'dist/__tests__/e2e/helper.js',
+  ];
+  assert.deepEqual(testSupportFiles(['dist/index.js', 'dist/integration.js', 'dist/a/testing-notes.js', 'dist/latest.js', 'dist/test.js', ...support]), support);
+});
+
+test('build caches, source maps and files that name a map are build leftovers', () => {
+  const texts = {
+    'dist/.tsbuildinfo': '{}', 'tsconfig.build.tsbuildinfo': '{}', 'dist/a.js.map': '{}', 'dist/a.d.ts.map': '{}',
+    'dist/a.js': 'export {};\n//# sourceMappingURL=a.js.map', 'dist/a.d.ts': 'export {};\n//# sourceMappingURL=a.d.ts.map\n',
+    'dist/c.js': 'export {}; //# sourceMappingURL=c.js.map', 'dist/d.css': 'a {}\n/*# sourceMappingURL=d.css.map */\n',
+  };
+  const clean = { 'dist/map.js': 'export {};\n', 'dist/b.js': "const text = '//# sourceMappingURL=b.js.map';\n",
+    'dist/e.js': 'const text = `\n//# sourceMappingURL=e.js.map\n`;\n' };
+  assert.deepEqual(buildLeftovers(Object.keys({ ...clean, ...texts }), (file) => ({ ...clean, ...texts })[file]), Object.keys(texts));
+});
+
+test('the unpublished-entry program passes only when the entry file itself is absent', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'packed-unpublished-'));
+  const pkg = path.join(dir, 'node_modules', '@x', 'a');
+  fs.mkdirSync(path.join(pkg, 'dist'), { recursive: true });
+  fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ name: '@x/a', type: 'module', exports: { './testing': './dist/t.js' } }));
+  fs.writeFileSync(path.join(dir, 'main.mjs'), importUnpublishedEntrySource('@x/a/testing', './dist/t.js'));
+  const load = () => spawnSync(process.execPath, ['main.mjs'], { cwd: dir, encoding: 'utf8' });
+  try {
+    const absent = load();
+    assert.equal(absent.status, 0, absent.stderr);
+    assert.match(absent.stdout, /^ERR_MODULE_NOT_FOUND: Cannot find module/);
+    fs.writeFileSync(path.join(pkg, 'dist', 't.js'), 'export const a = 1;\n');
+    assert.match(load().stderr, /can be imported from the published package/);
+    // Shipped, but broken by a missing helper: still shipped.
+    fs.writeFileSync(path.join(pkg, 'dist', 't.js'), "import './helper.js';\n");
+    assert.equal(load().status, 1);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('the program passes on good entries and names every bad one', () => {
