@@ -41,7 +41,8 @@ async function read(document: Buffer, kind: Kind, resolve: (xml: string) => stri
 /**
  * A revision cannot wrap `w:fldSimple`, so the redline writes a changed one in
  * the complex form. The check on notes counted only that form, and refused the
- * redline for a field that the source note seemed not to have (#2089).
+ * redline for a field that the source note seemed not to have (#2089). The
+ * clause below defines the complex form.
  * @conformance ECMA-376 edition 5, Part 1 § 17.16.18
  */
 describe('a simple field in a note', () => {

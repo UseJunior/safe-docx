@@ -122,8 +122,9 @@ tools, you have nothing to change.
   second copy of the text box, or lost it when the edit covered text on
   both sides, and a footnote could land after the wrong word. (#2000)
 - `compare` no longer refuses two documents because a cross-reference in a
-  footnote or endnote, written as a simple field (`w:fldSimple`), has another
-  field code. The change is tracked, as in the body. (#2089)
+  footnote or endnote, written as a simple field (`w:fldSimple`), was added,
+  removed or given another field code. The change is tracked, as in the
+  body. (#2089)
 - `compare`: when a paragraph moves, a cross-reference or link to it in a
   footnote, endnote or text box still works after Reject All. Before, it could
   lead nowhere. In a header or footer the reference cannot be corrected, so

@@ -621,44 +621,6 @@ describe('source-first ancillary canonical inventories', () => {
  *
  * @see https://github.com/UseJunior/safe-docx/issues/1797
  */
-/**
- * A field in one element (`w:fldSimple`) was not counted at all (#2089).
- * @conformance ECMA-376 edition 5, Part 1 § 17.16.18
- */
-describe('simple fields in the inventories', () => {
-  const simple = (code: string, result: string) => `<w:fldSimple w:instr="${code}">${resultText(result)}</w:fldSimple>`;
-  const evaluate = async (base: string, result: string) => evaluateAncillaryFieldSafety({
-    resultArchive: await archiveWith({ footer: footer(result) }),
-    baseArchive: await archiveWith({ footer: footer(base) }),
-    mergeSourceArchive: await archiveWith({}),
-    baseSide: 'original',
-    mergeSourceSide: 'revised',
-    noteMergeResults: noteMergeResults(),
-  });
-
-  for (const [name, result, code] of [
-    ['has another result', simple(' PAGE ', '9'), 'FIELD_RANGE_CANONICAL_MISMATCH'],
-    ['has another code', simple(' NUMPAGES ', '1'), 'FIELD_RANGE_KIND_MISMATCH'],
-    ['is missing', resultText('1'), 'FIELD_RANGE_MISSING'],
-    ['stands twice', simple(' PAGE ', '1') + simple(' PAGE ', '1'), 'FIELD_RANGE_EXTRA'],
-  ] as const) {
-    test(`refuses a footer whose simple field ${name}`, async () => {
-      await expect(evaluate(simple(' PAGE ', '1'), result)).rejects.toMatchObject({ issues: [{ code }] });
-    });
-  }
-
-  test('accepts an unchanged simple field, and does not count one that holds or is part of another field', async () => {
-    const nested = `<w:fldSimple w:instr=" REF a ">${simple(' PAGE ', '1')}</w:fldSimple>`
-      + fldChar('begin') + instrText(' REF a ') + simple(' PAGE ', '1') + fldChar('end');
-    const footerXml = simple(' PAGE ', '1') + nested;
-    const { ranges } = await evaluate(footerXml, footerXml);
-    expect(ranges).toEqual([expect.objectContaining({
-      instructionKind: 'PAGE',
-      locator: expect.objectContaining({ eligibleFieldOrdinal: 0 }),
-    })]);
-  });
-});
-
 describe('stories imported under a collision name', () => {
   const RENAMED = 'word/footer1_merged1.xml';
   const sourceFooter = footer(resultText('- ') + COMPLETE_PAGE_FIELD);
@@ -760,4 +722,76 @@ describe('stories imported under a collision name', () => {
       }
     },
   );
+});
+
+/** A field in one element (`w:fldSimple`) was not counted at all (#2089). */
+describe('simple fields in the inventories', () => {
+  const simple = (code: string, result: string) => `<w:fldSimple w:instr="${code}">${result}</w:fldSimple>`;
+  const PAGE = simple(' PAGE ', resultText('1'));
+  const evaluate = async (base: string, result: string) => evaluateAncillaryFieldSafety({
+    resultArchive: await archiveWith({ footer: footer(result) }),
+    baseArchive: await archiveWith({ footer: footer(base) }),
+    mergeSourceArchive: await archiveWith({}),
+    baseSide: 'original',
+    mergeSourceSide: 'revised',
+    noteMergeResults: noteMergeResults(),
+  });
+
+  for (const [name, result, code] of [
+    ['has another result', simple(' PAGE ', resultText('9')), 'FIELD_RANGE_CANONICAL_MISMATCH'],
+    ['has another code', simple(' NUMPAGES ', resultText('1')), 'FIELD_RANGE_KIND_MISMATCH'],
+    ['is missing', resultText('1'), 'FIELD_RANGE_MISSING'],
+    ['stands twice', PAGE + PAGE, 'FIELD_RANGE_EXTRA'],
+  ] as const) {
+    test(`refuses a footer whose simple field ${name}`, async () => {
+      await expect(evaluate(PAGE, result)).rejects.toMatchObject({ issues: [{ code }] });
+    });
+  }
+
+  const NUMPAGES = simple(' NUMPAGES ', resultText('3'));
+  const complexAround = fldChar('begin') + instrText(' PAGE ') + fldChar('separate') + NUMPAGES + fldChar('end');
+  const complexInside = simple(' PAGE ', COMPLETE_NUMPAGES_FIELD);
+  for (const [name, source, kinds] of [
+    ['one that stands alone', PAGE, ['PAGE']],
+    ['one in a link', `<w:hyperlink w:anchor="a">${PAGE}</w:hyperlink>`, ['PAGE']],
+    ['the complex field around it, not the simple one', complexAround, ['PAGE']],
+    ['the complex field inside it, not the simple one', complexInside, ['NUMPAGES']],
+    ['neither of two nested simple fields', simple(' PAGE ', NUMPAGES), []],
+  ] as const) {
+    test(`counts ${name}`, async () => {
+      const { ranges } = await evaluate(source, source);
+      expect(ranges.map(({ instructionKind }) => instructionKind)).toEqual(kinds);
+    });
+  }
+
+  for (const [name, source] of [['around', complexAround], ['inside', complexInside]] as const) {
+    test(`refuses a footer that loses the complex field ${name} a simple one`, async () => {
+      await expect(evaluate(source, resultText('1'))).rejects.toMatchObject({ issues: [{ code: 'FIELD_RANGE_MISSING' }] });
+    });
+  }
+
+  // A note compared in place is checked by the code and text of its fields.
+  const reconciled = (field: string) => footnotes([{ id: '1', content: field }]);
+  const evaluateNote = async (accepted: string) => evaluateAncillaryFieldSafety({
+    resultArchive: await archiveWith({ footnotes: reconciled(
+      `<w:del w:id="8" w:author="A">${completeField(' REF a ', 'One').replace(/instrText/g, 'delInstrText').replace(/w:t(?=[ >])/g, 'w:delText')}</w:del>`
+      + `<w:ins w:id="9" w:author="A">${accepted}</w:ins>`) }),
+    baseArchive: await archiveWith({ footnotes: reconciled(simple(' REF b ', resultText('Two'))) }),
+    mergeSourceArchive: await archiveWith({ footnotes: reconciled(simple(' REF a ', resultText('One'))) }),
+    baseSide: 'revised',
+    mergeSourceSide: 'original',
+    noteMergeResults: noteMergeResults({ mergedIds: new Set(), createdPart: false }),
+    reconciledNotePairs: new Map([['footnote', new Map([['1', '1']])]]),
+  });
+
+  test('accepts a note whose changed simple field is written in the complex form', async () => {
+    const { ranges } = await evaluateNote(completeField(' REF b ', 'Two'));
+    expect(ranges).toHaveLength(2);
+  });
+
+  for (const [name, field] of [['code', completeField(' REF c ', 'Two')], ['result', completeField(' REF b ', 'Three')]] as const) {
+    test(`refuses such a note when the field has another ${name}`, async () => {
+      await expect(evaluateNote(field)).rejects.toMatchObject({ issues: [{ code: 'FIELD_RANGE_CANONICAL_MISMATCH' }] });
+    });
+  }
 });
