@@ -764,6 +764,19 @@ describe('simple fields in the inventories', () => {
     });
   }
 
+  test('counts a field in a text box as often as a complex one there', async () => {
+    const kindsIn = async (field: string) => {
+      const box = `<w:r><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml"><v:textbox><w:txbxContent><w:p>${field}</w:p></w:txbxContent></v:textbox></v:shape></w:pict></w:r>`;
+      return (await evaluate(box, box)).ranges.map(({ instructionKind }) => instructionKind);
+    };
+    expect(await kindsIn(simple(' NUMPAGES ', resultText('1')))).toEqual(await kindsIn(COMPLETE_NUMPAGES_FIELD));
+  });
+
+  test('ignores a simple field without a code', async () => {
+    const empty = `<w:fldSimple>${resultText('1')}</w:fldSimple>`;
+    expect((await evaluate(empty, empty)).ranges).toEqual([]);
+  });
+
   for (const [name, source] of [['around', complexAround], ['inside', complexInside]] as const) {
     test(`refuses a footer that loses the complex field ${name} a simple one`, async () => {
       await expect(evaluate(source, resultText('1'))).rejects.toMatchObject({ issues: [{ code: 'FIELD_RANGE_MISSING' }] });
