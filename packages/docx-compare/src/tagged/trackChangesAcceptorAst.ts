@@ -887,6 +887,10 @@ function projectAccepted(documentXml: string): string {
   removeParaMarkers(root);
   removeEmptyParagraphMarkerContainers(root);
 
+  // Drop hyperlink wrappers emptied by the accepted deletions above first, so that
+  // a paragraph with nothing else is resolved as an empty one (#2074).
+  removeEmptyHyperlinks(root);
+
   // Resolve the PPR-DEL-marked paragraphs (their paragraph mark was deleted):
   // merge each into its following paragraph (document order, so consecutive
   // mark-deleted paragraphs cascade forward into the first surviving one).
@@ -896,9 +900,6 @@ function projectAccepted(documentXml: string): string {
     rescueBookmarksFromUnmergedEmptyParagraph(root, p, bookmarksById);
     resolveParagraphMarkRevision(p, 'accept');
   }
-
-  // Drop hyperlink wrappers emptied by the accepted deletions above.
-  removeEmptyHyperlinks(root);
 
   return serializeToXml(root);
 }
@@ -1055,6 +1056,10 @@ function projectRejected(documentXml: string): string {
   resolveTableCellRevisions(root, 'reject');
   removeEmptyTablePropertyContainers(root);
 
+  // Drop hyperlink wrappers emptied by the rejected insertions above first, so that
+  // a paragraph with nothing else is resolved as an empty one (#2074).
+  removeEmptyHyperlinks(root);
+
   // Resolve property history on each original paragraph BEFORE choosing the
   // merged paragraph's formatting, matching the core rejectChanges phases.
   // Otherwise a following paragraph's old snapshot can overwrite the chosen
@@ -1067,9 +1072,6 @@ function projectRejected(documentXml: string): string {
   // Strip paragraph-level markers now that changes are rejected.
   removeParaMarkers(root);
   removeEmptyParagraphMarkerContainers(root);
-
-  // Drop hyperlink wrappers emptied by the rejected insertions above.
-  removeEmptyHyperlinks(root);
 
   return serializeToXml(root);
 }

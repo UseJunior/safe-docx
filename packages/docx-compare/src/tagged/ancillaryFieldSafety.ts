@@ -345,10 +345,8 @@ function inventoryEligibleFields(
         ) {
           stack[stack.length - 1]!.instruction.push(element.textContent ?? '');
         } else if (stack.length === 0 && isWholeSimpleField(element)) {
-          const own = directParagraphChild(paragraph, element);
-          if (own) {
-            completed.push({ beginChild: own, endChild: own, instruction: element.getAttributeNS(OOXML.W_NS, 'instr') ?? '' });
-          }
+          const own = directParagraphChild(paragraph, element)!; // `scan` only visits what the paragraph holds.
+          completed.push({ beginChild: own, endChild: own, instruction: element.getAttributeNS(OOXML.W_NS, 'instr') ?? '' });
         }
         scan(element);
       }
