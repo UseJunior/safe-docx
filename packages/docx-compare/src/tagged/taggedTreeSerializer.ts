@@ -1393,14 +1393,16 @@ const MERGE_BASE_EXCLUDED = new Set(['rPr', 'sectPr', 'pPrChange']);
  * only when a table, another non-paragraph block or the end of the story
  * follows it (the LibreOffice case #891 repairs), neither paragraph is
  * numbered (a synthetic w:pPrChange loses numbering on LibreOffice Reject)
- * and the container has no pending w:pPrChange of its own.
+ * and the container has no pending w:pPrChange of its own. Numbering is no
+ * obstacle where the container ends a run of deleted paragraphs at the end of
+ * its story: with the mark left in place, Word breaks the table (#2052).
  */
-function canTransferMergeProperties(paragraph: WmlElement, predecessor: WmlElement): boolean {
+function canTransferMergeProperties(paragraph: WmlElement, predecessor: WmlElement, endsDeletedRun: boolean): boolean {
   // Range markers between the paragraphs do not count: the merge target is
   // the next paragraph past them, as the projection finds it.
   if (followingBlockKind(paragraph as unknown as Element) === 'paragraph') return false;
   const pPr = (element: WmlElement) => childElements(element).find((child) => child.localName === 'pPr');
-  for (const element of [paragraph, predecessor]) {
+  for (const element of endsDeletedRun ? [] : [paragraph, predecessor]) {
     const properties = pPr(element);
     if (properties && properties.getElementsByTagNameNS(W_NS, 'numPr').length > 0) return false;
   }
@@ -1534,38 +1536,59 @@ function normalizeWholeParagraphRevisionBoundaries(
     );
   };
 
-  const paragraphMarkRevisionKind = (paragraph: WmlElement): string | undefined => {
+  /** Whether the break of a paragraph is deleted, also when another author's pending insertion holds it. */
+  const markIsDeleted = (paragraph: WmlElement): boolean => {
     const properties = paragraphProperties(paragraph);
     const mark = properties && childElements(properties).find((child) => child.localName === 'rPr');
-    return mark && childElements(mark).find((child) =>
-      child.namespaceURI === W_NS && PARAGRAPH_MARK_REVISION_LOCALS.has(child.localName))?.localName;
+    return !!mark && childElements(mark).some((child) => child.namespaceURI === W_NS && child.localName === 'del');
   };
 
-  /** The paragraphs from `paragraph` on whose marks are all deleted, or all inserted, as its own is. */
-  const removedRunFrom = (paragraph: WmlElement): WmlElement[] => {
-    const kind = paragraphMarkRevisionKind(paragraph);
+  /** The paragraphs from `paragraph` on, up to the first whose break is not deleted or another block. */
+  const deletedRunFrom = (paragraph: WmlElement): WmlElement[] => {
     const run = [paragraph];
     for (let next = paragraph.nextSibling as WmlElement | null; next; next = next.nextSibling as WmlElement | null) {
       if (next.nodeType !== 1 || isRangeMarkBlock(next as unknown as Element)) continue;
-      if (next.localName !== 'p' || paragraphMarkRevisionKind(next) !== kind) break;
+      if (next.localName !== 'p' || !markIsDeleted(next)) break;
       run.push(next);
     }
     return run;
   };
 
+  const rangeMarksIn = (paragraph: WmlElement): WmlElement[] =>
+    childElements(paragraph).filter((child) => RANGE_BOUNDARY_LOCALS.has(child.localName));
+  const rangeMarkKey = (mark: WmlElement): string => `${mark.localName} ${mark.getAttributeNS(W_NS, 'id')}`;
+  let rangeMarksByKey: Map<string, WmlElement[]> | undefined;
+  const rangeMarksWithKey = (key: string): readonly WmlElement[] => {
+    if (!rangeMarksByKey) {
+      rangeMarksByKey = new Map();
+      for (const local of RANGE_BOUNDARY_LOCALS) {
+        for (const mark of Array.from(root.getElementsByTagNameNS(W_NS, local)) as WmlElement[]) {
+          const same = rangeMarksByKey.get(rangeMarkKey(mark));
+          if (same) same.push(mark);
+          else rangeMarksByKey.set(rangeMarkKey(mark), [mark]);
+        }
+      }
+    }
+    return rangeMarksByKey.get(key) ?? [];
+  };
+
   /**
-   * The bookmark and comment marks directly in the last paragraph of `run`, or
-   * undefined when one has its other end outside `run` or belongs to a move.
+   * The bookmark and comment marks to delete with `run`, the deleted
+   * paragraphs that end their story: the last one's break stays, and so would
+   * they. A mark stays when Accept All keeps its other end and no second copy
+   * of the mark itself, so that no half of a pair is left.
    */
-  const rangeMarksAtEndOf = (run: readonly WmlElement[]): WmlElement[] | undefined => {
-    const marksIn = (paragraph: WmlElement): WmlElement[] =>
-      childElements(paragraph).filter((child) => RANGE_BOUNDARY_LOCALS.has(child.localName));
-    const key = (mark: WmlElement): string => `${mark.localName} ${mark.getAttributeNS(W_NS, 'id')}`;
-    const inRun = new Set(run.flatMap(marksIn).map(key));
-    const marks = marksIn(run.at(-1)!);
-    const otherEnd = (mark: WmlElement): string =>
-      key(mark).replace(/(Start|End) /u, (_match, end: string) => end === 'Start' ? 'End ' : 'Start ');
-    return marks.every((mark) => !mark.localName.startsWith('move') && inRun.has(otherEnd(mark))) ? marks : undefined;
+  const rangeMarksDeletedWith = (run: readonly WmlElement[]): WmlElement[] => {
+    const inRun = new Set(run);
+    const staysOutside = (mark: WmlElement): boolean => {
+      const holder = mark.parentNode as WmlElement;
+      return holder.localName !== 'del' && !inRun.has(holder);
+    };
+    const otherEnd = (key: string): string =>
+      key.replace(/(Start|End) /u, (_match, end: string) => end === 'Start' ? 'End ' : 'Start ');
+    return run.flatMap(rangeMarksIn).filter((mark) => !mark.localName.startsWith('move') &&
+      (!rangeMarksWithKey(otherEnd(rangeMarkKey(mark))).some(staysOutside) ||
+        rangeMarksWithKey(rangeMarkKey(mark)).some(staysOutside)));
   };
 
   /**
@@ -1608,7 +1631,7 @@ function normalizeWholeParagraphRevisionBoundaries(
     // which the formatting-fidelity check excuses for that paragraph alone.
     const sameMark = paragraphMarkSignature(predecessor) === paragraphMarkSignature(paragraph);
     const sameProperties = sameMergeProperties(predecessor, paragraph);
-    if ((!sameProperties || !sameMark) && !canTransferMergeProperties(paragraph, predecessor)) return;
+    if ((!sameProperties || !sameMark) && !canTransferMergeProperties(paragraph, predecessor, !!finalRun)) return;
     const transferMark = !sameMark && !endsStory(paragraph);
     if (transferMark && !['table', 'contentControl'].includes(followingBlockKind(paragraph as unknown as Element))) return;
     if (transferMark && (carriesMarkFormatChange(predecessor) || carriesMarkFormatChange(paragraph))) return;
@@ -1630,10 +1653,9 @@ function normalizeWholeParagraphRevisionBoundaries(
       child !== pPr && !RANGE_BOUNDARY_LOCALS.has(child.localName));
     // Moving the paragraph mark would also move these zero-width anchors into
     // the predecessor on Accept All, changing bookmark/comment/move scope.
-    // At the end of a story the paragraph's own break stays, and so would the
-    // marks: they are deleted one by one instead.
-    const rangeMarks = rangeMarksAtEndOf(finalRun ?? [paragraph]);
-    const carriesRangeBoundary = !rangeMarks || (rangeMarks.length > 0 && !finalRun);
+    // At the end of a story the marks are deleted one by one instead, apart
+    // from those of a move.
+    const carriesRangeBoundary = rangeMarksIn(paragraph).some((mark) => !finalRun || mark.localName.startsWith('move'));
     if (!pPr || !markProperties || !marker || (content.length === 0 && !finalRun) ||
         carriesRangeBoundary ||
         content.some((child) => child.namespaceURI !== W_NS || child.localName !== marker.localName || !revisionWasGenerated(child))) return;
@@ -1668,11 +1690,11 @@ function normalizeWholeParagraphRevisionBoundaries(
     marker.parentNode!.removeChild(marker);
     placeParagraphMarkRevisionMarker(predecessorMarkProperties, marker, marker.localName === 'del' ? 'w:del' : 'w:ins');
     if (childElements(markProperties).length === 0) pPr.removeChild(markProperties);
-    for (const mark of rangeMarks) {
+    for (const mark of finalRun ? rangeMarksDeletedWith(finalRun) : []) {
       const revision = allocateRevision();
       const wrapper = createRevisionContainer(mark.ownerDocument!, 'del', revision.context, { id: revision.id }) as WmlElement;
       markComparisonRevision(wrapper, revision);
-      paragraph.replaceChild(wrapper, mark);
+      mark.parentNode!.replaceChild(wrapper, mark);
       wrapper.appendChild(mark);
     }
   };
@@ -1685,6 +1707,8 @@ function normalizeWholeParagraphRevisionBoundaries(
     // The same, but across bookmark and comment marks between paragraphs.
     let paragraphBefore: WmlElement | undefined;
     let inFinalRun = false;
+    // Deleted paragraphs ahead whose run was looked at already.
+    let runAhead = 0;
     for (const child of childElements(container)) {
       if (child.namespaceURI !== W_NS || child.localName !== 'p') {
         visit(child);
@@ -1692,14 +1716,17 @@ function normalizeWholeParagraphRevisionBoundaries(
         if (!isRangeMarkBlock(child as unknown as Element)) paragraphBefore = undefined;
         continue;
       }
-      if (!inFinalRun && paragraphMarkRevisionKind(child) === 'del') {
+      if (runAhead > 0) {
+        runAhead--;
+      } else if (markIsDeleted(child)) {
         // Word cannot remove the last break of a table cell or document. When
         // deleted paragraphs stand there, the break to leave alone is the last
         // one's, and the one before the first of them is deleted instead. With
         // the last one deleted, Word moved the text before them out of its
         // table (#2052).
-        const run = removedRunFrom(child);
+        const run = deletedRunFrom(child);
         const last = run.at(-1)!;
+        runAhead = run.length - 1;
         if (endsStory(last)) {
           relocate(last, paragraphBefore, run);
           inFinalRun = true;

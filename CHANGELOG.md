@@ -132,7 +132,9 @@ tools, you have nothing to change.
 - Accept All in Word no longer breaks a table when the last paragraphs of a
   cell were deleted. Before, the text left in the cell moved out of the
   table, or joined the next cell, or Word failed. One deleted blank line at
-  the end was enough. At the end of a document, a blank line stayed. (#2052)
+  the end was enough. At the end of a document, a blank line stayed. Some
+  documents that already had tracked paragraph breaks there are still written
+  as before (#2055). (#2052)
 
 ## 0.30.0
 

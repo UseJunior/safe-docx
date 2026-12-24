@@ -14,6 +14,9 @@ import { describe, expect, test } from 'vitest';
 import { DocxArchive, parseXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '@usejunior/docx-core/testing';
 import { compareDocuments } from '../index.js';
+import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
+
+const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
 const text = (value: string) => `<w:r><w:t xml:space="preserve">${value}</w:t></w:r>`;
 const p = (value: string, jc?: string) =>
@@ -26,6 +29,12 @@ const control = (content: string) =>
 const bookmarkStart = (id: number, name: string) => `<w:bookmarkStart w:id="${id}" w:name="${name}"/>`;
 const bookmarkEnd = (id: number) => `<w:bookmarkEnd w:id="${id}"/>`;
 const anchored = (id: number, content: string) => bookmarkStart(id, `mark${id}`) + content + bookmarkEnd(id);
+
+const start = (id: number) => `<w:commentRangeStart w:id="${id}"/>`;
+const end = (id: number) => `<w:commentRangeEnd w:id="${id}"/><w:r><w:commentReference w:id="${id}"/></w:r>`;
+const item = (value: string, list = 1) =>
+  `<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="${list}"/></w:numPr></w:pPr>${text(value)}</w:p>`;
+const REVISION = 'w:author="Earlier" w:date="2026-01-01T00:00:00Z"';
 
 const BOLD = '<w:pPr><w:rPr><w:b/></w:rPr></w:pPr>';
 const BOLD_MARK = `<w:p>${BOLD}</w:p>`;
@@ -64,6 +73,13 @@ describe('deleted paragraphs at the end of their story', () => {
     ['a blank one with the bookmark Word writes', kept + `<w:p>${bookmarkStart(7, '_GoBack')}${bookmarkEnd(7)}</w:p>`, kept, ['deleted', 'kept']],
     ['two inside one bookmark',
       kept + `<w:p>${bookmarkStart(7, 'q')}${text('Gone.')}</w:p><w:p>${text('Gone too.')}${bookmarkEnd(7)}</w:p>`, kept, ['deleted', 'deleted', 'kept']],
+    ['one list item', kept + item('One.'), kept, ['deleted', 'kept']],
+    ['two list items', kept + item('One.') + item('Two.'), kept, ['deleted', 'deleted', 'kept']],
+    ['two items of another list', item('Alpha.') + item('One.', 2) + item('Two.', 2), item('Alpha.'), ['deleted', 'deleted', 'kept']],
+    ['two after a list item that stays', item('Alpha.') + p('Gone.') + p('Gone too.'), item('Alpha.'), ['deleted', 'deleted', 'kept']],
+    ['three, one of them a tracked insertion',
+      kept + `<w:p><w:pPr><w:rPr><w:ins w:id="70" ${REVISION}/></w:rPr></w:pPr><w:ins w:id="71" ${REVISION}>${text('Added.')}</w:ins></w:p>` +
+        p('Gone.') + p('Gone too.'), kept, ['deleted', 'deleted', 'deleted', 'kept']],
     ['two with a bookmark around each', anchored(1, kept) + anchored(2, p('Gone.')) + anchored(3, p('Gone too.')), anchored(1, kept), ['deleted', 'deleted', 'kept']],
   ];
   test.each(cases)('keep the last break of a table cell: %s', async (_name, before, after, expected) => {
@@ -84,6 +100,34 @@ describe('deleted paragraphs at the end of their story', () => {
     // Word tracks nothing on the last mark, so this difference cannot be shown.
     for (const container of [table, control, (content: string) => content]) {
       await expect(redline(container(stays + gone), container(stays))).resolves.toBeDefined();
+    }
+  });
+
+  const ranges: Array<[string, string, string]> = [
+    ['a comment on two of them', kept + `<w:p>${start(1)}${text('Gone.')}</w:p><w:p>${text('Gone too.')}${end(1)}</w:p>`, kept],
+    ['a comment on the last one', kept + p('Gone.') + `<w:p>${start(1)}${text('Gone too.')}${end(1)}</w:p>`, kept],
+    ['a deleted comment that begins in the text that stays',
+      `<w:p>${start(1)}${text('Alpha.')}</w:p><w:p>${text('Gone.')}${end(1)}</w:p>${p('Gone too.')}`, kept],
+    ['a comment that stays and covered them too',
+      `<w:p>${start(1)}${text('Alpha.')}</w:p><w:p>${text('Gone.')}${end(1)}</w:p>`, `<w:p>${start(1)}${text('Alpha.')}${end(1)}</w:p>`],
+    ['a bookmark on two of them',
+      kept + `<w:p>${bookmarkStart(7, 'q')}${text('Gone.')}</w:p><w:p>${text('Gone too.')}${bookmarkEnd(7)}</w:p>`, kept],
+    ['a bookmark that begins in the text that stays',
+      `<w:p>${bookmarkStart(7, 'q')}${text('Alpha.')}</w:p><w:p>${text('Gone.')}${bookmarkEnd(7)}</w:p>`,
+      `<w:p>${bookmarkStart(7, 'q')}${text('Alpha.')}${bookmarkEnd(7)}</w:p>`],
+  ];
+  test.each(ranges)('leave no half of a pair behind: %s', async (_name, before, after) => {
+    for (const container of [table, (content: string) => content]) {
+      const xml = await (await DocxArchive.load(await redline(container(before), container(after)))).getDocumentXml();
+      const ids = (projected: string, name: string) =>
+        Array.from(parseXml(projected).getElementsByTagName(name)).map((mark) => mark.getAttribute('w:id')).sort();
+      for (const kind of ['w:bookmark', 'w:commentRange']) {
+        const accepted = acceptAllChanges(xml);
+        expect(ids(accepted, `${kind}Start`)).toEqual(ids(accepted, `${kind}End`));
+        expect(ids(accepted, `${kind}Start`)).toHaveLength(ids(container(after).replace(/^/u, `<w:body xmlns:w="${W}">`) + '</w:body>', `${kind}Start`).length);
+        const rejected = rejectAllChanges(xml);
+        expect(ids(rejected, `${kind}Start`)).toEqual(ids(rejected, `${kind}End`));
+      }
     }
   });
 

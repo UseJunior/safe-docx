@@ -355,11 +355,11 @@ const FINAL_MARK_MERGE_ATTRIBUTE = 'sdxResidue:finalMarkMerge';
 /**
  * Whether `paragraph` was tagged by `projectWithSurvivingMarkProperties`
  * (`markFinalMarkMerges`) as part of a merge into its story's last paragraph
- * mark: a paragraph whose mark the projection removes, any number of
- * paragraphs that it removes whole, and the story's last paragraph, whose own
- * mark stays and which is blank or loses its whole content. This is the shape
- * the comparator emits when it moves a final whole-paragraph deletion onto the
- * mark before it (#891), or a run of them (#2052). Word resolves
+ * mark: a paragraph whose mark the projection removes, followed by the
+ * story's last paragraph, whose own mark stays and whose whole content the
+ * projection removes, or which is blank and Accept All merges into. This is
+ * the shape the comparator emits when it moves the deletion of the last
+ * paragraphs onto the mark before them (#891, #2052). Word resolves
  * no revision on a story's last paragraph mark, so that mark carries none and
  * the merged paragraph takes its run properties (#1664).
  */
@@ -399,11 +399,11 @@ function markFinalMarkMerges(root: Element, projection: 'accept' | 'reject'): bo
   let marked = false;
   for (const paragraph of Array.from(root.getElementsByTagNameNS(W_NS, 'p'))) {
     if (!markRevisions(paragraph).some((child) => isW(child, removedMark))) continue;
-    let last = findFollowingSiblingParagraph(paragraph);
-    while (last && losesItsContent(last) && markRevisions(last).some((child) => isW(child, removedMark))) {
-      last = findFollowingSiblingParagraph(last);
-    }
+    const last = findFollowingSiblingParagraph(paragraph);
     if (!last || !endsStory(last) || !losesItsContent(last)) continue;
+    // The comparator deletes a last blank paragraph this way. It never inserts
+    // one so, and Reject All stays measured there.
+    if (projection === 'reject' && !childElements(last).some((child) => isW(child, removedContent))) continue;
     // The last mark must carry no revision of its own: the comparator leaves
     // it revision-free, and any other change there stays measured.
     if (markRevisions(last).some((child) => isW(child, MARK_REVISIONS_AND_CHANGES))) continue;
