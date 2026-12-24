@@ -3274,20 +3274,16 @@ async function mergeAuxiliaryPartDefinitions(
 
   if (missingElements.length === 0) return result;
 
-  // A note copied from the other package names its hyperlinks by that
-  // package's note-part relationship ids. The same id can resolve to a
-  // different target in the result's table, so re-express each copied note
+  // An entry copied from the other package names its hyperlinks by that
+  // package's relationship ids. The same id can resolve to a different target
+  // in the result's table, or to none, so re-express each copied entry
   // against the result's relationships: an identical relationship is reused
-  // and any other gets a fresh id (#1579).
-  if (resultPartXml && resultParsed && (descriptor.label === 'footnote' || descriptor.label === 'endnote')) {
-    for (let index = 0; index < missingElements.length; index++) {
-      const copy = missingElements[index]!.cloneNode(true) as Element;
-      const relationshipImport = await planStoryRelationshipImport(
-        copy, sourceArchive, descriptor.partPath, resultArchive, descriptor.partPath,
-      );
-      await relationshipImport.commit();
-      missingElements[index] = copy;
-    }
+  // and any other gets a fresh id (#1579). A part that is created here has no
+  // relationships yet, so it needs this too.
+  for (let index = 0; index < missingElements.length; index++) {
+    missingElements[index] = await copyEntryWithRelationships(
+      missingElements[index]!, sourceArchive, resultArchive, descriptor.partPath,
+    );
   }
 
   if (resultPartXml && resultParsed) {
@@ -3331,6 +3327,19 @@ async function mergeAuxiliaryPartDefinitions(
   }
 
   return result;
+}
+
+/** A copy of a note or comment from `sourceArchive` whose links resolve in the result's part `partPath`. */
+async function copyEntryWithRelationships(
+  entry: Element,
+  sourceArchive: DocxArchive,
+  resultArchive: DocxArchive,
+  partPath: string,
+): Promise<Element> {
+  const copy = entry.cloneNode(true) as Element;
+  const relationshipImport = await planStoryRelationshipImport(copy, sourceArchive, partPath, resultArchive, partPath);
+  await relationshipImport.commit();
+  return copy;
 }
 
 // =============================================================================
@@ -3592,7 +3601,7 @@ async function mergeCommentAncillaryParts(
   // Append any reply <w:comment> definitions still missing from result.
   // The generic merge already added roots when needed; we add the replies
   // (and any roots not yet present in the result, defensively).
-  await mergeMissingCommentDefinitions(resultArchive, commentById, includedCommentIds);
+  await mergeMissingCommentDefinitions(sourceArchive, resultArchive, commentById, includedCommentIds);
 
   // Merge commentsExtended, commentsIds, and people for the expanded set.
   await mergeCommentsExtended(sourceArchive, resultArchive, includedParaIds);
@@ -3636,6 +3645,7 @@ function getCommentAncillaryParaId(commentEl: Element): string | null {
  * pattern used by mergeCommentsExtended below.
  */
 async function mergeMissingCommentDefinitions(
+  sourceArchive: DocxArchive,
   resultArchive: DocxArchive,
   commentById: Map<string, Element>,
   includedCommentIds: Set<string>,
@@ -3662,7 +3672,8 @@ async function mergeMissingCommentDefinitions(
     if (existingIds.has(id)) continue;
     const sourceEl = commentById.get(id);
     if (!sourceEl) continue;
-    rootEl.appendChild(resultDoc.importNode(sourceEl, true));
+    const copy = await copyEntryWithRelationships(sourceEl, sourceArchive, resultArchive, 'word/comments.xml');
+    rootEl.appendChild(resultDoc.importNode(copy, true));
     appended = true;
   }
 
