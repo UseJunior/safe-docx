@@ -259,7 +259,8 @@ export type UnrepresentedChangeScope =
   | 'numbering'
   | 'style'
   | 'settings'
-  | 'noteSeparator';
+  | 'noteSeparator'
+  | 'buildingBlock';
 export type UnrepresentedChangeKind = 'added' | 'removed' | 'changed';
 
 /**
@@ -556,6 +557,17 @@ export interface UnrepresentedChange {
   setting?: UnrepresentedSettingChange;
   /** The footnote or endnote separator when scope is `noteSeparator`. */
   noteSeparator?: UnrepresentedNoteSeparatorChange;
+  /**
+   * The building block when scope is `buildingBlock`: text stored in the
+   * document that a user can insert, such as an AutoText entry, or the
+   * placeholder text of a content control (gallery `placeholder`) (#2072).
+   * The redline carries the revised document's block. The entry's
+   * `sectionIndex` is 0. `partPath` is the output part, or the original's when
+   * the output has none. A block with a new name and the same text is not
+   * listed, nor is one that differs only in formatting, pictures or comments,
+   * nor a placeholder that was added, removed or given another name.
+   */
+  buildingBlock?: { partPath: string; name: string; gallery: string };
 }
 
 /** @deprecated Tagged publication throws instead of falling back to reconstruction. */

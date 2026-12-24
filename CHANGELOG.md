@@ -45,6 +45,15 @@ tools, you have nothing to change.
   in the new `noteSeparator` field (`UnrepresentedNoteSeparatorChange`).
   The MCP tool and the command-line tools print a warning for it. Before,
   nothing reported it. (#2014)
+- **Breaking change (TypeScript)** — `UnrepresentedChange.scope` in
+  `@usejunior/docx-compare` has another new value, `buildingBlock`. It is
+  for text that is stored in the document and can be inserted, such as an
+  AutoText entry, but that no page shows. If such text differs, it is now
+  listed in `unrepresentedChanges`, with the part, name and gallery of the
+  block in the new `buildingBlock` field, and the tools print a warning.
+  Before, nothing reported it. A block that only has a new name, or another
+  format, picture or comment, is not listed, nor is a placeholder of a
+  content control that was added, removed or renamed. (#2072)
 - **Breaking change (TypeScript)** — `UnrepresentedStyleChange.type` in
   `@usejunior/docx-compare` has a new value, `documentDefaults`. It is for
   changed default formatting, such as the default font size
@@ -107,6 +116,14 @@ tools, you have nothing to change.
   or footer whose address changed while its text stayed the same is now
   listed in `unrepresentedChanges`, with the scope `header` or `footer`.
   Reject All keeps the new address. (#2008)
+- `update_footnote` now replaces the old text when the note's number mark and
+  its text share a run. Before, the note kept the old text beside the new,
+  and the tool reported success. `get_footnotes` and `get_comments` left such
+  text out, a tracked `delete_footnote` did not mark it as deleted, and
+  `updateCommentBody` kept it. Importing such a note into Markdoc lost the
+  text; now it is kept, or the import stops if the text has formatting that
+  Markdoc cannot hold. Reject All no longer moves a note's number behind text
+  that stood before it. Files saved by Word are not affected. (#2080, #2081)
 - A deleted footnote or endnote keeps its text in the redline when the
   other document uses the note's id for a separator, continuation
   separator or continuation notice. Before, the text was lost and nothing
@@ -158,6 +175,11 @@ tools, you have nothing to change.
   footnote or endnote, written as a simple field (`w:fldSimple`), was added,
   removed or given another field code. The change is tracked, as in the
   body. (#2089)
+- `compare`: when a paragraph moves, a cross-reference or link to it in a
+  footnote, an endnote or a text box of the body still works after Reject
+  All. Before, it could lead nowhere. A reference in a header or footer is
+  not corrected; that part is now listed in `unrepresentedChanges`. A link
+  in a comment is neither corrected nor listed. (#2086)
 - Tracked edits now work in a document that has a link or a linked picture
   stored with the target `#bookmark`. Before, every tracked edit was refused
   with `REVISION_FIDELITY_VIOLATION`, wherever it was. (#2062)
