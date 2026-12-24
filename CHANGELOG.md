@@ -155,6 +155,10 @@ tools, you have nothing to change.
   at another path than Word does (`word/footnotes.xml` and so on). Before,
   an edit to such a note was neither tracked nor listed. The redline has the
   usual paths. Files saved by Word are not affected. (#2013)
+- A Markdoc build with rationale comments no longer fails with
+  `RATIONALE_ANCHOR_AMBIGUOUS` when a header or footer is edited too.
+  `compareWithRevisionAttribution` failed whenever a header, footer or text
+  box differed, wherever the requested ranges were. (#1966)
 
 ## 0.30.0
 
