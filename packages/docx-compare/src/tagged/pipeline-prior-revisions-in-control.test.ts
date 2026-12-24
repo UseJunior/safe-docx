@@ -143,12 +143,20 @@ describe('a control whose whole content an earlier author tracked (#1971)', () =
     }
   });
 
-  test('gives the same result as before when the control is the whole document', async () => {
-    const original = await buildDocxFromBodyXml(wrappers.sdt(prior.ins('Prior clause.', 901)));
-    const revised = await buildDocxFromBodyXml(wrappers.sdt(paragraph('Prior clause.', CENTER)));
-    const { document, unrepresentedChanges } = await compareDocuments(original, revised, { author: 'Reviewer', date });
-    expect(unrepresentedChanges ?? []).toEqual([]);
-    expect(await resolved(document, 'rejectChanges')).toEqual(['']);
+  test('compares when the control is the whole document, whatever its paragraph looks like', async () => {
+    for (const [kind, tracked] of Object.entries(prior)) {
+      for (const pPr of ['', CENTER, '<w:pStyle w:val="Heading1"/>']) {
+        const original = await buildDocxFromBodyXml(wrappers.sdt(tracked('Prior clause.', 901, pPr)));
+        for (const text of ['Prior clause.', 'Prior changed clause.']) {
+          const label = `${kind}, ${pPr}, ${text}`;
+          const revised = await buildDocxFromBodyXml(wrappers.sdt(tracked(text, 901, pPr)));
+          const { document, unrepresentedChanges } = await compareDocuments(original, revised, { author: 'Reviewer', date });
+          expect(unrepresentedChanges ?? [], label).toEqual([]);
+          expect(await resolved(document, 'rejectChanges'), label).toEqual(await resolved(original, 'rejectChanges'));
+          expect(await resolved(document, 'acceptChanges'), label).toEqual(await resolved(revised, 'acceptChanges'));
+        }
+      }
+    }
   });
 
   test('marks the containers whose placeholder the source lacks, and no other', () => {
@@ -183,7 +191,7 @@ describe('a control whose whole content an earlier author tracked (#1971)', () =
         source: before + blank('a') + blank('b') + after, candidate: before + tracked('a') + after, marked: [],
       },
       'one of two alike': { source: before + blank('a') + after, candidate: before + tracked('a') + tracked('b') + after, marked: [0] },
-      'the container is the whole story': { source: blank('a'), candidate: tracked('a'), marked: [0] },
+      'the container is the whole story': { source: blank('a'), candidate: tracked('a'), marked: [] },
       'the container is the whole story, and an empty line was added': {
         source: blank('a'), candidate: tracked('a') + paragraph(''), marked: [],
       },
@@ -219,8 +227,10 @@ describe('a control whose whole content an earlier author tracked (#1971)', () =
   test('pairs by order alone where a stretch holds too many containers to weigh', () => {
     const { sdt } = wrappers;
     const count = 600;
-    const source = documentXml(paragraph('Before.') + sdt(paragraph('')).repeat(count) + paragraph('After.'));
-    const candidate = documentXml(paragraph('Before.') + sdt(prior.ins('Tracked.', 901)).repeat(2 * count) + paragraph('After.'));
+    // By their properties the first half would pair with the source; by order alone the second half does.
+    const source = documentXml(paragraph('Before.') + sdt(paragraph('', CENTER)).repeat(count) + paragraph('After.'));
+    const candidate = documentXml(paragraph('Before.') + sdt(prior.ins('Tracked.', 901, CENTER)).repeat(count)
+      + sdt(prior.ins('Tracked.', 901)).repeat(count) + paragraph('After.'));
     const { xml, marker } = markWholeTrackedContainers(candidate, 'w:ins', source);
     expect(markedContainers(xml, marker)).toEqual(Array.from({ length: count }, (_, index) => index));
   });

@@ -117,9 +117,6 @@ const MAX_WEIGHED_PAIRINGS = 250_000;
  */
 function placeholdersInSource(source: BlankParagraph[][], candidate: BlankParagraph[][]): string[] {
   if (source.length !== candidate.length) return [];
-  // A story of placeholders only reads as no paragraph, which already equals
-  // one empty paragraph (`canonicalTopology` in pipeline.ts).
-  if (source.length === 1 && source[0]!.length === 1 && candidate[0]!.every((paragraph) => paragraph.emptiedStamp)) return [];
   return source.flatMap((expected, index) => pairPlaceholders(aloneInContainers(expected), aloneInContainers(candidate[index]!)));
 }
 
