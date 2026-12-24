@@ -703,17 +703,21 @@ async function buildTaggedPackage(
   };
 
   let publication = await publish();
-  const originalBookmarks = collectBookmarkDiagnostics(originalXml);
   const revisedBookmarks = collectBookmarkDiagnostics(revisedXml);
-  const generatedDuplicateNames = collectBookmarkDiagnostics(
-    publication.finalizedPublication.xml,
-  ).duplicateStartNames.filter((name) =>
-    originalBookmarks.startNames.includes(name) &&
-    revisedBookmarks.startNames.includes(name) &&
-    !originalBookmarks.duplicateStartNames.includes(name) &&
-    !revisedBookmarks.duplicateStartNames.includes(name),
-  );
-  if (generatedDuplicateNames.length > 0) {
+  // The new names can change which paragraphs are paired, and so give another
+  // bookmark two copies. Each round renames names that both documents still
+  // share, so the rounds end.
+  for (;;) {
+    const originalBookmarks = collectBookmarkDiagnostics(originalXml);
+    const generatedDuplicateNames = collectBookmarkDiagnostics(
+      publication.finalizedPublication.xml,
+    ).duplicateStartNames.filter((name) =>
+      originalBookmarks.startNames.includes(name) &&
+      revisedBookmarks.startNames.includes(name) &&
+      !originalBookmarks.duplicateStartNames.includes(name) &&
+      !revisedBookmarks.duplicateStartNames.includes(name),
+    );
+    if (generatedDuplicateNames.length === 0) break;
     const existingNames = await collectWordPartBookmarkNames([
       originalArchive,
       revisedArchive,

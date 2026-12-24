@@ -142,6 +142,14 @@ tools, you have nothing to change.
   that Word reports as unreadable. The deleted and the inserted paragraph
   no longer refer to one comment: one of them gets a copy of it, with its
   replies, so Accept All and Reject All each leave the comment once. (#2049)
+- Comparing documents no longer writes a redline from which Word loses text
+  when a field that runs across paragraphs is added, removed or ends in a
+  different paragraph. Such a field can be a link or a contents table. Word
+  removed every line inside the field with it, or joined two paragraphs.
+  Those paragraphs are now tracked as deleted and inserted, so more text is
+  marked than before. A field around a table, content control or section
+  break that both documents have is still written as it was (#2051).
+  (#2033, #2015)
 
 ## 0.30.0
 
