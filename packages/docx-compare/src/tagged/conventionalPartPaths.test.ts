@@ -63,9 +63,10 @@ describe('Bringing notes and comments parts to their usual paths', () => {
     ['a missing part', rels([`${R}/footnotes`, 'gone.xml'])],
     ['relationships that are not XML', '<Relationships'],
     ['no relationships part', undefined],
+    ['a part that is not XML', rels([`${R}/footnotes`, 'notes/broken.xml'])],
   ])('returns the same buffer for %s', async (_name, main) => {
     const input = await pack({
-      [TYPES]: types({}), 'word/footnotes.xml': notes('a'), 'word/notes/other.xml': notes('b'), ...(main === undefined ? {} : { [MAIN_RELS]: main }),
+      [TYPES]: types({}), 'word/footnotes.xml': notes('a'), 'word/notes/other.xml': notes('b'), 'word/notes/broken.xml': '<w:footnotes', ...(main === undefined ? {} : { [MAIN_RELS]: main }),
     });
     expect(await withConventionalPartPaths(input)).toBe(input);
   });
@@ -149,6 +150,17 @@ describe('Bringing notes and comments parts to their usual paths', () => {
       expect(result.types).toEqual({
         '/word/footnotes.xml': FOOTNOTES, '/word/footnotes-1.xml': overrides['/word/footnotes.xml'] ?? 'application/xml',
       });
+    }
+  });
+
+  test('keeps the relationships of a part whose name differs only in case', async () => {
+    for (const leftOver of [{}, { 'word/_rels/footnotes.xml.rels': rels(['x', 'left-over.xml']) }] as Array<Record<string, string>>) {
+      const result = await step({
+        [TYPES]: types({ '/word/Footnotes.xml': FOOTNOTES }), [MAIN_RELS]: rels([`${R}/footnotes`, 'Footnotes.xml']),
+        'word/Footnotes.xml': notes('a'), 'word/_rels/Footnotes.xml.rels': rels(['x', 'media/a.png']), ...leftOver,
+      });
+      expect(result.targets('word/_rels/footnotes.xml.rels')).toEqual(['media/a.png']);
+      expect(Object.keys(result.files).filter((name) => /_rels.foot/iu.test(name))).toHaveLength(1);
     }
   });
 

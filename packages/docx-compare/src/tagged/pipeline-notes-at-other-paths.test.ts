@@ -183,13 +183,15 @@ describe('Notes parts at a path that Word does not use', () => {
     expect(parseXml(acceptAllChanges(notes)).documentElement!.textContent).toBe('New note text');
   });
 
-  test('main relationships that are not XML are an error, not a redline without the edit', async () => {
+  test.each([['word/_rels/document.xml.rels', '<Relationships'], ['[Content_Types].xml', '<Types']])(
+    'a %s that is not XML is an error, not a redline without the edit', async (path, content) => {
     const damaged = async (value: string): Promise<Buffer> => {
       const zip = await JSZip.loadAsync(await documentWith({ parts: { footnotes: [value, 'word/notes/n.xml'] } }));
-      zip.file('word/_rels/document.xml.rels', '<Relationships');
+      zip.file(path, content);
       return await zip.generateAsync({ type: 'nodebuffer' });
     };
-    await expect(compareDocuments(await damaged('Old note text'), await damaged('New note text'))).rejects.toThrow();
+    await expect(compareDocuments(await damaged('Old note text'), await damaged('New note text')))
+      .rejects.toMatchObject({ code: 'XML_PART_UNPARSEABLE' });
   });
 
   test('a note that only the original has comes with its text', async () => {

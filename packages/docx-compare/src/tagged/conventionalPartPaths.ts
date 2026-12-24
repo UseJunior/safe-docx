@@ -91,15 +91,15 @@ async function moveFile(zip: JSZip, from: string, to: string): Promise<void> {
 
 /** Give the part stored as `from` the name `to`, which no part has. */
 async function movePart(zip: JSZip, from: string, to: string): Promise<void> {
+  const own = storedName(zip, relationshipsPartPath(from));
   // Relationships left over from a part that is gone would now belong to this one.
-  const leftOver = storedName(zip, relationshipsPartPath(to));
-  if (leftOver) delete zip.files[leftOver];
+  for (const name of Object.keys(zip.files)) {
+    if (name !== own && sameName(name, relationshipsPartPath(to))) delete zip.files[name];
+  }
 
-  let own: string | undefined;
   for (const path of Object.keys(zip.files).filter((name) => /(?:^|\/)_rels\/[^/]*\.rels$/iu.test(name))) {
     const owner = ownerOf(path);
-    const ownsPart = storedName(zip, owner) === from;
-    if (ownsPart) own = path;
+    const ownsPart = path === own;
     let read: Awaited<ReturnType<typeof relationshipsIn>>;
     try {
       read = await relationshipsIn(zip, path);
@@ -124,7 +124,7 @@ async function movePart(zip: JSZip, from: string, to: string): Promise<void> {
     if (changed) rewrite(zip, path, read.document);
   }
 
-  const types = parseXml(await zip.file(CONTENT_TYPES_PATH)!.async('string'));
+  const types = parseXml(await zip.file(CONTENT_TYPES_PATH)!.async('string'), { partName: CONTENT_TYPES_PATH });
   const overrides = Array.from(types.getElementsByTagNameNS(CONTENT_TYPES_NS, 'Override'));
   const describes = (entry: Element, path: string, equal: (left: string, right: string) => boolean) => {
     const name = entry.getAttribute('PartName') ?? '';
