@@ -713,10 +713,9 @@ export const SAFE_DOCX_TOOL_CATALOG = [
   },
   {
     name: 'delete_comment',
-    surface: 'revisionable',
-    emitsNonRevisionChanges: true,
+    surface: 'package-mutation',
     description:
-      'Delete a comment and all its threaded replies from the document. Cascade-deletes all descendants. Surface: revisionable + package-mutation — the body-story comment reference removal is tracked (w:del), while comment/reply text cleanup is recorded in the save report non-revision change manifest.',
+      'Delete a comment and all its threaded replies from the document. Cascade-deletes all descendants. Surface: package-mutation — the deletion is not a tracked change and rejecting changes does not restore the comment; it is recorded in the save report non-revision change manifest.',
     input: z.object({
       ...FILE_FIELD,
       comment_id: z.number().describe('Comment ID to delete.'),

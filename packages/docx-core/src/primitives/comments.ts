@@ -24,7 +24,6 @@ import { SafeDocxError } from './errors.js';
 import { assertParagraphAcceptsReference, findTextOnlyControlInParagraph } from './text_only_control.js';
 import {
   createRevisionContainer,
-  prepareElementForDeletion,
   type RevisionContext,
 } from '../revisions/emit.js';
 
@@ -1496,12 +1495,17 @@ function findCommentById(comments: Comment[], id: number): Comment | null {
  * - Removes their commentRangeStart, commentRangeEnd, and commentReference
  *   from document.xml (element-level; run removed only if empty)
  * - Transitive cascade: deleting any node also deletes all descendants
+ *
+ * The deletion is never tracked, also when a revision context is given. The
+ * comment itself cannot be part of a tracked change, and Word cannot open a
+ * document that keeps only its reference in a `w:del` (#2085). Rejecting all
+ * changes does not bring the comment back.
  */
 export async function deleteComment(
   documentXml: Document,
   zip: DocxZip,
   params: { commentId: number },
-  ctx?: RevisionContext,
+  _ctx?: RevisionContext,
 ): Promise<void> {
   const partPaths = await resolveDocxPartPaths(zip);
   const { commentId } = params;
@@ -1611,7 +1615,7 @@ export async function deleteComment(
 
   // 3. Remove range markers and commentReference from document.xml
   for (const cid of idsToDelete) {
-    removeCommentMarkersFromDocument(documentXml, cid, ctx);
+    removeCommentMarkersFromDocument(documentXml, cid);
   }
 }
 
@@ -1756,7 +1760,6 @@ function resolveCommentThreadLinks(commentParaIds: readonly string[], extDoc: Do
 function removeCommentMarkersFromDocument(
   documentXml: Document,
   commentId: number,
-  ctx?: RevisionContext,
 ): void {
   const cidStr = String(commentId);
 
@@ -1780,8 +1783,8 @@ function removeCommentMarkersFromDocument(
   }
   for (const el of endsToRemove) el.parentNode?.removeChild(el);
 
-  // Remove commentReference elements, or preserve their containing run under
-  // a deletion wrapper when tracked changes are requested.
+  // Remove commentReference elements. Never keep one in a tracked deletion: its
+  // comment is gone, and Word cannot open a document with such a mark (#2085).
   const refs = documentXml.getElementsByTagNameNS(OOXML.W_NS, W.commentReference);
   const refsToRemove: Element[] = [];
   for (let i = 0; i < refs.length; i++) {
@@ -1792,15 +1795,6 @@ function removeCommentMarkersFromDocument(
   for (const ref of refsToRemove) {
     const run = ref.parentNode as Element | null;
     if (!run) continue;
-    if (ctx) {
-      const parent = run.parentNode;
-      if (!parent) continue;
-
-      const deletion = createRevisionContainer(documentXml, 'del', ctx);
-      parent.replaceChild(deletion, run);
-      deletion.appendChild(prepareElementForDeletion(run));
-      continue;
-    }
     run.removeChild(ref);
     // Remove run only if it has no content after removing the reference
     if (getDirectContentElements(run).length === 0) {

@@ -24,6 +24,7 @@ import {
 } from './styles.js';
 import { emitFormattingTags, mergeAdjacentTags, type AnnotatedRun } from './formatting_tags.js';
 import { assertParagraphAcceptsReference, findTextOnlyControlInParagraph, refuseReference } from './text_only_control.js';
+import { isolateReferenceRun } from './reference_run.js';
 import { ensureExternalHyperlinkRelationships } from './relationships.js';
 import { findRelatedPartPathInRelationships, partCreationPath, relationshipTargetFrom, resolveDocxPartPaths, type DocxPartPaths } from './part-paths.js';
 import {
@@ -1059,83 +1060,4 @@ function cleanupEmptyRunContainers(element: Element): void {
     cleanupEmptyRunContainers(child);
     if (childElements(child).length === 0) element.removeChild(child);
   }
-}
-
-function isolateReferenceRun(run: Element, ref: Element): Element {
-  if (canWrapRunAsIs(run, ref)) {
-    return run;
-  }
-
-  const parent = run.parentNode;
-  const doc = run.ownerDocument;
-  if (!parent || !doc) {
-    throw new Error('Footnote reference run is detached');
-  }
-
-  const beforeNodes: Node[] = [];
-  const afterNodes: Node[] = [];
-  let seenRef = false;
-
-  for (const child of Array.from(run.childNodes)) {
-    if (child === ref) {
-      seenRef = true;
-      continue;
-    }
-    if (child.nodeType === 1 && isW(child as Element, W.rPr)) {
-      continue;
-    }
-    if (seenRef) {
-      afterNodes.push(child);
-    } else {
-      beforeNodes.push(child);
-    }
-  }
-
-  const beforeRun = beforeNodes.length > 0 ? cloneRunShell(run) : null;
-  const referenceRun = cloneRunShell(run);
-  const afterRun = afterNodes.length > 0 ? cloneRunShell(run) : null;
-
-  if (beforeRun) {
-    parent.insertBefore(beforeRun, run);
-    for (const child of beforeNodes) {
-      beforeRun.appendChild(child);
-    }
-  }
-
-  parent.insertBefore(referenceRun, run);
-  run.removeChild(ref);
-  referenceRun.appendChild(ref);
-
-  if (afterRun) {
-    parent.insertBefore(afterRun, run);
-    for (const child of afterNodes) {
-      afterRun.appendChild(child);
-    }
-  }
-
-  parent.removeChild(run);
-  return referenceRun;
-}
-
-function canWrapRunAsIs(run: Element, ref: Element): boolean {
-  for (const child of childElements(run)) {
-    if (child === ref) continue;
-    if (isW(child, W.rPr)) continue;
-    return false;
-  }
-  return true;
-}
-
-function cloneRunShell(run: Element): Element {
-  const doc = run.ownerDocument;
-  if (!doc) throw new Error('Run has no ownerDocument');
-
-  const clone = doc.createElementNS(OOXML.W_NS, 'w:r');
-  for (const child of childElements(run)) {
-    if (isW(child, W.rPr)) {
-      clone.appendChild(child.cloneNode(true));
-      break;
-    }
-  }
-  return clone;
 }
