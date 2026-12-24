@@ -1557,7 +1557,8 @@ describe('comments — edge cases and branch coverage', () => {
       }
     });
 
-    test('addCommentReply accepts ctx but leaves the document body untouched while side-part writes stay identical', async () => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
+    test('addCommentReply tracks its reference with ctx while side-part writes stay identical', async () => {
       let trackedZip: DocxZip;
       let trackedDoc: Document;
       let trackedParagraph: Element;
@@ -1634,10 +1635,13 @@ describe('comments — edge cases and branch coverage', () => {
         controlPeopleXml = await controlZip.readText('word/people.xml');
       }
 
-      expect(trackedBodyAfterReply).toBe(trackedBodyBeforeReply);
-      expect(trackedBodyAfterReply).toBe(controlBodyAfterReply);
-      expect(trackedDoc.getElementsByTagNameNS(W_NS, 'ins')).toHaveLength(0);
+      const insertions = trackedDoc.getElementsByTagNameNS(W_NS, 'ins');
+      expect(insertions).toHaveLength(1);
       expect(trackedDoc.getElementsByTagNameNS(W_NS, 'del')).toHaveLength(0);
+      const [insertionXml, runXml] = trackedBodyAfterReply.match(/<w:ins\b[^>]*>(.*?)<\/w:ins>/u)!;
+      expect(runXml).toContain('<w:commentReference w:id="1"/>');
+      expect(trackedBodyAfterReply.replace(insertionXml, '')).toBe(trackedBodyBeforeReply);
+      expect(controlBodyAfterReply).toBe(trackedBodyAfterReply.replace(insertionXml, runXml!));
 
       expect(trackedCommentsXml).toBe(controlCommentsXml);
       expect(trackedCommentsExtendedXml).toBe(controlCommentsExtendedXml);
@@ -1927,7 +1931,8 @@ describe('comments — edge cases and branch coverage', () => {
         expect(bodyAfterAdd).toContain('<w:commentReference');
         expect(bodyAfterAdd).not.toContain('<w:ins');
         expect(bodyAfterAdd).not.toContain('<w:del');
-        expect(bodyAfterReply).toBe(bodyAfterAdd);
+        expect(bodyAfterReply.match(/<w:commentReference /gu)).toHaveLength(2);
+        expect(bodyAfterReply).not.toContain('<w:ins');
         expect(directChildElementNames(paragraph)).toEqual(['r', 'r']);
         expect(paragraph.getElementsByTagNameNS(W_NS, W.commentRangeStart)).toHaveLength(0);
         expect(paragraph.getElementsByTagNameNS(W_NS, W.commentRangeEnd)).toHaveLength(0);

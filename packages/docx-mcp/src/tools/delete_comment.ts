@@ -66,7 +66,7 @@ export async function deleteComment(
         parts: deleteCommentNonRevisionParts(session.doc, anchored),
         description: anchored
           ? `Comment ${params.comment_id} and its threaded replies removed from comment side parts (${partFileNames(session.doc.getPartPaths().comments, session.doc.getPartPaths().commentsExtended)}); their w:commentRangeStart/End milestones were removed from ${session.doc.getPartPaths().document} as structural markers (the body-story reference removal is tracked separately as a w:del revision).`
-          : `Comment ${params.comment_id} and its threaded replies removed from comment side parts (${partFileNames(session.doc.getPartPaths().comments, session.doc.getPartPaths().commentsExtended)}). The deleted comments had no body range markers, so this package-mutation leaves ${session.doc.getPartPaths().document} untouched.`,
+          : `Comment ${params.comment_id} and its threaded replies removed from comment side parts (${partFileNames(session.doc.getPartPaths().comments, session.doc.getPartPaths().commentsExtended)}). The deleted comments had no body range markers; the removal of any body-story reference is tracked separately as a w:del revision.`,
       });
       return ok(mergeSessionResolutionMetadata({
         comment_id: params.comment_id,

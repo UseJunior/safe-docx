@@ -63,9 +63,16 @@ const PEOPLE_XML_TEMPLATE =
 // ── Helpers ─────────────────────────────────────────────────────────────
 
 function generateParaId(): string {
-  // 8-hex-digit random ID used for w14:paraId / w15:paraId
-  const val = Math.floor(Math.random() * 0xFFFFFFFF);
-  return val.toString(16).toUpperCase().padStart(8, '0');
+  return formatParaId(Math.floor(Math.random() * 0x80000000));
+}
+
+/**
+ * Write a number as a `w14:paraId`. [MS-DOCX] allows only values above 0 and
+ * below 0x80000000. Word replaces any other value, and a reply then no longer
+ * finds its parent (#2068).
+ */
+function formatParaId(value: number): string {
+  return ((value & 0x7fffffff) || 1).toString(16).toUpperCase().padStart(8, '0');
 }
 
 function isoNow(): string {
@@ -273,11 +280,10 @@ export type TrackedRevisionLocator = {
 };
 
 function deterministicParaId(params: AddTrackedRangeCommentParams, commentId: number): string {
-  return createHash('sha256')
+  const digest = createHash('sha256')
     .update(`${commentId}\0${params.author}\0${params.initials}\0${params.date}\0${params.text}`)
-    .digest('hex')
-    .slice(0, 8)
-    .toUpperCase();
+    .digest('hex');
+  return formatParaId(Number.parseInt(digest.slice(0, 8), 16));
 }
 
 function findUniqueRevision(documentXml: Document, locator: TrackedRevisionLocator): Element {
@@ -473,17 +479,21 @@ export type AddCommentReplyResult = {
 /**
  * Add a threaded reply to an existing comment.
  *
- * Replies don't have range markers in the document body.
- * Thread linkage is stored in commentsExtended.xml via paraIdParent.
- * Replies emit no body revision markup (there is nothing to anchor), but the
- * reply's comment definition still claims creation metadata — so a
- * caller-supplied `params.date` (or, failing that, `ctx.date`) stamps
- * `w:date` exactly as it does for root comments, keeping reply timestamps
- * deterministic alongside the rest of the operation. Author and initials
- * intentionally stay sourced from `params`.
+ * Thread linkage is stored in commentsExtended.xml via paraIdParent. The
+ * reply's own `w:commentReference` goes after the last one of its thread,
+ * because Word drops a comment that the document does not refer to (#2068).
+ * With a revision context that reference is a tracked insertion, as it is for
+ * a root comment. Range markers are not needed: Word gives a reply without
+ * them the range of its thread. A thread that has no reference in the main
+ * document gets none for the reply either.
+ *
+ * `params.date` (or, failing that, `ctx.date`) stamps `w:date` as it does for
+ * root comments. Author and initials always come from `params`.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
  */
 export async function addCommentReply(
-  _documentXml: Document,
+  documentXml: Document,
   zip: DocxZip,
   params: AddCommentReplyParams,
   ctx?: RevisionContext,
@@ -500,6 +510,9 @@ export async function addCommentReply(
   if (!parentParaId) {
     throw new Error(`Parent comment ID ${parentCommentId} not found in comments.xml`);
   }
+
+  const extText = await zip.readTextOrNull(partPaths.commentsExtended);
+  const threadIds = collectThreadCommentIds(commentsDoc, extText ? parseXml(extText) : null, parentCommentId);
 
   // Allocate ID and add reply comment
   const commentId = allocateNextCommentId(commentsDoc);
@@ -521,6 +534,8 @@ export async function addCommentReply(
   });
   zip.writeText(partPaths.comments, serializeXml(commentsDoc));
 
+  insertReplyReference(documentXml, threadIds, commentId, ctx);
+
   // Link reply in commentsExtended.xml
   await linkReplyInCommentsExtended(zip, replyParaId, parentParaId);
 
@@ -531,6 +546,56 @@ export async function addCommentReply(
   await ensureAuthorInPeople(zip, author);
 
   return { commentId, parentCommentId };
+}
+
+/** The ids of every comment in the thread that `commentId` belongs to. */
+function collectThreadCommentIds(commentsDoc: Document, extDoc: Document | null, commentId: number): Set<number> {
+  const identities = indexCommentThreadIdentities(commentsDoc.getElementsByTagNameNS(OOXML.W_NS, W.comment));
+  const { parentByChildParaId } = resolveCommentThreadLinks(identities.orderedParaIds, extDoc);
+  const rootOf = (paraId: string): string => {
+    let root = paraId;
+    for (let parent = parentByChildParaId.get(root); parent !== undefined; parent = parentByChildParaId.get(root)) {
+      root = parent;
+    }
+    return root;
+  };
+  const ids = new Set([commentId]);
+  const own = identities.elements.find(({ id, paraId }) => id === commentId && paraId !== null)?.paraId;
+  if (!own) return ids;
+  const root = rootOf(own);
+  for (const { id, paraId } of identities.elements) {
+    if (paraId && rootOf(paraId) === root) ids.add(id);
+  }
+  return ids;
+}
+
+/**
+ * Refer to a reply right after the last reference of its thread. A tracked
+ * reply stands outside another tracked change, because insertions do not nest.
+ * An untracked one shares the change its thread is in, so both stay or go.
+ */
+function insertReplyReference(
+  documentXml: Document,
+  threadIds: ReadonlySet<number>,
+  commentId: number,
+  ctx?: RevisionContext,
+): void {
+  const lastReference = Array.from(documentXml.getElementsByTagNameNS(OOXML.W_NS, W.commentReference))
+    .filter((reference) => threadIds.has(getCommentMarkerId(reference) ?? -1))
+    .at(-1);
+  let anchor = lastReference?.parentNode as Element | null | undefined;
+  if (!anchor?.parentNode) return;
+
+  let reference = createCommentReference(documentXml, commentId);
+  if (ctx) {
+    while (['ins', 'del', 'moveFrom', 'moveTo'].some((name) => isW(anchor!.parentNode as Element, name))) {
+      anchor = anchor.parentNode as Element;
+    }
+    const insertion = createRevisionContainer(documentXml, 'ins', ctx);
+    insertion.appendChild(reference);
+    reference = insertion;
+  }
+  anchor.parentNode!.insertBefore(reference, anchor.nextSibling);
 }
 
 /**
@@ -853,15 +918,7 @@ function insertCommentMarkers(
   const rangeEnd = documentXml.createElementNS(OOXML.W_NS, 'w:commentRangeEnd');
   rangeEnd.setAttribute('w:id', String(commentId));
 
-  const refRun = documentXml.createElementNS(OOXML.W_NS, 'w:r');
-  const rPr = documentXml.createElementNS(OOXML.W_NS, 'w:rPr');
-  const rStyle = documentXml.createElementNS(OOXML.W_NS, 'w:rStyle');
-  rStyle.setAttribute('w:val', 'CommentReference');
-  rPr.appendChild(rStyle);
-  refRun.appendChild(rPr);
-  const commentRef = documentXml.createElementNS(OOXML.W_NS, 'w:commentReference');
-  commentRef.setAttribute('w:id', String(commentId));
-  refRun.appendChild(commentRef);
+  const refRun = createCommentReference(documentXml, commentId);
   const refAnchor = ctx ? createRevisionContainer(documentXml, 'ins', ctx) : refRun;
   if (ctx) {
     refAnchor.appendChild(refRun);

@@ -19,9 +19,9 @@ import { commentTouchedContext, partFileNames, replyCommentNonRevisionParts, roo
 // only when comment infrastructure is bootstrapped; they are declared
 // conservatively so the manifest never under-reports a package mutation.
 //
-// A threaded reply has no body anchor at all: the entire write is side-part
-// metadata (comments text + commentsExtended graph + people), so no
-// tracked-change marker is emitted and the main document is untouched.
+// A threaded reply has no range milestones. Its w:commentReference run is
+// wrapped in w:ins like a root comment's, so its non-revision writes are the
+// side parts only (comments text + commentsExtended graph + people).
 
 export async function addComment(
   manager: SessionManager,
@@ -62,12 +62,12 @@ export async function addComment(
 
         const result = await mutate(session.doc, ctx);
         manager.markEdited(session);
-        // Replies have no body anchor, so the whole write is package-mutation
-        // side-part metadata (#122): record it in the non-revision manifest.
+        // The reply's body reference is tracked as w:ins. Its text, author and
+        // thread link are side-part metadata (#122): record those.
         manager.recordNonRevisionChange(session, {
           tool: 'add_comment',
           parts: replyCommentNonRevisionParts(session.doc),
-          description: `Threaded reply to comment ${parentCommentId} written to comment side-story parts (${partFileNames(session.doc.getPartPaths().comments, session.doc.getPartPaths().commentsExtended, session.doc.getPartPaths().people)}). Reply mode is package-mutation only: it has no body anchor, so no tracked-change marker is emitted and ${session.doc.getPartPaths().document} is untouched.`,
+          description: `Threaded reply to comment ${parentCommentId} written to comment side-story parts (${partFileNames(session.doc.getPartPaths().comments, session.doc.getPartPaths().commentsExtended, session.doc.getPartPaths().people)}). The w:commentReference run that Word needs for the reply is tracked separately as a w:ins revision.`,
         });
         return ok(mergeSessionResolutionMetadata({
           comment_id: result.commentId,

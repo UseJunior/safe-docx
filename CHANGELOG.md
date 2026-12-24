@@ -151,6 +151,12 @@ tools, you have nothing to change.
   the end was enough. At the end of a document, a blank line stayed. Some
   documents that already had tracked paragraph breaks there are still written
   as before (#2055). (#2052)
+- Word now shows the comment replies that SafeDocx adds. Before, it listed
+  only the first comment and dropped the replies when it saved the file. A
+  reply made by `add_comment`, `DocxDocument.addCommentReply` or Markdoc now
+  puts a reference of its own in the paragraph, as a tracked insertion when
+  tracking is on. New comments also get only ids that Word accepts. A reply
+  from an earlier version is still in the file until Word saves it. (#2068)
 
 ## 0.30.0
 
