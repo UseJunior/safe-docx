@@ -135,6 +135,27 @@ describe('formatting fidelity reads paragraph merges with the surviving mark (#1
     },
   );
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  test.each([
+    ['One', 'its mark font alone', '', '<w:rPr><w:b/></w:rPr>', '', 1],
+    ['', 'its mark font alone', '', '<w:rPr><w:b/></w:rPr>', '', 1],
+    ['One', 'its alignment', '', '<w:jc w:val="right"/>', '', 0],
+    ['', 'its alignment', '', '<w:jc w:val="right"/>', '', 0],
+    ['One', 'the mark font of another blank line', '', '', '<w:rPr><w:b/></w:rPr>', 0],
+    ['', 'the mark font of another blank line', '', '', '<w:rPr><w:b/></w:rPr>', 0],
+  ])('after a deleted run that ends the story, %j merged into a last paragraph that differs in %s', (kept, _name, own, last, other, passes) => {
+    const deleted = (text: string, pPr: string, mark: string) =>
+      `<w:p><w:pPr>${pPr}${mark}</w:pPr><w:del w:id="3" ${REVISION}><w:r><w:delText>${text}</w:delText></w:r></w:del></w:p>`;
+    const mark = (id: number) => `<w:rPr><w:del w:id="${id}" ${REVISION}/></w:rPr>`;
+    const lines = (blank: string) => paragraph('Zero') + paragraph('', blank) + paragraph('Half');
+    const revisedXml = documentXmlFromBodyXml(lines('') + paragraph(kept, own));
+    const originalXml = documentXmlFromBodyXml(lines('') + paragraph(kept, own) + paragraph('Two') + paragraph('Three', last));
+    const candidate = documentXmlFromBodyXml(
+      lines(other) + paragraph(kept, own + mark(1)) + deleted('Two', '', mark(2)) + deleted('Three', last, ''));
+    const { accept } = compareSourceProjectedFormattingFidelity(originalXml, revisedXml, candidate);
+    expect(accept.score === 1).toBe(passes === 1);
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test(
     'still counts an untracked extra paragraph that a removed final paragraph leaves last',
     async () => {
