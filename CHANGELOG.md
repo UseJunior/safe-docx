@@ -92,6 +92,14 @@ tools, you have nothing to change.
   or footer whose address changed while its text stayed the same is now
   listed in `unrepresentedChanges`, with the scope `header` or `footer`.
   Reject All keeps the new address. (#2008)
+- `update_footnote` now replaces the old text when the note's number mark and
+  its text share a run. Before, the note kept the old text beside the new,
+  and the tool reported success. `get_footnotes` and `get_comments` left such
+  text out, a tracked `delete_footnote` did not mark it as deleted, and
+  `updateCommentBody` kept it. Importing such a note into Markdoc lost the
+  text; now it is kept, or the import stops if the text has formatting that
+  Markdoc cannot hold. Reject All no longer moves a note's number behind text
+  that stood before it. Files saved by Word are not affected. (#2080, #2081)
 - A deleted footnote or endnote keeps its text in the redline when the
   other document uses the note's id for a separator, continuation
   separator or continuation notice. Before, the text was lost and nothing

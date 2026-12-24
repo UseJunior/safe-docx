@@ -10,6 +10,7 @@ import { createHash } from '../runtime/hash.js';
 import { OOXML, W } from './namespaces.js';
 import { parseXml, serializeXml } from './xml.js';
 import { DocxZip } from './zip.js';
+import { isMarkRun, isolateReferenceRun, plainRunText } from './reference_run.js';
 import { getDirectContentElements, getParagraphRuns, getParagraphText, splitRunAtVisibleOffset, type TextRun } from './text.js';
 import { getParagraphBookmarkId } from './bookmarks.js';
 import { isW } from './dom-helpers.js';
@@ -736,6 +737,13 @@ export async function updateCommentBody(
     }
   }
 
+  // Old text that shares a run with the mark is replaced like the rest (#2080).
+  let markerRun = markerRuns[0];
+  if (markerRun && !isMarkRun(markerRun, W.annotationRef)) {
+    const mark = markerRun.getElementsByTagNameNS(OOXML.W_NS, W.annotationRef).item(0) as Element;
+    if (mark.parentNode === markerRun) markerRun = isolateReferenceRun(markerRun, mark);
+  }
+
   const body = params.body ?? [{ runs: [{ text: params.text }] }];
   const paragraphId = getCommentElParaId(commentEl);
   const hyperlinkRelationshipIds = await ensureExternalHyperlinkRelationships(
@@ -760,7 +768,7 @@ export async function updateCommentBody(
     for (const child of Array.from(paragraph.childNodes)) {
       if (child.nodeType !== 1) continue;
       const element = child as Element;
-      if (isW(element, W.pPr) || (index === 0 && element === markerRuns[0])) continue;
+      if (isW(element, W.pPr) || (index === 0 && element === markerRun)) continue;
       paragraph.removeChild(element);
     }
     appendCommentBodyRuns(paragraph, body[index]!.runs, commentsDoc, hyperlinkRelationshipIds);
@@ -1341,7 +1349,7 @@ export async function getComments(
     const date = getAttributeSafe(el, OOXML.W_NS, 'date', 'w', { bareFallback: false }) ?? '';
     const initials = getAttributeSafe(el, OOXML.W_NS, 'initials', 'w', { bareFallback: false }) ?? '';
 
-    // Extract text from <w:t> elements, skipping annotationRef runs
+    // Extract text from <w:t> elements, skipping the annotationRef mark
     const paragraphs = extractCommentParagraphs(el, styles, theme);
     const text = paragraphs.map((paragraph) => paragraph.text).join('\n');
 
@@ -1828,10 +1836,8 @@ function extractCommentParagraphs(commentEl: Element, styles: StylesModel, theme
     const runs = paragraph.getElementsByTagNameNS(OOXML.W_NS, W.r);
     for (let ri = 0; ri < runs.length; ri++) {
       const run = runs.item(ri) as Element;
-      if (run.getElementsByTagNameNS(OOXML.W_NS, W.annotationRef).length > 0) continue;
-      let text = '';
-      const ts = run.getElementsByTagNameNS(OOXML.W_NS, W.t);
-      for (let ti = 0; ti < ts.length; ti++) text += (ts.item(ti) as Element).textContent ?? '';
+      if (isMarkRun(run, W.annotationRef)) continue;
+      const text = plainRunText(run);
       if (!text) continue;
       const formatting = extractAnnotationRunFormatting({
         run,
