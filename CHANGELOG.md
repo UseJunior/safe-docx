@@ -159,6 +159,11 @@ tools, you have nothing to change.
   mark is next to text with the same formatting. Before, it was refused with
   `REVISION_FIDELITY_VIOLATION`. A program that called `docx-core` directly
   got a deletion that covered the text too. (#2067)
+- `update_footnote` now replaces the old text when the note's number mark and
+  its text share a run. Before, the note kept the old text beside the new,
+  and the tool reported success. `get_footnotes` and `get_comments` left such
+  text out, a tracked `delete_footnote` did not mark it as deleted, and
+  `updateCommentBody` kept it. Files saved by Word are not affected. (#2080)
 
 ## 0.30.0
 

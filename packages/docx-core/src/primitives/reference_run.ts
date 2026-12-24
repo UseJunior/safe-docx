@@ -88,3 +88,17 @@ function cloneRunShell(run: Element): Element {
   }
   return clone;
 }
+
+/** The text of a run's `w:t` elements. Tabs, breaks and marks add nothing to it. */
+export function plainRunText(run: Element): string {
+  return Array.from(run.getElementsByTagNameNS(OOXML.W_NS, W.t)).map((text) => text.textContent ?? '').join('');
+}
+
+/**
+ * Whether a run holds the number mark of a note or comment (`mark`) and no text
+ * of its own. A blank beside the mark belongs to the mark. Text beside it is
+ * part of the note, so such a run must be read and edited like any other (#2080).
+ */
+export function isMarkRun(run: Element, mark: string): boolean {
+  return run.getElementsByTagNameNS(OOXML.W_NS, mark).length > 0 && plainRunText(run).trim() === '';
+}
