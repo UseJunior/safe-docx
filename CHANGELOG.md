@@ -87,6 +87,13 @@ tools, you have nothing to change.
   its reference when you answer it. A reply to a comment in a footnote still
   does not show in Word (#2070): `add_comment` returns a warning, and
   `addCommentReply` returns `withoutReference: true`. (#2068)
+- Accept All and Reject All no longer leave a comment in the file when they
+  remove its mark from the text. Before, `get_comments` still listed it, and
+  its range marks could stay in the text. Its replies go with it, as in
+  Word. When you accept or reject the edits of one author only, a reply that
+  still has its mark stays, as a comment of its own. Rejecting a comment that
+  was added with tracking on now removes it completely. A comment whose text
+  is removed but whose mark is not stays, unlike in Word. (#2050)
 - You can compare two documents from code with only
   `@usejunior/safe-docx` installed: import `compareDocuments` from
   `@usejunior/safe-docx/compare`. It does not start the MCP server. The
@@ -188,6 +195,10 @@ tools, you have nothing to change.
   that Word reports as unreadable. The deleted and the inserted paragraph
   no longer refer to one comment: one of them gets a copy of it, with its
   replies, so Accept All and Reject All each leave the comment once. (#2049)
+- A Markdoc build no longer fails with `VERIFICATION_FAILED` when an edit adds
+  the last paragraph of a document or table cell and its rationale becomes a
+  comment. The comment's mark is now a tracked insertion, like the paragraph,
+  so Reject All removes both. (#2078)
 - A Markdoc build with rationale comments no longer fails with
   `RATIONALE_ANCHOR_AMBIGUOUS` when a header or footer is edited too.
   `compareWithRevisionAttribution` failed on such a pair, and when a text

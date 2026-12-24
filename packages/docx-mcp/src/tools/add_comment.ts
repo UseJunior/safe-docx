@@ -22,7 +22,8 @@ import { commentTouchedContext, partFileNames, replyCommentNonRevisionParts, roo
 // A threaded reply has no range milestones. With tracking on, its
 // w:commentReference run is wrapped in w:ins like a root comment's, so its
 // non-revision writes are the side parts only (comments text +
-// commentsExtended graph + people).
+// commentsExtended graph + people). Without tracking, that run is a
+// non-revision write to the main document part too.
 
 export async function addComment(
   manager: SessionManager,

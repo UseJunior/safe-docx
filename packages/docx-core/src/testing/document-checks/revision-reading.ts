@@ -19,9 +19,12 @@
 import {
   MC_NS,
   R_NS,
+  W14_NS,
+  W15_NS,
   W_NS,
   type PackageContents,
   childElements,
+  elementsNS,
   isW,
   loadParts,
   readPackage,
@@ -296,14 +299,15 @@ class ParagraphCollector {
 export interface ReferenceSink {
   footnote: Set<string>;
   endnote: Set<string>;
-  /** Every surviving reference in story order. */
+  comment: Set<string>;
+  /** Every surviving note reference in story order. */
   ordered?: Array<{ kind: 'footnote' | 'endnote'; id: string }>;
 }
 
 export interface WalkOptions {
-  /** Collects `w:footnoteReference`/`w:endnoteReference` ids in content the reading keeps. */
+  /** Collects the ids of note and comment references in content the reading keeps. */
   references?: ReferenceSink;
-  /** Elements to leave out entirely (used to drop notes whose references are gone). */
+  /** Elements to leave out entirely (used to drop notes and comments whose references are gone). */
   skip?: (el: Element) => boolean;
 }
 
@@ -369,6 +373,11 @@ function walk(root: Element, mode: ReadingMode, out: ParagraphCollector, options
           options.references[kind].add(id);
           options.references.ordered?.push({ kind, id });
         }
+        break;
+      }
+      case 'commentReference': {
+        const id = el.getAttributeNS(W_NS, 'id');
+        if (id) options.references?.comment.add(id);
         break;
       }
       case 'txbxContent': {
@@ -597,10 +606,10 @@ function parseStory(pkg: PackageContents, part: string): Element {
   return doc.documentElement;
 }
 
-/** Ids of every note reference in content the reader reads at all (any mode keeps or drops it). */
-function allNoteReferences(root: Element): ReferenceSink {
-  const sink: ReferenceSink = { footnote: new Set(), endnote: new Set() };
-  for (const [local, key] of [['footnoteReference', 'footnote'], ['endnoteReference', 'endnote']] as const) {
+/** Ids of every note and comment reference in content the reader reads at all (any mode keeps or drops it). */
+function allReferences(root: Element): ReferenceSink {
+  const sink: ReferenceSink = { footnote: new Set(), endnote: new Set(), comment: new Set() };
+  for (const [local, key] of [['footnoteReference', 'footnote'], ['endnoteReference', 'endnote'], ['commentReference', 'comment']] as const) {
     const refs = root.getElementsByTagNameNS(W_NS, local);
     for (let i = 0; i < refs.length; i += 1) {
       const ref = refs.item(i)!;
@@ -612,18 +621,56 @@ function allNoteReferences(root: Element): ReferenceSink {
 }
 
 /**
+ * Ids of the comments a reading drops: those that had references and lost all
+ * of them, and every reply below them. `commentsExtended.xml` names a comment
+ * by the `w14:paraId` of its last paragraph.
+ */
+async function droppedComments(
+  pkg: PackageContents, main: string, comments: Element, present: Set<string>, kept: Set<string>,
+): Promise<Set<string>> {
+  const extended = readRelationships(pkg, main).find((r) => !r.external && r.type.endsWith('/commentsExtended'));
+  if (extended) await loadParts(pkg, [extended.target]);
+  const threads = extended ? tryParsePart(pkg, extended.target) : null;
+  const parentOf = new Map<string, string>();
+  for (const row of threads ? elementsNS(threads, W15_NS, 'commentEx') : []) {
+    const child = row.getAttributeNS(W15_NS, 'paraId');
+    const parent = row.getAttributeNS(W15_NS, 'paraIdParent');
+    if (child && parent && !parentOf.has(child)) parentOf.set(child, parent);
+  }
+  const idOf = new Map<string, string>();
+  for (const comment of childElements(comments)) {
+    const paraId = elementsNS(comment, W_NS, 'p').at(-1)?.getAttributeNS(W14_NS, 'paraId');
+    if (paraId) idOf.set(paraId, comment.getAttributeNS(W_NS, 'id') ?? '');
+  }
+  const lost = (id: string): boolean => present.has(id) && !kept.has(id);
+  const dropped = new Set([...present].filter(lost));
+  for (const [paraId, id] of idOf) {
+    const seen = new Set<string>();
+    for (let at = parentOf.get(paraId); at && !seen.has(at); at = parentOf.get(at)) {
+      seen.add(at);
+      if (lost(idOf.get(at) ?? '')) dropped.add(id);
+    }
+  }
+  return dropped;
+}
+
+/**
  * Read every story of a package, with the section bindings of its headers
  * and footers. A story that does not parse throws `UnparseableStory`.
  *
  * Notes: a footnote or endnote all of whose references are dropped in the
  * reading is dropped with them; a note never referenced (separators,
- * continuation notices) stays. Comments are not dropped this way: the
- * product keeps a comment whose reference sits in dropped content.
+ * continuation notices) stays. Comments follow the same rule, and a comment
+ * that is dropped takes its replies with it, as in Word.
  */
 export async function readStoryReading(pkg: PackageContents, mode: ReadingMode): Promise<StoryReading> {
   const found = await discoverStories(pkg, mode);
-  const kept: ReferenceSink = { footnote: new Set(), endnote: new Set() };
-  const present: ReferenceSink = { footnote: new Set(), endnote: new Set() };
+  const kept: ReferenceSink = { footnote: new Set(), endnote: new Set(), comment: new Set() };
+  const present: ReferenceSink = { footnote: new Set(), endnote: new Set(), comment: new Set() };
+  const addPresent = (root: Element): void => {
+    const all = allReferences(root);
+    for (const key of ['footnote', 'endnote', 'comment'] as const) for (const id of all[key]) present[key].add(id);
+  };
   const texts = new Map<string, string[]>();
   const noteParts: string[] = [];
   const orderedRefs = new Map<string, Array<{ kind: 'footnote' | 'endnote'; id: string }>>();
@@ -635,11 +682,7 @@ export async function readStoryReading(pkg: PackageContents, mode: ReadingMode):
     orderedRefs.set(part, ordered);
     const references = kind === 'glossary' ? undefined : { ...kept, ordered };
     texts.set(part, readStoryParagraphs(root, mode, references ? { references } : {}));
-    if (kind !== 'glossary') {
-      const all = allNoteReferences(root);
-      for (const id of all.footnote) present.footnote.add(id);
-      for (const id of all.endnote) present.endnote.add(id);
-    }
+    if (kind !== 'glossary') addPresent(root);
   }
   const noteTexts: Record<'footnote' | 'endnote', Map<string, string[]>> = { footnote: new Map(), endnote: new Map() };
   for (const part of noteParts) {
@@ -654,7 +697,16 @@ export async function readStoryReading(pkg: PackageContents, mode: ReadingMode):
       const id = el.getAttributeNS(W_NS, 'id');
       return !!id && present[key].has(id) && !kept[key].has(id);
     };
-    texts.set(part, readStoryParagraphs(root, mode, mode === 'as-is' ? {} : { skip }));
+    texts.set(part, readStoryParagraphs(root, mode, mode === 'as-is' ? { references: kept } : { skip, references: kept }));
+    addPresent(root);
+  }
+  // Comments last: a note that is dropped can hold a comment's only reference.
+  for (const part of mode === 'as-is' ? [] : found.parts.filter((p) => found.kinds.get(p) === 'comments')) {
+    const root = parseStory(pkg, part);
+    const dropped = await droppedComments(pkg, found.main, root, present.comment, kept.comment);
+    const skip = (el: Element): boolean =>
+      el.parentNode === root && isW(el, 'comment') && dropped.has(el.getAttributeNS(W_NS, 'id') ?? '');
+    texts.set(part, readStoryParagraphs(root, mode, { skip }));
   }
   const stories = found.parts.map((part) => ({ part, paragraphs: texts.get(part)! }));
   const bindings = found.bindings.map((b) => ({ section: b.section, kind: b.kind, type: b.type, paragraphs: texts.get(b.part)! }));

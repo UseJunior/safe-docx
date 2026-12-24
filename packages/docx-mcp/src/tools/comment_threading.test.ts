@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { DocxZip, OOXML } from '@usejunior/docx-core';
+import { DocxArchive, DocxZip, OOXML, parseXml } from '@usejunior/docx-core';
 import { buildSyntheticDocx, escapeXmlAttr } from '@usejunior/docx-core/testing';
 import {
   assertSuccess,
@@ -254,13 +254,17 @@ describe('what the save report says about the reference of a reply (#2068)', () 
     assertSuccess(deleted, 'delete_comment');
     const session = await fixture.mgr.getSessionByFilePath(fixture.filePath);
     if (!session || session.provider !== 'docx') throw new Error('Expected a DOCX session');
-    return { reply, entries: session.nonRevisionManifest };
+    const archive = await DocxArchive.load((await session.doc.toBuffer()).buffer);
+    return { reply, entries: session.nonRevisionManifest, body: parseXml(await archive.getDocumentXml()) };
   }
 
   test('with tracking on, adding the reference is a revision and removing it is not (#2085)', async () => {
-    const { reply, entries } = await replyThenDelete([root]);
+    const { reply, entries, body } = await replyThenDelete([root]);
 
     expect(reply.warnings).toBeUndefined();
+    const named = (name: string) => Array.from(body.getElementsByTagName(name));
+    expect(named('w:commentReference').map((mark) => mark.getAttribute('w:id'))).toEqual(['0']);
+    expect([...named('w:ins'), ...named('w:del')]).toEqual([]);
     expect(entries.map(({ tool }) => tool)).toEqual(['add_comment', 'delete_comment']);
     expect(entries[0]!.parts).not.toContain('word/document.xml');
     expect(entries[0]!.description).toContain('tracked separately');

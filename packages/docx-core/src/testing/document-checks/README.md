@@ -298,10 +298,14 @@ harness follows the product here; none has been checked against Word yet.
   footers, comments) is in content the reading drops. Notes never referenced
   (separators, continuation notices) stay. The standard does not state this;
   it follows the product.
-- Comments: not dropped this way. On a synthetic document with a
-  `w:commentReference` inside `w:del` and one inside `w:ins`, the product
-  keeps both comments after accept and after reject, so the reader keeps
-  every comment.
+- Comments: the same rule as for notes, with `w:commentReference` in the
+  main document, headers, footers and notes. A comment that is dropped takes
+  its replies with it (`w15:paraIdParent`), also those that still have a
+  reference. A comment never referenced stays. This follows Word 16.118 with
+  three exceptions, where the reader follows the product (#2050): Word also
+  drops comments never referenced, drops the whole thread when only a reply
+  loses its reference, and keeps a comment on Reject All when only its
+  reference was inserted.
 
 ## Flat OPC
 
