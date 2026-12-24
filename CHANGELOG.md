@@ -132,6 +132,11 @@ tools, you have nothing to change.
   control wraps, fails with `UNSUPPORTED_EDIT`. The same applies to
   `DocxDocument.addComment` and `addFootnote`, where the result field
   `widenedToContentControl` takes the place of the warning. (#2044)
+- Comparing two versions of a document in which a commented paragraph was
+  moved, or was rewritten beside a new paragraph, no longer gives a redline
+  that Word reports as unreadable. The deleted and the inserted paragraph
+  no longer refer to one comment: one of them gets a copy of it, with its
+  replies, so Accept All and Reject All each leave the comment once. (#2049)
 
 ## 0.30.0
 
