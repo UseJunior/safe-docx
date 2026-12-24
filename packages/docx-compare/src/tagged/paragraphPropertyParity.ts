@@ -418,9 +418,9 @@ function markFinalMarkMerges(root: Element, projection: 'accept' | 'reject'): bo
  * the properties of the mark that survives, its run properties included
  * (ECMA-376 Part 1 § 17.13.5.15; Word 16.114 in
  * `scripts/oracle/word/evidence/issue-873-word-16.114.json`). The acceptor
- * itself keeps the leading paragraph's properties as LibreOffice does, so
- * every removed mark is first given its survivor's properties, which makes the
- * acceptor's choice immaterial (#1664).
+ * itself keeps the leading paragraph's properties when some of its content
+ * survives, as LibreOffice does, so every removed mark is first given its
+ * survivor's properties, which makes the acceptor's choice immaterial (#1664).
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
  */

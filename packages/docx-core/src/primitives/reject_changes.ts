@@ -319,9 +319,8 @@ function paragraphHasContent(p: Element, forFormatting = false): boolean {
  * Resolve a paragraph whose paragraph MARK revision was applied (inserted mark
  * rejected): the inserted paragraph break disappears, so the paragraph's
  * surviving content merges into the FOLLOWING paragraph. Leading surviving
- * content retains its base formatting. If only following content survives,
- * following formatting wins; an all-empty rejected split retains the leading
- * formatting. These choices are independently reader-characterized.
+ * content retains its base formatting, as in LibreOffice. When none survives,
+ * the following paragraph keeps its own, empty or not, as in Word 16.118.
  *
  * The revision targets only the mark, never the paragraph's contents, so the
  * contents must not be dropped wholesale (they disappear only via their own
@@ -347,7 +346,7 @@ function resolveParagraphMarkRevision(p: Element): void {
     return;
   }
 
-  if (paragraphHasContent(p, true) || !paragraphHasContent(target, true)) retainLeadingParagraphFormatting(p, target);
+  if (paragraphHasContent(p, true)) retainLeadingParagraphFormatting(p, target);
 
   // Insertion point: before the target's first non-pPr child (the merged
   // content precedes the target's own content in document order).

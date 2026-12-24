@@ -121,6 +121,11 @@ tools, you have nothing to change.
   `REVISION_FIDELITY_VIOLATION`. With tracking off, the saved file had a
   second copy of the text box, or lost it when the edit covered text on
   both sides, and a footnote could land after the wrong word. (#2000)
+- Reject All of an inserted paragraph no longer changes the formatting of
+  an empty paragraph after it, as in Word. `insert_paragraph` before such a
+  paragraph works with tracking on; before, it could be refused with
+  `REVISION_FIDELITY_VIOLATION`. Comparison no longer warns about this
+  formatting. (#2058)
 - An edit next to an emoji in the same paragraph works. Before, it was
   refused with `REPLACE_POSTCONDITION_FAILED`. (#2000)
 - A comment or footnote on a content control that holds only text no longer

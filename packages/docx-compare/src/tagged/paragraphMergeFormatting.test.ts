@@ -14,7 +14,9 @@ const cases = ['accept', 'reject'].flatMap(op => [false, true].flatMap(first => 
     : `<w:${tag} w:id="${id}" w:author="Comparator"><w:r><w:${tag === 'del' ? 'delText' : 't'}>${text}</w:${tag === 'del' ? 'delText' : 't'}></w:r></w:${tag}>`;
   const body = `<w:p><w:pPr><w:jc w:val="right"/><w:rPr><w:${tag} w:id="1" w:author="Comparator"/></w:rPr></w:pPr>${run('FIRST', first, 2)}</w:p><w:p><w:pPr><w:jc w:val="center"/></w:pPr>${run('SECOND', second, 3)}</w:p><w:p><w:r><w:t>TAIL</w:t></w:r></w:p>`;
   return { op: op as 'accept' | 'reject', first, second, body, text: `${first ? 'FIRST' : ''}${second ? 'SECOND' : ''}`,
-    alignment: first || (op === 'reject' && !second) ? 'right' : 'center' };
+    // LibreOffice's rule while leading content survives, Word's when none does (#2058, #2059).
+    alignment: first ? 'right' : 'center',
+    libreOfficeAlignment: first || (op === 'reject' && !second) ? 'right' : 'center' };
 })));
 
 describe('paragraph merge formatting decision table', () => {
@@ -167,7 +169,7 @@ reader('independent paragraph merge formatting decision table', () => {
       const properties = (first: boolean) => `<w:pStyle w:val="${first ? 'Alpha' : 'Beta'}"/>${mode === 'inherited' ? '' : `<w:numPr><w:numId w:val="${mode === 'suppressed' ? 0 : first ? 1 : 2}"/></w:numPr>`}`;
       const jobs = await Promise.all(cases.flatMap(c => {
         const body = c.body.replace('<w:jc w:val="right"/>', properties(true)).replace('<w:jc w:val="center"/>', properties(false));
-        const expected = `<w:p><w:pPr>${properties(c.alignment === 'right')}</w:pPr>${c.text ? `<w:r><w:t>${c.text}</w:t></w:r>` : ''}</w:p><w:p><w:r><w:t>TAIL</w:t></w:r></w:p>`;
+        const expected = `<w:p><w:pPr>${properties(c.libreOfficeAlignment === 'right')}</w:pPr>${c.text ? `<w:r><w:t>${c.text}</w:t></w:r>` : ''}</w:p><w:p><w:r><w:t>TAIL</w:t></w:r></w:p>`;
         return [pack(body).then(docx => ({ op: c.op, docx, saveAs: 'odt' as const })), pack(expected).then(docx => ({ op: 'identity' as const, docx, saveAs: 'odt' as const }))];
       }));
       const results = await runLibreOfficeOracle(jobs);
@@ -184,7 +186,7 @@ reader('independent paragraph merge formatting decision table', () => {
     }
   }, 180_000);
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
-  test('checks the complete survival matrix in LibreOffice, including the all-empty asymmetry', async () => {
+  test('checks the complete survival matrix in LibreOffice, including the all-empty case where Word differs', async () => {
     const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
     const results = await runLibreOfficeOracle(await Promise.all(cases.map(async c => ({ op: c.op, docx: await buildDocxFromParts({ bodyXml: c.body }), saveAs: 'odt' as const }))));
     const T = 'urn:oasis:names:tc:opendocument:xmlns:text:1.0';
@@ -197,7 +199,7 @@ reader('independent paragraph merge formatting decision table', () => {
       const style = Array.from(doc.getElementsByTagNameNS(S, 'style')).find(s => s.getAttributeNS(S, 'name') === first.getAttributeNS(T, 'style-name'))!;
       expect(paragraphs, JSON.stringify(cases[i])).toHaveLength(2);
       expect(first.textContent).toBe(cases[i]!.text);
-      expect(style.getElementsByTagNameNS(S, 'paragraph-properties')[0]!.getAttributeNS(FO, 'text-align')).toBe(cases[i]!.alignment);
+      expect(style.getElementsByTagNameNS(S, 'paragraph-properties')[0]!.getAttributeNS(FO, 'text-align')).toBe(cases[i]!.libreOfficeAlignment);
     }
   }, 180_000);
 });
