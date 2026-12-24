@@ -60,6 +60,15 @@ tools, you have nothing to change.
   value when it opened the file, tracked changes included. The error names
   the control. In a batch, no step is applied. You can still change the
   formatting inside such a control and the text around it. (#1810)
+- **Behaviour change** — `delete_comment` no longer tracks the deletion.
+  Before, with an author set, the comment was removed but its mark stayed in
+  the text as a tracked deletion. Microsoft Word cannot open such a document.
+  This also affects 0.30.0. Now the comment and its mark are both removed, and
+  the save report says so. Reject All does not bring the comment back; it did
+  not before either. To repair a document that has such a mark, open it in
+  SafeDocx, use `accept_ai_edits` with the author who deleted the comment and
+  save it. `accept_changes` also repairs it, but accepts every other tracked
+  change too. Do not reject the changes first: that keeps the mark. (#2085)
 - You can compare two documents from code with only
   `@usejunior/safe-docx` installed: import `compareDocuments` from
   `@usejunior/safe-docx/compare`. It does not start the MCP server. The
@@ -132,6 +141,10 @@ tools, you have nothing to change.
   control wraps, fails with `UNSUPPORTED_EDIT`. The same applies to
   `DocxDocument.addComment` and `addFootnote`, where the result field
   `widenedToContentControl` takes the place of the warning. (#2044)
+- `delete_comment` with tracked changes no longer fails when the comment's
+  mark is next to text with the same formatting. Before, it was refused with
+  `REVISION_FIDELITY_VIOLATION`. A program that called `docx-core` directly
+  got a deletion that covered the text too. (#2067)
 - Comparing two versions of a document in which a commented paragraph was
   moved, or was rewritten beside a new paragraph, no longer gives a redline
   that Word reports as unreadable. The deleted and the inserted paragraph
@@ -155,19 +168,13 @@ tools, you have nothing to change.
   at another path than Word does (`word/footnotes.xml` and so on). Before,
   an edit to such a note was neither tracked nor listed. The redline has the
   usual paths. Files saved by Word are not affected. (#2013)
-- `delete_comment` with tracked changes no longer fails when the comment's
-  mark is next to text with the same formatting. Before, it was refused with
-  `REVISION_FIDELITY_VIOLATION`. A program that called `docx-core` directly
-  got a deletion that covered the text too. (#2067)
-- **Behaviour change** — `delete_comment` no longer tracks the deletion.
-  Before, with an author set, the comment was removed but its mark stayed in
-  the text as a tracked deletion. Microsoft Word cannot open such a document.
-  This also affects 0.30.0. Now the comment and its mark are both removed, and
-  the save report says so. Reject All does not bring the comment back; it did
-  not before either. To repair a document that has such a mark, open it in
-  SafeDocx, use `accept_ai_edits` with the author who deleted the comment and
-  save it. `accept_changes` also repairs it, but accepts every other tracked
-  change too. Do not reject the changes first: that keeps the mark. (#2085)
+- `compare` no longer refuses a document in which an earlier author inserted
+  or deleted the whole content of a content control with tracking. Before, it
+  stopped with `PUBLICATION_PROOF_FAILED`, even when the edit was elsewhere or
+  the two documents were the same. One rare case that compared before is now
+  refused, because its redline was wrong: next to such a control, a control
+  that holds only a table loses the table. Rejecting all changes left an extra
+  empty line there (#2075). (#1971)
 
 ## 0.30.0
 
