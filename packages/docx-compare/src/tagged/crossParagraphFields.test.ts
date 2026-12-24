@@ -11,6 +11,7 @@ import { describe, expect, test } from 'vitest';
 import { DocxArchive, parseXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml, fldChar, instrText } from '@usejunior/docx-core/testing';
 import { compareDocuments } from '../index.js';
+import { compareDocumentsAtomizer } from './pipeline.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 
 const text = (value: string) => `<w:r><w:t xml:space="preserve">${value}</w:t></w:r>`;
@@ -147,6 +148,49 @@ describe('a tracked field that crosses paragraphs', () => {
     // field left alone, Accept All ended the document in a blank line.
     const breaks = items(await redline(FIELD, '', '')).filter((item) => item.kind === 'break');
     expect(breaks.map((item) => item.mark)).toEqual(['del', '', 'del']);
+  });
+
+  test('that ends the document before new text keeps no break of its own', async () => {
+    // Word would join "First." with the new line if a break inside the deleted field stayed.
+    expect(lostWithField(await redline(FIELD, p(text('Something else entirely.')), ''))).toEqual([]);
+  });
+
+  test('is compared when renaming its bookmarks changes which paragraphs are paired', async () => {
+    const page = 'web page for details 88';
+    const clause = p(text('The Buyer may inspect the site 43'));
+    const due = text('Payment is due in thirty days 9');
+    const xml = await redline(
+      bookmarked(1, p(text('Xx.'))) + bookmarked(2, p('')) + bookmarked(3, p(text('See the ') + open() + text(page))) +
+        bookmarked(4, clause) + bookmarked(5, p(END + due)),
+      bookmarked(1, p(open() + text('Xx.'))) + bookmarked(2, p(END)) + bookmarked(3, p(text(`See the ${page}`))) +
+        bookmarked(4, clause) + bookmarked(5, p(due)));
+    const names = [...xml.matchAll(/<w:bookmarkStart [^>]*w:name="([^"]*)"/gu)].map((match) => match[1]);
+    expect(new Set(names).size).toBe(names.length);
+  });
+
+  test('keeps the operations in its paragraph apart', async () => {
+    const document = (body: string) => buildDocxFromBodyXml(p(text('First.')) + body + p(text('Last.')));
+    const paragraph = (content: string) =>
+      `<w:bookmarkStart w:id="1" w:name="_safe_docx_p_1"/>${p(content)}<w:bookmarkEnd w:id="1"/>`;
+    const original = await document(paragraph(text('Use the old office by old email.')) + p(NEXT));
+    const revised = await document(paragraph(open() + text('Use the ') + text('new') + text(' office by ') + text('new') + text(' email.')) + p(END + NEXT));
+    const range = (operationId: string, start: number) =>
+      ({ operationId, side: 'revised' as const, startParagraphId: '_safe_docx_p_1', start, endParagraphId: '_safe_docx_p_1', end: start + 3 });
+    const { revisionAttributions } = await compareDocumentsAtomizer(original, revised, {
+      author: 'Comparator', revisionAttributionRanges: [range('first', 8), range('second', 22)],
+    });
+    expect(revisionAttributions?.map(({ operationId }) => operationId)).toEqual(['first', 'second']);
+  });
+
+  test('is left as it was around a move that both documents already track', async () => {
+    const move = (kind: string, content: string) => `<w:${kind}RangeStart w:id="${kind === 'moveTo' ? 21 : 11}" w:name="move1" w:author="A" w:date="2026-01-01T00:00:00Z"/>` +
+      `<w:p><w:pPr><w:rPr><w:${kind} w:id="${kind === 'moveTo' ? 22 : 12}" w:author="A" w:date="2026-01-01T00:00:00Z"/></w:rPr></w:pPr>` +
+      `<w:${kind} w:id="${kind === 'moveTo' ? 23 : 13}" w:author="A" w:date="2026-01-01T00:00:00Z">${content}</w:${kind}></w:p><w:${kind}RangeEnd w:id="${kind === 'moveTo' ? 21 : 11}"/>`;
+    const body = (first: string, end: string) => p(CONTACT + first + MAIL) + move('moveFrom', text('Moved.')) + p(end + NEXT) + move('moveTo', text('Moved.'));
+    const archive = async (content: string) => buildDocxFromBodyXml(p(text('First.')) + content + p(text('Last.')));
+    const { document } = await compareDocuments(await archive(body('', '')), await archive(body(open(), END)), { author: 'Comparator' });
+    const xml = await (await DocxArchive.load(document)).getDocumentXml();
+    expect(xml.split('<w:moveFromRangeStart').length - 1).toBe(1);
   });
 
   test('is replaced although another field cannot be', async () => {

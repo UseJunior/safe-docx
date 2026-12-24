@@ -1629,11 +1629,14 @@ function constructBoth(
   emitGap(originalChildren.length, revisedChildren.length);
   const exceptionsDelta = options.detectFormatChanges ? rowExceptionsDelta(original, revised) : undefined;
   const gridDelta = tableGridDelta(original, revised);
+  // An attributed operation needs a revision of its own, and a paragraph that
+  // is replaced whole is one revision for all operations in it.
+  const blocks = options.revisionAttributionRanges.length > 0 ? children : replaceParagraphsInOneSidedFields(children);
   return {
     tag: 'both',
     original,
     revised,
-    children: withWordSaveMarkers(replaceParagraphsInOneSidedFields(children), original, revised),
+    children: withWordSaveMarkers(blocks, original, revised),
     propertyDelta: options.detectFormatChanges ? propertyDelta(original, revised) : undefined,
     ...(exceptionsDelta ? { rowExceptionsDelta: exceptionsDelta } : {}),
     ...(gridDelta ? { gridDelta } : {}),

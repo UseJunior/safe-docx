@@ -1,6 +1,6 @@
 import { childElements, type WmlElement } from '@usejunior/docx-core';
 import { checkTimeBudget } from '../timeBudget.js';
-import { RANGE_BOUNDARY_LOCALS, type OriginalNode, type RevisedNode, type TaggedNode } from './taggedTree.js';
+import type { OriginalNode, RevisedNode, TaggedNode } from './taggedTree.js';
 
 const WML_NAMESPACE = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -26,9 +26,15 @@ const isWml = (element: WmlElement, localName: string): boolean =>
   element.namespaceURI === WML_NAMESPACE && element.localName === localName;
 const elementOf = (node: TaggedNode): WmlElement => node.tag === 'both' ? node.original : node.node;
 const isParagraph = (node: TaggedNode): boolean => isWml(elementOf(node), 'p');
-/** A bookmark or comment mark that stands between paragraphs. */
+const REPLACEABLE_RANGE_MARKS: ReadonlySet<string> =
+  new Set(['bookmarkStart', 'bookmarkEnd', 'commentRangeStart', 'commentRangeEnd']);
+/**
+ * A bookmark or comment mark that stands between paragraphs. The marks of a
+ * move that a document already had are not among them: a second copy would
+ * give the move a second source.
+ */
 const isRangeMark = (node: TaggedNode): boolean =>
-  elementOf(node).namespaceURI === WML_NAMESPACE && RANGE_BOUNDARY_LOCALS.has(elementOf(node).localName);
+  elementOf(node).namespaceURI === WML_NAMESPACE && REPLACEABLE_RANGE_MARKS.has(elementOf(node).localName);
 
 function readElement(element: WmlElement, side: NodeSide, block: number, events: FieldEvent[]): void {
   if (isWml(element, 'fldChar')) {

@@ -1534,12 +1534,20 @@ function normalizeWholeParagraphRevisionBoundaries(
     );
   };
 
-  /** The last of the paragraphs from `paragraph` on whose marks all carry a revision. */
+  const paragraphMarkRevisionKind = (paragraph: WmlElement): string | undefined => {
+    const properties = paragraphProperties(paragraph);
+    const mark = properties && childElements(properties).find((child) => child.localName === 'rPr');
+    return mark && childElements(mark).find((child) =>
+      child.namespaceURI === W_NS && PARAGRAPH_MARK_REVISION_LOCALS.has(child.localName))?.localName;
+  };
+
+  /** The last of the paragraphs from `paragraph` on whose marks are all deleted, or all inserted, as its own is. */
   const lastRemovedAfter = (paragraph: WmlElement): WmlElement => {
+    const kind = paragraphMarkRevisionKind(paragraph);
     let last = paragraph;
     for (let next = last.nextSibling as WmlElement | null; next; next = next.nextSibling as WmlElement | null) {
       if (next.nodeType !== 1 || RANGE_BOUNDARY_LOCALS.has(next.localName)) continue;
-      if (next.localName !== 'p' || !carriesParagraphMarkRevision(next)) break;
+      if (next.localName !== 'p' || paragraphMarkRevisionKind(next) !== kind) break;
       last = next;
     }
     return last;
