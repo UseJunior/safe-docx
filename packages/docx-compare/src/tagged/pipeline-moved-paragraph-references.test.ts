@@ -194,6 +194,28 @@ describe('a header or footer that refers to a paragraph that moves', () => {
     expect(unrepresentedChanges ?? []).toEqual([]);
   });
 
+  test('lists only the header when a paragraph moves within it and stays untracked', async () => {
+    const own = `<w:p><w:bookmarkStart w:id="9" w:name="_RefOwn"/>${run('Header title')}<w:bookmarkEnd w:id="9"/></w:p>`;
+    const lines = Array.from({ length: 5 }, (_, index) => `<w:p>${run(`Header line ${index} stays the same.`)}</w:p>`).join('');
+    const make = (content: string) => storied(OTHERS, [
+      { path: 'header1', kind: 'header', content },
+      { path: 'footer1', kind: 'footer', content: `<w:p>${run('See ')}${link.replace('_Ref100', '_RefOwn')}</w:p>` },
+    ], '<w:sectPr><w:headerReference w:type="default" r:id="rId_header1"/><w:footerReference w:type="default" r:id="rId_footer1"/></w:sectPr>');
+    const { document, unrepresentedChanges } = await compareDocuments(await make(own + lines), await make(lines + own), { errorDetail: 'full' });
+    expect(await (await DocxArchive.load(document)).getFile('word/header1.xml')).toContain('w:name="_RefOwn"');
+    expect((unrepresentedChanges ?? []).map(({ scope }) => scope)).toEqual(['header']);
+  });
+
+  test('lists a header once when its text box is listed for its own change', async () => {
+    const box = (text: string) => `<w:p>${run('Outside the box')}<w:r><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml" id="s1" style="width:200pt;height:50pt"><v:textbox>`
+      + `<w:txbxContent><w:p>${run(text)}${REFERENCES['a REF field']}</w:p></w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>`;
+    const make = (body: string, text: string) => storied(body, [{ path: 'header1', kind: 'header', content: box(text) }], reference('header1'));
+    const { unrepresentedChanges } = await compareDocuments(
+      await make(HEADING + OTHERS, 'See '), await make(OTHERS + HEADING, 'Now see '), { errorDetail: 'full' },
+    );
+    expect(unrepresentedChanges).toEqual([{ scope: 'header', kind: 'changed', sectionIndex: 0, role: 'default' }]);
+  });
+
   test('the header of an added section is not listed; the one that both have is', async () => {
     const both: Story = { path: 'header2', kind: 'header', content: `<w:p>${run('Second ')}${link}</w:p>` };
     const added: Story = { path: 'header1', kind: 'header', content: `<w:p>${run('First ')}${link}</w:p>` };

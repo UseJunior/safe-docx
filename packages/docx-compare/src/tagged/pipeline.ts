@@ -2641,6 +2641,10 @@ async function movedReferenceChanges(
   listed: readonly UnrepresentedChange[],
 ): Promise<UnrepresentedChange[]> {
   if (renamed.size === 0) return [];
+  // A header that was compared but then left as it is has no renamed bookmark.
+  const inRedline = await collectWordPartBookmarkNames([redline]);
+  const lost = new Set([...renamed].filter(([, name]) => inRedline.has(name)).map(([name]) => name));
+  if (lost.size === 0) return [];
   const bindingsOf = async (archive: DocxArchive, resolve = (xml: string) => xml) =>
     auditSectPr(resolve(await archive.getDocumentXml()), await archive.getFile('word/_rels/document.xml.rels')).bindings;
   // The redline keeps the revised parts at their paths.
@@ -2655,7 +2659,7 @@ async function movedReferenceChanges(
       change.sectionIndex === sectionIndex && change.role === role)) continue;
     const relationships = await redline.getFile(relationshipPartRelsPath(targetPath)) ?? undefined;
     const references = collectBookmarkReferenceNamesInXml(writeBookmarkLinksAsAnchors(rejectAllChanges(xml), relationships));
-    if (references.some((name) => renamed.has(name))) changes.push({ scope, kind, sectionIndex, role });
+    if (references.some((name) => lost.has(name))) changes.push({ scope, kind, sectionIndex, role });
   }
   return changes;
 }
