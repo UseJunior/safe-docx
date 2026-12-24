@@ -80,7 +80,8 @@ function takePairs(
     const index = after.findIndex((is) => same(was, is));
     if (index < 0) continue;
     before.splice(before.indexOf(was), 1);
-    paired.push(...after.splice(index, 1));
+    paired.push(after[index]!);
+    after.splice(index, 1);
   }
   return paired;
 }
