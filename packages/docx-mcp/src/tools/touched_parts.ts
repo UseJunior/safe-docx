@@ -65,20 +65,25 @@ export function rootCommentNonRevisionParts(doc: DocxDocument): string[] {
   return [paths.document, paths.comments, paths.commentsExtended, paths.people, CONTENT_TYPES_PART_PATH, paths.documentRels];
 }
 
-/** Non-revision parts a threaded reply changes: the comment side parts only. */
-export function replyCommentNonRevisionParts(doc: DocxDocument): string[] {
+/**
+ * Non-revision parts a threaded reply changes: the comment side parts, and
+ * the main document when the reply's reference is written without tracking.
+ */
+export function replyCommentNonRevisionParts(doc: DocxDocument, untrackedReference: boolean): string[] {
   const paths = doc.getPartPaths();
-  return [paths.comments, paths.commentsExtended, paths.people];
+  const sideParts = [paths.comments, paths.commentsExtended, paths.people];
+  return untrackedReference ? [paths.document, ...sideParts] : sideParts;
 }
 
 /**
  * Non-revision parts a comment deletion changes: the comment side parts,
- * and the main document when range milestones were removed from it.
+ * and the main document when range milestones, or references without
+ * tracking, were removed from it.
  */
-export function deleteCommentNonRevisionParts(doc: DocxDocument, anchored: boolean): string[] {
+export function deleteCommentNonRevisionParts(doc: DocxDocument, bodyChanged: boolean): string[] {
   const paths = doc.getPartPaths();
   const sideParts = [paths.comments, paths.commentsExtended];
-  return anchored ? [paths.document, ...sideParts] : sideParts;
+  return bodyChanged ? [paths.document, ...sideParts] : sideParts;
 }
 
 /**

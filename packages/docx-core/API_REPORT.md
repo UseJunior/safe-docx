@@ -61,7 +61,7 @@ Exports: 438
 ## `AddCommentReplyResult` (type)
 
 ```ts
-{ commentId: number; parentCommentId: number; }
+{ commentId: number; parentCommentId: number; withoutReference?: true; }
 ```
 
 ## `AddCommentResult` (type)

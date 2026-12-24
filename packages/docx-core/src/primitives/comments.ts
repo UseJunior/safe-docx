@@ -474,6 +474,12 @@ export type AddCommentReplyParams = {
 export type AddCommentReplyResult = {
   commentId: number;
   parentCommentId: number;
+  /**
+   * Set when the main document does not refer to the thread, for example
+   * because it belongs to a footnote. The reply then has no reference either,
+   * and Word does not show it.
+   */
+  withoutReference?: true;
 };
 
 /**
@@ -485,7 +491,7 @@ export type AddCommentReplyResult = {
  * With a revision context that reference is a tracked insertion, as it is for
  * a root comment. Range markers are not needed: Word gives a reply without
  * them the range of its thread. A thread that has no reference in the main
- * document gets none for the reply either.
+ * document gets none for the reply either; the result then says so.
  *
  * `params.date` (or, failing that, `ctx.date`) stamps `w:date` as it does for
  * root comments. Author and initials always come from `params`.
@@ -505,14 +511,17 @@ export async function addCommentReply(
   const commentsXml = await zip.readText(partPaths.comments);
   const commentsDoc = parseXml(commentsXml);
 
-  // Find parent comment's paraId
-  const parentParaId = findCommentParaId(commentsDoc, parentCommentId);
-  if (!parentParaId) {
+  if (!findCommentParaId(commentsDoc, parentCommentId)) {
     throw new Error(`Parent comment ID ${parentCommentId} not found in comments.xml`);
   }
 
   const extText = await zip.readTextOrNull(partPaths.commentsExtended);
-  const threadIds = collectThreadCommentIds(commentsDoc, extText ? parseXml(extText) : null, parentCommentId);
+  const extDoc = extText ? parseXml(extText) : null;
+  const thread = resolveCommentThread(commentsDoc, extDoc, parentCommentId);
+  if (repairThreadParaIds(commentsDoc, extDoc, thread) && extDoc) {
+    zip.writeText(partPaths.commentsExtended, serializeXml(extDoc));
+  }
+  const parentParaId = findCommentParaId(commentsDoc, parentCommentId)!;
 
   // Allocate ID and add reply comment
   const commentId = allocateNextCommentId(commentsDoc);
@@ -534,7 +543,7 @@ export async function addCommentReply(
   });
   zip.writeText(partPaths.comments, serializeXml(commentsDoc));
 
-  insertReplyReference(documentXml, threadIds, commentId, ctx);
+  const referenced = insertReplyReference(documentXml, thread, commentId, ctx);
 
   // Link reply in commentsExtended.xml
   await linkReplyInCommentsExtended(zip, replyParaId, parentParaId);
@@ -545,57 +554,126 @@ export async function addCommentReply(
   // Add author to people.xml
   await ensureAuthorInPeople(zip, author);
 
-  return { commentId, parentCommentId };
+  return { commentId, parentCommentId, ...(referenced ? {} : { withoutReference: true }) };
 }
 
-/** The ids of every comment in the thread that `commentId` belongs to. */
-function collectThreadCommentIds(commentsDoc: Document, extDoc: Document | null, commentId: number): Set<number> {
+type CommentThread = {
+  /** The ids of every comment in the thread. */
+  ids: ReadonlySet<number>;
+  /** The comment itself and the comments it replies to, root first. */
+  lineage: readonly number[];
+};
+
+/** The thread that `commentId` belongs to, as `getComments` shows it. */
+function resolveCommentThread(commentsDoc: Document, extDoc: Document | null, commentId: number): CommentThread {
   const identities = indexCommentThreadIdentities(commentsDoc.getElementsByTagNameNS(OOXML.W_NS, W.comment));
   const { parentByChildParaId } = resolveCommentThreadLinks(identities.orderedParaIds, extDoc);
-  const rootOf = (paraId: string): string => {
-    let root = paraId;
-    for (let parent = parentByChildParaId.get(root); parent !== undefined; parent = parentByChildParaId.get(root)) {
-      root = parent;
+  const pathToRoot = (paraId: string): string[] => {
+    const path = [paraId];
+    for (let parent = parentByChildParaId.get(paraId); parent !== undefined; parent = parentByChildParaId.get(parent)) {
+      path.push(parent);
     }
-    return root;
+    return path;
   };
+  const own = identities.elements.find(({ id }) => id === commentId)?.paraId;
+  if (!own) return { ids: new Set([commentId]), lineage: [commentId] };
+  const [, ...ancestors] = pathToRoot(own);
+  const root = ancestors.at(-1) ?? own;
   const ids = new Set([commentId]);
-  const own = identities.elements.find(({ id, paraId }) => id === commentId && paraId !== null)?.paraId;
-  if (!own) return ids;
-  const root = rootOf(own);
   for (const { id, paraId } of identities.elements) {
-    if (paraId && rootOf(paraId) === root) ids.add(id);
+    if (paraId && pathToRoot(paraId).at(-1) === root) ids.add(id);
   }
-  return ids;
+  return { ids, lineage: [...ancestors.reverse().map((paraId) => identities.ownerByParaId.get(paraId)!), commentId] };
 }
 
 /**
- * Refer to a reply right after the last reference of its thread. A tracked
- * reply stands outside another tracked change, because insertions do not nest.
- * An untracked one shares the change its thread is in, so both stay or go.
+ * Replace the paragraph ids of a thread that are outside the allowed range.
+ * SafeDocx wrote such ids until 0.30, for about half of all comments. Word
+ * replaces them too, but then loses the link between a reply and its parent.
+ */
+function repairThreadParaIds(commentsDoc: Document, extDoc: Document | null, thread: CommentThread): boolean {
+  const paragraphs = Array.from(commentsDoc.getElementsByTagNameNS(OOXML.W_NS, W.p));
+  const paraIdOf = (el: Element) => getAttributeSafe(el, OOXML.W14_NS, 'paraId', 'w14', { bareFallback: false });
+  const { elements } = indexCommentThreadIdentities(commentsDoc.getElementsByTagNameNS(OOXML.W_NS, W.comment));
+  let repaired = false;
+  for (const { id, paraId } of elements) {
+    if (!paraId || !thread.ids.has(id)) continue;
+    const value = Number.parseInt(paraId, 16);
+    if (value > 0 && value < 0x80000000) continue;
+    const carriers = paragraphs.filter((paragraph) => paraIdOf(paragraph) === paraId);
+    if (carriers.length !== 1) continue; // A repeated id: which comment its thread row means is not known.
+    const replacement = generateParaId();
+    carriers[0]!.setAttributeNS(OOXML.W14_NS, 'w14:paraId', replacement);
+    for (const row of Array.from(extDoc?.getElementsByTagNameNS(OOXML.W15_NS, 'commentEx') ?? [])) {
+      for (const name of ['paraId', 'paraIdParent']) {
+        if (getAttributeSafe(row, OOXML.W15_NS, name, 'w15', { bareFallback: false }) === paraId) {
+          row.setAttributeNS(OOXML.W15_NS, `w15:${name}`, replacement);
+        }
+      }
+    }
+    repaired = true;
+  }
+  return repaired;
+}
+
+/**
+ * The run after which a new reference of the thread goes: the last one in the
+ * main document that refers to it. Word reads the `mc:Choice` copy of a text
+ * box, so references in the `mc:Fallback` copy do not count.
+ */
+function lastThreadReferenceRun(references: readonly Element[], threadIds: ReadonlySet<number>): Element | undefined {
+  return references
+    .filter((reference) => threadIds.has(getCommentMarkerId(reference) ?? -1) && isW(reference.parentNode as Element, W.r))
+    .map((reference) => reference.parentNode as Element)
+    .filter((run) => {
+      for (let node = run.parentNode; node; node = node.parentNode) {
+        if ((node as Element).localName === 'Fallback') return false;
+      }
+      return true;
+    })
+    .at(-1);
+}
+
+/**
+ * Refer to a reply right after the last reference of its thread. Comments it
+ * replies to that have no reference, as SafeDocx wrote them until 0.30, get
+ * one as well, or Word drops them and the reply loses its parent. Other
+ * comments of the thread are left alone: one without a reference can be a
+ * reply that somebody deleted.
+ *
+ * A tracked reference stands outside any other tracked change of its
+ * paragraph, so that each author's change can be accepted by itself. An
+ * untracked one shares the change its thread is in, so both stay or go.
+ *
+ * Returns whether the main document refers to the reply.
  */
 function insertReplyReference(
   documentXml: Document,
-  threadIds: ReadonlySet<number>,
+  thread: CommentThread,
   commentId: number,
   ctx?: RevisionContext,
-): void {
-  const lastReference = Array.from(documentXml.getElementsByTagNameNS(OOXML.W_NS, W.commentReference))
-    .filter((reference) => threadIds.has(getCommentMarkerId(reference) ?? -1))
-    .at(-1);
-  let anchor = lastReference?.parentNode as Element | null | undefined;
-  if (!anchor?.parentNode) return;
-
-  let reference = createCommentReference(documentXml, commentId);
+): boolean {
+  const references = Array.from(documentXml.getElementsByTagNameNS(OOXML.W_NS, W.commentReference));
+  let anchor = lastThreadReferenceRun(references, thread.ids);
+  if (!anchor) return false;
   if (ctx) {
-    while (['ins', 'del', 'moveFrom', 'moveTo'].some((name) => isW(anchor!.parentNode as Element, name))) {
-      anchor = anchor.parentNode as Element;
+    for (let node = anchor.parentNode as Element; node && !isW(node, W.p); node = node.parentNode as Element) {
+      if (['ins', 'del', 'moveFrom', 'moveTo'].some((name) => isW(node, name))) anchor = node;
     }
-    const insertion = createRevisionContainer(documentXml, 'ins', ctx);
-    insertion.appendChild(reference);
-    reference = insertion;
   }
-  anchor.parentNode!.insertBefore(reference, anchor.nextSibling);
+
+  const referenced = new Set(references.map(getCommentMarkerId));
+  for (const id of [...thread.lineage.filter((ancestor) => !referenced.has(ancestor)), commentId]) {
+    let reference = createCommentReference(documentXml, id);
+    if (ctx) {
+      const insertion = createRevisionContainer(documentXml, 'ins', ctx);
+      insertion.appendChild(reference);
+      reference = insertion;
+    }
+    anchor.parentNode!.insertBefore(reference, anchor.nextSibling);
+    anchor = reference;
+  }
+  return true;
 }
 
 /**
@@ -1416,8 +1494,8 @@ function findCommentById(comments: Comment[], id: number): Comment | null {
  *
  * - Removes comment elements from comments.xml
  * - Removes commentEx entries from commentsExtended.xml (if present)
- * - For root comments: removes commentRangeStart, commentRangeEnd, and
- *   commentReference from document.xml (element-level; run removed only if empty)
+ * - Removes their commentRangeStart, commentRangeEnd, and commentReference
+ *   from document.xml (element-level; run removed only if empty)
  * - Transitive cascade: deleting any node also deletes all descendants
  */
 export async function deleteComment(
@@ -1532,7 +1610,7 @@ export async function deleteComment(
     zip.writeText(partPaths.commentsExtended, serializeXml(extDoc));
   }
 
-  // 3. Remove range markers and commentReference from document.xml (for root comments)
+  // 3. Remove range markers and commentReference from document.xml
   for (const cid of idsToDelete) {
     removeCommentMarkersFromDocument(documentXml, cid, ctx);
   }

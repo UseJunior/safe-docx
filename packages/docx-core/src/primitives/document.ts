@@ -1483,7 +1483,7 @@ export class DocxDocument {
           .update(`w14:paraId:${usedW14ParaIds.size}:${ordinal}:${seedText}:${attempt}`)
           .digest('hex')
           .slice(0, 8);
-        // MS-DOCX § 2.5.3.1: ST_LongHexNumber for paraId must be > 0 and < 0x80000000.
+        // MS-DOCX § 2.6.2.3: ST_LongHexNumber for paraId must be > 0 and < 0x80000000.
         const numeric = (Number.parseInt(digest, 16) & 0x7fffffff) || 1;
         const candidate = numeric.toString(16).toUpperCase().padStart(8, '0');
         if (!usedW14ParaIds.has(candidate) && candidate !== '77777777') {

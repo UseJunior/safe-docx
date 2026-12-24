@@ -156,7 +156,10 @@ tools, you have nothing to change.
   reply made by `add_comment`, `DocxDocument.addCommentReply` or Markdoc now
   puts a reference of its own in the paragraph, as a tracked insertion when
   tracking is on. New comments also get only ids that Word accepts. A reply
-  from an earlier version is still in the file until Word saves it. (#2068)
+  from an earlier version is still in the file until Word saves it. It gets
+  its reference when you answer it. A reply to a comment in a footnote still
+  does not show in Word (#2070): `add_comment` returns a warning, and
+  `addCommentReply` returns `withoutReference: true`. (#2068)
 
 ## 0.30.0
 

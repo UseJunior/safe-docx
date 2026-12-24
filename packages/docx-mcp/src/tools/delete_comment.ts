@@ -13,16 +13,16 @@ import { commentTouchedContext, deleteCommentNonRevisionParts, partFileNames } f
 // w:commentRangeStart/End milestones in the main document part
 // (always for an anchored root; also for Word-authored replies and for an
 // orphaned reply that kept its own markers), those milestones are removed as
-// structural markers (the reference-run removal is tracked separately as
-// w:del). The mode is measured from the milestones actually removed rather
-// than inferred from tree position, so the manifest neither under-reports nor
-// over-reports the main document (#1353: an orphaned reply without markers is
-// listed at the top level of the tree but has nothing in the body to remove).
+// structural markers. The reference-run removal is tracked separately as
+// w:del, or changes the main document directly when tracking is off. Both are
+// measured from what was actually removed rather than inferred from tree
+// position, so the manifest neither under-reports nor over-reports the main
+// document (#1353: an orphaned reply can have nothing in the body to remove).
 
-function countCommentRangeMilestones(doc: DocxDocument): number {
+function countCommentBodyMarks(doc: DocxDocument): { milestones: number; references: number } {
   const documentXml = doc.getDocumentXmlClone();
-  return documentXml.getElementsByTagNameNS(OOXML.W_NS, 'commentRangeStart').length
-    + documentXml.getElementsByTagNameNS(OOXML.W_NS, 'commentRangeEnd').length;
+  const count = (name: string) => documentXml.getElementsByTagNameNS(OOXML.W_NS, name).length;
+  return { milestones: count('commentRangeStart') + count('commentRangeEnd'), references: count('commentReference') };
 }
 
 export async function deleteComment(
@@ -49,11 +49,15 @@ export async function deleteComment(
       const revisionPreflight = await preflightAiRevisionMutation(session, ctx, mutate, commentTouchedContext);
       if (revisionPreflight.blocked) return revisionPreflight.blocked;
 
-      const milestonesBefore = countCommentRangeMilestones(session.doc);
+      const before = countCommentBodyMarks(session.doc);
 
       await mutate(session.doc, ctx);
 
-      const anchored = countCommentRangeMilestones(session.doc) < milestonesBefore;
+      const after = countCommentBodyMarks(session.doc);
+      const milestonesRemoved = after.milestones < before.milestones;
+      // A tracked deletion keeps the reference inside w:del, so the count drops only without tracking.
+      const untrackedReferenceRemoved = after.references < before.references;
+      const paths = session.doc.getPartPaths();
 
       manager.markEdited(session);
       // The removed body-story w:commentReference run is wrapped in w:del (Table
@@ -63,10 +67,16 @@ export async function deleteComment(
       // cleanup with no revision wrapper (#122): record it.
       manager.recordNonRevisionChange(session, {
         tool: 'delete_comment',
-        parts: deleteCommentNonRevisionParts(session.doc, anchored),
-        description: anchored
-          ? `Comment ${params.comment_id} and its threaded replies removed from comment side parts (${partFileNames(session.doc.getPartPaths().comments, session.doc.getPartPaths().commentsExtended)}); their w:commentRangeStart/End milestones were removed from ${session.doc.getPartPaths().document} as structural markers (the body-story reference removal is tracked separately as a w:del revision).`
-          : `Comment ${params.comment_id} and its threaded replies removed from comment side parts (${partFileNames(session.doc.getPartPaths().comments, session.doc.getPartPaths().commentsExtended)}). The deleted comments had no body range markers; the removal of any body-story reference is tracked separately as a w:del revision.`,
+        parts: deleteCommentNonRevisionParts(session.doc, milestonesRemoved || untrackedReferenceRemoved),
+        description: [
+          `Comment ${params.comment_id} and its threaded replies removed from comment side parts (${partFileNames(paths.comments, paths.commentsExtended)}).`,
+          milestonesRemoved
+            ? `Their w:commentRangeStart/End milestones were removed from ${paths.document} as structural markers.`
+            : 'The deleted comments had no body range markers.',
+          untrackedReferenceRemoved
+            ? `Their references were removed from ${paths.document} without tracking.`
+            : 'The removal of any body-story reference is tracked separately as a w:del revision.',
+        ].join(' '),
       });
       return ok(mergeSessionResolutionMetadata({
         comment_id: params.comment_id,

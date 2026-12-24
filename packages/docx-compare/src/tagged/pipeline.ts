@@ -3406,9 +3406,9 @@ async function mergeTextBoxStoryComments(
 /**
  * Walk the comment reply graph from each root referenced in the result
  * document, merging reply <w:comment> entries, their commentsExtended.xml
- * threading entries, and people.xml authors. Replies have no
- * <w:commentReference> in document.xml — they're discoverable only via
- * w15:paraIdParent in commentsExtended.xml. Without this expansion, rebuild
+ * threading entries, and people.xml authors. A reply that
+ * SafeDocx wrote until 0.30 has no <w:commentReference> in document.xml: only
+ * w15:paraIdParent in commentsExtended.xml leads to it. Without this expansion, rebuild
  * mode silently drops reply threads (issue #108).
  */
 async function mergeCommentAncillaryParts(

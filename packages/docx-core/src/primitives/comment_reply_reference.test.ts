@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { addComment, addCommentReply, bootstrapCommentParts, deleteComment, getComments } from './comments.js';
+import {
+  addComment, addCommentReply, addTrackedRangeComments, bootstrapCommentParts, deleteComment, getComments,
+} from './comments.js';
+import { DocxDocument } from './document.js';
 import { OOXML } from './namespaces.js';
 import { createRevisionContext, createRevisionIdState } from '../revisions/emit.js';
-import { parseXml } from './xml.js';
+import { parseXml, serializeXml } from './xml.js';
 import { DocxZip } from './zip.js';
 
 const WRAPPERS = ['ins', 'del', 'moveFrom', 'moveTo'];
@@ -16,6 +19,11 @@ async function open(bodyXml: string) {
 
 function trackedAs(author: string) {
   return createRevisionContext({ author, date: '2026-12-24T00:00:00Z', idState: createRevisionIdState() });
+}
+
+function expectAllowed(paraId: string) {
+  expect(Number.parseInt(paraId, 16)).toBeGreaterThan(0);
+  expect(Number.parseInt(paraId, 16)).toBeLessThan(0x80000000);
 }
 
 /** The reference ids in document order, each with the tracked changes around it: `0`, `1 in ins:AI`. */
@@ -100,10 +108,85 @@ describe('the reference of a comment reply', () => {
     const reference = target.doc.getElementsByTagNameNS(OOXML.W_NS, 'commentReference').item(0)!;
     reference.parentNode!.parentNode!.removeChild(reference.parentNode!);
 
-    await replyTo(target, root);
+    const result = await addCommentReply(target.doc, target.zip, { parentCommentId: root, author: 'Bob', text: 'Reply' });
 
+    expect(result.withoutReference).toBe(true);
     expect(references(target.doc)).toEqual([]);
     expect((await getComments(target.zip, target.doc))[0]!.replies).toHaveLength(1);
+  });
+
+  for (const name of ['del', 'moveFrom', 'moveTo']) {
+    test(`tracked, stands outside a w:${name} that holds its thread`, async () => {
+      const target = await open(BODY);
+      const root = await rootOn(target, 0);
+      const run = target.doc.getElementsByTagNameNS(OOXML.W_NS, 'commentReference').item(0)!.parentNode as Element;
+      const wrapper = target.doc.createElementNS(OOXML.W_NS, `w:${name}`);
+      wrapper.setAttribute('w:id', '90');
+      wrapper.setAttribute('w:author', 'Human');
+      run.parentNode!.replaceChild(wrapper, run);
+      wrapper.appendChild(run);
+
+      const reply = await replyTo(target, root, trackedAs('AI'));
+
+      expect(references(target.doc)).toEqual([`${root} in ${name}:Human`, `${reply} in ins:AI`]);
+    });
+  }
+
+  test('tracked, stays apart from an insertion around a content control, so each author can be accepted alone', async () => {
+    const target = await open('<w:p><w:ins w:id="90" w:author="Human" w:date="2026-01-01T00:00:00Z"><w:sdt><w:sdtContent>'
+      + '<w:r><w:t>Alpha</w:t></w:r></w:sdtContent></w:sdt></w:ins></w:p>');
+    const root = await rootOn(target, 0);
+    const reply = await replyTo(target, root, trackedAs('AI'));
+    expect(references(target.doc)).toEqual([`${root} in ins:Human`, `${reply} in ins:AI`]);
+
+    target.zip.writeText('word/document.xml', serializeXml(target.doc));
+    const document = await DocxDocument.load(await target.zip.toBuffer());
+    await document.rejectAIEdits({ author: 'AI' });
+    expect(references(parseXml(serializeXml(document.getDocumentXmlClone())))).toEqual([`${root} in ins:Human`]);
+  });
+
+  test('goes into the copy of a text box that Word reads', async () => {
+    const box = '<w:txbxContent><w:p><w:r><w:t>Box</w:t></w:r><w:r><w:commentReference w:id="0"/></w:r></w:p></w:txbxContent>';
+    const target = await open('<w:p><w:r><mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">'
+      + `<mc:Choice Requires="wps">${box}</mc:Choice><mc:Fallback>${box}</mc:Fallback></mc:AlternateContent></w:r></w:p>`);
+    await rootOn(target, 0);
+    const paragraph = target.doc.getElementsByTagNameNS(OOXML.W_NS, 'p').item(0)!;
+    paragraph.removeChild(paragraph.lastChild!); // Only the text box refers to the comment.
+
+    await replyTo(target, 0);
+
+    const [choice, fallback] = Array.from(target.doc.getElementsByTagNameNS(OOXML.W_NS, 'txbxContent')).map((copy) =>
+      Array.from(copy.getElementsByTagNameNS(OOXML.W_NS, 'commentReference')).map((reference) => reference.getAttribute('w:id')));
+    expect(choice).toEqual(['0', '1']);
+    expect(fallback).toEqual(['0']);
+  });
+
+  test('is left out beside a reference that is not in a run', async () => {
+    const target = await open('<w:p><w:r><w:t>Alpha</w:t></w:r></w:p>');
+    const root = await rootOn(target, 0);
+    const run = target.doc.getElementsByTagNameNS(OOXML.W_NS, 'commentReference').item(0)!.parentNode as Element;
+    run.parentNode!.replaceChild(run.lastChild!, run);
+    const before = serializeXml(target.doc);
+
+    await replyTo(target, root);
+
+    expect(serializeXml(target.doc)).toBe(before);
+  });
+
+  test('comes with one for the older reply it answers, and not for other replies without one', async () => {
+    const target = await open(BODY);
+    const root = await rootOn(target, 0);
+    const answered = await replyTo(target, root);
+    const other = await replyTo(target, root);
+    for (const reference of Array.from(target.doc.getElementsByTagNameNS(OOXML.W_NS, 'commentReference'))) {
+      if ([answered, other].includes(Number(reference.getAttribute('w:id')))) {
+        reference.parentNode!.parentNode!.removeChild(reference.parentNode!);
+      }
+    }
+
+    const reply = await replyTo(target, answered);
+
+    expect(references(target.doc)).toEqual([root, answered, reply].map(String));
   });
 });
 
@@ -124,8 +207,43 @@ describe('the paragraph id of a new comment', () => {
 
       const [id] = await paragraphIds(target.zip);
       expect(id).toMatch(/^[0-9A-F]{8}$/u);
-      expect(Number.parseInt(id!, 16)).toBeGreaterThan(0);
-      expect(Number.parseInt(id!, 16)).toBeLessThan(0x80000000);
+      expectAllowed(id!);
     });
   }
+
+  test('is in the allowed range for comments on tracked ranges', async () => {
+    const revision = '<w:p><w:ins w:id="7" w:author="Ann"><w:r><w:t>Alpha</w:t></w:r></w:ins></w:p>';
+    const locator = { type: 'ins', id: '7' } as const;
+    // The ids come from a hash of the content. About half of these would be out of range without the limit.
+    const comments = Array.from({ length: 12 }, (_, index) => ({
+      startRevision: locator, endRevision: locator, author: 'Ann', initials: 'A', date: '2026-01-01T00:00:00Z', text: `Note ${index}`,
+    }));
+    const zip = await DocxZip.load(await addTrackedRangeComments(await buildDocxFromBodyXml(revision), comments));
+
+    const ids = await paragraphIds(zip);
+    expect(ids).toHaveLength(12);
+    ids.forEach(expectAllowed);
+  });
+
+  test('replaces one outside the range that the answered thread has from an earlier version', async () => {
+    const target = await open(BODY);
+    const root = await rootOn(target, 0);
+    const reply = await replyTo(target, root);
+    const unrelated = await rootOn(target, 1);
+    const ids = await paragraphIds(target.zip);
+    for (const part of ['word/comments.xml', 'word/commentsExtended.xml']) {
+      const xml = await target.zip.readText(part);
+      target.zip.writeText(part, xml.replaceAll(ids[0]!, '9ABCDEF0').replaceAll(ids[1]!, 'FFFFFFFF').replaceAll(ids[2]!, 'ABCDEF01'));
+    }
+
+    const added = await replyTo(target, reply);
+
+    const repaired = await paragraphIds(target.zip);
+    for (const index of [0, 1, 3]) expectAllowed(repaired[index]!);
+    expect(repaired[2]).toBe('ABCDEF01');
+    const comments = await getComments(target.zip, target.doc);
+    expect(comments.map(({ id }) => id)).toEqual([root, unrelated]);
+    expect(comments[0]!.replies.map(({ id }) => id)).toEqual([reply]);
+    expect(comments[0]!.replies[0]!.replies.map(({ id }) => id)).toEqual([added]);
+  });
 });
