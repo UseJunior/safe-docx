@@ -341,6 +341,9 @@ export async function projectAnnotations(buffer: Buffer, ir: MarkdocEditIR, requ
       author: annotation.author ?? 'Markdoc', initials: annotation.initials, date,
       text: flatText(annotation), body: mergedBody(annotation, rule?.bodyStyle),
     }, revisionCtx);
+    if (result.widenedToContentControl) {
+      warnings.push(`Annotation ${annotation.id} is anchored to a whole content control instead of part of its text: the control holds only text, and Word accepts a comment only around it.`);
+    }
     commentIds.set(annotation.id, result.commentId);
   }
   const output = (await document.toBuffer({ cleanBookmarks: false })).buffer;

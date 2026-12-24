@@ -129,7 +129,9 @@ tools, you have nothing to change.
   footnote mark now goes beside the control. A comment on part of the text
   covers the whole control, and `add_comment` returns a warning. A footnote
   in the middle of the text, or either one in a paragraph that such a
-  control wraps, fails with `UNSUPPORTED_EDIT`. (#2044)
+  control wraps, fails with `UNSUPPORTED_EDIT`. The same applies to
+  `DocxDocument.addComment` and `addFootnote`, where the result field
+  `widenedToContentControl` takes the place of the warning. (#2044)
 
 ## 0.30.0
 

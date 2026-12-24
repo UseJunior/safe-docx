@@ -16,7 +16,7 @@ const TEXT_ONLY_TYPES = ['text', 'date', 'comboBox', 'dropDownList'] as const;
  * building block controls, and items of a repeating section, accept both.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.5.2.44
- * @see #2044
+ * @see https://github.com/UseJunior/safe-docx/issues/2044
  */
 function isTextOnlyControl(node: Node): node is Element {
   if (node.nodeType !== 1) return false;
@@ -45,7 +45,7 @@ export function findTextOnlyControlInParagraph(node: Node): Element | null {
 /** Refuse a reference in a paragraph, table cell or row that a text-only control wraps. */
 export function assertParagraphAcceptsReference(paragraph: Element): void {
   for (let parent = paragraph.parentNode; parent; parent = parent.parentNode) {
-    if (isTextOnlyControl(parent)) refuseReference(parent, 'This control wraps the whole paragraph.');
+    if (isTextOnlyControl(parent)) refuseReference(parent, 'The whole paragraph is inside this control.');
   }
 }
 

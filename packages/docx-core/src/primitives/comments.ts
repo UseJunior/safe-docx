@@ -249,9 +249,9 @@ function commentBodyDestinations(body: CommentBodyParagraph[] | undefined): stri
 export type AddCommentResult = {
   commentId: number;
   /**
-   * Set when the comment covers more text than asked: the range began or ended
-   * in the middle of a content control that holds only text, and Word accepts
-   * a comment only around such a control.
+   * Set when the comment is not exactly where asked: the range began or ended
+   * in the middle of a content control that holds only text. The comment now
+   * covers the whole control or, for an empty range, stands right after it.
    */
   widenedToContentControl?: true;
 };
@@ -313,7 +313,9 @@ function createCommentReference(documentXml: Document, commentId: number): Eleme
  * are placed immediately outside the identified revision containers so
  * accept/reject keeps a balanced annotation and naturally collapses it when
  * that revision's text is removed. A revision inside a content control that
- * holds only text gets its markers around the whole control instead.
+ * holds only text gets its markers around the whole control instead. When such
+ * a control wraps the whole end paragraph, the comment is refused. A comment
+ * may start in a wrapped paragraph: Word for Mac opens and saves that file.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.4.2
  * @see https://github.com/UseJunior/safe-docx/issues/860
@@ -833,7 +835,7 @@ function buildCommentBodyRun(doc: Document, bodyRun: CommentBodyRun): Element {
 
 /**
  * Insert the range markers and the reference run. Returns whether the range had
- * to grow to the edges of a text-only content control.
+ * to grow, or an empty range to move, to an edge of a text-only content control.
  */
 function insertCommentMarkers(
   documentXml: Document,

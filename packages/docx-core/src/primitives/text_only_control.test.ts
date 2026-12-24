@@ -141,6 +141,13 @@ describe('comments on a tracked revision inside a content control that holds onl
     expect(layout(doc.getParagraphs()[0]!)).toBe('Party: {[ACME Ltd]}*');
   });
 
+  test('may start in a paragraph that such a control wraps', async () => {
+    const last = `<w:p><w:ins w:id="9" w:author="Ed" w:date="2026-01-01T00:00:00Z">${run('Next')}</w:ins></w:p>`;
+    const source = await buildDocxFromBodyXml(control(TEXT, `<w:p>${inserted}</w:p>`) + last);
+    const doc = await DocxDocument.load(await addTrackedRangeComments(source, [{ ...params[0]!, endRevision: { type: 'ins', id: '9' } }]));
+    expect(doc.getParagraphs().map(layout)).toEqual(['{ACME', 'Next}*']);
+  });
+
   test('are refused when the control wraps the paragraph', async () => {
     const source = await buildDocxFromBodyXml(control(TEXT, `<w:p>${inserted}</w:p>`));
     await expect(addTrackedRangeComments(source, params)).rejects.toThrowError(refusal);
