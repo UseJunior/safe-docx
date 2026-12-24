@@ -59,6 +59,7 @@ binding into a vendored normative schema. Source and test citations use
 | `ECMA-PART1-17-5-2-34` | w:sdtContent block-level structured document tag content | 5 | 1 | 17.5.2.34 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_SdtContentBlock` | packages/docx-compare/src/tagged/opaquePassthrough.ts; packages/docx-compare/src/tagged/taggedTreeConstruction.test.ts |
 | `ECMA-PART1-17-5-2-36` | w:sdtContent inline-level structured document tag content | 5 | 1 | 17.5.2.36 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_SdtContentRun` | packages/docx-compare/src/tagged/opaquePassthrough.ts; packages/docx-compare/src/tagged/taggedTreeConstruction.test.ts |
 | `ECMA-PART1-17-5-2-38` | w:sdtPr structured document tag properties | 5 | 1 | 17.5.2.38 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_SdtPr` | packages/docx-compare/src/tagged/opaquePassthrough.ts; packages/docx-compare/src/tagged/taggedTreeConstruction.test.ts; packages/docx-compare/src/tagged/taggedTreeConstruction.ts; packages/docx-compare/src/tagged/unrepresentedChanges.ts; packages/docx-compare/src/tagged/pipeline-content-control-properties.test.ts |
+| `ECMA-PART1-17-5-2-44` | w:text plain text structured document tag | 5 | 1 | 17.5.2.44 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_SdtText` | packages/docx-core/src/primitives/text_only_control.ts; packages/docx-core/src/primitives/text_only_control.test.ts |
 | `ECMA-PART1-17-6-17` | w:sectPr document-final section properties | 5 | 1 | 17.6.17 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:sectPr` | packages/docx-compare/src/tagged/unrepresentedChanges.ts; packages/docx-core/src/generation/structural-checks.ts; packages/docx-core/src/generation/emit/document-part.ts |
 | `ECMA-PART1-17-6-13` | w:pgSz page size emission | 5 | 1 | 17.6.13 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:pgSz` | packages/docx-core/src/primitives/sections.ts; packages/docx-core/src/generation/emit/section.ts |
 | `ECMA-PART1-17-6-11` | w:pgMar page margin emission | 5 | 1 | 17.6.11 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:pgMar` | packages/docx-core/src/primitives/sections.ts; packages/docx-core/src/generation/emit/section.ts |
@@ -1048,6 +1049,20 @@ controlled text when that subtree is unchanged between comparison inputs.
 The pilot retains known and ignorable-extension children under `w:sdtPr` in
 their source order. Retention of unknown extension payload is a metamorphic
 SafeDocX invariant, not an ECMA-376 requirement.
+
+### ECMA-PART1-17-5-2-44 — w:text plain text structured document tag
+
+- **Edition:** ECMA-376 5
+- **Part / Section:** Part 1 § 17.5.2.44
+- **Canonical URL:** https://ecma-international.org/publications-and-standards/standards/ecma-376/
+- **Schema reference:** `spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_SdtText`
+- **Verified by:** packages/docx-core/src/primitives/text_only_control.ts; packages/docx-core/src/primitives/text_only_control.test.ts
+
+`w:sdtPr/w:text` makes a structured document tag a plain text box. Its contents
+may hold only a single run, except for soft line breaks. safe-docx therefore
+puts a comment or footnote reference beside such a tag, or refuses it. Word
+rejects a reference in date, combo box, drop-down list and data-bound tags as
+well, so safe-docx treats those the same way.
 
 ### ECMA-PART1-17-6-17 — w:sectPr document-final section properties
 

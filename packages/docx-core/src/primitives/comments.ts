@@ -10,7 +10,7 @@ import { createHash } from '../runtime/hash.js';
 import { OOXML, W } from './namespaces.js';
 import { parseXml, serializeXml } from './xml.js';
 import { DocxZip } from './zip.js';
-import { getParagraphRuns, getParagraphText, splitRunAtVisibleOffset, type TextRun } from './text.js';
+import { getDirectContentElements, getParagraphRuns, getParagraphText, splitRunAtVisibleOffset, type TextRun } from './text.js';
 import { getParagraphBookmarkId } from './bookmarks.js';
 import { isW } from './dom-helpers.js';
 import { buildParagraphIndex, type IndexedParagraphNode, type ParagraphIndex } from './paragraph-index.js';
@@ -21,6 +21,7 @@ import { emitFormattingTags, mergeAdjacentTags, type AnnotatedRun } from './form
 import { ensureExternalHyperlinkRelationships } from './relationships.js';
 import { findRelatedPartPathInRelationships, partCreationPath, relationshipTargetFrom, resolveDocxPartPaths, type DocxPartPaths } from './part-paths.js';
 import { SafeDocxError } from './errors.js';
+import { assertParagraphAcceptsReference, findTextOnlyControlInParagraph } from './text_only_control.js';
 import {
   createRevisionContainer,
   prepareElementForDeletion,
@@ -247,6 +248,12 @@ function commentBodyDestinations(body: CommentBodyParagraph[] | undefined): stri
 
 export type AddCommentResult = {
   commentId: number;
+  /**
+   * Set when the comment is not exactly where asked: the range began or ended
+   * in the middle of a content control that holds only text. The comment now
+   * covers the whole control or, for an empty range, stands right after it.
+   */
+  widenedToContentControl?: true;
 };
 
 export type AddTrackedRangeCommentParams = {
@@ -282,6 +289,12 @@ function findUniqueRevision(documentXml: Document, locator: TrackedRevisionLocat
   return matches[0]!;
 }
 
+function assertRevisionAcceptsReference(revision: Element): void {
+  let paragraph: Node | null = revision;
+  while (paragraph && !(paragraph.nodeType === 1 && isW(paragraph as Element, W.p))) paragraph = paragraph.parentNode;
+  if (paragraph) assertParagraphAcceptsReference(paragraph as Element);
+}
+
 function createCommentReference(documentXml: Document, commentId: number): Element {
   const refRun = documentXml.createElementNS(OOXML.W_NS, 'w:r');
   const rPr = documentXml.createElementNS(OOXML.W_NS, 'w:rPr');
@@ -299,7 +312,10 @@ function createCommentReference(documentXml: Document, commentId: number): Eleme
  * Materialize root comments around an OOXML tracked-revision range. Markers
  * are placed immediately outside the identified revision containers so
  * accept/reject keeps a balanced annotation and naturally collapses it when
- * that revision's text is removed.
+ * that revision's text is removed. A revision inside a content control that
+ * holds only text gets its markers around the whole control instead. When such
+ * a control wraps the whole end paragraph, the comment is refused. A comment
+ * may start in a wrapped paragraph: Word for Mac opens and saves that file.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.4.2
  * @see https://github.com/UseJunior/safe-docx/issues/860
@@ -327,14 +343,18 @@ export async function addTrackedRangeComments(
       }
     }
 
+    assertRevisionAcceptsReference(endRevision);
+
     const commentId = allocateNextCommentId(commentsDoc);
     const rangeStart = documentXml.createElementNS(OOXML.W_NS, 'w:commentRangeStart');
     rangeStart.setAttribute('w:id', String(commentId));
     const rangeEnd = documentXml.createElementNS(OOXML.W_NS, 'w:commentRangeEnd');
     rangeEnd.setAttribute('w:id', String(commentId));
-    startParent.insertBefore(rangeStart, startRevision);
-    endParent.insertBefore(rangeEnd, endRevision.nextSibling);
-    endParent.insertBefore(createCommentReference(documentXml, commentId), rangeEnd.nextSibling);
+    const startAnchor = findTextOnlyControlInParagraph(startRevision) ?? startRevision;
+    const endAnchor = findTextOnlyControlInParagraph(endRevision) ?? endRevision;
+    startAnchor.parentNode!.insertBefore(rangeStart, startAnchor);
+    endAnchor.parentNode!.insertBefore(rangeEnd, endAnchor.nextSibling);
+    endAnchor.parentNode!.insertBefore(createCommentReference(documentXml, commentId), rangeEnd.nextSibling);
 
     addCommentElement(commentsDoc, {
       id: commentId,
@@ -373,6 +393,7 @@ export async function addComment(
 ): Promise<AddCommentResult> {
   const partPaths = await resolveDocxPartPaths(zip);
   const { paragraphEl, author, text, initials } = params;
+  assertParagraphAcceptsReference(paragraphEl);
   const visibleLen = getParagraphText(paragraphEl).length;
   const start = params.start ?? 0;
   const end = params.end ?? visibleLen;
@@ -393,7 +414,7 @@ export async function addComment(
   const commentId = allocateNextCommentId(commentsDoc);
 
   // Insert range markers and reference in document body
-  insertCommentMarkers(documentXml, paragraphEl, commentId, start, end, ctx);
+  const widened = insertCommentMarkers(documentXml, paragraphEl, commentId, start, end, ctx);
 
   // Add comment element to comments.xml
   const paraId = generateParaId();
@@ -417,7 +438,7 @@ export async function addComment(
   // Add author to people.xml
   await ensureAuthorInPeople(zip, author);
 
-  return { commentId };
+  return { commentId, ...(widened ? { widenedToContentControl: true } : {}) };
 }
 
 /**
@@ -812,6 +833,10 @@ function buildCommentBodyRun(doc: Document, bodyRun: CommentBodyRun): Element {
   return run;
 }
 
+/**
+ * Insert the range markers and the reference run. Returns whether the range had
+ * to grow, or an empty range to move, to an edge of a text-only content control.
+ */
 function insertCommentMarkers(
   documentXml: Document,
   paragraphEl: Element,
@@ -819,7 +844,7 @@ function insertCommentMarkers(
   start: number,
   end: number,
   ctx?: RevisionContext,
-): void {
+): boolean {
   const runs = getParagraphRuns(paragraphEl);
 
   const rangeStart = documentXml.createElementNS(OOXML.W_NS, 'w:commentRangeStart');
@@ -846,17 +871,33 @@ function insertCommentMarkers(
     paragraphEl.appendChild(rangeStart);
     paragraphEl.appendChild(rangeEnd);
     paragraphEl.appendChild(refAnchor);
-    return;
+    return false;
   }
 
   const mapping = mapOffsetsToRuns(runs, start, end);
-  const { startRunIdx, startOffset, endRunIdx, endOffset } = mapping;
+  const { endRunIdx, endOffset } = mapping;
+  let { startRunIdx, startOffset } = mapping;
+
+  // A range that starts at the end of a run covers only later runs. Beside a
+  // text-only control that decides on which side of its edge the marker goes.
+  if (start < end && startOffset === runs[startRunIdx]!.text.length
+    && [startRunIdx, startRunIdx + 1].some((idx) => findTextOnlyControlInParagraph(runs[idx]!.r))) {
+    startRunIdx += 1;
+    startOffset = 0;
+  }
+  const startEdge = textOnlyControlEdge(runs, startRunIdx, startOffset);
+  const endEdge = textOnlyControlEdge(runs, endRunIdx, endOffset);
 
   // Collapsed range (start === end): insert both markers at the same boundary.
   // Splitting again here would create an empty <w:r> inside the marker pair —
   // replaceParagraphTextRange() avoids this by deleting the temporary run, which
   // we can't do for comments. Handle the boundary directly.
   if (startRunIdx === endRunIdx && startOffset === endOffset) {
+    if (endEdge) {
+      const reference = endEdge.textBefore ? endEdge.control.nextSibling : endEdge.control;
+      for (const marker of [rangeStart, rangeEnd, refAnchor]) endEdge.control.parentNode!.insertBefore(marker, reference);
+      return endEdge.textBefore && endEdge.textAfter;
+    }
     insertCollapsedRangeMarkers(
       runs[startRunIdx]!,
       startOffset,
@@ -864,7 +905,7 @@ function insertCommentMarkers(
       rangeEnd,
       refAnchor,
     );
-    return;
+    return false;
   }
 
   // Split boundary runs at the exact visible-text offsets so the markers can sit
@@ -873,7 +914,13 @@ function insertCommentMarkers(
   let startRunEl: Element = runs[startRunIdx]!.r;
   let endRunEl: Element = runs[endRunIdx]!.r;
 
-  if (startRunIdx === endRunIdx) {
+  // A text-only control stays whole: its edges, not its runs, take the markers.
+  if (startEdge || endEdge) {
+    if (startEdge) startRunEl = startEdge.control;
+    else if (startOffset > 0) startRunEl = splitRunAtVisibleOffset(startRunEl, startOffset).right;
+    if (endEdge) endRunEl = endEdge.control;
+    else if (endOffset < runs[endRunIdx]!.text.length) endRunEl = splitRunAtVisibleOffset(endRunEl, endOffset).left;
+  } else if (startRunIdx === endRunIdx) {
     const runLen = runs[startRunIdx]!.text.length;
     if (endOffset < runLen) {
       const { left } = splitRunAtVisibleOffset(startRunEl, endOffset);
@@ -908,6 +955,26 @@ function insertCommentMarkers(
   startParent.insertBefore(rangeStart, startRunEl);
   endParent.insertBefore(rangeEnd, endRunEl.nextSibling);
   endParent.insertBefore(refAnchor, rangeEnd.nextSibling);
+  return Boolean(startEdge?.textBefore || endEdge?.textAfter);
+}
+
+/**
+ * The text-only control that holds a range edge, and whether the control has
+ * visible text on either side of that edge.
+ */
+function textOnlyControlEdge(
+  runs: TextRun[],
+  runIdx: number,
+  offset: number,
+): { control: Element; textBefore: boolean; textAfter: boolean } | null {
+  const control = findTextOnlyControlInParagraph(runs[runIdx]!.r);
+  if (!control) return null;
+  const isInControl = (run: TextRun | undefined) => run !== undefined && findTextOnlyControlInParagraph(run.r) === control;
+  return {
+    control,
+    textBefore: offset > 0 || isInControl(runs[runIdx - 1]),
+    textAfter: offset < runs[runIdx]!.text.length || isInControl(runs[runIdx + 1]),
+  };
 }
 
 function mapOffsetsToRuns(
@@ -1601,8 +1668,8 @@ function removeCommentMarkersFromDocument(
       continue;
     }
     run.removeChild(ref);
-    // Remove run only if it has no visible content after removing the reference
-    if (!hasVisibleRunContent(run)) {
+    // Remove run only if it has no content after removing the reference
+    if (getDirectContentElements(run).length === 0) {
       const runParent = run.parentNode as Element | null;
       runParent?.removeChild(run);
       // If the run lived inside a tracked-change wrapper (e.g., the comment
@@ -1615,17 +1682,6 @@ function removeCommentMarkersFromDocument(
       }
     }
   }
-}
-
-function hasVisibleRunContent(run: Element): boolean {
-  for (const child of Array.from(run.childNodes)) {
-    if (child.nodeType !== 1) continue;
-    const el = child as Element;
-    if (el.namespaceURI !== OOXML.W_NS) continue;
-    if (el.localName === W.rPr) continue;
-    return true;
-  }
-  return false;
 }
 
 function hasElementChildren(element: Element): boolean {

@@ -10,7 +10,7 @@ import { OOXML, W } from './namespaces.js';
 import { parseXml, serializeXml } from './xml.js';
 import { DocxZip } from './zip.js';
 import { buildParagraphIndex } from './paragraph-index.js';
-import { splitRunAtVisibleOffset } from './text.js';
+import { getDirectContentElements, splitRunAtVisibleOffset } from './text.js';
 import { getParagraphBookmarkId } from './bookmarks.js';
 import { findUniqueSubstringMatch } from './matching.js';
 import { childElements, isW } from './dom-helpers.js';
@@ -23,6 +23,7 @@ import {
   type ThemeModel,
 } from './styles.js';
 import { emitFormattingTags, mergeAdjacentTags, type AnnotatedRun } from './formatting_tags.js';
+import { assertParagraphAcceptsReference, findTextOnlyControlInParagraph, refuseReference } from './text_only_control.js';
 import { ensureExternalHyperlinkRelationships } from './relationships.js';
 import { findRelatedPartPathInRelationships, partCreationPath, relationshipTargetFrom, resolveDocxPartPaths, type DocxPartPaths } from './part-paths.js';
 import {
@@ -536,6 +537,7 @@ export async function addFootnote(
   if (afterText !== undefined && visibleOffset !== undefined) {
     throw new Error('afterText and visibleOffset are mutually exclusive footnote anchors');
   }
+  assertParagraphAcceptsReference(paragraphEl);
 
   // Load or bootstrap footnotes.xml
   const footnotesXml = await zip.readText(partPaths.footnotes);
@@ -608,6 +610,17 @@ function insertFootnoteReference(
     const run = runs[i]!;
     const runEnd = pos + run.visibleText.length;
 
+    const control = insertOffset <= runEnd ? findTextOnlyControlInParagraph(run.element) : null;
+    if (control) {
+      const isInControl = (other: typeof run | undefined) =>
+        other !== undefined && findTextOnlyControlInParagraph(other.element) === control;
+      const textBefore = insertOffset > pos || isInControl(runs[i - 1]);
+      const textAfter = insertOffset < runEnd || isInControl(runs[i + 1]);
+      if (textBefore && textAfter) refuseReference(control, 'The requested place is in the middle of its text.');
+      control.parentNode!.insertBefore(refAnchor, textBefore ? control.nextSibling : control);
+      return;
+    }
+
     if (insertOffset <= pos) {
       // Insert before this run
       const parent = run.element.parentNode!;
@@ -653,19 +666,8 @@ function splitRunAndInsertReference(
   parent.insertBefore(referenceNode, right);
 
   // Clean up empty runs
-  if (!hasVisibleContent(left)) left.parentNode?.removeChild(left);
-  if (!hasVisibleContent(right)) right.parentNode?.removeChild(right);
-}
-
-function hasVisibleContent(run: Element): boolean {
-  for (const child of Array.from(run.childNodes)) {
-    if (child.nodeType !== 1) continue;
-    const el = child as Element;
-    if (el.namespaceURI !== OOXML.W_NS) continue;
-    if (el.localName === W.rPr) continue;
-    return true;
-  }
-  return false;
+  if (getDirectContentElements(left).length === 0) left.parentNode?.removeChild(left);
+  if (getDirectContentElements(right).length === 0) right.parentNode?.removeChild(right);
 }
 
 function addFootnoteElement(
@@ -925,7 +927,7 @@ export async function deleteFootnote(
     run.removeChild(ref);
 
     // If the run is now empty (no visible content), remove it
-    if (!hasVisibleContent(run)) {
+    if (getDirectContentElements(run).length === 0) {
       run.parentNode?.removeChild(run);
     }
   }
