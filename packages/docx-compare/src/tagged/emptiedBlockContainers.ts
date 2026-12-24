@@ -6,14 +6,21 @@
  * `contentControl` unrepresented change. Publication checks that measure
  * paragraphs recognise that placeholder through these helpers.
  *
+ * A source document can hold such a container already: an earlier author
+ * inserted its whole content with tracking. Reject All then leaves the same
+ * placeholder in the source and in the redline, and both are measured.
+ *
  * @see https://github.com/UseJunior/safe-docx/issues/1386
  * @see https://github.com/UseJunior/safe-docx/issues/1102
+ * @see https://github.com/UseJunior/safe-docx/issues/1971
  */
 
 import { childElements, findChildByTagName } from '@usejunior/docx-core';
 import { isBlockContainer } from './blockContainer.js';
 import { parseDocumentXml, serializeToXml } from './xmlToWmlElement.js';
 import { unusedPrivateAttributeNames } from './privateAttributeNames.js';
+import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
+import { blankParagraphStretches, type BlankParagraph } from '../fieldComparisonSemantics.js';
 
 /**
  * Base name of the marker stamped (on a measurement copy only) onto each block
@@ -54,10 +61,15 @@ function inTrackedRow(paragraph: Element, container: Element, revision: 'w:ins' 
  * Reject All (or Accept All) removes its content but keeps the container,
  * emptied, with one placeholder paragraph. Returns the marked XML and the
  * marker name to pass to the placeholder readers for it and its projections.
+ *
+ * `sourceProjectionXml` is the source document the projection has to give
+ * back. A container whose placeholder the source projection holds too is left
+ * unmarked, so that the readers measure the paragraph on both sides (#1971).
  */
 export function markWholeTrackedContainers(
   candidateXml: string,
   revision: 'w:ins' | 'w:del',
+  sourceProjectionXml?: string,
 ): { xml: string; marker: string } {
   const root = parseDocumentXml(candidateXml);
   const marker = unusedPrivateAttributeNames([root], [EMPTIED_CONTAINER_MARKER])[EMPTIED_CONTAINER_MARKER];
@@ -65,17 +77,76 @@ export function markWholeTrackedContainers(
     ...Array.from(root.getElementsByTagName('w:sdt')),
     ...Array.from(root.getElementsByTagName('w:customXml')),
   ];
-  let marked = false;
+  const marked = new Map<string, Element>();
   for (const container of containers) {
     if (!isBlockContainer(container)) continue;
     const paragraphs = Array.from(container.getElementsByTagName('w:p'));
     if (paragraphs.length === 0) continue;
     if (!paragraphs.every((paragraph) => hasParagraphMarkRevision(paragraph, revision)
       || inTrackedRow(paragraph, container, revision))) continue;
-    container.setAttribute(marker, revision);
-    marked = true;
+    const stamp = `${revision} ${marked.size + 1}`;
+    container.setAttribute(marker, stamp);
+    marked.set(stamp, container);
   }
-  return { xml: marked ? serializeToXml(root) : candidateXml, marker };
+  if (marked.size === 0) return { xml: candidateXml, marker };
+  const xml = serializeToXml(root);
+  if (sourceProjectionXml === undefined) return { xml, marker };
+  const project = revision === 'w:ins' ? rejectAllChanges : acceptAllChanges;
+  const shared = placeholdersInSource(
+    blankParagraphStretches(sourceProjectionXml), blankParagraphStretches(project(xml), marker));
+  if (shared.length === 0) return { xml, marker };
+  for (const stamp of shared) {
+    marked.get(stamp)!.removeAttribute(marker);
+    marked.delete(stamp);
+  }
+  return { xml: marked.size > 0 ? serializeToXml(root) : candidateXml, marker };
+}
+
+/**
+ * The stamps of the placeholders that the source projection holds too.
+ *
+ * Paragraphs with text pair up in order, so each stretch of empty paragraphs
+ * between them is settled alone. A stretch where the source has more empty
+ * paragraphs than the candidate has without its placeholders is short of some:
+ * that many placeholders are paired with the source, in order, each with a
+ * paragraph that also stands alone in a container. An empty paragraph lost
+ * anywhere else is therefore never made up for by a placeholder.
+ */
+function placeholdersInSource(source: BlankParagraph[][], candidate: BlankParagraph[][]): string[] {
+  if (source.length !== candidate.length) return [];
+  return source.flatMap((expected, index) => pairPlaceholders(expected, candidate[index]!));
+}
+
+function pairPlaceholders(expected: BlankParagraph[], actual: BlankParagraph[]): string[] {
+  const placeholders = actual.filter((paragraph) => paragraph.emptiedStamp).length;
+  const surplus = actual.length - expected.length;
+  if (placeholders === 0 || surplus < 0 || surplus >= placeholders) return [];
+  // Leave out `surplus` placeholders so that the rest pairs up in order. Among
+  // the ways to do that, the one with the most equal paragraph properties.
+  // `best[left]` is the best pairing of the paragraphs read so far with `left`
+  // placeholders left out.
+  type Pairing = { equal: number; stamp?: string; previous?: Pairing } | undefined;
+  let best: Pairing[] = [{ equal: 0 }];
+  actual.forEach((paragraph, read) => {
+    const next: Pairing[] = [];
+    for (let left = 0; left <= surplus; left++) {
+      const counterpart = expected[read - left];
+      const before = best[left];
+      const paired: Pairing = before && counterpart && (!paragraph.emptiedStamp || counterpart.aloneInContainer) ? {
+        equal: before.equal + (counterpart.propertySignature === paragraph.propertySignature ? 1 : 0),
+        stamp: paragraph.emptiedStamp,
+        previous: before,
+      } : undefined;
+      const without = left > 0 && paragraph.emptiedStamp ? best[left - 1] : undefined;
+      next.push(paired && (!without || paired.equal >= without.equal) ? paired : without);
+    }
+    best = next;
+  });
+  const stamps: string[] = [];
+  for (let pairing = best[surplus]; pairing; pairing = pairing.previous) {
+    if (pairing.stamp) stamps.push(pairing.stamp);
+  }
+  return stamps;
 }
 
 /**
