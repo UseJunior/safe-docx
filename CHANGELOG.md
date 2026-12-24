@@ -69,6 +69,15 @@ tools, you have nothing to change.
   SafeDocx, use `accept_ai_edits` with the author who deleted the comment and
   save it. `accept_changes` also repairs it, but accepts every other tracked
   change too. Do not reject the changes first: that keeps the mark. (#2085)
+- Word now shows the comment replies that SafeDocx adds. Before, it listed
+  only the first comment and dropped the replies when it saved the file. A
+  reply made by `add_comment`, `DocxDocument.addCommentReply` or Markdoc now
+  puts a reference of its own in the paragraph, as a tracked insertion when
+  tracking is on. New comments also get only ids that Word accepts. A reply
+  from an earlier version is still in the file until Word saves it. It gets
+  its reference when you answer it. A reply to a comment in a footnote still
+  does not show in Word (#2070): `add_comment` returns a warning, and
+  `addCommentReply` returns `withoutReference: true`. (#2068)
 - You can compare two documents from code with only
   `@usejunior/safe-docx` installed: import `compareDocuments` from
   `@usejunior/safe-docx/compare`. It does not start the MCP server. The
@@ -171,19 +180,22 @@ tools, you have nothing to change.
   the end was enough. At the end of a document, a blank line stayed. Some
   documents that already had tracked paragraph breaks there are still written
   as before (#2055). (#2052)
-- Word now shows the comment replies that SafeDocx adds. Before, it listed
-  only the first comment and dropped the replies when it saved the file. A
-  reply made by `add_comment`, `DocxDocument.addCommentReply` or Markdoc now
-  puts a reference of its own in the paragraph, as a tracked insertion when
-  tracking is on. New comments also get only ids that Word accepts. A reply
-  from an earlier version is still in the file until Word saves it. It gets
-  its reference when you answer it. A reply to a comment in a footnote still
-  does not show in Word (#2070): `add_comment` returns a warning, and
-  `addCommentReply` returns `withoutReference: true`. (#2068)
+- `compare`: a deleted last paragraph whose text is a link no longer leaves an
+  empty paragraph after Accept All. In a table cell, or beside a new or
+  emptied content control, such a pair was refused; now it compares. So does
+  a link paragraph that was added at the end of a cell: Reject All may leave a
+  blank line there, as for plain text (#2055). A deleted link paragraph inside
+  the document is now marked in the same way as one with plain text. The check
+  on empty paragraphs at the end is stricter. (#2074, #2076)
 - `compare` now finds footnotes, endnotes and comments that a document keeps
   at another path than Word does (`word/footnotes.xml` and so on). Before,
   an edit to such a note was neither tracked nor listed. The redline has the
   usual paths. Files saved by Word are not affected. (#2013)
+- `compare` no longer ends in an internal error when a document has a link or
+  a linked picture stored with the target `#bookmark`. A link that now names
+  another bookmark is reported like a changed external address. When the
+  bookmark's paragraph moves, Reject All also gives a link in the body the
+  right bookmark. (#2079)
 - `compare` no longer refuses a document in which an earlier author inserted
   or deleted the whole content of a content control with tracking. Before, it
   stopped with `PUBLICATION_PROOF_FAILED`, even when the edit was elsewhere or
