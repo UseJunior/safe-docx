@@ -2355,7 +2355,7 @@ async function compareDocumentsTagged(
     // box in the body, and the story of a removed section, take the new names
     // (#2086). A changed field code in any other header or footer would keep
     // the whole part from being tracked, so those are left and listed
-    // (`withBrokenReferencesListed`).
+    // (`brokenReferenceChanges`).
     if (renamedInBody.size > 0 && (story.partPath === 'word/document.xml' || story.ancillaryMode === 'deleted')) {
       const archive = await DocxArchive.load(story.original);
       await renameOriginalBookmarkTargetsAcrossWordParts(archive, renamedInBody);
@@ -2630,65 +2630,60 @@ async function withRepresentedPackageChangesRemoved(
 }
 
 /**
- * List every picture or object whose payload the redline does not reproduce:
- * after Reject All it must resolve to the original's payload and after
- * Accept All to the revised's, in every story a reader sees. The main story
- * redlines such swaps itself; a header, footer or note story cannot, so a
- * swap there is named in `unrepresentedChanges` rather than carried silently.
- *
- * @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
- * @see https://github.com/UseJunior/safe-docx/issues/1430
- */
-async function withPicturePayloadAudit(
-  original: Buffer,
-  revised: Buffer,
-  result: TaggedCompareResult,
-): Promise<TaggedCompareResult> {
-  const [originalArchive, revisedArchive, outputArchive] = await Promise.all([
-    DocxArchive.load(original),
-    DocxArchive.load(revised),
-    DocxArchive.load(result.document),
-  ]);
-  const reported = result.unrepresentedChanges ?? [];
-  const pictures = await auditPicturePayloads(originalArchive, revisedArchive, outputArchive, reported);
-  if (pictures.length === 0) return result;
-  return { ...result, unrepresentedChanges: [...reported, ...pictures] };
-}
-
-/**
  * List each header or footer whose link or cross-reference leads to no
  * bookmark after Reject All, although the original's leads to one. That is so
  * when the paragraph with the bookmark moves: the redline holds it twice, and
  * the original's copy has another name (#2086).
  */
-async function withBrokenReferencesListed(
-  original: Buffer,
-  revised: Buffer,
-  result: TaggedCompareResult,
-): Promise<TaggedCompareResult> {
-  const output = await DocxArchive.load(result.document);
+async function brokenReferenceChanges(
+  { original, revised, output }: Record<'original' | 'revised' | 'output', DocxArchive>,
+  reported: UnrepresentedChange[],
+): Promise<UnrepresentedChange[]> {
   const documentXml = await output.getDocumentXml();
-  if (!documentXml.includes(GENERATED_NAME_PREFIX)) return result;
-  const revisedArchive = await DocxArchive.load(revised);
-  const originalNames = await collectWordPartBookmarkNames([await DocxArchive.load(original)]);
+  if (!documentXml.includes(GENERATED_NAME_PREFIX)) return [];
+  const originalNames = await collectWordPartBookmarkNames([original]);
   const kept = new Set(collectBookmarkDiagnostics(rejectAllChanges(documentXml)).startNames);
-  const listed = [...(result.unrepresentedChanges ?? [])];
+  const listed: UnrepresentedChange[] = [];
   // The redline keeps the revised parts at their paths.
-  const { bindings } = auditSectPr(
-    await revisedArchive.getDocumentXml(),
-    await revisedArchive.getFile('word/_rels/document.xml.rels'),
-  );
+  const { bindings } = auditSectPr(await revised.getDocumentXml(), await revised.getFile('word/_rels/document.xml.rels'));
   for (const { kind: scope, sectionOrdinal: sectionIndex, role, targetPath } of bindings) {
     const xml = await output.getFile(targetPath);
     if (!xml) continue;
     const relationships = await output.getFile(relationshipPartRelsPath(targetPath)) ?? undefined;
     const broken = collectBookmarkReferenceNamesInXml(writeBookmarkLinksAsAnchors(rejectAllChanges(xml), relationships))
       .some((name) => originalNames.has(name) && !kept.has(name));
-    if (!broken || listed.some((change) => change.scope === scope && change.kind === 'changed' &&
+    if (!broken || reported.some((change) => change.scope === scope && change.kind === 'changed' &&
       change.sectionIndex === sectionIndex && change.role === role)) continue;
     listed.push({ scope, kind: 'changed', sectionIndex, role });
   }
-  return { ...result, unrepresentedChanges: listed.length > 0 ? listed : undefined };
+  return listed;
+}
+
+/**
+ * List every picture or object whose payload the redline does not reproduce:
+ * after Reject All it must resolve to the original's payload and after
+ * Accept All to the revised's, in every story a reader sees. The main story
+ * redlines such swaps itself; a header, footer or note story cannot, so a
+ * swap there is named in `unrepresentedChanges` rather than carried silently.
+ *
+ * Then list the headers and footers with broken references. Both checks read
+ * the finished redline, so they share the opened packages.
+ *
+ * @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
+ * @see https://github.com/UseJunior/safe-docx/issues/1430
+ */
+async function withRedlineAudits(original: Buffer, revised: Buffer, result: TaggedCompareResult): Promise<TaggedCompareResult> {
+  const [originalArchive, revisedArchive, output] = await Promise.all([
+    DocxArchive.load(original),
+    DocxArchive.load(revised),
+    DocxArchive.load(result.document),
+  ]);
+  const reported = result.unrepresentedChanges ?? [];
+  const added = [
+    ...await auditPicturePayloads(originalArchive, revisedArchive, output, reported),
+    ...await brokenReferenceChanges({ original: originalArchive, revised: revisedArchive, output }, reported),
+  ];
+  return added.length === 0 ? result : { ...result, unrepresentedChanges: [...reported, ...added] };
 }
 
 /** Whether a nested story package's body holds a text box (`w:txbxContent`). */
@@ -2990,7 +2985,7 @@ async function runTaggedComparison(
     };
     const displacedCopyPartPaths = new Set<string>();
     let deferredStoryFailure: TaggedPublicationSafetyError | undefined;
-    const audited = await withBrokenReferencesListed(normalized.original, normalized.revised, await withPicturePayloadAudit(
+    const audited = await withRedlineAudits(
       normalized.original,
       normalized.revised,
       await compareDocumentsTagged(
@@ -3003,7 +2998,7 @@ async function runTaggedComparison(
         },
         displacedCopyPartPaths,
       ),
-    ));
+    );
     checkTimeBudget('renumber');
     // Revision identifiers are unique across the document, not per part (#1466).
     const result = {
