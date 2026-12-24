@@ -81,8 +81,10 @@ describe('a footnote whose number mark shares a run with its text', () => {
     await content.updateFootnoteText({ noteId: 2, newText: 'New text.' }, tracked());
     await content.rejectChanges();
     const zip = await JSZip.loadAsync((await content.toBuffer({ cleanBookmarks: true })).buffer);
-    const xml = await zip.file('word/footnotes.xml')!.async('string');
-    expect(xml.replace(/<w:footnoteRef\/>/, '#').replace(/<[^>]*>/g, '').trim()).toBe('Old# text.');
+    const xml = parseXml(await zip.file('word/footnotes.xml')!.async('string'));
+    const inOrder = Array.from(xml.getElementsByTagNameNS(OOXML.W_NS, '*'))
+      .flatMap((element) => (element.localName === 'footnoteRef' ? ['#'] : element.localName === 't' ? [element.textContent] : []));
+    expect(inOrder).toEqual([' Old', '#', ' text.']);
   });
 
   test('a symbol or the start of a field beside the mark is replaced too', async () => {
