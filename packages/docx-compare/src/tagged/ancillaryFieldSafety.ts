@@ -330,6 +330,19 @@ function inventoryEligibleFields(
           !stack[stack.length - 1]!.separated
         ) {
           stack[stack.length - 1]!.instruction.push(element.textContent ?? '');
+        } else if (element.namespaceURI === OOXML.W_NS && element.localName === 'fldSimple') {
+          // A simple field is a whole field in one element. The redline writes a
+          // changed one in the complex form, so both forms count alike (#2089).
+          const nested = stack.length > 0;
+          if (nested) stack[stack.length - 1]!.containsNested = true;
+          const own = directParagraphChild(paragraph, element);
+          stack.push({ beginChild: own, instruction: [], separated: true, nestedInParent: nested, containsNested: false });
+          scan(element);
+          const field = stack.pop()!;
+          if (own && !nested && !field.containsNested) {
+            completed.push({ beginChild: own, endChild: own, instruction: element.getAttributeNS(OOXML.W_NS, 'instr') ?? '' });
+          }
+          continue;
         }
         scan(element);
       }
