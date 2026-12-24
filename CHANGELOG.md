@@ -133,6 +133,11 @@ tools, you have nothing to change.
   tracked. (#1956)
 - `batch_edit` applies a batch as one change to the document. An edit from
   another call can no longer land between its steps. (#1956)
+- The check on a tracked edit reads bookmarks and comments. An edit is
+  refused with `REVISION_FIDELITY_VIOLATION` when Reject All would not put
+  one back in its paragraph, or when Accept All would lose or move one that
+  the same edit without tracking keeps. `assertRevisionFidelity` does this
+  by default; `checkAnchors: false` turns it off. (#1961)
 - A comment or footnote on a content control that holds only text no longer
   makes Word report the file as unreadable. This applies to plain-text,
   date, combo box, drop-down list and data-bound controls. The comment or

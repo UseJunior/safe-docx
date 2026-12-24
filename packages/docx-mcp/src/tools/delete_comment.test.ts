@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { describe, expect, test } from 'vitest';
 import {
   assertFailure,
@@ -9,6 +10,7 @@ import {
 import { getComments } from './get_comments.js';
 import { addComment } from './add_comment.js';
 import { deleteComment } from './delete_comment.js';
+import { save } from './save.js';
 import { MCP_TOOLS } from '../server.js';
 
 type CommentNode = {
@@ -235,5 +237,30 @@ describe('OpenSpec traceability: add-comment-delete-tool', () => {
     expect(tool).toBeTruthy();
     expect(tool!.annotations.readOnlyHint).toBe(false);
     expect(tool!.annotations.destructiveHint).toBe(true);
+  });
+});
+
+describe('delete_comment in a tracked session', () => {
+  registerCleanup();
+
+  // Reject All cannot bring back the range markers of a comment the file
+  // already held, and the edit check compares them for every other tool.
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.4
+  test('deletes a comment on a range of text that was already in the file', async () => {
+    const opened = await openSession(['Alpha beta gamma'], { mgr: createTestSessionManager({ defaultAiAuthor: null }) });
+    assertSuccess(await addComment(opened.mgr, {
+      file_path: opened.inputPath, target_paragraph_id: opened.firstParaId, anchor_text: 'beta', author: 'Alice', text: 'Check',
+    }));
+    const commented = path.join(path.dirname(opened.inputPath), 'commented.docx');
+    assertSuccess(await save(opened.mgr, { file_path: opened.inputPath, save_to_local_path: commented }));
+
+    const mgr = createTestSessionManager({ defaultAiAuthor: 'Editor' });
+    const before = await getComments(mgr, { file_path: commented });
+    assertSuccess(before);
+    expect(commentsList(before.comments)).toHaveLength(1);
+    assertSuccess(await deleteComment(mgr, { file_path: commented, comment_id: (before.comments as Array<{ id: number }>)[0]!.id }));
+    const after = await getComments(mgr, { file_path: commented });
+    assertSuccess(after);
+    expect(commentsList(after.comments)).toHaveLength(0);
   });
 });

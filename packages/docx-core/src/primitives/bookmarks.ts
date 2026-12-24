@@ -105,6 +105,11 @@ function collectUsedJrParaNames(doc: Document): Set<string> {
   return used;
 }
 
+/** Bookmarks a session writes for itself and removes at save: `_bk_*` paragraph ids and `edit-*` spans. */
+export function isSessionBookmarkName(name: string): boolean {
+  return name.startsWith('_bk_') || name.startsWith('edit-');
+}
+
 export function collectBookmarkReservation(docs: Iterable<Document>): BookmarkReservation {
   const usedNames = new Set<string>();
   let maxNumericId = 0;
@@ -317,7 +322,7 @@ export function cleanupInternalBookmarks(
   const idsToRemove = new Set<string>();
   for (const s of starts) {
     const name = getAttr(s, 'name') ?? '';
-    if (name.startsWith('_bk_') || name.startsWith('edit-')) {
+    if (isSessionBookmarkName(name)) {
       const id = getAttr(s, 'id') ?? '';
       if (id && opts?.preserveBookmarkIds?.has(id)) continue;
       if (id) idsToRemove.add(id);

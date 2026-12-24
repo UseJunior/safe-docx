@@ -47,7 +47,7 @@ export async function deleteComment(
         doc.deleteComment({ commentId: params.comment_id! }, activeCtx);
 
       const milestonesBefore = countCommentRangeMilestones(session.doc);
-      const checked = await applySessionEdit(session, ctx, mutate, commentTouchedContext);
+      const checked = await applySessionEdit(session, ctx, mutate, commentTouchedContext, { untrackedCommentRanges: true });
       if (checked.blocked) return checked.blocked;
 
       const anchored = countCommentRangeMilestones(session.doc) < milestonesBefore;

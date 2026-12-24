@@ -300,6 +300,7 @@ export async function finalPackageProofFailures(
           return serializeXml(document);
         },
         checkFormatting,
+        checkAnchors: false,
         normalizeXml: (xml, side) => normalizeForProof(xml, side, options.bookmarkRenames, listedControlIds),
         normalizeText: normalizeLayoutPreservingText,
         resolveStoryBindings: storyBindings,
