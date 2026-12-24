@@ -62,7 +62,7 @@ function decoded(name: string): string {
 /** The stored name of the part that `relationship`, which belongs to `owner`, names. */
 function namedPart(zip: JSZip, owner: string, relationship: Element): string | undefined {
   const target = relationship.getAttribute('Target');
-  if (!target || !leadsToPackagePart(target, relationship.getAttribute('TargetMode'))) return undefined;
+  if (!target || relationship.getAttribute('TargetMode') === 'External') return undefined;
   // Some packages also store the name in its percent-encoded form.
   return storedName(zip, resolvePartPath(owner, target)) ??
     storedName(zip, target.startsWith('/') ? target.slice(1) : posix.join(posix.dirname(owner), target));

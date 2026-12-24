@@ -5,6 +5,7 @@ import { currentTimeBudget } from '../timeBudget.js';
 import { isReservedNoteEntry } from './reservedNoteEntry.js';
 import { rethrowIfAborting } from '../errors.js';
 import { removeWordSaveMarkers, WORD_SAVE_MARKER_NAMES } from './wordSaveMarkers.js';
+import { leadsToPackagePart } from './relationshipTarget.js';
 
 const W = OOXML.W_NS;
 const serializer = new XMLSerializer();
@@ -29,7 +30,7 @@ const PACKAGE_RELATIONSHIPS = 'http://schemas.openxmlformats.org/package/2006/re
 /**
  * The definition content whose meaning is fully carried by the note itself:
  * paragraphs and runs with their properties, text and simple run atoms, and
- * hyperlinks to an external target. Anything else (comment anchors, fields,
+ * hyperlinks to an external target or a bookmark. Anything else (comment anchors, fields,
  * bookmarks or internal hyperlink anchors, nested notes, drawings, content
  * controls, extension markup) can depend on another part or on names that
  * later collision handling rewrites, so a definition holding it is never
@@ -50,7 +51,7 @@ let neverMatchingSerial = 0;
  * so the key carries the URL: the same raw XML pointing at a different URL is
  * a changed note.
  */
-function definitionKey(entry: Element, relationships: Map<string, { key: string; external: boolean }>): string {
+function definitionKey(entry: Element, relationships: Map<string, { key: string; leadsToPart: boolean }>): string {
   const copy = entry.cloneNode(true) as Element;
   copy.removeAttributeNS(W, 'id');
   const resolved: string[] = [];
@@ -68,7 +69,7 @@ function definitionKey(entry: Element, relationships: Map<string, { key: string;
         if (attribute.namespaceURI === W && ['anchor', 'docLocation'].includes(attribute.localName)) comparable = false;
         if (attribute.namespaceURI !== R) continue;
         const target = relationships.get(attribute.value);
-        if (!target?.external) comparable = false;
+        if (!target || target.leadsToPart) comparable = false;
         else resolved.push(target.key);
       }
       visit(node);
@@ -80,16 +81,16 @@ function definitionKey(entry: Element, relationships: Map<string, { key: string;
   return JSON.stringify([serializer.serializeToString(copy), resolved]);
 }
 
-async function readRelationships(archive: DocxArchive, kind: NoteKind): Promise<Map<string, { key: string; external: boolean }> | undefined> {
+async function readRelationships(archive: DocxArchive, kind: NoteKind): Promise<Map<string, { key: string; leadsToPart: boolean }> | undefined> {
   const xml = await archive.getFile(`word/_rels/${kind}s.xml.rels`);
-  const relationships = new Map<string, { key: string; external: boolean }>();
+  const relationships = new Map<string, { key: string; leadsToPart: boolean }>();
   if (!xml) return relationships;
   let document: Document;
   try { document = parseXml(xml); } catch (error) { rethrowIfAborting(error); return; }
   for (const relationship of Array.from(document.getElementsByTagNameNS(PACKAGE_RELATIONSHIPS, 'Relationship'))) {
     relationships.set(relationship.getAttribute('Id') ?? '', {
       key: JSON.stringify([relationship.getAttribute('Type'), relationship.getAttribute('Target')]),
-      external: relationship.getAttribute('TargetMode') === 'External',
+      leadsToPart: leadsToPackagePart(relationship.getAttribute('Target') ?? '', relationship.getAttribute('TargetMode')),
     });
   }
   return relationships;

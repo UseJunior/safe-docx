@@ -10,6 +10,7 @@ const PLACES = [
 ] as const;
 type Place = typeof PLACES[number];
 type LinkKind = 'text' | 'picture';
+const CHART = 'http://schemas.openxmlformats.org/drawingml/2006/chart';
 const CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.';
 /** Where the inputs keep the story. The redline has footnotes at the usual path. */
 const PART: Record<Place, string> = {
@@ -86,7 +87,7 @@ async function answered(document: Buffer, place: Place, side: 'accept' | 'reject
  * A relationship target `#name` leads to a bookmark in the same document. It
  * was resolved as the path of a part, which may not hold `#`, so comparing any
  * document with such a link ended in an internal error (#2079).
- * @conformance ECMA-376 edition 5, Part 1 § 17.16.22
+ * @conformance-gap ECMA-376 edition 5, Part 2 § 6.5.3.4 — an internal target that starts with "#" is read as a bookmark name instead of being refused
  */
 describe('comparing documents with a link to a bookmark stored as a relationship', () => {
   for (const place of PLACES) for (const kind of ['text', 'picture'] as const) for (const next of ['#bmk1', '#bmk2']) {
@@ -116,4 +117,62 @@ describe('comparing documents with a link to a bookmark stored as a relationship
       expect([result.insertions, result.deletions]).toEqual([external.insertions, external.deletions]);
     });
   }
+
+  test('notes that only get new numbers count as unchanged, as with external addresses', async () => {
+    const noted = (ids: [number, number], targets: [string, string]) => {
+      const mode = targets[0].startsWith('#') ? '' : ' TargetMode="External"';
+      const note = (id: number, link: string) => `<w:footnote w:id="${id}"><w:p>${run(`Note ${link} `)}<w:hyperlink r:id="${link}">${run('see there')}</w:hyperlink></w:p></w:footnote>`;
+      return buildDocxWithAncillaryParts({
+        bodyXml: ids.map((id) => `<w:p>${run('Body')}<w:r><w:footnoteReference w:id="${id}"/></w:r></w:p>`).join(''),
+        sectPrXml: '<w:sectPr/>',
+        relationships: [{ id: 'rIdPart', type: `${OOXML.R_NS}/footnotes`, target: 'footnotes.xml' }],
+        parts: [
+          { path: 'word/footnotes.xml', contentType: `${CONTENT_TYPE}footnotes+xml`, xml: `<w:footnotes xmlns:w="${OOXML.W_NS}" xmlns:r="${OOXML.R_NS}">${note(ids[0], 'rIdA')}${note(ids[1], 'rIdB')}</w:footnotes>` },
+          {
+            path: relationshipsOf('word/footnotes.xml'),
+            contentType: 'application/vnd.openxmlformats-package.relationships+xml',
+            xml: '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+              + ['rIdA', 'rIdB'].map((id, index) => `<Relationship Id="${id}" Type="${OOXML.R_NS}/hyperlink" Target="${targets[index]}"${mode}/>`).join('') + '</Relationships>',
+          },
+        ],
+      });
+    };
+    for (const targets of [['#bmk1', '#bmk2'], ['https://example.com/1', 'https://example.com/2']] as [string, string][]) {
+      const { stats } = await compareDocuments(await noted([1, 2], targets), await noted([5, 9], targets), { errorDetail: 'full' });
+      expect([stats.insertions, stats.deletions], targets[0]).toEqual([0, 0]);
+    }
+  });
+
+  test('a chart whose own link leads to a bookmark: accept and reject give the right chart', async () => {
+    const charted = (target: string) => {
+      const mode = target.startsWith('#') ? '' : ' TargetMode="External"';
+      return buildDocxWithAncillaryParts({
+        bodyXml: `<w:p>${run('Before')}</w:p><w:p><w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">`
+          + '<wp:extent cx="9525" cy="9525"/><wp:docPr id="1" name="Chart 1"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+          + `<a:graphicData uri="${CHART}"><c:chart xmlns:c="${CHART}" r:id="rIdChart"/></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`,
+        sectPrXml: '<w:sectPr/>',
+        relationships: [{ id: 'rIdChart', type: `${OOXML.R_NS}/chart`, target: 'charts/chart1.xml' }],
+        parts: [
+          { path: 'word/charts/chart1.xml', contentType: 'application/vnd.openxmlformats-officedocument.drawingml.chart+xml', xml: `<c:chartSpace xmlns:c="${CHART}" xmlns:r="${OOXML.R_NS}"/>` },
+          {
+            path: 'word/charts/_rels/chart1.xml.rels', contentType: 'application/vnd.openxmlformats-package.relationships+xml',
+            xml: `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdLink" Type="${OOXML.R_NS}/hyperlink" Target="${target}"${mode}/></Relationships>`,
+          },
+        ],
+      });
+    };
+    /** Where the link of the chart that is left leads. */
+    const leads = async (document: Buffer, resolve: (xml: string) => string) => {
+      const archive = await DocxArchive.load(document);
+      const chart = parseXml(resolve((await archive.getFile('word/document.xml'))!)).getElementsByTagNameNS(CHART, 'chart').item(0)!;
+      const target = async (rels: string, id: string) => Array.from(parseXml((await archive.getFile(rels))!).getElementsByTagName('Relationship'))
+        .find((relationship) => relationship.getAttribute('Id') === id)!.getAttribute('Target')!;
+      const part = await target('word/_rels/document.xml.rels', chart.getAttributeNS(OOXML.R_NS, 'id')!);
+      return target(relationshipsOf(posix.join('word', part)), 'rIdLink');
+    };
+    for (const [from, to] of [['#bmk1', '#bmk1'], ['#bmk1', '#bmk2'], ['https://example.com/1', 'https://example.com/2']] as const) {
+      const { document } = await compareDocuments(await charted(from), await charted(to), { errorDetail: 'full' });
+      expect([await leads(document, rejectAllChanges), await leads(document, acceptAllChanges)]).toEqual([from, to]);
+    }
+  });
 });
