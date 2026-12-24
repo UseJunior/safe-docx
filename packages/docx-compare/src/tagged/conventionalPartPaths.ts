@@ -17,10 +17,9 @@
  * @see https://github.com/UseJunior/safe-docx/issues/2013
  */
 
-import { posix } from 'node:path';
 import { XMLSerializer } from '@xmldom/xmldom';
 import JSZip from 'jszip';
-import { isUnattributedXmlParseError, parseXml, XmlPartParseError } from '@usejunior/docx-core';
+import { isUnattributedXmlParseError, parseXml, posix, XmlPartParseError } from '@usejunior/docx-core';
 import { relationshipsPartPath, resolvePartPath } from './picturePayload.js';
 
 const PACKAGE_RELATIONSHIPS_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -41,85 +40,118 @@ const PARTS = [
 const serializer = new XMLSerializer();
 const sameName = (left: string, right: string) => left.toLowerCase() === right.toLowerCase();
 
-function relationshipsIn(document: Document): Element[] {
-  return Array.from(document.getElementsByTagNameNS(PACKAGE_RELATIONSHIPS_NS, 'Relationship'));
+function isXmlParseError(error: unknown): boolean {
+  return error instanceof XmlPartParseError || isUnattributedXmlParseError(error);
 }
 
-/** The target of an internal relationship, or undefined for one outside the package. */
-function internalTarget(relationship: Element): string | undefined {
-  if (relationship.getAttribute('TargetMode') === 'External') return undefined;
-  return relationship.getAttribute('Target') || undefined;
-}
-
-/** The stored name of `path`; part names are equal ignoring ASCII case. */
+/** The stored name of `path`. Part names are equal ignoring ASCII case; an exact match comes first. */
 function storedName(zip: JSZip, path: string): string | undefined {
   if (zip.file(path)) return path;
   return Object.keys(zip.files).find((name) => !zip.files[name]!.dir && sameName(name, path));
 }
 
+function decoded(name: string): string {
+  try {
+    return decodeURIComponent(name);
+  } catch {
+    return name;
+  }
+}
+
+/** The stored name of the part that `relationship`, which belongs to `owner`, names. */
+function namedPart(zip: JSZip, owner: string, relationship: Element): string | undefined {
+  const target = relationship.getAttribute('Target');
+  if (!target || relationship.getAttribute('TargetMode') === 'External') return undefined;
+  // Some packages also store the name in its percent-encoded form.
+  return storedName(zip, resolvePartPath(owner, target)) ??
+    storedName(zip, target.startsWith('/') ? target.slice(1) : posix.join(posix.dirname(owner), target));
+}
+
+/** The part that a relationships part belongs to. */
 function ownerOf(relationshipsPath: string): string {
-  return posix.join(posix.dirname(posix.dirname(relationshipsPath)), posix.basename(relationshipsPath, '.rels'));
+  const name = posix.basename(relationshipsPath).slice(0, -'.rels'.length);
+  return posix.join(posix.dirname(posix.dirname(relationshipsPath)), name);
 }
 
-async function readXml(zip: JSZip, path: string): Promise<Document> {
-  return parseXml(await zip.file(path)!.async('string'));
+async function relationshipsIn(zip: JSZip, path: string): Promise<{ document: Document; relationships: Element[] }> {
+  const document = parseXml(await zip.file(path)!.async('string'));
+  return { document, relationships: Array.from(document.getElementsByTagNameNS(PACKAGE_RELATIONSHIPS_NS, 'Relationship')) };
 }
 
-function write(zip: JSZip, path: string, content: string | Uint8Array, date: Date): void {
-  zip.file(path, content, { createFolders: false, date });
+function rewrite(zip: JSZip, path: string, document: Document): void {
+  zip.file(path, serializer.serializeToString(document), { createFolders: false, date: zip.file(path)!.date });
 }
 
 async function moveFile(zip: JSZip, from: string, to: string): Promise<void> {
   const file = zip.file(from)!;
   const content = await file.async('uint8array');
   delete zip.files[from];
-  write(zip, to, content, file.date);
+  zip.file(to, content, { createFolders: false, date: file.date });
 }
 
-/** Give the part stored as `from` the name `to`, which is free. */
+/** Give the part stored as `from` the name `to`, which no part has. */
 async function movePart(zip: JSZip, from: string, to: string): Promise<void> {
-  await moveFile(zip, from, to);
+  // Relationships left over from a part that is gone would now belong to this one.
+  const leftOver = storedName(zip, relationshipsPartPath(to));
+  if (leftOver) delete zip.files[leftOver];
 
+  let own: string | undefined;
   for (const path of Object.keys(zip.files).filter((name) => /(?:^|\/)_rels\/[^/]*\.rels$/iu.test(name))) {
     const owner = ownerOf(path);
-    const document = await readXml(zip, path);
+    const ownsPart = storedName(zip, owner) === from;
+    if (ownsPart) own = path;
+    let read: Awaited<ReturnType<typeof relationshipsIn>>;
+    try {
+      read = await relationshipsIn(zip, path);
+    } catch (error) {
+      // Nothing can follow relationships that are not XML, so there is nothing to update.
+      if (!isXmlParseError(error)) throw error;
+      continue;
+    }
     let changed = false;
-    for (const relationship of relationshipsIn(document)) {
-      const target = internalTarget(relationship);
-      if (!target) continue;
-      if (sameName(resolvePartPath(owner, target), from)) {
-        relationship.setAttribute('Target', posix.relative(posix.dirname(owner), to));
+    for (const relationship of read.relationships) {
+      const target = relationship.getAttribute('Target');
+      if (!target || relationship.getAttribute('TargetMode') === 'External') continue;
+      if (namedPart(zip, owner, relationship) === from) {
+        relationship.setAttribute('Target', posix.relative(posix.dirname(ownsPart ? to : owner), to));
         changed = true;
-      } else if (sameName(owner, from) && !target.startsWith('/')) {
+      } else if (ownsPart && !target.startsWith('/')) {
         // The part's own relative targets start from its folder.
-        const fromRoot = posix.join(posix.dirname(from), target);
-        relationship.setAttribute('Target', posix.relative(posix.dirname(to), fromRoot));
+        relationship.setAttribute('Target', posix.relative(posix.dirname(to), posix.join(posix.dirname(from), target)));
         changed = true;
       }
     }
-    if (changed) write(zip, path, serializer.serializeToString(document), zip.file(path)!.date);
-    if (sameName(owner, from)) await moveFile(zip, path, relationshipsPartPath(to));
+    if (changed) rewrite(zip, path, read.document);
   }
 
-  const types = await readXml(zip, CONTENT_TYPES_PATH);
+  const types = parseXml(await zip.file(CONTENT_TYPES_PATH)!.async('string'));
   const overrides = Array.from(types.getElementsByTagNameNS(CONTENT_TYPES_NS, 'Override'));
-  const overrideOf = (path: string) => overrides.find((entry) => sameName(entry.getAttribute('PartName') ?? '', `/${path}`));
+  const describes = (entry: Element, path: string, equal: (left: string, right: string) => boolean) => {
+    const name = entry.getAttribute('PartName') ?? '';
+    return equal(name, `/${path}`) || equal(decoded(name), `/${path}`);
+  };
+  const exact = (left: string, right: string) => left === right;
+  const override = overrides.find((entry) => describes(entry, from, exact))
+    ?? overrides.find((entry) => describes(entry, from, sameName) && !zip.file(decoded(entry.getAttribute('PartName')!).slice(1)));
   // An entry for a part that does not exist would now describe this one.
-  const stale = overrideOf(to);
-  stale?.parentNode?.removeChild(stale);
-  let own = overrideOf(from);
-  if (!own) {
+  for (const entry of overrides) if (entry !== override && describes(entry, to, sameName)) entry.parentNode!.removeChild(entry);
+  if (override) {
+    override.setAttribute('PartName', `/${to}`);
+  } else {
     // Declared by its extension, which the new name can change.
     const extension = posix.extname(from).slice(1);
     const byExtension = Array.from(types.getElementsByTagNameNS(CONTENT_TYPES_NS, 'Default'))
       .find((entry) => sameName(entry.getAttribute('Extension') ?? '', extension));
     const root = types.documentElement!;
-    own = types.createElementNS(CONTENT_TYPES_NS, root.prefix ? `${root.prefix}:Override` : 'Override');
-    own.setAttribute('ContentType', byExtension?.getAttribute('ContentType') ?? 'application/xml');
-    root.appendChild(own);
+    const added = types.createElementNS(CONTENT_TYPES_NS, root.prefix ? `${root.prefix}:Override` : 'Override');
+    added.setAttribute('PartName', `/${to}`);
+    added.setAttribute('ContentType', byExtension?.getAttribute('ContentType') ?? 'application/xml');
+    root.appendChild(added);
   }
-  own.setAttribute('PartName', `/${to}`);
-  write(zip, CONTENT_TYPES_PATH, serializer.serializeToString(types), zip.file(CONTENT_TYPES_PATH)!.date);
+  rewrite(zip, CONTENT_TYPES_PATH, types);
+
+  if (own) await moveFile(zip, own, relationshipsPartPath(to));
+  await moveFile(zip, from, to);
 }
 
 function freeName(zip: JSZip, path: string): string {
@@ -132,50 +164,59 @@ function freeName(zip: JSZip, path: string): string {
 
 async function mainRelationships(zip: JSZip): Promise<Element[]> {
   const path = storedName(zip, relationshipsPartPath(MAIN_DOCUMENT));
-  return path ? relationshipsIn(await readXml(zip, path)) : [];
+  if (!path) return [];
+  try {
+    return (await relationshipsIn(zip, path)).relationships;
+  } catch (error) {
+    // The comparison reports main relationships that are not XML itself.
+    if (!isXmlParseError(error)) throw error;
+    return [];
+  }
 }
 
-/** The stored name of the part that a relationship of the main document names as this kind. */
+/**
+ * The stored name of the part of this kind that the main document names. The
+ * usual path wins when several relationships of the kind exist, so that a
+ * document that has the part there is left as it is.
+ */
 async function relatedPart(
   zip: JSZip, relationships: readonly Element[], [usual, type, rootName]: typeof PARTS[number],
 ): Promise<string | undefined> {
-  for (const relationship of relationships) {
-    const target = internalTarget(relationship);
-    if (!target || !relationship.getAttribute('Type')?.endsWith(type)) continue;
-    const path = storedName(zip, resolvePartPath(MAIN_DOCUMENT, target));
-    if (!path) continue;
-    // A relationship can name some other kind of part by mistake.
-    if (path === usual || (await readXml(zip, path)).documentElement?.localName === rootName) return path;
+  const named = relationships
+    .filter((relationship) => relationship.getAttribute('Type')?.endsWith(type))
+    .flatMap((relationship) => namedPart(zip, MAIN_DOCUMENT, relationship) ?? []);
+  if (named.includes(usual)) return usual;
+  for (const path of named) {
+    try {
+      // A relationship can name some other kind of part by mistake.
+      if (parseXml(await zip.file(path)!.async('string')).documentElement?.localName === rootName) return path;
+    } catch (error) {
+      if (!isXmlParseError(error)) throw error;
+    }
   }
   return undefined;
 }
 
 /** `input` with its notes and comments parts at the usual paths; the same buffer if they are. */
 export async function withConventionalPartPaths(input: Buffer): Promise<Buffer> {
-  try {
-    const zip = await JSZip.loadAsync(input);
-    let relationships = await mainRelationships(zip);
-    let moved = false;
-    for (const part of PARTS) {
-      const [usual] = part;
-      const current = await relatedPart(zip, relationships, part);
-      if (!current || current === usual) continue;
-      const occupant = storedName(zip, usual);
-      if (occupant && occupant !== current) await movePart(zip, occupant, freeName(zip, usual));
-      await movePart(zip, current, usual);
-      relationships = await mainRelationships(zip);
-      moved = true;
-    }
-    if (!moved) return input;
-    for (const entry of Object.values(zip.files)) if (entry.dir) delete zip.files[entry.name];
-    return await zip.generateAsync({
-      type: typeof Buffer === 'undefined' ? 'uint8array' : 'nodebuffer',
-      compression: 'DEFLATE',
-      compressionOptions: { level: 6 },
-    }) as Buffer;
-  } catch (error) {
-    // The comparison reports XML it cannot parse with an error of its own.
-    if (!(error instanceof XmlPartParseError) && !isUnattributedXmlParseError(error)) throw error;
-    return input;
+  const zip = await JSZip.loadAsync(input);
+  let relationships = await mainRelationships(zip);
+  let moved = false;
+  for (const part of PARTS) {
+    const [usual] = part;
+    const current = await relatedPart(zip, relationships, part);
+    if (!current || current === usual) continue;
+    const occupant = storedName(zip, usual);
+    if (occupant && occupant !== current) await movePart(zip, occupant, freeName(zip, usual));
+    await movePart(zip, current, usual);
+    relationships = await mainRelationships(zip);
+    moved = true;
   }
+  if (!moved) return input;
+  for (const entry of Object.values(zip.files)) if (entry.dir) delete zip.files[entry.name];
+  return await zip.generateAsync({
+    type: typeof Buffer === 'undefined' ? 'uint8array' : 'nodebuffer',
+    compression: 'DEFLATE',
+    compressionOptions: { level: 6 },
+  }) as Buffer;
 }

@@ -151,11 +151,10 @@ tools, you have nothing to change.
   the end was enough. At the end of a document, a blank line stayed. Some
   documents that already had tracked paragraph breaks there are still written
   as before (#2055). (#2052)
-- `compare` now tracks edits to footnotes and endnotes when a document
-  keeps them at a path other than `word/footnotes.xml` or
-  `word/endnotes.xml`. Before, such an edit was neither tracked nor listed.
-  Word always uses these paths, so this affects files from other software.
-  The redline has the usual paths. (#2013)
+- `compare` now finds footnotes, endnotes and comments that a document keeps
+  at another path than Word does (`word/footnotes.xml` and so on). Before,
+  an edit to such a note was neither tracked nor listed. The redline has the
+  usual paths. Files saved by Word are not affected. (#2013)
 
 ## 0.30.0
 

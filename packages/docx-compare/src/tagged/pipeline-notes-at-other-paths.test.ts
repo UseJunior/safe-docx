@@ -156,6 +156,42 @@ describe('Notes parts at a path that Word does not use', () => {
     }
   });
 
+  test('an edited comment is listed or tracked as at the usual path', async () => {
+    const compare = async (path: string) => {
+      const input = (value: string) => documentWith({ parts: { comments: [value, path] } });
+      const { stats, unrepresentedChanges } = await compareDocuments(await input('Old comment'), await input('New comment'));
+      return { stats, unrepresentedChanges };
+    };
+    const usually = await compare(usual('comments'));
+    expect(usually.stats.insertions + usually.stats.deletions + (usually.unrepresentedChanges?.length ?? 0)).toBeGreaterThan(0);
+    expect(await compare('word/notes/c.xml')).toEqual(usually);
+  });
+
+  test('a document with the notes at the usual path is compared there, whatever else is linked', async () => {
+    const add = async (docx: Buffer): Promise<Buffer> => {
+      const zip = await JSZip.loadAsync(docx);
+      const path = 'word/_rels/document.xml.rels';
+      zip.file('word/notes/other.xml', partXml('footnotes', 'Other notes'));
+      zip.file(path, (await zip.file(path)!.async('string'))
+        .replace(/(<Relationships[^>]*>)/u, `$1<Relationship Id="rIdX" Type="${R}/footnotes" Target="notes/other.xml"/>`));
+      return await zip.generateAsync({ type: 'nodebuffer' });
+    };
+    const input = (value: string) => documentWith({ parts: { footnotes: [value, usual('footnotes')] } }).then(add);
+    const result = await compareDocuments(await input('Old note text'), await input('New note text'));
+    const notes = await (await JSZip.loadAsync(result.document)).file(usual('footnotes'))!.async('string');
+    expect(parseXml(rejectAllChanges(notes)).documentElement!.textContent).toBe('Old note text');
+    expect(parseXml(acceptAllChanges(notes)).documentElement!.textContent).toBe('New note text');
+  });
+
+  test('main relationships that are not XML are an error, not a redline without the edit', async () => {
+    const damaged = async (value: string): Promise<Buffer> => {
+      const zip = await JSZip.loadAsync(await documentWith({ parts: { footnotes: [value, 'word/notes/n.xml'] } }));
+      zip.file('word/_rels/document.xml.rels', '<Relationships');
+      return await zip.generateAsync({ type: 'nodebuffer' });
+    };
+    await expect(compareDocuments(await damaged('Old note text'), await damaged('New note text'))).rejects.toThrow();
+  });
+
   test('a note that only the original has comes with its text', async () => {
     const result = await compareDocuments(
       await documentWith({ parts: { footnotes: ['Removed note', 'word/notes/n.xml'] } }),
