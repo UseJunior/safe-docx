@@ -1497,6 +1497,9 @@ function textWithBoxes(p: Element, skipDeleted = true): string {
   return visit(p);
 }
 
+// @conformance ECMA-376 edition 5, Part 1 § 17.3.2.25
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
 describe('runs that hold mc:AlternateContent', () => {
   test('a split leaves the content on one side only', () => {
     for (const [content, left, right] of [

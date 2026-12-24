@@ -39,6 +39,9 @@ registerCleanup();
  *
  * @see #2000
  */
+// @conformance ECMA-376 edition 5, Part 1 § 17.3.2.25
+// @conformance ECMA-376 edition 5, Part 1 § 17.11.14
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
 describe.each([['no author', null], ['a tracked author', 'Editor']])('edits beside a text box with %s', (_name, defaultAiAuthor) => {
   test.each(PLACES)('replace_text, add_comment and add_footnote keep one text box %s', async (_place, runs) => {
     for (const [edit, expected] of [
@@ -76,6 +79,8 @@ describe.each([['no author', null], ['a tracked author', 'Editor']])('edits besi
   });
 });
 
+// @conformance ECMA-376 edition 5, Part 1 § 17.11.14
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
 describe.each([['no author', null], ['a tracked author', 'Editor']])('a footnote or comment beside an emoji with %s', (_name, defaultAiAuthor) => {
   test.each([
     ['after the text', `<w:r><w:t>Buyer</w:t>${EMOJI}</w:r>`],
