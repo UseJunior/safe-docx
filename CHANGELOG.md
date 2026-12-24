@@ -160,6 +160,10 @@ tools, you have nothing to change.
   its reference when you answer it. A reply to a comment in a footnote still
   does not show in Word (#2070): `add_comment` returns a warning, and
   `addCommentReply` returns `withoutReference: true`. (#2068)
+- `compare` now finds footnotes, endnotes and comments that a document keeps
+  at another path than Word does (`word/footnotes.xml` and so on). Before,
+  an edit to such a note was neither tracked nor listed. The redline has the
+  usual paths. Files saved by Word are not affected. (#2013)
 
 ## 0.30.0
 

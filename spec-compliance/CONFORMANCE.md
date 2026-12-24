@@ -90,7 +90,10 @@ binding into a vendored normative schema. Source and test citations use
 | `ECMA-PART1-17-10-6` | w:titlePg first-page header/footer switch | 5 | 1 | 17.10.6 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:titlePg` | packages/docx-core/src/generation/emit/section.ts |
 | `ECMA-PART1-17-10-4` | w:hdr header part emission | 5 | 1 | 17.10.4 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:hdr` | packages/docx-compare/src/tagged/ancillaryFieldSafety.ts; packages/docx-compare/src/tagged/ancillaryFieldSafety.test.ts; packages/docx-core/src/integration/nvca-coi-regression.test.ts |
 | `ECMA-PART1-17-10-3` | w:ftr footer part emission | 5 | 1 | 17.10.3 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:ftr` | packages/docx-compare/src/tagged/ancillaryFieldSafety.ts; packages/docx-compare/src/tagged/ancillaryFieldSafety.test.ts; packages/docx-core/src/integration/nvca-coi-regression.test.ts |
+| `ECMA-PART1-11-3-2` | Comments part located through the main document | 5 | 1 | 11.3.2 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:comments` | packages/docx-compare/src/tagged/conventionalPartPaths.ts; packages/docx-compare/src/tagged/pipeline-notes-at-other-paths.test.ts |
 | `ECMA-PART1-11-3-3` | Document Settings part | 5 | 1 | 11.3.3 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:settings` | packages/docx-core/src/generation/emit/settings-part.ts; packages/docx-core/src/generation/generation-baseline-settings.test.ts; packages/docx-core/src/integration/cross-implementation-suite.test.ts |
+| `ECMA-PART1-11-3-4` | Endnotes part located through the main document | 5 | 1 | 11.3.4 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:endnotes` | packages/docx-compare/src/tagged/conventionalPartPaths.ts; packages/docx-compare/src/tagged/pipeline-notes-at-other-paths.test.ts |
+| `ECMA-PART1-11-3-7` | Footnotes part located through the main document | 5 | 1 | 11.3.7 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:footnotes` | packages/docx-compare/src/tagged/conventionalPartPaths.ts; packages/docx-compare/src/tagged/pipeline-notes-at-other-paths.test.ts |
 | `ECMA-PART1-11-3-10` | Main Document part located through the package relationship | 5 | 1 | 11.3.10 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:document` | packages/docx-core/src/primitives/part-paths.ts; packages/docx-core/src/primitives/part-paths.test.ts |
 | `ECMA-PART1-11-3-11` | Numbering Definitions part located through the main document | 5 | 1 | 11.3.11 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:numbering` | packages/docx-core/src/primitives/part-paths.ts; packages/docx-core/src/primitives/part-paths.test.ts; packages/docx-compare/src/tagged/relocatedDefinitionParts.test.ts |
 | `ECMA-PART1-11-3-12` | Style Definitions part located through the main document | 5 | 1 | 11.3.12 | `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:styles` | packages/docx-core/src/primitives/part-paths.ts; packages/docx-core/src/primitives/part-paths.test.ts; packages/docx-compare/src/tagged/relocatedDefinitionParts.test.ts |
@@ -1570,6 +1573,19 @@ Footer parts mirror header parts as `w:ftr` documents (word/footerN.xml);
 "Page X of Y" footers carry complete five-part PAGE/NUMPAGES fields with
 cached results.
 
+### ECMA-PART1-11-3-2 — Comments part located through the main document
+
+- **Edition:** ECMA-376 5
+- **Part / Section:** Part 1 § 11.3.2
+- **Canonical URL:** https://ecma-international.org/publications-and-standards/standards/ecma-376/
+- **Schema reference:** `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:comments`
+- **Verified by:** packages/docx-compare/src/tagged/conventionalPartPaths.ts; packages/docx-compare/src/tagged/pipeline-notes-at-other-paths.test.ts
+
+Part 1 §11.3.2 makes the document's Comments part the target of an implicit
+relationship from the Main Document part. Comparison finds the part through that
+relationship and brings it to `word/comments.xml` in both inputs first, so
+it is compared whatever its name.
+
 ### ECMA-PART1-11-3-3 — Document Settings part
 
 - **Edition:** ECMA-376 5
@@ -1583,6 +1599,32 @@ main document relationship and package content types. The part contains the
 baseline compatibility structure plus conditional even/odd-header and color
 scheme settings. This entry covers part presence and package wiring, not the
 Microsoft-specific meaning of compatibility mode value 15.
+
+### ECMA-PART1-11-3-4 — Endnotes part located through the main document
+
+- **Edition:** ECMA-376 5
+- **Part / Section:** Part 1 § 11.3.4
+- **Canonical URL:** https://ecma-international.org/publications-and-standards/standards/ecma-376/
+- **Schema reference:** `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:endnotes`
+- **Verified by:** packages/docx-compare/src/tagged/conventionalPartPaths.ts; packages/docx-compare/src/tagged/pipeline-notes-at-other-paths.test.ts
+
+Part 1 §11.3.4 makes the document's Endnotes part the target of an implicit
+relationship from the Main Document part. Comparison finds the part through that
+relationship and brings it to `word/endnotes.xml` in both inputs first, so
+it is compared whatever its name.
+
+### ECMA-PART1-11-3-7 — Footnotes part located through the main document
+
+- **Edition:** ECMA-376 5
+- **Part / Section:** Part 1 § 11.3.7
+- **Canonical URL:** https://ecma-international.org/publications-and-standards/standards/ecma-376/
+- **Schema reference:** `spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:footnotes`
+- **Verified by:** packages/docx-compare/src/tagged/conventionalPartPaths.ts; packages/docx-compare/src/tagged/pipeline-notes-at-other-paths.test.ts
+
+Part 1 §11.3.7 makes the document's Footnotes part the target of an implicit
+relationship from the Main Document part. Comparison finds the part through that
+relationship and brings it to `word/footnotes.xml` in both inputs first, so
+it is compared whatever its name.
 
 ### ECMA-PART1-11-3-10 — Main Document part located through the package relationship
 
