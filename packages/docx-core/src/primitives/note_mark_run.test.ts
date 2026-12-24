@@ -76,6 +76,27 @@ describe('a footnote whose number mark shares a run with its text', () => {
     });
   }
 
+  test('Reject All leaves the mark where it was, with text before it', async () => {
+    const content = (await noted('footnotes', shapes['text on both sides of the mark']!(PARTS.footnotes.mark)));
+    await content.updateFootnoteText({ noteId: 2, newText: 'New text.' }, tracked());
+    await content.rejectChanges();
+    const zip = await JSZip.loadAsync((await content.toBuffer({ cleanBookmarks: true })).buffer);
+    const xml = await zip.file('word/footnotes.xml')!.async('string');
+    expect(xml.replace(/<w:footnoteRef\/>/, '#').replace(/<[^>]*>/g, '').trim()).toBe('Old# text.');
+  });
+
+  test('a symbol or the start of a field beside the mark is replaced too', async () => {
+    const field = '<w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> PAGE </w:instrText></w:r><w:r><w:fldChar w:fldCharType="end"/>';
+    for (const beside of ['<w:sym w:font="Symbol" w:char="F0A7"/>', '<w:noBreakHyphen/>', field]) {
+      const document = await noted('footnotes', `<w:r>${PARTS.footnotes.mark}${beside}</w:r><w:r><w:t xml:space="preserve"> Old text.</w:t></w:r>`);
+      await document.updateFootnoteText({ noteId: 2, newText: 'New text.' }, tracked());
+      await document.acceptChanges();
+      const zip = await JSZip.loadAsync((await document.toBuffer({ cleanBookmarks: true })).buffer);
+      expect(await zip.file('word/footnotes.xml')!.async('string')).not.toMatch(/w:(sym|noBreakHyphen|fldChar|instrText)/);
+      expect(await read(document, 'footnotes')).toEqual({ text: ' New text.', deleted: '', marks: 1 });
+    }
+  });
+
   test('a blank beside the mark still belongs to the mark', async () => {
     const document = await noted('footnotes', `<w:r>${PARTS.footnotes.mark}<w:t xml:space="preserve"> </w:t></w:r><w:r><w:t>Old text.</w:t></w:r>`);
     expect((await document.getFootnotes()).map((note) => note.text)).toEqual(['Old text.']);

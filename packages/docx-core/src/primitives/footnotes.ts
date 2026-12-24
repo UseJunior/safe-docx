@@ -446,8 +446,8 @@ function extractFootnoteText(footnoteEl: Element): string {
  *
  * The flattened `text` intentionally reproduces {@link extractFootnoteText}'s
  * historical behavior byte-for-byte: `w:t` content concatenated, `w:tab`/`w:br`
- * ignored, and a run that holds only the `w:footnoteRef` marker (the auto-number
- * glyph) skipped, with a blank beside it, so neither leaks into the body text. The reserved
+ * ignored, and a run that holds the `w:footnoteRef` marker (the auto-number
+ * glyph) and at most blanks skipped, so neither leaks into the body text. The reserved
  * separator paragraphs are filtered out by the caller (`isReservedFootnote`).
  */
 function extractFootnoteParagraphs(
@@ -1012,7 +1012,8 @@ function wrapFootnoteParagraphTextRuns(
 /**
  * Collect every `<w:r>` descendant of the paragraph except the one that holds
  * the `footnoteRef` marker, grouped by immediate parent in document order. Text
- * that shares a run with the marker first gets a run of its own (#2080). The
+ * that shares a run with the marker first gets a run of its own (#2080). A
+ * group ends at the marker, so text before it stays before it. The
  * traversal intentionally crosses `<w:ins>` / `<w:del>` wrappers so footnote
  * text already carrying revision history (third-party documents or prior
  * tracked edits in the same session) is still captured by
@@ -1026,14 +1027,17 @@ function collectFootnoteTextRunGroups(paragraph: Element): Array<{ parent: Eleme
   }
 
   const groups: Array<{ parent: Element; runs: Element[] }> = [];
+  let open: { parent: Element; runs: Element[] } | null = null;
 
   function visit(parent: Element): void {
     for (const child of childElements(parent)) {
       if (isW(child, W.r)) {
-        if (runContainsFootnoteRef(child)) continue;
-        const last = groups[groups.length - 1];
-        if (last && last.parent === parent) last.runs.push(child);
-        else groups.push({ parent, runs: [child] });
+        if (runContainsFootnoteRef(child)) {
+          open = null;
+          continue;
+        }
+        if (open?.parent === parent) open.runs.push(child);
+        else groups.push(open = { parent, runs: [child] });
         continue;
       }
       if (isW(child, 'ins') || isW(child, 'del') || isW(child, W.hyperlink)) {

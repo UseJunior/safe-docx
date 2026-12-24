@@ -185,6 +185,15 @@ function annotationParagraphContext(paragraph: Element): AnnotationParagraphCont
 }
 
 /**
+ * Whether a run holds a note's or comment's number mark and no text. Text that
+ * shares a run with the mark is part of the note, and is imported (#2081).
+ */
+function isMarkRunWithoutText(run: Element, marker: 'annotationRef' | 'footnoteRef'): boolean {
+  return run.getElementsByTagNameNS(OOXML.W_NS, marker).length > 0
+    && Array.from(run.getElementsByTagNameNS(OOXML.W_NS, W.t)).every((text) => (text.textContent ?? '').trim() === '');
+}
+
+/**
  * The canonical body of one comment or footnote, read run by run from its
  * source paragraphs: text from `w:t`, formatting from each run's resolved
  * properties. Nothing is read back from `tagged_text`, so text that looks like
@@ -214,7 +223,7 @@ function bodyFromParagraphs(
     const context = annotationParagraphContext(sourceParagraph);
     const runs: AnnotationRun[] = [];
     for (const run of Array.from(sourceParagraph.getElementsByTagNameNS(OOXML.W_NS, W.r)) as Element[]) {
-      if (run.getElementsByTagNameNS(OOXML.W_NS, marker).length > 0) continue;
+      if (isMarkRunWithoutText(run, marker)) continue;
       const text = Array.from(run.getElementsByTagNameNS(OOXML.W_NS, W.t)).map((node) => (node as Element).textContent ?? '').join('');
       if (!text) continue;
       const formatting = extractAnnotationRunFormatting({ run, paragraphPPr: context.pPr, paragraphStyleId: context.styleId, styles, theme });
@@ -286,7 +295,7 @@ function withoutMarkSeparatorSpace(body: AnnotationParagraph[], footnoteElement:
   const firstParagraph = footnoteElement.getElementsByTagNameNS(OOXML.W_NS, W.p).item(0);
   if (!firstParagraph) return body;
   const runs = Array.from(firstParagraph.getElementsByTagNameNS(OOXML.W_NS, W.r)) as Element[];
-  const markIndex = runs.findIndex((run) => run.getElementsByTagNameNS(OOXML.W_NS, W.footnoteRef).length > 0);
+  const markIndex = runs.findIndex((run) => isMarkRunWithoutText(run, 'footnoteRef'));
   // A tab in place of the space (create's footnoteFormat numberSeparator "tab") is the separator; it reads as no text,
   // so the body's own leading text, whatever it is, stays.
   if (markIndex !== -1 && runs[markIndex + 1] && isMarkSeparatorTabRun(runs[markIndex + 1]!, runs[markIndex]!)) return body;
@@ -326,7 +335,7 @@ function isAdmittedMarkSeparatorTab(tab: Element, container: Element, marker: 'a
   const paragraph = run?.parentNode as Element | null;
   if (!run || !paragraph || paragraph !== container.getElementsByTagNameNS(OOXML.W_NS, W.p).item(0)) return false;
   const runs = Array.from(paragraph.getElementsByTagNameNS(OOXML.W_NS, W.r)) as Element[];
-  const markRun = runs.find((candidate) => candidate.getElementsByTagNameNS(OOXML.W_NS, W.footnoteRef).length > 0);
+  const markRun = runs.find((candidate) => isMarkRunWithoutText(candidate, 'footnoteRef'));
   return markRun !== undefined && isMarkSeparatorTabRun(run, markRun);
 }
 
@@ -507,7 +516,7 @@ function assertAdmittedAnnotationElement(
     }
     if (element.localName === W.rPr) {
       const run = element.parentNode as Element | null;
-      const markerRun = Boolean(run?.getElementsByTagNameNS(OOXML.W_NS, marker).length);
+      const markerRun = run !== null && isMarkRunWithoutText(run, marker);
       for (const property of Array.from(element.childNodes).filter((child) => child.nodeType === 1) as Element[]) {
         const allowed = ['b', 'i', 'smallCaps', 'u', 'color', 'highlight', 'sz'];
         const nonApplicableFallback = COMPLEX_SCRIPT_TWINS.has(property.localName)

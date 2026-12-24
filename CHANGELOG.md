@@ -163,7 +163,8 @@ tools, you have nothing to change.
   its text share a run. Before, the note kept the old text beside the new,
   and the tool reported success. `get_footnotes` and `get_comments` left such
   text out, a tracked `delete_footnote` did not mark it as deleted, and
-  `updateCommentBody` kept it. Files saved by Word are not affected. (#2080)
+  `updateCommentBody` kept it. Importing such a note into Markdoc lost the
+  text. Files saved by Word are not affected. (#2080, #2081)
 
 ## 0.30.0
 
