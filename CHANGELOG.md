@@ -160,6 +160,11 @@ tools, you have nothing to change.
   footnote or endnote, written as a simple field (`w:fldSimple`), was added,
   removed or given another field code. The change is tracked, as in the
   body. (#2089)
+- `compare`: when a paragraph moves, a cross-reference or link to it in a
+  footnote, an endnote or a text box of the body still works after Reject
+  All. Before, it could lead nowhere. A reference in a header or footer is
+  not corrected; that part is now listed in `unrepresentedChanges`. A link
+  in a comment is neither corrected nor listed. (#2086)
 - Tracked edits now work in a document that has a link or a linked picture
   stored with the target `#bookmark`. Before, every tracked edit was refused
   with `REVISION_FIDELITY_VIOLATION`, wherever it was. (#2062)

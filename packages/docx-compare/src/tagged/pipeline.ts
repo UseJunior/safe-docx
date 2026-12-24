@@ -151,6 +151,7 @@ import {
   createOriginalBookmarkRenameMap,
   disambiguateOriginalBookmarkIds,
   renameOriginalBookmarkTargetsAcrossWordParts,
+  writeBookmarkLinksAsAnchors,
 } from './bookmarkProjectionCompatibility.js';
 import {
   allocateRevisionId,
@@ -733,6 +734,11 @@ async function buildTaggedPackage(
     await renameOriginalBookmarkTargetsAcrossWordParts(originalArchive, renames);
     // A link stored as a relationship now leads elsewhere than the revised one (#2079).
     await renumberCollidingRelationshipIds(originalArchive, revisedArchive);
+    // So does a cross-reference in a note, which makes the notes differ (#2086).
+    // A comment with one stays a single comment: two copies would look changed.
+    if ((await renumberCollidingAuxiliaryIds(originalArchive, revisedArchive, { notesOnly: true })).length > 0) {
+      revisedXml = await revisedArchive.getDocumentXml();
+    }
     options.onOriginalBookmarkRenames?.(renames);
     originalXml = await originalArchive.getDocumentXml();
     originalNumberingXml = await originalArchive.getNumberingXml();
@@ -2041,18 +2047,26 @@ async function compareDocumentsTagged(
   const reserveBookmarkNames = (): Promise<Set<string>> =>
     collectWordPartBookmarkNames([originalArchive, revisedArchive]);
   let bookmarkNameReservations = preparedPlan ? await reserveBookmarkNames() : undefined;
+  const renamedInBody = new Map<string, string>();
+  const outerOptions: AtomizerOptions = {
+    ...options,
+    onOriginalBookmarkRenames: (renames) => {
+      for (const [name, renamed] of renames) renamedInBody.set(name, renamed);
+      options.onOriginalBookmarkRenames?.(renames);
+    },
+  };
   const outerResult = preparedPlan
     ? await compareDocumentsTaggedCore(
       preparedPlan.outerOriginal,
       preparedPlan.outerRevised,
-      options,
+      outerOptions,
       bookmarkNameReservations,
       undefined,
       true,
       true,
       deferStoryCheck,
     )
-    : await compareDocumentsTaggedCore(original, revised, options, undefined, undefined, true, true, deferStoryCheck);
+    : await compareDocumentsTaggedCore(original, revised, outerOptions, undefined, undefined, true, true, deferStoryCheck);
   let sectionAligned: Awaited<ReturnType<typeof sectionAlignedOrdinaryStoryInputs>> | undefined;
   if (!preparedPlan) {
     // No text-box or topology-matched story to split out. A header/footer
@@ -2337,7 +2351,18 @@ async function compareDocumentsTagged(
       story,
     });
   };
-  for (const story of textBoxPlan.stories) await compareStory(story);
+  for (const story of textBoxPlan.stories) {
+    // The plan was made before the body comparison renamed bookmarks. A text
+    // box in the body takes the new names (#2086). In a header or footer a
+    // changed field code would keep the whole part from being tracked, so
+    // those keep their names and are listed (`movedReferenceChanges`).
+    if (renamedInBody.size > 0 && story.partPath === 'word/document.xml') {
+      const archive = await DocxArchive.load(story.original);
+      await renameOriginalBookmarkTargetsAcrossWordParts(archive, renamedInBody);
+      story.original = await archive.save();
+    }
+    await compareStory(story);
+  }
   // Every part no story above wrote is open to section-aligned pairing (#1390).
   // These stories prove their own pages right in both projections
   // (`pairStoriesThroughSectionAlignment`), so they do not ask for the
@@ -2605,19 +2630,58 @@ async function withRepresentedPackageChangesRemoved(
 }
 
 /**
+ * List each header and footer that refers to a paragraph that moved. The
+ * redline holds that paragraph twice, and the bookmark of the original's copy
+ * has another name (`renamed`), so after Reject All the reference does not
+ * lead to it (#2086). One that only the original shows is listed as removed,
+ * with its section there.
+ */
+async function movedReferenceChanges(
+  revised: DocxArchive,
+  redline: DocxArchive,
+  renamed: ReadonlyMap<string, string>,
+  listed: readonly UnrepresentedChange[],
+): Promise<UnrepresentedChange[]> {
+  if (renamed.size === 0) return [];
+  // A header that was compared but then left as it is has no renamed bookmark.
+  const inRedline = await collectWordPartBookmarkNames([redline]);
+  const lost = new Set([...renamed].filter(([, name]) => inRedline.has(name)).map(([name]) => name));
+  if (lost.size === 0) return [];
+  const bindingsOf = async (archive: DocxArchive, resolve = (xml: string) => xml) =>
+    auditSectPr(resolve(await archive.getDocumentXml()), await archive.getFile('word/_rels/document.xml.rels')).bindings;
+  // The redline keeps the revised parts at their paths.
+  const revisedBindings = await bindingsOf(revised);
+  const shown = new Set(revisedBindings.map(({ targetPath }) => targetPath));
+  const restored = (await bindingsOf(redline, rejectAllChanges)).filter(({ targetPath }) => !shown.has(targetPath));
+  const changes: UnrepresentedChange[] = [];
+  for (const { kind: scope, sectionOrdinal: sectionIndex, role, targetPath } of [...revisedBindings, ...restored]) {
+    const kind = shown.has(targetPath) ? 'changed' : 'removed';
+    const xml = await redline.getFile(targetPath);
+    if (!xml || listed.some((change) => change.scope === scope && change.kind === kind &&
+      change.sectionIndex === sectionIndex && change.role === role)) continue;
+    const relationships = await redline.getFile(relationshipPartRelsPath(targetPath)) ?? undefined;
+    const references = collectBookmarkReferenceNamesInXml(writeBookmarkLinksAsAnchors(rejectAllChanges(xml), relationships));
+    if (references.some((name) => lost.has(name))) changes.push({ scope, kind, sectionIndex, role });
+  }
+  return changes;
+}
+
+/**
  * List every picture or object whose payload the redline does not reproduce:
  * after Reject All it must resolve to the original's payload and after
  * Accept All to the revised's, in every story a reader sees. The main story
  * redlines such swaps itself; a header, footer or note story cannot, so a
  * swap there is named in `unrepresentedChanges` rather than carried silently.
+ * Then list the headers and footers that refer to a paragraph that moved.
  *
  * @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
  * @see https://github.com/UseJunior/safe-docx/issues/1430
  */
-async function withPicturePayloadAudit(
+async function withRedlineAudits(
   original: Buffer,
   revised: Buffer,
   result: TaggedCompareResult,
+  renamedBookmarks: ReadonlyMap<string, string>,
 ): Promise<TaggedCompareResult> {
   const [originalArchive, revisedArchive, outputArchive] = await Promise.all([
     DocxArchive.load(original),
@@ -2625,9 +2689,11 @@ async function withPicturePayloadAudit(
     DocxArchive.load(result.document),
   ]);
   const reported = result.unrepresentedChanges ?? [];
-  const pictures = await auditPicturePayloads(originalArchive, revisedArchive, outputArchive, reported);
-  if (pictures.length === 0) return result;
-  return { ...result, unrepresentedChanges: [...reported, ...pictures] };
+  const added = [
+    ...await auditPicturePayloads(originalArchive, revisedArchive, outputArchive, reported),
+    ...await movedReferenceChanges(revisedArchive, outputArchive, renamedBookmarks, reported),
+  ];
+  return added.length === 0 ? result : { ...result, unrepresentedChanges: [...reported, ...added] };
 }
 
 /** Whether a nested story package's body holds a text box (`w:txbxContent`). */
@@ -2929,19 +2995,28 @@ async function runTaggedComparison(
     };
     const displacedCopyPartPaths = new Set<string>();
     let deferredStoryFailure: TaggedPublicationSafetyError | undefined;
-    const audited = await withPicturePayloadAudit(
+    const renamedBookmarks = new Map<string, string>();
+    const audited = await withRedlineAudits(
       normalized.original,
       normalized.revised,
       await compareDocumentsTagged(
         normalized.original,
         normalized.revised,
-        { ...options, respelledStoryParts: normalized.respelledParts },
+        {
+          ...options,
+          respelledStoryParts: normalized.respelledParts,
+          onOriginalBookmarkRenames: (renames) => {
+            for (const [name, renamed] of renames) renamedBookmarks.set(name, renamed);
+            options.onOriginalBookmarkRenames?.(renames);
+          },
+        },
         blankSlotParts,
         (failure) => {
           deferredStoryFailure = failure;
         },
         displacedCopyPartPaths,
       ),
+      renamedBookmarks,
     );
     checkTimeBudget('renumber');
     // Revision identifiers are unique across the document, not per part (#1466).
