@@ -116,6 +116,13 @@ tools, you have nothing to change.
 - Comparing documents with deeply nested tables or content controls no
   longer stops the Node process with an out-of-memory error. Tables
   nested 14 deep were enough. (#2043)
+- An edit, comment or footnote next to a text box or shape in the same
+  paragraph works with tracking on. Before, it was refused with
+  `REVISION_FIDELITY_VIOLATION`. With tracking off, the saved file had a
+  second copy of the text box, or lost it when the edit covered text on
+  both sides, and a footnote could land after the wrong word. (#2000)
+- An edit next to an emoji in the same paragraph works. Before, it was
+  refused with `REPLACE_POSTCONDITION_FAILED`. (#2000)
 - Comparing two versions of a document in which a commented paragraph was
   moved, or was rewritten beside a new paragraph, no longer gives a redline
   that Word reports as unreadable. The deleted and the inserted paragraph
