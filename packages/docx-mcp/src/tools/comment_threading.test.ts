@@ -11,13 +11,14 @@ import {
 } from '../testing/session-test-utils.js';
 import { getComments } from './get_comments.js';
 import { readFile } from './read_file.js';
+import { addComment } from './add_comment.js';
 import { deleteComment } from './delete_comment.js';
 
 
 type Thread = { id: number; text: string; replies: Thread[] };
 type ThreadedCommentFixture = {
   id: number; paragraphs: string[]; parentId?: number; rawParentParaId?: string;
-  /** Omit body range markers, as SafeDocX writes replies (#1353). */
+  /** Omit the body range markers and the reference (#1353). */
   unanchored?: boolean;
 };
 
@@ -25,7 +26,7 @@ function threadContents(comments: Thread[]): Thread[] {
   return comments.map(({ id, text, replies }) => ({ id, text, replies: threadContents(replies) }));
 }
 
-async function writeFixture(comments: ThreadedCommentFixture[]) {
+async function writeFixture(comments: ThreadedCommentFixture[], mgr = createTestSessionManager()) {
   const zip = await DocxZip.load(await buildSyntheticDocx({
     paragraphs: ['Discussion paragraph.'], commentOnParagraph: 0, commentAncillaryParts: true,
   }));
@@ -55,7 +56,7 @@ async function writeFixture(comments: ThreadedCommentFixture[]) {
   const dir = await createTrackedTempDir('safe-docx-comment-threading-');
   const filePath = path.join(dir, 'threaded-comments.docx');
   await fs.writeFile(filePath, await zip.toBuffer());
-  return { mgr: createTestSessionManager(), filePath };
+  return { mgr, filePath };
 }
 
 const scenarios: Array<{
@@ -238,4 +239,54 @@ describe('MCP tools keep a reply whose thread parent cannot be resolved (#1353)'
       }
     });
   }
+});
+
+describe('what the save report says about the reference of a reply (#2068)', () => {
+  const root: ThreadedCommentFixture = { id: 0, paragraphs: ['Root.'] };
+
+  async function replyThenDelete(comments: ThreadedCommentFixture[], defaultAiAuthor: string | null = 'AI') {
+    const fixture = await writeFixture(comments, createTestSessionManager({ defaultAiAuthor }));
+    const reply = await addComment(fixture.mgr, {
+      file_path: fixture.filePath, parent_comment_id: 0, author: 'Reviewer', text: 'Reply.',
+    });
+    assertSuccess(reply, 'add_comment');
+    const deleted = await deleteComment(fixture.mgr, { file_path: fixture.filePath, comment_id: reply.comment_id as number });
+    assertSuccess(deleted, 'delete_comment');
+    const session = await fixture.mgr.getSessionByFilePath(fixture.filePath);
+    if (!session || session.provider !== 'docx') throw new Error('Expected a DOCX session');
+    return { reply, entries: session.nonRevisionManifest };
+  }
+
+  test('with tracking on, adding the reference is a revision and removing it is not (#2085)', async () => {
+    const { reply, entries } = await replyThenDelete([root]);
+
+    expect(reply.warnings).toBeUndefined();
+    expect(entries.map(({ tool }) => tool)).toEqual(['add_comment', 'delete_comment']);
+    expect(entries[0]!.parts).not.toContain('word/document.xml');
+    expect(entries[0]!.description).toContain('tracked separately');
+    expect(entries[1]!.parts).toContain('word/document.xml');
+    expect(entries[1]!.description).toContain('This is not a tracked change.');
+  });
+
+  test('with tracking off, the main document is listed both times', async () => {
+    const { entries } = await replyThenDelete([root], null);
+
+    expect(entries.map(({ tool }) => tool)).toEqual(['add_comment', 'delete_comment']);
+    for (const { parts } of entries) expect(parts).toContain('word/document.xml');
+    expect(entries[0]!.description).toContain('without tracking');
+    expect(entries[1]!.description).toContain('This is not a tracked change.');
+  });
+
+  test('a reply to a comment that the main text does not refer to comes with a warning', async () => {
+    const { reply } = await replyThenDelete([{ ...root, unanchored: true }]);
+
+    expect(reply.warnings).toEqual([expect.stringContaining('Word will not show this reply')]);
+  });
+
+  test('without tracking, a reply that got no reference does not list the main document', async () => {
+    const { entries } = await replyThenDelete([{ ...root, unanchored: true }], null);
+
+    expect(entries[0]!.parts).not.toContain('word/document.xml');
+    expect(entries[0]!.description).toContain('has no reference to this thread');
+  });
 });
