@@ -6,14 +6,21 @@
  * `contentControl` unrepresented change. Publication checks that measure
  * paragraphs recognise that placeholder through these helpers.
  *
+ * A source document can hold such a container already: an earlier author
+ * inserted its whole content with tracking. Reject All then leaves the same
+ * placeholder in the source and in the redline, and both are measured.
+ *
  * @see https://github.com/UseJunior/safe-docx/issues/1386
  * @see https://github.com/UseJunior/safe-docx/issues/1102
+ * @see https://github.com/UseJunior/safe-docx/issues/1971
  */
 
 import { childElements, findChildByTagName } from '@usejunior/docx-core';
 import { isBlockContainer } from './blockContainer.js';
 import { parseDocumentXml, serializeToXml } from './xmlToWmlElement.js';
 import { unusedPrivateAttributeNames } from './privateAttributeNames.js';
+import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
+import { blankParagraphStretches, type BlankParagraph } from '../fieldComparisonSemantics.js';
 
 /**
  * Base name of the marker stamped (on a measurement copy only) onto each block
@@ -54,10 +61,15 @@ function inTrackedRow(paragraph: Element, container: Element, revision: 'w:ins' 
  * Reject All (or Accept All) removes its content but keeps the container,
  * emptied, with one placeholder paragraph. Returns the marked XML and the
  * marker name to pass to the placeholder readers for it and its projections.
+ *
+ * `sourceProjectionXml` is the source document the projection has to give
+ * back. A container whose placeholder the source projection holds too is left
+ * unmarked, so that the readers measure the paragraph on both sides (#1971).
  */
 export function markWholeTrackedContainers(
   candidateXml: string,
   revision: 'w:ins' | 'w:del',
+  sourceProjectionXml?: string,
 ): { xml: string; marker: string } {
   const root = parseDocumentXml(candidateXml);
   const marker = unusedPrivateAttributeNames([root], [EMPTIED_CONTAINER_MARKER])[EMPTIED_CONTAINER_MARKER];
@@ -65,17 +77,99 @@ export function markWholeTrackedContainers(
     ...Array.from(root.getElementsByTagName('w:sdt')),
     ...Array.from(root.getElementsByTagName('w:customXml')),
   ];
-  let marked = false;
+  const marked = new Map<string, Element>();
   for (const container of containers) {
     if (!isBlockContainer(container)) continue;
     const paragraphs = Array.from(container.getElementsByTagName('w:p'));
     if (paragraphs.length === 0) continue;
     if (!paragraphs.every((paragraph) => hasParagraphMarkRevision(paragraph, revision)
       || inTrackedRow(paragraph, container, revision))) continue;
-    container.setAttribute(marker, revision);
-    marked = true;
+    const stamp = `${revision} ${marked.size + 1}`;
+    container.setAttribute(marker, stamp);
+    marked.set(stamp, container);
   }
-  return { xml: marked ? serializeToXml(root) : candidateXml, marker };
+  if (marked.size === 0) return { xml: candidateXml, marker };
+  const xml = serializeToXml(root);
+  if (sourceProjectionXml === undefined) return { xml, marker };
+  const project = revision === 'w:ins' ? rejectAllChanges : acceptAllChanges;
+  const shared = placeholdersInSource(
+    blankParagraphStretches(sourceProjectionXml), blankParagraphStretches(project(xml), marker));
+  if (shared.length === 0) return { xml, marker };
+  for (const stamp of shared) {
+    marked.get(stamp)!.removeAttribute(marker);
+    marked.delete(stamp);
+  }
+  return { xml: marked.size > 0 ? serializeToXml(root) : candidateXml, marker };
+}
+
+/** More pairings than this in one stretch are paired by order alone. */
+const MAX_WEIGHED_PAIRINGS = 250_000;
+
+/**
+ * The stamps of the placeholders that the source projection holds too.
+ *
+ * Paragraphs with text pair up in order, so each stretch of empty paragraphs
+ * between them is settled alone. Only the empty paragraphs that stand alone in
+ * a container are looked at: as many placeholders are paired as the source has
+ * more of them than the candidate has without its placeholders. An ordinary
+ * empty line, lost or added, therefore never changes which are paired, and the
+ * readers still count it.
+ */
+function placeholdersInSource(source: BlankParagraph[][], candidate: BlankParagraph[][]): string[] {
+  if (source.length !== candidate.length) return [];
+  return source.flatMap((expected, index) => pairPlaceholders(aloneInContainers(expected), aloneInContainers(candidate[index]!)));
+}
+
+interface PlacedParagraph extends BlankParagraph {
+  /** How many ordinary empty lines of the stretch come before it. */
+  linesBefore: number;
+}
+
+function aloneInContainers(stretch: BlankParagraph[]): PlacedParagraph[] {
+  let linesBefore = 0;
+  return stretch.flatMap((paragraph) => {
+    if (paragraph.aloneInContainer) return [{ ...paragraph, linesBefore }];
+    linesBefore++;
+    return [];
+  });
+}
+
+function pairPlaceholders(expected: PlacedParagraph[], actual: PlacedParagraph[]): string[] {
+  const stamps = actual.flatMap((paragraph) => paragraph.emptiedStamp ?? []);
+  const surplus = actual.length - expected.length;
+  if (surplus >= stamps.length) return [];
+  if (surplus <= 0) return stamps;
+  if (actual.length * surplus > MAX_WEIGHED_PAIRINGS) return stamps.slice(surplus);
+  // Leave out `surplus` placeholders so that the rest pairs up in order. Among
+  // the ways to do that, take the one where the most paragraph properties and
+  // places among the ordinary empty lines are equal, and of several, the one
+  // that leaves out the earliest.
+  // `best[left]` is the best pairing of the paragraphs read so far with `left`
+  // placeholders left out.
+  type Pairing = { equal: number; stamp?: string; previous?: Pairing } | undefined;
+  let best: Pairing[] = [{ equal: 0 }];
+  actual.forEach((paragraph, read) => {
+    const next: Pairing[] = [];
+    for (let left = 0; left <= surplus; left++) {
+      const counterpart = expected[read - left];
+      const before = best[left];
+      const paired: Pairing = before && counterpart ? {
+        equal: before.equal
+          + (counterpart.propertySignature === paragraph.propertySignature ? 1 : 0)
+          + (counterpart.linesBefore === paragraph.linesBefore ? 1 : 0),
+        stamp: paragraph.emptiedStamp,
+        previous: before,
+      } : undefined;
+      const without = left > 0 && paragraph.emptiedStamp ? best[left - 1] : undefined;
+      next.push(paired && (!without || paired.equal >= without.equal) ? paired : without);
+    }
+    best = next;
+  });
+  const paired: string[] = [];
+  for (let pairing = best[surplus]; pairing; pairing = pairing.previous) {
+    if (pairing.stamp) paired.push(pairing.stamp);
+  }
+  return paired;
 }
 
 /**

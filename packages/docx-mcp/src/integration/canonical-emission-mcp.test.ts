@@ -614,7 +614,7 @@ describe('Tool integration through SessionManager: canonical revision emission',
     expect(documentXml).toContain('w:commentReference');
   });
 
-  test('add_comment saves a SafeDocX-authored insertion wrapper for the reference of a reply', async () => {
+  test('add_comment saves the reference of a reply as a tracked insertion', async () => {
     const opened = await openSession(['Comment target paragraph.'], { mgr: createManager() });
     const root = await addComment(opened.mgr, {
       file_path: opened.inputPath,
@@ -642,7 +642,7 @@ describe('Tool integration through SessionManager: canonical revision emission',
     expect(wrappers[0]).not.toBe(wrappers[1]);
   });
 
-  test('delete_comment saves a SafeDocX-authored deletion wrapper for the removed comment reference', async () => {
+  test('delete_comment saves a document without the comment and without its mark (#2085)', async () => {
     let opened: Awaited<ReturnType<typeof openSession>>;
     let documentXml: string;
 
@@ -673,7 +673,8 @@ describe('Tool integration through SessionManager: canonical revision emission',
       documentXml = parts['word/document.xml'];
     }
 
-    expectTrackedElementsWithAuthor(documentXml, ['del']);
+    expect(documentXml).toContain('Comment delete paragraph.');
+    expect(documentXml).not.toMatch(/<w:(del|comment)/);
   });
 
   test('add_footnote saves SafeDocX-authored insertions in document.xml and footnotes.xml', async () => {

@@ -489,7 +489,7 @@ describe('Canonical emission catalog', () => {
     expect(peopleXml).toContain('Bob');
   });
 
-  test('Table A: comments.ts deleteComment emits a tracked deletion in document.xml', async () => {
+  test('Table B: comments.ts deleteComment removes the comment and its mark without a tracked deletion (#2085)', async () => {
     let documentXml: string;
 
     {
@@ -507,7 +507,8 @@ describe('Canonical emission catalog', () => {
       ({ parts: { 'word/document.xml': documentXml } } = await toPartMap(doc, ['word/document.xml']));
     }
 
-    expectTrackedElementsWithFixedMetadata(documentXml, ['del']);
+    expect(documentXml).toContain('Hello world');
+    expect(documentXml).not.toMatch(/<w:(del|comment)/);
   });
 
   test('Table A: footnotes.ts addFootnote emits tracked insertions in document.xml and footnotes.xml', async () => {

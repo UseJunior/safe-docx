@@ -399,7 +399,7 @@ Get all comments from the document with IDs, authors, dates, text, and anchored 
 
 ## `delete_comment`
 
-Delete a comment and all its threaded replies from the document. Cascade-deletes all descendants. Surface: revisionable + package-mutation — the body-story comment reference removal is tracked (w:del), while comment/reply text cleanup is recorded in the save report non-revision change manifest.
+Delete a comment and all its threaded replies from the document. Cascade-deletes all descendants. Surface: package-mutation — the deletion is not a tracked change and rejecting changes does not restore the comment; it is recorded in the save report non-revision change manifest.
 
 - readOnly: `false`
 - destructive: `true`

@@ -257,26 +257,24 @@ describe('what the save report says about the reference of a reply (#2068)', () 
     return { reply, entries: session.nonRevisionManifest };
   }
 
-  test('with tracking on, the reference is a revision and only side parts are listed', async () => {
+  test('with tracking on, adding the reference is a revision and removing it is not (#2085)', async () => {
     const { reply, entries } = await replyThenDelete([root]);
 
     expect(reply.warnings).toBeUndefined();
     expect(entries.map(({ tool }) => tool)).toEqual(['add_comment', 'delete_comment']);
-    for (const { parts, description } of entries) {
-      expect(parts).not.toContain('word/document.xml');
-      expect(description).toContain('tracked separately');
-    }
+    expect(entries[0]!.parts).not.toContain('word/document.xml');
+    expect(entries[0]!.description).toContain('tracked separately');
+    expect(entries[1]!.parts).toContain('word/document.xml');
+    expect(entries[1]!.description).toContain('This is not a tracked change.');
   });
 
-  test('with tracking off, the main document is listed because the reference is written and removed directly', async () => {
+  test('with tracking off, the main document is listed both times', async () => {
     const { entries } = await replyThenDelete([root], null);
 
     expect(entries.map(({ tool }) => tool)).toEqual(['add_comment', 'delete_comment']);
-    for (const { parts, description } of entries) {
-      expect(parts).toContain('word/document.xml');
-      expect(description).toContain('without tracking');
-      expect(description).not.toContain('tracked separately');
-    }
+    for (const { parts } of entries) expect(parts).toContain('word/document.xml');
+    expect(entries[0]!.description).toContain('without tracking');
+    expect(entries[1]!.description).toContain('This is not a tracked change.');
   });
 
   test('a reply to a comment that the main text does not refer to comes with a warning', async () => {

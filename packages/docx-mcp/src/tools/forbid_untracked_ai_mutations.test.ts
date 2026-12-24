@@ -204,7 +204,6 @@ const REVISIONABLE_EDITORS: Array<{
 // cannot silently escape the forbid-untracked guarantee.
 const EXEMPT_REVISIONABLE_DESTRUCTIVE: Record<string, string> = {
   save: 'finalizer, not an editor — emits no new revisions of its own',
-  delete_comment: 'operates on an existing comment; covered by dedicated root/reply manifest scenarios',
   update_footnote: 'edits existing note text; emission covered by the #120/#121 emitter tests',
   delete_footnote: 'removes an existing footnote; emission covered by the #120/#121 emitter tests',
 };
@@ -252,7 +251,9 @@ describe('Forbid untracked AI mutations (#122)', () => {
         // Tools that also mutate package parts are precisely the comment/footnote
         // dual-surface tools ratified in SUPPORT.md Table B.
         const dual = SAFE_DOCX_MCP_TOOLS.filter((t) => t.emitsNonRevisionChanges).map((t) => t.name).sort();
-        expect(dual).toEqual(['add_comment', 'add_footnote', 'delete_comment']);
+        expect(dual).toEqual(['add_comment', 'add_footnote']);
+        // A comment deletion is never tracked (#2085).
+        expect(TOOL_SURFACE_INDEX['delete_comment']!.surface).toBe('package-mutation');
         for (const name of dual) {
           expect(TOOL_SURFACE_INDEX[name]!.surface).toBe('revisionable');
         }
@@ -411,7 +412,7 @@ describe('Forbid untracked AI mutations (#122)', () => {
   );
 
   test(
-    'Scenario: comment reply deletion records side parts only',
+    'Scenario: comment reply deletion records the side parts and the main document',
     async () => {
       const opened = await (async () => {
         const o = await openSession([], {
@@ -445,7 +446,7 @@ describe('Forbid untracked AI mutations (#122)', () => {
           (e) => e.tool === 'delete_comment' && e.editRevision === session.editRevision,
         );
         expect(entry, 'expected a delete_comment manifest entry').toBeDefined();
-        expect(entry!.parts).not.toContain('word/document.xml');
+        expect(entry!.parts).toContain('word/document.xml');
         expect(entry!.parts).toContain('word/comments.xml');
       }
     },

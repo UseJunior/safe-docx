@@ -24,7 +24,6 @@ import { SafeDocxError } from './errors.js';
 import { assertParagraphAcceptsReference, findTextOnlyControlInParagraph } from './text_only_control.js';
 import {
   createRevisionContainer,
-  prepareElementForDeletion,
   type RevisionContext,
 } from '../revisions/emit.js';
 
@@ -1494,12 +1493,17 @@ function findCommentById(comments: Comment[], id: number): Comment | null {
  * - Removes their commentRangeStart, commentRangeEnd, and commentReference
  *   from document.xml (element-level; run removed only if empty)
  * - Transitive cascade: deleting any node also deletes all descendants
+ *
+ * The deletion is never tracked, also when a revision context is given. The
+ * comment itself cannot be part of a tracked change, and Word cannot open a
+ * document that keeps only its reference in a `w:del` (#2085). Rejecting all
+ * changes does not bring the comment back.
  */
 export async function deleteComment(
   documentXml: Document,
   zip: DocxZip,
   params: { commentId: number },
-  ctx?: RevisionContext,
+  _ctx?: RevisionContext,
 ): Promise<void> {
   const { commentId } = params;
   const commentsText = await zip.readTextOrNull((await resolveDocxPartPaths(zip)).comments);
@@ -1507,7 +1511,7 @@ export async function deleteComment(
     throw new Error(`Comment ID ${commentId} not found`);
   }
   const deleted = await deleteCommentDefinitions(zip, new Set([commentId]));
-  removeCommentMarkers(documentXml, deleted, ctx);
+  removeCommentMarkers(documentXml, deleted);
 }
 
 /**
@@ -1766,32 +1770,22 @@ function resolveCommentThreadLinks(commentParaIds: readonly string[], extDoc: Do
   return { parentByChildParaId, unresolvedByChildParaId };
 }
 
-/** Remove the range markers and references of the given comments from a story. Returns how many it found. */
-export function removeCommentMarkers(
-  story: Document,
-  commentIds: ReadonlySet<number>,
-  ctx?: RevisionContext,
-): number {
+/**
+ * Remove the range markers and references of the given comments from a story.
+ * Returns how many it found. The removal is never tracked: the comment is
+ * gone, and Word cannot open a document with a mark of a missing comment
+ * (#2085).
+ */
+export function removeCommentMarkers(story: Document, commentIds: ReadonlySet<number>): number {
   const marks = (name: string): Element[] => Array.from(story.getElementsByTagNameNS(OOXML.W_NS, name))
     .filter((el) => commentIds.has(getCommentMarkerId(el) ?? -1));
   const rangeMarks = [...marks(W.commentRangeStart), ...marks(W.commentRangeEnd)];
   const references = marks(W.commentReference);
   for (const el of rangeMarks) el.parentNode?.removeChild(el);
 
-  // Remove commentReference elements, or preserve their containing run under
-  // a deletion wrapper when tracked changes are requested.
   for (const ref of references) {
     const run = ref.parentNode as Element | null;
     if (!run) continue;
-    if (ctx) {
-      const parent = run.parentNode;
-      if (!parent) continue;
-
-      const deletion = createRevisionContainer(story, 'del', ctx);
-      parent.replaceChild(deletion, run);
-      deletion.appendChild(prepareElementForDeletion(run));
-      continue;
-    }
     run.removeChild(ref);
     // Remove run only if it has no content after removing the reference
     if (getDirectContentElements(run).length === 0) {

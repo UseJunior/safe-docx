@@ -1003,7 +1003,7 @@ export function compareSourceProjectedFormattingFidelity(
 ): ProjectedFormattingFidelity {
   const measure = (expectedXml: string, revision: 'w:ins' | 'w:del', projection: 'accept' | 'reject') => {
     const residue = finalParagraphMarkResolvesAway(candidateXml, projection);
-    const { xml: stamped, marker } = markWholeTrackedContainers(candidateXml, revision);
+    const { xml: stamped, marker } = markWholeTrackedContainers(candidateXml, revision, expectedXml);
     return measureFormattingFidelity(
       expectedXml,
       projectWithSurvivingMarkProperties(stamped, projection, {
