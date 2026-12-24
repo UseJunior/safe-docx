@@ -1,5 +1,5 @@
 import { DocxArchive, OOXML } from '@usejunior/docx-core';
-import { buildDocxWithAncillaryParts } from '@usejunior/docx-core/testing';
+import { buildDocxWithAncillaryParts, completeField, delInstrText, instrText } from '@usejunior/docx-core/testing';
 import { describe, expect, test } from 'vitest';
 import { compareDocuments, formatUnrepresentedChangeWarnings } from '../index.js';
 
@@ -66,8 +66,10 @@ describe('building blocks whose text differs', () => {
     ['another paragraph division', [clause('One two')], [{ name: 'Clause A', body: `<w:p>${run('One')}</w:p><w:p>${run(' two')}</w:p>` }], [listed('changed')]],
     ['an equation', [paragraph('<m:oMath xmlns:m="M"><m:r><m:t>x+1</m:t></m:r></m:oMath>')], [paragraph('<m:oMath xmlns:m="M"><m:r><m:t>x+2</m:t></m:r></m:oMath>')], [listed('changed')]],
     ['deleted text', [paragraph('<w:del w:id="1" w:author="A"><w:r><w:delText>One</w:delText></w:r></w:del>')], [paragraph('<w:del w:id="1" w:author="A"><w:r><w:delText>Two</w:delText></w:r></w:del>')], [listed('changed')]],
-    ['a field code in several parts', [paragraph('<w:r><w:instrText>PAGE</w:instrText></w:r>')], [paragraph('<w:r><w:instrText>DATE</w:instrText></w:r>')], [listed('changed')]],
-    ['a deleted field code', [paragraph('<w:del w:id="1" w:author="A"><w:r><w:delInstrText>PAGE</w:delInstrText></w:r></w:del>')], [paragraph('<w:del w:id="1" w:author="A"><w:r><w:delInstrText>DATE</w:delInstrText></w:r></w:del>')], [listed('changed')]],
+    ['a field code in several parts', [paragraph(instrText('PA') + instrText('GE'))], [paragraph(instrText('DA') + instrText('TE'))], [listed('changed')]],
+    ['a field code and result that read the same together', [paragraph(completeField('REF A', 'BC'))], [paragraph(completeField('REF AB', 'C'))], [listed('changed')]],
+    ['the same in a simple field', [paragraph(`<w:fldSimple w:instr="REF A">${run('BC')}</w:fldSimple>`)], [paragraph(`<w:fldSimple w:instr="REF AB">${run('C')}</w:fldSimple>`)], [listed('changed')]],
+    ['a deleted field code', [paragraph(`<w:del w:id="1" w:author="A">${delInstrText('PAGE')}</w:del>`)], [paragraph(`<w:del w:id="1" w:author="A">${delInstrText('DATE')}</w:del>`)], [listed('changed')]],
     ['a carriage return', [paragraph('<w:r><w:cr/></w:r>')], [paragraph('')], [listed('changed')]],
     ['a symbol', [paragraph('<w:r><w:sym w:font="Wingdings" w:char="F0FC"/></w:r>')], [paragraph('<w:r><w:sym w:font="Wingdings" w:char="F0FB"/></w:r>')], [listed('changed')]],
     ['a hyphen that does not break', [paragraph('<w:r><w:noBreakHyphen/></w:r>')], [paragraph('')], [listed('changed')]],
@@ -91,6 +93,8 @@ describe('building blocks whose text differs', () => {
     ['the same blocks in another order', [old, clause('B', 'B')], [clause('B', 'B'), old]],
     ['a renamed block', [old], [{ ...old, name: 'Clause Z' }]],
     ['a block whose text has other runs and formatting', [old], [{ name: 'Clause A', body: `<w:p>${run('Old ')}<w:r><w:rPr><w:b/></w:rPr><w:t>clause text</w:t></w:r></w:p>` }]],
+    ['a field code divided over other runs', [paragraph(instrText('REF A') + run('B'))], [paragraph(instrText('REF ') + instrText('A') + run('B'))]],
+    ['a field stored in the other form', [paragraph(completeField('REF A', 'B'))], [paragraph(`<w:fldSimple w:instr="REF A">${run('B')}</w:fldSimple>`)]],
     ['a tab stop, which is formatting', [old], [{ name: 'Clause A', body: `<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="720"/></w:tabs></w:pPr>${run('Old clause text')}</w:p>` }]],
     ['a content control added around the text of a block', [old], [{ name: 'Clause A', body: `<w:sdt><w:sdtPr><w:placeholder><w:docPart w:val="P1"/></w:placeholder></w:sdtPr><w:sdtContent>${old.body}</w:sdtContent></w:sdt>` }]],
     ['placeholders that were added and removed', [placeholder('Enter a name')], [placeholder('Enter a date', 'P2'), placeholder('Enter a place', 'P3')]],

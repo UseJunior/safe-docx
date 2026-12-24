@@ -24,12 +24,17 @@ async function relatedPart(archive: DocxArchive, owner: string, type: string): P
   return storedEntry(archive, path) ?? path;
 }
 
+// Around a field code, so that it cannot run into the text beside it. XML text cannot hold these characters.
+const CODE_START = '\u0013';
+const CODE_END = '\u0014';
+
 /** The text in an element, with field codes, tabs, breaks and the text of the notes it cites. */
 function textOf(parent: Element, notes: ReadonlyMap<string, string>): string {
   return Array.from(parent.getElementsByTagNameNS('*', '*')).map((element) => {
     switch (element.localName) {
-      case 't': case 'delText': case 'instrText': case 'delInstrText': return element.textContent ?? ''; // also `m:t` and `a:t`
-      case 'fldSimple': return element.getAttributeNS(OOXML.W_NS, 'instr') ?? '';
+      case 't': case 'delText': return element.textContent ?? ''; // also `m:t` and `a:t`
+      case 'instrText': case 'delInstrText': return `${CODE_START}${element.textContent ?? ''}${CODE_END}`;
+      case 'fldSimple': return `${CODE_START}${element.getAttributeNS(OOXML.W_NS, 'instr') ?? ''}${CODE_END}`;
       case 'sym': return element.getAttributeNS(OOXML.W_NS, 'char') ?? '';
       case 'noBreakHyphen': return '\u2011';
       case 'tab': return element.parentElement?.localName === 'r' ? '\t' : '';
@@ -38,7 +43,7 @@ function textOf(parent: Element, notes: ReadonlyMap<string, string>): string {
         return notes.get(`${element.localName} ${element.getAttributeNS(OOXML.W_NS, 'id')}`) ?? '';
       default: return '';
     }
-  }).join('');
+  }).join('').replaceAll(`${CODE_END}${CODE_START}`, ''); // One code can be in several runs.
 }
 
 /** The text of the footnotes and endnotes of the building blocks, by reference element and id. */
