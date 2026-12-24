@@ -1,10 +1,11 @@
-/** Runs the three checks on one document. Never throws. */
-import { type CheckOutcome, type DocumentCheckRecord, outcomeFromThrow } from './types.js';
+/** Runs every check on one document. Never throws. */
+import { type CheckOutcome, type DocumentCheckRecord, outcomeFromThrow, sameOutcomeRecord } from './types.js';
 import { type DocumentFormat, sha256Hex } from './document-set.js';
 import { flatOpcToZip, looksLikeFlatOpc } from './flat-opc.js';
 import { runRoundTripCheck } from './round-trip-check.js';
 import { runAcceptAllCheck } from './accept-all-check.js';
 import { runRejectAllCheck } from './reject-all-check.js';
+import { runSessionEditCheck, runSessionRoundTripCheck } from './session-path-check.js';
 
 /** Formats the DOCX checks do not target. */
 const NOT_TARGETED_FORMATS: ReadonlySet<string> = new Set(['odt']);
@@ -27,7 +28,7 @@ export function hashMismatchRecord(sha256: string, bytes: Uint8Array): DocumentC
   const actual = sha256Hex(bytes);
   if (actual === sha256) return null;
   const outcome: CheckOutcome = { status: 'error', errorName: 'HarnessRead:HashMismatch', message: `bytes hash to ${actual}` };
-  return { sha256, checks: { roundTrip: outcome, acceptAll: outcome, rejectAll: outcome } };
+  return sameOutcomeRecord(sha256, outcome);
 }
 
 export async function runDocumentChecks(
@@ -37,7 +38,7 @@ export async function runDocumentChecks(
 ): Promise<DocumentCheckRecord> {
   if (NOT_TARGETED_FORMATS.has(format)) {
     const na: CheckOutcome = { status: 'not-applicable', reason: `format-${format}` };
-    return { sha256, checks: { roundTrip: na, acceptAll: na, rejectAll: na } };
+    return sameOutcomeRecord(sha256, na);
   }
   // Flat OPC (by manifest format, or by a pkg:package root) is unpacked into
   // a ZIP package first; the checks then run on that package.
@@ -50,7 +51,7 @@ export async function runDocumentChecks(
         errorName: 'HarnessRead:FlatOpc',
         message: error instanceof Error ? error.message : String(error),
       };
-      return { sha256, checks: { roundTrip: outcome, acceptAll: outcome, rejectAll: outcome } };
+      return sameOutcomeRecord(sha256, outcome);
     }
   }
   // Non-ZIP containers (OLE, other) are still attempted: a clean refusal is a
@@ -61,6 +62,8 @@ export async function runDocumentChecks(
       roundTrip: await guarded(() => runRoundTripCheck(bytes)),
       acceptAll: await guarded(() => runAcceptAllCheck(bytes)),
       rejectAll: await guarded(() => runRejectAllCheck(bytes)),
+      sessionRoundTrip: await guarded(() => runSessionRoundTripCheck(bytes)),
+      sessionEdit: await guarded(() => runSessionEditCheck(bytes)),
     },
   };
 }
