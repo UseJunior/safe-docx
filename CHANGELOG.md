@@ -174,6 +174,12 @@ tools, you have nothing to change.
   that Word reports as unreadable. The deleted and the inserted paragraph
   no longer refer to one comment: one of them gets a copy of it, with its
   replies, so Accept All and Reject All each leave the comment once. (#2049)
+- Markdoc: a no-break space, or another Unicode space, at the start or end of
+  a paragraph is kept. Before, importing and compiling a comment or footnote
+  lost it without a message, and a document with such a body paragraph could
+  not be compiled at all (`SOURCE_TEXT_DRIFT`), even without edits. Import now
+  writes it as a character reference, such as `&#160;`. Import a document
+  again to get this. (#2092)
 - A Markdoc build with rationale comments no longer fails with
   `RATIONALE_ANCHOR_AMBIGUOUS` when a header or footer is edited too.
   `compareWithRevisionAttribution` failed on such a pair, and when a text

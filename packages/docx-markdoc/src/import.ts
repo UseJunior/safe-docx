@@ -38,12 +38,12 @@ function escapeText(text: string): string {
     // whitespace before character references are materialized.
     .replace(/\t/g, '&#9;')
     .replace(/\n/g, '&#10;');
-  // CommonMark discards syntactic whitespace at block boundaries. Character
-  // references survive parsing as text, so preserve source-significant spaces
-  // without introducing a second representation or raw OOXML.
-  return escaped
-    .replace(/^ +/, (spaces) => '&#32;'.repeat(spaces.length))
-    .replace(/ +$/, (spaces) => '&#32;'.repeat(spaces.length));
+  // The parser discards white space at block boundaries, and not only spaces:
+  // no-break and other Unicode spaces go too (#2092). Character references
+  // survive parsing as text, so preserve source-significant spaces without
+  // introducing a second representation or raw OOXML.
+  const encoded = (spaces: string): string => Array.from(spaces, (space) => `&#${space.codePointAt(0)};`).join('');
+  return escaped.replace(/^\s+/u, encoded).replace(/\s+$/u, encoded);
 }
 
 /**
@@ -186,11 +186,12 @@ function annotationParagraphContext(paragraph: Element): AnnotationParagraphCont
 
 /**
  * Whether a run holds a note's or comment's number mark and no text. Text that
- * shares a run with the mark is part of the note, and is imported (#2081).
+ * shares a run with the mark is part of the note, and is imported (#2081). A
+ * no-break space is text; ordinary spaces only separate the mark (#2092).
  */
 function isMarkRunWithoutText(run: Element, marker: 'annotationRef' | 'footnoteRef'): boolean {
   return run.getElementsByTagNameNS(OOXML.W_NS, marker).length > 0
-    && Array.from(run.getElementsByTagNameNS(OOXML.W_NS, W.t)).every((text) => (text.textContent ?? '').trim() === '');
+    && Array.from(run.getElementsByTagNameNS(OOXML.W_NS, W.t)).every((text) => /^[ \t\n]*$/u.test(text.textContent ?? ''));
 }
 
 /**
