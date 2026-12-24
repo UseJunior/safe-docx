@@ -160,6 +160,12 @@ tools, you have nothing to change.
   its reference when you answer it. A reply to a comment in a footnote still
   does not show in Word (#2070): `add_comment` returns a warning, and
   `addCommentReply` returns `withoutReference: true`. (#2068)
+- Accept All and Reject All no longer leave a comment in the file when they
+  remove its mark from the text. Before, `get_comments` still listed it, and
+  its range marks could stay in the text. Its replies go with it, as in
+  Word. When you accept or reject the edits of one author only, a reply that
+  still has its mark stays, as a comment of its own. A comment whose text is
+  removed but whose mark is not stays too, unlike in Word. (#2050)
 
 ## 0.30.0
 
