@@ -119,8 +119,8 @@ tools, you have nothing to change.
 - Comparing two versions of a document in which a commented paragraph was
   moved, or was rewritten beside a new paragraph, no longer gives a redline
   that Word reports as unreadable. The deleted and the inserted paragraph
-  each get their own copy of the comment, with its replies, so Accept All
-  and Reject All each leave the comment once. (#2049)
+  no longer refer to one comment: one of them gets a copy of it, with its
+  replies, so Accept All and Reject All each leave the comment once. (#2049)
 
 ## 0.30.0
 

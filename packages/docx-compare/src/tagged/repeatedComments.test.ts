@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { DocxArchive, OOXML, parseXml } from '@usejunior/docx-core';
 import { buildDocxWithAncillaryParts } from '@usejunior/docx-core/testing';
 import { compareDocumentsAtomizer } from './pipeline.js';
+import { separateRepeatedComments } from './repeatedComments.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 
 const { W_NS, W14_NS, W15_NS } = OOXML;
@@ -25,7 +26,8 @@ const [HEADING, CLOSING, MORE] = ['Heading line one.', 'Closing line.', 'More.']
 interface CommentFixture { id: number; text: string; answers?: number }
 const FIRST: CommentFixture = { id: 3, text: 'Check this' };
 
-const paraId = (id: number) => `1A0000${String(id).padStart(2, '0')}`;
+// Low numbers, which a copy must not be given again.
+const paraId = (id: number) => `0000000${id}`;
 const durableId = (id: number) => `2A0000${String(id).padStart(2, '0')}`;
 
 function build(bodyXml: string, comments: CommentFixture[] = [FIRST], footnoteXml?: string): Promise<Buffer> {
@@ -99,16 +101,17 @@ describe('a comment in a paragraph that is both deleted and inserted', () => {
     ['rewritten beside a new paragraph', commented(DELIVERY, 3), commented(PAYMENT, 3) + MORE],
     ['moved', commented(DELIVERY, 3) + MORE + p(run(PAYMENT)), MORE + p(run(PAYMENT)) + commented(DELIVERY, 3)],
     ['rewritten without a range', p(run(DELIVERY) + '<w:r><w:commentReference w:id="3"/></w:r>'), p(run(PAYMENT) + '<w:r><w:commentReference w:id="3"/></w:r>') + MORE],
+    ['whose range one version lost', commented(DELIVERY, 3), p(run(PAYMENT) + '<w:r><w:commentReference w:id="3"/></w:r>') + MORE],
     ['at the end of a range that starts in unchanged text', p(run('Keep this. ') + starts(3) + run('As agreed.')) + p(run(DELIVERY) + ends(3)), p(run('Keep this. ') + starts(3) + run('As agreed.')) + p(run(PAYMENT) + ends(3)) + MORE],
     ['with another in one range', p(starts(3) + run(DELIVERY)) + p(run('As agreed.') + ends(3)), p(starts(3) + run(PAYMENT)) + MORE + p(run('Subject to contract.') + ends(3))],
     ['in a table row', table([commented(DELIVERY, 3), p(run('Alpha'))], [p(run('B')), p(run('C'))]), table([p(run('B')), p(run('C'))], [commented(PAYMENT, 3), p(run('Omega'))])],
     ['turned into a table', commented(DELIVERY, 3), table([commented(DELIVERY, 3), p(run('A'))])],
   ];
   test.each(cases)('is copied, so that no two references name one comment: %s', async (_name, before, after) => {
-    const { references } = await compareCommented(await build(HEADING + before + CLOSING), await build(HEADING + after + CLOSING));
+    const { archive, references } = await compareCommented(await build(HEADING + before + CLOSING), await build(HEADING + after + CLOSING));
     expect(references).toHaveLength(2);
     // The reference that Accept All keeps still names the comment of the inputs.
-    expect(references).toContain('3');
+    expect(elements(acceptAllChanges(await archive.getDocumentXml()), 'commentReference').map((element) => value(element, 'id'))).toEqual(['3']);
   });
 
   test('is left alone when the paragraph is edited in place', async () => {
@@ -136,6 +139,28 @@ describe('a comment in a paragraph that is both deleted and inserted', () => {
     expect(extensible.sort()).toEqual(durable.sort());
     // A bookmark name may stand in a document once.
     expect(distinct(elements((await archive.getFile('word/comments.xml'))!, 'bookmarkStart').map((mark) => value(mark, 'name')))).toBe(true);
+  });
+
+  test('keeps a reply that only the original has with the copy in the deleted paragraph', async () => {
+    const comments = [FIRST, { id: 4, text: 'Agreed', answers: 3 }];
+    const { archive } = await compareCommented(
+      await build(HEADING + commented(DELIVERY, 3, 4) + CLOSING, comments), await build(HEADING + commented(PAYMENT, 3) + MORE + CLOSING));
+    const parentOf = async (xml: string) => {
+      const ids = elements(xml, 'commentReference').map((element) => value(element, 'id'));
+      const comment = elements((await archive.getFile('word/comments.xml'))!, 'comment')
+        .find((element) => ids.includes(value(element, 'id')) && element.textContent === 'Check this')!;
+      return value(elements(comment.toString(), 'p')[0]!, 'paraId');
+    };
+    const [reply] = elements((await archive.getFile('word/commentsExtended.xml'))!, 'commentEx').filter((row) => value(row, 'paraIdParent'));
+    expect(value(reply!, 'paraIdParent')).toBe(await parentOf(rejectAllChanges(await archive.getDocumentXml())));
+    expect(value(reply!, 'paraIdParent')).not.toBe(await parentOf(acceptAllChanges(await archive.getDocumentXml())));
+  });
+
+  test('is not copied for the older form of a drawing, which repeats its text', async () => {
+    const both = `<w:p><w:r><mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice Requires="wps"><w:drawing><w:txbxContent>${commented(DELIVERY, 3)}</w:txbxContent></w:drawing></mc:Choice>`
+      + `<mc:Fallback><w:pict><w:txbxContent>${commented(DELIVERY, 3)}</w:txbxContent></w:pict></mc:Fallback></mc:AlternateContent></w:r></w:p>`;
+    const document = await build(HEADING + both + CLOSING);
+    expect(await separateRepeatedComments(document)).toBe(document);
   });
 
   test('gets a number of its own in the body and in a text box', async () => {

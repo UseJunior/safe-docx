@@ -11,6 +11,8 @@ const DURABLE_ID_PART = 'word/commentsIds.xml';
 /** Rows about a comment, each naming it by its durable id. */
 const EXTENSIBLE_PART = 'word/commentsExtensible.xml';
 
+const MC = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
+
 /** The marks of one comment in one story, in document order. */
 interface CommentMarks {
   start: Element[];
@@ -18,8 +20,13 @@ interface CommentMarks {
   reference: Element[];
 }
 
-/** The copies of one comment, beside the comment itself. */
-type CommentCopies = Array<{ id: string; paragraphIds: Map<string, string> }>;
+/** A comment that stood in the finished document, or a copy of it. */
+interface CommentInstance {
+  /** Where the text refers to it; for a reply without a place, where its parent's reference is. */
+  reference: Element | undefined;
+  /** The paragraph ids of the comment, each with the one this instance has. */
+  paragraphIds: Map<string, string>;
+}
 
 const wordElements = (root: Document | Element, localName: string): Element[] =>
   Array.from(root.getElementsByTagNameNS(W, localName));
@@ -29,14 +36,16 @@ const attribute = (element: Element, localName: string): Attr | undefined =>
 const idOf = (element: Element): string => element.getAttributeNS(W, 'id') ?? '';
 const setId = (element: Element, id: string): void => element.setAttributeNS(W, 'w:id', id);
 
-/** Whether Accept All removes the element. */
-function isDeleted(element: Element): boolean {
+function closest(element: Element, namespace: string, ...localNames: string[]): Element | undefined {
   for (let parent = element.parentNode; parent; parent = parent.parentNode) {
     const { namespaceURI, localName } = parent as Element;
-    if (namespaceURI === W && (localName === 'del' || localName === 'moveFrom')) return true;
+    if (namespaceURI === namespace && localNames.includes(localName)) return parent as Element;
   }
-  return false;
+  return undefined;
 }
+const paragraphOf = (element: Element): Element | undefined => closest(element, W, 'p');
+/** Whether Accept All removes the element. */
+const isDeleted = (element: Element): boolean => closest(element, W, 'del', 'moveFrom') !== undefined;
 
 function marksById(story: Document): Map<string, CommentMarks> {
   const marks = new Map<string, CommentMarks>();
@@ -44,6 +53,8 @@ function marksById(story: Document): Map<string, CommentMarks> {
     ['start', 'commentRangeStart'], ['end', 'commentRangeEnd'], ['reference', 'commentReference'],
   ] as const) {
     for (const element of wordElements(story, localName)) {
+      // The older form of a drawing repeats the text of the newer one, and Word reads only the newer.
+      if (closest(element, MC, 'Fallback')) continue;
       const id = idOf(element);
       const entry = marks.get(id) ?? { start: [], end: [], reference: [] };
       entry[kind].push(element);
@@ -58,17 +69,21 @@ function marksById(story: Document): Map<string, CommentMarks> {
  * mark that several references share, because it stands in text both documents
  * hold, is doubled instead.
  */
-function renumberMarks(marks: CommentMarks, index: number, id: string): void {
+function renumberMarks(marks: CommentMarks, index: number, id: string, kept: Element): void {
+  const paragraph = paragraphOf(marks.reference[index]!);
   for (const boundary of [marks.start, marks.end]) {
     if (boundary.length === 0) continue;
-    if (boundary.length === marks.reference.length) {
-      setId(boundary[index]!, id);
+    // Only this reference's document may have a range at all.
+    const own = boundary.length === marks.reference.length ? boundary[index]
+      : paragraph === paragraphOf(kept) ? undefined : boundary.find((mark) => paragraphOf(mark) === paragraph);
+    if (own) {
+      setId(own, id);
       continue;
     }
     const shared = boundary[Math.min(index, boundary.length - 1)]!;
-    const own = shared.cloneNode(true) as Element;
-    setId(own, id);
-    shared.parentNode!.insertBefore(own, shared.nextSibling);
+    const double = shared.cloneNode(true) as Element;
+    setId(double, id);
+    shared.parentNode!.insertBefore(double, shared.nextSibling);
   }
   setId(marks.reference[index]!, id);
 }
@@ -104,6 +119,8 @@ function hexIdAllocator(sources: readonly string[]): () => string {
  * @see https://github.com/UseJunior/safe-docx/issues/2049
  */
 export async function separateRepeatedComments(document: Buffer): Promise<Buffer> {
+  // A package names its parts in plain bytes, so most documents need no unpacking.
+  if (!new TextDecoder('latin1').decode(document).includes(COMMENTS_PART)) return document;
   const archive = await DocxArchive.load(document);
   const commentsXml = await archive.getFile(COMMENTS_PART);
   if (commentsXml === null) return document;
@@ -124,16 +141,28 @@ export async function separateRepeatedComments(document: Buffer): Promise<Buffer
   const definitions = new Map(wordElements(comments, 'comment').map((comment) => [idOf(comment), comment]));
   const [threadXml, durableXml, extensibleXml] = await Promise.all(
     [THREAD_PART, DURABLE_ID_PART, EXTENSIBLE_PART].map((path) => archive.getFile(path)));
-  const allocateHexId = hexIdAllocator((await Promise.all(archive.listFiles()
-    .filter((path) => /^word\/[^/]+\.xml$/u.test(path)).map((path) => archive.getFile(path)))).map((xml) => xml ?? ''));
-  let nextId = 1 + Math.max(0, ...[...definitions.keys(), ...references.keys()].map(Number).filter(Number.isSafeInteger));
+  const parts = (await Promise.all(archive.listFiles()
+    .filter((path) => /^word\/[^/]+\.xml$/u.test(path)).map((path) => archive.getFile(path)))).map((xml) => xml ?? '');
+  const allocateHexId = hexIdAllocator(parts);
+  const usedIds = new Set(parts.flatMap((xml) =>
+    [...xml.matchAll(/<w:comment(?:RangeStart|RangeEnd|Reference)?\s[^>]*?w:id="(\d+)"/gu)].map((match) => Number(match[1]))));
+  let nextId = 0;
+  const allocateId = (): string => {
+    while (usedIds.has(nextId)) nextId++;
+    return String(nextId++);
+  };
 
-  const copies = new Map<string, CommentCopies>();
-  const copyDefinition = (id: string): string | undefined => {
+  const instances = new Map<string, CommentInstance[]>();
+  const instancesOf = (id: string): CommentInstance[] => {
+    let known = instances.get(id);
+    if (!known) instances.set(id, known = [{ reference: references.get(id)?.[0], paragraphIds: new Map() }]);
+    return known;
+  };
+  const copyDefinition = (id: string, reference: Element | undefined): string | undefined => {
     const source = definitions.get(id);
     if (!source) return undefined;
     const copy = source.cloneNode(true) as Element;
-    const copyId = String(nextId++);
+    const copyId = allocateId();
     setId(copy, copyId);
     const paragraphIds = new Map<string, string>();
     for (const paragraph of wordElements(copy, 'p')) {
@@ -148,32 +177,34 @@ export async function separateRepeatedComments(document: Buffer): Promise<Buffer
       mark.parentNode!.removeChild(mark);
     }
     source.parentNode!.appendChild(copy);
-    copies.set(id, [...(copies.get(id) ?? []), { id: copyId, paragraphIds }]);
+    instancesOf(id).push({ reference, paragraphIds });
     return copyId;
   };
 
   for (const [id, elements] of references) {
     if (elements.length < 2) continue;
-    const kept = elements.find((element) => !isDeleted(element)) ?? elements[0];
+    const kept = elements.find((element) => !isDeleted(element)) ?? elements[0]!;
+    instancesOf(id)[0]!.reference = kept;
     for (const story of stories) {
       const marks = story.marks.get(id);
       marks?.reference.forEach((reference, index) => {
         if (reference === kept) return;
-        const copyId = copyDefinition(id);
+        const copyId = copyDefinition(id, reference);
         if (copyId === undefined) return;
-        renumberMarks(marks, index, copyId);
+        renumberMarks(marks, index, copyId, kept);
         story.changed = true;
       });
     }
   }
 
-  // A reply names the comment it answers. A copied reply answers the copy of
-  // that comment, and a reply without a place in the text is copied with it.
+  // A reply names the comment it answers. Each reply answers the instance of
+  // that comment in its own paragraph, or in text that is deleted or kept as
+  // its own is. A reply without a place in the text goes with every instance.
   const thread = threadXml ? parseXml(threadXml) : undefined;
   if (thread) {
     const rows = Array.from(thread.documentElement.childNodes)
       .filter((node): node is Element => node.nodeType === 1 && (node as Element).localName === 'commentEx');
-    const paragraphOf = (row: Element, name: 'paraId' | 'paraIdParent'): string =>
+    const paragraphIdOf = (row: Element, name: 'paraId' | 'paraIdParent'): string =>
       attribute(row, name)?.value.toUpperCase() ?? '';
     const commentByParagraph = new Map<string, string>();
     for (const [id, comment] of definitions) {
@@ -182,27 +213,35 @@ export async function separateRepeatedComments(document: Buffer): Promise<Buffer
         if (paragraphId) commentByParagraph.set(paragraphId.value.toUpperCase(), id);
       }
     }
-    for (let pending = [...copies.keys()]; pending.length > 0;) {
-      const answered = new Set(pending);
-      pending = [];
+    for (let answered = new Set(instances.keys()); answered.size > 0;) {
+      const copied = new Set<string>();
       for (const row of rows) {
-        const parent = commentByParagraph.get(paragraphOf(row, 'paraIdParent'));
-        const reply = commentByParagraph.get(paragraphOf(row, 'paraId'));
-        if (parent === undefined || reply === undefined || !answered.has(parent) || references.has(reply) || copies.has(reply)) continue;
-        for (let count = copies.get(parent)!.length; count > 0; count--) copyDefinition(reply);
-        pending.push(reply);
+        const parent = commentByParagraph.get(paragraphIdOf(row, 'paraIdParent'));
+        const reply = commentByParagraph.get(paragraphIdOf(row, 'paraId'));
+        if (parent === undefined || reply === undefined || !answered.has(parent) || references.has(reply) || instances.has(reply)) continue;
+        const [first, ...others] = instancesOf(parent);
+        instancesOf(reply)[0]!.reference = first!.reference;
+        for (const { reference } of others) copyDefinition(reply, reference);
+        copied.add(reply);
       }
+      answered = copied;
     }
     for (const row of rows) {
-      const parentParagraph = paragraphOf(row, 'paraIdParent');
-      const parentCopies = copies.get(commentByParagraph.get(parentParagraph) ?? '');
-      const own = copies.get(commentByParagraph.get(paragraphOf(row, 'paraId')) ?? '') ?? [];
-      own.forEach(({ paragraphIds }, index) => {
-        const copy = row.cloneNode(true) as Element;
-        attribute(copy, 'paraId')!.value = paragraphIds.get(paragraphOf(row, 'paraId'))!;
-        const copiedParent = parentCopies?.[index]?.paragraphIds.get(parentParagraph);
-        if (copiedParent !== undefined) attribute(copy, 'paraIdParent')!.value = copiedParent;
-        thread.documentElement.appendChild(copy);
+      const parentParagraph = paragraphIdOf(row, 'paraIdParent');
+      const parents = instances.get(commentByParagraph.get(parentParagraph) ?? '');
+      const own = instancesOf(commentByParagraph.get(paragraphIdOf(row, 'paraId')) ?? '');
+      own.forEach(({ reference, paragraphIds }, index) => {
+        const target = index === 0 ? row : row.cloneNode(true) as Element;
+        if (index > 0) {
+          attribute(target, 'paraId')!.value = paragraphIds.get(paragraphIdOf(row, 'paraId'))!;
+          thread.documentElement.appendChild(target);
+        }
+        if (!parents || !reference) return;
+        const answers = parents.find((parent) => parent.reference === reference) ??
+          parents.find((parent) => parent.reference && paragraphOf(parent.reference) === paragraphOf(reference)) ??
+          parents.find((parent) => parent.reference && isDeleted(parent.reference) === isDeleted(reference));
+        const answered = answers?.paragraphIds.get(parentParagraph);
+        if (answered !== undefined) attribute(target, 'paraIdParent')!.value = answered;
       });
     }
   }
@@ -220,7 +259,7 @@ export async function separateRepeatedComments(document: Buffer): Promise<Buffer
     }
   };
   const copiedParagraphIds = new Map<string, string[]>();
-  for (const { paragraphIds } of [...copies.values()].flat()) {
+  for (const { paragraphIds } of [...instances.values()].flat()) {
     for (const [from, to] of paragraphIds) copiedParagraphIds.set(from, [...(copiedParagraphIds.get(from) ?? []), to]);
   }
   const copiedDurableIds = new Map<string, string[]>();
