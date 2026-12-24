@@ -82,12 +82,12 @@ describe('the reference of a comment reply', () => {
     expect(references(target.doc)).toEqual([`${root} in ins:Ann`, `${reply} in ins:Bob`]);
   });
 
-  test('shares the tracked change of its thread when it is not tracked itself', async () => {
+  test('stands outside the tracked change of its thread when it is not tracked itself', async () => {
     const target = await open(BODY);
     const root = await rootOn(target, 0, trackedAs('Ann'));
     const reply = await replyTo(target, root);
 
-    expect(references(target.doc)).toEqual([`${root} in ins:Ann`, `${reply} in ins:Ann`]);
+    expect(references(target.doc)).toEqual([`${root} in ins:Ann`, `${reply}`]);
   });
 
   test('goes away with the reply and with the thread', async () => {

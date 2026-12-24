@@ -670,9 +670,13 @@ export class DocxDocument {
     return [...paths].sort();
   }
 
-  /** Add the ids of the comments that a side story, such as the footnotes, refers to. */
-  private async addSideStoryCommentReferences(ids: Set<number>): Promise<void> {
-    for (const partPath of await this.getSelectedRevisionStoryPartPaths()) {
+  /**
+   * Add the ids of the comments that a side story, such as the footnotes,
+   * refers to. The glossary document has comments and ids of its own.
+   */
+  private async addSideStoryCommentReferences(ids: Set<number>, storyPaths: readonly string[]): Promise<void> {
+    for (const partPath of storyPaths) {
+      if (partPath === this.partPaths.glossary) continue;
       const xml = await this.zip.readTextOrNull(partPath);
       if (!xml?.includes('commentReference')) continue;
       for (const id of collectCommentReferenceIds(parseXml(xml))) ids.add(id);
@@ -681,30 +685,32 @@ export class DocxDocument {
 
   /**
    * Remove the comments that accepting or rejecting changes has left without
-   * a reference, with their replies and range marks. Word removes them too.
+   * a reference, with their replies and range marks. This follows Word, not
+   * the standard, which does not say what happens to such a comment.
    * A comment that had no reference before is not touched: SafeDocx wrote
    * replies without one until 0.30.
    *
    * With `keepReferencedReplies`, a reply that still has a reference outlives
    * its thread. Resolving one author's changes must not touch another's.
    *
-   * @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
    * @see https://github.com/UseJunior/safe-docx/issues/2050
    */
   private async pruneCommentsLeftBehind(
     referencedBefore: ReadonlySet<number>,
+    storyPaths: readonly string[],
     { keepReferencedReplies = false } = {},
   ): Promise<void> {
     if (referencedBefore.size === 0) return;
     const referenced = collectCommentReferenceIds(this.documentXml);
-    await this.addSideStoryCommentReferences(referenced);
+    await this.addSideStoryCommentReferences(referenced, storyPaths);
     const leftBehind = new Set([...referencedBefore].filter((id) => !referenced.has(id)));
     if (leftBehind.size === 0) return;
 
     const removed = await deleteCommentDefinitions(this.zip, leftBehind, keepReferencedReplies ? referenced : undefined);
     const markers = new Set([...leftBehind, ...removed]);
     removeCommentMarkers(this.documentXml, markers);
-    for (const partPath of await this.getSelectedRevisionStoryPartPaths()) {
+    for (const partPath of storyPaths) {
+      if (partPath === this.partPaths.glossary) continue;
       const xml = await this.zip.readTextOrNull(partPath);
       if (!xml || !/commentRange|commentReference/u.test(xml)) continue;
       const story = parseXml(xml);
@@ -1029,7 +1035,8 @@ export class DocxDocument {
     const bodyResult = acceptChangesImpl(this.documentXml);
     addAcceptChangesResult(total, bodyResult);
     if (hasAcceptedChanges(bodyResult)) this.markMutated();
-    await this.addSideStoryCommentReferences(referencedComments);
+    const storyPaths = await this.getSelectedRevisionStoryPartPaths();
+    await this.addSideStoryCommentReferences(referencedComments, storyPaths);
 
     // After accepting, footnotes whose body reference lived inside a removed
     // w:del are orphaned. Only worth checking when the body sweep removed
@@ -1038,7 +1045,7 @@ export class DocxDocument {
       ? collectLiveFootnoteRefIds(this.documentXml)
       : null;
 
-    for (const partPath of await this.getSelectedRevisionStoryPartPaths()) {
+    for (const partPath of storyPaths) {
       const xml = await this.zip.readTextOrNull(partPath);
       if (!xml) continue;
 
@@ -1060,7 +1067,7 @@ export class DocxDocument {
       }
     }
 
-    await this.pruneCommentsLeftBehind(referencedComments);
+    await this.pruneCommentsLeftBehind(referencedComments, storyPaths);
     total.propertyChangesResolved += this.resolveStyleRevisions('accept');
     total.propertyChangesResolved += this.resolveNumberingRevisions('accept');
     return total;
@@ -1076,7 +1083,8 @@ export class DocxDocument {
     const bodyResult = rejectChangesImpl(this.documentXml);
     addRejectChangesResult(total, bodyResult);
     if (hasRejectedChanges(bodyResult)) this.markMutated();
-    await this.addSideStoryCommentReferences(referencedComments);
+    const storyPaths = await this.getSelectedRevisionStoryPartPaths();
+    await this.addSideStoryCommentReferences(referencedComments, storyPaths);
 
     // After rejecting, footnotes whose body reference lived inside a removed
     // w:ins are orphaned. Only worth checking when the body sweep removed
@@ -1085,7 +1093,7 @@ export class DocxDocument {
       ? collectLiveFootnoteRefIds(this.documentXml)
       : null;
 
-    for (const partPath of await this.getSelectedRevisionStoryPartPaths()) {
+    for (const partPath of storyPaths) {
       const xml = await this.zip.readTextOrNull(partPath);
       if (!xml) continue;
 
@@ -1107,7 +1115,7 @@ export class DocxDocument {
       }
     }
 
-    await this.pruneCommentsLeftBehind(referencedComments);
+    await this.pruneCommentsLeftBehind(referencedComments, storyPaths);
     total.propertyChangesReverted += this.resolveStyleRevisions('reject');
     total.propertyChangesReverted += this.resolveNumberingRevisions('reject');
     return total;
@@ -1228,7 +1236,8 @@ export class DocxDocument {
     const bodyResult = acceptChangesImpl(this.documentXml, { filter });
     addAcceptChangesResult(total, bodyResult);
     if (hasAcceptedChanges(bodyResult)) this.markMutated();
-    await this.addSideStoryCommentReferences(referencedComments);
+    const storyPaths = stories.flatMap(({ path }) => path ?? []);
+    await this.addSideStoryCommentReferences(referencedComments, storyPaths);
     const liveFootnoteRefIds = bodyResult.deletionsAccepted > 0
       ? collectLiveFootnoteRefIds(this.documentXml)
       : null;
@@ -1249,7 +1258,7 @@ export class DocxDocument {
       }
     }
 
-    await this.pruneCommentsLeftBehind(referencedComments, { keepReferencedReplies: true });
+    await this.pruneCommentsLeftBehind(referencedComments, storyPaths, { keepReferencedReplies: true });
     total.propertyChangesResolved += this.resolveStyleRevisions('accept', selectedIdFilter(styleSelectedIds));
     total.propertyChangesResolved += this.resolveNumberingRevisions('accept', selectedIdFilter(numberingSelectedIds));
     return { result: total, selectedIds: matchedIds };
@@ -1269,7 +1278,8 @@ export class DocxDocument {
     const bodyResult = rejectChangesImpl(this.documentXml, { filter });
     addRejectChangesResult(total, bodyResult);
     if (hasRejectedChanges(bodyResult)) this.markMutated();
-    await this.addSideStoryCommentReferences(referencedComments);
+    const storyPaths = stories.flatMap(({ path }) => path ?? []);
+    await this.addSideStoryCommentReferences(referencedComments, storyPaths);
     const liveFootnoteRefIds = bodyResult.insertionsRemoved > 0
       ? collectLiveFootnoteRefIds(this.documentXml)
       : null;
@@ -1290,7 +1300,7 @@ export class DocxDocument {
       }
     }
 
-    await this.pruneCommentsLeftBehind(referencedComments, { keepReferencedReplies: true });
+    await this.pruneCommentsLeftBehind(referencedComments, storyPaths, { keepReferencedReplies: true });
     total.propertyChangesReverted += this.resolveStyleRevisions('reject', selectedIdFilter(styleSelectedIds));
     total.propertyChangesReverted += this.resolveNumberingRevisions('reject', selectedIdFilter(numberingSelectedIds));
     return { result: total, selectedIds: matchedIds };

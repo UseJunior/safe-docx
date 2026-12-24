@@ -640,9 +640,9 @@ function lastThreadReferenceRun(references: readonly Element[], threadIds: Reado
  * comments of the thread are left alone: one without a reference can be a
  * reply that somebody deleted.
  *
- * A tracked reference stands outside any other tracked change of its
- * paragraph, so that each author's change can be accepted by itself. An
- * untracked one shares the change its thread is in, so both stay or go.
+ * A reference stands outside any other tracked change of its paragraph, so
+ * that each author's change can be accepted by itself and a reply does not go
+ * away with another author's rejected comment.
  *
  * Returns whether the main document refers to the reply.
  */
@@ -655,10 +655,8 @@ function insertReplyReference(
   const references = Array.from(documentXml.getElementsByTagNameNS(OOXML.W_NS, W.commentReference));
   let anchor = lastThreadReferenceRun(references, thread.ids);
   if (!anchor) return false;
-  if (ctx) {
-    for (let node = anchor.parentNode as Element; node && !isW(node, W.p); node = node.parentNode as Element) {
-      if (['ins', 'del', 'moveFrom', 'moveTo'].some((name) => isW(node, name))) anchor = node;
-    }
+  for (let node = anchor.parentNode as Element; node && !isW(node, W.p); node = node.parentNode as Element) {
+    if (['ins', 'del', 'moveFrom', 'moveTo'].some((name) => isW(node, name))) anchor = node;
   }
 
   const referenced = new Set(references.map(getCommentMarkerId));
@@ -1534,7 +1532,7 @@ export async function deleteCommentDefinitions(
   const identities = indexCommentThreadIdentities(allCommentEls);
 
   // Collect all IDs to delete: the targets + all transitive descendants
-  const existing = new Set(identities.elements.map(({ id }) => id));
+  const existing = new Set(Array.from(allCommentEls).map(getCommentMarkerId));
   const idsToDelete = new Set([...commentIds].filter((id) => existing.has(id)));
   if (idsToDelete.size === 0) return idsToDelete;
   const extText = await zip.readTextOrNull(partPaths.commentsExtended);

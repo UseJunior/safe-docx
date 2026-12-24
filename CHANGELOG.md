@@ -164,8 +164,9 @@ tools, you have nothing to change.
   remove its mark from the text. Before, `get_comments` still listed it, and
   its range marks could stay in the text. Its replies go with it, as in
   Word. When you accept or reject the edits of one author only, a reply that
-  still has its mark stays, as a comment of its own. A comment whose text is
-  removed but whose mark is not stays too, unlike in Word. (#2050)
+  still has its mark stays, as a comment of its own. Rejecting a comment that
+  was added with tracking on now removes it completely. A comment whose text
+  is removed but whose mark is not stays, unlike in Word. (#2050)
 
 ## 0.30.0
 

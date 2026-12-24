@@ -130,7 +130,7 @@ describe('comments whose reference goes away with an accepted or rejected change
     expect(await state(document)).toEqual({ comments: '0(1) 2', body: 'Keep {0}' });
   });
 
-  test('a comment that only a footnote refers to stays, and goes with its reference there', async () => {
+  describe('in a footnote', () => {
     const withNote = async (content: string) => {
       const source = await open(paragraph(run('Text') + tracked('ins', 'Ann', run('new'))), [{ id: 0 }]);
       source.insertParagraphBookmarks('test');
@@ -142,18 +142,78 @@ describe('comments whose reference goes away with an accepted or rejected change
       zip.writeText('word/footnotes.xml', marked);
       return DocxDocument.load(await zip.toBuffer());
     };
+    const resolutions = [
+      ['acceptChanges', 'del', (document: DocxDocument) => document.acceptChanges()],
+      ['rejectChanges', 'ins', (document: DocxDocument) => document.rejectChanges()],
+      ['acceptAIEdits', 'del', (document: DocxDocument) => document.acceptAIEdits({ author: 'Ann' })],
+      ['rejectAIEdits', 'ins', (document: DocxDocument) => document.rejectAIEdits({ author: 'Ann' })],
+    ] as const;
 
-    const kept = await withNote(reference(0));
-    await kept.acceptChanges();
-    expect(tree(await kept.getComments())).toBe('0');
+    test.each(resolutions)('%s keeps a comment that only the note refers to', async (_name, _change, resolve) => {
+      const document = await withNote(reference(0));
+      await resolve(document);
+      expect(tree(await document.getComments())).toBe('0');
+    });
 
-    const removed = await withNote(tracked('del', 'Ann', reference(0)));
-    await removed.acceptChanges();
-    expect(tree(await removed.getComments())).toBe('');
-    const zip = await DocxZip.load((await removed.toBuffer({ cleanBookmarks: true })).buffer);
-    const notes = parseXml(await zip.readText('word/footnotes.xml'));
-    expect(notes.getElementsByTagNameNS(OOXML.W_NS, 'commentRangeStart')).toHaveLength(0);
-    expect(notes.documentElement!.textContent).toContain('NOTE');
+    test.each(resolutions)('%s removes it with its reference there', async (_name, change, resolve) => {
+      const document = await withNote(tracked(change, 'Ann', reference(0)));
+      await resolve(document);
+      expect(tree(await document.getComments())).toBe('');
+      const zip = await DocxZip.load((await document.toBuffer({ cleanBookmarks: true })).buffer);
+      const notes = parseXml(await zip.readText('word/footnotes.xml'));
+      expect(notes.getElementsByTagNameNS(OOXML.W_NS, 'commentRangeStart')).toHaveLength(0);
+      expect(notes.documentElement!.textContent).toContain('NOTE');
+    });
+  });
+
+  test('the glossary document has comment ids of its own', async () => {
+    const source = await open(paragraph(run('Keep') + tracked('del', 'Ann', reference(0)) + reference(1)),
+      [{ id: 0 }, { id: 1, parent: 0 }, { id: 7 }]);
+    const zip = await DocxZip.load((await source.toBuffer({ cleanBookmarks: true })).buffer);
+    const glossary = `<w:glossaryDocument xmlns:w="${OOXML.W_NS}"><w:docParts><w:docPart><w:docPartBody>`
+      + paragraph(start(1) + run('Entry') + end(1) + reference(1) + tracked('del', 'Ann', reference(7)))
+      + '</w:docPartBody></w:docPart></w:docParts></w:glossaryDocument>';
+    zip.writeText('word/glossary/document.xml', glossary);
+    const type = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document.glossary+xml';
+    zip.writeText('[Content_Types].xml', (await zip.readText('[Content_Types].xml'))
+      .replace('</Types>', `<Override PartName="/word/glossary/document.xml" ContentType="${type}"/></Types>`));
+    zip.writeText('word/_rels/document.xml.rels', (await zip.readText('word/_rels/document.xml.rels'))
+      .replace('</Relationships>', `<Relationship Id="rIdG" Type="${OOXML.R_NS}/glossaryDocument" Target="glossary/document.xml"/></Relationships>`));
+    const document = await DocxDocument.load(await zip.toBuffer());
+
+    await document.acceptChanges();
+
+    expect(tree(await document.getComments())).toBe('7');
+    const saved = await DocxZip.load((await document.toBuffer({ cleanBookmarks: true })).buffer);
+    const entry = await saved.readText('word/glossary/document.xml');
+    expect(entry).toContain('commentRangeStart w:id="1"');
+    expect(entry).toContain('commentReference w:id="1"');
+    expect(entry).not.toContain('w:id="7"');
+  });
+
+  test('deleteComment removes a comment with a negative id', async () => {
+    const document = await open(paragraph(run('Keep') + start(-1) + end(-1) + reference(-1)), [{ id: -1 }]);
+    await document.deleteComment({ commentId: -1 });
+    const zip = await DocxZip.load((await document.toBuffer({ cleanBookmarks: true })).buffer);
+    expect(parseXml(await zip.readText('word/comments.xml')).getElementsByTagNameNS(OOXML.W_NS, 'comment')).toHaveLength(0);
+    expect(await zip.readText('word/document.xml')).not.toMatch(/comment(Range|Reference)/u);
+  });
+
+  test('accepting one author removes the comment that this author deleted, and keeps the reply of another', async () => {
+    const document = await open(paragraph(run('Keep') + start(0) + end(0) + tracked('del', 'AI', reference(0)) + reference(1)),
+      [{ id: 0 }, { id: 1, parent: 0 }, { id: 2, parent: 0 }]);
+    await document.acceptAIEdits({ author: 'AI' });
+    expect(await state(document)).toEqual({ comments: '1', body: 'Keep {1}' });
+  });
+
+  test('rejecting one author keeps an untracked reply that another person added to the comment', async () => {
+    const document = await open(paragraph(run('Keep')), []);
+    document.insertParagraphBookmarks('test');
+    const ctx = createRevisionContext({ author: 'AI', date: '2026-12-24T00:00:00Z', idState: createRevisionIdState() });
+    const root = await document.addComment({ paragraphId: document.readParagraphs().paragraphs[0]!.id, author: 'AI', text: 'Root' }, ctx);
+    await document.addCommentReply({ parentCommentId: root.commentId, author: 'Human', text: 'Reply' });
+    await document.rejectAIEdits({ author: 'AI' });
+    expect((await document.getComments()).map(({ author, text }) => [author, text])).toEqual([['Human', 'Reply']]);
   });
 
   test('rejecting one author keeps the reply of another as a comment of its own', async () => {
