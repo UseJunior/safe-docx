@@ -134,6 +134,8 @@ function snapshot(parts: RevisionFidelityParts, side: RevisionFidelitySide, opti
    * What a relationship leads to: an external address, the content of another
    * part, or a place in the same document. `Target="#name"` is such a place,
    * not a path (#2062), so it is compared as written and never resolved.
+   *
+   * @conformance-gap ECMA-376 edition 5, Part 2 § 6.5.3.4 — an internal target that starts with "#" is read as a bookmark name instead of being refused
    */
   const relationshipIdentity = (owner: string, rel: Relationship): unknown => {
     if (rel.external) return [rel.type, rel.target];
