@@ -167,6 +167,19 @@ describe('a comment in a paragraph that is both deleted and inserted', () => {
     expect(await separateRepeatedComments(document)).toBe(document);
   });
 
+  test('is copied beside a thread row whose comment is gone', async () => {
+    const comments = [{ id: 9, text: 'Gone' }, FIRST];
+    const stale = async (body: string) => {
+      const archive = await DocxArchive.load(await build(body, comments));
+      archive.setFile('word/comments.xml', (await archive.getFile('word/comments.xml'))!.replace(` w14:paraId="${paraId(9)}"`, ''));
+      return archive.save();
+    };
+    const { archive, references } = await compareCommented(await stale(HEADING + commented(DELIVERY, 3) + CLOSING), await stale(HEADING + commented(PAYMENT, 3) + MORE + CLOSING));
+    expect(references).toHaveLength(2);
+    // The leftover row, the comment and its copy.
+    expect(elements((await archive.getFile('word/commentsExtended.xml'))!, 'commentEx')).toHaveLength(3);
+  });
+
   test('gets a number no other comment has, however the numbers are written', async () => {
     const quoted = async (body: string) => {
       const archive = await DocxArchive.load(await build(body, [FIRST, { id: 0, text: 'Not in the text' }]));

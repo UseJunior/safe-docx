@@ -230,17 +230,20 @@ export async function separateRepeatedComments(document: Buffer): Promise<Buffer
       answered = copied;
     }
     for (const row of rows) {
+      const comment = commentByParagraph.get(paragraphIdOf(row, 'paraId'));
+      // A row may be left over from a comment that is gone.
+      if (comment === undefined) continue;
       const parentParagraph = paragraphIdOf(row, 'paraIdParent');
       const writtenParent = attribute(row, 'paraIdParent')?.value ?? '';
       const parents = instances.get(commentByParagraph.get(parentParagraph) ?? '');
-      const own = instancesOf(commentByParagraph.get(paragraphIdOf(row, 'paraId')) ?? '');
+      const own = instancesOf(comment);
       own.forEach(({ reference, paragraphIds }, index) => {
         const target = index === 0 ? row : row.cloneNode(true) as Element;
         if (index > 0) {
           attribute(target, 'paraId')!.value = paragraphIds.get(paragraphIdOf(row, 'paraId'))!;
           thread.documentElement.appendChild(target);
         }
-        if (!parents || !reference) return;
+        if (!parents || !reference || !parentParagraph) return;
         const answers = parents.find((parent) => parent.reference === reference) ??
           parents.find((parent) => parent.reference && paragraphOf(parent.reference) === paragraphOf(reference)) ??
           parents.find((parent) => parent.reference && isDeleted(parent.reference) === isDeleted(reference));
