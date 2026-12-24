@@ -15,7 +15,7 @@ import { errorMessage } from "../error_utils.js";
 import { err, ok, type ToolResponse } from './types.js';
 import { RESULT_PREVIEW_CHARS, previewText } from './preview.js';
 import { mergeSessionResolutionMetadata, resolveSessionForTool } from './session_resolution.js';
-import { preflightAiRevisionMutation } from './ai_revision_guard.js';
+import { preflightAiRevisionMutation, type InternalEditOptions } from './ai_revision_guard.js';
 import { findHeaderFooterPartForParagraph, insertHeaderFooterParagraph } from './header_footer_edit.js';
 import {
   splitTaggedText,
@@ -260,13 +260,9 @@ export async function insertParagraph(
     position?: string; // BEFORE|AFTER
     style_source_id?: string;
     target_style?: string;
-    /**
-     * Internal (not exposed in the MCP tool schema): set by batch_edit, which
-     * preflights the whole step sequence once instead of per step.
-     */
-    skip_ai_revision_preflight?: boolean;
   },
   ctx?: RevisionContext,
+  internal: InternalEditOptions = {},
 ): Promise<ToolResponse> {
   try {
     const resolved = await resolveSessionForTool(manager, params, { toolName: 'insert_paragraph' });
@@ -283,11 +279,9 @@ export async function insertParagraph(
       // A header/footer anchor routes to the story insertion (#1051).
       const storyPart = await findHeaderFooterPartForParagraph(session.doc, session.sessionId, params.positional_anchor_node_id);
       if (storyPart) {
-        const storyPreflight = params.skip_ai_revision_preflight
-          ? null
-          : await preflightAiRevisionMutation(session, revisionCtx, async (previewDoc, previewCtx) => {
-            await insertHeaderFooterParagraph(previewDoc, storyPart, params, positionUpper, previewCtx);
-          });
+        const storyPreflight = await preflightAiRevisionMutation(session, revisionCtx, async (previewDoc, previewCtx) => {
+          await insertHeaderFooterParagraph(previewDoc, storyPart, params, positionUpper, previewCtx);
+        });
         if (storyPreflight?.blocked) return storyPreflight.blocked;
         const story = await insertHeaderFooterParagraph(session.doc, storyPart, params, positionUpper, revisionCtx);
         if ('success' in story) return story;
@@ -310,7 +304,7 @@ export async function insertParagraph(
       if (!plan.ok) return plan.response;
       const { inputText, plainParagraphs, structuralWarnings, mutate } = plan;
 
-      const revisionPreflight = params.skip_ai_revision_preflight
+      const revisionPreflight = internal.checkedByBatch
         ? null
         : await preflightAiRevisionMutation(
             session,
