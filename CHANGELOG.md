@@ -167,6 +167,10 @@ tools, you have nothing to change.
   still has its mark stays, as a comment of its own. Rejecting a comment that
   was added with tracking on now removes it completely. A comment whose text
   is removed but whose mark is not stays, unlike in Word. (#2050)
+- `compare` now finds footnotes, endnotes and comments that a document keeps
+  at another path than Word does (`word/footnotes.xml` and so on). Before,
+  an edit to such a note was neither tracked nor listed. The redline has the
+  usual paths. Files saved by Word are not affected. (#2013)
 
 ## 0.30.0
 
