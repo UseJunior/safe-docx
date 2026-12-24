@@ -21,6 +21,7 @@ import { XMLSerializer } from '@xmldom/xmldom';
 import JSZip from 'jszip';
 import { isUnattributedXmlParseError, parseXml, posix, XmlPartParseError } from '@usejunior/docx-core';
 import { relationshipsPartPath, resolvePartPath } from './picturePayload.js';
+import { leadsToPackagePart } from './relationshipTarget.js';
 
 const PACKAGE_RELATIONSHIPS_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const CONTENT_TYPES_NS = 'http://schemas.openxmlformats.org/package/2006/content-types';
@@ -111,7 +112,7 @@ async function movePart(zip: JSZip, from: string, to: string): Promise<void> {
     let changed = false;
     for (const relationship of read.relationships) {
       const target = relationship.getAttribute('Target');
-      if (!target || relationship.getAttribute('TargetMode') === 'External') continue;
+      if (!target || !leadsToPackagePart(target, relationship.getAttribute('TargetMode'))) continue;
       if (namedPart(zip, owner, relationship) === from) {
         relationship.setAttribute('Target', posix.relative(posix.dirname(ownsPart ? to : owner), to));
         changed = true;
