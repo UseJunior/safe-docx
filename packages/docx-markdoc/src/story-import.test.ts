@@ -341,6 +341,26 @@ describe('selected header/footer Markdoc import', () => {
     await expect(compileMarkdoc(imported.anchoredSource, markdoc)).rejects.toMatchObject({ code: 'STORY_COMMENT_UNSUPPORTED' });
   });
 
+  test('a body edit keeps its rationale comment when a header is edited too (#1966)', async () => {
+    const imported = await importDocxToMarkdoc(await singleHeader('<w:p><w:r><w:t>Header of 2026</w:t></w:r></w:p>'));
+    const ir = requireMarkdoc(imported.markdoc);
+    const story = ir.stories![0]!.id;
+    const markdoc = imported.markdoc + [
+      `{% insert-after story="${story}" anchor="${ir.storyScaffold![0]!.id}" edit="header-line" %}`,
+      '{% after %}', 'Second header line', '{% /after %}', '{% /insert-after %}',
+      `{% insert-before anchor="${ir.scaffold[0]!.id}" edit="body-line" %}`,
+      '{% after %}', 'New body paragraph.', '{% /after %}', '{% /insert-before %}',
+      '{% rationale for="body-line" visibility="external-facing" %}', 'Explain the new paragraph.', '{% /rationale %}', '',
+    ].join('\n');
+    const result = await compileMarkdoc(imported.anchoredSource, markdoc, {
+      externalComments: true,
+      rationaleComments: { author: 'Reviewer', initials: 'R' },
+    });
+    expect(result.certificate.passed).toBe(true);
+    expect(await readZipText(result.tracked, 'word/header1.xml')).toContain('Second header line');
+    expect(await readZipText(result.tracked, 'word/comments.xml')).toContain('Explain the new paragraph.');
+  });
+
   test('[SDX-MDOC-129] body-only canonical import remains story-free', async () => {
     const imported = await importDocxToMarkdoc(await buildDocxFromBodyXml('<w:p><w:r><w:t>Body only</w:t></w:r></w:p>'));
     expect(imported.markdoc).not.toContain('{% story ');
