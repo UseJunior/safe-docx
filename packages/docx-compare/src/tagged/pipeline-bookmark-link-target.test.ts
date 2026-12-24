@@ -121,16 +121,18 @@ describe('comparing documents with a link to a bookmark stored as a relationship
 
   // The redline holds a moved bookmark twice, so the original's copy gets
   // another name. Most of 60 unchanged paragraphs are set aside first.
-  for (const kind of ['text', 'picture'] as const) for (const unchanged of [6, 60]) {
-    test(`on ${kind}, ${unchanged} unchanged paragraphs: the link follows its bookmark when the paragraph moves`, async () => {
+  for (const [kind, unchanged, mode] of [
+    ['text', 6, undefined], ['text', 60, undefined], ['text', 6, 'External'], ['picture', 6, undefined], ['picture', 60, undefined],
+  ] as const) {
+    test(`on ${kind}, ${unchanged} unchanged paragraphs${mode ? `, TargetMode="${mode}"` : ''}: the link follows its bookmark when the paragraph moves`, async () => {
       const moved = `<w:p><w:bookmarkStart w:id="7" w:name="bmk1"/>${run('Alpha beta gamma delta original heading')}<w:bookmarkEnd w:id="7"/></w:p>`;
       const stable = Array.from({ length: unchanged }, (_, index) =>
         `<w:p>${run(`Paragraph ${index} stays the same.`)}${index === unchanged - 3 ? linkMarkup(kind) : ''}</w:p>`).join('');
       const build = (bodyXml: string) => buildDocxWithAncillaryParts({
-        bodyXml, sectPrXml: '<w:sectPr/>', relationships: [{ id: 'rIdLink', type: `${OOXML.R_NS}/hyperlink`, target: '#bmk1' }], parts: [],
+        bodyXml, sectPrXml: '<w:sectPr/>', relationships: [{ id: 'rIdLink', type: `${OOXML.R_NS}/hyperlink`, target: '#bmk1', ...(mode ? { targetMode: mode } : {}) }], parts: [],
       });
       const [original, revised] = [await build(moved + stable), await build(stable + moved)];
-      // The opt-in check reads text links by name. It has no name for a picture's link.
+      // The opt-in check still refuses every picture with such a link, moved or not (#2062).
       const { document } = await compareDocuments(original, revised, { errorDetail: 'full', revisionFidelity: kind === 'text' });
       const xml = (await (await DocxArchive.load(document)).getFile('word/document.xml'))!;
       for (const [side, resolve] of [['accept', acceptAllChanges], ['reject', rejectAllChanges]] as const) {
