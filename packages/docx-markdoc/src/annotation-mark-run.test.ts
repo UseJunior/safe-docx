@@ -53,4 +53,16 @@ describe('a note whose number mark shares a run with its text', () => {
       }, 30_000);
     }
   }
+
+  /** Compile writes one space after the number, so import takes exactly one space, the separator, from the text. */
+  for (const [shape, content, compiled] of [
+    ['two spaces after the mark', `<w:r><w:footnoteRef/>${text('  Old text.')}</w:r>`, '  Old text.'],
+    ['text before the mark', `<w:r>${text(' A')}</w:r><w:r><w:footnoteRef/>${text(' Old text.')}</w:r>`, '  A Old text.'],
+  ] as const) {
+    test(`footnote: ${shape}, keeps its other spaces`, async () => {
+      const imported = await importDocxToMarkdoc(await noted('footnote', content));
+      const { tracked } = await compileMarkdoc(imported.anchoredSource, imported.markdoc, { annotationPresentation: { unspecified: { as: 'footnote' } } });
+      expect((await (await DocxDocument.load(tracked)).getFootnotes()).map((note) => note.text)).toEqual([compiled]);
+    }, 30_000);
+  }
 });
