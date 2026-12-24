@@ -141,3 +141,22 @@ test('still refuses a target that is a path with a bookmark or an unsafe path', 
     }
   }
 });
+
+// @conformance ECMA-376 edition 5, Part 1 § 17.16.22
+test('refuses a link, in the text or in a linked part, whose relationship is gone', () => {
+  const rels = (inner: string) => `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${inner}</Relationships>`;
+  const link = `<Relationship Id="rId7" Type="${REL}/hyperlink" Target="#bmk1"/>`;
+  const inText = (inner: string) => parts('<w:p><w:hyperlink r:id="rId7"><w:r><w:t>there</w:t></w:r></w:hyperlink></w:p>', {
+    'word/_rels/document.xml.rels': rels(inner),
+  });
+  const inChart = (inner: string) => parts('<w:p><w:r><w:drawing r:id="rId1"/></w:r></w:p>', {
+    'word/_rels/document.xml.rels': rels(`<Relationship Id="rId1" Type="${REL}/chart" Target="chart.xml"/>`),
+    'word/chart.xml': `<chart xmlns:r="${REL}" r:id="rId7"/>`,
+    'word/_rels/chart.xml.rels': rels(inner),
+  });
+  for (const document of [inText, inChart]) {
+    const [kept, lost] = [document(link), document('')];
+    expect(() => assertRevisionFidelity({ source: kept, intended: kept, output: kept })).not.toThrow();
+    expect(() => assertRevisionFidelity({ source: kept, intended: kept, output: lost })).toThrow(RevisionFidelityViolation);
+  }
+});
