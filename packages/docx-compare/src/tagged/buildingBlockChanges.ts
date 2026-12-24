@@ -28,7 +28,7 @@ async function relatedPart(archive: DocxArchive, owner: string, type: string): P
 function textOf(parent: Element, notes: ReadonlyMap<string, string>): string {
   return Array.from(parent.getElementsByTagNameNS('*', '*')).map((element) => {
     switch (element.localName) {
-      case 't': case 'delText': case 'instrText': case 'delInstrText': return element.textContent ?? ''; // `m:t` too
+      case 't': case 'delText': case 'instrText': case 'delInstrText': return element.textContent ?? ''; // also `m:t` and `a:t`
       case 'fldSimple': return element.getAttributeNS(OOXML.W_NS, 'instr') ?? '';
       case 'sym': return element.getAttributeNS(OOXML.W_NS, 'char') ?? '';
       case 'noBreakHyphen': return '\u2011';
