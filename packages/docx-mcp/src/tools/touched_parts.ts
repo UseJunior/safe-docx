@@ -73,7 +73,7 @@ export function replyCommentNonRevisionParts(doc: DocxDocument): string[] {
 
 /**
  * Non-revision parts a comment deletion changes: the comment side parts,
- * and the main document when range milestones were removed from it.
+ * and the main document when marks of the comment were removed from it.
  */
 export function deleteCommentNonRevisionParts(doc: DocxDocument, anchored: boolean): string[] {
   const paths = doc.getPartPaths();
