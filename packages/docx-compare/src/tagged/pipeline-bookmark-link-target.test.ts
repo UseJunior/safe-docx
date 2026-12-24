@@ -2,6 +2,7 @@ import { DocxArchive, OOXML, parseXml, posix } from '@usejunior/docx-core';
 import { buildDocxWithAncillaryParts } from '@usejunior/docx-core/testing';
 import { describe, expect, test } from 'vitest';
 import { compareDocuments } from '../index.js';
+import { alignRenumberedNoteIds } from './noteRenumberAlignment.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 
 const PLACES = [
@@ -83,6 +84,26 @@ async function answered(document: Buffer, place: Place, side: 'accept' | 'reject
   return { links: references.map((element) => targets.get(element.getAttributeNS(OOXML.R_NS, 'id')!)!), text };
 }
 
+/** Two footnotes, each with one link stored as a relationship. */
+function noted(ids: [number, number], targets: [string, string]): Promise<Buffer> {
+  const mode = targets[0].startsWith('#') ? '' : ' TargetMode="External"';
+  const note = (id: number, link: string) => `<w:footnote w:id="${id}"><w:p>${run(`Note ${link} `)}<w:hyperlink r:id="${link}">${run('see there')}</w:hyperlink></w:p></w:footnote>`;
+  return buildDocxWithAncillaryParts({
+    bodyXml: ids.map((id) => `<w:p>${run('Body')}<w:r><w:footnoteReference w:id="${id}"/></w:r></w:p>`).join(''),
+    sectPrXml: '<w:sectPr/>',
+    relationships: [{ id: 'rIdPart', type: `${OOXML.R_NS}/footnotes`, target: 'footnotes.xml' }],
+    parts: [
+      { path: 'word/footnotes.xml', contentType: `${CONTENT_TYPE}footnotes+xml`, xml: `<w:footnotes xmlns:w="${OOXML.W_NS}" xmlns:r="${OOXML.R_NS}">${note(ids[0], 'rIdA')}${note(ids[1], 'rIdB')}</w:footnotes>` },
+      {
+        path: relationshipsOf('word/footnotes.xml'),
+        contentType: 'application/vnd.openxmlformats-package.relationships+xml',
+        xml: '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+          + ['rIdA', 'rIdB'].map((id, index) => `<Relationship Id="${id}" Type="${OOXML.R_NS}/hyperlink" Target="${targets[index]}"${mode}/>`).join('') + '</Relationships>',
+      },
+    ],
+  });
+}
+
 /**
  * A relationship target `#name` leads to a bookmark in the same document. It
  * was resolved as the path of a part, which may not hold `#`, so comparing any
@@ -145,28 +166,30 @@ describe('comparing documents with a link to a bookmark stored as a relationship
   }
 
   test('notes that only get new numbers count as unchanged, as with external addresses', async () => {
-    const noted = (ids: [number, number], targets: [string, string]) => {
-      const mode = targets[0].startsWith('#') ? '' : ' TargetMode="External"';
-      const note = (id: number, link: string) => `<w:footnote w:id="${id}"><w:p>${run(`Note ${link} `)}<w:hyperlink r:id="${link}">${run('see there')}</w:hyperlink></w:p></w:footnote>`;
-      return buildDocxWithAncillaryParts({
-        bodyXml: ids.map((id) => `<w:p>${run('Body')}<w:r><w:footnoteReference w:id="${id}"/></w:r></w:p>`).join(''),
-        sectPrXml: '<w:sectPr/>',
-        relationships: [{ id: 'rIdPart', type: `${OOXML.R_NS}/footnotes`, target: 'footnotes.xml' }],
-        parts: [
-          { path: 'word/footnotes.xml', contentType: `${CONTENT_TYPE}footnotes+xml`, xml: `<w:footnotes xmlns:w="${OOXML.W_NS}" xmlns:r="${OOXML.R_NS}">${note(ids[0], 'rIdA')}${note(ids[1], 'rIdB')}</w:footnotes>` },
-          {
-            path: relationshipsOf('word/footnotes.xml'),
-            contentType: 'application/vnd.openxmlformats-package.relationships+xml',
-            xml: '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-              + ['rIdA', 'rIdB'].map((id, index) => `<Relationship Id="${id}" Type="${OOXML.R_NS}/hyperlink" Target="${targets[index]}"${mode}/>`).join('') + '</Relationships>',
-          },
-        ],
-      });
-    };
     for (const targets of [['#bmk1', '#bmk2'], ['https://example.com/1', 'https://example.com/2']] as [string, string][]) {
       const { stats } = await compareDocuments(await noted([1, 2], targets), await noted([5, 9], targets), { errorDetail: 'full' });
       expect([stats.insertions, stats.deletions], targets[0]).toEqual([0, 0]);
     }
+  });
+
+  test('notes whose link leads to a part, or has no relationship, are not taken for renumbered ones', async () => {
+    const renumbered = async (change: (relationships: string) => string): Promise<boolean> => {
+      const [original, revised] = await Promise.all(([[1, 2], [5, 9]] as [number, number][]).map(async (ids) => {
+        const archive = await DocxArchive.load(await noted(ids, ['#bmk1', '#bmk2']));
+        const path = relationshipsOf('word/footnotes.xml');
+        archive.setFile(path, change((await archive.getFile(path))!));
+        return archive;
+      }));
+      const before = await original!.getFile('word/footnotes.xml');
+      await alignRenumberedNoteIds(original!, revised!);
+      return await original!.getFile('word/footnotes.xml') !== before;
+    };
+    expect(await renumbered((relationships) => relationships)).toBe(true);
+    for (const change of [
+      (relationships: string) => relationships.replace(/#bmk/gu, 'part'),
+      (relationships: string) => relationships.replace(/Id="rId/gu, 'Id="other'),
+      (relationships: string) => relationships.replace(/ Target="[^"]*"/gu, ''),
+    ]) expect(await renumbered(change), change.toString()).toBe(false);
   });
 
   test('a chart whose own link leads to a bookmark: accept and reject give the right chart', async () => {
