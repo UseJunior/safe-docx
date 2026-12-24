@@ -102,6 +102,7 @@ import {
 import { markWholeTrackedContainers } from './emptiedBlockContainers.js';
 import {
   compareParagraphProperties,
+  finalMarkParagraphStays,
   finalParagraphMarkResolvesAway,
   projectWithSurvivingMarkProperties,
   stampSurvivingMarkProperties,
@@ -1481,8 +1482,8 @@ function isTerminalParagraphMarkResidue(
 /**
  * Compare paragraph topology: the same number of paragraphs, and the same
  * paragraphs empty. When `finalMarkResolvesAway` is set (see
- * {@link finalParagraphMarkResolvesAway}), one extra empty paragraph at the
- * very end is accepted as terminal paragraph-mark residue. Returns
+ * {@link finalMarkParagraphStays}), one extra empty paragraph at the very end
+ * is accepted as terminal paragraph-mark residue. Returns
  * `undefined` when the topologies agree.
  *
  * @see https://github.com/UseJunior/safe-docx/issues/1027
@@ -1787,16 +1788,14 @@ export function evaluateSafetyChecks(
   };
   const acceptParagraphs = topologyProjection('w:del', acceptAllChanges, acceptedXml, acceptedReading);
   const rejectParagraphs = topologyProjection('w:ins', rejectAllChanges, rejectedXml, rejectedReading);
-  const acceptTopologyMismatch = compareParagraphTopology(
-    expectedParagraphTopology.revised,
-    acceptParagraphs.texts,
-    finalParagraphMarkResolvesAway(candidateXml, 'accept'),
-  );
-  const rejectTopologyMismatch = compareParagraphTopology(
-    expectedParagraphTopology.original,
-    rejectParagraphs.texts,
-    finalParagraphMarkResolvesAway(candidateXml, 'reject'),
-  );
+  const topologyMismatch = (projection: 'accept' | 'reject', expected: readonly string[], actual: readonly string[]) => {
+    const mismatch = compareParagraphTopology(expected, actual);
+    return mismatch && finalMarkParagraphStays(candidateXml, projection)
+      ? compareParagraphTopology(expected, actual, true)
+      : mismatch;
+  };
+  const acceptTopologyMismatch = topologyMismatch('accept', expectedParagraphTopology.revised, acceptParagraphs.texts);
+  const rejectTopologyMismatch = topologyMismatch('reject', expectedParagraphTopology.original, rejectParagraphs.texts);
   // #1493: which mark survives a merge decides the merged paragraph's
   // properties, and text alone cannot see it.
   const acceptPropertyMismatch = expectedParagraphProperties && compareParagraphProperties(

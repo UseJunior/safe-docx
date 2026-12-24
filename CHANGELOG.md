@@ -69,6 +69,22 @@ tools, you have nothing to change.
   SafeDocx, use `accept_ai_edits` with the author who deleted the comment and
   save it. `accept_changes` also repairs it, but accepts every other tracked
   change too. Do not reject the changes first: that keeps the mark. (#2085)
+- Word now shows the comment replies that SafeDocx adds. Before, it listed
+  only the first comment and dropped the replies when it saved the file. A
+  reply made by `add_comment`, `DocxDocument.addCommentReply` or Markdoc now
+  puts a reference of its own in the paragraph, as a tracked insertion when
+  tracking is on. New comments also get only ids that Word accepts. A reply
+  from an earlier version is still in the file until Word saves it. It gets
+  its reference when you answer it. A reply to a comment in a footnote still
+  does not show in Word (#2070): `add_comment` returns a warning, and
+  `addCommentReply` returns `withoutReference: true`. (#2068)
+- Accept All and Reject All no longer leave a comment in the file when they
+  remove its mark from the text. Before, `get_comments` still listed it, and
+  its range marks could stay in the text. Its replies go with it, as in
+  Word. When you accept or reject the edits of one author only, a reply that
+  still has its mark stays, as a comment of its own. Rejecting a comment that
+  was added with tracking on now removes it completely. A comment whose text
+  is removed but whose mark is not stays, unlike in Word. (#2050)
 - You can compare two documents from code with only
   `@usejunior/safe-docx` installed: import `compareDocuments` from
   `@usejunior/safe-docx/compare`. It does not start the MCP server. The
@@ -130,6 +146,10 @@ tools, you have nothing to change.
   `REVISION_FIDELITY_VIOLATION`. With tracking off, the saved file had a
   second copy of the text box, or lost it when the edit covered text on
   both sides, and a footnote could land after the wrong word. (#2000)
+- `compare` no longer refuses two documents because a cross-reference in a
+  footnote or endnote, written as a simple field (`w:fldSimple`), was added,
+  removed or given another field code. The change is tracked, as in the
+  body. (#2089)
 - Tracked edits now work in a document that has a link or a linked picture
   stored with the target `#bookmark`. Before, every tracked edit was refused
   with `REVISION_FIDELITY_VIOLATION`, wherever it was. (#2062)
@@ -165,28 +185,25 @@ tools, you have nothing to change.
   marked than before. A field around a table, content control or section
   break that both documents have is still written as it was (#2051).
   (#2033, #2015)
+- `accept_changes`, `reject_changes` and the `accept_ai_edits` and
+  `reject_ai_edits` tools remove a link whose whole text is gone. Before, an
+  empty link stayed. If the whole paragraph was that link, its formatting went
+  to the next paragraph, or an empty paragraph stayed at the end. An edit
+  without tracking that deletes the whole text of a link removes the link,
+  too. (#2094)
 - Accept All in Word no longer breaks a table when the last paragraphs of a
   cell were deleted. Before, the text left in the cell moved out of the
   table, or joined the next cell, or Word failed. One deleted blank line at
   the end was enough. At the end of a document, a blank line stayed. Some
   documents that already had tracked paragraph breaks there are still written
   as before (#2055). (#2052)
-- Word now shows the comment replies that SafeDocx adds. Before, it listed
-  only the first comment and dropped the replies when it saved the file. A
-  reply made by `add_comment`, `DocxDocument.addCommentReply` or Markdoc now
-  puts a reference of its own in the paragraph, as a tracked insertion when
-  tracking is on. New comments also get only ids that Word accepts. A reply
-  from an earlier version is still in the file until Word saves it. It gets
-  its reference when you answer it. A reply to a comment in a footnote still
-  does not show in Word (#2070): `add_comment` returns a warning, and
-  `addCommentReply` returns `withoutReference: true`. (#2068)
-- Accept All and Reject All no longer leave a comment in the file when they
-  remove its mark from the text. Before, `get_comments` still listed it, and
-  its range marks could stay in the text. Its replies go with it, as in
-  Word. When you accept or reject the edits of one author only, a reply that
-  still has its mark stays, as a comment of its own. Rejecting a comment that
-  was added with tracking on now removes it completely. A comment whose text
-  is removed but whose mark is not stays, unlike in Word. (#2050)
+- `compare`: a deleted last paragraph whose text is a link no longer leaves an
+  empty paragraph after Accept All. In a table cell, or beside a new or
+  emptied content control, such a pair was refused; now it compares. So does
+  a link paragraph that was added at the end of a cell: Reject All may leave a
+  blank line there, as for plain text (#2055). A deleted link paragraph inside
+  the document is now marked in the same way as one with plain text. The check
+  on empty paragraphs at the end is stricter. (#2074, #2076)
 - `compare` now finds footnotes, endnotes and comments that a document keeps
   at another path than Word does (`word/footnotes.xml` and so on). Before,
   an edit to such a note was neither tracked nor listed. The redline has the
