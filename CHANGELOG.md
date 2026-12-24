@@ -155,6 +155,9 @@ tools, you have nothing to change.
   at another path than Word does (`word/footnotes.xml` and so on). Before,
   an edit to such a note was neither tracked nor listed. The redline has the
   usual paths. Files saved by Word are not affected. (#2013)
+- `compare` no longer ends in an internal error when a document has a link or
+  a linked picture stored with the target `#bookmark`. A link that now names
+  another bookmark is reported like a changed external address. (#2079)
 
 ## 0.30.0
 
