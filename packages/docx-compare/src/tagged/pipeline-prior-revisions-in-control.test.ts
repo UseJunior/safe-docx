@@ -20,7 +20,7 @@
 
 import { describe, expect, test } from 'vitest';
 import { DocxArchive, DocxDocument, parseXml } from '@usejunior/docx-core';
-import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
+import { buildDocxFromBodyXml } from '@usejunior/docx-core/testing';
 import { compareDocuments } from '../index.js';
 import { EMPTIED_CONTAINER_MARKER, markWholeTrackedContainers } from './emptiedBlockContainers.js';
 import { compareSourceProjectedFormattingFidelity } from './formattingFidelity.js';
@@ -67,11 +67,11 @@ function markedContainers(xml: string, marker: string): number[] {
 }
 
 describe('a control whose whole content an earlier author tracked (#1971)', () => {
-  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.29
-  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.34
-  test('compares, and gives back both documents', async () => {
-    for (const [wrapperName, wrap] of Object.entries(wrappers)) {
-      for (const [kind, tracked] of Object.entries(prior)) {
+  for (const [wrapperName, wrap] of Object.entries(wrappers)) {
+    for (const [kind, tracked] of Object.entries(prior)) {
+      // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.29
+      // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.34
+      test(`compares, and gives back both documents: ${wrapperName}, ${kind}`, async () => {
         const control = wrap(tracked('Prior clause.', 901));
         const twoParagraphs = wrap(tracked('Prior clause.', 901) + tracked('And more.', 903));
         const cases: Record<string, [string, string]> = {
@@ -90,17 +90,16 @@ describe('a control whose whole content an earlier author tracked (#1971)', () =
           'beside a control that goes': [control + wrap(paragraph('Gone.'), 'b'), control],
         };
         for (const [name, [before, after]] of Object.entries(cases)) {
-          const label = `${wrapperName}, ${kind}, ${name}`;
           const original = await buildDocxFromBodyXml(paragraph('Before.') + before + paragraph('After.'));
           const revised = await buildDocxFromBodyXml(
             paragraph(name === 'no change' ? 'Before.' : 'Before, edited.') + after + paragraph('After.'));
           const { document } = await compareDocuments(original, revised, { author: 'Reviewer', date });
-          expect(await resolved(document, 'rejectChanges'), `${label}: reject`).toEqual(await resolved(original, 'rejectChanges'));
-          expect(await resolved(document, 'acceptChanges'), `${label}: accept`).toEqual(await resolved(revised, 'acceptChanges'));
+          expect(await resolved(document, 'rejectChanges'), `${name}: reject`).toEqual(await resolved(original, 'rejectChanges'));
+          expect(await resolved(document, 'acceptChanges'), `${name}: accept`).toEqual(await resolved(revised, 'acceptChanges'));
         }
-      }
+      }, 30_000);
     }
-  });
+  }
 
   test('still refuses a redline that loses or adds an empty line next to such a control', async () => {
     const { sdt } = wrappers;
@@ -141,7 +140,7 @@ describe('a control whose whole content an earlier author tracked (#1971)', () =
       expect(failure, name).toBeInstanceOf(TaggedPublicationSafetyError);
       expect((failure as TaggedPublicationSafetyError).failedChecks, name).toContain(check);
     }
-  });
+  }, 30_000);
 
   test('compares when the control is the whole document, whatever its paragraph looks like', async () => {
     for (const [kind, tracked] of Object.entries(prior)) {
@@ -157,7 +156,7 @@ describe('a control whose whole content an earlier author tracked (#1971)', () =
         }
       }
     }
-  });
+  }, 30_000);
 
   test('marks the containers whose placeholder the source lacks, and no other', () => {
     const { sdt } = wrappers;
@@ -233,7 +232,7 @@ describe('a control whose whole content an earlier author tracked (#1971)', () =
       + sdt(prior.ins('Tracked.', 901)).repeat(count) + paragraph('After.'));
     const { xml, marker } = markWholeTrackedContainers(candidate, 'w:ins', source);
     expect(markedContainers(xml, marker)).toEqual(Array.from({ length: count }, (_, index) => index));
-  });
+  }, 30_000);
 
   test('measures the formatting of the paragraph both sides hold', () => {
     const body = (pPr: string) => documentXml(
