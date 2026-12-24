@@ -181,6 +181,17 @@ export type AiRevisionPreflightTouched =
   | ((previewDoc: DocxDocument) => AiRevisionValidationTouchedContext);
 
 /**
+ * Options that one tool handler passes to another inside this package. They are
+ * a separate argument, never tool parameters: the server hands a call's raw
+ * arguments to the handler, so anything read from the parameters can be set by
+ * the caller (issue #1955).
+ */
+export type InternalEditOptions = {
+  /** Set by batch_edit, which preflights the whole step sequence once. */
+  checkedByBatch?: boolean;
+};
+
+/**
  * Preview callbacks may run with and without revision attribution. They must
  * confine their changes to the supplied document and revision context.
  */
