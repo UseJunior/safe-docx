@@ -8,7 +8,7 @@
  * compares the records with the recorded baseline (#1908).
  */
 import { readFileSync, statSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import JSZip from 'jszip';
 import {
   FIELD_INSTRUCTIONS,
@@ -580,7 +580,13 @@ describe('document checks — flat OPC', () => {
     const bytes = new TextEncoder().encode(FLAT);
     expect(looksLikeFlatOpc(bytes)).toBe(true);
     const zip = await flatOpcToZip(bytes);
-    expect(await flatOpcToZip(bytes)).toEqual(zip); // deterministic bytes
+    // The same bytes at any time: a ZIP entry's date has a two-second step.
+    vi.useFakeTimers({ now: Date.now() + 60_000, toFake: ['Date'] });
+    try {
+      expect(await flatOpcToZip(bytes)).toEqual(zip);
+    } finally {
+      vi.useRealTimers();
+    }
     const unpacked = await readPackage(zip);
     expect(unpacked.names).toEqual(['[Content_Types].xml', '_rels/.rels', 'word/document.xml', 'word/media/blob.bin']);
     expect([...unpacked.bytes.get('word/media/blob.bin')!]).toEqual([1, 2, 3, 4]);
