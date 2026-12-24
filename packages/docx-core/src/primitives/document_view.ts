@@ -1,6 +1,6 @@
 import { OOXML, W } from './namespaces.js';
 import { getAttributeSafe, getFirstChild } from './xml-helpers.js';
-import { getParagraphText, getParagraphRuns } from './text.js';
+import { belongsToParagraph, getParagraphText, getParagraphRuns } from './text.js';
 import { runContentVisibleLength } from './run_content_visible_text.js';
 import { getParagraphBookmarkId } from './bookmarks.js';
 import { buildTableMetaMap, deriveTableContext } from './table_context.js';
@@ -326,7 +326,7 @@ export function getFootnoteMarkersForParagraph(
   let fieldState = 0; // 0=outside, 1=in_code, 2=in_result
 
   for (const r of rElems) {
-    if (isInsideRemovedRevisionWrapper(r, p)) continue;
+    if (!belongsToParagraph(r, p) || isInsideRemovedRevisionWrapper(r, p)) continue;
     let runVisibleLen = 0;
     let hasFootnoteRef = false;
     let footnoteId = -1;
@@ -334,9 +334,8 @@ export function getFootnoteMarkersForParagraph(
     for (const child of Array.from(r.childNodes)) {
       if (child.nodeType !== 1) continue;
       const el = child as Element;
-      if (el.namespaceURI !== OOXML.W_NS) continue;
 
-      if (el.localName === W.fldChar) {
+      if (el.namespaceURI === OOXML.W_NS && el.localName === W.fldChar) {
         const typ = getWAttr(el, 'fldCharType') ?? '';
         if (typ === 'begin') fieldState = 1;
         else if (typ === 'separate') fieldState = 2;
@@ -347,7 +346,7 @@ export function getFootnoteMarkersForParagraph(
       if (fieldState === 1) continue; // skip field code
 
       runVisibleLen += runContentVisibleLength(el);
-      if (el.localName === W.footnoteReference) {
+      if (el.namespaceURI === OOXML.W_NS && el.localName === W.footnoteReference) {
         hasFootnoteRef = true;
         const idStr = getWAttr(el, 'id');
         if (idStr) footnoteId = parseInt(idStr, 10);

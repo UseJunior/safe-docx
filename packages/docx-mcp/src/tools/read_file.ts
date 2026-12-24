@@ -71,9 +71,8 @@ function getParagraphRunVisibleLengths(paragraphEl: Element, traversal: FieldTra
     for (const child of Array.from(runEl.childNodes)) {
       if (child.nodeType !== 1) continue;
       const el = child as Element;
-      if (el.namespaceURI !== OOXML.W_NS) continue;
 
-      if (el.localName === W.fldChar) {
+      if (el.namespaceURI === OOXML.W_NS && el.localName === W.fldChar) {
         const type = getWAttr(el, 'fldCharType') ?? '';
         traversal.advance(type);
         continue;
