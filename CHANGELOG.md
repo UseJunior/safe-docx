@@ -223,7 +223,9 @@ tools, you have nothing to change.
   its address in the redline. Before, the link could lead nowhere, or to
   another comment's address, and nothing said so. The same happened to links
   in footnotes and endnotes when the revised document had none left. 0.30.0
-  does this too. (#2104)
+  does this too. A picture in such a comment or note also keeps its content
+  when the revised document has another picture under the same file name.
+  (#2104)
 - `compare`: a comment whose link leads to another address in the revised
   document is now shown as changed: the old comment as deleted, the new one
   as inserted. Before, the new address stayed after Reject All, and nothing

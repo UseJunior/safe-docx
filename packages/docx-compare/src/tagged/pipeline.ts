@@ -415,7 +415,7 @@ async function reconcileTaggedNotes(options: {
     // prefixes read as they did there (#1980).
     const importedEntry = copyDefinition(importedSide === 'original' ? originalEntry : revisedEntry);
     const relationshipImport = await planStoryRelationshipImport(
-      importedEntry,
+      [importedEntry],
       importedSide === 'original' ? options.originalArchive : options.revisedArchive,
       part,
       options.resultArchive,
@@ -3280,17 +3280,13 @@ async function mergeAuxiliaryPartDefinitions(
   // against the result's relationships: an identical relationship is reused
   // and any other gets a fresh id (#1579). A part that is created here has no
   // relationships yet, so it needs this too.
-  for (let index = 0; index < missingElements.length; index++) {
-    missingElements[index] = await copyEntryWithRelationships(
-      missingElements[index]!, sourceArchive, resultArchive, descriptor.partPath,
-    );
-  }
+  const copies = await copyEntriesWithRelationships(missingElements, sourceArchive, resultArchive, descriptor.partPath);
 
   if (resultPartXml && resultParsed) {
     // Insert missing entries into existing result part
     const rootEl = resultParsed.doc.getElementsByTagName(descriptor.rootTag)[0] as Element;
     if (rootEl) {
-      for (const el of missingElements) {
+      for (const el of copies) {
         const imported = resultParsed.doc.importNode(el, true);
         rootEl.appendChild(imported);
       }
@@ -3315,7 +3311,7 @@ async function mergeAuxiliaryPartDefinitions(
       for (const el of toRemove) {
         rootEl.removeChild(el);
       }
-      for (const el of missingElements) {
+      for (const el of copies) {
         const imported = newDoc.importNode(el, true);
         rootEl.appendChild(imported);
       }
@@ -3329,17 +3325,19 @@ async function mergeAuxiliaryPartDefinitions(
   return result;
 }
 
-/** A copy of a note or comment from `sourceArchive` whose links resolve in the result's part `partPath`. */
-async function copyEntryWithRelationships(
-  entry: Element,
+/** Copies of notes or comments from `sourceArchive` whose links and pictures resolve in the result's part `partPath`. */
+async function copyEntriesWithRelationships(
+  entries: readonly Element[],
   sourceArchive: DocxArchive,
   resultArchive: DocxArchive,
   partPath: string,
-): Promise<Element> {
-  const copy = entry.cloneNode(true) as Element;
-  const relationshipImport = await planStoryRelationshipImport(copy, sourceArchive, partPath, resultArchive, partPath);
+): Promise<Element[]> {
+  const copies = entries.map((entry) => entry.cloneNode(true) as Element);
+  const relationshipImport = await planStoryRelationshipImport(
+    copies, sourceArchive, partPath, resultArchive, partPath, { comparePayloads: true },
+  );
   await relationshipImport.commit();
-  return copy;
+  return copies;
 }
 
 // =============================================================================
@@ -3667,19 +3665,14 @@ async function mergeMissingCommentDefinitions(
     if (id) existingIds.add(id);
   }
 
-  let appended = false;
-  for (const id of includedCommentIds) {
-    if (existingIds.has(id)) continue;
-    const sourceEl = commentById.get(id);
-    if (!sourceEl) continue;
-    const copy = await copyEntryWithRelationships(sourceEl, sourceArchive, resultArchive, 'word/comments.xml');
+  const missing = [...includedCommentIds].filter((id) => !existingIds.has(id))
+    .map((id) => commentById.get(id))
+    .filter((comment): comment is Element => comment !== undefined);
+  if (missing.length === 0) return;
+  for (const copy of await copyEntriesWithRelationships(missing, sourceArchive, resultArchive, 'word/comments.xml')) {
     rootEl.appendChild(resultDoc.importNode(copy, true));
-    appended = true;
   }
-
-  if (appended) {
-    resultArchive.setFile('word/comments.xml', serializer.serializeToString(resultDoc));
-  }
+  resultArchive.setFile('word/comments.xml', serializer.serializeToString(resultDoc));
 }
 
 async function mergeCommentsExtended(

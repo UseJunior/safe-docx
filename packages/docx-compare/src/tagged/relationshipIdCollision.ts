@@ -578,7 +578,7 @@ export interface StoryRelationshipImportPlan {
 }
 
 /**
- * Rewrite the relationship references inside `root`, a story entry copied from
+ * Rewrite the relationship references inside `roots`, story entries copied from
  * `sourceOwnerPart` of `sourceArchive`, so they resolve against
  * `resultOwnerPart` of `resultArchive`.
  *
@@ -586,7 +586,11 @@ export interface StoryRelationshipImportPlan {
  * packages must be re-expressed against the destination part's table: an id
  * whose relationship the destination already declares with the same type,
  * target and mode is reused, so unchanged hyperlinks compare equal; any other
- * id gets a fresh id unused by both tables. `root` is rewritten immediately;
+ * id gets a fresh id unused by both tables. With `comparePayloads`, a
+ * relationship to a part is only reused if that part and all it reaches hold
+ * the same bytes: both packages can have a different `media/image1.png`. The
+ * comparison of two notes in place goes without it and lists such a picture
+ * as changed. `roots` are rewritten immediately;
  * the destination table is only written by `commit`, so a caller that abandons
  * the rewritten entry leaves the result package untouched. Internal targets
  * are copied with their closure by {@link importRelationshipTarget} on commit.
@@ -595,11 +599,12 @@ export interface StoryRelationshipImportPlan {
  * @see https://github.com/UseJunior/safe-docx/issues/1389
  */
 export async function planStoryRelationshipImport(
-  root: Element,
+  roots: readonly Element[],
   sourceArchive: DocxArchive,
   sourceOwnerPart: string,
   resultArchive: DocxArchive,
   resultOwnerPart: string,
+  { comparePayloads = false }: { readonly comparePayloads?: boolean } = {},
 ): Promise<StoryRelationshipImportPlan> {
   const referenced = new Set<string>();
   const collect = (element: Element): void => {
@@ -611,7 +616,7 @@ export async function planStoryRelationshipImport(
       if (child.nodeType === 1) collect(child as Element);
     }
   };
-  collect(root);
+  roots.forEach(collect);
   const [sourceRels, resultRels] = await Promise.all([
     readRelationships(sourceArchive, sourceOwnerPart),
     readRelationships(resultArchive, resultOwnerPart),
@@ -625,15 +630,30 @@ export async function planStoryRelationshipImport(
     return candidate;
   };
   const sameOwnerDirectory = posix.dirname(sourceOwnerPart) === posix.dirname(resultOwnerPart);
+  const payloads = {
+    source: new PayloadFingerprints(sourceArchive),
+    result: new PayloadFingerprints(resultArchive),
+  };
+  const reaches = async (held: RelationshipEntry, source: RelationshipEntry): Promise<boolean> => {
+    if (!sameRelationship(held, source)) return false;
+    if (source.targetMode === 'External') return true;
+    if (!sameOwnerDirectory) return false;
+    if (!comparePayloads || !leadsToPackagePart(source.target, source.targetMode)) return true;
+    return await payloads.source.closureOf(resolveTarget(sourceOwnerPart, source.target)) ===
+      await payloads.result.closureOf(resolveTarget(resultOwnerPart, held.target));
+  };
   const mapping = new Map<string, string>();
   const planned: PlannedStoryRelationship[] = [];
   for (const id of referenced) {
     const source = sourceRels.get(id);
     // A dangling source reference stays as authored; publication gates judge it.
     if (!source) continue;
-    const reusable = [...resultRels.values()].find((held) =>
-      sameRelationship(held, source) &&
-      (source.targetMode === 'External' || sameOwnerDirectory));
+    let reusable: RelationshipEntry | undefined;
+    for (const held of resultRels.values()) {
+      if (!await reaches(held, source)) continue;
+      reusable = held;
+      break;
+    }
     if (reusable) {
       mapping.set(id, reusable.id);
       continue;
@@ -642,7 +662,7 @@ export async function planStoryRelationshipImport(
     mapping.set(id, nextId);
     planned.push({ ...source, id: nextId, sourceOwnerPart });
   }
-  remapRelationshipAttributes(root, mapping);
+  for (const root of roots) remapRelationshipAttributes(root, mapping);
   return {
     mapping,
     async commit(): Promise<void> {
@@ -651,7 +671,8 @@ export async function planStoryRelationshipImport(
       const relsPath = storedEntry(resultArchive, requestedRels) ?? requestedRels;
       const relsXml = await resultArchive.getFile(relsPath);
       const relsDoc = parseXml(
-        relsXml ??
+        // An empty part, which some writers leave behind, counts as a missing one.
+        relsXml ||
           `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
           `<Relationships xmlns="${PACKAGE_REL_NS}"></Relationships>`,
       );

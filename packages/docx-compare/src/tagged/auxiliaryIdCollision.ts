@@ -24,9 +24,9 @@
  * was authored against, in both reconstruction modes.
  *
  * IDs whose definitions are the same on both sides (`sameNoteReading`,
- * `sameComment`) are left
- * alone so their anchors still match as unchanged content (no duplicate
- * definitions), which keeps the common derived-document case stable.
+ * `sameComment`) are left alone so their anchors still match as unchanged
+ * content (no duplicate definitions), which keeps the common derived-document
+ * case stable.
  *
  * Comment ancillary parts have a second collision axis: commentsExtended.xml
  * and commentsIds.xml are keyed by the w14:paraId on comment-content
@@ -220,7 +220,7 @@ export function sameNoteReading(original: Element, revised: Element): boolean {
  * compared as written, less Word's save markers. Its `w14:paraId` keys the
  * rows of the comment ancillary parts, so it is not save data here.
  *
- * A link is compared by where it leads. Its `r:id` alone says nothing: Word
+ * A link, also one on a picture, is compared by where it leads. Its `r:id` alone says nothing: Word
  * can give an unchanged link another id on save, and the same id can lead to
  * another address in the other document. Other relationships, such as a
  * picture's, are compared by id: Word renames picture files on save.
@@ -238,8 +238,9 @@ function sameComment(
     const copy = comment.cloneNode(true) as Element;
     for (const element of Array.from(copy.getElementsByTagName('*'))) {
       for (const attribute of Array.from(element.attributes)) {
-        if (attribute.namespaceURI !== RELATIONSHIPS_NS || element.localName !== 'hyperlink') continue;
-        attribute.value = relationships.get(attribute.value) ?? `<unresolved ${attribute.value}>`;
+        if (attribute.namespaceURI !== RELATIONSHIPS_NS) continue;
+        const relationship = relationships.get(attribute.value);
+        if (relationship?.includes('/relationships/hyperlink"')) attribute.value = relationship;
       }
     }
     return serializeWithoutWordSaveMarkers(copy);
