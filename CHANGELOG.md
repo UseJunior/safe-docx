@@ -121,6 +121,9 @@ tools, you have nothing to change.
   `REVISION_FIDELITY_VIOLATION`. With tracking off, the saved file had a
   second copy of the text box, or lost it when the edit covered text on
   both sides, and a footnote could land after the wrong word. (#2000)
+- Tracked edits now work in a document that has a link or a linked picture
+  stored with the target `#bookmark`. Before, every tracked edit was refused
+  with `REVISION_FIDELITY_VIOLATION`, wherever it was. (#2062)
 - An edit next to an emoji in the same paragraph works. Before, it was
   refused with `REPLACE_POSTCONDITION_FAILED`. (#2000)
 - A comment or footnote on a content control that holds only text no longer
@@ -155,9 +158,13 @@ tools, you have nothing to change.
   at another path than Word does (`word/footnotes.xml` and so on). Before,
   an edit to such a note was neither tracked nor listed. The redline has the
   usual paths. Files saved by Word are not affected. (#2013)
-- Tracked edits now work in a document that has a link or a linked picture
-  stored with the target `#bookmark`. Before, every tracked edit was refused
-  with `REVISION_FIDELITY_VIOLATION`, wherever it was. (#2062)
+- `compare` no longer refuses a document in which an earlier author inserted
+  or deleted the whole content of a content control with tracking. Before, it
+  stopped with `PUBLICATION_PROOF_FAILED`, even when the edit was elsewhere or
+  the two documents were the same. One rare case that compared before is now
+  refused, because its redline was wrong: next to such a control, a control
+  that holds only a table loses the table. Rejecting all changes left an extra
+  empty line there (#2075). (#1971)
 
 ## 0.30.0
 
