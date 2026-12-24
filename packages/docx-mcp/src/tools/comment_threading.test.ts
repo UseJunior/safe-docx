@@ -284,4 +284,11 @@ describe('what the save report says about the reference of a reply (#2068)', () 
 
     expect(reply.warnings).toEqual([expect.stringContaining('Word will not show this reply')]);
   });
+
+  test('without tracking, a reply that got no reference does not list the main document', async () => {
+    const { entries } = await replyThenDelete([{ ...root, unanchored: true }], null);
+
+    expect(entries[0]!.parts).not.toContain('word/document.xml');
+    expect(entries[0]!.description).toContain('has no reference to this thread');
+  });
 });

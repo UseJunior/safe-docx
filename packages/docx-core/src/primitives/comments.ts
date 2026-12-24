@@ -518,9 +518,7 @@ export async function addCommentReply(
   const extText = await zip.readTextOrNull(partPaths.commentsExtended);
   const extDoc = extText ? parseXml(extText) : null;
   const thread = resolveCommentThread(commentsDoc, extDoc, parentCommentId);
-  if (repairThreadParaIds(commentsDoc, extDoc, thread) && extDoc) {
-    zip.writeText(partPaths.commentsExtended, serializeXml(extDoc));
-  }
+  const repaired = repairThreadParaIds(commentsDoc, extDoc, thread);
   const parentParaId = findCommentParaId(commentsDoc, parentCommentId)!;
 
   // Allocate ID and add reply comment
@@ -543,6 +541,7 @@ export async function addCommentReply(
   });
   zip.writeText(partPaths.comments, serializeXml(commentsDoc));
 
+  if (repaired && extDoc) zip.writeText(partPaths.commentsExtended, serializeXml(extDoc));
   const referenced = insertReplyReference(documentXml, thread, commentId, ctx);
 
   // Link reply in commentsExtended.xml

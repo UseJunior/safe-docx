@@ -188,6 +188,33 @@ describe('the reference of a comment reply', () => {
 
     expect(references(target.doc)).toEqual([root, answered, reply].map(String));
   });
+
+  test('is tracked together with the one an older reply gets', async () => {
+    const target = await open(BODY);
+    const root = await rootOn(target, 0);
+    const answered = await replyTo(target, root);
+    const run = target.doc.getElementsByTagNameNS(OOXML.W_NS, 'commentReference').item(1)!.parentNode!;
+    run.parentNode!.removeChild(run);
+
+    const reply = await replyTo(target, answered, trackedAs('AI'));
+
+    expect(references(target.doc)).toEqual([`${root}`, `${answered} in ins:AI`, `${reply} in ins:AI`]);
+  });
+
+  test('stays in the paragraph of a text box when the box itself is a tracked insertion', async () => {
+    const target = await open('<w:p><w:ins w:id="90" w:author="Human"><w:r><w:pict><w:txbxContent>'
+      + '<w:p><w:r><w:t>Box</w:t></w:r><w:r><w:commentReference w:id="0"/></w:r></w:p>'
+      + '</w:txbxContent></w:pict></w:r></w:ins></w:p>');
+    await rootOn(target, 0);
+    const paragraph = target.doc.getElementsByTagNameNS(OOXML.W_NS, 'p').item(0)!;
+    paragraph.removeChild(paragraph.lastChild!); // Only the text box refers to the comment.
+
+    await replyTo(target, 0, trackedAs('AI'));
+
+    const box = target.doc.getElementsByTagNameNS(OOXML.W_NS, 'txbxContent').item(0)!;
+    expect(Array.from(box.getElementsByTagNameNS(OOXML.W_NS, 'commentReference')).map((el) => el.getAttribute('w:id')))
+      .toEqual(['0', '1']);
+  });
 });
 
 /**
@@ -245,5 +272,21 @@ describe('the paragraph id of a new comment', () => {
     expect(comments.map(({ id }) => id)).toEqual([root, unrelated]);
     expect(comments[0]!.replies.map(({ id }) => id)).toEqual([reply]);
     expect(comments[0]!.replies[0]!.replies.map(({ id }) => id)).toEqual([added]);
+  });
+
+  test('replaces a zero, and keeps one that two comments share', async () => {
+    const target = await open(BODY);
+    const root = await rootOn(target, 0);
+    await rootOn(target, 1);
+    const ids = await paragraphIds(target.zip);
+    const original = await target.zip.readText('word/comments.xml');
+
+    target.zip.writeText('word/comments.xml', original.replace(ids[0]!, '00000000'));
+    await replyTo(target, root);
+    expectAllowed((await paragraphIds(target.zip))[0]!);
+
+    target.zip.writeText('word/comments.xml', original.replace(ids[0]!, '9ABCDEF0').replace(ids[1]!, '9ABCDEF0'));
+    await replyTo(target, root);
+    expect((await paragraphIds(target.zip)).slice(0, 2)).toEqual(['9ABCDEF0', '9ABCDEF0']);
   });
 });

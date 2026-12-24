@@ -167,14 +167,14 @@ export async function addComment(
       ];
 
       manager.markEdited(session);
-      // The body-story w:commentReference run is wrapped in w:ins (Table A), but
+      // With tracking on, the body-story w:commentReference run is wrapped in w:ins (Table A), but
       // the comment body text, author metadata, and any comment-infrastructure
       // bootstrap are package-mutation side-part writes with no revision wrapper
       // (#122): record them in the non-revision manifest.
       manager.recordNonRevisionChange(session, {
         tool: 'add_comment',
         parts: rootCommentNonRevisionParts(session.doc),
-        description: `Comment ${result.commentId}: body text and author metadata written to comment side parts (${partFileNames(session.doc.getPartPaths().comments, session.doc.getPartPaths().people)}), and w:commentRangeStart/End milestones written to ${session.doc.getPartPaths().document} as structural markers (not revision-wrapped). Comment infrastructure and its content-type/relationship registration are created when the package lacked them. The body-story w:commentReference run is tracked separately as a w:ins revision.`,
+        description: `Comment ${result.commentId}: body text and author metadata written to comment side parts (${partFileNames(session.doc.getPartPaths().comments, session.doc.getPartPaths().people)}), and w:commentRangeStart/End milestones written to ${session.doc.getPartPaths().document} as structural markers (not revision-wrapped). Comment infrastructure and its content-type/relationship registration are created when the package lacked them. ${ctx ? 'The body-story w:commentReference run is tracked separately as a w:ins revision.' : 'The body-story w:commentReference run was written without tracking.'}`,
       });
       return ok(mergeSessionResolutionMetadata({
         comment_id: result.commentId,
