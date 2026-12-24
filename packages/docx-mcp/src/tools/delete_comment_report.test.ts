@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { DocxArchive, OOXML, parseXml } from '@usejunior/docx-core';
 import { buildDocxWithAncillaryParts } from '@usejunior/docx-core/testing';
 import { SessionManager } from '../session/manager.js';
+import { addComment } from './add_comment.js';
 import { deleteComment } from './delete_comment.js';
 
 const W15 = 'http://schemas.microsoft.com/office/word/2012/wordml';
@@ -31,6 +32,20 @@ async function thread(replyMark: boolean): Promise<Buffer> {
   });
 }
 
+/** A document whose only comment (id 0) is on the text of a footnote. */
+async function commentedFootnote(): Promise<Buffer> {
+  const content = (type: string) => `application/vnd.openxmlformats-officedocument.wordprocessingml.${type}+xml`;
+  return buildDocxWithAncillaryParts({
+    bodyXml: '<w:p><w:r><w:t>Text</w:t></w:r><w:r><w:footnoteReference w:id="2"/></w:r></w:p>',
+    sectPrXml: '<w:sectPr/>',
+    relationships: ['comments', 'footnotes'].map((type) => ({ id: `rId${type}`, type: `${OOXML.R_NS}/${type}`, target: `${type}.xml` })),
+    parts: [
+      { path: 'word/comments.xml', contentType: content('comments'), xml: `<w:comments xmlns:w="${OOXML.W_NS}" xmlns:w14="${W14}"><w:comment w:id="0" w:author="Other"><w:p w14:paraId="00000001"><w:r><w:t>note</w:t></w:r></w:p></w:comment></w:comments>` },
+      { path: 'word/footnotes.xml', contentType: content('footnotes'), xml: `<w:footnotes xmlns:w="${OOXML.W_NS}"><w:footnote w:id="2"><w:p><w:r><w:footnoteRef/></w:r><w:commentRangeStart w:id="0"/><w:r><w:t>Foot</w:t></w:r><w:commentRangeEnd w:id="0"/><w:r><w:commentReference w:id="0"/></w:r></w:p></w:footnote></w:footnotes>` },
+    ],
+  });
+}
+
 /**
  * The deletion of a comment is not a tracked change (#2085), so the tool's
  * answer and the save report are the only places that tell the user about it.
@@ -55,16 +70,7 @@ describe('what delete_comment reports', () => {
   test('a comment on footnote text: its marks go, and the footnotes part is named (#2087)', async () => {
     const manager = new SessionManager({ defaultAiAuthor: 'Reviewer' });
     const file = '/virtual/report-footnote.docx';
-    const content = (type: string) => `application/vnd.openxmlformats-officedocument.wordprocessingml.${type}+xml`;
-    const session = await manager.createSession(await buildDocxWithAncillaryParts({
-      bodyXml: '<w:p><w:r><w:t>Text</w:t></w:r><w:r><w:footnoteReference w:id="2"/></w:r></w:p>',
-      sectPrXml: '<w:sectPr/>',
-      relationships: ['comments', 'footnotes'].map((type) => ({ id: `rId${type}`, type: `${OOXML.R_NS}/${type}`, target: `${type}.xml` })),
-      parts: [
-        { path: 'word/comments.xml', contentType: content('comments'), xml: `<w:comments xmlns:w="${OOXML.W_NS}"><w:comment w:id="0" w:author="Other"><w:p><w:r><w:t>note</w:t></w:r></w:p></w:comment></w:comments>` },
-        { path: 'word/footnotes.xml', contentType: content('footnotes'), xml: `<w:footnotes xmlns:w="${OOXML.W_NS}"><w:footnote w:id="2"><w:p><w:r><w:footnoteRef/></w:r><w:commentRangeStart w:id="0"/><w:r><w:t>Foot</w:t></w:r><w:commentRangeEnd w:id="0"/><w:r><w:commentReference w:id="0"/></w:r></w:p></w:footnote></w:footnotes>` },
-      ],
-    }), 'report.docx', file);
+    const session = await manager.createSession(await commentedFootnote(), 'report.docx', file);
 
     expect(await deleteComment(manager, { file_path: file, comment_id: 0 })).toMatchObject({ success: true });
 
@@ -77,4 +83,29 @@ describe('what delete_comment reports', () => {
       .flatMap((name) => Array.from(footnotes.getElementsByTagNameNS(OOXML.W_NS, name)))).toEqual([]);
     await manager.clearAllSessions();
   });
+});
+
+describe('what add_comment reports about a reply to a comment on footnote text (#2070)', () => {
+  for (const defaultAiAuthor of ['Reviewer', null]) {
+    test(defaultAiAuthor ? 'with tracking on, its reference is a tracked insertion' : 'with tracking off, the footnotes part is named', async () => {
+      const manager = new SessionManager({ defaultAiAuthor });
+      const file = `/virtual/reply-${defaultAiAuthor}.docx`;
+      const session = await manager.createSession(await commentedFootnote(), 'reply.docx', file);
+
+      const reply = await addComment(manager, { file_path: file, parent_comment_id: 0, author: 'Reviewer', text: 'Reply.' });
+
+      expect(reply).toMatchObject({ success: true, comment_id: 1 });
+      expect(reply).not.toHaveProperty('warnings');
+      const entry = session.nonRevisionManifest.at(-1)!;
+      expect(entry.parts.includes('word/footnotes.xml')).toBe(defaultAiAuthor === null);
+      expect(entry.parts).not.toContain('word/document.xml');
+      expect(entry.description).toContain(defaultAiAuthor ? 'tracked separately' : 'was written to word/footnotes.xml without tracking');
+      const saved = await DocxArchive.load((await session.doc.toBuffer()).buffer);
+      const footnotes = parseXml(await saved.getFile('word/footnotes.xml') ?? '');
+      const references = Array.from(footnotes.getElementsByTagNameNS(OOXML.W_NS, 'commentReference'));
+      expect(references.map((mark) => mark.getAttribute('w:id'))).toEqual(['0', '1']);
+      expect((references[1]!.parentNode!.parentNode as Element).localName).toBe(defaultAiAuthor ? 'ins' : 'p');
+      await manager.clearAllSessions();
+    });
+  }
 });

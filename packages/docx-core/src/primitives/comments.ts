@@ -544,11 +544,12 @@ export type AddCommentReplyResult = {
   commentId: number;
   parentCommentId: number;
   /**
-   * Set when the main document does not refer to the thread, for example
-   * because it belongs to a footnote. The reply then has no reference either,
-   * and Word does not show it.
+   * The part whose text refers to the reply: the main document, or the notes
+   * part when the thread belongs to a footnote or endnote. `null` when no part
+   * refers to the thread. The reply then has no reference either, and Word
+   * does not show it.
    */
-  withoutReference?: true;
+  referencePart: string | null;
 };
 
 /**
@@ -559,8 +560,9 @@ export type AddCommentReplyResult = {
  * because Word drops a comment that the document does not refer to (#2068).
  * With a revision context that reference is a tracked insertion, as it is for
  * a root comment. Range markers are not needed: Word gives a reply without
- * them the range of its thread. A thread that has no reference in the main
- * document gets none for the reply either; the result then says so.
+ * them the range of its thread. The thread is looked for in the main document
+ * and then in `storyPaths`, by default every note, header and footer. If no
+ * part refers to it, the reply gets no reference; the result then says so.
  *
  * `params.date` (or, failing that, `ctx.date`) stamps `w:date` as it does for
  * root comments. Author and initials always come from `params`.
@@ -572,6 +574,7 @@ export async function addCommentReply(
   zip: DocxZip,
   params: AddCommentReplyParams,
   ctx?: RevisionContext,
+  storyPaths?: readonly string[],
 ): Promise<AddCommentReplyResult> {
   const partPaths = await resolveDocxPartPaths(zip);
   const { parentCommentId, author, text, initials } = params;
@@ -611,7 +614,11 @@ export async function addCommentReply(
   zip.writeText(partPaths.comments, serializeXml(commentsDoc));
 
   if (repaired && extDoc) zip.writeText(partPaths.commentsExtended, serializeXml(extDoc));
-  const referenced = insertReplyReference(documentXml, thread, commentId, ctx);
+  const referencePart = insertReplyReference(documentXml, thread, commentId, ctx)
+    ? partPaths.document
+    : await insertSideStoryReplyReference(
+      zip, storyPaths ?? await enumerateSelectedRevisionStoryPartPaths(zip), thread, commentId, ctx,
+    );
 
   // Link reply in commentsExtended.xml
   await linkReplyInCommentsExtended(zip, replyParaId, parentParaId);
@@ -622,7 +629,7 @@ export async function addCommentReply(
   // Add author to people.xml
   await ensureAuthorInPeople(zip, author);
 
-  return { commentId, parentCommentId, ...(referenced ? {} : { withoutReference: true }) };
+  return { commentId, parentCommentId, referencePart };
 }
 
 type CommentThread = {
@@ -686,7 +693,7 @@ function repairThreadParaIds(commentsDoc: Document, extDoc: Document | null, thr
 
 /**
  * The run after which a new reference of the thread goes: the last one in the
- * main document that refers to it. Word reads the `mc:Choice` copy of a text
+ * story that refers to it. Word reads the `mc:Choice` copy of a text
  * box, so references in the `mc:Fallback` copy do not count.
  */
 function lastThreadReferenceRun(references: readonly Element[], threadIds: ReadonlySet<number>): Element | undefined {
@@ -713,15 +720,15 @@ function lastThreadReferenceRun(references: readonly Element[], threadIds: Reado
  * that each author's change can be accepted by itself and a reply does not go
  * away with another author's rejected comment.
  *
- * Returns whether the main document refers to the reply.
+ * Returns whether the story refers to the reply.
  */
 function insertReplyReference(
-  documentXml: Document,
+  story: Document,
   thread: CommentThread,
   commentId: number,
   ctx?: RevisionContext,
 ): boolean {
-  const references = Array.from(documentXml.getElementsByTagNameNS(OOXML.W_NS, W.commentReference));
+  const references = Array.from(story.getElementsByTagNameNS(OOXML.W_NS, W.commentReference));
   let anchor = lastThreadReferenceRun(references, thread.ids);
   if (!anchor) return false;
   for (let node = anchor.parentNode as Element; node && !isW(node, W.p); node = node.parentNode as Element) {
@@ -730,9 +737,9 @@ function insertReplyReference(
 
   const referenced = new Set(references.map(getCommentMarkerId));
   for (const id of [...thread.lineage.filter((ancestor) => !referenced.has(ancestor)), commentId]) {
-    let reference = createCommentReference(documentXml, id);
+    let reference = createCommentReference(story, id);
     if (ctx) {
-      const insertion = createRevisionContainer(documentXml, 'ins', ctx);
+      const insertion = createRevisionContainer(story, 'ins', ctx);
       insertion.appendChild(reference);
       reference = insertion;
     }
@@ -740,6 +747,31 @@ function insertReplyReference(
     anchor = reference;
   }
   return true;
+}
+
+/**
+ * Refer to a reply in the side story that refers to its thread, such as the
+ * footnotes. Returns the part, or `null` if there is none. The glossary
+ * document has comments and ids of its own, so it is left alone.
+ */
+async function insertSideStoryReplyReference(
+  zip: DocxZip,
+  storyPaths: readonly string[],
+  thread: CommentThread,
+  commentId: number,
+  ctx?: RevisionContext,
+): Promise<string | null> {
+  const { glossary } = await resolveDocxPartPaths(zip);
+  for (const partPath of storyPaths) {
+    if (partPath === glossary) continue;
+    const xml = await zip.readTextOrNull(partPath);
+    if (!xml?.includes(W.commentReference)) continue;
+    const story = parseXml(xml);
+    if (!insertReplyReference(story, thread, commentId, ctx)) continue;
+    zip.writeText(partPath, serializeXml(story));
+    return partPath;
+  }
+  return null;
 }
 
 /**

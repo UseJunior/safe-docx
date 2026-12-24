@@ -23,7 +23,8 @@ import { commentTouchedContext, partFileNames, replyCommentNonRevisionParts, roo
 // w:commentReference run is wrapped in w:ins like a root comment's, so its
 // non-revision writes are the side parts only (comments text +
 // commentsExtended graph + people). Without tracking, that run is a
-// non-revision write to the main document part too.
+// non-revision write too, to the part that refers to the thread: the main
+// document, or the notes part for a comment in a footnote or endnote.
 
 export async function addComment(
   manager: SessionManager,
@@ -64,23 +65,23 @@ export async function addComment(
 
         const result = await mutate(session.doc, ctx);
         manager.markEdited(session);
-        // The reply's body reference is tracked as w:ins when tracking is on.
+        // The reply's reference is tracked as w:ins when tracking is on.
         // Its text, author and thread link are side-part metadata (#122).
-        const documentPart = session.doc.getPartPaths().document;
-        const referenceNote = result.withoutReference
-          ? `${documentPart} has no reference to this thread, so the reply got none.`
+        const { referencePart } = result;
+        const referenceNote = referencePart === null
+          ? 'No part of the document has a reference to this thread, so the reply got none.'
           : ctx
             ? 'The w:commentReference run that Word needs for the reply is tracked separately as a w:ins revision.'
-            : `The w:commentReference run that Word needs for the reply was written to ${documentPart} without tracking.`;
+            : `The w:commentReference run that Word needs for the reply was written to ${referencePart} without tracking.`;
         const warnings = [
           ...revisionPreflight.warnings,
-          ...(result.withoutReference
-            ? ['Word will not show this reply. The comment it answers has no reference in the main text, for example because it is in a footnote.']
+          ...(referencePart === null
+            ? ['Word will not show this reply. The document has no reference to the comment it answers.']
             : []),
         ];
         manager.recordNonRevisionChange(session, {
           tool: 'add_comment',
-          parts: replyCommentNonRevisionParts(session.doc, !ctx && !result.withoutReference),
+          parts: replyCommentNonRevisionParts(session.doc, ctx ? null : referencePart),
           description: `Threaded reply to comment ${parentCommentId} written to comment side-story parts (${partFileNames(session.doc.getPartPaths().comments, session.doc.getPartPaths().commentsExtended, session.doc.getPartPaths().people)}). ${referenceNote}`,
         });
         return ok(mergeSessionResolutionMetadata({

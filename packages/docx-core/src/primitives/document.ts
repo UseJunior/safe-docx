@@ -2001,7 +2001,8 @@ export class DocxDocument {
    * Add a threaded reply to an existing comment.
    *
    * Bootstraps comment parts if missing (idempotent).
-   * Returns the allocated comment ID and parent ID.
+   * Returns the allocated comment ID, the parent ID and the part that refers
+   * to the reply.
    */
   async addCommentReply(params: {
     parentCommentId: number;
@@ -2021,8 +2022,9 @@ export class DocxDocument {
       initials: params.initials,
       body: params.body,
       date: params.date,
-    }, ctx);
+    }, ctx, await this.getSelectedRevisionStoryPartPaths());
 
+    if (result.referencePart) await this.reloadFootnotesIfIn([result.referencePart]);
     this.markMutated();
     return result;
   }

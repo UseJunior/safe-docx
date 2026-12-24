@@ -67,12 +67,12 @@ export function rootCommentNonRevisionParts(doc: DocxDocument): string[] {
 
 /**
  * Non-revision parts a threaded reply changes: the comment side parts, and
- * the main document when the reply's reference is written without tracking.
+ * the part that got the reply's reference when that is written without tracking.
  */
-export function replyCommentNonRevisionParts(doc: DocxDocument, untrackedReference: boolean): string[] {
+export function replyCommentNonRevisionParts(doc: DocxDocument, untrackedReferencePart: string | null): string[] {
   const paths = doc.getPartPaths();
   const sideParts = [paths.comments, paths.commentsExtended, paths.people];
-  return untrackedReference ? [paths.document, ...sideParts] : sideParts;
+  return untrackedReferencePart === null ? sideParts : [untrackedReferencePart, ...sideParts];
 }
 
 /**

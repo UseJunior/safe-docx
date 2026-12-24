@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { buildDocxWithAncillaryParts } from '../testing/ooxml-fixtures.js';
+import { createRevisionContext, createRevisionIdState } from '../revisions/emit.js';
 import { DocxDocument } from './document.js';
 import { OOXML } from './namespaces.js';
 import { parseXml } from './xml.js';
@@ -13,10 +14,10 @@ let nextRevision = 900;
 const deletion = (author: string, content: string) =>
   `<w:del w:id="${nextRevision++}" w:author="${author}" w:date="2026-01-01T00:00:00Z">${content}</w:del>`;
 
-type Stories = { body?: string; footnote?: string; header?: string };
+type Stories = { body?: string; footnote?: string; endnote?: string; header?: string };
 
-/** A document with a footnote, a header and a glossary document; comment 1 is a reply to comment 0. */
-async function open({ body = '', footnote = '', header = '' }: Stories, comments: number[]): Promise<DocxDocument> {
+/** A document with a footnote, a header, a glossary document and, if `endnote` is given, an endnote; comment 1 is a reply to comment 0. */
+async function open({ body = '', footnote = '', endnote, header = '' }: Stories, comments: number[]): Promise<DocxDocument> {
   const part = (name: string, element: string, content: string, type = name) => ({
     path: `word/${name}.xml`,
     contentType: `${CONTENT_TYPE}.${type}+xml`,
@@ -24,15 +25,17 @@ async function open({ body = '', footnote = '', header = '' }: Stories, comments
   });
   const paraId = (id: number) => `1000000${id}`;
   return DocxDocument.load(await buildDocxWithAncillaryParts({
-    bodyXml: `<w:p>${run('Body')}<w:r><w:footnoteReference w:id="2"/></w:r></w:p><w:p>${run('Last')}${body}</w:p>`,
+    bodyXml: `<w:p>${run('Body')}<w:r><w:footnoteReference w:id="2"/></w:r>${endnote === undefined ? '' : '<w:r><w:endnoteReference w:id="2"/></w:r>'}</w:p><w:p>${run('Last')}${body}</w:p>`,
     sectPrXml: '<w:sectPr><w:headerReference w:type="default" r:id="rIdheader1"/></w:sectPr>',
     relationships: [
-      ...[['footnotes', 'footnotes'], ['header1', 'header'], ['comments', 'comments'], ['glossary', 'glossaryDocument']]
+      ...[['footnotes', 'footnotes'], ['header1', 'header'], ['comments', 'comments'], ['glossary', 'glossaryDocument'],
+        ...(endnote === undefined ? [] : [['endnotes', 'endnotes']])]
         .map(([target, type]) => ({ id: `rId${target}`, type: `${OOXML.R_NS}/${type}`, target: `${target}.xml` })),
       { id: 'rIdE', type: 'http://schemas.microsoft.com/office/2011/relationships/commentsExtended', target: 'commentsExtended.xml' },
     ],
     parts: [
       part('footnotes', 'footnotes', `<w:footnote w:id="2"><w:p><w:r><w:footnoteRef/></w:r>${run('Note')}${footnote}</w:p></w:footnote>`),
+      ...(endnote === undefined ? [] : [part('endnotes', 'endnotes', `<w:endnote w:id="2"><w:p><w:r><w:endnoteRef/></w:r>${run('Note')}${endnote}</w:p></w:endnote>`)]),
       part('header1', 'hdr', `<w:p>${run('Header')}${header}</w:p>`, 'header'),
       part('glossary', 'glossaryDocument', `<w:docParts><w:docPart><w:docPartBody><w:p>${commented(0)}</w:p></w:docPartBody></w:docPart></w:docParts>`, 'document.glossary'),
       part('comments', 'comments', comments.map((id) =>
@@ -51,7 +54,8 @@ async function open({ body = '', footnote = '', header = '' }: Stories, comments
 async function marks(document: DocxDocument): Promise<Record<string, string>> {
   const zip = await DocxZip.load((await document.toBuffer({ cleanBookmarks: true })).buffer);
   const found: Record<string, string> = {};
-  for (const name of ['document', 'footnotes', 'header1', 'glossary']) {
+  for (const name of ['document', 'footnotes', 'endnotes', 'header1', 'glossary']) {
+    if (!zip.hasFile(`word/${name}.xml`)) continue;
     const elements = Array.from(parseXml(await zip.readText(`word/${name}.xml`)).getElementsByTagNameNS(OOXML.W_NS, '*'));
     found[name] = elements.flatMap((element) => {
       const id = element.getAttribute('w:id');
@@ -158,5 +162,61 @@ describe('a new comment never gets the id of a mark that is still in the file (#
     document.insertParagraphBookmarks('test');
     const paragraphId = document.readParagraphs().paragraphs[0]!.id;
     expect((await document.addComment({ paragraphId, author: 'Ann', text: 'New' })).commentId).toBe(1);
+  });
+});
+
+/**
+ * Word drops a comment that no part refers to, so a reply needs a reference
+ * where its thread has one.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
+ * @see https://github.com/UseJunior/safe-docx/issues/2070
+ */
+describe('the reference of a reply to a comment in a note', () => {
+  const tracked = () => createRevisionContext({ author: 'AI', date: '2026-01-01T00:00:00Z', idState: createRevisionIdState() });
+  const reply = (document: DocxDocument, ctx?: ReturnType<typeof tracked>) =>
+    document.addCommentReply({ parentCommentId: 0, author: 'Bob', text: 'Reply' }, ctx);
+
+  for (const [story, part] of [['footnote', 'footnotes'], ['endnote', 'endnotes']] as const) {
+    test(`stands after the last one of its thread: ${story}`, async () => {
+      const document = await open({ [story]: commented(0) }, [0]);
+      expect((await reply(document)).referencePart).toBe(`word/${part}.xml`);
+      await reply(document);
+      expect(await marks(document)).toMatchObject({ document: '', [part]: '[0 0] R0 R1 R2', header1: '', glossary: GLOSSARY });
+    });
+
+    test(`goes with the reply when it was tracked and is rejected, and stays when it is accepted: ${story}`, async () => {
+      for (const [resolve, expected] of [['rejectChanges', '[0 0] R0'], ['acceptChanges', '[0 0] R0 R1']] as const) {
+        const document = await open({ [story]: commented(0) }, [0]);
+        await reply(document, tracked());
+        await document[resolve]();
+        expect((await marks(document))[part]).toBe(expected);
+        expect((await document.getComments())[0]!.replies).toHaveLength(resolve === 'acceptChanges' ? 1 : 0);
+      }
+    });
+  }
+
+  test('comes with one for the older reply it answers', async () => {
+    const document = await open({ footnote: commented(0) }, [0, 1]);
+    await document.addCommentReply({ parentCommentId: 1, author: 'Bob', text: 'Reply' });
+    expect((await marks(document)).footnotes).toBe('[0 0] R0 R1 R2');
+  });
+
+  test('is also in the footnotes that the document holds in memory', async () => {
+    const document = await open({ footnote: commented(0) }, [0]);
+    await reply(document);
+    expect((await document.getRevisionFidelityParts())['word/footnotes.xml']).toContain('<w:commentReference w:id="1"/>');
+  });
+
+  test('stays out of the notes when the main text refers to the thread', async () => {
+    const document = await open({ body: commented(0), footnote: commented(2) }, [0, 2]);
+    expect((await reply(document)).referencePart).toBe('word/document.xml');
+    expect(await marks(document)).toMatchObject({ document: '[0 0] R0 R3', footnotes: '[2 2] R2' });
+  });
+
+  test('is left out when only the glossary document has a mark with that id', async () => {
+    const document = await open({}, [0]);
+    expect((await reply(document)).referencePart).toBeNull();
+    expect(await marks(document)).toEqual({ document: '', footnotes: '', header1: '', glossary: GLOSSARY });
   });
 });

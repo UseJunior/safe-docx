@@ -84,9 +84,11 @@ tools, you have nothing to change.
   puts a reference of its own in the paragraph, as a tracked insertion when
   tracking is on. New comments also get only ids that Word accepts. A reply
   from an earlier version is still in the file until Word saves it. It gets
-  its reference when you answer it. A reply to a comment in a footnote still
-  does not show in Word (#2070): `add_comment` returns a warning, and
-  `addCommentReply` returns `withoutReference: true`. (#2068)
+  its reference when you answer it. A reply to a comment in a footnote or
+  endnote gets its reference in that note. `addCommentReply` returns the part
+  with the reference as `referencePart`. If the document does not refer to the
+  answered comment at all, that is `null`, and `add_comment` returns a
+  warning. (#2068, #2070)
 - `delete_comment` now also removes the comment's marks from footnotes,
   endnotes, headers and footers, and the save report names those parts.
   Before, they stayed, and the report only said that the main document was

@@ -121,7 +121,7 @@ describe('the reference of a comment reply', () => {
 
     const result = await addCommentReply(target.doc, target.zip, { parentCommentId: root, author: 'Bob', text: 'Reply' });
 
-    expect(result.withoutReference).toBe(true);
+    expect(result.referencePart).toBeNull();
     expect(references(target.doc)).toEqual([]);
     expect((await getComments(target.zip, target.doc))[0]!.replies).toHaveLength(1);
   });

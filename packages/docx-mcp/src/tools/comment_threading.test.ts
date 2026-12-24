@@ -291,6 +291,6 @@ describe('what the save report says about the reference of a reply (#2068)', () 
     const { entries } = await replyThenDelete([{ ...root, unanchored: true }], null);
 
     expect(entries[0]!.parts).not.toContain('word/document.xml');
-    expect(entries[0]!.description).toContain('has no reference to this thread');
+    expect(entries[0]!.description).toContain('No part of the document has a reference to this thread');
   });
 });
