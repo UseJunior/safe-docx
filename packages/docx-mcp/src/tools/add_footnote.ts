@@ -2,7 +2,7 @@ import { SessionManager, getRevisionContextForSession } from '../session/manager
 import { errorCode, errorMessage } from "../error_utils.js";
 import { resolveSessionForTool, mergeSessionResolutionMetadata } from './session_resolution.js';
 import { ok, err, type ToolResponse } from './types.js';
-import { DocxDocument } from '@usejunior/docx-core';
+import { DocxDocument, SafeDocxError } from '@usejunior/docx-core';
 import type { RevisionContext } from '@usejunior/docx-core/revisions';
 import { preflightAiRevisionMutation } from './ai_revision_guard.js';
 import { footnoteNonRevisionParts, footnoteTouchedContext } from './touched_parts.js';
@@ -79,6 +79,7 @@ export async function addFootnote(
         file_path: manager.normalizePath(session.originalPath),
       }, metadata));
     } catch (e: unknown) {
+      if (e instanceof SafeDocxError) return err(e.code, e.message, e.hint);
       const msg = errorMessage(e);
       if (msg.includes('not found in paragraph')) {
         return err('TEXT_NOT_FOUND', msg, 'Verify after_text is present in the target paragraph.');

@@ -341,6 +341,9 @@ export async function projectAnnotations(buffer: Buffer, ir: MarkdocEditIR, requ
       author: annotation.author ?? 'Markdoc', initials: annotation.initials, date,
       text: flatText(annotation), body: mergedBody(annotation, rule?.bodyStyle),
     }, revisionCtx);
+    if (result.widenedToContentControl) {
+      warnings.push(`${annotation.id}: The comment was placed ${anchor.kind === 'point' ? 'after' : 'around'} a whole content control instead of in its text: the control holds only text, and Word does not accept a comment inside it.`);
+    }
     commentIds.set(annotation.id, result.commentId);
   }
   const output = (await document.toBuffer({ cleanBookmarks: false })).buffer;

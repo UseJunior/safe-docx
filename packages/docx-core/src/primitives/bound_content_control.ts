@@ -17,6 +17,12 @@ function wordValue(element: Element | null, name: string): string | null {
   return element?.getAttributeNS(OOXML.W_NS, name) || element?.getAttribute(`w:${name}`) || null;
 }
 
+/** The binding that fills the control's text, or null. A repeating section binds its number of items instead. */
+export function dataBindingOf(properties: Element): Element | null {
+  if (childElement(properties, [W15_NS], 'repeatingSection')) return null;
+  return childElement(properties, [OOXML.W_NS, W15_NS], 'dataBinding');
+}
+
 /**
  * The properties and binding of the nearest enclosing control whose text Word
  * takes from custom XML, or null.
@@ -45,8 +51,8 @@ function findDataBoundControl(container: Node | null): { properties: Element; bi
     const control = node as Element;
     if (control.namespaceURI !== OOXML.W_NS || control.localName !== 'sdt') continue;
     const properties = childElement(control, [OOXML.W_NS], 'sdtPr');
-    const binding = properties && childElement(properties, [OOXML.W_NS, W15_NS], 'dataBinding');
-    if (properties && binding && !childElement(properties, [W15_NS], 'repeatingSection')) return { properties, binding };
+    const binding = properties && dataBindingOf(properties);
+    if (properties && binding) return { properties, binding };
   }
   return null;
 }
