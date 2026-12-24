@@ -25,9 +25,11 @@ import { SafeDocxError } from './errors.js';
 import { assertParagraphAcceptsReference, findTextOnlyControlInParagraph } from './text_only_control.js';
 import {
   createRevisionContainer,
+  createRevisionContext,
   type RevisionContext,
 } from '../revisions/emit.js';
-import { enumerateSelectedRevisionStoryPartPaths } from '../revisions/parts.js';
+import { inferStartingRevisionIdState } from '../revisions/ids.js';
+import { enumerateSelectedRevisionStoryPartPaths, getSidePartRevisionSeedDocs } from '../revisions/parts.js';
 
 // ── Relationship types ──────────────────────────────────────────────────
 
@@ -296,10 +298,66 @@ function findUniqueRevision(documentXml: Document, locator: TrackedRevisionLocat
   return matches[0]!;
 }
 
-function assertRevisionAcceptsReference(revision: Element): void {
-  let paragraph: Node | null = revision;
+function paragraphOf(node: Node): Element | null {
+  let paragraph: Node | null = node;
   while (paragraph && !(paragraph.nodeType === 1 && isW(paragraph as Element, W.p))) paragraph = paragraph.parentNode;
-  if (paragraph) assertParagraphAcceptsReference(paragraph as Element);
+  return paragraph as Element | null;
+}
+
+function assertRevisionAcceptsReference(revision: Element): void {
+  const paragraph = paragraphOf(revision);
+  if (paragraph) assertParagraphAcceptsReference(paragraph);
+}
+
+function isInsertedIn(paragraph: Element, node: Node): boolean {
+  for (let parent = node.parentNode; parent && parent !== paragraph; parent = parent.parentNode) {
+    if (isW(parent as Element, 'ins')) return true;
+  }
+  return false;
+}
+
+/**
+ * The tracked insertion of the paragraph's mark, if the paragraph is inserted
+ * as a whole. One that holds kept text beside an inserted mark was split.
+ */
+function wholeParagraphInsertion(paragraph: Element): Element | null {
+  const pPr = getFirstChild(paragraph, OOXML.W_NS, W.pPr);
+  const rPr = pPr && getFirstChild(pPr, OOXML.W_NS, W.rPr);
+  const insertion = rPr && getFirstChild(rPr, OOXML.W_NS, 'ins');
+  if (!insertion) return null;
+  return Array.from(paragraph.getElementsByTagNameNS('*', 'r')).every((run) => isInsertedIn(paragraph, run)) ? insertion : null;
+}
+
+/** Number new revisions apart from those in every part: the parts share one series. */
+async function packageRevisionIdState(zip: DocxZip, documentXml: Document): Promise<RevisionContext['idState']> {
+  const { styles, numbering } = await resolveDocxPartPaths(zip);
+  const definitions: Document[] = [];
+  for (const path of [styles, numbering]) {
+    const xml = await zip.readTextOrNull(path);
+    if (xml) definitions.push(parseXml(xml));
+  }
+  return inferStartingRevisionIdState(documentXml, ...await getSidePartRevisionSeedDocs(zip), ...definitions);
+}
+
+/** The reference to a comment, inserted with its paragraph if that is new. */
+async function trackedRangeReference(
+  documentXml: Document,
+  commentId: number,
+  endAnchor: Element,
+  idState: () => Promise<RevisionContext['idState']>,
+): Promise<Element> {
+  const reference = createCommentReference(documentXml, commentId);
+  const paragraph = paragraphOf(endAnchor);
+  const insertion = paragraph && !isInsertedIn(paragraph, endAnchor) ? wholeParagraphInsertion(paragraph) : null;
+  if (!insertion) return reference;
+  const attribute = (name: string) => getAttributeSafe(insertion, OOXML.W_NS, name, 'w', { bareFallback: false });
+  const wrapper = createRevisionContainer(documentXml, 'ins', createRevisionContext({
+    author: attribute('author') ?? '',
+    date: attribute('date'),
+    idState: await idState(),
+  }));
+  wrapper.appendChild(reference);
+  return wrapper;
 }
 
 function createCommentReference(documentXml: Document, commentId: number): Element {
@@ -317,12 +375,18 @@ function createCommentReference(documentXml: Document, commentId: number): Eleme
 
 /**
  * Materialize root comments around an OOXML tracked-revision range. Markers
- * are placed immediately outside the identified revision containers so
- * accept/reject keeps a balanced annotation and naturally collapses it when
- * that revision's text is removed. A revision inside a content control that
+ * are placed immediately outside the identified revision containers so that
+ * the annotation of an edit in a kept paragraph stays balanced, and collapses
+ * when that revision's text is removed. A revision inside a content control that
  * holds only text gets its markers around the whole control instead. When such
  * a control wraps the whole end paragraph, the comment is refused. A comment
  * may start in a wrapped paragraph: Word for Mac opens and saves that file.
+ *
+ * When the range ends in a paragraph that is inserted as a whole, the
+ * comment's reference is inserted with it, in the same author's name. Left
+ * untracked, it is content that Reject All must keep, and the paragraph with
+ * it (#2078). Rejecting then removes the reference. The comment's text stays
+ * in the comments part.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.4.2
  * @see https://github.com/UseJunior/safe-docx/issues/860
@@ -338,6 +402,8 @@ export async function addTrackedRangeComments(
   const documentXml = parseXml(await zip.readText(partPaths.document));
   const commentsDoc = parseXml(await zip.readText(partPaths.comments));
   const marked = await markedCommentIds(documentXml, zip);
+  let revisionIds: RevisionContext['idState'] | undefined;
+  const idState = async () => (revisionIds ??= await packageRevisionIdState(zip, documentXml));
 
   for (const params of comments) {
     const startRevision = findUniqueRevision(documentXml, params.startRevision);
@@ -362,7 +428,8 @@ export async function addTrackedRangeComments(
     const endAnchor = findTextOnlyControlInParagraph(endRevision) ?? endRevision;
     startAnchor.parentNode!.insertBefore(rangeStart, startAnchor);
     endAnchor.parentNode!.insertBefore(rangeEnd, endAnchor.nextSibling);
-    endAnchor.parentNode!.insertBefore(createCommentReference(documentXml, commentId), rangeEnd.nextSibling);
+    const reference = await trackedRangeReference(documentXml, commentId, endAnchor, idState);
+    endAnchor.parentNode!.insertBefore(reference, rangeEnd.nextSibling);
 
     addCommentElement(commentsDoc, {
       id: commentId,
