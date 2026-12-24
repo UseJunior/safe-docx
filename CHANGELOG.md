@@ -123,6 +123,13 @@ tools, you have nothing to change.
   both sides, and a footnote could land after the wrong word. (#2000)
 - An edit next to an emoji in the same paragraph works. Before, it was
   refused with `REPLACE_POSTCONDITION_FAILED`. (#2000)
+- A comment or footnote on a content control that holds only text no longer
+  makes Word report the file as unreadable. This applies to plain-text,
+  date, combo box, drop-down list and data-bound controls. The comment or
+  footnote mark now goes beside the control. A comment on part of the text
+  covers the whole control, and `add_comment` returns a warning. A footnote
+  in the middle of the text, or either one in a paragraph that such a
+  control wraps, fails with `UNSUPPORTED_EDIT`. (#2044)
 
 ## 0.30.0
 

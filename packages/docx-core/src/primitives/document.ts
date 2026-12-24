@@ -33,6 +33,7 @@ import {
   type BookmarkReservation,
 } from './bookmarks.js';
 import { assertOutsideDataBoundControl } from './bound_content_control.js';
+import { assertParagraphAcceptsReference } from './text_only_control.js';
 import { formatParagraphTextRange, getParagraphRuns, getParagraphText, replaceParagraphTextRange, type ReplacementControls, type ReplacementPart, type TextRangeRunFormat } from './text.js';
 import {
   createRevisionContainer,
@@ -1898,6 +1899,7 @@ export class DocxDocument {
     const p = findParagraphByBookmarkId(this.documentXml, params.paragraphId);
     if (!p) throw new Error(`Paragraph not found: ${params.paragraphId}`);
 
+    assertParagraphAcceptsReference(p);
     await bootstrapCommentParts(this.zip);
     await this.refreshPartPaths();
     const result = await addCommentImpl(this.documentXml, this.zip, {
@@ -2161,6 +2163,7 @@ export class DocxDocument {
     const p = findParagraphByBookmarkId(this.documentXml, params.paragraphId);
     if (!p) throw new Error(`Paragraph not found: ${params.paragraphId}`);
 
+    assertParagraphAcceptsReference(p);
     await bootstrapFootnoteParts(this.zip);
     await this.refreshPartPaths();
     const result = await addFootnoteImpl(this.documentXml, this.zip, {
