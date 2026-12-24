@@ -4,11 +4,11 @@ import path from 'node:path';
 import { expect, test } from 'vitest';
 import { buildSyntheticDocx } from '@usejunior/docx-core/testing';
 import { SessionManager, getRevisionContextForSession } from '../session/manager.js';
-import { preflightAiRevisionMutation } from './ai_revision_guard.js';
+import { applySessionEdit } from './ai_revision_guard.js';
 import { compareDocuments_tool } from './compare_documents.js';
 import { ok } from './types.js';
 import { fileURLToPath } from 'node:url';
-test('discards a non-reversible preview before session publication', async () => {
+test('discards a non-reversible edit before session publication', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(),'fidelity-edit-'));
   const manager = new SessionManager({defaultAiAuthor:'Guard'});
   try {
@@ -19,18 +19,42 @@ test('discards a non-reversible preview before session publication', async () =>
     const id = doc.readParagraphs().paragraphs[0]!.id;
     const response = await manager.mutateSession(session,async candidate => {
       const ctx = await getRevisionContextForSession(candidate);
-      const check = await preflightAiRevisionMutation(candidate,ctx,preview => {
+      const checked = await applySessionEdit(candidate,ctx,copy => {
         // Deliberately broken emitter: changes text without a reversible revision wrapper.
-        preview.replaceText({targetParagraphId:id,findText:'Before',replaceText:'After'});
+        copy.replaceText({targetParagraphId:id,findText:'Before',replaceText:'After'});
       });
-      if (check.blocked) return check.blocked;
-      candidate.doc.replaceText({targetParagraphId:id,findText:'Before',replaceText:'After'});
-      return ok();
+      return checked.blocked ?? ok();
     });
     expect(response).toMatchObject({success:false,error:{code:'REVISION_FIDELITY_VIOLATION'},diagnostics:expect.arrayContaining([expect.objectContaining({side:'reject'})])});
     expect(session.doc).toBe(doc); expect(session.revisionIdState).toBe(ids); expect(session.editRevision).toBe(0);
     expect(session.doc.readParagraphs().paragraphs[0]!.text).toBe('Before');
     expect(await fs.readFile(input)).toEqual(source);
+  } finally { await manager.clearAllSessions(); await fs.rm(dir,{recursive:true,force:true}); }
+});
+
+/** @see https://github.com/UseJunior/safe-docx/issues/1956 */
+test('publishes the tracked copy that passed the check, after two runs of the edit', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(),'fidelity-publish-'));
+  const manager = new SessionManager({defaultAiAuthor:'Guard'});
+  try {
+    const source = await buildSyntheticDocx({paragraphs:['Before']});
+    const input = path.join(dir,'input.docx'); await fs.writeFile(input,source);
+    const session = await manager.createSession(source,'input.docx',input);
+    const id = session.doc.readParagraphs().paragraphs[0]!.id;
+    const runs: Array<{ doc: unknown; tracked: boolean }> = [];
+    const response = await manager.mutateSession(session,async candidate => {
+      const ctx = await getRevisionContextForSession(candidate);
+      const checked = await applySessionEdit(candidate,ctx,(copy,activeCtx) => {
+        runs.push({ doc: copy, tracked: !!activeCtx });
+        copy.replaceText({targetParagraphId:id,findText:'Before',replaceText:'After'},activeCtx);
+        return runs.length;
+      });
+      if (checked.blocked) return checked.blocked;
+      return ok({ run: checked.result });
+    });
+    expect(response).toMatchObject({success:true,run:1});
+    expect(runs.map(run => run.tracked)).toEqual([true,false]);
+    expect(session.doc).toBe(runs[0]!.doc);
   } finally { await manager.clearAllSessions(); await fs.rm(dir,{recursive:true,force:true}); }
 });
 

@@ -15,7 +15,7 @@ import { errorMessage } from "../error_utils.js";
 import { err, ok, type ToolResponse } from './types.js';
 import { RESULT_PREVIEW_CHARS, previewText } from './preview.js';
 import { mergeSessionResolutionMetadata, resolveSessionForTool } from './session_resolution.js';
-import { preflightAiRevisionMutation } from './ai_revision_guard.js';
+import { applySessionEdit } from './ai_revision_guard.js';
 import { findHeaderFooterPartForParagraph, insertHeaderFooterParagraph } from './header_footer_edit.js';
 import {
   splitTaggedText,
@@ -140,9 +140,8 @@ function failed(code: string, message: string): InsertParagraphPlan {
 /**
  * Resolve an insert_paragraph request against `doc` (anchor, style source,
  * hyperlink stripping, paragraph splitting, tag parsing) and build the
- * mutation that applies it. The tool runs the mutation on the session
- * document; batch_edit's dry runs run the same plan on a copy, so both apply
- * identical insertion semantics (issue #1478). Body paragraphs only: the tool
+ * mutation that applies it. insert_paragraph and batch_edit run the same plan,
+ * so both apply identical insertion semantics (issue #1478). Body paragraphs only: the tool
  * routes header/footer anchors before planning.
  */
 function planInsertParagraph(doc: DocxDocument, params: InsertParagraphParams): InsertParagraphPlan {
@@ -232,22 +231,48 @@ function planInsertParagraph(doc: DocxDocument, params: InsertParagraphParams): 
   return { ok: true, positionUpper, inputText, plainParagraphs, structuralWarnings, mutate };
 }
 
+/** The success response's fields for the insertion itself, without the session's. */
+function insertParagraphFields(
+  params: InsertParagraphParams,
+  plan: Extract<InsertParagraphPlan, { ok: true }>,
+  result: ReturnType<DocxDocument['insertParagraph']>,
+  checkWarnings: string[],
+): Record<string, unknown> {
+  const { inputText, plainParagraphs, positionUpper, structuralWarnings } = plan;
+  const warnings = [...checkWarnings, ...collectUnknownMarkupTagWarnings(inputText)];
+  return {
+    anchor_paragraph_id: params.positional_anchor_node_id,
+    new_paragraph_id: result.newParagraphId,
+    new_paragraph_ids: result.newParagraphIds,
+    position: positionUpper,
+    inserted_text: previewText(plainParagraphs.join('\n\n'), RESULT_PREVIEW_CHARS),
+    ...(structuralWarnings.length > 0 ? { structural_warnings: structuralWarnings } : {}),
+    ...(result.styleSourceFallback
+      ? { style_source_warning: `style_source_id '${params.style_source_id}' not found; fell back to anchor paragraph formatting.` }
+      : {}),
+    ...(warnings.length > 0 ? { warnings } : {}),
+  };
+}
+
 /**
- * Apply an insert_paragraph request to a body paragraph outside any session,
- * with the tool's exact semantics. batch_edit uses it to dry-run a batch on a
- * copy. Throws when the request does not apply.
+ * Apply an insert_paragraph request to a body paragraph of `doc`, with the
+ * tool's exact semantics. batch_edit runs its steps with it. Returns the
+ * tool's response without the session's fields; throws where the tool's edit
+ * does.
  */
-export function applyInsertParagraphToDocument(
+export function insertParagraphInDocument(
   doc: DocxDocument,
   params: InsertParagraphParams,
   ctx: RevisionContext | undefined,
-): void {
+): ToolResponse {
   const plan = planInsertParagraph(doc, params);
-  if (!plan.ok) {
-    const error = (plan.response as { error?: { code?: string; message?: string } }).error;
-    throw new Error(`${error?.code ?? 'INSERT_ERROR'}: ${error?.message ?? 'insert_paragraph could not be applied'}`);
-  }
-  plan.mutate(doc, ctx);
+  return plan.ok ? ok(insertParagraphFields(params, plan, plan.mutate(doc, ctx), [])) : plan.response;
+}
+
+/** The tool's response to an error its edit threw. */
+export function insertParagraphError(e: unknown): ToolResponse {
+  if (e instanceof SafeDocxError && e.code === 'DATA_BOUND_CONTENT_CONTROL') return err(e.code, e.message, e.hint);
+  return err('INSERT_ERROR', `Failed to insert paragraph: ${errorMessage(e)}`);
 }
 
 export async function insertParagraph(
@@ -260,11 +285,6 @@ export async function insertParagraph(
     position?: string; // BEFORE|AFTER
     style_source_id?: string;
     target_style?: string;
-    /**
-     * Internal (not exposed in the MCP tool schema): set by batch_edit, which
-     * preflights the whole step sequence once instead of per step.
-     */
-    skip_ai_revision_preflight?: boolean;
   },
   ctx?: RevisionContext,
 ): Promise<ToolResponse> {
@@ -283,13 +303,9 @@ export async function insertParagraph(
       // A header/footer anchor routes to the story insertion (#1051).
       const storyPart = await findHeaderFooterPartForParagraph(session.doc, session.sessionId, params.positional_anchor_node_id);
       if (storyPart) {
-        const storyPreflight = params.skip_ai_revision_preflight
-          ? null
-          : await preflightAiRevisionMutation(session, revisionCtx, async (previewDoc, previewCtx) => {
-            await insertHeaderFooterParagraph(previewDoc, storyPart, params, positionUpper, previewCtx);
-          });
-        if (storyPreflight?.blocked) return storyPreflight.blocked;
-        const story = await insertHeaderFooterParagraph(session.doc, storyPart, params, positionUpper, revisionCtx);
+        const checked = await applySessionEdit(session, revisionCtx, (doc, activeCtx) => insertHeaderFooterParagraph(doc, storyPart, params, positionUpper, activeCtx));
+        if (checked.blocked) return checked.blocked;
+        const story = checked.result;
         if ('success' in story) return story;
         manager.markEdited(session);
         return ok(mergeSessionResolutionMetadata({
@@ -308,51 +324,23 @@ export async function insertParagraph(
 
       const plan = planInsertParagraph(session.doc, params);
       if (!plan.ok) return plan.response;
-      const { inputText, plainParagraphs, structuralWarnings, mutate } = plan;
 
-      const revisionPreflight = params.skip_ai_revision_preflight
-        ? null
-        : await preflightAiRevisionMutation(
-            session,
-            revisionCtx,
-            (doc, activeCtx) => { mutate(doc, activeCtx); },
-            undefined,
-            // Formatting markup is not part of the construct match, so the gate
-            // reads the plain text this insertion adds (issue #687).
-            { insertedText: stripAllInlineTags(params.new_string) },
-          );
-      if (revisionPreflight?.blocked) return revisionPreflight.blocked;
-
-      const res = mutate(session.doc, revisionCtx);
-
+      const checked = await applySessionEdit(session, revisionCtx, plan.mutate, undefined, {
+        // Formatting markup is not part of the construct match, so the gate
+        // reads the plain text this insertion adds (issue #687).
+        insertedText: stripAllInlineTags(params.new_string),
+      });
+      if (checked.blocked) return checked.blocked;
       manager.markEdited(session);
 
-      const responseData: Record<string, unknown> = {
+      return ok(mergeSessionResolutionMetadata({
         success: true,
         file_path: manager.normalizePath(session.originalPath),
         edit_count: session.editCount,
-        anchor_paragraph_id: params.positional_anchor_node_id,
-        new_paragraph_id: res.newParagraphId,
-        new_paragraph_ids: res.newParagraphIds,
-        position: positionUpper,
-        inserted_text: previewText(plainParagraphs.join('\n\n'), RESULT_PREVIEW_CHARS),
-      };
-      if (structuralWarnings.length > 0) responseData.structural_warnings = structuralWarnings;
-      if (res.styleSourceFallback) {
-        responseData.style_source_warning = `style_source_id '${params.style_source_id}' not found; fell back to anchor paragraph formatting.`;
-      }
-      // Same optional `warnings?: string[]` channel #701 gave the other mutating
-      // tools; insert_paragraph was left without one, which would have made the
-      // convention check unobservable on this path.
-      const warnings = [
-        ...(revisionPreflight?.warnings ?? []),
-        ...collectUnknownMarkupTagWarnings(inputText),
-      ];
-      if (warnings.length > 0) responseData.warnings = warnings;
-      return ok(mergeSessionResolutionMetadata(responseData, metadata));
+        ...insertParagraphFields(params, plan, checked.result, checked.warnings),
+      }, metadata));
     });
   } catch (e: unknown) {
-    if (e instanceof SafeDocxError && e.code === 'DATA_BOUND_CONTENT_CONTROL') return err(e.code, e.message, e.hint);
-    return err('INSERT_ERROR', `Failed to insert paragraph: ${errorMessage(e)}`);
+    return insertParagraphError(e);
   }
 }

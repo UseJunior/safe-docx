@@ -3,7 +3,7 @@ import { errorMessage } from "../error_utils.js";
 import { err, ok, type ToolResponse } from './types.js';
 import { ERROR_PREVIEW_CHARS, RESULT_PREVIEW_CHARS, previewText } from './preview.js';
 import { mergeSessionResolutionMetadata, resolveSessionForTool } from './session_resolution.js';
-import { preflightAiRevisionMutation } from './ai_revision_guard.js';
+import { applySessionEdit } from './ai_revision_guard.js';
 import {
   OOXML,
   W,
@@ -234,6 +234,9 @@ function invalidateDocumentCaches(doc: DocxDocument): void {
 
 type ReplaceTextParams = Parameters<typeof replaceText>[1];
 
+/** What one run of a replacement did to the document it was given. */
+type ReplaceTextResult = { afterText: string; editWarnings: string[]; affectedRefFields: AffectedRefField[] };
+
 type ReplaceTextPlan =
   | { ok: false; response: ToolResponse }
   | {
@@ -241,9 +244,7 @@ type ReplaceTextPlan =
       pid: string;
       paraText: string;
       newStr: string;
-      editWarnings: string[];
-      affectedRefFields: AffectedRefField[];
-      mutate: (doc: DocxDocument, activeCtx: RevisionContext | undefined) => void;
+      mutate: (doc: DocxDocument, activeCtx: RevisionContext | undefined) => ReplaceTextResult;
     };
 
 function failed(code: string, message: string): ReplaceTextPlan {
@@ -252,9 +253,9 @@ function failed(code: string, message: string): ReplaceTextPlan {
 
 /**
  * Resolve a replace_text request against `doc` (match the old text, parse the
- * new text) and build the mutation that applies it. The tool runs the
- * mutation on the session document; batch_edit's preview runs the same plan
- * on a copy, so both apply identical replacement semantics (issue #1047).
+ * new text) and build the mutation that applies it. replace_text and
+ * batch_edit run the same plan, so both apply identical replacement semantics
+ * (issue #1047).
  */
 function planReplaceText(
   doc: DocxDocument,
@@ -318,14 +319,13 @@ function planReplaceText(
   const expectedAfterFullText =
     paraText.slice(0, matchStart) + expectedReplacementText + paraText.slice(matchEnd);
 
-  // Filled by the last run of `mutate` (the preflight preview runs it on a
-  // copy first; the session run comes last and is the one reported).
-  const editWarnings: string[] = [];
-  const affectedRefFields: AffectedRefField[] = [];
-
-  const mutate = (doc: DocxDocument, activeCtx: RevisionContext | undefined): void => {
-    editWarnings.length = 0;
-    affectedRefFields.length = 0;
+  // Runs once with tracking and once without, so each run returns its own result.
+  const mutate = (doc: DocxDocument, activeCtx: RevisionContext | undefined): ReplaceTextResult => {
+    const editWarnings: string[] = [];
+    const affectedRefFields: AffectedRefField[] = [];
+    const finish = (): ReplaceTextResult => ({
+      afterText: doc.getParagraphTextById(pid) ?? '', editWarnings, affectedRefFields,
+    });
     if (params.normalize_first) {
       doc.mergeRunsOnly();
     }
@@ -418,7 +418,7 @@ function planReplaceText(
       verifyPostCondition();
       applyEmptyNumberedPolicy();
       reportRemovedHiddenConstructs();
-      return;
+      return finish();
     }
 
     const prefixLen = commonPrefixLength(matchedOldStr, newStr);
@@ -429,7 +429,7 @@ function planReplaceText(
 
     if (trimmedStart >= trimmedEnd && trimmedNewStr.length === 0) {
       verifyPostCondition();
-      return;
+      return finish();
     }
 
     let trimmedReplace: string | ReplacementPart[];
@@ -451,28 +451,54 @@ function planReplaceText(
     verifyPostCondition();
     applyEmptyNumberedPolicy();
     reportRemovedHiddenConstructs();
+    return finish();
   };
 
-  return { ok: true, pid, paraText, newStr, editWarnings, affectedRefFields, mutate };
+  return { ok: true, pid, paraText, newStr, mutate };
+}
+
+/** The success response's fields for the replacement itself, without the session's. */
+function replaceTextFields(
+  params: ReplaceTextParams,
+  plan: Extract<ReplaceTextPlan, { ok: true }>,
+  result: ReplaceTextResult,
+  checkWarnings: string[],
+): Record<string, unknown> {
+  const { editWarnings, affectedRefFields } = result;
+  const warnings = [
+    ...checkWarnings,
+    ...editWarnings,
+    ...collectUnknownMarkupTagWarnings(plan.newStr, params.formatting_mode === 'explicit'),
+  ];
+  return {
+    target_paragraph_id: plan.pid,
+    replacements_made: 1,
+    before_text: previewText(plan.paraText.trim(), RESULT_PREVIEW_CHARS),
+    after_text: previewText(result.afterText.trim(), RESULT_PREVIEW_CHARS),
+    ...(warnings.length > 0 ? { warnings } : {}),
+    ...(affectedRefFields.length > 0 ? { affected_ref_fields: affectedRefFields } : {}),
+  };
 }
 
 /**
- * Apply a replace_text request to a document outside any session, with the
- * tool's exact semantics and with the empty-numbered-paragraph policy off.
- * batch_edit uses it to preview a batch on a copy. Throws when the request
- * does not apply.
+ * Apply a replace_text request to a body paragraph of `doc`, with the tool's
+ * exact semantics and with the empty-numbered-paragraph policy off. batch_edit
+ * runs its steps with it. Returns the tool's response without the session's
+ * fields; throws where the tool's edit does.
  */
-export function applyReplaceTextToDocument(
+export function replaceTextInDocument(
   doc: DocxDocument,
   params: Pick<ReplaceTextParams, 'target_paragraph_id' | 'old_string' | 'new_string' | 'instruction' | 'normalize_first' | 'formatting_mode' | 'preserve_references'>,
   ctx: RevisionContext | undefined,
-): void {
-  const plan = planReplaceText(doc, params as ReplaceTextParams, 'ignore');
-  if (!plan.ok) {
-    const error = (plan.response as { error?: { code?: string; message?: string } }).error;
-    throw new Error(`${error?.code ?? 'EDIT_ERROR'}: ${error?.message ?? 'replace_text could not be applied'}`);
-  }
-  plan.mutate(doc, ctx);
+): ToolResponse {
+  const plan = planReplaceText(doc, params, 'ignore');
+  return plan.ok ? ok(replaceTextFields(params, plan, plan.mutate(doc, ctx), [])) : plan.response;
+}
+
+/** The tool's response to an error its edit threw. */
+export function replaceTextError(e: unknown): ToolResponse {
+  if (e instanceof SafeDocxError) return err(e.code, e.message, e.hint);
+  return err('EDIT_ERROR', `Failed to edit document: ${errorMessage(e)}`);
 }
 
 export async function replaceText(
@@ -502,11 +528,6 @@ export async function replaceText(
      * the end of the batch.
      */
     on_empty_numbered_paragraph?: string;
-    /**
-     * Internal (not exposed in the MCP tool schema): set by batch_edit, which
-     * preflights the whole step sequence once instead of per step.
-     */
-    skip_ai_revision_preflight?: boolean;
   },
   ctx?: RevisionContext,
 ): Promise<ToolResponse> {
@@ -533,13 +554,9 @@ export async function replaceText(
         if (params.formatting_mode === 'explicit' || params.preserve_references) {
           return err('UNSUPPORTED_EDIT', 'Replacement controls require a DOCX body paragraph.');
         }
-        const storyPreflight = params.skip_ai_revision_preflight
-          ? null
-          : await preflightAiRevisionMutation(session, revisionCtx, async (previewDoc, previewCtx) => {
-            await replaceHeaderFooterText(previewDoc, storyPart, params, previewCtx);
-          });
-        if (storyPreflight?.blocked) return storyPreflight.blocked;
-        const story = await replaceHeaderFooterText(session.doc, storyPart, params, revisionCtx);
+        const checked = await applySessionEdit(session, revisionCtx, (doc, activeCtx) => replaceHeaderFooterText(doc, storyPart, params, activeCtx));
+        if (checked.blocked) return checked.blocked;
+        const story = checked.result;
         if ('success' in story) return story;
         manager.markEdited(session);
         return ok(mergeSessionResolutionMetadata({
@@ -556,40 +573,23 @@ export async function replaceText(
 
       const plan = planReplaceText(session.doc, params, emptyNumberedPolicy);
       if (!plan.ok) return plan.response;
-      const { pid, paraText, newStr, editWarnings, affectedRefFields, mutate } = plan;
 
-      const revisionPreflight = params.skip_ai_revision_preflight
-        ? null
-        : await preflightAiRevisionMutation(session, revisionCtx, mutate, undefined, {
-            // Formatting markup is not part of the construct match, so the gate
-            // reads the plain text this edit inserts (issue #687).
-            insertedText: stripAllInlineTags(params.formatting_mode === 'explicit' ? newStr.replace(/<\/?strike>/g, '') : newStr),
-          });
-      if (revisionPreflight?.blocked) return revisionPreflight.blocked;
-      const preflightWarnings = revisionPreflight?.warnings ?? [];
-      const unknownTagWarnings = collectUnknownMarkupTagWarnings(newStr, params.formatting_mode === 'explicit');
-
-      mutate(session.doc, revisionCtx);
+      const checked = await applySessionEdit(session, revisionCtx, plan.mutate, undefined, {
+        // Formatting markup is not part of the construct match, so the gate
+        // reads the plain text this edit inserts (issue #687).
+        insertedText: stripAllInlineTags(params.formatting_mode === 'explicit' ? plan.newStr.replace(/<\/?strike>/g, '') : plan.newStr),
+      });
+      if (checked.blocked) return checked.blocked;
       manager.markEdited(session);
-      const warnings = [...preflightWarnings, ...editWarnings, ...unknownTagWarnings];
 
       return ok(mergeSessionResolutionMetadata({
         success: true,
         file_path: manager.normalizePath(session.originalPath),
         edit_count: session.editCount,
-        target_paragraph_id: pid,
-        replacements_made: 1,
-        before_text: previewText(paraText.trim(), RESULT_PREVIEW_CHARS),
-        after_text: previewText((session.doc.getParagraphTextById(pid) ?? '').trim(), RESULT_PREVIEW_CHARS),
-        ...(warnings.length > 0 ? { warnings } : {}),
-        ...(affectedRefFields.length > 0 ? { affected_ref_fields: affectedRefFields } : {}),
+        ...replaceTextFields(params, plan, checked.result, checked.warnings),
       }, metadata));
     });
   } catch (e: unknown) {
-    if (e instanceof SafeDocxError) {
-      return err(e.code, e.message, e.hint);
-    }
-    const msg = errorMessage(e);
-    return err('EDIT_ERROR', `Failed to edit document: ${msg}`);
+    return replaceTextError(e);
   }
 }

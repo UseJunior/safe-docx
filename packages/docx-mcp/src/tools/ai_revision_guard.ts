@@ -1,7 +1,9 @@
 import {
   DocxDocument,
-  assertRevisionFidelity,
+  applyCheckedEdit,
   RevisionFidelityViolation,
+  type CheckedEdit,
+  type DocumentEdit,
   type AiRevisionDiagnostic,
   type AiRevisionValidationTouchedContext,
 } from '@usejunior/docx-core';
@@ -9,16 +11,6 @@ import type { RevisionContext } from '@usejunior/docx-core/revisions';
 import { type DocxSession } from '../session/manager.js';
 import { checkFormattingConvention, type ConventionWarning } from './formatting_convention.js';
 import { err, type ToolResponse } from './types.js';
-
-export function cloneRevisionContext(ctx: RevisionContext | undefined): RevisionContext | undefined {
-  if (!ctx) return undefined;
-  return {
-    author: ctx.author,
-    date: ctx.date,
-    // Plain data, reserved identifiers included.
-    idState: structuredClone(ctx.idState),
-  };
-}
 
 export function aiRevisionValidationFailure(
   diagnostics: { errors: AiRevisionDiagnostic[]; warnings: AiRevisionDiagnostic[] },
@@ -102,36 +94,23 @@ export function formatAiRevisionWarning(d: AiRevisionDiagnostic): string {
 }
 
 /**
- * Outcome of {@link preflightAiRevisionMutation}.
+ * Outcome of {@link applySessionEdit}.
  *
- * `blocked` is the historical `ToolResponse | null` contract: non-null means
- * validation rejected the mutation and the caller must return that response
- * without applying the edit. `warnings` carries the non-blocking diagnostics
- * that used to be structurally dropped on the success path (issue #686), plus
- * any advisory findings computed off the same preview document (the
- * formatting-convention check, issue #687);
- * callers should surface them on their success response as an optional
- * `warnings?: string[]` field. When `blocked` is set, `warnings` is empty —
- * the blocking response already carries the full diagnostics
- * (errors + warnings) in its `diagnostics` field.
+ * When `blocked` is set the edit was refused, the session document is
+ * unchanged and the caller returns that response, which carries the full
+ * diagnostics. Otherwise `result` is what the edit returned, and `warnings`
+ * carries the non-blocking diagnostics (issue #686) and the
+ * formatting-convention findings (issue #687); callers surface them on their
+ * success response as an optional `warnings?: string[]` field.
  *
  * `conventionWarnings` is the *same* findings as the convention entries in
- * `warnings`, in structured form — not an addition to them. A caller renders
- * `warnings` and ignores this, or (like batch_edit, which must attribute a
- * finding back to the step that produced it) reads this and ignores those.
- * Reading both double-reports.
+ * `warnings`, in structured form. A caller renders `warnings` and ignores
+ * this, or (like batch_edit, which must attribute a finding back to the step
+ * that produced it) reads this and ignores those. Reading both double-reports.
  */
-export type AiRevisionPreflightResult = {
-  blocked: ToolResponse | null;
-  warnings: string[];
-  conventionWarnings: ConventionWarning[];
-};
-
-const PREFLIGHT_PROCEED: AiRevisionPreflightResult = Object.freeze({
-  blocked: null,
-  warnings: [],
-  conventionWarnings: [],
-});
+export type SessionEditOutcome<T> =
+  | { blocked: ToolResponse }
+  | { blocked: null; result: T; warnings: string[]; conventionWarnings: ConventionWarning[] };
 
 const sessionBaselineDiagnostics = new WeakMap<DocxSession, Promise<Map<string, number>>>();
 
@@ -154,150 +133,95 @@ export function getAiRevisionBaseline(session: DocxSession): Promise<Map<string,
   return promise;
 }
 
-/**
- * Non-validation advisories the caller wants computed off the same preview
- * round trip. `insertedText` is the text the mutation adds; supplying it opts
- * the mutation into the formatting-convention check (#687), which is skipped
- * outright when the inserted text carries no construct the check knows about.
- *
- * It rides here rather than on its own document load because the preview load
- * + mutate + validate round trip is already paid for on every AI-attributed
- * edit (150–195 ms measured on #687); a full run scan adds 1–2 ms on top.
- */
-export type AiRevisionPreflightAdvisories = {
+/** What the caller wants computed or left out while its edit is checked. */
+export type SessionEditOptions = {
+  /**
+   * The text the edit adds. Supplying it opts the edit into the
+   * formatting-convention check (#687), which is skipped outright when the
+   * text carries no construct the check knows about.
+   */
   insertedText?: string;
   /** A package operation explicitly reports its header/footer writes as untracked. */
   untrackedStoryBindings?: boolean;
 };
 
 /**
- * The parts and ids a mutation touched, or a function that derives them
- * from the mutated preview document. Use the function form when the part
- * names come from the document (#1704): a part the mutation creates has its
- * name only after the preview mutation ran.
+ * The parts and ids an edit touched, or a function that derives them from the
+ * edited document. Use the function form when the part names come from the
+ * document (#1704): a part the edit creates has its name only afterwards.
  */
-export type AiRevisionPreflightTouched =
+export type SessionEditTouched =
   | AiRevisionValidationTouchedContext
-  | ((previewDoc: DocxDocument) => AiRevisionValidationTouchedContext);
+  | ((edited: DocxDocument) => AiRevisionValidationTouchedContext);
 
 /**
- * Preview callbacks may run with and without revision attribution. They must
- * confine their changes to the supplied document and revision context.
+ * Apply an edit to the session document. In a session with an AI author the
+ * edit is tracked and checked (`applyCheckedEdit` in docx-core), its markup is
+ * validated, and the copy that passed becomes `session.doc`. Read the document
+ * through `session.doc` afterwards: a reference taken before is the old one.
+ *
+ * The edit runs twice, tracked and then plain, so it must report through its
+ * return value; anything it writes elsewhere is overwritten by the second run.
+ *
+ * Without an AI author the edit is applied as it is. Explicit contexts
+ * supplied by the legacy TypeScript helper API retain that policy.
  */
-export async function preflightAiRevisionMutation(
+export async function applySessionEdit<T>(
   session: DocxSession,
   ctx: RevisionContext | undefined,
-  mutatePreview: (doc: DocxDocument, ctx: RevisionContext | undefined) => Promise<void> | void,
-  touchedInput?: AiRevisionPreflightTouched,
-  advisories?: AiRevisionPreflightAdvisories,
-): Promise<AiRevisionPreflightResult> {
+  edit: DocumentEdit<T>,
+  touchedInput?: SessionEditTouched,
+  options: SessionEditOptions = {},
+): Promise<SessionEditOutcome<T>> {
   const aiAuthor = session.aiAuthor;
-  // MCP supplies revision contexts through its attributed session. Explicit
-  // contexts supplied by the legacy TypeScript helper API retain their policy.
-  if (!aiAuthor) return PREFLIGHT_PROCEED;
-  const checkFidelity = Boolean(ctx) && process.env.SAFE_DOCX_REVISION_FIDELITY !== '0';
+  if (!aiAuthor || !ctx) {
+    return { blocked: null, result: await edit(session.doc, ctx), warnings: [], conventionWarnings: [] };
+  }
 
-  // Preserve session-only state, including ownership of created header/footer
-  // relationships, so the preview takes the same mutation path as the edit.
-  const previewDoc = session.doc.fork();
-  const baselineDoc = advisories?.insertedText ? session.doc : null;
-  await mutatePreview(previewDoc, cloneRevisionContext(ctx));
-  const complete = async (result: AiRevisionPreflightResult): Promise<AiRevisionPreflightResult> => {
-    if (!checkFidelity) return result;
-    const intended = session.doc.fork();
-    try {
-      await mutatePreview(intended, undefined);
-    } catch {
-      const failure = new RevisionFidelityViolation([{
-        side: 'accept',
-        part: 'package',
-        location: 'intended-projection',
-        expected: 'a valid untracked edit',
-        actual: 'could not apply the edit without tracking',
-      }]);
-      return {
-        blocked: { ...err(failure.code, failure.message), diagnostics: failure.failures },
-        warnings: [],
-        conventionWarnings: [],
-      };
-    }
-    try {
-      const source = await session.doc.getRevisionFidelityParts();
+  const before = session.doc;
+  let checked: CheckedEdit<T>;
+  try {
+    checked = await applyCheckedEdit(before, ctx, edit, {
+      enabled: process.env.SAFE_DOCX_REVISION_FIDELITY !== '0',
       // set_header_footer reports story creation, retargeting and rewrites
       // separately because those package mutations have no revision encoding.
-      const storyPaths = advisories?.untrackedStoryBindings ? [] : undefined;
-      assertRevisionFidelity({
-        source,
-        intended: await intended.getRevisionFidelityParts(),
-        output: await previewDoc.getRevisionFidelityParts(),
-      }, { storyPaths });
-      return result;
-    } catch (error) {
-      if (!(error instanceof RevisionFidelityViolation)) throw error;
-      return { blocked: { ...err(error.code, error.message), diagnostics: error.failures }, warnings: [], conventionWarnings: [] };
-    }
-  };
-
-  // The same touched parts scope the pre-mutation check below, so a
-  // pre-existing finding in a touched part is recognized as pre-existing.
-  const touched = typeof touchedInput === 'function' ? touchedInput(previewDoc) : touchedInput;
-  const validation = await previewDoc.validateAiRevisions(aiAuthor, touched);
-
-  // Advisory only, and never on the blocked path: a blocked mutation is not
-  // applied, so its formatting is not a finding the caller can act on.
-  const conventionWarnings =
-    advisories?.insertedText && baselineDoc
-      ? checkFormattingConvention(previewDoc, {
-          insertedText: advisories.insertedText,
-          aiAuthor: aiAuthor,
-          baselineDoc,
-        })
-      : [];
-  const conventionMessages = conventionWarnings.map((w) => w.message);
-  if (validation.errors.length === 0) {
-    return complete({
-      blocked: null,
-      warnings: [...validation.warnings.map(formatAiRevisionWarning), ...conventionMessages],
-      conventionWarnings,
+      storyPaths: options.untrackedStoryBindings ? [] : undefined,
     });
+  } catch (error) {
+    if (!(error instanceof RevisionFidelityViolation)) throw error;
+    return { blocked: { ...err(error.code, error.message), diagnostics: error.failures } };
   }
+
+  // The same touched parts scope the pre-edit check below, so a pre-existing
+  // finding in a touched part is recognized as pre-existing.
+  const touched = typeof touchedInput === 'function' ? touchedInput(checked.doc) : touchedInput;
+  const validation = await checked.doc.validateAiRevisions(aiAuthor, touched);
 
   // AI-attributed errors always fail. Unattributable errors (field structure,
   // package invariants — no w:author to classify by) fail only when this
-  // mutation introduced them: documents arrive from the wild with anomalies
-  // no AI operation created, and those must not brick every write.
+  // edit introduced them: documents arrive from the wild with anomalies no AI
+  // operation created, and those must not brick every write.
   const attributed = validation.errors.filter((e) => e.author === aiAuthor);
-  const unattributed = validation.errors.filter((e) => e.author !== aiAuthor);
-  let introduced = unattributed;
+  let introduced = validation.errors.filter((e) => e.author !== aiAuthor);
   let demoted: AiRevisionDiagnostic[] = [];
-  if (unattributed.length > 0) {
-    const preMutation = await session.doc.validateAiRevisions(aiAuthor, touched);
-    ({ introduced, demoted } = splitIntroducedDiagnostics(
-      unattributed,
-      diagnosticCountMap(preMutation.errors),
-    ));
+  if (introduced.length > 0) {
+    const preEdit = await before.validateAiRevisions(aiAuthor, touched);
+    ({ introduced, demoted } = splitIntroducedDiagnostics(introduced, diagnosticCountMap(preEdit.errors)));
   }
-  const failing = [...attributed, ...introduced];
-  if (failing.length === 0) {
-    // Demoted diagnostics are pre-existing anomalies this mutation did not
-    // introduce; they must not block the write but they are still findings —
-    // merge them into the surfaced warnings exactly as the failure path does.
-    return complete({
-      blocked: null,
-      warnings: [
-        ...[...validation.warnings, ...demoted].map(formatAiRevisionWarning),
-        ...conventionMessages,
-      ],
-      conventionWarnings,
-    });
+  // Demoted diagnostics do not block the write but they are still findings.
+  const warnings = [...validation.warnings, ...demoted];
+  if (attributed.length + introduced.length > 0) {
+    return { blocked: aiRevisionValidationFailure({ errors: [...attributed, ...introduced], warnings }) };
   }
 
+  const conventionWarnings = options.insertedText
+    ? checkFormattingConvention(checked.doc, { insertedText: options.insertedText, aiAuthor, baselineDoc: before })
+    : [];
+  session.doc = checked.doc;
   return {
-    blocked: aiRevisionValidationFailure({
-      errors: failing,
-      warnings: [...validation.warnings, ...demoted],
-    }),
-    warnings: [],
-    conventionWarnings: [],
+    blocked: null,
+    result: checked.result,
+    warnings: [...warnings.map(formatAiRevisionWarning), ...conventionWarnings.map((w) => w.message)],
+    conventionWarnings,
   };
 }

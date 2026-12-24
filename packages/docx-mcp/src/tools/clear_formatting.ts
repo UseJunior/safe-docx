@@ -1,7 +1,7 @@
 import { SessionManager, getRevisionContextForSession } from '../session/manager.js';
 import { ok, err, type ToolResponse } from './types.js';
 import { resolveSessionForTool, mergeSessionResolutionMetadata } from './session_resolution.js';
-import { preflightAiRevisionMutation } from './ai_revision_guard.js';
+import { applySessionEdit } from './ai_revision_guard.js';
 import {
   DocxDocument,
   OOXML,
@@ -141,14 +141,9 @@ export async function clearFormatting(
         return modifiedCount;
       };
 
-      const revisionPreflight = await preflightAiRevisionMutation(
-        session,
-        revisionCtx,
-        (doc, activeCtx) => { mutate(doc, activeCtx); },
-      );
-      if (revisionPreflight.blocked) return revisionPreflight.blocked;
-
-      const modifiedCount = mutate(session.doc, revisionCtx);
+      const checked = await applySessionEdit(session, revisionCtx, mutate);
+      if (checked.blocked) return checked.blocked;
+      const modifiedCount = checked.result;
 
       if (modifiedCount > 0) {
         manager.markEdited(session);
@@ -158,7 +153,7 @@ export async function clearFormatting(
         success: true,
         file_path: manager.normalizePath(session.originalPath),
         paragraphs_modified: modifiedCount,
-        ...(revisionPreflight.warnings.length > 0 ? { warnings: revisionPreflight.warnings } : {}),
+        ...(checked.warnings.length > 0 ? { warnings: checked.warnings } : {}),
       }, metadata));
     });
   } catch (e: any) {

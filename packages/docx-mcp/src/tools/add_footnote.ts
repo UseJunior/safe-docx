@@ -4,7 +4,7 @@ import { resolveSessionForTool, mergeSessionResolutionMetadata } from './session
 import { ok, err, type ToolResponse } from './types.js';
 import { DocxDocument, SafeDocxError } from '@usejunior/docx-core';
 import type { RevisionContext } from '@usejunior/docx-core/revisions';
-import { preflightAiRevisionMutation } from './ai_revision_guard.js';
+import { applySessionEdit } from './ai_revision_guard.js';
 import { footnoteNonRevisionParts, footnoteTouchedContext } from './touched_parts.js';
 
 // Non-revision parts add_footnote can mutate without a tracked-change wrapper,
@@ -52,15 +52,10 @@ export async function addFootnote(
         text,
       }, activeCtx);
 
-      const revisionPreflight = await preflightAiRevisionMutation(
-        session,
-        ctx,
-        async (doc, activeCtx) => { await mutate(doc, activeCtx); },
-        footnoteTouchedContext,
-      );
-      if (revisionPreflight.blocked) return revisionPreflight.blocked;
+      const checked = await applySessionEdit(session, ctx, mutate, footnoteTouchedContext);
+      if (checked.blocked) return checked.blocked;
 
-      const result = await mutate(session.doc, ctx);
+      const { result } = checked;
 
       manager.markEdited(session);
       // The body-story w:footnoteReference and note text are tracked as w:ins

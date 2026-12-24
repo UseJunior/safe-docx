@@ -16,10 +16,10 @@ import { SessionManager, getRevisionContextForSession, type DocxSession } from '
 import { errorMessage } from '../error_utils.js';
 import { err, ok, type ToolResponse } from './types.js';
 import { enforceReadPathPolicy } from './path_policy.js';
-import { applyReplaceTextToDocument, replaceText, stripSearchTags } from './replace_text.js';
-import { applyInsertParagraphToDocument, insertParagraph } from './insert_paragraph.js';
+import { replaceTextError, replaceTextInDocument, stripSearchTags } from './replace_text.js';
+import { insertParagraphError, insertParagraphInDocument } from './insert_paragraph.js';
 import { resolveSessionForTool } from './session_resolution.js';
-import { cloneRevisionContext, preflightAiRevisionMutation } from './ai_revision_guard.js';
+import { applySessionEdit } from './ai_revision_guard.js';
 import {
   EMPTY_NUMBERED_PARAGRAPH_ERROR_CODE,
   applyEmptyNumberedParagraphPolicy,
@@ -522,151 +522,151 @@ function emptyNumberedBatchError(
   };
 }
 
-async function executeSteps(
-  manager: SessionManager,
-  session: DocxSession,
-  filePath: string,
-  steps: NormalizedStep[],
-  tracker: EmptyNumberedParagraphTracker,
-  ctx?: RevisionContext,
-): Promise<{
-  completed_step_ids: string[];
-  failed_step_id?: string;
-  failed_step_index?: number;
-  failed_step_error?: string;
-  step_results: Array<{ step_id: string; success: boolean; result?: Record<string, unknown> }>;
-}> {
-  const completedStepIds: string[] = [];
-  const stepResults: Array<{ step_id: string; success: boolean; result?: Record<string, unknown> }> = [];
+type StepResult = { step_id: string; success: boolean; result?: Record<string, unknown> };
 
-  for (let i = 0; i < steps.length; i++) {
-    const step = steps[i]!;
-    let result: ToolResponse;
+/** What running a batch's steps did to the document they ran on. */
+type BatchRun = {
+  completedStepIds: string[];
+  stepResults: StepResult[];
+  /** Steps that changed the document, counted as edits. */
+  editsMade: number;
+  failed?: { stepId: string; index: number; message: string };
+  emptyNumbered: EmptyNumberedFinding[];
+  emptyNumberedWarnings: Array<{ step_id: string; warning: string }>;
+};
 
+/** Run one step with its tool's own code; batch_edit has no replace or insert logic of its own (#1478). */
+function runStep(doc: DocxDocument, step: NormalizedStep, ctx: RevisionContext | undefined): ToolResponse {
+  try {
     if (step.operation === 'replace_text') {
-      const paragraphId = step.fields.target_paragraph_id as string;
-      const before = tracker.before(session.doc, paragraphId);
-      result = await replaceText(manager, {
-        file_path: filePath,
-        target_paragraph_id: paragraphId,
+      return replaceTextInDocument(doc, {
+        target_paragraph_id: step.fields.target_paragraph_id as string,
         old_string: step.fields.old_string as string,
         new_string: step.fields.new_string as string,
         instruction: step.fields.instruction as string,
         normalize_first: step.fields.normalize_first as boolean | undefined,
         formatting_mode: step.fields.formatting_mode as 'inherit' | 'explicit' | undefined,
         preserve_references: step.fields.preserve_references as boolean | undefined,
-        // The batch applies the policy to its end state (see the tracker).
-        on_empty_numbered_paragraph: 'ignore',
-        skip_ai_revision_preflight: true,
-      }, ctx);
-      if (result.success) tracker.after(session.doc, paragraphId, step.step_id, before);
-    } else {
-      result = await insertParagraph(manager, {
-        file_path: filePath,
-        positional_anchor_node_id: step.fields.positional_anchor_node_id as string,
-        new_string: step.fields.new_string as string,
-        instruction: step.fields.instruction as string,
-        position: step.fields.position as string | undefined,
-        style_source_id: step.fields.style_source_id as string | undefined,
-        skip_ai_revision_preflight: true,
       }, ctx);
     }
-
-    if (!result.success) {
-      stepResults.push({ step_id: step.step_id, success: false, result: result as Record<string, unknown> });
-      return {
-        completed_step_ids: completedStepIds,
-        failed_step_id: step.step_id,
-        failed_step_index: i,
-        failed_step_error: (result as { error?: { message?: string } }).error?.message ?? 'Unknown error',
-        step_results: stepResults,
-      };
-    }
-
-    completedStepIds.push(step.step_id);
-    stepResults.push({ step_id: step.step_id, success: true, result: result as Record<string, unknown> });
-  }
-
-  return { completed_step_ids: completedStepIds, step_results: stepResults };
-}
-
-/**
- * Apply one step to a copy of the document with the standalone tool's own
- * planner, so every dry run of a batch (the AI-revision preflight and the
- * empty-numbered-paragraph preview) judges the edit that then runs (#1478).
- * batch_edit has no replace or insert logic of its own.
- */
-function executeStepOnDoc(doc: DocxDocument, step: NormalizedStep, ctx?: RevisionContext): void {
-  try {
-    applyStepToDoc(doc, step, ctx);
+    return insertParagraphInDocument(doc, {
+      positional_anchor_node_id: step.fields.positional_anchor_node_id as string,
+      new_string: step.fields.new_string as string,
+      instruction: step.fields.instruction as string,
+      position: step.fields.position as string | undefined,
+      style_source_id: step.fields.style_source_id as string | undefined,
+    }, ctx);
   } catch (e: unknown) {
-    if (!isDataBoundRefusal(e)) throw e;
+    // A step refused for a data-bound control refuses the whole batch (#1810).
+    if (!(e instanceof SafeDocxError) || e.code !== 'DATA_BOUND_CONTENT_CONTROL') throw e;
     throw new SafeDocxError(e.code, `Step '${step.step_id}': ${e.message} No step was applied.`, e.hint);
   }
 }
 
-function isDataBoundRefusal(e: unknown): e is SafeDocxError {
-  return e instanceof SafeDocxError && e.code === 'DATA_BOUND_CONTENT_CONTROL';
-}
-
-/** Whether the body holds a content control whose text Word takes from custom XML. */
-function hasDataBinding(doc: DocxDocument): boolean {
-  const documentXml = doc.getParagraphs()[0]?.ownerDocument;
-  return !!documentXml && documentXml.getElementsByTagNameNS('*', 'dataBinding').length > 0;
-}
-
-function applyStepToDoc(doc: DocxDocument, step: NormalizedStep, ctx?: RevisionContext): void {
-  if (step.operation === 'replace_text') {
-    applyReplaceTextToDocument(doc, {
-      target_paragraph_id: step.fields.target_paragraph_id as string,
-      old_string: step.fields.old_string as string,
-      new_string: step.fields.new_string as string,
-      instruction: step.fields.instruction as string,
-      normalize_first: step.fields.normalize_first as boolean | undefined,
-      formatting_mode: step.fields.formatting_mode as 'inherit' | 'explicit' | undefined,
-      preserve_references: step.fields.preserve_references as boolean | undefined,
-    }, ctx);
-    return;
-  }
-  applyInsertParagraphToDocument(doc, {
-    positional_anchor_node_id: step.fields.positional_anchor_node_id as string,
-    new_string: step.fields.new_string as string,
-    instruction: step.fields.instruction as string,
-    position: step.fields.position as string | undefined,
-    style_source_id: step.fields.style_source_id as string | undefined,
-  }, ctx);
-}
-
-function executeStepsOnDoc(doc: DocxDocument, steps: NormalizedStep[], ctx?: RevisionContext): void {
-  for (const step of steps) executeStepOnDoc(doc, step, ctx);
-}
-
-/**
- * Run the batch on a copy of the document to find the empty numbered
- * paragraphs its end state would have, before any step touches the session.
- * Every step goes through its tool's own planner (`executeStepOnDoc`), so the
- * preview and the real run leave the same text; insert_paragraph steps cannot
- * empty an existing paragraph and only need to run for later anchors.
- */
-function previewEmptyNumberedParagraphs(
+/** Run every step in order. Throws at the first that does not apply, for a batch that is applied whole or not at all. */
+function runSteps(
   doc: DocxDocument,
   steps: NormalizedStep[],
   ctx: RevisionContext | undefined,
-): EmptyNumberedFinding[] {
-  const tracker = new EmptyNumberedParagraphTracker();
+  policy: EmptyNumberedParagraphPolicy,
+): BatchRun {
+  const batch = new BatchRunner(policy);
   for (const step of steps) {
-    if (step.operation !== 'replace_text') {
-      executeStepOnDoc(doc, step, ctx);
-      continue;
-    }
-    const paragraphId = step.fields.target_paragraph_id as string;
-    const before = tracker.before(doc, paragraphId);
-    executeStepOnDoc(doc, step, ctx);
-    tracker.after(doc, paragraphId, step.step_id, before);
+    const response = batch.run(doc, step, ctx);
+    if (!response.success) throw new Error(`${response.error.code}: ${response.error.message}`);
   }
-  return tracker.findings(doc);
+  return batch.finish(doc, ctx);
 }
 
+/**
+ * Run the steps of a batch that keeps the steps before a failed one. Each step
+ * works on a copy that is kept only when the step applies, so a step that
+ * fails half way leaves nothing behind.
+ */
+function runStepsUntilFailure(
+  session: DocxSession,
+  steps: NormalizedStep[],
+  ctx: RevisionContext | undefined,
+  policy: EmptyNumberedParagraphPolicy,
+): BatchRun {
+  const batch = new BatchRunner(policy);
+  for (const [index, step] of steps.entries()) {
+    const next = session.doc.fork();
+    let response: ToolResponse;
+    try {
+      response = batch.run(next, step, ctx);
+    } catch (e: unknown) {
+      if (e instanceof SafeDocxError && e.code === 'DATA_BOUND_CONTENT_CONTROL') throw e;
+      response = step.operation === 'replace_text' ? replaceTextError(e) : insertParagraphError(e);
+    }
+    if (!response.success) return batch.fail(session.doc, step, index, response);
+    session.doc = next;
+  }
+  return batch.finish(session.doc, ctx);
+}
+
+/** Collects what the steps of one run did. */
+class BatchRunner {
+  private readonly completedStepIds: string[] = [];
+  private readonly stepResults: StepResult[] = [];
+  private readonly tracker = new EmptyNumberedParagraphTracker();
+  private editsMade = 0;
+
+  constructor(private readonly policy: EmptyNumberedParagraphPolicy) {}
+
+  run(doc: DocxDocument, step: NormalizedStep, ctx: RevisionContext | undefined): ToolResponse {
+    const paragraphId = step.operation === 'replace_text' ? step.fields.target_paragraph_id as string : null;
+    const before = paragraphId === null ? null : this.tracker.before(doc, paragraphId);
+    const version = doc.getMutationVersion();
+    const response = runStep(doc, step, ctx);
+    if (!response.success) return response;
+    if (paragraphId !== null && before) this.tracker.after(doc, paragraphId, step.step_id, before);
+    if (doc.getMutationVersion() !== version) this.editsMade += 1;
+    this.completedStepIds.push(step.step_id);
+    this.stepResults.push({ step_id: step.step_id, success: true, result: { ...response, edit_count: this.editsMade } });
+    return response;
+  }
+
+  /**
+   * Judge the end state. Under `remove_paragraph` the paragraphs left empty
+   * are removed here, after every step has run, so that every step's
+   * paragraph-id anchors resolve against the paragraphs the caller validated:
+   * a later step can still target, or insert next to, a paragraph an earlier
+   * step emptied, and a paragraph a later step fills again is not removed.
+   */
+  finish(doc: DocxDocument, ctx: RevisionContext | undefined): BatchRun {
+    const emptyNumbered = this.policy === 'ignore' ? [] : this.tracker.findings(doc);
+    let warnings: BatchRun['emptyNumberedWarnings'] = [];
+    if (this.policy === 'warn') warnings = emptyNumberedWarnings(doc, emptyNumbered);
+    if (this.policy === 'remove_paragraph') {
+      warnings = applyBatchEndRemovals(doc, emptyNumbered, ctx);
+      if (warnings.length > 0) this.editsMade += 1;
+    }
+    return this.result(emptyNumbered, warnings);
+  }
+
+  /** The batch did not finish: nothing is removed at its end, and the caller is told what the completed steps left. */
+  fail(doc: DocxDocument, step: NormalizedStep, index: number, response: Extract<ToolResponse, { success: false }>): BatchRun {
+    this.stepResults.push({ step_id: step.step_id, success: false, result: response });
+    const emptyNumbered = this.policy === 'ignore' ? [] : this.tracker.findings(doc);
+    return {
+      ...this.result(emptyNumbered, emptyNumberedWarnings(doc, emptyNumbered)),
+      failed: { stepId: step.step_id, index, message: response.error.message },
+    };
+  }
+
+  private result(emptyNumbered: EmptyNumberedFinding[], warnings: BatchRun['emptyNumberedWarnings']): BatchRun {
+    return {
+      completedStepIds: this.completedStepIds,
+      stepResults: this.stepResults,
+      editsMade: this.editsMade,
+      emptyNumbered,
+      emptyNumberedWarnings: warnings,
+    };
+  }
+}
+
+/** Remove the paragraphs the batch left numbered but empty. Each outcome is reported against the step that emptied the paragraph. */
 function applyBatchEndRemovals(
   doc: DocxDocument,
   findings: EmptyNumberedFinding[],
@@ -691,35 +691,7 @@ function applyBatchEndRemovals(
 }
 
 /**
- * Apply `remove_paragraph` to the batch's findings in one final mutation,
- * after every step has run. Removal is deferred to the end of the batch so
- * that every step's paragraph-id anchors resolve against the paragraphs the
- * caller validated: a later step can still target, or insert next to, a
- * paragraph an earlier step emptied, and a paragraph a later step fills
- * again is not removed. Each outcome is reported against the step that
- * emptied the paragraph.
- */
-async function removeEmptyNumberedParagraphsAtBatchEnd(
-  manager: SessionManager,
-  session: DocxSession,
-  findings: EmptyNumberedFinding[],
-  ctx: RevisionContext | undefined,
-): Promise<Array<{ step_id: string; warning: string }>> {
-  const messages: Array<{ step_id: string; warning: string }> = [];
-  const response = await manager.mutateSession(session, async (candidate) => {
-    const activeCtx = await getRevisionContextForSession(candidate, ctx);
-    messages.push(...applyBatchEndRemovals(candidate.doc, findings, activeCtx));
-    if (messages.length > 0) manager.markEdited(candidate);
-    return ok({});
-  });
-  if (!response.success) {
-    throw new Error(`removing empty numbered paragraphs at the end of the batch failed: ${response.error.message}`);
-  }
-  return messages;
-}
-
-/**
- * Every step's inserted text, joined. The batch preflights once for the whole
+ * Every step's inserted text, joined. The batch is checked once for the whole
  * sequence, so the formatting-convention gate (#687) sees the sequence's
  * inserted text as a unit; the newline join keeps one step's tail from fusing
  * with the next step's head into a construct neither step contains.
@@ -743,7 +715,7 @@ function gateInsertedText(step: NormalizedStep): string {
 
 /**
  * Attribute each convention warning to the step whose inserted text carries
- * that construct. The preflight runs once for the whole sequence, so the step
+ * that construct. The check runs once for the whole sequence, so the step
  * is not otherwise recoverable — and batch_edit's `warnings` channel is
  * per-step `{ step_id, warning }` entries, so an unattributed warning has
  * nowhere to go. A warning that matches no step (possible only if a step's
@@ -770,16 +742,18 @@ function attributeConventionWarnings(
   });
 }
 
+/** Apply the batch to an unpublished copy of the session. A batch whose refusal is returned here changes nothing. */
 async function applyBatch(
   manager: SessionManager,
   session: DocxSession,
   steps: NormalizedStep[],
   emptyNumberedPolicy: EmptyNumberedParagraphPolicy,
-): Promise<ToolResponse> {
+  stepMetadata: Record<string, unknown>,
+): Promise<{ refused: ToolResponse } | { refused: null; response: ToolResponse; editsMade: number }> {
   const validations = validateSteps(steps, session.doc);
   const overallValid = validations.every((v) => v.valid);
   if (!overallValid) {
-    return {
+    return { refused: {
       success: false,
       error: {
         code: 'VALIDATION_FAILED',
@@ -788,7 +762,7 @@ async function applyBatch(
       },
       overall_valid: false,
       steps: validations,
-    };
+    } };
   }
 
   const allWarnings: Array<{ step_id: string; warning: string }> = validations.flatMap((v) =>
@@ -801,7 +775,7 @@ async function applyBatch(
     ...detectInsertSlotCollisions(conflictSteps, recognizedBondedSlots(conflictSteps, session.doc)),
   ];
   if (conflicts.length > 0) {
-    return {
+    return { refused: {
       success: false,
       error: {
         code: 'BATCH_CONFLICT',
@@ -811,127 +785,95 @@ async function applyBatch(
       has_conflicts: true,
       conflict_count: conflicts.length,
       conflicts,
-    };
+    } };
   }
 
-  const ctx = await getRevisionContextForSession({
-    ...session,
-    doc: session.doc.fork(),
-    revisionIdState: session.revisionIdState ? structuredClone(session.revisionIdState) : null,
-  });
-  // Unattributed sessions skip AI preflight. Check protected steps on a fork
-  // there too, before earlier steps can commit.
-  if (!session.aiAuthor && steps.some(step => step.fields.preserve_references)) {
-    executeStepsOnDoc(session.doc.fork(), steps, cloneRevisionContext(ctx));
-  } else if (!session.aiAuthor && hasDataBinding(session.doc)) {
-    // A step refused for a data-bound control refuses the whole batch (#1810).
-    // Any other failure is reported by the real run, as in other documents.
-    try {
-      executeStepsOnDoc(session.doc.fork(), steps, cloneRevisionContext(ctx));
-    } catch (e: unknown) {
-      if (isDataBoundRefusal(e)) throw e;
-    }
-  }
-  const revisionPreflight = await preflightAiRevisionMutation(
-    session,
-    ctx,
-    (previewDoc, previewCtx) => {
-      if (emptyNumberedPolicy === 'remove_paragraph') {
-        const findings = previewEmptyNumberedParagraphs(previewDoc, steps, previewCtx);
-        applyBatchEndRemovals(previewDoc, findings, previewCtx);
-      } else {
-        executeStepsOnDoc(previewDoc, steps, previewCtx);
-      }
-    },
-    undefined,
-    { insertedText: collectInsertedText(steps) },
-  );
-  if (revisionPreflight.blocked) return revisionPreflight.blocked;
-  // Structured form only — `revisionPreflight.warnings` carries the same
-  // convention findings as flat strings, and reading both would report each
-  // finding twice.
-  allWarnings.push(...attributeConventionWarnings(steps, revisionPreflight.conventionWarnings));
-
-  // Under "error", run the whole batch on a copy first and refuse it before
-  // any step touches the session document (issue #1047). batchEdit holds the
-  // session under "error", so the steps then run on the document this preview
-  // judged and no end-of-batch re-check is needed (#1525, #1549).
-  if (emptyNumberedPolicy === 'error') {
-    const previewDoc = session.doc.fork();
-    const previewFindings = previewEmptyNumberedParagraphs(previewDoc, steps, cloneRevisionContext(ctx));
-    if (previewFindings.length > 0) {
-      const refusal = emptyNumberedBatchError(previewDoc, previewFindings);
-      return {
-        success: false,
-        error: {
-          code: EMPTY_NUMBERED_PARAGRAPH_ERROR_CODE,
-          message: `${refusal.message} No step was applied.`,
-          hint: 'Delete each whole list item (its complete text with an empty new_string), keep some text in it, or choose another on_empty_numbered_paragraph policy.',
-        },
-        empty_numbered_paragraphs: refusal.findings,
-      };
-    }
+  const ctx = await getRevisionContextForSession(session);
+  // Without an AI author nothing is checked, and the steps before a failed one
+  // are kept unless the caller asked for something only a whole batch can give.
+  const wholeOrNothing = !!session.aiAuthor || emptyNumberedPolicy === 'error'
+    || steps.some((step) => step.fields.preserve_references);
+  let run: BatchRun;
+  if (wholeOrNothing) {
+    const checked = await applySessionEdit(
+      session,
+      ctx,
+      (doc, activeCtx) => runSteps(doc, steps, activeCtx, emptyNumberedPolicy),
+      undefined,
+      { insertedText: collectInsertedText(steps) },
+    );
+    if (checked.blocked) return { refused: checked.blocked };
+    // Structured form only: `checked.warnings` carries the same convention
+    // findings as flat strings, and reading both would report each twice.
+    allWarnings.push(...attributeConventionWarnings(steps, checked.conventionWarnings));
+    run = checked.result;
+  } else {
+    run = runStepsUntilFailure(session, steps, ctx, emptyNumberedPolicy);
   }
 
-  const tracker = new EmptyNumberedParagraphTracker();
-  const result = await executeSteps(manager, session, manager.normalizePath(session.originalPath), steps, tracker, ctx);
-  for (const stepResult of result.step_results) {
-    const stepWarnings = stepResult.result?.warnings;
-    if (Array.isArray(stepWarnings)) {
-      for (const w of stepWarnings) {
-        if (typeof w === 'string') {
-          allWarnings.push({ step_id: stepResult.step_id, warning: w });
-        }
-      }
-    }
-  }
-  const emptyNumberedFindings = emptyNumberedPolicy === 'ignore' ? [] : tracker.findings(session.doc);
-  if (result.failed_step_id !== undefined) {
-    // The batch did not finish, so nothing is removed or refused at its
-    // end; the caller is told which completed step left what behind.
-    allWarnings.push(...emptyNumberedWarnings(session.doc, emptyNumberedFindings));
-    const failedStepResult = result.step_results.find(
-      (stepResult) => stepResult.step_id === result.failed_step_id && !stepResult.success,
-    )?.result as { error?: { code?: string; message?: string; hint?: string } } | undefined;
-    const nestedError = failedStepResult?.error;
-    const preserveStructuralError =
-      nestedError?.code === 'UNSAFE_CONTAINER_BOUNDARY' ||
-      nestedError?.code === 'UNSUPPORTED_EDIT';
-    return {
+  if (emptyNumberedPolicy === 'error' && run.emptyNumbered.length > 0) {
+    const refusal = emptyNumberedBatchError(session.doc, run.emptyNumbered);
+    return { refused: {
       success: false,
       error: {
-        code: preserveStructuralError ? nestedError.code! : 'BATCH_PARTIAL_FAILURE',
-        message: preserveStructuralError && nestedError.message
-          ? `Batch execution stopped at step '${result.failed_step_id}' (index ${result.failed_step_index}): ${nestedError.message}`
-          : `Batch execution stopped at step '${result.failed_step_id}' (index ${result.failed_step_index}).`,
-        hint: (preserveStructuralError ? nestedError.hint : undefined) ??
-          'Completed steps have already been applied. Reapply to original DOCX if rollback is needed.',
+        code: EMPTY_NUMBERED_PARAGRAPH_ERROR_CODE,
+        message: `${refusal.message} No step was applied.`,
+        hint: 'Delete each whole list item (its complete text with an empty new_string), keep some text in it, or choose another on_empty_numbered_paragraph policy.',
       },
-      file_path: manager.normalizePath(session.originalPath),
-      completed_count: result.completed_step_ids.length,
-      completed_step_ids: result.completed_step_ids,
-      failed_step_id: result.failed_step_id,
-      failed_step_index: result.failed_step_index,
-      failed_step_error: result.failed_step_error,
-      step_results: result.step_results,
-      ...(allWarnings.length > 0 ? { warnings: allWarnings } : {}),
+      empty_numbered_paragraphs: refusal.findings,
+    } };
+  }
+
+  const filePath = manager.normalizePath(session.originalPath);
+  // Each step reports the session as its own tool call would have found it.
+  const reused = stepMetadata.reused_session_context as Record<string, unknown> | undefined;
+  let editsBefore = 0;
+  const stepResults = run.stepResults.map((step) => {
+    if (!step.success) return step;
+    const context = reused && {
+      ...reused, edit_count: session.editCount + editsBefore, edit_revision: session.editRevision + editsBefore,
     };
-  }
-
-  if (emptyNumberedPolicy === 'warn') {
-    allWarnings.push(...emptyNumberedWarnings(session.doc, emptyNumberedFindings));
-  } else if (emptyNumberedPolicy === 'remove_paragraph' && emptyNumberedFindings.length > 0) {
-    allWarnings.push(...await removeEmptyNumberedParagraphsAtBatchEnd(manager, session, emptyNumberedFindings, ctx));
-  }
-
-  return ok({
-    file_path: manager.normalizePath(session.originalPath),
-    edit_count: session.editCount,
-    completed_count: result.completed_step_ids.length,
-    completed_step_ids: result.completed_step_ids,
-    step_results: result.step_results,
-    ...(allWarnings.length > 0 ? { warnings: allWarnings } : {}),
+    editsBefore = step.result!.edit_count as number;
+    return { ...step, result: {
+      ...step.result,
+      file_path: filePath,
+      edit_count: session.editCount + editsBefore,
+      ...stepMetadata,
+      ...(context ? { reused_session_context: context } : {}),
+    } };
   });
+  for (const { step_id, result } of stepResults) {
+    const warnings = (result as { warnings?: unknown } | undefined)?.warnings;
+    if (Array.isArray(warnings)) allWarnings.push(...warnings.map((warning: string) => ({ step_id, warning })));
+  }
+  allWarnings.push(...run.emptyNumberedWarnings);
+  const report = {
+    file_path: filePath,
+    completed_count: run.completedStepIds.length,
+    completed_step_ids: run.completedStepIds,
+    step_results: stepResults,
+    ...(allWarnings.length > 0 ? { warnings: allWarnings } : {}),
+  };
+  if (!run.failed) {
+    return { refused: null, editsMade: run.editsMade, response: ok({ ...report, edit_count: session.editCount + run.editsMade }) };
+  }
+
+  const { stepId, index, message } = run.failed;
+  const stepError = (run.stepResults.at(-1)!.result as { error: { code: string; message: string; hint?: string } }).error;
+  const preserveStructuralError = stepError.code === 'UNSAFE_CONTAINER_BOUNDARY' || stepError.code === 'UNSUPPORTED_EDIT';
+  return { refused: null, editsMade: run.editsMade, response: {
+    success: false,
+    error: {
+      code: preserveStructuralError ? stepError.code : 'BATCH_PARTIAL_FAILURE',
+      message: `Batch execution stopped at step '${stepId}' (index ${index})${preserveStructuralError ? `: ${stepError.message}` : '.'}`,
+      hint: (preserveStructuralError ? stepError.hint : undefined) ??
+        'Completed steps have already been applied. Reapply to original DOCX if rollback is needed.',
+    },
+    ...report,
+    failed_step_id: stepId,
+    failed_step_index: index,
+    failed_step_error: message,
+  } };
 }
 
 export async function batchEdit(
@@ -979,15 +921,27 @@ export async function batchEdit(
 
     const resolved = await resolveSessionForTool(manager, params, { toolName: 'batch_edit' });
     if (!resolved.ok) return resolved.response;
-    const { session } = resolved;
+    // Each step's result carries what its own tool call would report about the
+    // session, which by then is open.
+    const forSteps = await resolveSessionForTool(manager, params, { toolName: 'batch_edit' });
+    if (!forSteps.ok) return forSteps.response;
 
-    // Under "error", hold the session for the whole batch: validation, the
-    // preview and every step see one document, so a refused batch leaves
-    // the session untouched even when other edits arrive meanwhile (#1549).
-    const apply = () => applyBatch(manager, session, steps, emptyNumberedPolicy);
-    const hold = emptyNumberedPolicy === 'error' || steps.some(step => step.fields.preserve_references)
-      || hasDataBinding(session.doc);
-    return hold ? await manager.holdSession(session, apply) : await apply();
+    // One mutation for the whole batch: validation and every step see one
+    // document, and a refused batch leaves the session untouched even when
+    // other edits arrive meanwhile (#1549).
+    let editsMade = 0;
+    let response: ToolResponse | undefined;
+    const published = await manager.mutateSession(resolved.session, async (session) => {
+      const batch = await applyBatch(manager, session, steps, emptyNumberedPolicy, forSteps.metadata);
+      if (batch.refused) return batch.refused;
+      ({ response, editsMade } = batch);
+      return ok();
+    }, () => Math.max(editsMade, 1));
+    // A batch that stopped part way keeps its completed steps but reports a failure.
+    if (!published.success) return published;
+    // A batch that leaves the document as it was is not counted as an edit.
+    if ('edit_count' in response!) response.edit_count = resolved.session.editCount;
+    return response!;
   } catch (e: unknown) {
     if (e instanceof SafeDocxError) {
       return err(e.code, e.message, e.hint);

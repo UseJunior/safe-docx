@@ -2,7 +2,7 @@ import { SessionManager, getRevisionContextForSession } from '../session/manager
 import { errorCode, errorMessage } from "../error_utils.js";
 import { err, ok, type ToolResponse } from './types.js';
 import { mergeSessionResolutionMetadata, resolveSessionForTool } from './session_resolution.js';
-import { preflightAiRevisionMutation } from './ai_revision_guard.js';
+import { applySessionEdit } from './ai_revision_guard.js';
 import type {
   ParagraphJustification,
   ParagraphPropertiesMutation,
@@ -12,7 +12,7 @@ import type {
   TableCellPaddingMutation,
   TableRowHeightMutation,
 } from '@usejunior/docx-core';
-import { DocxDocument, ParagraphPropertiesMutationError } from '@usejunior/docx-core';
+import { ParagraphPropertiesMutationError } from '@usejunior/docx-core';
 
 type ParagraphSpacingInput = {
   paragraph_ids?: unknown;
@@ -381,92 +381,19 @@ export async function formatLayout(
         }
       }
 
-      if (strict && (rowHeight || cellPadding)) {
-        // Preflight selectors against a cloned document so strict-mode failures
-        // do not partially mutate the active session document.
-        const snapshot = await session.doc.toBuffer({ cleanBookmarks: false });
-        const previewDoc = await DocxDocument.load(snapshot.buffer);
-
-        if (rowHeight) {
-          const rowPreview = previewDoc.setTableRowHeight(rowHeight);
-          if (rowPreview.missingTableIndexes.length > 0) {
-            return err(
-              'INVALID_SELECTOR',
-              `row_height missing table indexes: ${rowPreview.missingTableIndexes.join(', ')}`,
-              'Set strict=false to allow best-effort application.',
-            );
-          }
-          if (rowPreview.missingRowIndexes.length > 0) {
-            return err(
-              'INVALID_SELECTOR',
-              `row_height missing row indexes: ${rowPreview.missingRowIndexes
-                .map((x) => `${x.tableIndex}:${x.rowIndex}`)
-                .join(', ')}`,
-              'Set strict=false to allow best-effort application.',
-            );
-          }
-        }
-
-        if (cellPadding) {
-          const cellPreview = previewDoc.setTableCellPadding(cellPadding);
-          if (cellPreview.missingTableIndexes.length > 0) {
-            return err(
-              'INVALID_SELECTOR',
-              `cell_padding missing table indexes: ${cellPreview.missingTableIndexes.join(', ')}`,
-              'Set strict=false to allow best-effort application.',
-            );
-          }
-          if (cellPreview.missingRowIndexes.length > 0) {
-            return err(
-              'INVALID_SELECTOR',
-              `cell_padding missing row indexes: ${cellPreview.missingRowIndexes
-                .map((x) => `${x.tableIndex}:${x.rowIndex}`)
-                .join(', ')}`,
-              'Set strict=false to allow best-effort application.',
-            );
-          }
-          if (cellPreview.missingCellIndexes.length > 0) {
-            return err(
-              'INVALID_SELECTOR',
-              `cell_padding missing cell indexes: ${cellPreview.missingCellIndexes
-                .map((x) => `${x.tableIndex}:${x.rowIndex}:${x.cellIndex}`)
-                .join(', ')}`,
-              'Set strict=false to allow best-effort application.',
-            );
-          }
-        }
-      }
-
       const paragraphCountBefore = session.doc.getParagraphs().length;
       const warnings: string[] = [];
 
-      const revisionPreflight = await preflightAiRevisionMutation(
-        session,
-        ctx,
-        (previewDoc, previewCtx) => {
-          const previewParagraphCountBefore = previewDoc.getParagraphs().length;
-          // paragraph_properties runs first so its foreign-revision check sees
-          // the original w:pPrChange before spacing could replace it.
-          if (paragraphProperties) previewDoc.setParagraphProperties(paragraphProperties, previewCtx);
-          if (paragraphSpacing) previewDoc.setParagraphSpacing(paragraphSpacing, previewCtx);
-          if (rowHeight) previewDoc.setTableRowHeight(rowHeight, previewCtx);
-          if (cellPadding) previewDoc.setTableCellPadding(cellPadding, previewCtx);
-          const previewParagraphCountAfter = previewDoc.getParagraphs().length;
-          if (previewParagraphCountAfter !== previewParagraphCountBefore) {
-            throw new Error(
-              `Layout formatting changed paragraph count (${previewParagraphCountBefore} -> ${previewParagraphCountAfter}).`,
-            );
-          }
-        },
-      );
-      if (revisionPreflight.blocked) return revisionPreflight.blocked;
-
-      const paragraphPropertiesResult = paragraphProperties
-        ? session.doc.setParagraphProperties(paragraphProperties, ctx)
-        : null;
-      const paragraphSpacingResult = paragraphSpacing ? session.doc.setParagraphSpacing(paragraphSpacing, ctx) : null;
-      const rowHeightResult = rowHeight ? session.doc.setTableRowHeight(rowHeight, ctx) : null;
-      const cellPaddingResult = cellPadding ? session.doc.setTableCellPadding(cellPadding, ctx) : null;
+      const checked = await applySessionEdit(session, ctx, (doc, activeCtx) => ({
+        // paragraph_properties runs first so its foreign-revision check sees
+        // the original w:pPrChange before spacing could replace it.
+        paragraphPropertiesResult: paragraphProperties ? doc.setParagraphProperties(paragraphProperties, activeCtx) : null,
+        paragraphSpacingResult: paragraphSpacing ? doc.setParagraphSpacing(paragraphSpacing, activeCtx) : null,
+        rowHeightResult: rowHeight ? doc.setTableRowHeight(rowHeight, activeCtx) : null,
+        cellPaddingResult: cellPadding ? doc.setTableCellPadding(cellPadding, activeCtx) : null,
+      }));
+      if (checked.blocked) return checked.blocked;
+      const { paragraphPropertiesResult, paragraphSpacingResult, rowHeightResult, cellPaddingResult } = checked.result;
 
       const paragraphCountAfter = session.doc.getParagraphs().length;
       if (paragraphCountAfter !== paragraphCountBefore) {
