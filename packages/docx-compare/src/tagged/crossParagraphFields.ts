@@ -141,7 +141,7 @@ function replaceBlocks(
  * A field that ends in another paragraph than before is replaced whole as well,
  * because the alignment pairs only one of its two characters. A field paired at
  * both is left alone. So is one around a block that {@link replaceBlocks}
- * cannot replace: that redline stays as it was.
+ * cannot replace: that redline stays as it was (#2051).
  *
  * Checked in Word for Mac (2026-12-23).
  *
