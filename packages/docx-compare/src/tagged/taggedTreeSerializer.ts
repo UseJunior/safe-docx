@@ -1537,6 +1537,16 @@ function normalizeWholeParagraphRevisionBoundaries(
   };
 
   /**
+   * Whether this comparison inserts or deletes all of `content`. A revision
+   * cannot hold a hyperlink, so a deleted link is one whose whole content is.
+   */
+  const isRevised = (content: WmlElement, kind: string): boolean => {
+    if (content.namespaceURI !== W_NS) return false;
+    if (content.localName === kind) return revisionWasGenerated(content);
+    return content.localName === 'hyperlink' && childElements(content).every((child) => isRevised(child, kind));
+  };
+
+  /**
    * Whether this comparison deletes `paragraph`, its break included. When
    * another author had deleted the break already, the text decides: a
    * paragraph that keeps its text only joins the next one.
@@ -1549,7 +1559,7 @@ function normalizeWholeParagraphRevisionBoundaries(
     if (deletions.length === 0 || deletions.some(revisionWasGenerated)) return deletions.length > 0;
     const content = childElements(paragraph).filter((child) =>
       child !== properties && !RANGE_BOUNDARY_LOCALS.has(child.localName));
-    return content.length > 0 && content.every((child) => isDeletion(child) && revisionWasGenerated(child));
+    return content.length > 0 && content.every((child) => isRevised(child, 'del'));
   };
 
   /** The deleted paragraphs from `paragraph` on, up to the first that is not, or another block. */
@@ -1641,7 +1651,7 @@ function normalizeWholeParagraphRevisionBoundaries(
     const carriesRangeBoundary = rangeMarksIn(paragraph).some((mark) => !finalRun || mark.localName.startsWith('move'));
     if (!pPr || !markProperties || !marker || (content.length === 0 && !finalRun) ||
         carriesRangeBoundary ||
-        content.some((child) => child.namespaceURI !== W_NS || child.localName !== marker.localName || !revisionWasGenerated(child))) return;
+        !content.every((child) => isRevised(child, marker.localName))) return;
     if (revisionElements(pPr).some((element) => element !== marker)) return;
     // Scope the insertion-side interop change to the note-bearing cases this
     // repair characterizes. Do not move a mark onto a revision-bearing or empty
