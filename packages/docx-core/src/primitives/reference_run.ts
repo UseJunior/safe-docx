@@ -1,0 +1,90 @@
+import { childElements, isW } from './dom-helpers.js';
+import { OOXML, W } from './namespaces.js';
+
+/**
+ * Give a note or comment reference a run of its own and return that run.
+ *
+ * A reference often shares its run with text: the file has it that way, or
+ * opening the document merged neighbouring runs with the same formatting.
+ * Marking the shared run as deleted would delete the text too (#2067). What
+ * stands before and after the reference moves to runs with the same
+ * formatting. A run that already holds only the reference is returned as is.
+ */
+export function isolateReferenceRun(run: Element, ref: Element): Element {
+  if (canWrapRunAsIs(run, ref)) {
+    return run;
+  }
+
+  const parent = run.parentNode;
+  const doc = run.ownerDocument;
+  if (!parent || !doc) {
+    throw new Error('Reference run is detached');
+  }
+
+  const beforeNodes: Node[] = [];
+  const afterNodes: Node[] = [];
+  let seenRef = false;
+
+  for (const child of Array.from(run.childNodes)) {
+    if (child === ref) {
+      seenRef = true;
+      continue;
+    }
+    if (child.nodeType === 1 && isW(child as Element, W.rPr)) {
+      continue;
+    }
+    if (seenRef) {
+      afterNodes.push(child);
+    } else {
+      beforeNodes.push(child);
+    }
+  }
+
+  const beforeRun = beforeNodes.length > 0 ? cloneRunShell(run) : null;
+  const referenceRun = cloneRunShell(run);
+  const afterRun = afterNodes.length > 0 ? cloneRunShell(run) : null;
+
+  if (beforeRun) {
+    parent.insertBefore(beforeRun, run);
+    for (const child of beforeNodes) {
+      beforeRun.appendChild(child);
+    }
+  }
+
+  parent.insertBefore(referenceRun, run);
+  run.removeChild(ref);
+  referenceRun.appendChild(ref);
+
+  if (afterRun) {
+    parent.insertBefore(afterRun, run);
+    for (const child of afterNodes) {
+      afterRun.appendChild(child);
+    }
+  }
+
+  parent.removeChild(run);
+  return referenceRun;
+}
+
+function canWrapRunAsIs(run: Element, ref: Element): boolean {
+  for (const child of childElements(run)) {
+    if (child === ref) continue;
+    if (isW(child, W.rPr)) continue;
+    return false;
+  }
+  return true;
+}
+
+function cloneRunShell(run: Element): Element {
+  const doc = run.ownerDocument;
+  if (!doc) throw new Error('Run has no ownerDocument');
+
+  const clone = doc.createElementNS(OOXML.W_NS, 'w:r');
+  for (const child of childElements(run)) {
+    if (isW(child, W.rPr)) {
+      clone.appendChild(child.cloneNode(true));
+      break;
+    }
+  }
+  return clone;
+}
