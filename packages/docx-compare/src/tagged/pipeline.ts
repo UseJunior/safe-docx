@@ -2222,7 +2222,9 @@ async function compareDocumentsTagged(
       inDegradationStory(story.partPath, () => compareDocumentsTaggedCore(
         lifecycleEmptySide ?? story.original,
         lifecycleEmptySide ?? story.revised,
-        options,
+        // The ranges name paragraphs of the body, and this story holds none of
+        // them. The body's own comparison has attributed them already (#1966).
+        { ...options, revisionAttributionRanges: undefined },
         bookmarkNameReservations,
         nextPackageRevisionId,
         guardTableTopology,

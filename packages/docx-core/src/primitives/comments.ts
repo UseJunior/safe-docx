@@ -10,6 +10,7 @@ import { createHash } from '../runtime/hash.js';
 import { OOXML, W } from './namespaces.js';
 import { parseXml, serializeXml } from './xml.js';
 import { DocxZip } from './zip.js';
+import { isolateReferenceRun } from './reference_run.js';
 import { getDirectContentElements, getParagraphRuns, getParagraphText, splitRunAtVisibleOffset, type TextRun } from './text.js';
 import { getParagraphBookmarkId } from './bookmarks.js';
 import { isW } from './dom-helpers.js';
@@ -1646,7 +1647,7 @@ function removeCommentMarkersFromDocument(
   }
   for (const el of endsToRemove) el.parentNode?.removeChild(el);
 
-  // Remove commentReference elements, or preserve their containing run under
+  // Remove commentReference elements, or keep each one, alone in its run, under
   // a deletion wrapper when tracked changes are requested.
   const refs = documentXml.getElementsByTagNameNS(OOXML.W_NS, W.commentReference);
   const refsToRemove: Element[] = [];
@@ -1659,12 +1660,12 @@ function removeCommentMarkersFromDocument(
     const run = ref.parentNode as Element | null;
     if (!run) continue;
     if (ctx) {
-      const parent = run.parentNode;
-      if (!parent) continue;
+      if (!run.parentNode) continue;
+      const referenceRun = isolateReferenceRun(run, ref);
 
       const deletion = createRevisionContainer(documentXml, 'del', ctx);
-      parent.replaceChild(deletion, run);
-      deletion.appendChild(prepareElementForDeletion(run));
+      referenceRun.parentNode!.replaceChild(deletion, referenceRun);
+      deletion.appendChild(prepareElementForDeletion(referenceRun));
       continue;
     }
     run.removeChild(ref);
