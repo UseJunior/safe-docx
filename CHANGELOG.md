@@ -132,6 +132,10 @@ tools, you have nothing to change.
   control wraps, fails with `UNSUPPORTED_EDIT`. The same applies to
   `DocxDocument.addComment` and `addFootnote`, where the result field
   `widenedToContentControl` takes the place of the warning. (#2044)
+- `delete_comment` with tracked changes no longer fails when the comment's
+  mark is next to text with the same formatting. Before, it was refused with
+  `REVISION_FIDELITY_VIOLATION`. A program that called `docx-core` directly
+  got a deletion that covered the text too. (#2067)
 - Comparing two versions of a document in which a commented paragraph was
   moved, or was rewritten beside a new paragraph, no longer gives a redline
   that Word reports as unreadable. The deleted and the inserted paragraph
@@ -145,6 +149,14 @@ tools, you have nothing to change.
   marked than before. A field around a table, content control or section
   break that both documents have is still written as it was (#2051).
   (#2033, #2015)
+- `update_footnote` now replaces the old text when the note's number mark and
+  its text share a run. Before, the note kept the old text beside the new,
+  and the tool reported success. `get_footnotes` and `get_comments` left such
+  text out, a tracked `delete_footnote` did not mark it as deleted, and
+  `updateCommentBody` kept it. Importing such a note into Markdoc lost the
+  text; now it is kept, or the import stops if the text has formatting that
+  Markdoc cannot hold. Reject All no longer moves a note's number behind text
+  that stood before it. Files saved by Word are not affected. (#2080, #2081)
 - Accept All in Word no longer breaks a table when the last paragraphs of a
   cell were deleted. Before, the text left in the cell moved out of the
   table, or joined the next cell, or Word failed. One deleted blank line at
@@ -155,18 +167,13 @@ tools, you have nothing to change.
   at another path than Word does (`word/footnotes.xml` and so on). Before,
   an edit to such a note was neither tracked nor listed. The redline has the
   usual paths. Files saved by Word are not affected. (#2013)
-- `delete_comment` with tracked changes no longer fails when the comment's
-  mark is next to text with the same formatting. Before, it was refused with
-  `REVISION_FIDELITY_VIOLATION`. A program that called `docx-core` directly
-  got a deletion that covered the text too. (#2067)
-- `update_footnote` now replaces the old text when the note's number mark and
-  its text share a run. Before, the note kept the old text beside the new,
-  and the tool reported success. `get_footnotes` and `get_comments` left such
-  text out, a tracked `delete_footnote` did not mark it as deleted, and
-  `updateCommentBody` kept it. Importing such a note into Markdoc lost the
-  text; now it is kept, or the import stops if the text has formatting that
-  Markdoc cannot hold. Reject All no longer moves a note's number behind text
-  that stood before it. Files saved by Word are not affected. (#2080, #2081)
+- `compare` no longer refuses a document in which an earlier author inserted
+  or deleted the whole content of a content control with tracking. Before, it
+  stopped with `PUBLICATION_PROOF_FAILED`, even when the edit was elsewhere or
+  the two documents were the same. One rare case that compared before is now
+  refused, because its redline was wrong: next to such a control, a control
+  that holds only a table loses the table. Rejecting all changes left an extra
+  empty line there (#2075). (#1971)
 
 ## 0.30.0
 
