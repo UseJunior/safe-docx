@@ -130,6 +130,10 @@ tools, you have nothing to change.
   `REVISION_FIDELITY_VIOLATION`. With tracking off, the saved file had a
   second copy of the text box, or lost it when the edit covered text on
   both sides, and a footnote could land after the wrong word. (#2000)
+- `compare` no longer refuses two documents because a cross-reference in a
+  footnote or endnote, written as a simple field (`w:fldSimple`), was added,
+  removed or given another field code. The change is tracked, as in the
+  body. (#2089)
 - Tracked edits now work in a document that has a link or a linked picture
   stored with the target `#bookmark`. Before, every tracked edit was refused
   with `REVISION_FIDELITY_VIOLATION`, wherever it was. (#2062)
@@ -175,6 +179,13 @@ tools, you have nothing to change.
   the end was enough. At the end of a document, a blank line stayed. Some
   documents that already had tracked paragraph breaks there are still written
   as before (#2055). (#2052)
+- `compare`: a deleted last paragraph whose text is a link no longer leaves an
+  empty paragraph after Accept All. In a table cell, or beside a new or
+  emptied content control, such a pair was refused; now it compares. So does
+  a link paragraph that was added at the end of a cell: Reject All may leave a
+  blank line there, as for plain text (#2055). A deleted link paragraph inside
+  the document is now marked in the same way as one with plain text. The check
+  on empty paragraphs at the end is stricter. (#2074, #2076)
 - `compare` now finds footnotes, endnotes and comments that a document keeps
   at another path than Word does (`word/footnotes.xml` and so on). Before,
   an edit to such a note was neither tracked nor listed. The redline has the
