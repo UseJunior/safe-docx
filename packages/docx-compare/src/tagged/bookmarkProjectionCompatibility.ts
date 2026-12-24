@@ -274,6 +274,55 @@ export function disambiguateOriginalBookmarkIds(
   };
 }
 
+const OFFICE_RELATIONSHIPS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+
+/** The relationships of a `.rels` part that lead to a bookmark (`Target="#name"`), with the name. */
+function bookmarkRelationships(relationships: Document): Array<{ relationship: Element; id: string; name: string }> {
+  return Array.from(relationships.getElementsByTagNameNS('*', 'Relationship')).flatMap((relationship) => {
+    const target = relationship.getAttribute('Target') ?? '';
+    return target.startsWith('#')
+      ? [{ relationship, id: relationship.getAttribute('Id') ?? '', name: target.slice(1) }]
+      : [];
+  });
+}
+
+/** Rename the bookmarks that a `.rels` part names, for links stored as relationships (#2079). */
+function renameBookmarksInRelationships(
+  xml: string,
+  renames: ReadonlyMap<string, string>,
+): { xml: string; rewritten: number } {
+  const document = parseXml(xml);
+  let rewritten = 0;
+  for (const { relationship, name } of bookmarkRelationships(document)) {
+    const replacement = renames.get(name);
+    if (!replacement) continue;
+    relationship.setAttribute('Target', `#${replacement}`);
+    rewritten++;
+  }
+  return { xml: rewritten > 0 ? new XMLSerializer().serializeToString(document) : xml, rewritten };
+}
+
+/**
+ * Write each text link that names its bookmark in a relationship with
+ * `w:anchor` instead, so that both forms are compared by the bookmark's name.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.16.22
+ */
+export function writeBookmarkLinksAsAnchors(xml: string, relationshipsXml: string | undefined): string {
+  if (!relationshipsXml?.includes('#')) return xml;
+  const names = new Map(bookmarkRelationships(parseXml(relationshipsXml)).map(({ id, name }) => [id, name]));
+  const document = parseXml(xml);
+  let written = 0;
+  for (const hyperlink of Array.from(document.getElementsByTagName('w:hyperlink'))) {
+    const name = names.get(hyperlink.getAttributeNS(OFFICE_RELATIONSHIPS, 'id') ?? '');
+    if (name === undefined || hyperlink.hasAttribute('w:anchor')) continue;
+    hyperlink.removeAttributeNS(OFFICE_RELATIONSHIPS, 'id');
+    hyperlink.setAttribute('w:anchor', name);
+    written++;
+  }
+  return written > 0 ? new XMLSerializer().serializeToString(document) : xml;
+}
+
 /**
  * Rename selected bookmark starts and every supported matching field or
  * internal-hyperlink target in one WordprocessingML story. The same map is
@@ -367,6 +416,14 @@ export async function renameOriginalBookmarkTargetsAcrossWordParts(
     renamedBookmarks += rewritten.renamedBookmarks;
     rewrittenFields += rewritten.rewrittenFields;
     rewrittenHyperlinks += rewritten.rewrittenHyperlinks;
+  }
+  for (const path of archive.listFiles().filter((entry) => /^word\/(?:.*\/)?_rels\/[^/]*\.rels$/u.test(entry)).sort()) {
+    const xml = await archive.getFile(path);
+    if (!xml?.includes('#')) continue;
+    const { xml: renamed, rewritten } = renameBookmarksInRelationships(xml, renames);
+    if (rewritten === 0) continue;
+    archive.setFile(path, renamed);
+    rewrittenHyperlinks += rewritten;
   }
   return { renamedBookmarks, rewrittenFields, rewrittenHyperlinks };
 }
