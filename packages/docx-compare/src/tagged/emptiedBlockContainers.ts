@@ -102,27 +102,51 @@ export function markWholeTrackedContainers(
   return { xml: marked.size > 0 ? serializeToXml(root) : candidateXml, marker };
 }
 
+/** More pairings than this in one stretch are paired by order alone. */
+const MAX_WEIGHED_PAIRINGS = 250_000;
+
 /**
  * The stamps of the placeholders that the source projection holds too.
  *
  * Paragraphs with text pair up in order, so each stretch of empty paragraphs
- * between them is settled alone. A stretch where the source has more empty
- * paragraphs than the candidate has without its placeholders is short of some:
- * that many placeholders are paired with the source, in order, each with a
- * paragraph that also stands alone in a container. An empty paragraph lost
- * anywhere else is therefore never made up for by a placeholder.
+ * between them is settled alone. Only the empty paragraphs that stand alone in
+ * a container are looked at: as many placeholders are paired as the source has
+ * more of them than the candidate has without its placeholders. An ordinary
+ * empty line, lost or added, therefore never changes which are paired, and the
+ * readers still count it.
  */
 function placeholdersInSource(source: BlankParagraph[][], candidate: BlankParagraph[][]): string[] {
   if (source.length !== candidate.length) return [];
-  return source.flatMap((expected, index) => pairPlaceholders(expected, candidate[index]!));
+  // A story of placeholders only reads as no paragraph, which already equals
+  // one empty paragraph (`canonicalTopology` in pipeline.ts).
+  if (source.length === 1 && source[0]!.length === 1 && candidate[0]!.every((paragraph) => paragraph.emptiedStamp)) return [];
+  return source.flatMap((expected, index) => pairPlaceholders(aloneInContainers(expected), aloneInContainers(candidate[index]!)));
 }
 
-function pairPlaceholders(expected: BlankParagraph[], actual: BlankParagraph[]): string[] {
-  const placeholders = actual.filter((paragraph) => paragraph.emptiedStamp).length;
+interface PlacedParagraph extends BlankParagraph {
+  /** How many ordinary empty lines of the stretch come before it. */
+  linesBefore: number;
+}
+
+function aloneInContainers(stretch: BlankParagraph[]): PlacedParagraph[] {
+  let linesBefore = 0;
+  return stretch.flatMap((paragraph) => {
+    if (paragraph.aloneInContainer) return [{ ...paragraph, linesBefore }];
+    linesBefore++;
+    return [];
+  });
+}
+
+function pairPlaceholders(expected: PlacedParagraph[], actual: PlacedParagraph[]): string[] {
+  const stamps = actual.flatMap((paragraph) => paragraph.emptiedStamp ?? []);
   const surplus = actual.length - expected.length;
-  if (placeholders === 0 || surplus < 0 || surplus >= placeholders) return [];
+  if (surplus >= stamps.length) return [];
+  if (surplus <= 0) return stamps;
+  if (actual.length * surplus > MAX_WEIGHED_PAIRINGS) return stamps.slice(surplus);
   // Leave out `surplus` placeholders so that the rest pairs up in order. Among
-  // the ways to do that, the one with the most equal paragraph properties.
+  // the ways to do that, take the one where the most paragraph properties and
+  // places among the ordinary empty lines are equal, and of several, the one
+  // that leaves out the earliest.
   // `best[left]` is the best pairing of the paragraphs read so far with `left`
   // placeholders left out.
   type Pairing = { equal: number; stamp?: string; previous?: Pairing } | undefined;
@@ -132,8 +156,10 @@ function pairPlaceholders(expected: BlankParagraph[], actual: BlankParagraph[]):
     for (let left = 0; left <= surplus; left++) {
       const counterpart = expected[read - left];
       const before = best[left];
-      const paired: Pairing = before && counterpart && (!paragraph.emptiedStamp || counterpart.aloneInContainer) ? {
-        equal: before.equal + (counterpart.propertySignature === paragraph.propertySignature ? 1 : 0),
+      const paired: Pairing = before && counterpart ? {
+        equal: before.equal
+          + (counterpart.propertySignature === paragraph.propertySignature ? 1 : 0)
+          + (counterpart.linesBefore === paragraph.linesBefore ? 1 : 0),
         stamp: paragraph.emptiedStamp,
         previous: before,
       } : undefined;
@@ -142,11 +168,11 @@ function pairPlaceholders(expected: BlankParagraph[], actual: BlankParagraph[]):
     }
     best = next;
   });
-  const stamps: string[] = [];
+  const paired: string[] = [];
   for (let pairing = best[surplus]; pairing; pairing = pairing.previous) {
-    if (pairing.stamp) stamps.push(pairing.stamp);
+    if (pairing.stamp) paired.push(pairing.stamp);
   }
-  return stamps;
+  return paired;
 }
 
 /**

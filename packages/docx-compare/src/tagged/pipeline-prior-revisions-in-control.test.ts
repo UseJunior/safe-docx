@@ -31,6 +31,7 @@ const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const date = new Date(Date.UTC(2026, 0, 1));
 const PRIOR = 'w:author="Prior" w:date="2025-01-01T00:00:00Z"';
 const CENTER = '<w:jc w:val="center"/>';
+const RIGHT = '<w:jc w:val="right"/>';
 
 const run = (text: string) => (text ? `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>` : '');
 const paragraph = (text: string, pPr = '') => `<w:p>${pPr ? `<w:pPr>${pPr}</w:pPr>` : ''}${run(text)}</w:p>`;
@@ -101,14 +102,28 @@ describe('a control whose whole content an earlier author tracked (#1971)', () =
     }
   });
 
-  test('still refuses a redline that loses an empty line next to such a control', async () => {
-    const inputs = [
-      wrappers.sdt(prior.ins('Prior clause.', 901)) + paragraph(''),
-      paragraph('') + wrappers.sdt(prior.ins('Prior clause.', 901)),
-    ];
-    for (const inner of inputs) {
-      const original = await buildDocxFromBodyXml(paragraph('Before.') + inner + paragraph('After.'));
-      const revised = await buildDocxFromBodyXml(paragraph('Before, edited.') + inner + paragraph('After.'));
+  test('still refuses a redline that loses or adds an empty line next to such a control', async () => {
+    const { sdt } = wrappers;
+    const inserted = sdt(prior.ins('Prior clause.', 901));
+    const deleted = sdt(prior.del('Prior clause.', 901));
+    const stray = (kind: string) => `<w:p><w:pPr><w:rPr><w:${kind} w:id="9990" ${PRIOR}/></w:rPr></w:pPr></w:p>`;
+    /** The comparison's own paragraph-mark revision, which makes a whole paragraph come or go. */
+    const mark = (kind: string) => new RegExp(`<w:pPr><w:rPr><w:${kind} w:id="\\d+" w:author="Reviewer"[^>]*/></w:rPr></w:pPr>`, 'u');
+    const line = paragraph('');
+    const text = paragraph('A paragraph.');
+    // [content before the edit, content after it, the fault, the check that finds it]
+    const faults: Record<string, [string, string, (xml: string) => string, string]> = {
+      'the line after it lost': [inserted + line, inserted + line, (xml) => xml.replace(/<w:p\/>/u, ''), 'rejectParagraphTopology'],
+      'the line before it lost': [line + inserted, line + inserted, (xml) => xml.replace(/<w:p\/>/u, ''), 'rejectParagraphTopology'],
+      'a line added after an insertion': [inserted, inserted, (xml) => xml.replace('</w:sdt>', `</w:sdt>${stray('del')}`), 'rejectParagraphTopology'],
+      'a line added before an insertion': [inserted, inserted, (xml) => xml.replace('<w:sdt>', `${stray('del')}<w:sdt>`), 'rejectParagraphTopology'],
+      'a line added after a deletion': [deleted, deleted, (xml) => xml.replace('</w:sdt>', `</w:sdt>${stray('ins')}`), 'acceptParagraphTopology'],
+      'a new paragraph whose mark is not tracked': [inserted, text + inserted, (xml) => xml.replace(mark('ins'), ''), 'rejectParagraphTopology'],
+      'a removed paragraph whose mark is not tracked': [text + deleted, deleted, (xml) => xml.replace(mark('del'), ''), 'acceptParagraphTopology'],
+    };
+    for (const [name, [before, after, fault, check]] of Object.entries(faults)) {
+      const original = await buildDocxFromBodyXml(paragraph('Before.') + before + paragraph('After.'));
+      const revised = await buildDocxFromBodyXml(paragraph('Before.') + after + paragraph('After, edited.'));
       const compareWith = (rewrite: (xml: string) => string) => compareDocumentsAtomizer(original, revised, {
         author: 'Reviewer',
         date,
@@ -117,15 +132,23 @@ describe('a control whose whole content an earlier author tracked (#1971)', () =
           return evaluateSafetyChecks(...input);
         },
       });
-      await expect(compareWith((xml) => xml)).resolves.toBeDefined();
+      await expect(compareWith((xml) => xml), name).resolves.toBeDefined();
       const failure = await compareWith((xml) => {
-        const lost = xml.replace(/<w:p\/>|<w:p><\/w:p>/u, '');
-        expect(lost).not.toBe(xml);
-        return lost;
+        const faulty = fault(xml);
+        expect(faulty, name).not.toBe(xml);
+        return faulty;
       }).catch((error: unknown) => error);
-      expect(failure).toBeInstanceOf(TaggedPublicationSafetyError);
-      expect((failure as TaggedPublicationSafetyError).failedChecks).toContain('rejectParagraphTopology');
+      expect(failure, name).toBeInstanceOf(TaggedPublicationSafetyError);
+      expect((failure as TaggedPublicationSafetyError).failedChecks, name).toContain(check);
     }
+  });
+
+  test('gives the same result as before when the control is the whole document', async () => {
+    const original = await buildDocxFromBodyXml(wrappers.sdt(prior.ins('Prior clause.', 901)));
+    const revised = await buildDocxFromBodyXml(wrappers.sdt(paragraph('Prior clause.', CENTER)));
+    const { document, unrepresentedChanges } = await compareDocuments(original, revised, { author: 'Reviewer', date });
+    expect(unrepresentedChanges ?? []).toEqual([]);
+    expect(await resolved(document, 'rejectChanges')).toEqual(['']);
   });
 
   test('marks the containers whose placeholder the source lacks, and no other', () => {
@@ -139,6 +162,32 @@ describe('a control whose whole content an earlier author tracked (#1971)', () =
       'the source lacks it': { source: before + after, candidate: before + tracked('a') + after, marked: [0] },
       'the source container is empty': { source: before + sdt('') + after, candidate: before + tracked('a') + after, marked: [0] },
       'an empty line that is not in a container': { source: before + paragraph('') + after, candidate: before + tracked('a') + after, marked: [0] },
+      'an empty line that shares its container with text': {
+        source: before + sdt(paragraph('') + paragraph('Text.')) + after,
+        candidate: before + tracked('a') + sdt(paragraph('Text.')) + after,
+        marked: [0],
+      },
+      'an ordinary empty line added beside it': {
+        source: before + blank('a') + after, candidate: before + tracked('a') + paragraph('') + after, marked: [],
+      },
+      'an ordinary empty line lost beside it': {
+        source: before + blank('a') + paragraph('') + after, candidate: before + tracked('a') + after, marked: [],
+      },
+      'a container that stays between two tracked ones': {
+        source: before + blank('a', CENTER) + blank('b', RIGHT) + after,
+        candidate: before + tracked('a', CENTER) + blank('c') + tracked('b', RIGHT) + after,
+        // One is as good as the other; both would be one paragraph too many.
+        marked: [0],
+      },
+      'a container the candidate lost': {
+        source: before + blank('a') + blank('b') + after, candidate: before + tracked('a') + after, marked: [],
+      },
+      'one of two alike': { source: before + blank('a') + after, candidate: before + tracked('a') + tracked('b') + after, marked: [0] },
+      'the container is the whole story': { source: blank('a'), candidate: tracked('a'), marked: [0] },
+      'the container is the whole story, and an empty line was added': {
+        source: blank('a'), candidate: tracked('a') + paragraph(''), marked: [],
+      },
+      'two containers are the whole story': { source: blank('a') + blank('b'), candidate: tracked('a') + tracked('b'), marked: [] },
       'other text between': { source: before + blank('a') + after, candidate: before + after + tracked('a'), marked: [0] },
       'text missing': { source: before + blank('a') + after, candidate: before + tracked('a'), marked: [0] },
       'one of two, told apart by position': {
@@ -163,8 +212,17 @@ describe('a control whose whole content an earlier author tracked (#1971)', () =
       expect(markedContainers(withSource.xml, withSource.marker), name).toEqual(marked);
       if (marked.length === 0) expect(withSource.xml, name).toBe(candidateXml);
       const alone = markWholeTrackedContainers(candidateXml, 'w:ins');
-      expect(markedContainers(alone.xml, alone.marker), name).toHaveLength(candidate.split('<w:sdt>').length - 1);
+      expect(markedContainers(alone.xml, alone.marker), name).toHaveLength(candidate.split('Tracked.').length - 1);
     }
+  });
+
+  test('pairs by order alone where a stretch holds too many containers to weigh', () => {
+    const { sdt } = wrappers;
+    const count = 600;
+    const source = documentXml(paragraph('Before.') + sdt(paragraph('')).repeat(count) + paragraph('After.'));
+    const candidate = documentXml(paragraph('Before.') + sdt(prior.ins('Tracked.', 901)).repeat(2 * count) + paragraph('After.'));
+    const { xml, marker } = markWholeTrackedContainers(candidate, 'w:ins', source);
+    expect(markedContainers(xml, marker)).toEqual(Array.from({ length: count }, (_, index) => index));
   });
 
   test('measures the formatting of the paragraph both sides hold', () => {
@@ -174,7 +232,7 @@ describe('a control whose whole content an earlier author tracked (#1971)', () =
     const revised = documentXml(
       paragraph('Before.') + table(wrappers.sdt(prior.ins('Prior clause.', 901, CENTER)) + paragraph('Cell.')) + paragraph('After.'));
     expect(compareSourceProjectedFormattingFidelity(source, revised, body(CENTER)).reject.score).toBe(1);
-    const drifted = compareSourceProjectedFormattingFidelity(source, revised, body('<w:jc w:val="right"/>')).reject;
+    const drifted = compareSourceProjectedFormattingFidelity(source, revised, body(RIGHT)).reject;
     expect(drifted.divergences.map((entry) => entry.property)).toEqual(['alignment']);
   });
 });
