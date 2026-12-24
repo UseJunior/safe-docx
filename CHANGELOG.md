@@ -83,6 +83,14 @@ tools, you have nothing to change.
   or footer whose address changed while its text stayed the same is now
   listed in `unrepresentedChanges`, with the scope `header` or `footer`.
   Reject All keeps the new address. (#2008)
+- `update_footnote` now replaces the old text when the note's number mark and
+  its text share a run. Before, the note kept the old text beside the new,
+  and the tool reported success. `get_footnotes` and `get_comments` left such
+  text out, a tracked `delete_footnote` did not mark it as deleted, and
+  `updateCommentBody` kept it. Importing such a note into Markdoc lost the
+  text; now it is kept, or the import stops if the text has formatting that
+  Markdoc cannot hold. Reject All no longer moves a note's number behind text
+  that stood before it. Files saved by Word are not affected. (#2080, #2081)
 - A deleted footnote or endnote keeps its text in the redline when the
   other document uses the note's id for a separator, continuation
   separator or continuation notice. Before, the text was lost and nothing
@@ -130,6 +138,10 @@ tools, you have nothing to change.
   `REVISION_FIDELITY_VIOLATION`. With tracking off, the saved file had a
   second copy of the text box, or lost it when the edit covered text on
   both sides, and a footnote could land after the wrong word. (#2000)
+- `compare` no longer refuses two documents because a cross-reference in a
+  footnote or endnote, written as a simple field (`w:fldSimple`), was added,
+  removed or given another field code. The change is tracked, as in the
+  body. (#2089)
 - Tracked edits now work in a document that has a link or a linked picture
   stored with the target `#bookmark`. Before, every tracked edit was refused
   with `REVISION_FIDELITY_VIOLATION`, wherever it was. (#2062)
@@ -165,14 +177,12 @@ tools, you have nothing to change.
   marked than before. A field around a table, content control or section
   break that both documents have is still written as it was (#2051).
   (#2033, #2015)
-- `update_footnote` now replaces the old text when the note's number mark and
-  its text share a run. Before, the note kept the old text beside the new,
-  and the tool reported success. `get_footnotes` and `get_comments` left such
-  text out, a tracked `delete_footnote` did not mark it as deleted, and
-  `updateCommentBody` kept it. Importing such a note into Markdoc lost the
-  text; now it is kept, or the import stops if the text has formatting that
-  Markdoc cannot hold. Reject All no longer moves a note's number behind text
-  that stood before it. Files saved by Word are not affected. (#2080, #2081)
+- `accept_changes`, `reject_changes` and the `accept_ai_edits` and
+  `reject_ai_edits` tools remove a link whose whole text is gone. Before, an
+  empty link stayed. If the whole paragraph was that link, its formatting went
+  to the next paragraph, or an empty paragraph stayed at the end. An edit
+  without tracking that deletes the whole text of a link removes the link,
+  too. (#2094)
 - Accept All in Word no longer breaks a table when the last paragraphs of a
   cell were deleted. Before, the text left in the cell moved out of the
   table, or joined the next cell, or Word failed. One deleted blank line at
