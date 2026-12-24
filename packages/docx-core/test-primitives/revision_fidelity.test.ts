@@ -86,3 +86,56 @@ test('detects loss of field instructions, hyperlinks, and inline controls with u
       .toThrow(RevisionFidelityViolation);
   }
 });
+
+const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const linkRels = (target: string, more = '') =>
+  '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+  `<Relationship Id="rId1" Type="${REL}/hyperlink" Target="${target}"/>${more}</Relationships>`;
+const linkedText = (target: string) => parts(
+  '<w:p><w:hyperlink r:id="rId1"><w:r><w:t>see there</w:t></w:r></w:hyperlink></w:p>',
+  { 'word/_rels/document.xml.rels': linkRels(target) },
+);
+// The link is on the picture itself, and once more inside a part that the picture uses.
+const linkedPicture = (target: string, inner = target) => parts(
+  '<w:p><w:r><w:drawing><a:hlinkClick xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" r:id="rId1"/>' +
+  '<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId2"/></w:drawing></w:r></w:p>',
+  {
+    'word/_rels/document.xml.rels': linkRels(target, `<Relationship Id="rId2" Type="${REL}/chart" Target="charts/chart1.xml"/>`),
+    'word/charts/chart1.xml': `<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:r="${REL}" r:id="rId1"/>`,
+    'word/charts/_rels/chart1.xml.rels': linkRels(inner),
+  },
+);
+
+/**
+ * A link whose relationship target is `#name` leads to a bookmark in the same
+ * document. It was resolved as a package path, which refuses `#`, so every
+ * edit of such a document failed (#2062).
+ * @conformance ECMA-376 edition 5, Part 1 § 17.16.22
+ */
+test('compares a link to a bookmark by its name, on text and on a picture', () => {
+  for (const linked of [linkedText, linkedPicture]) {
+    const source = linked('#bmk1');
+    expect(() => assertRevisionFidelity({ source, intended: source, output: linked('#bmk1') })).not.toThrow();
+    expect(() => assertRevisionFidelity({ source, intended: source, output: linked('#bmk2') })).toThrow(RevisionFidelityViolation);
+    expect(() => assertRevisionFidelity({ source, intended: source, output: linked('styles.xml') })).toThrow(RevisionFidelityViolation);
+  }
+  const source = linkedPicture('#bmk1');
+  expect(() => assertRevisionFidelity({ source, intended: source, output: linkedPicture('#bmk1', '#bmk2') })).toThrow(RevisionFidelityViolation);
+});
+
+// @conformance ECMA-376 edition 5, Part 1 § 17.16.22
+test('an external address is not the bookmark link that is spelled the same', () => {
+  const source = linkedText('#bmk1');
+  const external = { ...source, 'word/_rels/document.xml.rels': source['word/_rels/document.xml.rels']!.replace('Target="#bmk1"', 'Target="#bmk1" TargetMode="External"') };
+  expect(() => assertRevisionFidelity({ source, intended: source, output: external })).toThrow(RevisionFidelityViolation);
+});
+
+// @conformance ECMA-376 edition 5, Part 1 § 17.16.22
+test('still refuses a target that is a path with a bookmark or an unsafe path', () => {
+  for (const target of ['media/image1.png#bmk1', '%23bmk1', '../../outside.xml', 'a%2Fb.xml', 'C:/file.xml', '']) {
+    for (const linked of [linkedText, linkedPicture]) {
+      const source = linked(target);
+      expect(() => assertRevisionFidelity({ source, intended: source, output: source }), target).toThrow(RevisionFidelityViolation);
+    }
+  }
+});

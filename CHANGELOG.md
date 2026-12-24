@@ -155,6 +155,9 @@ tools, you have nothing to change.
   at another path than Word does (`word/footnotes.xml` and so on). Before,
   an edit to such a note was neither tracked nor listed. The redline has the
   usual paths. Files saved by Word are not affected. (#2013)
+- Tracked edits now work in a document that has a link or a linked picture
+  stored with the target `#bookmark`. Before, every tracked edit was refused
+  with `REVISION_FIDELITY_VIOLATION`, wherever it was. (#2062)
 
 ## 0.30.0
 
