@@ -67,7 +67,7 @@ Exports: 438
 ## `AddCommentResult` (type)
 
 ```ts
-{ commentId: number; }
+{ commentId: number; widenedToContentControl?: true; }
 ```
 
 ## `AddFootnoteResult` (type)
