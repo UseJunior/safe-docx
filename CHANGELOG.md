@@ -116,6 +116,11 @@ tools, you have nothing to change.
 - Comparing documents with deeply nested tables or content controls no
   longer stops the Node process with an out-of-memory error. Tables
   nested 14 deep were enough. (#2043)
+- Comparing two versions of a document in which a commented paragraph was
+  moved, or was rewritten beside a new paragraph, no longer gives a redline
+  that Word reports as unreadable. The deleted and the inserted paragraph
+  each get their own copy of the comment, with its replies, so Accept All
+  and Reject All each leave the comment once. (#2049)
 
 ## 0.30.0
 

@@ -137,6 +137,7 @@ import {
 import { resolveTaggedRevisionAttributions } from './taggedTreeSerializer.js';
 import { enforceConsumerCompatibility } from './consumerCompatibility.js';
 import { coalesceProjectionEquivalentBookmarkSplits } from './bookmarkSplitCoalescing.js';
+import { separateRepeatedComments } from './repeatedComments.js';
 import { canonicalizeNoteArchiveIds, copiedParagraphNoteIds } from './noteReferenceIdentity.js';
 import { alignRenumberedNoteIds, moveNotesOffReservedIds } from './noteRenumberAlignment.js';
 import { alignedInlineNoteAnchorPair } from './inlineFootnoteAnchorPair.js';
@@ -2875,7 +2876,8 @@ async function compareAlignedDocuments(
     enforceParagraphLimit(admitted);
     compared = await compare(original, revised);
   }
-  const { result, diagnostics } = compared;
+  const { diagnostics } = compared;
+  const result = { ...compared.result, document: await separateRepeatedComments(compared.result.document) };
   return diagnostics ? { ...result, diagnostics } : result;
 }
 
