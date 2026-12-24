@@ -137,6 +137,10 @@ tools, you have nothing to change.
   that Word reports as unreadable. The deleted and the inserted paragraph
   no longer refer to one comment: one of them gets a copy of it, with its
   replies, so Accept All and Reject All each leave the comment once. (#2049)
+- A Markdoc build with rationale comments no longer fails with
+  `RATIONALE_ANCHOR_AMBIGUOUS` when a header or footer is edited too.
+  `compareWithRevisionAttribution` failed on such a pair, and when a text
+  box differed, even if every requested range was in the body. (#1966)
 - Comparing documents no longer writes a redline from which Word loses text
   when a field that runs across paragraphs is added, removed or ends in a
   different paragraph. Such a field can be a link or a contents table. Word
@@ -155,10 +159,13 @@ tools, you have nothing to change.
   at another path than Word does (`word/footnotes.xml` and so on). Before,
   an edit to such a note was neither tracked nor listed. The redline has the
   usual paths. Files saved by Word are not affected. (#2013)
-- A Markdoc build with rationale comments no longer fails with
-  `RATIONALE_ANCHOR_AMBIGUOUS` when a header or footer is edited too.
-  `compareWithRevisionAttribution` failed on such a pair, and when a text
-  box differed, even if every requested range was in the body. (#1966)
+- `compare` no longer refuses a document in which an earlier author inserted
+  or deleted the whole content of a content control with tracking. Before, it
+  stopped with `PUBLICATION_PROOF_FAILED`, even when the edit was elsewhere or
+  the two documents were the same. One rare case that compared before is now
+  refused, because its redline was wrong: next to such a control, a control
+  that holds only a table loses the table. Rejecting all changes left an extra
+  empty line there (#2075). (#1971)
 
 ## 0.30.0
 
