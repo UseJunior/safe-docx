@@ -23,6 +23,7 @@ import {
   type ThemeModel,
 } from './styles.js';
 import { emitFormattingTags, mergeAdjacentTags, type AnnotatedRun } from './formatting_tags.js';
+import { assertParagraphAcceptsReference, findTextOnlyControlInParagraph, refuseReference } from './text_only_control.js';
 import { ensureExternalHyperlinkRelationships } from './relationships.js';
 import { findRelatedPartPathInRelationships, partCreationPath, relationshipTargetFrom, resolveDocxPartPaths, type DocxPartPaths } from './part-paths.js';
 import {
@@ -536,6 +537,7 @@ export async function addFootnote(
   if (afterText !== undefined && visibleOffset !== undefined) {
     throw new Error('afterText and visibleOffset are mutually exclusive footnote anchors');
   }
+  assertParagraphAcceptsReference(paragraphEl);
 
   // Load or bootstrap footnotes.xml
   const footnotesXml = await zip.readText(partPaths.footnotes);
@@ -607,6 +609,17 @@ function insertFootnoteReference(
   for (let i = 0; i < runs.length; i++) {
     const run = runs[i]!;
     const runEnd = pos + run.visibleText.length;
+
+    const control = insertOffset <= runEnd ? findTextOnlyControlInParagraph(run.element) : null;
+    if (control) {
+      const isInControl = (other: typeof run | undefined) =>
+        other !== undefined && findTextOnlyControlInParagraph(other.element) === control;
+      const textBefore = insertOffset > pos || isInControl(runs[i - 1]);
+      const textAfter = insertOffset < runEnd || isInControl(runs[i + 1]);
+      if (textBefore && textAfter) refuseReference(control, 'The requested place is in the middle of its text.');
+      control.parentNode!.insertBefore(refAnchor, textBefore ? control.nextSibling : control);
+      return;
+    }
 
     if (insertOffset <= pos) {
       // Insert before this run

@@ -305,6 +305,8 @@ For 3+ edits on one document, prefer `batch_edit` over sequential `replace_text`
 
 **Footnotes:** `add_footnote` inserts a footnote marker in a paragraph (optionally after specific text via `after_text`). Use `get_footnotes`, `update_footnote`, `delete_footnote` to manage.
 
+**Text-only content controls:** Word does not accept a comment or footnote inside a plain-text, date, combo box, drop-down list or data-bound content control. `add_comment` on part of its text covers the whole control and returns a warning. `add_footnote` works after the last word, not in the middle. If the control wraps the whole paragraph, both fail with `UNSUPPORTED_EDIT`: choose text outside the control.
+
 ## Comparing Documents
 
 Two modes:

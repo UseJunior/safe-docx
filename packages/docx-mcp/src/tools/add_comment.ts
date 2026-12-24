@@ -2,7 +2,7 @@ import { SessionManager, getRevisionContextForSession } from '../session/manager
 import { errorCode, errorMessage } from "../error_utils.js";
 import { resolveSessionForTool, mergeSessionResolutionMetadata } from './session_resolution.js';
 import { ok, err, type ToolResponse } from './types.js';
-import { DocxDocument, findUniqueSubstringMatch } from '@usejunior/docx-core';
+import { DocxDocument, findUniqueSubstringMatch, SafeDocxError } from '@usejunior/docx-core';
 import type { RevisionContext } from '@usejunior/docx-core/revisions';
 import { applySessionEdit } from './ai_revision_guard.js';
 import { commentTouchedContext, partFileNames, replyCommentNonRevisionParts, rootCommentNonRevisionParts } from './touched_parts.js';
@@ -136,6 +136,12 @@ export async function addComment(
       if (checked.blocked) return checked.blocked;
 
       const { result } = checked;
+      const warnings = [
+        ...checked.warnings,
+        ...(result.widenedToContentControl
+          ? ['The comment covers the whole content control, not only the requested text. The control holds only text, and Word accepts a comment only around it.']
+          : []),
+      ];
 
       manager.markEdited(session);
       // The body-story w:commentReference run is wrapped in w:ins (Table A), but
@@ -153,9 +159,10 @@ export async function addComment(
         anchor_text: params.anchor_text ?? null,
         mode: 'root',
         file_path: manager.normalizePath(session.originalPath),
-        ...(checked.warnings.length > 0 ? { warnings: checked.warnings } : {}),
+        ...(warnings.length > 0 ? { warnings } : {}),
       }, metadata));
     } catch (e: unknown) {
+      if (e instanceof SafeDocxError) return err(e.code, e.message, e.hint);
       return err('COMMENT_ERROR', errorMessage(e));
     }
   });
