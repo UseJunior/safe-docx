@@ -4,7 +4,7 @@ import { resolveSessionForTool, mergeSessionResolutionMetadata } from './session
 import { ok, err, type ToolResponse } from './types.js';
 import { DocxDocument, OOXML } from '@usejunior/docx-core';
 import type { RevisionContext } from '@usejunior/docx-core/revisions';
-import { preflightAiRevisionMutation } from './ai_revision_guard.js';
+import { applySessionEdit } from './ai_revision_guard.js';
 import { commentTouchedContext, deleteCommentNonRevisionParts, partFileNames } from './touched_parts.js';
 
 // Non-revision parts a comment deletion mutates without a tracked-change
@@ -46,12 +46,9 @@ export async function deleteComment(
       const mutate = (doc: DocxDocument, activeCtx: RevisionContext | undefined) =>
         doc.deleteComment({ commentId: params.comment_id! }, activeCtx);
 
-      const revisionPreflight = await preflightAiRevisionMutation(session, ctx, mutate, commentTouchedContext);
-      if (revisionPreflight.blocked) return revisionPreflight.blocked;
-
       const milestonesBefore = countCommentRangeMilestones(session.doc);
-
-      await mutate(session.doc, ctx);
+      const checked = await applySessionEdit(session, ctx, mutate, commentTouchedContext);
+      if (checked.blocked) return checked.blocked;
 
       const anchored = countCommentRangeMilestones(session.doc) < milestonesBefore;
 

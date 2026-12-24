@@ -4,7 +4,7 @@ import { resolveSessionForTool, mergeSessionResolutionMetadata } from './session
 import { ok, err, type ToolResponse } from './types.js';
 import { DocxDocument, findUniqueSubstringMatch } from '@usejunior/docx-core';
 import type { RevisionContext } from '@usejunior/docx-core/revisions';
-import { preflightAiRevisionMutation } from './ai_revision_guard.js';
+import { applySessionEdit } from './ai_revision_guard.js';
 import { commentTouchedContext, partFileNames, replyCommentNonRevisionParts, rootCommentNonRevisionParts } from './touched_parts.js';
 
 // Part lists come from the document's resolved part names (#1704), read
@@ -52,15 +52,10 @@ export async function addComment(
           initials: params.initials,
         }, activeCtx);
 
-        const revisionPreflight = await preflightAiRevisionMutation(
-          session,
-          ctx,
-          async (doc, activeCtx) => { await mutate(doc, activeCtx); },
-          commentTouchedContext,
-        );
-        if (revisionPreflight.blocked) return revisionPreflight.blocked;
+        const checked = await applySessionEdit(session, ctx, mutate, commentTouchedContext);
+        if (checked.blocked) return checked.blocked;
 
-        const result = await mutate(session.doc, ctx);
+        const { result } = checked;
         manager.markEdited(session);
         // Replies have no body anchor, so the whole write is package-mutation
         // side-part metadata (#122): record it in the non-revision manifest.
@@ -74,7 +69,7 @@ export async function addComment(
           parent_comment_id: result.parentCommentId,
           mode: 'reply',
           file_path: manager.normalizePath(session.originalPath),
-          ...(revisionPreflight.warnings.length > 0 ? { warnings: revisionPreflight.warnings } : {}),
+          ...(checked.warnings.length > 0 ? { warnings: checked.warnings } : {}),
         }, metadata));
       }
 
@@ -137,15 +132,10 @@ export async function addComment(
         initials: params.initials,
       }, activeCtx);
 
-      const revisionPreflight = await preflightAiRevisionMutation(
-        session,
-        ctx,
-        async (doc, activeCtx) => { await mutate(doc, activeCtx); },
-        commentTouchedContext,
-      );
-      if (revisionPreflight.blocked) return revisionPreflight.blocked;
+      const checked = await applySessionEdit(session, ctx, mutate, commentTouchedContext);
+      if (checked.blocked) return checked.blocked;
 
-      const result = await mutate(session.doc, ctx);
+      const { result } = checked;
 
       manager.markEdited(session);
       // The body-story w:commentReference run is wrapped in w:ins (Table A), but
@@ -163,7 +153,7 @@ export async function addComment(
         anchor_text: params.anchor_text ?? null,
         mode: 'root',
         file_path: manager.normalizePath(session.originalPath),
-        ...(revisionPreflight.warnings.length > 0 ? { warnings: revisionPreflight.warnings } : {}),
+        ...(checked.warnings.length > 0 ? { warnings: checked.warnings } : {}),
       }, metadata));
     } catch (e: unknown) {
       return err('COMMENT_ERROR', errorMessage(e));

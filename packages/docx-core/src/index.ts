@@ -340,6 +340,7 @@ export {
   type RelationshipEntry,
   type RelsMap,
 } from './primitives/relationships.js';
+export { applyCheckedEdit, type CheckedEdit, type DocumentEdit } from './primitives/checked_edit.js';
 export {
   assertRevisionFidelity,
   readRevisionFidelityParts,

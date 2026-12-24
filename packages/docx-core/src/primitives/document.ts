@@ -1322,7 +1322,8 @@ export class DocxDocument {
     return { nodes, styles };
   }
 
-  replaceText(params: ReplacementControls & { targetParagraphId: string; findText: string; replaceText: string | ReplacementPart[] }): void {
+  /** Replace text found once in a paragraph; tracked when a revision context is given. */
+  replaceText(params: ReplacementControls & { targetParagraphId: string; findText: string; replaceText: string | ReplacementPart[] }, ctx?: RevisionContext): void {
     const { targetParagraphId, findText, replaceText } = params;
     const p = findParagraphByBookmarkId(this.documentXml, targetParagraphId);
     if (!p) throw new Error(`Paragraph not found: ${targetParagraphId}`);
@@ -1336,7 +1337,7 @@ export class DocxDocument {
         `Multiple matches (${match.matchCount}) found in paragraph ${targetParagraphId} using ${match.mode} matching`,
       );
     }
-    replaceParagraphTextRange(p, match.start, match.end, replaceText, undefined, {
+    replaceParagraphTextRange(p, match.start, match.end, replaceText, ctx, {
       formattingMode: params.formattingMode,
       preserveReferences: params.preserveReferences,
       paragraphIsNumbered: this.isParagraphNumbered(p),
@@ -1357,12 +1358,13 @@ export class DocxDocument {
   /**
    * Replace text at a known character range without re-searching.
    * Used by the range-trimming approach where the caller has already located the match.
+   * With a revision context the range is written as `w:del` and `w:ins`.
    */
-  replaceTextAtRange(params: ReplacementControls & { targetParagraphId: string; start: number; end: number; replaceText: string | ReplacementPart[] }): void {
+  replaceTextAtRange(params: ReplacementControls & { targetParagraphId: string; start: number; end: number; replaceText: string | ReplacementPart[] }, ctx?: RevisionContext): void {
     const { targetParagraphId, start, end, replaceText } = params;
     const p = findParagraphByBookmarkId(this.documentXml, targetParagraphId);
     if (!p) throw new Error(`Paragraph not found: ${targetParagraphId}`);
-    replaceParagraphTextRange(p, start, end, replaceText, undefined, {
+    replaceParagraphTextRange(p, start, end, replaceText, ctx, {
       formattingMode: params.formattingMode,
       preserveReferences: params.preserveReferences,
       paragraphIsNumbered: this.isParagraphNumbered(p),

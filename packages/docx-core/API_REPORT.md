@@ -26,7 +26,7 @@ Wildcard exports: none.
 
 Not published, so not itemised here: `./testing` (test support for this repository; left out of the tarball).
 
-Exports: 438
+Exports: 441
 
 ## `A_NS` (value)
 
@@ -206,6 +206,13 @@ stack?: string | undefined
 
 ```ts
 { skipTrackedDeletions?: boolean; }
+```
+
+## `CheckedEdit` (interface)
+
+```ts
+doc: DocxDocument
+result: T
 ```
 
 ## `ColumnInsertRowAction` (type)
@@ -388,6 +395,12 @@ MoveDetectionSettings
 { run?: RunProps; paragraph?: StyleSpec["paragraph"]; }
 ```
 
+## `DocumentEdit` (type)
+
+```ts
+(doc: DocxDocument, ctx: RevisionContext | undefined) => T | Promise<T>
+```
+
 ## `DocumentMetaSpec` (type)
 
 ```ts
@@ -562,8 +575,8 @@ rejectChanges(): Promise<RejectChangesResult>
 removeJuniorBookmarks(): number
 replaceStoryText(params: { partPath: string; targetParagraphId: string; findText: string; replaceText: string | Array<ReplacementPart>; }): Promise<void>
 replaceStoryTextAtRange(params: { partPath: string; targetParagraphId: string; start: number; end: number; replaceText: string | Array<ReplacementPart>; }, ctx?: RevisionContext | undefined): Promise<void>
-replaceText(params: ReplacementControls & { targetParagraphId: string; findText: string; replaceText: string | Array<ReplacementPart>; }): void
-replaceTextAtRange(params: ReplacementControls & { targetParagraphId: string; start: number; end: number; replaceText: string | Array<ReplacementPart>; }): void
+replaceText(params: ReplacementControls & { targetParagraphId: string; findText: string; replaceText: string | Array<ReplacementPart>; }, ctx?: RevisionContext | undefined): void
+replaceTextAtRange(params: ReplacementControls & { targetParagraphId: string; start: number; end: number; replaceText: string | Array<ReplacementPart>; }, ctx?: RevisionContext | undefined): void
 setDirectParagraphNumbering(mutation: ParagraphNumberingMutation, ctx?: RevisionContext | undefined): ParagraphNumberingMutationResult
 setDocumentProperties(mutation: DocumentPropertiesMutation): Promise<DocumentPropertiesMutationResult>
 setHeaderFooter(mutation: SetHeaderFooterMutation, ctx?: RevisionContext | undefined): Promise<SetHeaderFooterResult>
@@ -2275,6 +2288,12 @@ Date
 
 ```ts
 <T>(target: Array<T>, items: Iterable<T>): Array<T>
+```
+
+## `applyCheckedEdit` (function)
+
+```ts
+<T>(doc: DocxDocument, ctx: RevisionContext, edit: DocumentEdit<T>, options?: Pick<RevisionFidelityOptions, "enabled" | "storyPaths">): Promise<CheckedEdit<T>>
 ```
 
 ## `applyDocumentQuoteStyle` (function)

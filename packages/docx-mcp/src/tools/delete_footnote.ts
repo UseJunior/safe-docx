@@ -4,7 +4,7 @@ import { resolveSessionForTool, mergeSessionResolutionMetadata } from './session
 import { ok, err, type ToolResponse } from './types.js';
 import { DocxDocument } from '@usejunior/docx-core';
 import type { RevisionContext } from '@usejunior/docx-core/revisions';
-import { preflightAiRevisionMutation } from './ai_revision_guard.js';
+import { applySessionEdit } from './ai_revision_guard.js';
 import { footnoteTouchedContext } from './touched_parts.js';
 
 export async function deleteFootnote(
@@ -28,10 +28,8 @@ export async function deleteFootnote(
       const mutate = (doc: DocxDocument, activeCtx: RevisionContext | undefined) =>
         doc.deleteFootnote({ noteId: params.note_id! }, activeCtx);
 
-      const revisionPreflight = await preflightAiRevisionMutation(session, ctx, mutate, footnoteTouchedContext);
-      if (revisionPreflight.blocked) return revisionPreflight.blocked;
-
-      await mutate(session.doc, ctx);
+      const checked = await applySessionEdit(session, ctx, mutate, footnoteTouchedContext);
+      if (checked.blocked) return checked.blocked;
 
       manager.markEdited(session);
       return ok(mergeSessionResolutionMetadata({
