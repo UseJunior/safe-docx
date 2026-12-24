@@ -41,9 +41,11 @@ function read(doc: DocxDocument): { spans: [string, boolean][]; references: stri
 
 /**
  * Opening a document merges neighbouring runs with the same formatting, so the
- * run that holds a comment's reference also holds the text next to it. The
- * tracked deletion covered that whole run, and accepting it lost the text (#2067).
- * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+ * run that holds a comment's reference also holds the text next to it. Deleting
+ * the comment must take the reference alone (#2067). It must take it at once:
+ * Word cannot open a document in which a tracked deletion holds the reference
+ * of a comment that is gone (#2085).
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
  */
 describe('deleting a comment whose reference shares a run with text', () => {
   for (const [name, format] of [['plain', ''], ['bold', BOLD]] as const) {
@@ -63,19 +65,15 @@ describe('deleting a comment whose reference shares a run with text', () => {
         doc.normalize();
         await doc.deleteComment({ commentId: 0 }, createRevisionContext({ author: 'Reviewer' }));
 
-        // Before anyone answers, only the reference is marked as deleted.
-        const deleted = Array.from(doc.getDocumentXmlClone().getElementsByTagNameNS(OOXML.W_NS, 'del'));
-        expect(deleted).toHaveLength(1);
-        expect(deleted[0]!.getElementsByTagNameNS(OOXML.W_NS, 'commentReference')).toHaveLength(1);
-        expect(deleted[0]!.textContent).toBe('');
+        const pending = doc.getDocumentXmlClone();
+        expect(pending.getElementsByTagNameNS(OOXML.W_NS, 'del')).toHaveLength(0);
 
         const saved = (await doc.toBuffer({ cleanBookmarks: false })).buffer;
         const [accepted, rejected] = await Promise.all([DocxDocument.load(saved), DocxDocument.load(saved)]);
         await accepted.acceptChanges();
         await rejected.rejectChanges();
         expect(read(accepted)).toEqual({ spans, references: others });
-        expect(read(rejected).spans).toEqual(spans);
-        expect(read(rejected).references).toEqual(['0', ...others]);
+        expect(read(rejected)).toEqual({ spans, references: others });
       });
     }
   }

@@ -159,6 +159,13 @@ tools, you have nothing to change.
   mark is next to text with the same formatting. Before, it was refused with
   `REVISION_FIDELITY_VIOLATION`. A program that called `docx-core` directly
   got a deletion that covered the text too. (#2067)
+- **Behaviour change** — `delete_comment` no longer tracks the deletion.
+  Before, with an author set, the comment was removed but its mark stayed in
+  the text as a tracked deletion. Microsoft Word cannot open such a document.
+  This also affects 0.30.0. Now the comment and its mark are both removed, and
+  the save report says so. Reject All does not bring the comment back; it did
+  not before either. To repair a document that has such a mark, open it in
+  SafeDocx, use `accept_changes` and save it. (#2085)
 
 ## 0.30.0
 
