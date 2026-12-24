@@ -614,6 +614,34 @@ describe('Tool integration through SessionManager: canonical revision emission',
     expect(documentXml).toContain('w:commentReference');
   });
 
+  test('add_comment saves the reference of a reply as a tracked insertion', async () => {
+    const opened = await openSession(['Comment target paragraph.'], { mgr: createManager() });
+    const root = await addComment(opened.mgr, {
+      file_path: opened.inputPath,
+      target_paragraph_id: opened.firstParaId,
+      author: AI_AUTHOR,
+      text: 'Root.',
+    });
+    assertSuccess(root, 'add_comment');
+    const reply = await addComment(opened.mgr, {
+      file_path: opened.inputPath,
+      parent_comment_id: 0,
+      author: AI_AUTHOR,
+      text: 'Reply.',
+    });
+    assertSuccess(reply, 'add_comment reply');
+
+    const parts = await saveAndReadParts(
+      opened.mgr, opened.inputPath, path.join(opened.tmpDir, 'add-reply-regression.docx'), ['word/document.xml'],
+    );
+    const references = Array.from(parseXml(parts['word/document.xml']!).getElementsByTagNameNS(W_NS, 'commentReference'));
+    const wrappers = references.map((reference) => reference.parentNode!.parentNode as Element);
+    expect(references.map((reference) => wordAttr(reference, 'id'))).toEqual(['0', '1']);
+    expect(wrappers.map((wrapper) => [wrapper.localName, wordAttr(wrapper, 'author')]))
+      .toEqual([['ins', AI_AUTHOR], ['ins', AI_AUTHOR]]);
+    expect(wrappers[0]).not.toBe(wrappers[1]);
+  });
+
   test('delete_comment saves a document without the comment and without its mark (#2085)', async () => {
     let opened: Awaited<ReturnType<typeof openSession>>;
     let documentXml: string;

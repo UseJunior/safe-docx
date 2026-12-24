@@ -708,9 +708,9 @@ function lastThreadReferenceRun(references: readonly Element[], threadIds: Reado
  * comments of the thread are left alone: one without a reference can be a
  * reply that somebody deleted.
  *
- * A tracked reference stands outside any other tracked change of its
- * paragraph, so that each author's change can be accepted by itself. An
- * untracked one shares the change its thread is in, so both stay or go.
+ * A reference stands outside any other tracked change of its paragraph, so
+ * that each author's change can be accepted by itself and a reply does not go
+ * away with another author's rejected comment.
  *
  * Returns whether the main document refers to the reply.
  */
@@ -723,10 +723,8 @@ function insertReplyReference(
   const references = Array.from(documentXml.getElementsByTagNameNS(OOXML.W_NS, W.commentReference));
   let anchor = lastThreadReferenceRun(references, thread.ids);
   if (!anchor) return false;
-  if (ctx) {
-    for (let node = anchor.parentNode as Element; node && !isW(node, W.p); node = node.parentNode as Element) {
-      if (['ins', 'del', 'moveFrom', 'moveTo'].some((name) => isW(node, name))) anchor = node;
-    }
+  for (let node = anchor.parentNode as Element; node && !isW(node, W.p); node = node.parentNode as Element) {
+    if (['ins', 'del', 'moveFrom', 'moveTo'].some((name) => isW(node, name))) anchor = node;
   }
 
   const referenced = new Set(references.map(getCommentMarkerId));
@@ -1583,25 +1581,40 @@ export async function deleteComment(
   params: { commentId: number },
   _ctx?: RevisionContext,
 ): Promise<void> {
-  const partPaths = await resolveDocxPartPaths(zip);
   const { commentId } = params;
+  const commentsText = await zip.readTextOrNull((await resolveDocxPartPaths(zip)).comments);
+  if (!commentsText || !findCommentElementById(parseXml(commentsText), commentId)) {
+    throw new Error(`Comment ID ${commentId} not found`);
+  }
+  const deleted = await deleteCommentDefinitions(zip, new Set([commentId]));
+  removeCommentMarkers(documentXml, deleted);
+}
 
+/**
+ * Delete the text and thread data of comments and of all their descendants.
+ * A descendant in `keep` stays with its own replies, and becomes a comment of
+ * its own when its parent goes. Returns the ids of the deleted comments. The
+ * caller removes their marks from the stories.
+ */
+export async function deleteCommentDefinitions(
+  zip: DocxZip,
+  commentIds: ReadonlySet<number>,
+  keep: ReadonlySet<number> = new Set(),
+): Promise<Set<number>> {
+  const partPaths = await resolveDocxPartPaths(zip);
   const commentsText = await zip.readTextOrNull(partPaths.comments);
-  if (!commentsText) throw new Error(`Comment ID ${commentId} not found`);
-
+  if (!commentsText) return new Set();
   const commentsDoc = parseXml(commentsText);
-
-  // Find the target comment element and its paraId
-  const targetEl = findCommentElementById(commentsDoc, commentId);
-  if (!targetEl) throw new Error(`Comment ID ${commentId} not found`);
 
   // Identify comments exactly as getComments does, so the cascade follows the
   // tree get_comments shows even when packages repeat a w:id or a paraId.
   const allCommentEls = commentsDoc.getElementsByTagNameNS(OOXML.W_NS, W.comment);
   const identities = indexCommentThreadIdentities(allCommentEls);
 
-  // Collect all IDs to delete: the target + all transitive descendants
-  const idsToDelete = new Set<number>([commentId]);
+  // Collect all IDs to delete: the targets + all transitive descendants
+  const existing = new Set(Array.from(allCommentEls).map(getCommentMarkerId));
+  const idsToDelete = new Set([...commentIds].filter((id) => existing.has(id)));
+  if (idsToDelete.size === 0) return idsToDelete;
   const extText = await zip.readTextOrNull(partPaths.commentsExtended);
   const extDoc = extText ? parseXml(extText) : null;
   if (extDoc) {
@@ -1614,10 +1627,10 @@ export async function deleteComment(
       if (arr) arr.push(childId);
       else childrenById.set(parentId, [childId]);
     }
-    const queue = [commentId];
+    const queue = [...idsToDelete];
     while (queue.length > 0) {
       for (const childId of childrenById.get(queue.shift()!) ?? []) {
-        if (!idsToDelete.has(childId)) {
+        if (!idsToDelete.has(childId) && !keep.has(childId)) {
           idsToDelete.add(childId);
           queue.push(childId);
         }
@@ -1680,8 +1693,11 @@ export async function deleteComment(
     for (let i = 0; i < exEls.length; i++) {
       const ex = exEls.item(i) as Element;
       const pid = getAttributeSafe(ex, OOXML.W15_NS, 'paraId', 'w15', { bareFallback: false });
+      const parentPid = getAttributeSafe(ex, OOXML.W15_NS, 'paraIdParent', 'w15', { bareFallback: false });
       if (pid && paraIdsToDelete.has(pid)) exToRemove.push(ex);
-      else if (pid && paraIdsToUnparent.has(pid)) ex.removeAttributeNS(OOXML.W15_NS, 'paraIdParent');
+      else if (pid && (paraIdsToUnparent.has(pid) || (keep.size > 0 && parentPid && paraIdsToDelete.has(parentPid)))) {
+        ex.removeAttributeNS(OOXML.W15_NS, 'paraIdParent');
+      }
     }
     for (const ex of exToRemove) {
       ex.parentNode?.removeChild(ex);
@@ -1689,10 +1705,7 @@ export async function deleteComment(
     zip.writeText(partPaths.commentsExtended, serializeXml(extDoc));
   }
 
-  // 3. Remove range markers and commentReference from document.xml
-  for (const cid of idsToDelete) {
-    removeCommentMarkersFromDocument(documentXml, cid);
-  }
+  return idsToDelete;
 }
 
 function findCommentElementById(commentsDoc: Document, commentId: number): Element | null {
@@ -1833,42 +1846,20 @@ function resolveCommentThreadLinks(commentParaIds: readonly string[], extDoc: Do
   return { parentByChildParaId, unresolvedByChildParaId };
 }
 
-function removeCommentMarkersFromDocument(
-  documentXml: Document,
-  commentId: number,
-): void {
-  const cidStr = String(commentId);
+/**
+ * Remove the range markers and references of the given comments from a story.
+ * Returns how many it found. The removal is never tracked: the comment is
+ * gone, and Word cannot open a document with a mark of a missing comment
+ * (#2085).
+ */
+export function removeCommentMarkers(story: Document, commentIds: ReadonlySet<number>): number {
+  const marks = (name: string): Element[] => Array.from(story.getElementsByTagNameNS(OOXML.W_NS, name))
+    .filter((el) => commentIds.has(getCommentMarkerId(el) ?? -1));
+  const rangeMarks = [...marks(W.commentRangeStart), ...marks(W.commentRangeEnd)];
+  const references = marks(W.commentReference);
+  for (const el of rangeMarks) el.parentNode?.removeChild(el);
 
-  // Remove commentRangeStart elements
-  const rangeStarts = documentXml.getElementsByTagNameNS(OOXML.W_NS, W.commentRangeStart);
-  const startsToRemove: Element[] = [];
-  for (let i = 0; i < rangeStarts.length; i++) {
-    const el = rangeStarts.item(i) as Element;
-    const id = getAttributeSafe(el, OOXML.W_NS, 'id', 'w', { bareFallback: false });
-    if (id === cidStr) startsToRemove.push(el);
-  }
-  for (const el of startsToRemove) el.parentNode?.removeChild(el);
-
-  // Remove commentRangeEnd elements
-  const rangeEnds = documentXml.getElementsByTagNameNS(OOXML.W_NS, W.commentRangeEnd);
-  const endsToRemove: Element[] = [];
-  for (let i = 0; i < rangeEnds.length; i++) {
-    const el = rangeEnds.item(i) as Element;
-    const id = getAttributeSafe(el, OOXML.W_NS, 'id', 'w', { bareFallback: false });
-    if (id === cidStr) endsToRemove.push(el);
-  }
-  for (const el of endsToRemove) el.parentNode?.removeChild(el);
-
-  // Remove commentReference elements. Never keep one in a tracked deletion: its
-  // comment is gone, and Word cannot open a document with such a mark (#2085).
-  const refs = documentXml.getElementsByTagNameNS(OOXML.W_NS, W.commentReference);
-  const refsToRemove: Element[] = [];
-  for (let i = 0; i < refs.length; i++) {
-    const el = refs.item(i) as Element;
-    const id = getAttributeSafe(el, OOXML.W_NS, 'id', 'w', { bareFallback: false });
-    if (id === cidStr) refsToRemove.push(el);
-  }
-  for (const ref of refsToRemove) {
+  for (const ref of references) {
     const run = ref.parentNode as Element | null;
     if (!run) continue;
     run.removeChild(ref);
@@ -1886,6 +1877,7 @@ function removeCommentMarkersFromDocument(
       }
     }
   }
+  return rangeMarks.length + references.length;
 }
 
 function hasElementChildren(element: Element): boolean {
@@ -1925,4 +1917,11 @@ function extractCommentParagraphs(commentEl: Element, styles: StylesModel, theme
     result.push({ text: annotated.map((run) => run.text).join(''), tagged_text, style });
   }
   return result;
+}
+
+/** The ids of the comments that a story refers to. */
+export function collectCommentReferenceIds(story: Document): Set<number> {
+  return new Set(Array.from(story.getElementsByTagNameNS(OOXML.W_NS, W.commentReference))
+    .map(getCommentMarkerId)
+    .filter((id): id is number => id !== null));
 }

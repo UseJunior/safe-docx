@@ -14,6 +14,8 @@ export const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relat
 export const PKG_REL_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
 export const CT_NS = 'http://schemas.openxmlformats.org/package/2006/content-types';
 export const MC_NS = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
+export const W14_NS = 'http://schemas.microsoft.com/office/word/2010/wordml';
+export const W15_NS = 'http://schemas.microsoft.com/office/word/2012/wordml';
 
 const REL_TYPE_BASES = [
   'http://schemas.openxmlformats.org/officeDocument/2006/relationships/',
