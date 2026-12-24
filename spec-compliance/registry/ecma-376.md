@@ -1004,6 +1004,23 @@ The pilot retains known and ignorable-extension children under `w:sdtPr` in
 their source order. Retention of unknown extension payload is a metamorphic
 SafeDocX invariant, not an ECMA-376 requirement.
 
+## [ECMA-PART1-17-5-2-44] w:text plain text structured document tag
+
+```yaml
+edition: 5
+part: 1
+section: "17.5.2.44"
+url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
+schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_SdtText
+verifiedBy: packages/docx-core/src/primitives/text_only_control.ts; packages/docx-core/src/primitives/text_only_control.test.ts
+```
+
+`w:sdtPr/w:text` makes a structured document tag a plain text box. Its contents
+may hold only a single run, except for soft line breaks. safe-docx therefore
+puts a comment or footnote reference beside such a tag, or refuses it. Word
+rejects a reference in date, combo box, drop-down list and data-bound tags as
+well, so safe-docx treats those the same way.
+
 ## [ECMA-PART1-17-6-17] w:sectPr document-final section properties
 
 ```yaml
