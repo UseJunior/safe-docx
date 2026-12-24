@@ -27,6 +27,8 @@ const cell = (content: string) =>
 const PLAIN = p(CONTACT + MAIL) + p(NEXT);
 const FIELD = p(CONTACT + open() + MAIL) + p(END + NEXT);
 const ENTRIES = p(text('Parties 1')) + p(text('Notices 2'));
+const bookmarked = (id: number, content: string) => `<w:bookmarkStart w:id="${id}" w:name="mark${id}"/>${content}<w:bookmarkEnd w:id="${id}"/>`;
+const MIDDLE = p(text('Middle.'));
 const CONTENTS = p(open('TOC \\o "1-1"') + text('Parties 1')) + p(text('Notices 2')) + p(END);
 
 type Mark = 'ins' | 'del' | '';
@@ -69,8 +71,8 @@ function lostWithField(xml: string): string[] {
 
 const lines = (xml: string) => items(xml).map((item) => item.kind === 'text' ? item.value : item.kind === 'break' ? '\n' : '').join('').split('\n');
 
-async function redline(before: string, after: string) {
-  const document = (body: string) => buildDocxFromBodyXml(p(text('First.')) + body + p(text('Last.')));
+async function redline(before: string, after: string, last = p(text('Last.'))) {
+  const document = (body: string) => buildDocxFromBodyXml(p(text('First.')) + body + last);
   const [original, revised] = [await document(before), await document(after)];
   const xml = async (docx: Buffer) => (await DocxArchive.load(docx)).getDocumentXml();
   const result = await xml((await compareDocuments(original, revised, { author: 'Comparator' })).document);
@@ -101,6 +103,11 @@ describe('a tracked field that crosses paragraphs', () => {
       FIELD + p(text('Mail ') + open() + MAIL) + p(END + text('Parties 1'))],
     ['a link that ends one paragraph later',
       p(CONTACT + open() + MAIL) + p(END + NEXT) + p(text('Parties 1')), p(CONTACT + open() + MAIL) + p(NEXT) + p(END + text('Parties 1'))],
+    ['a link around a bookmark between paragraphs',
+      p(CONTACT + MAIL) + bookmarked(5, MIDDLE) + p(NEXT), p(CONTACT + open() + MAIL) + bookmarked(5, MIDDLE) + p(END + NEXT)],
+    ['a link among paragraphs that each have a bookmark',
+      bookmarked(5, p(CONTACT + MAIL)) + bookmarked(6, MIDDLE) + bookmarked(7, p(NEXT)),
+      bookmarked(5, p(CONTACT + open() + MAIL)) + bookmarked(6, MIDDLE) + bookmarked(7, p(END + NEXT))],
     ['a link that used to end in its own paragraph', p(CONTACT + open() + MAIL + END) + p(NEXT), FIELD],
   ];
   test.each(pairs.flatMap(([name, without, withField]) => [
@@ -128,8 +135,28 @@ describe('a tracked field that crosses paragraphs', () => {
   });
 
   test('is not written as a move of the paragraphs inside it', async () => {
-    const middle = p(text('The Seller shall deliver the goods to the Buyer within thirty days.'));
-    const xml = await redline(p(CONTACT + MAIL) + middle + p(NEXT), p(CONTACT + open() + MAIL) + middle + p(END + NEXT));
+    // Without the rule, the clause inside the deleted field pairs with the one after "Other A.".
+    const clause = p(text('The Seller shall deliver the goods to the Buyer within thirty days.'));
+    const others = (between: string) => p(text('Other A.')) + between + p(text('Other B.'));
+    const xml = await redline(p(CONTACT + open() + MAIL) + clause + p(END + NEXT) + others(clause), p(CONTACT + MAIL) + clause + p(NEXT) + others(''));
     expect(xml).not.toContain('w:moveFrom');
+  });
+
+  test('that ends the document is deleted with the break before it', async () => {
+    // Word cannot remove a document's last break. With the break before the
+    // field left alone, Accept All ended the document in a blank line.
+    const breaks = items(await redline(FIELD, '', '')).filter((item) => item.kind === 'break');
+    expect(breaks.map((item) => item.mark)).toEqual(['del', '', 'del']);
+  });
+
+  test('is replaced although another field cannot be', async () => {
+    // The contents field holds a table both documents have. Replacing the link
+    // inside it would leave the contents field with one end replaced.
+    const contents = (first: string, second: string) =>
+      p(open('TOC \\o "1-1"') + text('Parties ') + first) + p(second + text('Notices')) + cell(p(text('Cell.'))) + p(END + text('Body.'));
+    const xml = await redline(contents(MAIL, '') + PLAIN, contents(open() + MAIL, END) + FIELD);
+    const marks = (value: string) => items(xml).filter((item) => item.value === value).map((item) => item.mark);
+    expect(marks('Parties ')).toEqual(['']);
+    expect(marks('Contact: ').sort()).toEqual(['del', 'ins']);
   });
 });

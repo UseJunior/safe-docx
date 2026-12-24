@@ -70,6 +70,7 @@ import {
   type TableLevelRecordFactory,
 } from './tableLevelProperties.js';
 import {
+  RANGE_BOUNDARY_LOCALS,
   paragraphJoinParts,
   PROPERTY_SCOPE_ELEMENT,
   representative,
@@ -139,10 +140,6 @@ const DIRECT_PROPERTY_BY_CONTAINER: Readonly<Record<string, string>> = {
   tr: 'w:trPr',
   tc: 'w:tcPr',
 };
-const RANGE_BOUNDARY_LOCALS = new Set([
-  'bookmarkStart', 'bookmarkEnd', 'commentRangeStart', 'commentRangeEnd',
-  'moveFromRangeStart', 'moveFromRangeEnd', 'moveToRangeStart', 'moveToRangeEnd',
-]);
 /** Tracked-change markers `CT_ParaRPr` admits on a paragraph mark, at most one of. */
 const PARAGRAPH_MARK_REVISION_LOCALS = REVISION_WRAPPER_ELEMENT_NAME_SET;
 
@@ -1537,6 +1534,17 @@ function normalizeWholeParagraphRevisionBoundaries(
     );
   };
 
+  /** The last of the paragraphs from `paragraph` on whose marks all carry a revision. */
+  const lastRemovedAfter = (paragraph: WmlElement): WmlElement => {
+    let last = paragraph;
+    for (let next = last.nextSibling as WmlElement | null; next; next = next.nextSibling as WmlElement | null) {
+      if (next.nodeType !== 1 || RANGE_BOUNDARY_LOCALS.has(next.localName)) continue;
+      if (next.localName !== 'p' || !carriesParagraphMarkRevision(next)) break;
+      last = next;
+    }
+    return last;
+  };
+
   const relocate = (paragraph: WmlElement, predecessor: WmlElement | undefined): void => {
     if (!predecessor) return;
     // Never combine independent edits on one paragraph mark.
@@ -1544,8 +1552,10 @@ function normalizeWholeParagraphRevisionBoundaries(
     // A field that runs on into the next paragraph holds this paragraph's
     // break. Word removes a deleted field with every break inside it, so the
     // break must be the deleted one: with the one before it marked instead,
-    // Word joined two paragraphs that both documents keep apart (#2033).
-    if (holdsUnbalancedField(paragraph)) return;
+    // Word joined two paragraphs that both documents keep apart (#2033). Where
+    // the removed paragraphs end their story there is nothing to join, and the
+    // break before them is the one Word can remove.
+    if (holdsUnbalancedField(paragraph) && !endsStory(lastRemovedAfter(paragraph))) return;
     // A w:sectPr boundary changes how the merged paragraph resolves on Reject All.
     if (carriesSection(paragraph) || carriesSection(predecessor)) return;
     // Accept All merges the predecessor into the deleted container (Reject

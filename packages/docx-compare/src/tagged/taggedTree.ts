@@ -29,6 +29,12 @@ import { compareCodeUnits } from '@usejunior/docx-core';
 import { appendAll } from '@usejunior/docx-core';
 import { contentChildren } from './wordSaveMarkers.js';
 
+/** Marks without content that open or close a bookmark, comment or move range. */
+export const RANGE_BOUNDARY_LOCALS: ReadonlySet<string> = new Set([
+  'bookmarkStart', 'bookmarkEnd', 'commentRangeStart', 'commentRangeEnd',
+  'moveFromRangeStart', 'moveFromRangeEnd', 'moveToRangeStart', 'moveToRangeEnd',
+]);
+
 /** The two input documents a comparison projects back to. */
 export type Side = 'original' | 'revised';
 

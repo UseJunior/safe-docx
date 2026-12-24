@@ -38,6 +38,7 @@ import {
   tableLevelPropertyOf,
 } from './tableLevelProperties.js';
 import {
+  RANGE_BOUNDARY_LOCALS,
   contentSignature,
   elementSignature,
   PROPERTY_SCOPE_ELEMENT,
@@ -73,10 +74,6 @@ const PROPERTY_SCOPE_BY_CONTAINER: Readonly<Record<string, { child: string; scop
   // rows' w:tblPrEx exceptions carry a separate delta, see rowExceptionsDelta.
   tbl: { child: 'tblPr', scope: 'table' },
 };
-const RANGE_BOUNDARY_LOCALS = new Set([
-  'bookmarkStart', 'bookmarkEnd', 'commentRangeStart', 'commentRangeEnd',
-  'moveFromRangeStart', 'moveFromRangeEnd', 'moveToRangeStart', 'moveToRangeEnd',
-]);
 const bookmarkStartsByDocument = new WeakMap<Document, Map<string, WmlElement>>();
 function bookmarkStartFor(element: WmlElement): WmlElement | undefined {
   if (element.localName === 'bookmarkStart') return element;

@@ -1,5 +1,6 @@
 import { childElements, type WmlElement } from '@usejunior/docx-core';
-import type { OriginalNode, RevisedNode, TaggedNode } from './taggedTree.js';
+import { checkTimeBudget } from '../timeBudget.js';
+import { RANGE_BOUNDARY_LOCALS, type OriginalNode, type RevisedNode, type TaggedNode } from './taggedTree.js';
 
 const WML_NAMESPACE = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -11,6 +12,8 @@ interface FieldEvent {
   side: NodeSide;
   /** Index of the block that holds it. */
   block: number;
+  /** Its place among the events. */
+  order: number;
   element: WmlElement;
 }
 
@@ -23,17 +26,20 @@ const isWml = (element: WmlElement, localName: string): boolean =>
   element.namespaceURI === WML_NAMESPACE && element.localName === localName;
 const elementOf = (node: TaggedNode): WmlElement => node.tag === 'both' ? node.original : node.node;
 const isParagraph = (node: TaggedNode): boolean => isWml(elementOf(node), 'p');
+/** A bookmark or comment mark that stands between paragraphs. */
+const isRangeMark = (node: TaggedNode): boolean =>
+  elementOf(node).namespaceURI === WML_NAMESPACE && RANGE_BOUNDARY_LOCALS.has(elementOf(node).localName);
 
 function readElement(element: WmlElement, side: NodeSide, block: number, events: FieldEvent[]): void {
   if (isWml(element, 'fldChar')) {
     const type = element.getAttributeNS(WML_NAMESPACE, 'fldCharType');
-    if (type === 'begin' || type === 'end') events.push({ kind: type, side, block, element });
+    if (type === 'begin' || type === 'end') events.push({ kind: type, side, block, order: events.length, element });
     return;
   }
   if (isWml(element, 'pPr') || isWml(element, 'rPr') || isWml(element, 'instrText')) return;
   const children = childElements(element) as WmlElement[];
   if (children.length === 0 && element.parentNode && isWml(element.parentNode as WmlElement, 'r')) {
-    events.push({ kind: 'content', side, block, element });
+    events.push({ kind: 'content', side, block, order: events.length, element });
   }
   for (const child of children) readElement(child, side, block, events);
 }
@@ -83,7 +89,8 @@ function endsSection(paragraph: WmlElement): boolean {
 
 /**
  * The blocks with those from `first` to `last` replaced: every paragraph both
- * documents hold becomes a deleted and an inserted one. Undefined when a block
+ * documents hold becomes a deleted and an inserted one, and so does a bookmark
+ * or comment mark that stands between paragraphs. Undefined when a block
  * cannot be replaced this way: a table or content control that both documents
  * hold, a paragraph that ends a section, or part of a split or merged paragraph.
  */
@@ -98,7 +105,7 @@ function replaceBlocks(
   const range = blocks.slice(first, last + 1);
   for (const node of range) {
     if (node.tag === 'both') {
-      if (!isParagraph(node) || endsSection(node.original) || endsSection(node.revised)) return undefined;
+      if (!isRangeMark(node) && (!isParagraph(node) || endsSection(node.original) || endsSection(node.revised))) return undefined;
       deleted.push({ tag: 'original', node: node.original, children: [], opaque: true, inReplacedField: true });
       inserted.push({ tag: 'revised', node: node.revised, children: [], opaque: true, inReplacedField: true });
       continue;
@@ -151,35 +158,51 @@ export function replaceParagraphsInOneSidedFields(blocks: TaggedNode[]): TaggedN
   let halfPairedBefore: Set<WmlElement> | undefined;
   /** Begin characters of the fields that cannot be replaced. */
   const leftAlone = new Set<WmlElement>();
-  // Each pass replaces one field. Replacing a field can move the paragraphs of
-  // one that overlaps it, so a field may need a second pass, but not many.
+  // A pass replaces the fields that do not overlap, last first, so that the
+  // places of the others hold. Replacing a field can move the paragraphs of
+  // one that overlaps it, so there may be more passes, but not many.
   for (let passes = 0; passes <= 4 * blocks.length; passes++) {
+    checkTimeBudget('alignment');
     const events: FieldEvent[] = [];
     current.forEach((node, index) => readNode(node, index, events));
     const fields = [...crossingFields(events, 'original'), ...crossingFields(events, 'revised')]
-      .filter(({ begin, end }) => begin.side !== 'both' || end.side !== 'both');
+      .filter(({ begin, end }) => begin.side !== 'both' || end.side !== 'both')
+      .sort((left, right) => right.end.block - left.end.block || right.begin.block - left.begin.block);
     const isHalfPaired = ({ begin, end }: CrossingField): boolean => begin.side !== end.side;
     halfPairedBefore ??= new Set(fields.filter(isHalfPaired).map(({ begin }) => begin.element));
-    let replaced: TaggedNode[] | undefined;
+    let next: TaggedNode[] = current;
+    /** The first block replaced in this pass. */
+    let replacedFrom = current.length;
+    let startOver = false;
     for (const field of fields) {
       const { begin, end } = field;
-      if (leftAlone.has(begin.element)) continue;
+      if (leftAlone.has(begin.element) || end.block >= replacedFrom) continue;
       const side = sideOf(field);
+      const overlapping = fields.filter((other) =>
+        other !== field && other.begin.block <= end.block && other.end.block >= begin.block);
       const replaceEnd = current[end.block]!.tag === 'both' && (
         isHalfPaired(field) ||
-        fields.some((other) => sideOf(other) !== side && other.begin.block <= end.block && other.end.block >= begin.block) ||
-        events.slice(events.indexOf(begin), events.indexOf(end))
-          .some((event) => event.block === end.block && event.side !== side));
+        overlapping.some((other) => sideOf(other) !== side) ||
+        events.slice(begin.order, end.order).some((event) => event.block === end.block && event.side !== side));
       if (!replaceEnd && current.slice(begin.block, end.block).every((node) => node.tag === side)) continue;
-      replaced = replaceBlocks(current, begin.block, replaceEnd ? end.block : end.block - 1, side === 'original');
-      if (replaced) break;
-      // A field that was whole, and is now half replaced with another one,
-      // must not stay that way.
-      if (isHalfPaired(field) && !halfPairedBefore.has(begin.element)) return blocks;
+      const replaced = replaceBlocks(next, begin.block, replaceEnd ? end.block : end.block - 1, side === 'original');
+      if (replaced) {
+        next = replaced;
+        replacedFrom = begin.block;
+        continue;
+      }
       leftAlone.add(begin.element);
+      // A field that was whole, and is now half replaced with another one,
+      // must not stay that way: leave both alone.
+      if (isHalfPaired(field) && !halfPairedBefore.has(begin.element)) {
+        for (const other of overlapping) leftAlone.add(other.begin.element);
+        startOver = true;
+        break;
+      }
     }
-    if (!replaced) return current;
-    current = replaced;
+    if (startOver) current = blocks;
+    else if (next === current) return current;
+    else current = next;
   }
   return blocks;
 }
