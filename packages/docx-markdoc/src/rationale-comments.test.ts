@@ -3,7 +3,7 @@ import JSZip from 'jszip';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { DocxDocument, getParagraphRuns, parseXml } from '@usejunior/docx-core';
-import { buildSyntheticDocx } from '@usejunior/docx-core/testing';
+import { buildDocxFromBodyXml, buildSyntheticDocx } from '@usejunior/docx-core/testing';
 import { compileMarkdoc } from './compile.js';
 import { importDocxToMarkdoc } from './import.js';
 import { requireMarkdoc } from './markdoc.js';
@@ -493,4 +493,64 @@ describe('external-facing rationale comments', () => {
   // This smoke compiles the real agreement twice through the sole tagged-tree
   // comparison spine; shared CI runners can exceed the former 60-second budget.
   }, 120_000);
+});
+
+describe('rationale comments on added paragraphs', () => {
+  const paragraph = (text: string): string => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`;
+  const cell = (content: string): string => '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid>'
+    + `<w:tr><w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>${content}</w:tc></w:tr></w:tbl>`;
+
+  async function texts(buffer: Buffer, resolve: 'acceptChanges' | 'rejectChanges'): Promise<string[]> {
+    const document = await DocxDocument.load(buffer);
+    await document[resolve]();
+    const xml = parseXml(document.getDocumentXmlString());
+    return Array.from(xml.getElementsByTagNameNS('http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'p'))
+      .map((element) => element.textContent ?? '');
+  }
+
+  /** Every element that contains the only mark of comment `id`, outermost first. */
+  function referencePath(xml: string, id: string): string[] {
+    const references = Array.from(parseXml(xml).getElementsByTagName('w:commentReference'))
+      .filter((element) => element.getAttribute('w:id') === id);
+    expect(references).toHaveLength(1);
+    const path: string[] = [];
+    for (let node = references[0]!.parentNode; node?.nodeType === 1; node = node.parentNode) path.unshift(node.nodeName);
+    return path;
+  }
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  it.each([
+    ['the last paragraph', paragraph('Alpha.') + paragraph('Omega.'), 'Omega.', ['New.']],
+    ['two last paragraphs', paragraph('Alpha.') + paragraph('Omega.'), 'Omega.', ['New.', 'Newer.']],
+    ['a paragraph in the middle', paragraph('Alpha.') + paragraph('Omega.'), 'Alpha.', ['New.']],
+    ['the last paragraph of a table cell', cell(paragraph('Alpha.')) + paragraph('Omega.'), 'Alpha.', ['New.']],
+  ])('tracks the comment mark with %s (#2078)', async (_, body, anchorText, added) => {
+    const imported = await importDocxToMarkdoc(await buildDocxFromBodyXml(body));
+    const anchor = requireMarkdoc(imported.markdoc).scaffold.find((item) => item.originalText === anchorText)!;
+    const insertion = [
+      `{% insert-after anchor="${anchor.id}" edit="add" style-source="${anchor.id}" %}`,
+      '{% after %}', added.join('\n\n'), '{% /after %}',
+      '{% /insert-after %}',
+    ].join('\n');
+    const result = await compileMarkdoc(
+      imported.anchoredSource,
+      `${imported.markdoc}\n${insertion}\n${rationale('add', 'external-facing', 'First.')}${rationale('add', 'internal', 'Second.')}`,
+      { ...compileOptions, dangerouslyIncludeInternalComments: true },
+    );
+    const before = await texts(imported.anchoredSource, 'rejectChanges');
+    const at = before.indexOf(anchorText) + 1;
+    expect(await texts(result.tracked, 'rejectChanges')).toEqual(before);
+    expect(await texts(result.tracked, 'acceptChanges')).toEqual([...before.slice(0, at), ...added, ...before.slice(at)]);
+    const { document } = await parts(result.tracked);
+    expect(componentCounts(document)).toEqual([2, 2, 2]);
+    for (const id of ['0', '1']) expect(referencePath(document, id).slice(-3)).toEqual(['w:p', 'w:ins', 'w:r']);
+  });
+
+  it('leaves the comment mark of an edit in a kept paragraph untracked', async () => {
+    const imported = await importDocxToMarkdoc(await buildSyntheticDocx({ paragraphs: ['Alpha term.'] }));
+    const markdoc = replaceOperation(imported.markdoc, 'Alpha term.', 'Beta term.') + rationale('edit', 'external-facing');
+    const { document } = await parts((await compileMarkdoc(imported.anchoredSource, markdoc, compileOptions)).tracked);
+    expect(referencePath(document, '0').slice(-2)).toEqual(['w:p', 'w:r']);
+  });
 });

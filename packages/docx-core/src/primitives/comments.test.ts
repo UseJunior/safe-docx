@@ -121,6 +121,35 @@ describe('comments — edge cases and branch coverage', () => {
       await expect(addTrackedRangeComments(paragraphPropertyRevision, params)).rejects.toThrow('property container');
     },
   );
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test.each([
+    ['with a date', ' w:date="2026-09-20T00:00:00Z"', '2026-09-20T00:00:00Z'],
+    ['without a date', '', null],
+  ])('inserts the comment reference with the inserted paragraph it ends in, %s', async (_, date, expectedDate) => {
+    const inserted = (text: string, id: number) =>
+      `<w:p><w:pPr><w:rPr><w:ins w:id="${id}" w:author="Editor"${date}/></w:rPr></w:pPr>`
+      + `<w:ins w:id="${id + 1}" w:author="Editor"${date}><w:r><w:t>${text}</w:t></w:r></w:ins></w:p>`;
+    const buffer = await makeDocxBuffer(`<w:p><w:r><w:t>Kept.</w:t></w:r></w:p>${inserted('One.', 40)}${inserted('Two.', 42)}`);
+    const comment = {
+      startRevision: { type: 'ins' as const, id: '41' },
+      endRevision: { type: 'ins' as const, id: '43' },
+      author: 'Reviewer',
+      initials: 'R',
+      date: '2026-09-21T00:00:00.000Z',
+    };
+    const zip = await loadZip(await addTrackedRangeComments(buffer, [{ ...comment, text: 'First' }, { ...comment, text: 'Second' }]));
+    const doc = parseXml(await zip.readText('word/document.xml'));
+    const wrappers = Array.from(doc.getElementsByTagNameNS(W_NS, 'commentReference'))
+      .map((reference) => reference.parentNode!.parentNode as Element);
+    expect(wrappers.map((wrapper) => [
+      wrapper.localName, wrapper.getAttribute('w:author'), wrapper.getAttributeNS(W_NS, 'date') || null,
+    ])).toEqual([['ins', 'Editor', expectedDate], ['ins', 'Editor', expectedDate]]);
+    // Each insertion has a number of its own.
+    const ids = Array.from(doc.getElementsByTagNameNS(W_NS, 'ins')).map((element) => element.getAttribute('w:id'));
+    expect(new Set(ids).size).toBe(6);
+  });
+
   describe('updateCommentBody', () => {
     test('updates only the selected comment body while preserving metadata and unrelated XML', async () => {
       const commentsXml =

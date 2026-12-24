@@ -25,9 +25,11 @@ import { SafeDocxError } from './errors.js';
 import { assertParagraphAcceptsReference, findTextOnlyControlInParagraph } from './text_only_control.js';
 import {
   createRevisionContainer,
+  createRevisionContext,
   prepareElementForDeletion,
   type RevisionContext,
 } from '../revisions/emit.js';
+import { inferStartingRevisionIdState } from '../revisions/ids.js';
 
 // ── Relationship types ──────────────────────────────────────────────────
 
@@ -290,10 +292,22 @@ function findUniqueRevision(documentXml: Document, locator: TrackedRevisionLocat
   return matches[0]!;
 }
 
-function assertRevisionAcceptsReference(revision: Element): void {
-  let paragraph: Node | null = revision;
+function paragraphOf(node: Node): Element | null {
+  let paragraph: Node | null = node;
   while (paragraph && !(paragraph.nodeType === 1 && isW(paragraph as Element, W.p))) paragraph = paragraph.parentNode;
-  if (paragraph) assertParagraphAcceptsReference(paragraph as Element);
+  return paragraph as Element | null;
+}
+
+function assertRevisionAcceptsReference(revision: Element): void {
+  const paragraph = paragraphOf(revision);
+  if (paragraph) assertParagraphAcceptsReference(paragraph);
+}
+
+/** The tracked insertion of the paragraph itself (its mark), if it has one. */
+function paragraphInsertion(paragraph: Element | null): Element | null {
+  const pPr = paragraph && getFirstChild(paragraph, OOXML.W_NS, W.pPr);
+  const rPr = pPr && getFirstChild(pPr, OOXML.W_NS, W.rPr);
+  return rPr ? getFirstChild(rPr, OOXML.W_NS, 'ins') : null;
 }
 
 function createCommentReference(documentXml: Document, commentId: number): Element {
@@ -318,6 +332,10 @@ function createCommentReference(documentXml: Document, commentId: number): Eleme
  * a control wraps the whole end paragraph, the comment is refused. A comment
  * may start in a wrapped paragraph: Word for Mac opens and saves that file.
  *
+ * When the range ends in an inserted paragraph, the comment's reference is
+ * inserted with it, in the same author's name. Left untracked, it is content
+ * that Reject All must keep, and so is the paragraph around it (#2078).
+ *
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.4.2
  * @see https://github.com/UseJunior/safe-docx/issues/860
  */
@@ -331,6 +349,7 @@ export async function addTrackedRangeComments(
   const partPaths = await resolveDocxPartPaths(zip);
   const documentXml = parseXml(await zip.readText(partPaths.document));
   const commentsDoc = parseXml(await zip.readText(partPaths.comments));
+  const idState = inferStartingRevisionIdState(documentXml);
 
   for (const params of comments) {
     const startRevision = findUniqueRevision(documentXml, params.startRevision);
@@ -355,7 +374,18 @@ export async function addTrackedRangeComments(
     const endAnchor = findTextOnlyControlInParagraph(endRevision) ?? endRevision;
     startAnchor.parentNode!.insertBefore(rangeStart, startAnchor);
     endAnchor.parentNode!.insertBefore(rangeEnd, endAnchor.nextSibling);
-    endAnchor.parentNode!.insertBefore(createCommentReference(documentXml, commentId), rangeEnd.nextSibling);
+    const reference = createCommentReference(documentXml, commentId);
+    const insertion = paragraphInsertion(paragraphOf(endRevision));
+    const attribute = (name: string) => insertion && getAttributeSafe(insertion, OOXML.W_NS, name, 'w', { bareFallback: false });
+    const referenceAnchor = insertion
+      ? createRevisionContainer(documentXml, 'ins', createRevisionContext({
+        author: attribute('author') ?? '',
+        date: attribute('date'),
+        idState,
+      }))
+      : reference;
+    if (insertion) referenceAnchor.appendChild(reference);
+    endAnchor.parentNode!.insertBefore(referenceAnchor, rangeEnd.nextSibling);
 
     addCommentElement(commentsDoc, {
       id: commentId,

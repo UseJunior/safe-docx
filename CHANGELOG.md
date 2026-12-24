@@ -144,6 +144,12 @@ tools, you have nothing to change.
   that Word reports as unreadable. The deleted and the inserted paragraph
   no longer refer to one comment: one of them gets a copy of it, with its
   replies, so Accept All and Reject All each leave the comment once. (#2049)
+- A Markdoc build no longer fails with `VERIFICATION_FAILED` when an edit adds
+  the last paragraph of a document or table cell and its rationale becomes a
+  comment. The comment's mark is now a tracked insertion, like the paragraph.
+  Reject All therefore removes the comment with any paragraph that was added,
+  also in the middle of a document, where it used to move to the next
+  paragraph. (#2078)
 - A Markdoc build with rationale comments no longer fails with
   `RATIONALE_ANCHOR_AMBIGUOUS` when a header or footer is edited too.
   `compareWithRevisionAttribution` failed on such a pair, and when a text
