@@ -159,7 +159,9 @@ tools, you have nothing to change.
 - `accept_changes`, `reject_changes` and the `accept_ai_edits` and
   `reject_ai_edits` tools remove a link whose whole text is gone. Before, an
   empty link stayed. If the whole paragraph was that link, its formatting went
-  to the next paragraph, or an empty paragraph stayed at the end. (#2094)
+  to the next paragraph, or an empty paragraph stayed at the end. An edit
+  without tracking that deletes the whole text of a link removes the link,
+  too. (#2094)
 - Accept All in Word no longer breaks a table when the last paragraphs of a
   cell were deleted. Before, the text left in the cell moved out of the
   table, or joined the next cell, or Word failed. One deleted blank line at

@@ -46,6 +46,10 @@ describe.each([
     expect(after(plain('One') + paragraph(link(change())))).toEqual([':One']);
   });
 
+  test('removes a link that held only that link', () => {
+    expect(after(plain('One') + paragraph(link(link(change()))) + plain('Three'))).toEqual([':One', ':Three']);
+  });
+
   test('removes the link when the paragraph stays', () => {
     expect(after(`<w:p>${text('Before ')}${link(change())}${text(' after')}</w:p>`)).toEqual([':Before | after']);
   });

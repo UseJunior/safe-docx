@@ -15,7 +15,8 @@ export function hyperlinksWithContent(root: Element): Element[] {
 }
 
 /**
- * Remove each of these links that accepting or rejecting changes has emptied.
+ * Remove each of these links that accepting or rejecting changes, or a direct
+ * edit, has emptied.
  * An empty link shows nothing, but it would make its paragraph count as one
  * with content when paragraphs are joined, so call this before that step.
  * Bookmarks and other range marks in the link stay, in its place.
@@ -24,7 +25,8 @@ export function hyperlinksWithContent(root: Element): Element[] {
  * @see https://github.com/UseJunior/safe-docx/issues/2094
  */
 export function removeEmptiedHyperlinks(links: readonly Element[]): void {
-  for (const link of links) {
+  // From the inside out: a link that held only an emptied link is empty too.
+  for (const link of [...links].reverse()) {
     const parent = link.parentNode;
     if (!parent || holdsContent(link)) continue;
     for (const mark of children(link)) parent.insertBefore(mark, link);
