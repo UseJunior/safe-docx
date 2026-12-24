@@ -341,11 +341,13 @@ describe('comments', () => {
       expect(extXml).toContain('paraIdParent');
     });
 
-    test('reply has no range markers in document body', async () => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
+    test('reply has a reference but no range markers in document body', async () => {
       let beforeStartCount: number;
       let beforeEndCount: number;
       let afterStartCount: number;
       let afterEndCount: number;
+      let referenceCount: number;
 
       {
         const bodyXml = '<w:p><w:r><w:t>Hello</w:t></w:r></w:p>';
@@ -379,11 +381,13 @@ describe('comments', () => {
         const afterXml = serializeXml(doc);
         afterStartCount = (afterXml.match(/commentRangeStart/g) ?? []).length;
         afterEndCount = (afterXml.match(/commentRangeEnd/g) ?? []).length;
+        referenceCount = (afterXml.match(/<w:commentReference /g) ?? []).length;
       }
 
 
       expect(afterStartCount).toBe(beforeStartCount);
       expect(afterEndCount).toBe(beforeEndCount);
+      expect(referenceCount).toBe(2);
     });
 
     test('supports multiple replies to same parent', async () => {
