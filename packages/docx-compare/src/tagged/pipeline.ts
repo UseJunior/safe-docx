@@ -209,6 +209,7 @@ import {
 import { relocateNumberingChanges } from './numberingDefinitionRevisions.js';
 import type { ComparisonLimits } from '../compare-types.js';
 import { inDegradationStory, recordDegradation, recordDegradations } from '../degradations.js';
+import { buildingBlockChanges } from './buildingBlockChanges.js';
 import { noteSeparatorChanges } from './noteSeparatorChanges.js';
 import { isReservedNoteEntry } from './reservedNoteEntry.js';
 
@@ -2974,18 +2975,20 @@ async function runTaggedComparison(
       ? { ...result, unrepresentedChanges: reportSlotChangesAgainstInputs(result.unrepresentedChanges, normalized.slots) }
       : result;
     // No revision is written in these entries, so what differs is listed (#2011).
-    const separatorChanges = await noteSeparatorChanges(
-      evenAndOdd.archives.original,
-      await DocxArchive.load(result.document),
-      { detectFormatChanges: options.formatDetection?.detectFormatChanges !== false },
-    );
+    const redline = await DocxArchive.load(result.document);
+    const untrackedChanges = [
+      ...await noteSeparatorChanges(evenAndOdd.archives.original, redline, {
+        detectFormatChanges: options.formatDetection?.detectFormatChanges !== false,
+      }),
+      ...await buildingBlockChanges(evenAndOdd.archives.original, redline), // (#2072)
+    ];
     const appended = [
       ...(evenAndOdd.change ? [evenAndOdd.change] : []),
       ...(reported.unrepresentedChanges ?? []),
       ...numberingChanges,
-      ...separatorChanges,
+      ...untrackedChanges,
     ];
-    return evenAndOdd.change || numberingChanges.length > 0 || separatorChanges.length > 0
+    return evenAndOdd.change || numberingChanges.length > 0 || untrackedChanges.length > 0
       ? { ...reported, unrepresentedChanges: appended }
       : reported;
   } catch (error) {

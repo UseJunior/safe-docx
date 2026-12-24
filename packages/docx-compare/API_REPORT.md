@@ -294,6 +294,7 @@ unalignedExpectedParagraphs: number
 ## `UnrepresentedChange` (interface)
 
 ```ts
+buildingBlock?: { partPath: string; name: string; gallery: string; } | undefined
 contentControl?: UnrepresentedContentControlChange | undefined
 drawing?: UnrepresentedDrawingChange | undefined
 formatting?: { projection: "reject"; partPath: string; outputPartPath?: string; textBoxIndex?: number; paragraphIndex: number; properties: string[]; } | undefined
@@ -318,7 +319,7 @@ table?: UnrepresentedTableChange | undefined
 ## `UnrepresentedChangeScope` (type)
 
 ```ts
-"header" | "footer" | "formatting" | "section" | "contentControl" | "picture" | "drawing" | "table" | "numbering" | "style" | "settings" | "noteSeparator"
+"header" | "footer" | "formatting" | "section" | "contentControl" | "picture" | "drawing" | "table" | "numbering" | "style" | "settings" | "noteSeparator" | "buildingBlock"
 ```
 
 ## `UnrepresentedContentControlChange` (interface)

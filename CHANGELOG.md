@@ -45,6 +45,15 @@ tools, you have nothing to change.
   in the new `noteSeparator` field (`UnrepresentedNoteSeparatorChange`).
   The MCP tool and the command-line tools print a warning for it. Before,
   nothing reported it. (#2014)
+- **Breaking change (TypeScript)** — `UnrepresentedChange.scope` in
+  `@usejunior/docx-compare` has another new value, `buildingBlock`. It is
+  for text that is stored in the document and can be inserted, such as an
+  AutoText entry, but that no page shows. If such text differs, it is now
+  listed in `unrepresentedChanges`, with the part, name and gallery of the
+  block in the new `buildingBlock` field, and the tools print a warning.
+  Before, nothing reported it. A block that only has a new name, or another
+  format, picture or comment, is not listed, nor is a placeholder of a
+  content control that was added, removed or renamed. (#2072)
 - **Breaking change (TypeScript)** — `UnrepresentedStyleChange.type` in
   `@usejunior/docx-compare` has a new value, `documentDefaults`. It is for
   changed default formatting, such as the default font size
