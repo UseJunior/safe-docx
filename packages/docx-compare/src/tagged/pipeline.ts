@@ -729,6 +729,8 @@ async function buildTaggedPackage(
     const renames = createOriginalBookmarkRenameMap(generatedDuplicateNames, reservedNames);
     for (const name of renames.values()) reservedNames.add(name);
     await renameOriginalBookmarkTargetsAcrossWordParts(originalArchive, renames);
+    // A link stored as a relationship now leads elsewhere than the revised one (#2079).
+    await renumberCollidingRelationshipIds(originalArchive, revisedArchive);
     options.onOriginalBookmarkRenames?.(renames);
     originalXml = await originalArchive.getDocumentXml();
     originalNumberingXml = await originalArchive.getNumberingXml();

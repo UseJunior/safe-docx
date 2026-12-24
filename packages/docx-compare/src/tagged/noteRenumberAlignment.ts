@@ -46,10 +46,10 @@ let neverMatchingSerial = 0;
 
 /**
  * A definition's identity apart from its own `w:id`, or a key that matches
- * nothing when identity cannot be shown from the note alone. An external
- * hyperlink's `r:id` resolves through each package's own note relationships,
- * so the key carries the URL: the same raw XML pointing at a different URL is
- * a changed note.
+ * nothing when identity cannot be shown from the note alone. A hyperlink's
+ * `r:id` resolves through each package's own note relationships, so the key
+ * carries the URL or bookmark: the same raw XML pointing elsewhere is a
+ * changed note.
  */
 function definitionKey(entry: Element, relationships: Map<string, { key: string; leadsToPart: boolean }>): string {
   const copy = entry.cloneNode(true) as Element;

@@ -119,6 +119,29 @@ describe('comparing documents with a link to a bookmark stored as a relationship
     });
   }
 
+  // The redline holds a moved bookmark twice, so the original's copy gets
+  // another name. Most of 60 unchanged paragraphs are set aside first.
+  for (const kind of ['text', 'picture'] as const) for (const unchanged of [6, 60]) {
+    test(`on ${kind}, ${unchanged} unchanged paragraphs: the link follows its bookmark when the paragraph moves`, async () => {
+      const moved = `<w:p><w:bookmarkStart w:id="7" w:name="bmk1"/>${run('Alpha beta gamma delta original heading')}<w:bookmarkEnd w:id="7"/></w:p>`;
+      const stable = Array.from({ length: unchanged }, (_, index) =>
+        `<w:p>${run(`Paragraph ${index} stays the same.`)}${index === unchanged - 3 ? linkMarkup(kind) : ''}</w:p>`).join('');
+      const build = (bodyXml: string) => buildDocxWithAncillaryParts({
+        bodyXml, sectPrXml: '<w:sectPr/>', relationships: [{ id: 'rIdLink', type: `${OOXML.R_NS}/hyperlink`, target: '#bmk1' }], parts: [],
+      });
+      const [original, revised] = [await build(moved + stable), await build(stable + moved)];
+      // The opt-in check reads text links by name. It has no name for a picture's link.
+      const { document } = await compareDocuments(original, revised, { errorDetail: 'full', revisionFidelity: kind === 'text' });
+      const xml = (await (await DocxArchive.load(document)).getFile('word/document.xml'))!;
+      for (const [side, resolve] of [['accept', acceptAllChanges], ['reject', rejectAllChanges]] as const) {
+        const bookmarks = Array.from(parseXml(resolve(xml)).getElementsByTagNameNS(OOXML.W_NS, 'bookmarkStart'))
+          .map((start) => `#${start.getAttributeNS(OOXML.W_NS, 'name')}`);
+        expect(bookmarks, side).toHaveLength(1);
+        expect((await answered(document, 'body', side)).links, side).toEqual(bookmarks);
+      }
+    });
+  }
+
   test('notes that only get new numbers count as unchanged, as with external addresses', async () => {
     const noted = (ids: [number, number], targets: [string, string]) => {
       const mode = targets[0].startsWith('#') ? '' : ' TargetMode="External"';

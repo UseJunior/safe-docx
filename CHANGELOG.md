@@ -157,7 +157,9 @@ tools, you have nothing to change.
   usual paths. Files saved by Word are not affected. (#2013)
 - `compare` no longer ends in an internal error when a document has a link or
   a linked picture stored with the target `#bookmark`. A link that now names
-  another bookmark is reported like a changed external address. (#2079)
+  another bookmark is reported like a changed external address. When the
+  bookmark's paragraph moves, Reject All also gives a link in the body the
+  right bookmark. (#2079)
 
 ## 0.30.0
 
