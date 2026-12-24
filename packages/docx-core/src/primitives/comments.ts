@@ -777,15 +777,25 @@ export async function updateCommentBody(
  */
 async function markedCommentIds(documentXml: Document, zip: DocxZip): Promise<Set<number>> {
   const ids = new Set<number>();
-  for (const name of [W.commentRangeStart, W.commentRangeEnd, W.commentReference]) {
-    for (const mark of Array.from(documentXml.getElementsByTagNameNS(OOXML.W_NS, name))) {
-      const id = getCommentMarkerId(mark);
+  const marks: ReadonlySet<string> = new Set([W.commentRangeStart, W.commentRangeEnd, W.commentReference]);
+  // One walk: this runs for every new comment, and the document can be large.
+  const visit = (element: Element): void => {
+    if (marks.has(element.localName ?? '') && element.namespaceURI === OOXML.W_NS) {
+      const id = getCommentMarkerId(element);
       if (id !== null) ids.add(id);
     }
-  }
-  const partPaths = await resolveDocxPartPaths(zip);
+    for (let child = element.firstChild; child; child = child.nextSibling) {
+      if (child.nodeType === 1) visit(child as Element);
+    }
+  };
+  if (documentXml.documentElement) visit(documentXml.documentElement);
+
+  const parts = await resolveDocxPartPaths(zip);
+  // These hold no story of this document; the glossary document has comments of its own.
+  const skipped = new Set([parts.document, parts.comments, parts.commentsExtended, parts.people,
+    parts.styles, parts.numbering, parts.theme, parts.settings, parts.glossary]);
   for (const path of zip.listFiles()) {
-    if (!path.endsWith('.xml') || path === partPaths.document || path === partPaths.comments) continue;
+    if (!path.endsWith('.xml') || skipped.has(path)) continue;
     // Reading the text is enough here: an id too many does no harm.
     const xml = await zip.readTextOrNull(path) ?? '';
     for (const [tag] of xml.matchAll(/<(?:\w+:)?comment(?:RangeStart|RangeEnd|Reference)\s[^>]*>/gu)) {

@@ -699,7 +699,8 @@ export class DocxDocument {
    * SafeDocx 0.30 could write a tracked deletion around the reference of a
    * comment that was gone (#2085). When rejecting puts such a reference back
    * into the text, it goes too: it refers to nothing, and no tool can remove
-   * it (#2087).
+   * it (#2087). Accepting and rejecting both also remove the other marks with
+   * that id, for the same reason.
    *
    * @see https://github.com/UseJunior/safe-docx/issues/2050
    */

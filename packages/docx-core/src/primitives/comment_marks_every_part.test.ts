@@ -88,6 +88,12 @@ describe('deleting a comment removes its marks from every part (#2087)', () => {
     expect((await document.getFootnotes()).map((note) => note.text.trim())).toEqual(['New']);
   });
 
+  test('the footnotes held in memory lose the marks too', async () => {
+    const document = await open({ footnote: commented(0) }, [0]);
+    await document.deleteComment({ commentId: 0 });
+    expect((await document.getRevisionFidelityParts())['word/footnotes.xml']).not.toContain('comment');
+  });
+
   test('a comment in the body: only the main document is named', async () => {
     const document = await open({ body: commented(0), header: commented(2) }, [0, 2]);
     expect(await document.deleteComment({ commentId: 0 })).toEqual({ partsWithMarks: ['word/document.xml'] });
@@ -108,6 +114,14 @@ describe('a tracked deletion of a reference whose comment is gone, as SafeDocx 0
     });
   }
 
+  test('other marks with its id go too, on accept as on reject', async () => {
+    for (const resolve of ['acceptChanges', 'rejectChanges'] as const) {
+      const document = await open({ body: commented(5) + deletion('AI', reference(5)) }, [0]);
+      await document[resolve]();
+      expect((await marks(document)).document).toBe('');
+    }
+  });
+
   test("another author's pending deletion is left alone", async () => {
     const document = await open({ body: deletion('AI', `<w:r><w:delText>x</w:delText></w:r>`) + deletion('Ann', reference(5)) }, [0]);
     await document.rejectAIEdits({ author: 'AI' });
@@ -120,7 +134,7 @@ describe('a tracked deletion of a reference whose comment is gone, as SafeDocx 0
     expect((await marks(document)).document).toBe('R0');
   });
 
-  test('a reference without a comment outside a deletion is not touched', async () => {
+  test('a reference without a comment is not touched when no deletion holds its id', async () => {
     const document = await open({ body: reference(5) + deletion('AI', `<w:r><w:delText>x</w:delText></w:r>`) }, [0]);
     await document.rejectChanges();
     expect((await marks(document)).document).toBe('R5');
