@@ -135,6 +135,66 @@ describe('formatting fidelity reads paragraph merges with the surviving mark (#1
     },
   );
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  test.each([
+    ['One', 'its mark font alone', '', '<w:rPr><w:b/></w:rPr>', '', 1],
+    ['', 'its mark font alone', '', '<w:rPr><w:b/></w:rPr>', '', 1],
+    ['One', 'its alignment', '', '<w:jc w:val="right"/>', '', 0],
+    ['', 'its alignment', '', '<w:jc w:val="right"/>', '', 0],
+    ['One', 'the mark font of another blank line', '', '', '<w:rPr><w:b/></w:rPr>', 0],
+    ['', 'the mark font of another blank line', '', '', '<w:rPr><w:b/></w:rPr>', 0],
+  ])('after a deleted run that ends the story, %j merged into a last paragraph that differs in %s', (kept, _name, own, last, other, passes) => {
+    const deleted = (text: string, pPr: string, mark: string) =>
+      `<w:p><w:pPr>${pPr}${mark}</w:pPr><w:del w:id="3" ${REVISION}><w:r><w:delText>${text}</w:delText></w:r></w:del></w:p>`;
+    const mark = (id: number) => `<w:rPr><w:del w:id="${id}" ${REVISION}/></w:rPr>`;
+    const lines = (blank: string) => paragraph('Zero') + paragraph('', blank) + paragraph('Half');
+    const revisedXml = documentXmlFromBodyXml(lines('') + paragraph(kept, own));
+    const originalXml = documentXmlFromBodyXml(lines('') + paragraph(kept, own) + paragraph('Two') + paragraph('Three', last));
+    const candidate = documentXmlFromBodyXml(
+      lines(other) + paragraph(kept, own + mark(1)) + deleted('Two', '', mark(2)) + deleted('Three', last, ''));
+    const { accept } = compareSourceProjectedFormattingFidelity(originalXml, revisedXml, candidate);
+    expect(accept.score === 1).toBe(passes === 1);
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  describe('the last mark of a story is excused for the merged paragraph only', () => {
+    const BOLD = '<w:rPr><w:b/></w:rPr>';
+    const ITALIC = '<w:rPr><w:i/></w:rPr>';
+    const removedMark = (id: number, kind = 'del') => `<w:rPr><w:${kind} w:id="${id}" ${REVISION}/></w:rPr>`;
+    const deleted = (text: string, pPr = '') =>
+      `<w:p><w:pPr>${pPr}</w:pPr><w:del w:id="9" ${REVISION}><w:r><w:delText>${text}</w:delText></w:r></w:del></w:p>`;
+    const control = (content: string) =>
+      `<w:sdt><w:sdtPr><w:id w:val="9"/></w:sdtPr><w:sdtContent>${content}</w:sdtContent></w:sdt>`;
+    const blankMerge = paragraph('', removedMark(1)) + deleted('Two');
+    const score = (originalBody: string, revisedBody: string, candidateBody: string) => {
+      const { accept, reject } = compareSourceProjectedFormattingFidelity(
+        documentXmlFromBodyXml(originalBody), documentXmlFromBodyXml(revisedBody), documentXmlFromBodyXml(candidateBody));
+      return { accept: accept.score, reject: reject.score };
+    };
+
+    test('a blank merge does not hide the mark of a blank line in another story', () => {
+      const body = (mark: string) => control(paragraph('X') + paragraph('', mark)) + paragraph('One');
+      expect(score(body(ITALIC) + paragraph('') + paragraph('Two'), body(BOLD) + paragraph(''), body(ITALIC) + blankMerge).accept)
+        .toBeLessThan(1);
+      const inner = control(paragraph('X') + blankMerge) + paragraph('One');
+      expect(score(control(paragraph('X') + paragraph('') + paragraph('Two')) + paragraph('One') + paragraph(''),
+        control(paragraph('X') + paragraph('')) + paragraph('One') + paragraph('', BOLD), inner + paragraph('')).accept).toBeLessThan(1);
+    });
+
+    test('Reject All of an inserted last blank line stays measured', () => {
+      expect(score(paragraph('One'), paragraph('One') + paragraph('', BOLD),
+        paragraph('One', removedMark(1, 'ins')) + paragraph('', BOLD)).reject).toBeLessThan(1);
+    });
+
+    test('text that stays in the run or in the last paragraph keeps the mark measured', () => {
+      const original = paragraph('One') + paragraph('Two') + paragraph('Three', BOLD);
+      expect(score(original, paragraph('OneTwo'),
+        paragraph('One', removedMark(1)) + paragraph('Two', removedMark(2)) + deleted('Three', BOLD)).accept).toBe(1);
+      expect(score(original, paragraph('OneThree'),
+        paragraph('One', removedMark(1)) + deleted('Two', removedMark(2)) + paragraph('Three', BOLD)).accept).toBeLessThan(1);
+    });
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test(
     'still counts an untracked extra paragraph that a removed final paragraph leaves last',
     async () => {

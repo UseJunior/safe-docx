@@ -29,7 +29,7 @@ import {
   isEmptiedContainerPlaceholder,
   markWholeTrackedContainers,
 } from './emptiedBlockContainers.js';
-import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
+import { acceptAllChanges, followingBlockKind, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import { childElements, findChildByTagName, projectSymbolRun } from '@usejunior/docx-core';
 import { RUN_PROPERTY_FRIENDLY_NAMES } from '@usejunior/docx-core';
 import { PARAGRAPH_PROPERTY_FRIENDLY_NAMES } from '../propertyNaming.js';
@@ -448,6 +448,7 @@ function collectParagraphUnits(
   locations?: Element[],
   includeEmpty = false,
   emptiedMarker?: string,
+  includeFinalBlank = false,
 ): void {
   for (const child of childElements(container)) {
     if (child === skip) continue;
@@ -464,7 +465,8 @@ function collectParagraphUnits(
       const placeholder = unit.text.length === 0 && isEmptiedContainerPlaceholder(child, emptiedMarker);
       if (
         !placeholder &&
-        (includeEmpty || unit.text.length > 0 || unit.pPrProps.size > 0 || unit.tableChain.length > 0)
+        (includeEmpty || unit.text.length > 0 || unit.pPrProps.size > 0 || unit.tableChain.length > 0 ||
+          (includeFinalBlank && followingBlockKind(child) === 'end'))
       ) {
         out.push(unit);
         locations?.push(child);
@@ -479,13 +481,13 @@ function collectParagraphUnits(
         for (const cell of childElements(row)) {
           if (cell.tagName !== 'w:tc') continue;
           const tcPr = findChildByTagName(cell, 'w:tcPr');
-          collectParagraphUnits(cell, [...chain, { tblPr, trPr, tcPr }], out, skip, locations, includeEmpty, emptiedMarker);
+          collectParagraphUnits(cell, [...chain, { tblPr, trPr, tcPr }], out, skip, locations, includeEmpty, emptiedMarker, includeFinalBlank);
         }
       }
       continue;
     }
     // Recurse through sdt/customXml/revision wrappers that can hold blocks.
-    collectParagraphUnits(child, chain, out, skip, locations, includeEmpty, emptiedMarker);
+    collectParagraphUnits(child, chain, out, skip, locations, includeEmpty, emptiedMarker, includeFinalBlank);
   }
 }
 
@@ -886,7 +888,15 @@ function measureFormattingFidelity(
 
   const expectedUnits: ParagraphUnit[] = [];
   const actualUnits: ParagraphUnit[] = [];
-  collectParagraphUnits(expectedRoot, [], expectedUnits, undefined, undefined, options.includeEmpty);
+  // A blank paragraph merged into its story's last mark takes that mark's
+  // formatting too. A blank paragraph counts only when it has some, so the two
+  // views could differ in number: then both count the last one of each story,
+  // and only the merged one is excused.
+  const includeFinalBlank = options.excuseFinalMarkMerges === true && !options.includeEmpty &&
+    Array.from(actualRoot.getElementsByTagName('w:p')).some((paragraph) =>
+      isMarkedFinalMarkMerge(paragraph) && buildParagraphUnit(paragraph, [], 0).text.length === 0);
+  collectParagraphUnits(
+    expectedRoot, [], expectedUnits, undefined, undefined, options.includeEmpty, undefined, includeFinalBlank);
   collectParagraphUnits(
     actualRoot,
     [],
@@ -894,7 +904,7 @@ function measureFormattingFidelity(
     options.skipTerminalResidue
       ? terminalResidueParagraph(expectedDocumentXml, actualDocumentXml, actualRoot, options.emptiedMarker)
       : undefined,
-    undefined, options.includeEmpty, options.emptiedMarker,
+    undefined, options.includeEmpty, options.emptiedMarker, includeFinalBlank,
   );
 
   // Pair blank lines by position when both projections have the same topology.
