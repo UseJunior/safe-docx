@@ -135,6 +135,10 @@ tools, you have nothing to change.
   control wraps, fails with `UNSUPPORTED_EDIT`. The same applies to
   `DocxDocument.addComment` and `addFootnote`, where the result field
   `widenedToContentControl` takes the place of the warning. (#2044)
+- `delete_comment` with tracked changes no longer fails when the comment's
+  mark is next to text with the same formatting. Before, it was refused with
+  `REVISION_FIDELITY_VIOLATION`. A program that called `docx-core` directly
+  got a deletion that covered the text too. (#2067)
 - Comparing two versions of a document in which a commented paragraph was
   moved, or was rewritten beside a new paragraph, no longer gives a redline
   that Word reports as unreadable. The deleted and the inserted paragraph
