@@ -29,6 +29,12 @@ import { compareCodeUnits } from '@usejunior/docx-core';
 import { appendAll } from '@usejunior/docx-core';
 import { contentChildren } from './wordSaveMarkers.js';
 
+/** Marks without content that open or close a bookmark, comment or move range. */
+export const RANGE_BOUNDARY_LOCALS: ReadonlySet<string> = new Set([
+  'bookmarkStart', 'bookmarkEnd', 'commentRangeStart', 'commentRangeEnd',
+  'moveFromRangeStart', 'moveFromRangeEnd', 'moveToRangeStart', 'moveToRangeEnd',
+]);
+
 /** The two input documents a comparison projects back to. */
 export type Side = 'original' | 'revised';
 
@@ -176,6 +182,12 @@ export interface OriginalNode extends TaggedNodeBase {
   tag: 'original';
   node: WmlElement;
   paragraphJoin?: ParagraphJoin;
+  /**
+   * Replaced whole with the field around it, so it is not a move even when the
+   * other document holds the same paragraph: Word would resolve the field and
+   * the move separately.
+   */
+  inReplacedField?: true;
 }
 
 /** A node present only in the revised document — an insertion. */
@@ -183,6 +195,8 @@ export interface RevisedNode extends TaggedNodeBase {
   tag: 'revised';
   node: WmlElement;
   paragraphJoin?: ParagraphJoin;
+  /** As {@link OriginalNode.inReplacedField}. */
+  inReplacedField?: true;
 }
 
 /**

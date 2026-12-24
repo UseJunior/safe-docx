@@ -19,6 +19,7 @@ import { computeNumberingIdentities, numberingListMembership } from './numbering
 import { detectParagraphJoins, type ParagraphJoinGroup } from './paragraphJoinDetection.js';
 import { rowShape } from './tableTopologyGuard.js';
 import { isBlockContainer } from './blockContainer.js';
+import { replaceParagraphsInOneSidedFields } from './crossParagraphFields.js';
 import {
   contentPieces,
   contentString,
@@ -37,6 +38,7 @@ import {
   tableLevelPropertyOf,
 } from './tableLevelProperties.js';
 import {
+  RANGE_BOUNDARY_LOCALS,
   contentSignature,
   elementSignature,
   PROPERTY_SCOPE_ELEMENT,
@@ -72,10 +74,6 @@ const PROPERTY_SCOPE_BY_CONTAINER: Readonly<Record<string, { child: string; scop
   // rows' w:tblPrEx exceptions carry a separate delta, see rowExceptionsDelta.
   tbl: { child: 'tblPr', scope: 'table' },
 };
-const RANGE_BOUNDARY_LOCALS = new Set([
-  'bookmarkStart', 'bookmarkEnd', 'commentRangeStart', 'commentRangeEnd',
-  'moveFromRangeStart', 'moveFromRangeEnd', 'moveToRangeStart', 'moveToRangeEnd',
-]);
 const bookmarkStartsByDocument = new WeakMap<Document, Map<string, WmlElement>>();
 function bookmarkStartFor(element: WmlElement): WmlElement | undefined {
   if (element.localName === 'bookmarkStart') return element;
@@ -1631,11 +1629,14 @@ function constructBoth(
   emitGap(originalChildren.length, revisedChildren.length);
   const exceptionsDelta = options.detectFormatChanges ? rowExceptionsDelta(original, revised) : undefined;
   const gridDelta = tableGridDelta(original, revised);
+  // An attributed operation needs a revision of its own, and a paragraph that
+  // is replaced whole is one revision for all operations in it.
+  const blocks = options.revisionAttributionRanges.length > 0 ? children : replaceParagraphsInOneSidedFields(children);
   return {
     tag: 'both',
     original,
     revised,
-    children: withWordSaveMarkers(children, original, revised),
+    children: withWordSaveMarkers(blocks, original, revised),
     propertyDelta: options.detectFormatChanges ? propertyDelta(original, revised) : undefined,
     ...(exceptionsDelta ? { rowExceptionsDelta: exceptionsDelta } : {}),
     ...(gridDelta ? { gridDelta } : {}),
@@ -1760,7 +1761,7 @@ function collectSideOnly(
   insideComplexField = false,
 ): void {
   // Split/merge members are already related to their counterparts (#873).
-  if (node.tag !== 'both' && node.paragraphJoin) return;
+  if (node.tag !== 'both' && (node.paragraphJoin || node.inReplacedField)) return;
   const ownElement = node.tag === 'both' ? node.original : node.node;
   if (isWordSaveMarker(ownElement)) return;
   // Range boundaries describe their enclosing content; moving an individual
