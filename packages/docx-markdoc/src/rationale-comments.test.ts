@@ -3,7 +3,7 @@ import JSZip from 'jszip';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { DocxDocument, getParagraphRuns, parseXml } from '@usejunior/docx-core';
-import { buildDocxFromBodyXml, buildSyntheticDocx } from '@usejunior/docx-core/testing';
+import { buildDocxFromBodyXml, buildDocxWithAncillaryParts, buildSyntheticDocx } from '@usejunior/docx-core/testing';
 import { compileMarkdoc } from './compile.js';
 import { importDocxToMarkdoc } from './import.js';
 import { requireMarkdoc } from './markdoc.js';
@@ -500,10 +500,14 @@ describe('rationale comments on added paragraphs', () => {
   const cell = (content: string): string => '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid>'
     + `<w:tr><w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>${content}</w:tc></w:tr></w:tbl>`;
 
-  async function texts(buffer: Buffer, resolve: 'acceptChanges' | 'rejectChanges'): Promise<string[]> {
+  async function resolved(buffer: Buffer, resolve: 'acceptChanges' | 'rejectChanges'): Promise<Document> {
     const document = await DocxDocument.load(buffer);
     await document[resolve]();
-    const xml = parseXml(document.getDocumentXmlString());
+    return document.getDocumentXmlClone();
+  }
+
+  async function texts(buffer: Buffer, resolve: 'acceptChanges' | 'rejectChanges'): Promise<string[]> {
+    const xml = await resolved(buffer, resolve);
     return Array.from(xml.getElementsByTagNameNS('http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'p'))
       .map((element) => element.textContent ?? '');
   }
@@ -544,7 +548,47 @@ describe('rationale comments on added paragraphs', () => {
     expect(await texts(result.tracked, 'acceptChanges')).toEqual([...before.slice(0, at), ...added, ...before.slice(at)]);
     const { document } = await parts(result.tracked);
     expect(componentCounts(document)).toEqual([2, 2, 2]);
+    const marks = async (resolve: 'acceptChanges' | 'rejectChanges') =>
+      (await resolved(result.tracked, resolve)).getElementsByTagName('w:commentReference').length;
+    expect([await marks('acceptChanges'), await marks('rejectChanges')]).toEqual([2, 0]);
     for (const id of ['0', '1']) expect(referencePath(document, id).slice(-3)).toEqual(['w:p', 'w:ins', 'w:r']);
+  });
+
+  it('numbers the comment marks apart from the changes in a header', async () => {
+    const w = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+    const names = ['Alpha.', 'Beta.', 'Gamma.'];
+    const imported = await importDocxToMarkdoc(await buildDocxWithAncillaryParts({
+      bodyXml: [...names, 'Omega.'].map(paragraph).join(''),
+      sectPrXml: '<w:sectPr><w:headerReference w:type="default" r:id="rIdHeader"/></w:sectPr>',
+      relationships: [{
+        id: 'rIdHeader', type: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/header', target: 'header1.xml',
+      }],
+      parts: [{
+        path: 'word/header1.xml',
+        contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml',
+        xml: `<w:hdr xmlns:w="${w}">${paragraph('Draft one')}</w:hdr>`,
+      }],
+    }));
+    const { scaffold } = requireMarkdoc(imported.markdoc);
+    const additions = names.map((name, index) => {
+      const { id } = scaffold.find((item) => item.originalText === name)!;
+      return `{% insert-after anchor="${id}" edit="add-${index}" style-source="${id}" %}\n{% after %}\nNew ${index}.\n{% /after %}\n{% /insert-after %}\n`
+        + rationale(`add-${index}`, 'external-facing') + rationale(`add-${index}`, 'internal');
+    });
+    const headerEdit = imported.markdoc.replace(/\{% para ([^%]*)%\}\nDraft one\n\{% \/para %\}/, (_, attributes) => [
+      `{% change ${attributes}edit="header" format="inherit-source-paragraph" %}`,
+      '{% before %}', 'Draft one', '{% /before %}', '{% after %}', 'Draft two', '{% /after %}', '{% /change %}',
+    ].join('\n'));
+    const { tracked } = await compileMarkdoc(
+      imported.anchoredSource, `${headerEdit}\n${additions.join('\n')}`, { ...compileOptions, dangerouslyIncludeInternalComments: true },
+    );
+    const zip = await JSZip.loadAsync(tracked);
+    const numbers = await Promise.all(['word/document.xml', 'word/header1.xml'].map(async (part) => {
+      const xml = parseXml(await zip.file(part)!.async('string'));
+      return ['ins', 'del'].flatMap((name) => Array.from(xml.getElementsByTagNameNS(w, name)).map((element) => element.getAttribute('w:id')));
+    }));
+    expect(numbers[1]!.length).toBeGreaterThan(0);
+    expect(new Set(numbers.flat()).size).toBe(numbers.flat().length);
   });
 
   it('leaves the comment mark of an edit in a kept paragraph untracked', async () => {

@@ -145,9 +145,49 @@ describe('comments — edge cases and branch coverage', () => {
     expect(wrappers.map((wrapper) => [
       wrapper.localName, wrapper.getAttribute('w:author'), wrapper.getAttributeNS(W_NS, 'date') || null,
     ])).toEqual([['ins', 'Editor', expectedDate], ['ins', 'Editor', expectedDate]]);
-    // Each insertion has a number of its own.
-    const ids = Array.from(doc.getElementsByTagNameNS(W_NS, 'ins')).map((element) => element.getAttribute('w:id'));
-    expect(new Set(ids).size).toBe(6);
+  });
+
+  const rangeCommentOn = async (bodyXml: string, id: string, extraFiles?: Record<string, string>) => {
+    const revision = { type: 'ins' as const, id };
+    const zip = await loadZip(await addTrackedRangeComments(await makeDocxBuffer(bodyXml, extraFiles), [{
+      startRevision: revision, endRevision: revision, author: 'Reviewer', initials: 'R', date: '2026-09-21T00:00:00.000Z', text: 'Why',
+    }]));
+    const doc = parseXml(await zip.readText('word/document.xml'));
+    const run = doc.getElementsByTagNameNS(W_NS, 'commentReference')[0]!.parentNode as Element;
+    return { doc, holder: run.parentNode as Element };
+  };
+  const mark = '<w:pPr><w:rPr><w:ins w:id="40" w:author="Editor"/></w:rPr></w:pPr>';
+
+  test('numbers the inserted reference apart from the changes in other parts', async () => {
+    const { holder } = await rangeCommentOn(
+      `<w:p>${mark}<w:ins w:id="41" w:author="Editor"><w:r><w:t>New.</w:t></w:r></w:ins></w:p>`, '41', {
+        'word/footnotes.xml': `<w:footnotes xmlns:w="${W_NS}"><w:footnote w:id="2"><w:p><w:ins w:id="42" w:author="Editor"><w:r><w:t>Note</w:t></w:r></w:ins></w:p></w:footnote></w:footnotes>`,
+        'word/styles.xml': `<w:styles xmlns:w="${W_NS}"><w:style w:type="paragraph" w:styleId="A"><w:rPr><w:b/><w:rPrChange w:id="43" w:author="Editor"><w:rPr/></w:rPrChange></w:rPr></w:style></w:styles>`,
+      },
+    );
+    expect([holder.localName, holder.getAttribute('w:id')]).toEqual(['ins', '44']);
+  });
+
+  test('does not track the reference in a paragraph that was split off and keeps text', async () => {
+    const { holder } = await rangeCommentOn(
+      `<w:p>${mark}<w:r><w:t>Kept </w:t></w:r><w:ins w:id="41" w:author="Editor"><w:r><w:t>added.</w:t></w:r></w:ins></w:p><w:p/>`, '41',
+    );
+    expect(holder.localName).toBe('p');
+  });
+
+  test('does not put an insertion into the insertion that already holds the reference', async () => {
+    const { doc, holder } = await rangeCommentOn(
+      `<w:p>${mark}<w:ins w:id="41" w:author="Editor"><w:ins w:id="42" w:author="Other"><w:r><w:t>New.</w:t></w:r></w:ins></w:ins></w:p>`, '42',
+    );
+    expect(holder.getAttribute('w:id')).toBe('41');
+    expect(doc.getElementsByTagNameNS(W_NS, 'ins')).toHaveLength(3);
+  });
+
+  test('takes a paragraph with an inserted text box as inserted as a whole', async () => {
+    const { holder } = await rangeCommentOn(
+      `<w:p>${mark}<w:ins w:id="41" w:author="Editor"><w:r><w:pict><w:txbxContent><w:p><w:r><w:t>Box</w:t></w:r></w:p></w:txbxContent></w:pict></w:r></w:ins></w:p>`, '41',
+    );
+    expect(holder.localName).toBe('ins');
   });
 
   describe('updateCommentBody', () => {
