@@ -68,6 +68,7 @@ import type { UnrepresentedChange, UnrepresentedDrawingChange } from '../compare
 import { ComparisonError } from '../errors.js';
 import { compareCodeUnits } from '@usejunior/docx-core';
 import { appendAll, maxOf } from '@usejunior/docx-core';
+import { leadsToPackagePart } from './relationshipTarget.js';
 
 const VML_NS = 'urn:schemas-microsoft-com:vml';
 const RELATIONSHIPS_NS =
@@ -1336,9 +1337,8 @@ function promotedStoryRelationshipsXml(
   for (const relationship of Array.from(
     document.getElementsByTagNameNS(PACKAGE_RELATIONSHIPS_NS, 'Relationship'),
   )) {
-    if (relationship.getAttribute('TargetMode') === 'External') continue;
     const target = relationship.getAttribute('Target');
-    if (!target) continue;
+    if (!target || !leadsToPackagePart(target, relationship.getAttribute('TargetMode'))) continue;
     relationship.setAttribute(
       'Target',
       posix.relative('word', resolvePartPath(ownerPartPath, target))
