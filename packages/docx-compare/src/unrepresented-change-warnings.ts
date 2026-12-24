@@ -112,6 +112,19 @@ function noteSeparatorWarning(change: UnrepresentedChange): string {
     ' Review that part manually.';
 }
 
+/** The warning for text stored for later use (`buildingBlock` scope, #2072). */
+function buildingBlockWarning(change: UnrepresentedChange): string {
+  const block = change.buildingBlock;
+  return `Unrepresented change: ${change.kind} building block${block ? ` "${block.name}" (gallery ${block.gallery}) in ${block.partPath}` : ''}: ` +
+    (block?.gallery === 'placeholder'
+      ? 'it holds the placeholder text of a content control. '
+      : 'its text is stored in the document and can be inserted, but no page shows it. ') +
+    (change.kind === 'removed'
+      ? 'The redline leaves it out, as the revised document does, and Reject All does not restore it.'
+      : 'The redline carries the revised document\'s version, which Reject All keeps.') +
+    ' Review it manually.';
+}
+
 function isWholeContainer(change: UnrepresentedChange): boolean {
   return change.scope === 'contentControl'
     && (change.contentControl?.element === 'sdt' || change.contentControl?.element === 'customXml');
@@ -139,6 +152,8 @@ export function formatUnrepresentedChangeWarnings(
     ? settingWarning(change)
     : change.scope === 'noteSeparator'
     ? noteSeparatorWarning(change)
+    : change.scope === 'buildingBlock'
+    ? buildingBlockWarning(change)
     : isWholeContainer(change)
     ? `Unrepresented change: ${change.kind} ${describeScope(change)} in section ${change.sectionIndex + 1} ` +
       `(sectionIndex ${change.sectionIndex}): the redline tracks its content, but the container itself takes no ` +
