@@ -165,7 +165,9 @@ tools, you have nothing to change.
   This also affects 0.30.0. Now the comment and its mark are both removed, and
   the save report says so. Reject All does not bring the comment back; it did
   not before either. To repair a document that has such a mark, open it in
-  SafeDocx, use `accept_changes` and save it. (#2085)
+  SafeDocx, use `accept_ai_edits` with the author who deleted the comment and
+  save it. `accept_changes` also repairs it, but accepts every other tracked
+  change too. Do not reject the changes first: that keeps the mark. (#2085)
 
 ## 0.30.0
 

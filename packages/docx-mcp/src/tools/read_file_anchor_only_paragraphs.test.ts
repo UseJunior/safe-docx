@@ -189,8 +189,8 @@ describe('read_file text-empty paragraphs with anchoring content (#383)', () => 
   });
 
   test('anchoring content that survives only inside a tracked deletion does not resurrect its paragraph', async () => {
-    // A tracked comment-delete leaves the w:commentReference run under w:del
-    // (with comments.xml untouched until the revision is accepted), and a
+    // Deleting commented text with tracking on leaves the w:commentReference
+    // run under w:del until the revision is accepted, and a
     // tracked image-delete wraps the w:drawing the same way. Deleted content
     // is invisible to the view's text extraction, so these paragraphs must
     // stay hidden exactly like fully-deleted text paragraphs.

@@ -487,7 +487,7 @@ describe('Canonical emission catalog', () => {
     expect(peopleXml).toContain('Bob');
   });
 
-  test('Table A: comments.ts deleteComment removes the comment and its mark without a tracked deletion (#2085)', async () => {
+  test('Table B: comments.ts deleteComment removes the comment and its mark without a tracked deletion (#2085)', async () => {
     let documentXml: string;
 
     {

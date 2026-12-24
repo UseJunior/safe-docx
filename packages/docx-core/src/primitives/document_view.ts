@@ -400,7 +400,7 @@ const ANCHORING_CONTENT = [
  * the paragraph. Deleted/moved-from content is invisible to the view's text
  * extraction (`getParagraphText` reads `w:t`, never `w:delText`), so an
  * anchor that only survives inside a tracked deletion — e.g. the
- * `w:commentReference` a tracked comment-delete leaves under `w:del` — must
+ * `w:commentReference` of a comment on tracked-deleted text — must
  * not resurrect its paragraph as a blank visible node.
  */
 function isInsideRemovedRevisionWrapper(el: Element, paragraph: Element): boolean {
