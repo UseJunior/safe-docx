@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-15T07:35:47.901Z",
+  "generated_at": "2026-12-24T15:33:15.249Z",
   "policy": {
     "ratchet_tolerance_percentage_points": 0.1,
     "max_positive_drift_percentage_points": {
@@ -9,10 +9,10 @@
   },
   "packages": {
     "docx-core": {
-      "lines": 92.55,
-      "branches": 83.03,
-      "functions": 93.79,
-      "statements": 90.67,
+      "lines": 93.58,
+      "branches": 84.18,
+      "functions": 95.11,
+      "statements": 91.71,
       "deltas": {
         "lines": null,
         "branches": null,
@@ -21,10 +21,10 @@
       }
     },
     "docx-compare": {
-      "lines": 95.81,
-      "branches": 85.71,
-      "functions": 96.87,
-      "statements": 93.47,
+      "lines": 96.36,
+      "branches": 87.38,
+      "functions": 97.4,
+      "statements": 94.22,
       "deltas": {
         "lines": null,
         "branches": null,
@@ -33,10 +33,10 @@
       }
     },
     "docx-markdoc": {
-      "lines": 97.41,
-      "branches": 88.34,
-      "functions": 97.41,
-      "statements": 95.28,
+      "lines": 97.49,
+      "branches": 88.51,
+      "functions": 97.45,
+      "statements": 95.4,
       "deltas": {
         "lines": null,
         "branches": null,
@@ -45,10 +45,10 @@
       }
     },
     "docx-mcp": {
-      "lines": 93.87,
-      "branches": 85.18,
-      "functions": 97.13,
-      "statements": 91.6,
+      "lines": 93.95,
+      "branches": 85.53,
+      "functions": 97.27,
+      "statements": 91.75,
       "deltas": {
         "lines": null,
         "branches": null,
@@ -58,9 +58,9 @@
     }
   },
   "aggregate": {
-    "lines_mean": 94.91,
-    "branches_mean": 85.57,
-    "functions_mean": 96.3,
-    "statements_mean": 92.75
+    "lines_mean": 95.34,
+    "branches_mean": 86.4,
+    "functions_mean": 96.81,
+    "statements_mean": 93.27
   }
 }
