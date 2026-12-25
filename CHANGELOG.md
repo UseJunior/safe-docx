@@ -77,7 +77,7 @@ tools, you have nothing to change.
   not before either. To repair a document that has such a mark, open it in
   SafeDocx, use `accept_ai_edits` with the author who deleted the comment and
   save it. `accept_changes` also repairs it, but accepts every other tracked
-  change too. Do not reject the changes first: that keeps the mark. (#2085)
+  change too. Rejecting the changes repairs it as well. (#2085, #2087)
 - Word now shows the comment replies that SafeDocx adds. Before, it listed
   only the first comment and dropped the replies when it saved the file. A
   reply made by `add_comment`, `DocxDocument.addCommentReply` or Markdoc now
@@ -87,6 +87,14 @@ tools, you have nothing to change.
   its reference when you answer it. A reply to a comment in a footnote still
   does not show in Word (#2070): `add_comment` returns a warning, and
   `addCommentReply` returns `withoutReference: true`. (#2068)
+- `delete_comment` now also removes the comment's marks from footnotes,
+  endnotes, headers and footers, and the save report names those parts.
+  Before, they stayed, and the report only said that the main document was
+  unchanged. A new comment no longer gets the id of a mark that an older
+  version left behind; it was then tied to that mark too. When you accept or
+  reject the tracked deletion of a comment mark that 0.30 wrote (#2085), all
+  marks of that comment go, if the comment itself is gone.
+  `DocxDocument.deleteComment` returns the parts that had marks. (#2087)
 - Accept All and Reject All no longer leave a comment in the file when they
   remove its mark from the text. Before, `get_comments` still listed it, and
   its range marks could stay in the text. Its replies go with it, as in

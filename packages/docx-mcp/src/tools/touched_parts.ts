@@ -77,12 +77,11 @@ export function replyCommentNonRevisionParts(doc: DocxDocument, untrackedReferen
 
 /**
  * Non-revision parts a comment deletion changes: the comment side parts,
- * and the main document when marks of the comment were removed from it.
+ * and the parts that marks of the comment were removed from.
  */
-export function deleteCommentNonRevisionParts(doc: DocxDocument, bodyChanged: boolean): string[] {
+export function deleteCommentNonRevisionParts(doc: DocxDocument, partsWithMarks: readonly string[]): string[] {
   const paths = doc.getPartPaths();
-  const sideParts = [paths.comments, paths.commentsExtended];
-  return bodyChanged ? [paths.document, ...sideParts] : sideParts;
+  return [...partsWithMarks, paths.comments, paths.commentsExtended];
 }
 
 /**

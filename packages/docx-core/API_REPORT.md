@@ -507,7 +507,7 @@ addFootnote(params: { paragraphId: string; afterText?: string | undefined; visib
 buildDocumentView(opts?: { includeSemanticTags?: boolean | undefined; showFormatting?: boolean | undefined; formattingMode?: FormattingMode | undefined; } | undefined): { nodes: Array<DocumentViewNode>; styles: DocumentStyles; }
 buildParagraphBookmarkIndex(): ReadonlyMap<string, Element>
 convertCommentsToFootnotes(options?: ConvertCommentsToFootnotesOptions): Promise<ConvertCommentsToFootnotesReport>
-deleteComment(params: { commentId: number; }, ctx?: RevisionContext | undefined): Promise<void>
+deleteComment(params: { commentId: number; }, ctx?: RevisionContext | undefined): Promise<{ partsWithMarks: Array<string>; }>
 deleteFootnote(params: { noteId: number; }, ctx?: RevisionContext | undefined): Promise<void>
 deleteStoryParagraph(partPath: string, paragraphId: string): Promise<void>
 deleteTableColumn(params: DeleteTableColumnParams, ctx?: RevisionContext | undefined): DeleteTableColumnResult
