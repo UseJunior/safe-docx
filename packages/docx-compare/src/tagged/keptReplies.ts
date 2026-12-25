@@ -68,8 +68,36 @@ function removeMark(mark: Element): void {
     const parent = node.parentNode as Element;
     parent.removeChild(node);
     const isEmpty = Array.from(parent.childNodes).every((child) => child.nodeType !== 1 || (child as Element).localName === 'rPr');
-    if (parent.namespaceURI !== W || !['r', 'del', 'moveFrom'].includes(parent.localName!) || !isEmpty) return;
+    if (parent.namespaceURI !== W || !['r', 'del', 'ins', 'moveFrom'].includes(parent.localName!) || !isEmpty) return;
     node = parent;
+  }
+}
+
+/** A tracked move that lost all of its text, because only a reply moved: its other side becomes an insertion. */
+function endEmptyMoves(xml: Document): void {
+  for (const start of wordElements(xml, 'moveFromRangeStart')) {
+    let end = start.nextSibling;
+    while (end && end.nodeType !== 1) end = end.nextSibling;
+    if (!end || (end as Element).localName !== 'moveFromRangeEnd' || idOf(end as Element) !== idOf(start)) continue;
+    const name = attribute(start, 'name')?.value;
+    const target = wordElements(xml, 'moveToRangeStart').find((other) => attribute(other, 'name')?.value === name);
+    const id = target && idOf(target);
+    for (let node: Node | null = target?.nextSibling ?? null; node;) {
+      const next: Node | null = node.nextSibling;
+      const element = node as Element;
+      if (element.localName === 'moveToRangeEnd' && idOf(element) === id) {
+        element.parentNode!.removeChild(element);
+        break;
+      }
+      if (element.namespaceURI === W && element.localName === 'moveTo') {
+        const insertion = xml.createElementNS(W, 'w:ins');
+        for (const { name: attributeName, value } of Array.from(element.attributes)) insertion.setAttributeNS(W, attributeName, value);
+        while (element.firstChild) insertion.appendChild(element.firstChild);
+        element.parentNode!.replaceChild(insertion, element);
+      }
+      node = next;
+    }
+    for (const mark of [start, end, target]) mark?.parentNode?.removeChild(mark);
   }
 }
 
@@ -85,7 +113,7 @@ function removeMark(mark: Element): void {
  *
  * A changed reply is a deleted and an added one, so both are then in the
  * thread. A reply goes with its thread when the first comment is deleted too.
- * A deletion that the original already tracks stays as it is. Runs on the
+ * A deletion that a document already tracks stays as it is. Runs on the
  * finished document, where every reference has a comment of its own.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
@@ -93,6 +121,7 @@ function removeMark(mark: Element): void {
  */
 export async function keepThreadsOfDeletedReplies(
   original: Buffer,
+  revised: Buffer,
   document: Buffer,
   isOwn: (revision: Element) => boolean,
 ): Promise<{ document: Buffer; changes: UnrepresentedChange[] }> {
@@ -103,14 +132,22 @@ export async function keepThreadsOfDeletedReplies(
   const all = stories.flatMap(({ path, references }) => references.map((reference) => ({ path, reference, id: idOf(reference) })));
   const staying = new Map<string, Element[]>();
   for (const { reference, id } of all) if (!removalOf(reference)) staying.set(id, [...(staying.get(id) ?? []), reference]);
-  const candidates = all.filter(({ reference, id }) => !staying.has(id) && comments.has(id) && parents.has(id) &&
-    staying.has(rootOf(parents, id)) && isOwn(removalOf(reference)!));
-  if (candidates.length === 0) return unchanged;
+  const candidates = new Set(all.filter(({ reference, id }) => !staying.has(id) && comments.has(id) && parents.has(id) &&
+    staying.has(rootOf(parents, id)) && isOwn(removalOf(reference)!)).map(({ reference }) => reference));
+  if (candidates.size === 0) return unchanged;
 
   // An earlier revision can have the author and the date of this comparison.
-  const before = await readComments(original);
-  const pending = new Set(before?.stories.flatMap(({ references }) => references.filter(removalOf))
-    .flatMap((reference) => before.comments.get(idOf(reference)) ?? []).map(contentOf));
+  const pending = new Set<string>();
+  for (const input of [await readComments(original), await readComments(revised)]) {
+    for (const reference of input?.stories.flatMap(({ references }) => references) ?? []) {
+      const removal = removalOf(reference);
+      const comment = input!.comments.get(idOf(reference));
+      if (removal && comment && isOwn(removal)) pending.add(contentOf(comment));
+    }
+  }
+  const inThread = (thread: string, content: string) => JSON.stringify([thread, content]);
+  const stayingReplies = new Set([...staying.keys()].filter((id) => parents.has(id) && comments.has(id))
+    .map((id) => inThread(rootOf(parents, id), contentOf(comments.get(id)!))));
 
   const changes: UnrepresentedChange[] = [];
   const kept = new Set<string>();
@@ -122,15 +159,13 @@ export async function keepThreadsOfDeletedReplies(
       if (parents.has(id) && !closest(reference, W, 'ins', 'moveTo')) ends.set(thread, staying.get(id)!);
       continue;
     }
-    if (kept.has(id) || !candidates.some((candidate) => candidate.reference === reference)) continue;
+    if (kept.has(id) || !candidates.has(reference)) continue;
     const comment = comments.get(id)!;
     const content = contentOf(comment);
     if (pending.has(content)) continue;
     kept.add(id);
-    const isThere = [...staying.keys()].some((other) => rootOf(parents, other) === thread && parents.has(other) &&
-      contentOf(comments.get(other)!) === content);
     changes.push({
-      scope: 'comment', kind: isThere ? 'changed' : 'removed', sectionIndex: path === STORY_PARTS[0] ? sectionIndexOf(reference) : 0,
+      scope: 'comment', kind: stayingReplies.has(inThread(thread, content)) ? 'changed' : 'removed', sectionIndex: path === STORY_PARTS[0] ? sectionIndexOf(reference) : 0,
       comment: { partPath: path, id, author: authorOf(comment), text: textOf(comment) },
     });
     ends.set(thread, (ends.get(thread) ?? staying.get(thread)!).map((end) => {
@@ -140,9 +175,9 @@ export async function keepThreadsOfDeletedReplies(
       if (properties) added.appendChild(properties.cloneNode(true));
       const mark = added.appendChild(end.cloneNode(true)) as Element;
       mark.setAttributeNS(W, 'w:id', id);
-      // Reject All removes an insertion, and the reply has to stay then too.
+      // Reject All removes what this comparison inserted, and the reply has to stay then too.
       const insertion = closest(end, W, 'ins', 'moveTo');
-      const place = insertion && closest(insertion, W, 'p') === closest(end, W, 'p') ? insertion : run;
+      const place = insertion && isOwn(insertion) && closest(insertion, W, 'p') === closest(end, W, 'p') ? insertion : run;
       place.parentNode!.insertBefore(added, place.nextSibling);
       return mark;
     }));
@@ -151,11 +186,16 @@ export async function keepThreadsOfDeletedReplies(
   const old = new Set(all.filter(({ id }) => kept.has(id)).map(({ reference }) => reference));
   const serializer = new XMLSerializer();
   for (const { path, xml } of stories) {
+    let hasChanged = false;
     for (const localName of ['commentRangeStart', 'commentRangeEnd', 'commentReference']) {
       for (const mark of wordElements(xml, localName)) {
-        if (kept.has(idOf(mark)) && (localName !== 'commentReference' || old.has(mark))) removeMark(mark);
+        if (!kept.has(idOf(mark))) continue;
+        hasChanged = true;
+        if (localName !== 'commentReference' || old.has(mark)) removeMark(mark);
       }
     }
+    if (!hasChanged) continue;
+    endEmptyMoves(xml);
     archive.setFile(path, serializer.serializeToString(xml));
   }
   return { document: await archive.save(), changes };

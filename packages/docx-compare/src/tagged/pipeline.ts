@@ -2966,6 +2966,7 @@ async function compareAlignedDocuments(
   const { diagnostics } = compared;
   const kept = await keepThreadsOfDeletedReplies(
     original,
+    revised,
     await separateRepeatedComments(compared.result.document),
     comparisonRevisionPredicate(options.author ?? 'Comparison', date),
   );

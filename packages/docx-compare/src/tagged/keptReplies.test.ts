@@ -159,6 +159,34 @@ describe('deleted and changed replies to a comment that stays (#2109)', () => {
     expect((await threads(document, 'rejectChanges')).comments).toEqual(['Root', ['Old']]);
   }, 30_000);
 
+  test('a reply that moves to the next paragraph leaves no half of a tracked move', async () => {
+    const { document, unrepresentedChanges } = await compare(
+      await build(paragraph(thread('Body', 1) + reference(2)) + paragraph(run('Second paragraph')) + LAST, [root, old]),
+      await build(paragraph(thread('Body', 1)) + paragraph(run('Second paragraph') + reference(2)) + LAST, [root, old]));
+    expect(unrepresentedChanges?.map(({ kind }) => kind)).toEqual(['changed']);
+    const xml = parseXml(await (await DocxArchive.load(document)).getDocumentXml());
+    expect(Array.from(xml.getElementsByTagName('*')).map(({ localName }) => localName).filter((name) => name?.startsWith('move'))).toEqual([]);
+    expect(xml.getElementsByTagName('w:ins')).toHaveLength(1);
+    expect(await threads(document, 'rejectChanges')).toEqual({ text: 'Body|Second paragraph|Last', comments: ['Root', ['Old']] });
+  }, 30_000);
+
+  test('a thread in a pending insertion stays in it, with the deleted reply', async () => {
+    const pending = (...ids: number[]) => paragraph(run('Body') + ids.map((id) =>
+      `<w:ins w:id="${90 + id}" w:author="Cat" w:date="2026-01-01T00:00:00Z">${reference(id)}</w:ins>`).join(''));
+    const { document } = await compare(await build(pending(1, 2) + LAST, [root, old]), await build(pending(1) + LAST, [root]));
+    const xml = parseXml(await (await DocxArchive.load(document)).getDocumentXml());
+    const revisions = Array.from(xml.getElementsByTagName('*')).filter(({ localName }) => localName === 'ins' || localName === 'del');
+    expect(revisions.map((node) => [node.getAttribute('w:author'), node.getElementsByTagName('w:commentReference').length])).toEqual([['Cat', 2]]);
+    expect((await threads(document, 'acceptChanges')).comments).toEqual(['Root', ['Old']]);
+    expect((await threads(document, 'rejectChanges')).comments).toEqual([]);
+  }, 30_000);
+
+  test('a deletion that only the revised document tracks does not double the reply', async () => {
+    const { document } = await compare(await build(paragraph(thread('Body', 1) + reference(2)) + LAST, [root, old]),
+      await build(paragraph(thread('Body', 1) + `<w:del w:id="90" w:author="Ann" w:date="2026-12-01T00:00:00Z">${reference(2)}</w:del>`) + LAST, [root, old]));
+    expect((await threads(document, 'rejectChanges')).comments).toEqual(['Root', ['Old']]);
+  }, 30_000);
+
   test('the warning shortens a long reply', async () => {
     const { unrepresentedChanges } = await compare(
       await build(paragraph(thread('Body', 1, 2)) + LAST, [root, [2, 'x'.repeat(500), 1]]), await build(paragraph(thread('Body', 1)) + LAST, [root]));
