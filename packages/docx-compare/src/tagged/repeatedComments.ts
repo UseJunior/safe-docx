@@ -31,7 +31,7 @@ interface CommentInstance {
 export const wordElements = (root: Document | Element, localName: string): Element[] =>
   Array.from(root.getElementsByTagNameNS(W, localName));
 /** An attribute by its local name: these parts are written with fixed prefixes and unique local names. */
-export const attribute = (element: Element, localName: string): Attr | undefined =>
+const attribute = (element: Element, localName: string): Attr | undefined =>
   Array.from(element.attributes).find((attr) => attr.localName === localName);
 export const idOf = (element: Element): string => element.getAttributeNS(W, 'id') ?? '';
 export const setId = (element: Element, id: string): void => element.setAttributeNS(W, 'w:id', id);

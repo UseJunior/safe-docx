@@ -168,6 +168,21 @@ describe('a comment whose link leads elsewhere in the revised document (#2088)',
     expect(await compared('comment', thread('b'), thread('c'))).toEqual({ every: ['a', 'b', 'c'], accepted: ['a', 'c'], rejected: ['a', 'b'] });
   }, 30_000);
 
+  for (const mark of [true, false]) {
+    test(`keeps its unchanged reply on both sides, ${mark ? 'with' : 'without'} a mark of its own`, async () => {
+      const thread = (to: string): Entry[] => [{ id: 1, to, rid: 'rId1' }, { id: 2, to: 'r', rid: 'rId2', reply: 1, mark },
+        { id: 3, to: 's', rid: 'rId3', reply: 2, mark }];
+      const { document } = await compareDocuments(await build('comment', thread('a')), await build('comment', thread('b')), { author: 'Ann' });
+      for (const [resolve, expected] of [['acceptChanges', ['b', 'r', 's']], ['rejectChanges', ['a', 'r', 's']]] as const) {
+        const copy = await DocxDocument.load(document);
+        await copy[resolve]();
+        expect(await links('comment', (await copy.toBuffer({ cleanBookmarks: true })).buffer, true)).toEqual(expected);
+        const [root, ...others] = await copy.getComments();
+        expect([others.length, root!.replies.length, root!.replies[0]!.replies.length]).toEqual([0, 1, 1]);
+      }
+    }, 30_000);
+  }
+
   test('a new relationship id alone is no change', async () => {
     expect(await compared('comment', [{ id: 1, to: 'a', rid: 'rId1' }], [{ id: 1, to: 'a', rid: 'rId9' }]))
       .toEqual({ every: ['a'], accepted: ['a'], rejected: ['a'] });

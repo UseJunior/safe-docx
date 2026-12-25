@@ -1,9 +1,7 @@
 import { XMLSerializer } from '@xmldom/xmldom';
 import { DocxArchive, isUnattributedXmlParseError, parseXml, XmlPartParseError } from '@usejunior/docx-core';
-import { readPartRelationships, sameComment } from './auxiliaryIdCollision.js';
-import {
-  attribute, closest, COMMENTS_PART, idOf, setId, STORY_PARTS, THREAD_PART, W, wordElements,
-} from './repeatedComments.js';
+import { readCommentParents, readPartRelationships, sameComment } from './auxiliaryIdCollision.js';
+import { closest, COMMENTS_PART, idOf, setId, STORY_PARTS, THREAD_PART, W, wordElements } from './repeatedComments.js';
 
 const serializer = new XMLSerializer();
 
@@ -22,7 +20,7 @@ interface CommentedDocument {
 
 async function readComments(document: Buffer): Promise<CommentedDocument> {
   const archive = await DocxArchive.load(document);
-  const [commentsXml, threadXml] = await Promise.all([archive.getFile(COMMENTS_PART), archive.getFile(THREAD_PART)]);
+  const commentsXml = await archive.getFile(COMMENTS_PART);
   const comments = new Map(commentsXml ? wordElements(parseXml(commentsXml), 'comment').map((comment) => [idOf(comment), comment]) : []);
   const stories: CommentedDocument['stories'] = [];
   for (const path of STORY_PARTS) {
@@ -32,24 +30,11 @@ async function readComments(document: Buffer): Promise<CommentedDocument> {
     stories.push({ path, xml, references: wordElements(xml, 'commentReference') });
   }
 
-  const byParagraphId = new Map<string, string>();
-  for (const [id, comment] of comments) {
-    for (const paragraph of wordElements(comment, 'p')) {
-      const paragraphId = attribute(paragraph, 'paraId');
-      if (paragraphId) byParagraphId.set(paragraphId.value.toUpperCase(), id);
-    }
-  }
-  const parents = new Map<string, string>();
-  for (const row of threadXml ? Array.from(parseXml(threadXml).getElementsByTagName('*')) : []) {
-    const [reply, parent] = ['paraId', 'paraIdParent'].map((name) =>
-      byParagraphId.get(attribute(row, name)?.value.toUpperCase() ?? ''));
-    if (reply !== undefined && parent !== undefined && reply !== parent) parents.set(reply, parent);
-  }
   return {
     archive,
     comments,
     relationships: await readPartRelationships(archive, COMMENTS_PART),
-    parents,
+    parents: await readCommentParents(archive, comments),
     stories,
     referenced: new Set(stories.flatMap(({ references }) => references.map(idOf))),
     changed: new Set(),

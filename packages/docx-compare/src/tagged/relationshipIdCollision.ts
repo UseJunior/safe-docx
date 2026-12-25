@@ -589,8 +589,8 @@ export interface StoryRelationshipImportPlan {
  * id gets a fresh id unused by both tables. With `comparePayloads`, a
  * relationship to a part is only reused if that part and all it reaches hold
  * the same bytes: both packages can have a different `media/image1.png`. The
- * comparison of two notes in place goes without it and lists such a picture
- * as changed. `roots` are rewritten immediately;
+ * comparison of two notes in place goes without it: it takes no notes that
+ * hold more than links. `roots` are rewritten immediately;
  * the destination table is only written by `commit`, so a caller that abandons
  * the rewritten entry leaves the result package untouched. Internal targets
  * are copied with their closure by {@link importRelationshipTarget} on commit.
