@@ -1,0 +1,214 @@
+import { describe, expect, test } from 'vitest';
+import { DocxArchive, DocxDocument, OOXML, parseXml } from '@usejunior/docx-core';
+import { buildDocxWithAncillaryParts } from '@usejunior/docx-core/testing';
+import { compareDocuments } from '../index.js';
+import { formatUnrepresentedChangeWarnings } from '../unrepresented-change-warnings.js';
+
+const run = (text: string) => `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`;
+const reference = (id: number) => `<w:r><w:commentReference w:id="${id}"/></w:r>`;
+/** The marks that Word writes: a range and a reference for each comment of a thread. */
+const thread = (text: string, ...ids: number[]) => ids.map((id) => `<w:commentRangeStart w:id="${id}"/>`).join('') + run(text)
+  + ids.map((id) => `<w:commentRangeEnd w:id="${id}"/>${reference(id)}`).join('');
+const paragraph = (content: string, properties = '') => `<w:p>${properties}${content}</w:p>`;
+const LAST = paragraph(run('Last'));
+
+/** id, text and, for a reply, the comment it answers */
+type Comment = [id: number, text: string, parent?: number];
+
+async function build(body: string, comments: Comment[]): Promise<Buffer> {
+  const paraId = (id: number) => `1000000${id}`;
+  const part = (name: string, type: string, relationship: string, xml: string) => ({
+    part: { path: `word/${name}.xml`, contentType: `application/vnd.openxmlformats-officedocument.wordprocessingml.${type}+xml`, xml },
+    relationship: { id: `rId${name}`, type: relationship, target: `${name}.xml` },
+  });
+  const parts = [
+    part('comments', 'comments', `${OOXML.R_NS}/comments`, `<w:comments xmlns:w="${OOXML.W_NS}" xmlns:w14="${OOXML.W14_NS}">${comments.map(([id, text]) =>
+      `<w:comment w:id="${id}" w:author="Bob"><w:p w14:paraId="${paraId(id)}">${run(text)}</w:p></w:comment>`).join('')}</w:comments>`),
+    part('commentsExtended', 'commentsExtended', 'http://schemas.microsoft.com/office/2011/relationships/commentsExtended',
+      `<w15:commentsEx xmlns:w15="${OOXML.W15_NS}">${comments.map(([id, , parent]) =>
+        `<w15:commentEx w15:paraId="${paraId(id)}"${parent === undefined ? '' : ` w15:paraIdParent="${paraId(parent)}"`} w15:done="0"/>`).join('')}</w15:commentsEx>`),
+  ];
+  return buildDocxWithAncillaryParts({
+    bodyXml: body, sectPrXml: '<w:sectPr/>',
+    relationships: parts.map(({ relationship }) => relationship), parts: parts.map((entry) => entry.part),
+  });
+}
+
+type Replies = Array<string | Replies>;
+/** The comments after Accept All or Reject All: each text, followed by the list of its replies. */
+async function threads(document: Buffer, resolve: 'acceptChanges' | 'rejectChanges'): Promise<{ text: string; comments: Replies }> {
+  const copy = await DocxDocument.load(document);
+  await copy[resolve]();
+  const body = await (await DocxArchive.load((await copy.toBuffer({ cleanBookmarks: true })).buffer)).getDocumentXml();
+  type Node = Awaited<ReturnType<DocxDocument['getComments']>>[number];
+  const list = (nodes: Node[]): Replies => nodes.flatMap(({ text, replies }) => replies.length ? [text, list(replies)] : [text]);
+  return {
+    text: Array.from(parseXml(body).getElementsByTagName('w:p')).map((node) => node.textContent).join('|'),
+    comments: list(await copy.getComments()),
+  };
+}
+
+/** The ids of the comments whose reference, start or end is in a tracked deletion of `author`. */
+async function deletedMarks(document: Buffer, author = 'Ann'): Promise<string[]> {
+  const xml = parseXml(await (await DocxArchive.load(document)).getDocumentXml());
+  return [...new Set(Array.from(xml.getElementsByTagName('w:del')).filter((node) => node.getAttribute('w:author') === author)
+    .flatMap((node) => ['w:commentReference', 'w:commentRangeStart', 'w:commentRangeEnd'].flatMap((name) =>
+      Array.from(node.getElementsByTagName(name)).map((mark) => mark.getAttribute('w:id')!))))];
+}
+
+const DATE = new Date('2026-12-01T00:00:00Z');
+const compare = (original: Buffer, revised: Buffer) => compareDocuments(original, revised, { author: 'Ann', date: DATE, revisionFidelity: true });
+/** The runs and marks of the body in order, with their parents. */
+async function marks(document: Buffer): Promise<string[]> {
+  const xml = parseXml(await (await DocxArchive.load(document)).getDocumentXml());
+  return Array.from(xml.getElementsByTagName('*')).filter(({ localName }) => localName?.startsWith('comment'))
+    .map((mark) => `${(mark.parentNode as Element).localName}/${mark.localName} ${mark.getAttribute('w:id')}`);
+}
+const row = (content: string) => `<w:tr><w:tc><w:tcPr><w:tcW w:w="5000" w:type="dxa"/></w:tcPr>${content}</w:tc></w:tr>`;
+const table = (...rows: string[]) => `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="5000"/></w:tblGrid>${rows.join('')}</w:tbl>`;
+const textBox = (content: string) => `<w:p><w:r><mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" Requires="wps"><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><wp:extent cx="914400" cy="914400"/><wp:docPr id="1" name="Box"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp><wps:cNvSpPr txBox="1"/><wps:spPr/><wps:txbx><w:txbxContent>${content}</w:txbxContent></wps:txbx><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:inline></w:drawing></mc:Choice><mc:Fallback><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml" style="width:72pt;height:72pt"><v:textbox><w:txbxContent>${content}</w:txbxContent></v:textbox></v:shape></w:pict></mc:Fallback></mc:AlternateContent></w:r></w:p>`;
+const root: Comment = [1, 'Root'];
+const old: Comment = [2, 'Old', 1];
+
+/** @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5 */
+describe('deleted and changed replies to a comment that stays (#2109)', () => {
+  test('a deleted reply stays without a tracked deletion, and the result names it', async () => {
+    const { document, unrepresentedChanges } = await compare(
+      await build(paragraph(thread('Body', 1, 2)) + LAST, [root, old]), await build(paragraph(thread('Body', 1)) + LAST, [root]));
+    expect(await deletedMarks(document)).toEqual([]);
+    expect(unrepresentedChanges).toEqual([
+      { scope: 'comment', kind: 'removed', sectionIndex: 0, comment: { partPath: 'word/document.xml', id: '2', author: 'Bob', text: 'Old' } },
+    ]);
+    expect(formatUnrepresentedChangeWarnings(unrepresentedChanges)).toEqual([expect.stringContaining('no longer has the reply "Old" by Bob')]);
+    for (const resolve of ['acceptChanges', 'rejectChanges'] as const) {
+      expect(await threads(document, resolve)).toEqual({ text: 'Body|Last', comments: ['Root', ['Old']] });
+    }
+  }, 30_000);
+
+  test('a changed reply: Accept All has the old and the new one, Reject All only the old', async () => {
+    const { document, unrepresentedChanges } = await compare(
+      await build(paragraph(thread('Body', 1, 2)) + LAST, [root, old]), await build(paragraph(thread('Body', 1, 2)) + LAST, [root, [2, 'New', 1]]));
+    expect(await deletedMarks(document)).toEqual([]);
+    expect(unrepresentedChanges?.map(({ comment }) => comment?.text)).toEqual(['Old']);
+    const accepted = await threads(document, 'acceptChanges');
+    expect([accepted.comments[0], [...accepted.comments[1] as Replies].sort()]).toEqual(['Root', ['New', 'Old']]);
+    expect((await threads(document, 'rejectChanges')).comments).toEqual(['Root', ['Old']]);
+  }, 30_000);
+
+  test('only the reply leaves a run that holds deleted text too', async () => {
+    const shared = `<w:r><w:t> gone</w:t><w:commentReference w:id="2"/></w:r>`;
+    const { document, unrepresentedChanges } = await compare(
+      await build(paragraph(thread('Body', 1) + shared) + LAST, [root, old]), await build(paragraph(thread('Body', 1)) + LAST, [root]));
+    expect(unrepresentedChanges).toHaveLength(1);
+    expect(await threads(document, 'acceptChanges')).toEqual({ text: 'Body|Last', comments: ['Root', ['Old']] });
+    expect(await threads(document, 'rejectChanges')).toEqual({ text: 'Body gone|Last', comments: ['Root', ['Old']] });
+  }, 30_000);
+
+  test.each<[string, string, Comment[], string, Comment[], Replies]>([
+    ['the whole thread', paragraph(thread('Body', 1, 2)), [root, old], paragraph(run('Body')), [], []],
+    ['a changed first comment', paragraph(thread('Body', 1, 2)), [root, old], paragraph(thread('Body', 1, 2)), [[1, 'New root'], old], ['New root', ['Old']]],
+    ['the paragraph of the thread', paragraph(run('First')) + paragraph(thread('Body', 1, 2)), [root, old], paragraph(run('First')), [], []],
+    ['one of two threads', paragraph(thread('Body', 1, 2) + thread(' more', 3)), [root, old, [3, 'Other']],
+      paragraph(run('Body') + thread(' more', 3)), [[3, 'Other']], ['Other']],
+  ])('%s is still a tracked deletion', async (_name, before, commentsBefore, after, commentsAfter, accepted) => {
+    const { document, unrepresentedChanges } = await compare(await build(before + LAST, commentsBefore), await build(after + LAST, commentsAfter));
+    expect(unrepresentedChanges ?? []).toEqual([]);
+    expect((await deletedMarks(document)).length).toBeGreaterThan(0);
+    expect((await threads(document, 'acceptChanges')).comments).toEqual(accepted);
+    const { comments } = await threads(document, 'rejectChanges');
+    expect(comments).toHaveLength(commentsBefore.length);
+    expect(comments).toEqual(expect.arrayContaining(['Root', ['Old']]));
+  }, 30_000);
+
+  /** The reply is not beside the first comment: its reference moves there, so nothing that Accept All removes has it. */
+  test.each<[string, string, string, string]>([
+    ['deleted first paragraph', paragraph(reference(2) + run('Gone')) + paragraph(thread('Body', 1)), paragraph(thread('Body', 1)), 'Body|Last'],
+    ['deleted middle paragraph', paragraph(thread('Body', 1)) + paragraph(run('Gone') + reference(2)), paragraph(thread('Body', 1)), 'Body|Last'],
+    ['deleted table row', paragraph(thread('Body', 1)) + table(row(paragraph(run('Stays'))), row(paragraph(run('Gone') + reference(2)))) + paragraph(run('Next')),
+      paragraph(thread('Body', 1)) + table(row(paragraph(run('Stays')))) + paragraph(run('Next')), 'Body|Stays|Next|Last'],
+  ])('a reply in a %s stays with its thread', async (_name, before, after, accepted) => {
+    const { document, unrepresentedChanges } = await compare(await build(before + LAST, [root, old]), await build(after + LAST, [root]));
+    expect(unrepresentedChanges?.map(({ scope, comment }) => [scope, comment?.text])).toEqual([['comment', 'Old']]);
+    expect((await marks(document)).filter((mark) => mark.startsWith('r/'))).toEqual(['r/commentReference 1', 'r/commentReference 2']);
+    expect(await threads(document, 'acceptChanges')).toEqual({ text: accepted, comments: ['Root', ['Old']] });
+    expect((await threads(document, 'rejectChanges')).comments).toEqual(['Root', ['Old']]);
+  }, 30_000);
+
+  test('replies of one deleted run keep their order', async () => {
+    const { document, unrepresentedChanges } = await compare(
+      await build(paragraph(thread('Body', 1) + '<w:r><w:t> gone</w:t><w:commentReference w:id="2"/><w:commentReference w:id="3"/></w:r>') + LAST, [root, old, [3, 'Third', 1]]),
+      await build(paragraph(thread('Body', 1)) + LAST, [root]));
+    expect(unrepresentedChanges?.map(({ comment }) => comment?.text)).toEqual(['Old', 'Third']);
+    expect((await marks(document)).filter((mark) => mark.startsWith('r/'))).toEqual([1, 2, 3].map((id) => `r/commentReference ${id}`));
+  }, 30_000);
+
+  test('in a text box, both copies of the text keep the reply, and only references are in runs', async () => {
+    const { document, unrepresentedChanges } = await compare(
+      await build(textBox(paragraph(thread('Boxed', 1, 2))) + LAST, [root, old]), await build(textBox(paragraph(thread('Boxed', 1))) + LAST, [root]));
+    expect(unrepresentedChanges?.map(({ comment }) => comment?.text)).toEqual(['Old']);
+    const copy = ['p/commentRangeStart 1', 'p/commentRangeEnd 1', 'r/commentReference 1', 'r/commentReference 2'];
+    expect(await marks(document)).toEqual([...copy, ...copy]);
+  }, 30_000);
+
+  test('a reply that only stands at another place is not called deleted', async () => {
+    const { document, unrepresentedChanges } = await compare(
+      await build(paragraph(thread('Body', 1) + reference(2) + run(' and a tail of words here')) + LAST, [root, old]),
+      await build(paragraph(thread('Body', 1) + run(' and a tail of words here') + reference(2)) + LAST, [root, old]));
+    expect(unrepresentedChanges).toEqual([expect.objectContaining({ scope: 'comment', kind: 'changed' })]);
+    expect(formatUnrepresentedChangeWarnings(unrepresentedChanges)).toEqual([expect.stringContaining('stands at another place')]);
+    expect((await threads(document, 'rejectChanges')).comments).toEqual(['Root', ['Old']]);
+  }, 30_000);
+
+  test('a reply that moves to the next paragraph leaves no half of a tracked move', async () => {
+    const { document, unrepresentedChanges } = await compare(
+      await build(paragraph(thread('Body', 1) + reference(2)) + paragraph(run('Second paragraph')) + LAST, [root, old]),
+      await build(paragraph(thread('Body', 1)) + paragraph(run('Second paragraph') + reference(2)) + LAST, [root, old]));
+    expect(unrepresentedChanges?.map(({ kind }) => kind)).toEqual(['changed']);
+    const xml = parseXml(await (await DocxArchive.load(document)).getDocumentXml());
+    expect(Array.from(xml.getElementsByTagName('*')).map(({ localName }) => localName).filter((name) => name?.startsWith('move'))).toEqual([]);
+    expect(xml.getElementsByTagName('w:ins')).toHaveLength(1);
+    expect(await threads(document, 'rejectChanges')).toEqual({ text: 'Body|Second paragraph|Last', comments: ['Root', ['Old']] });
+  }, 30_000);
+
+  test('a move that was already empty in both documents stays', async () => {
+    const by = 'w:author="Cat" w:date="2026-01-01T00:00:00Z"';
+    const moved = paragraph(`${run('From')}<w:moveFromRangeStart w:id="70" w:name="m1" ${by}/><w:moveFromRangeEnd w:id="70"/>`)
+      + paragraph(`<w:moveToRangeStart w:id="71" w:name="m1" ${by}/><w:moveTo w:id="72" ${by}>${run('moved')}</w:moveTo><w:moveToRangeEnd w:id="71"/>`);
+    const { document } = await compare(await build(paragraph(thread('Body', 1, 2)) + moved + LAST, [root, old]), await build(paragraph(thread('Body', 1)) + moved + LAST, [root]));
+    const xml = parseXml(await (await DocxArchive.load(document)).getDocumentXml());
+    expect(Array.from(xml.getElementsByTagName('*')).map(({ localName }) => localName).filter((name) => name?.startsWith('move')))
+      .toEqual(['moveFromRangeStart', 'moveFromRangeEnd', 'moveToRangeStart', 'moveTo', 'moveToRangeEnd']);
+  }, 30_000);
+
+  test('a thread in a pending insertion stays in it, with the deleted reply', async () => {
+    const pending = (...ids: number[]) => paragraph(run('Body') + ids.map((id) =>
+      `<w:ins w:id="${90 + id}" w:author="Cat" w:date="2026-01-01T00:00:00Z">${reference(id)}</w:ins>`).join(''));
+    const { document } = await compare(await build(pending(1, 2) + LAST, [root, old]), await build(pending(1) + LAST, [root]));
+    const xml = parseXml(await (await DocxArchive.load(document)).getDocumentXml());
+    const revisions = Array.from(xml.getElementsByTagName('*')).filter(({ localName }) => localName === 'ins' || localName === 'del');
+    expect(revisions.map((node) => [node.getAttribute('w:author'), node.getElementsByTagName('w:commentReference').length])).toEqual([['Cat', 2]]);
+    expect((await threads(document, 'acceptChanges')).comments).toEqual(['Root', ['Old']]);
+    expect((await threads(document, 'rejectChanges')).comments).toEqual([]);
+  }, 30_000);
+
+  test('a deletion that only the revised document tracks does not double the reply', async () => {
+    const { document } = await compare(await build(paragraph(thread('Body', 1) + reference(2)) + LAST, [root, old]),
+      await build(paragraph(thread('Body', 1) + `<w:del w:id="90" w:author="Ann" w:date="2026-12-01T00:00:00Z">${reference(2)}</w:del>`) + LAST, [root, old]));
+    expect((await threads(document, 'rejectChanges')).comments).toEqual(['Root', ['Old']]);
+  }, 30_000);
+
+  test('the warning shortens a long reply', async () => {
+    const { unrepresentedChanges } = await compare(
+      await build(paragraph(thread('Body', 1, 2)) + LAST, [root, [2, 'x'.repeat(500), 1]]), await build(paragraph(thread('Body', 1)) + LAST, [root]));
+    expect(formatUnrepresentedChangeWarnings(unrepresentedChanges)[0]).toContain(`"${'x'.repeat(79)}…"`);
+  }, 30_000);
+
+  /** Also when the earlier deletion has the author and the date of this comparison. */
+  test.each(['Cat', 'Ann'])('a deletion by %s that both documents already track is left alone', async (author) => {
+    const pending = paragraph(thread('Body', 1) + `<w:del w:id="90" w:author="${author}" w:date="2026-12-01T00:00:00Z">${reference(2)}</w:del>`);
+    const { document, unrepresentedChanges } = await compare(
+      await build(pending + LAST, [root, old]), await build(pending + paragraph(run('Added')) + LAST, [root, old]));
+    expect(unrepresentedChanges ?? []).toEqual([]);
+    expect(await deletedMarks(document, author)).toEqual(['2']);
+  }, 30_000);
+});

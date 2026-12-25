@@ -249,7 +249,7 @@ function sameComment(
 }
 
 /** The comment that each reply answers, by `w:id`, from the rows of commentsExtended.xml. */
-async function readCommentParents(archive: DocxArchive, comments: ReadonlyMap<string, Element>): Promise<Map<string, string>> {
+export async function readCommentParents(archive: DocxArchive, comments: ReadonlyMap<string, Element>): Promise<Map<string, string>> {
   const idByParaId = new Map<string, string>();
   for (const [id, comment] of comments) {
     for (const paragraph of Array.from(comment.getElementsByTagName('w:p'))) {

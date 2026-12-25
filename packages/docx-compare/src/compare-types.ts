@@ -260,7 +260,8 @@ export type UnrepresentedChangeScope =
   | 'style'
   | 'settings'
   | 'noteSeparator'
-  | 'buildingBlock';
+  | 'buildingBlock'
+  | 'comment';
 export type UnrepresentedChangeKind = 'added' | 'removed' | 'changed';
 
 /**
@@ -568,6 +569,19 @@ export interface UnrepresentedChange {
    * nor a placeholder that was added, removed or given another name.
    */
   buildingBlock?: { partPath: string; name: string; gallery: string };
+  /**
+   * The reply when scope is `comment`: a reply to a comment that the revised
+   * document no longer has, while it still has the comment that started the
+   * thread (#2109). Word would remove the whole thread with a tracked deletion
+   * of the reply, so the redline keeps the reply next to that comment, and so
+   * does Accept All. When the text of a reply changed, the entry names the old
+   * reply, and the new one is tracked as added. The kind is `removed`, or
+   * `changed` when the same reply only stands at another place in the text; it
+   * is then in the thread twice. `id` is the comment's `w:id` in the redline,
+   * and `partPath` the part that referred to it. The result's `stats` count
+   * the deletion, although the redline does not track it.
+   */
+  comment?: { partPath: string; id: string; author: string; text: string };
 }
 
 /** @deprecated Tagged publication throws instead of falling back to reconstruction. */

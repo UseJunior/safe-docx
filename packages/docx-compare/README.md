@@ -88,9 +88,17 @@ A difference it cannot represent as a revision is either refused with an
 `result.unrepresentedChanges`. A non-empty `unrepresentedChanges` means the
 redline omits real differences: each entry names the scope (`section`,
 `header`, `footer`, `contentControl`, `picture`, `drawing`, `table`,
-`numbering`, `style`, `settings`, `noteSeparator` or `buildingBlock`), the kind (`added`, `removed` or `changed`) and the
+`numbering`, `style`, `settings`, `noteSeparator`, `buildingBlock` or `comment`), the kind (`added`, `removed` or `changed`) and the
 section, and the redline carries the revised side's version of that content
 untracked.
+
+Replies to comments: when the revised document no longer has a reply, but
+still has the comment that started the thread, the redline keeps the reply
+next to that comment and lists it with scope `comment`. Accept All keeps it too. A changed reply is
+listed the same way, and its new text is tracked as an added reply. Word has
+no tracked form for deleting one reply: with one, Accept All in Word would
+remove the whole thread
+([#2109](https://github.com/UseJunior/safe-docx/issues/2109)).
 
 Style definitions: paragraph and run properties inside a style are tracked,
 so Reject All restores them. A style defined in one document only, and a

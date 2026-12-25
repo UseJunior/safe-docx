@@ -140,6 +140,7 @@ import { resolveTaggedRevisionAttributions } from './taggedTreeSerializer.js';
 import { enforceConsumerCompatibility } from './consumerCompatibility.js';
 import { coalesceProjectionEquivalentBookmarkSplits } from './bookmarkSplitCoalescing.js';
 import { leadsToPackagePart } from './relationshipTarget.js';
+import { keepThreadsOfDeletedReplies } from './keptReplies.js';
 import { separateRepeatedComments } from './repeatedComments.js';
 import { canonicalizeNoteArchiveIds, copiedParagraphNoteIds } from './noteReferenceIdentity.js';
 import { alignRenumberedNoteIds, moveNotesOffReservedIds } from './noteRenumberAlignment.js';
@@ -2963,7 +2964,17 @@ async function compareAlignedDocuments(
     compared = await compare(original, revised);
   }
   const { diagnostics } = compared;
-  const result = { ...compared.result, document: await separateRepeatedComments(compared.result.document) };
+  const kept = await keepThreadsOfDeletedReplies(
+    original,
+    revised,
+    await separateRepeatedComments(compared.result.document),
+    comparisonRevisionPredicate(options.author ?? 'Comparison', date),
+  );
+  const result = {
+    ...compared.result,
+    document: kept.document,
+    ...(kept.changes.length > 0 && { unrepresentedChanges: [...(compared.result.unrepresentedChanges ?? []), ...kept.changes] }),
+  };
   return diagnostics ? { ...result, diagnostics } : result;
 }
 
