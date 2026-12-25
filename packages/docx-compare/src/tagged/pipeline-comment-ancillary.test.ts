@@ -1,5 +1,6 @@
 import JSZip from 'jszip';
 import { describe, expect, test } from 'vitest';
+import { parseXml } from '@usejunior/docx-core';
 import { buildSyntheticDocx } from '@usejunior/docx-core/testing';
 import { compareDocumentsAtomizer } from './pipeline.js';
 
@@ -179,3 +180,20 @@ describe('pipeline comment ancillary publication', () => {
     }
   });
 });
+
+/** A wrong content type here made Word report the redline as unreadable. */
+test('declares the comment parts it adds with the content types that Word uses (#2111)', async () => {
+  const original = await buildSyntheticDocx({
+    paragraphs: ['Commented text'], commentOnParagraph: 0, commentText: 'Root', replyText: 'Reply', commentAncillaryParts: true,
+  });
+  const { document } = await compareDocumentsAtomizer(original, await buildSyntheticDocx({ paragraphs: ['Commented text'] }));
+  const types = parseXml((await resultParts(document)).contentTypesXml!);
+  const declared = Object.fromEntries(Array.from(types.getElementsByTagName('Override'))
+    .map((entry) => [entry.getAttribute('PartName'), entry.getAttribute('ContentType')]));
+  const word = 'application/vnd.openxmlformats-officedocument.wordprocessingml';
+  expect(declared).toMatchObject({
+    '/word/comments.xml': `${word}.comments+xml`,
+    '/word/commentsExtended.xml': `${word}.commentsExtended+xml`,
+    '/word/people.xml': `${word}.people+xml`,
+  });
+}, 30_000);
