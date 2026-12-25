@@ -1,12 +1,12 @@
 import { XMLSerializer } from '@xmldom/xmldom';
 import { DocxArchive, parseXml } from '@usejunior/docx-core';
 
-const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-const COMMENTS_PART = 'word/comments.xml';
+export const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+export const COMMENTS_PART = 'word/comments.xml';
 /** The stories Word lets a comment stand in. */
-const STORY_PARTS = ['word/document.xml', 'word/footnotes.xml', 'word/endnotes.xml'];
+export const STORY_PARTS = ['word/document.xml', 'word/footnotes.xml', 'word/endnotes.xml'];
 /** Rows about a comment, each naming it by the paragraph id of its last paragraph. */
-const THREAD_PART = 'word/commentsExtended.xml';
+export const THREAD_PART = 'word/commentsExtended.xml';
 const DURABLE_ID_PART = 'word/commentsIds.xml';
 /** Rows about a comment, each naming it by its durable id. */
 const EXTENSIBLE_PART = 'word/commentsExtensible.xml';
@@ -28,15 +28,15 @@ interface CommentInstance {
   paragraphIds: Map<string, string>;
 }
 
-const wordElements = (root: Document | Element, localName: string): Element[] =>
+export const wordElements = (root: Document | Element, localName: string): Element[] =>
   Array.from(root.getElementsByTagNameNS(W, localName));
 /** An attribute by its local name: these parts are written with fixed prefixes and unique local names. */
-const attribute = (element: Element, localName: string): Attr | undefined =>
+export const attribute = (element: Element, localName: string): Attr | undefined =>
   Array.from(element.attributes).find((attr) => attr.localName === localName);
-const idOf = (element: Element): string => element.getAttributeNS(W, 'id') ?? '';
-const setId = (element: Element, id: string): void => element.setAttributeNS(W, 'w:id', id);
+export const idOf = (element: Element): string => element.getAttributeNS(W, 'id') ?? '';
+export const setId = (element: Element, id: string): void => element.setAttributeNS(W, 'w:id', id);
 
-function closest(element: Element, namespace: string, ...localNames: string[]): Element | undefined {
+export function closest(element: Element, namespace: string, ...localNames: string[]): Element | undefined {
   for (let parent = element.parentNode; parent; parent = parent.parentNode) {
     const { namespaceURI, localName } = parent as Element;
     if (namespaceURI === namespace && localNames.includes(localName)) return parent as Element;

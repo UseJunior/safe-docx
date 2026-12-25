@@ -242,6 +242,12 @@ tools, you have nothing to change.
   as inserted. Before, the new address stayed after Reject All, and nothing
   said so. A link that only got a new id on save no longer makes a comment
   appear twice. (#2088)
+- `compare` now tracks replies to comments that have no reference of their
+  own in the text, as SafeDocx wrote them until 0.30. Before, a changed reply
+  was in the thread twice after Accept All and after Reject All, a deleted one
+  stayed after Accept All, and an added one after Reject All. In the redline
+  such a reply gets a reference, so Word shows it, too. A reply that did not
+  change is left as it was. (#2106)
 - `compare` now finds footnotes, endnotes and comments that a document keeps
   at another path than Word does (`word/footnotes.xml` and so on). Before,
   an edit to such a note was neither tracked nor listed. The redline has the

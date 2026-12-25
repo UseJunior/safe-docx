@@ -141,6 +141,7 @@ import { enforceConsumerCompatibility } from './consumerCompatibility.js';
 import { coalesceProjectionEquivalentBookmarkSplits } from './bookmarkSplitCoalescing.js';
 import { leadsToPackagePart } from './relationshipTarget.js';
 import { separateRepeatedComments } from './repeatedComments.js';
+import { withReferencesForChangedReplies } from './repliesWithoutReference.js';
 import { canonicalizeNoteArchiveIds, copiedParagraphNoteIds } from './noteReferenceIdentity.js';
 import { alignRenumberedNoteIds, moveNotesOffReservedIds } from './noteRenumberAlignment.js';
 import { alignedInlineNoteAnchorPair } from './inlineFootnoteAnchorPair.js';
@@ -2851,6 +2852,7 @@ export async function compareAdmittedDocuments(
 ): Promise<TaggedCompareResult> {
   original = await withConventionalPartPaths(original);
   revised = await withConventionalPartPaths(revised);
+  [original, revised] = await withReferencesForChangedReplies(original, revised);
   const attempt = async (preferSectionBreaks: boolean): Promise<TaggedCompareResult> => {
     // Reported only for the redline that is returned.
     const renames: Array<ReadonlyMap<string, string>> = [];

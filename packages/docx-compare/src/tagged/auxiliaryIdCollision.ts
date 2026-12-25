@@ -228,7 +228,7 @@ export function sameNoteReading(original: Element, revised: Element): boolean {
  * @conformance ECMA-376 edition 5, Part 1 § 17.16.22
  * @see https://github.com/UseJunior/safe-docx/issues/2088
  */
-function sameComment(
+export function sameComment(
   original: Element,
   originalRelationships: Map<string, string>,
   revised: Element,
