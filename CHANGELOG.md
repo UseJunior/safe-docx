@@ -256,6 +256,12 @@ tools, you have nothing to change.
   as inserted. Before, the new address stayed after Reject All, and nothing
   said so. A link that only got a new id on save no longer makes a comment
   appear twice. (#2088)
+- `compare`: when only a reply to a comment was deleted, Accept All in Word
+  removed the whole thread, with comments that nobody deleted. The redline now
+  keeps such a reply and lists it in `unrepresentedChanges` with the new scope
+  `comment`. Accept All keeps the reply too, also in SafeDocx: delete it by
+  hand. A changed reply is listed the same way, and the new one is tracked as
+  added. (#2109)
 - `compare`: when a comment changed, its unchanged replies stay with it on
   Reject All. Before, only the new comment had them, and Reject All removed
   them. (#2088)

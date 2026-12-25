@@ -125,6 +125,14 @@ function buildingBlockWarning(change: UnrepresentedChange): string {
     ' Review it manually.';
 }
 
+/** The warning for a deleted or changed reply to a comment (`comment` scope, #2109). */
+function commentWarning(change: UnrepresentedChange): string {
+  const { comment } = change;
+  return `Unrepresented change: the revised document no longer has the reply${comment ? ` "${comment.text}" by ${comment.author || 'an unnamed author'}` : ''} to a comment. ` +
+    'The redline keeps it without a tracked deletion, because Word would remove the whole thread with it. ' +
+    'Accept All keeps it too. If its text changed, the new reply is tracked as added. Delete the old reply manually.';
+}
+
 function isWholeContainer(change: UnrepresentedChange): boolean {
   return change.scope === 'contentControl'
     && (change.contentControl?.element === 'sdt' || change.contentControl?.element === 'customXml');
@@ -154,6 +162,8 @@ export function formatUnrepresentedChangeWarnings(
     ? noteSeparatorWarning(change)
     : change.scope === 'buildingBlock'
     ? buildingBlockWarning(change)
+    : change.scope === 'comment'
+    ? commentWarning(change)
     : isWholeContainer(change)
     ? `Unrepresented change: ${change.kind} ${describeScope(change)} in section ${change.sectionIndex + 1} ` +
       `(sectionIndex ${change.sectionIndex}): the redline tracks its content, but the container itself takes no ` +

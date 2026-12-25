@@ -163,9 +163,10 @@ describe('a comment whose link leads elsewhere in the revised document (#2088)',
       .toEqual({ every: ['a', 'b'], accepted: ['b'], rejected: ['a'] });
   }, 30_000);
 
+  // Word has no tracked form for deleting one reply, so Accept All keeps the old one (#2109).
   test('a reply too', async () => {
     const thread = (to: string): Entry[] => [{ id: 1, to: 'a', rid: 'rId1' }, { id: 2, to, rid: 'rId2', reply: 1 }];
-    expect(await compared('comment', thread('b'), thread('c'))).toEqual({ every: ['a', 'b', 'c'], accepted: ['a', 'c'], rejected: ['a', 'b'] });
+    expect(await compared('comment', thread('b'), thread('c'))).toEqual({ every: ['a', 'b', 'c'], accepted: ['a', 'b', 'c'], rejected: ['a', 'b'] });
   }, 30_000);
 
   for (const mark of [true, false]) {
