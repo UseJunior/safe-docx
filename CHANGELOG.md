@@ -244,6 +244,12 @@ tools, you have nothing to change.
   blank line there, as for plain text (#2055). A deleted link paragraph inside
   the document is now marked in the same way as one with plain text. The check
   on empty paragraphs at the end is stricter. (#2074, #2076)
+- `compare`: Word can now open the redline when the original has comment
+  threads and the revised document has none, such as a commented draft and
+  its clean final version. The redline gave comment parts that it added a
+  content type that Word does not accept, so Word called it unreadable. If
+  you have such a redline from an earlier version, compare the documents
+  again. (#2111)
 - `compare`: a link in a comment that is only in the original document keeps
   its address in the redline. Before, the link could lead nowhere, or to
   another comment's address, and nothing said so. The same happened to links
