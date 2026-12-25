@@ -73,12 +73,21 @@ function removeMark(mark: Element): void {
   }
 }
 
-/** A tracked move that lost all of its text, because only a reply moved: its other side becomes an insertion. */
-function endEmptyMoves(xml: Document): void {
+/** The start and end of each tracked move that takes nothing from its old place. */
+function emptyMoves(xml: Document): Map<Element, Element> {
+  const moves = new Map<Element, Element>();
   for (const start of wordElements(xml, 'moveFromRangeStart')) {
     let end = start.nextSibling;
     while (end && end.nodeType !== 1) end = end.nextSibling;
-    if (!end || (end as Element).localName !== 'moveFromRangeEnd' || idOf(end as Element) !== idOf(start)) continue;
+    if (end && (end as Element).localName === 'moveFromRangeEnd' && idOf(end as Element) === idOf(start)) moves.set(start, end as Element);
+  }
+  return moves;
+}
+
+/** End the moves that became empty because they held only a reply: the other side becomes an insertion. */
+function endEmptyMoves(xml: Document, emptyBefore: ReadonlyMap<Element, Element>): void {
+  for (const [start, end] of emptyMoves(xml)) {
+    if (emptyBefore.has(start)) continue;
     const name = attribute(start, 'name')?.value;
     const target = wordElements(xml, 'moveToRangeStart').find((other) => attribute(other, 'name')?.value === name);
     const id = target && idOf(target);
@@ -187,6 +196,7 @@ export async function keepThreadsOfDeletedReplies(
   const serializer = new XMLSerializer();
   for (const { path, xml } of stories) {
     let hasChanged = false;
+    const emptyBefore = emptyMoves(xml);
     for (const localName of ['commentRangeStart', 'commentRangeEnd', 'commentReference']) {
       for (const mark of wordElements(xml, localName)) {
         if (!kept.has(idOf(mark))) continue;
@@ -195,7 +205,7 @@ export async function keepThreadsOfDeletedReplies(
       }
     }
     if (!hasChanged) continue;
-    endEmptyMoves(xml);
+    endEmptyMoves(xml, emptyBefore);
     archive.setFile(path, serializer.serializeToString(xml));
   }
   return { document: await archive.save(), changes };

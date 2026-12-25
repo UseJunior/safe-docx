@@ -170,6 +170,16 @@ describe('deleted and changed replies to a comment that stays (#2109)', () => {
     expect(await threads(document, 'rejectChanges')).toEqual({ text: 'Body|Second paragraph|Last', comments: ['Root', ['Old']] });
   }, 30_000);
 
+  test('a move that was already empty in both documents stays', async () => {
+    const by = 'w:author="Cat" w:date="2026-01-01T00:00:00Z"';
+    const moved = paragraph(`${run('From')}<w:moveFromRangeStart w:id="70" w:name="m1" ${by}/><w:moveFromRangeEnd w:id="70"/>`)
+      + paragraph(`<w:moveToRangeStart w:id="71" w:name="m1" ${by}/><w:moveTo w:id="72" ${by}>${run('moved')}</w:moveTo><w:moveToRangeEnd w:id="71"/>`);
+    const { document } = await compare(await build(paragraph(thread('Body', 1, 2)) + moved + LAST, [root, old]), await build(paragraph(thread('Body', 1)) + moved + LAST, [root]));
+    const xml = parseXml(await (await DocxArchive.load(document)).getDocumentXml());
+    expect(Array.from(xml.getElementsByTagName('*')).map(({ localName }) => localName).filter((name) => name?.startsWith('move')))
+      .toEqual(['moveFromRangeStart', 'moveFromRangeEnd', 'moveToRangeStart', 'moveTo', 'moveToRangeEnd']);
+  }, 30_000);
+
   test('a thread in a pending insertion stays in it, with the deleted reply', async () => {
     const pending = (...ids: number[]) => paragraph(run('Body') + ids.map((id) =>
       `<w:ins w:id="${90 + id}" w:author="Cat" w:date="2026-01-01T00:00:00Z">${reference(id)}</w:ins>`).join(''));
