@@ -3743,7 +3743,7 @@ const COMMENTS_EXTENDED_DESCRIPTOR: AuxiliaryPartDescriptor = {
   referenceTag: '',
   entryTag: 'w15:commentEx',
   rootTag: 'w15:commentsEx',
-  contentType: 'application/vnd.ms-word.commentsExtended+xml',
+  contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.commentsExtended+xml',
   relationshipType: 'http://schemas.microsoft.com/office/2011/relationships/commentsExtended',
   idBearingTags: [], // keyed by w15:paraId, not w:id
 };
@@ -3839,7 +3839,7 @@ const PEOPLE_DESCRIPTOR: AuxiliaryPartDescriptor = {
   referenceTag: '',
   entryTag: 'w15:person',
   rootTag: 'w15:people',
-  contentType: 'application/vnd.ms-word.people+xml',
+  contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.people+xml',
   relationshipType: 'http://schemas.microsoft.com/office/2011/relationships/people',
   idBearingTags: [], // keyed by w15:author, not w:id
 };

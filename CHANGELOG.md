@@ -244,6 +244,11 @@ tools, you have nothing to change.
   blank line there, as for plain text (#2055). A deleted link paragraph inside
   the document is now marked in the same way as one with plain text. The check
   on empty paragraphs at the end is stricter. (#2074, #2076)
+- `compare`: Word can now open the redline when the original has comments
+  and the revised document has none, such as a commented draft and its clean
+  final version. The redline gave two comment parts a content type that Word
+  does not accept, so Word called it unreadable. If you have such a redline
+  from an earlier version, compare the documents again. (#2111)
 - `compare` now finds footnotes, endnotes and comments that a document keeps
   at another path than Word does (`word/footnotes.xml` and so on). Before,
   an edit to such a note was neither tracked nor listed. The redline has the
