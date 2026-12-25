@@ -23,9 +23,10 @@
  * imports the renumbered definition — each anchor resolves to the content it
  * was authored against, in both reconstruction modes.
  *
- * IDs whose definitions are the same on both sides (`sameDefinition`) are left
- * alone so their anchors still match as unchanged content (no duplicate
- * definitions), which keeps the common derived-document case stable.
+ * IDs whose definitions are the same on both sides (`sameNoteReading`,
+ * `sameComment`) are left alone so their anchors still match as unchanged
+ * content (no duplicate definitions), which keeps the common derived-document
+ * case stable.
  *
  * Comment ancillary parts have a second collision axis: commentsExtended.xml
  * and commentsIds.xml are keyed by the w14:paraId on comment-content
@@ -183,8 +184,8 @@ export function resolvedRelationshipTargets(entry: Element, relationships: Map<s
 }
 
 /**
- * Whether two definitions under one id are the same definition, so their
- * anchors can match as unchanged content.
+ * Whether two notes under one id are the same definition, so their anchors
+ * can match as unchanged content.
  *
  * Two notes are the same when they read the same (`readingSignature`): the
  * same text, formatting, structure and attributes, whatever Word rewrote on
@@ -200,22 +201,11 @@ export function resolvedRelationshipTargets(entry: Element, relationships: Map<s
  * preserved above a text element, the notes are compared as written, less
  * Word's save markers, as comments are: identical notes stay the same note.
  *
- * A comment is compared as written, less Word's save markers. Its
- * `w14:paraId` keys the rows of the comment ancillary parts, so it is not
- * save data here.
- *
  * @conformance ECMA-376 edition 5, Part 1 § 17.11.10
  * @conformance ECMA-376 edition 5, Part 1 § 17.11.14
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.25
  * @see https://github.com/UseJunior/safe-docx/issues/1980
  */
-function sameDefinition(original: Element, revised: Element, isNote: boolean): boolean {
-  return isNote
-    ? sameNoteReading(original, revised)
-    : serializeWithoutWordSaveMarkers(original) === serializeWithoutWordSaveMarkers(revised);
-}
-
-/** Whether two notes read the same, by the rules of `sameDefinition`. */
 export function sameNoteReading(original: Element, revised: Element): boolean {
   const originalCopy = scopeIndependentNoteCopy(original);
   const revisedCopy = scopeIndependentNoteCopy(revised);
@@ -223,6 +213,68 @@ export function sameNoteReading(original: Element, revised: Element): boolean {
     return serializeWithoutWordSaveMarkers(original) === serializeWithoutWordSaveMarkers(revised);
   }
   return readingSignature(originalCopy as WmlElement) === readingSignature(revisedCopy as WmlElement);
+}
+
+/**
+ * Whether two comments under one id are the same comment. A comment is
+ * compared as written, less Word's save markers. Its `w14:paraId` keys the
+ * rows of the comment ancillary parts, so it is not save data here.
+ *
+ * A link, also one on a picture, is compared by where it leads. Its `r:id` alone says nothing: Word
+ * can give an unchanged link another id on save, and the same id can lead to
+ * another address in the other document. Other relationships, such as a
+ * picture's, are compared by id: Word renames picture files on save.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.16.22
+ * @see https://github.com/UseJunior/safe-docx/issues/2088
+ */
+function sameComment(
+  original: Element,
+  originalRelationships: Map<string, string>,
+  revised: Element,
+  revisedRelationships: Map<string, string>,
+): boolean {
+  const written = (comment: Element, relationships: Map<string, string>): string => {
+    const copy = comment.cloneNode(true) as Element;
+    for (const element of Array.from(copy.getElementsByTagName('*'))) {
+      for (const attribute of Array.from(element.attributes)) {
+        if (attribute.namespaceURI !== RELATIONSHIPS_NS) continue;
+        const relationship = relationships.get(attribute.value);
+        if (relationship?.includes('/relationships/hyperlink"')) attribute.value = relationship;
+      }
+    }
+    return serializeWithoutWordSaveMarkers(copy);
+  };
+  return written(original, originalRelationships) === written(revised, revisedRelationships);
+}
+
+/** The comment that each reply answers, by `w:id`, from the rows of commentsExtended.xml. */
+async function readCommentParents(archive: DocxArchive, comments: ReadonlyMap<string, Element>): Promise<Map<string, string>> {
+  const idByParaId = new Map<string, string>();
+  for (const [id, comment] of comments) {
+    for (const paragraph of Array.from(comment.getElementsByTagName('w:p'))) {
+      const paraId = paragraph.getAttribute('w14:paraId');
+      if (paraId) idByParaId.set(normalizeParaId(paraId), id);
+    }
+  }
+  const parents = new Map<string, string>();
+  const xml = await archive.getFile('word/commentsExtended.xml');
+  for (const row of xml ? Array.from(parseXml(xml).getElementsByTagName('w15:commentEx')) : []) {
+    const [reply, parent] = ['w15:paraId', 'w15:paraIdParent'].map((name) =>
+      idByParaId.get(normalizeParaId(row.getAttribute(name) ?? '')));
+    if (reply !== undefined && parent !== undefined) parents.set(reply, parent);
+  }
+  return parents;
+}
+
+/** Whether `id` is a reply to one of `comments`, directly or through other replies. */
+function answersOneOf(comments: ReadonlySet<string>, id: string, parents: ReadonlyMap<string, string>): boolean {
+  const seen = new Set([id]);
+  for (let parent = parents.get(id); parent !== undefined && !seen.has(parent); parent = parents.get(parent)) {
+    if (comments.has(parent)) return true;
+    seen.add(parent);
+  }
+  return false;
 }
 
 /** Whether a note anchors any comment whose definition differs between the sides. */
@@ -366,12 +418,10 @@ export async function renumberCollidingAuxiliaryIds(
     }
     originalEntryIds.set(descriptor.label, new Set(originalParsed.entries.keys()));
     const isNote = descriptor.label === 'footnote' || descriptor.label === 'endnote';
-    const [originalRels, revisedRels] = isNote
-      ? await Promise.all([
-          readPartRelationships(originalArchive, descriptor.partPath),
-          readPartRelationships(revisedArchive, descriptor.partPath),
-        ])
-      : [new Map<string, string>(), new Map<string, string>()];
+    const [originalRels, revisedRels] = await Promise.all([
+      readPartRelationships(originalArchive, descriptor.partPath),
+      readPartRelationships(revisedArchive, descriptor.partPath),
+    ]);
 
     const collidingIds: string[] = [];
     for (const [id, revisedEntry] of revisedParsed.entries) {
@@ -381,18 +431,31 @@ export async function renumberCollidingAuxiliaryIds(
       // renumbering one leaves that id dangling.
       if (isReservedNoteEntry(originalEntry) || isReservedNoteEntry(revisedEntry)) continue;
       if (
-        sameDefinition(originalEntry, revisedEntry, isNote) &&
-        !(isNote && (
-          bindsAnyComment(originalEntry, collidingCommentIds) ||
-          resolvedRelationshipTargets(originalEntry, originalRels) !==
-            resolvedRelationshipTargets(revisedEntry, revisedRels)
-        ))
+        isNote
+          ? sameNoteReading(originalEntry, revisedEntry) &&
+            !bindsAnyComment(originalEntry, collidingCommentIds) &&
+            resolvedRelationshipTargets(originalEntry, originalRels) ===
+              resolvedRelationshipTargets(revisedEntry, revisedRels)
+          : sameComment(originalEntry, originalRels, revisedEntry, revisedRels)
       ) {
         continue;
       }
       collidingIds.push(id);
     }
-    if (descriptor.label === 'comment') for (const id of collidingIds) collidingCommentIds.add(id);
+    if (descriptor.label === 'comment' && collidingIds.length > 0) {
+      // A comment that changed is in the redline twice. So are its replies, as
+      // one reply cannot belong to both: Reject All would remove it.
+      const changed = new Set(collidingIds);
+      const parents = await Promise.all([
+        readCommentParents(originalArchive, originalParsed.entries),
+        readCommentParents(revisedArchive, revisedParsed.entries),
+      ]);
+      for (const id of revisedParsed.entries.keys()) {
+        if (changed.has(id) || !originalParsed.entries.has(id)) continue;
+        if (parents.some((parentOf) => answersOneOf(changed, id, parentOf))) collidingIds.push(id);
+      }
+      for (const id of collidingIds) collidingCommentIds.add(id);
+    }
     if (collidingIds.length > 0) plans.push({ descriptor, collidingIds });
   }
   if (plans.length === 0) return [];
@@ -548,6 +611,10 @@ export async function restampCollidingCommentParaIds(
 
   const originalOwners = collectCommentParaIdOwners(originalCommentsXml);
   if (originalOwners.size === 0) return [];
+  const [originalRelationships, revisedRelationships] = await Promise.all([
+    readPartRelationships(originalArchive, 'word/comments.xml'),
+    readPartRelationships(revisedArchive, 'word/comments.xml'),
+  ]);
 
   const revisedOwners = collectCommentParaIdOwners(revisedCommentsXml);
   const collidingParaIds = new Set<string>();
@@ -558,8 +625,7 @@ export async function restampCollidingCommentParaIds(
     if (
       originalOwnerEntries.length === 1 &&
       revisedOwnerEntries.length === 1 &&
-      serializeWithoutWordSaveMarkers(originalOwnerEntries[0]!) ===
-        serializeWithoutWordSaveMarkers(revisedOwnerEntries[0]!)
+      sameComment(originalOwnerEntries[0]!, originalRelationships, revisedOwnerEntries[0]!, revisedRelationships)
     ) {
       continue;
     }
