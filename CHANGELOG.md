@@ -244,6 +244,21 @@ tools, you have nothing to change.
   blank line there, as for plain text (#2055). A deleted link paragraph inside
   the document is now marked in the same way as one with plain text. The check
   on empty paragraphs at the end is stricter. (#2074, #2076)
+- `compare`: a link in a comment that is only in the original document keeps
+  its address in the redline. Before, the link could lead nowhere, or to
+  another comment's address, and nothing said so. The same happened to links
+  in footnotes and endnotes when the revised document had none left. 0.30.0
+  does this too. A picture in such a comment or note also keeps its content
+  when the revised document has another picture under the same file name.
+  (#2104)
+- `compare`: a comment whose link leads to another address in the revised
+  document is now shown as changed: the old comment as deleted, the new one
+  as inserted. Before, the new address stayed after Reject All, and nothing
+  said so. A link that only got a new id on save no longer makes a comment
+  appear twice. (#2088)
+- `compare`: when a comment changed, its unchanged replies stay with it on
+  Reject All. Before, only the new comment had them, and Reject All removed
+  them. (#2088)
 - `compare` now finds footnotes, endnotes and comments that a document keeps
   at another path than Word does (`word/footnotes.xml` and so on). Before,
   an edit to such a note was neither tracked nor listed. The redline has the
