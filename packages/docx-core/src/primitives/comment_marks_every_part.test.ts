@@ -209,9 +209,25 @@ describe('the reference of a reply to a comment in a note', () => {
   });
 
   test('stays out of the notes when the main text refers to the thread', async () => {
-    const document = await open({ body: commented(0), footnote: commented(2) }, [0, 2]);
+    const document = await open({ body: commented(0), footnote: commented(2) + reference(1) }, [0, 1, 2]);
     expect((await reply(document)).referencePart).toBe('word/document.xml');
-    expect(await marks(document)).toMatchObject({ document: '[0 0] R0 R3', footnotes: '[2 2] R2' });
+    expect(await marks(document)).toMatchObject({ document: '[0 0] R0 R3', footnotes: '[2 2] R2 R1' });
+  });
+
+  test('comes without a second one for a comment that another part refers to', async () => {
+    const inBody = await open({ body: commented(0), footnote: reference(1) }, [0, 1]);
+    await inBody.addCommentReply({ parentCommentId: 1, author: 'Bob', text: 'Reply' });
+    expect(await marks(inBody)).toMatchObject({ document: '[0 0] R0 R2', footnotes: 'R1' });
+
+    const inNotes = await open({ footnote: commented(0), endnote: reference(1) }, [0, 1]);
+    await inNotes.addCommentReply({ parentCommentId: 1, author: 'Bob', text: 'Reply' });
+    expect(await marks(inNotes)).toMatchObject({ endnotes: 'R1 R2', footnotes: '[0 0] R0' });
+  });
+
+  test('goes into a header that has its thread', async () => {
+    const document = await open({ header: commented(0) }, [0]);
+    expect((await reply(document)).referencePart).toBe('word/header1.xml');
+    expect((await marks(document)).header1).toBe('[0 0] R0 R1');
   });
 
   test('is left out when only the glossary document has a mark with that id', async () => {

@@ -401,7 +401,7 @@ export async function addTrackedRangeComments(
   const partPaths = await resolveDocxPartPaths(zip);
   const documentXml = parseXml(await zip.readText(partPaths.document));
   const commentsDoc = parseXml(await zip.readText(partPaths.comments));
-  const marked = await markedCommentIds(documentXml, zip);
+  const { marked } = await markedCommentIds(documentXml, zip);
   let revisionIds: RevisionContext['idState'] | undefined;
   const idState = async () => (revisionIds ??= await packageRevisionIdState(zip, documentXml));
 
@@ -486,7 +486,7 @@ export async function addComment(
   const commentsDoc = parseXml(commentsXml);
 
   // Allocate next comment ID
-  const commentId = allocateNextCommentId(commentsDoc, await markedCommentIds(documentXml, zip));
+  const commentId = allocateNextCommentId(commentsDoc, (await markedCommentIds(documentXml, zip)).marked);
 
   // Insert range markers and reference in document body
   const widened = insertCommentMarkers(documentXml, paragraphEl, commentId, start, end, ctx);
@@ -594,7 +594,8 @@ export async function addCommentReply(
   const parentParaId = findCommentParaId(commentsDoc, parentCommentId)!;
 
   // Allocate ID and add reply comment
-  const commentId = allocateNextCommentId(commentsDoc, await markedCommentIds(documentXml, zip));
+  const { marked, referenced } = await markedCommentIds(documentXml, zip);
+  const commentId = allocateNextCommentId(commentsDoc, marked);
   const replyParaId = generateParaId();
   const hyperlinkRelationshipIds = await ensureExternalHyperlinkRelationships(
     zip,
@@ -614,10 +615,10 @@ export async function addCommentReply(
   zip.writeText(partPaths.comments, serializeXml(commentsDoc));
 
   if (repaired && extDoc) zip.writeText(partPaths.commentsExtended, serializeXml(extDoc));
-  const referencePart = insertReplyReference(documentXml, thread, commentId, ctx)
+  const referencePart = insertReplyReference(documentXml, thread, referenced, commentId, ctx)
     ? partPaths.document
     : await insertSideStoryReplyReference(
-      zip, storyPaths ?? await enumerateSelectedRevisionStoryPartPaths(zip), thread, commentId, ctx,
+      zip, storyPaths ?? await enumerateSelectedRevisionStoryPartPaths(zip), thread, referenced, commentId, ctx,
     );
 
   // Link reply in commentsExtended.xml
@@ -711,8 +712,8 @@ function lastThreadReferenceRun(references: readonly Element[], threadIds: Reado
 
 /**
  * Refer to a reply right after the last reference of its thread. Comments it
- * replies to that have no reference, as SafeDocx wrote them until 0.30, get
- * one as well, or Word drops them and the reply loses its parent. Other
+ * replies to that no part refers to, as SafeDocx wrote them until 0.30, get
+ * a reference as well, or Word drops them and the reply loses its parent. Other
  * comments of the thread are left alone: one without a reference can be a
  * reply that somebody deleted.
  *
@@ -725,6 +726,7 @@ function lastThreadReferenceRun(references: readonly Element[], threadIds: Reado
 function insertReplyReference(
   story: Document,
   thread: CommentThread,
+  referenced: ReadonlySet<number>,
   commentId: number,
   ctx?: RevisionContext,
 ): boolean {
@@ -735,7 +737,6 @@ function insertReplyReference(
     if (['ins', 'del', 'moveFrom', 'moveTo'].some((name) => isW(node, name))) anchor = node;
   }
 
-  const referenced = new Set(references.map(getCommentMarkerId));
   for (const id of [...thread.lineage.filter((ancestor) => !referenced.has(ancestor)), commentId]) {
     let reference = createCommentReference(story, id);
     if (ctx) {
@@ -758,6 +759,7 @@ async function insertSideStoryReplyReference(
   zip: DocxZip,
   storyPaths: readonly string[],
   thread: CommentThread,
+  referenced: ReadonlySet<number>,
   commentId: number,
   ctx?: RevisionContext,
 ): Promise<string | null> {
@@ -767,7 +769,7 @@ async function insertSideStoryReplyReference(
     const xml = await zip.readTextOrNull(partPath);
     if (!xml?.includes(W.commentReference)) continue;
     const story = parseXml(xml);
-    if (!insertReplyReference(story, thread, commentId, ctx)) continue;
+    if (!insertReplyReference(story, thread, referenced, commentId, ctx)) continue;
     zip.writeText(partPath, serializeXml(story));
     return partPath;
   }
@@ -879,17 +881,26 @@ export async function updateCommentBody(
 // ── Internal helpers ────────────────────────────────────────────────────
 
 /**
- * The ids that comment marks in the package use. A mark can outlive its
- * comment (#2087), and a new comment with its id would be tied to that mark.
+ * The ids that comment marks in the package use, and those that references
+ * use. A mark can outlive its comment (#2087), and a new comment with its id
+ * would be tied to that mark. A comment may have one reference in the package:
+ * Word cannot read a document with two.
  */
-async function markedCommentIds(documentXml: Document, zip: DocxZip): Promise<Set<number>> {
-  const ids = new Set<number>();
+async function markedCommentIds(
+  documentXml: Document,
+  zip: DocxZip,
+): Promise<{ marked: Set<number>; referenced: Set<number> }> {
+  const marked = new Set<number>();
+  const referenced = new Set<number>();
   const marks: ReadonlySet<string> = new Set([W.commentRangeStart, W.commentRangeEnd, W.commentReference]);
   // One walk: this runs for every new comment, and the document can be large.
   const visit = (element: Element): void => {
     if (marks.has(element.localName ?? '') && element.namespaceURI === OOXML.W_NS) {
       const id = getCommentMarkerId(element);
-      if (id !== null) ids.add(id);
+      if (id !== null) {
+        marked.add(id);
+        if (element.localName === W.commentReference) referenced.add(id);
+      }
     }
     for (let child = element.firstChild; child; child = child.nextSibling) {
       if (child.nodeType === 1) visit(child as Element);
@@ -905,12 +916,14 @@ async function markedCommentIds(documentXml: Document, zip: DocxZip): Promise<Se
     if (!path.endsWith('.xml') || skipped.has(path)) continue;
     // Reading the text is enough here: an id too many does no harm.
     const xml = await zip.readTextOrNull(path) ?? '';
-    for (const [tag] of xml.matchAll(/<(?:\w+:)?comment(?:RangeStart|RangeEnd|Reference)\s[^>]*>/gu)) {
+    for (const [tag, kind] of xml.matchAll(/<(?:\w+:)?comment(RangeStart|RangeEnd|Reference)\s[^>]*>/gu)) {
       const id = /\s(?:\w+:)?id\s*=\s*["'](\d+)["']/u.exec(tag);
-      if (id) ids.add(Number(id[1]));
+      if (!id) continue;
+      marked.add(Number(id[1]));
+      if (kind === 'Reference') referenced.add(Number(id[1]));
     }
   }
-  return ids;
+  return { marked, referenced };
 }
 
 function allocateNextCommentId(commentsDoc: Document, marked: ReadonlySet<number>): number {
