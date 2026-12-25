@@ -2,7 +2,7 @@ import { SessionManager, getRevisionContextForSession } from '../session/manager
 import { errorCode, errorMessage } from "../error_utils.js";
 import { resolveSessionForTool, mergeSessionResolutionMetadata } from './session_resolution.js';
 import { ok, err, type ToolResponse } from './types.js';
-import { DocxDocument, OOXML } from '@usejunior/docx-core';
+import type { DocxDocument } from '@usejunior/docx-core';
 import type { RevisionContext } from '@usejunior/docx-core/revisions';
 import { preflightAiRevisionMutation } from './ai_revision_guard.js';
 import { commentTouchedContext, deleteCommentNonRevisionParts, partFileNames } from './touched_parts.js';
@@ -10,15 +10,9 @@ import { commentTouchedContext, deleteCommentNonRevisionParts, partFileNames } f
 // A comment deletion is never a tracked change: the comment goes from the side
 // parts, and its reference and range marks from the main document. Word cannot
 // open a document that keeps the reference of a deleted comment in a w:del
-// (#2085). The save report names the parts that changed (#1704). The main
-// document is among them only when something was removed from it, which is
-// counted rather than inferred: a reply can have no mark there (#1353).
-
-function countCommentMarks(doc: DocxDocument): number {
-  const documentXml = doc.getDocumentXmlClone();
-  return ['commentRangeStart', 'commentRangeEnd', 'commentReference']
-    .reduce((sum, name) => sum + documentXml.getElementsByTagNameNS(OOXML.W_NS, name).length, 0);
-}
+// (#2085). The save report names the parts that changed (#1704): the side
+// parts, and each part whose text had a mark, such as the main document, the
+// footnotes or a header (#2087). A reply can have no mark at all (#1353).
 
 export async function deleteComment(
   manager: SessionManager,
@@ -41,22 +35,20 @@ export async function deleteComment(
       const mutate = (doc: DocxDocument, activeCtx: RevisionContext | undefined) =>
         doc.deleteComment({ commentId: params.comment_id! }, activeCtx);
 
-      const revisionPreflight = await preflightAiRevisionMutation(session, ctx, mutate, commentTouchedContext);
+      const revisionPreflight = await preflightAiRevisionMutation(session, ctx, async (doc, activeCtx) => {
+        await mutate(doc, activeCtx);
+      }, commentTouchedContext);
       if (revisionPreflight.blocked) return revisionPreflight.blocked;
 
-      const marksBefore = countCommentMarks(session.doc);
-
-      await mutate(session.doc, ctx);
-
-      const marked = countCommentMarks(session.doc) < marksBefore;
+      const { partsWithMarks } = await mutate(session.doc, ctx);
       const paths = session.doc.getPartPaths();
 
       manager.markEdited(session);
       manager.recordNonRevisionChange(session, {
         tool: 'delete_comment',
-        parts: deleteCommentNonRevisionParts(session.doc, marked),
-        description: `Comment ${params.comment_id} and its threaded replies removed from comment side parts (${partFileNames(paths.comments, paths.commentsExtended)})${marked
-          ? `, and their marks from ${paths.document}. This is not a tracked change.`
+        parts: deleteCommentNonRevisionParts(session.doc, partsWithMarks),
+        description: `Comment ${params.comment_id} and its threaded replies removed from comment side parts (${partFileNames(paths.comments, paths.commentsExtended)})${partsWithMarks.length > 0
+          ? `, and their marks from ${partsWithMarks.join(', ')}. This is not a tracked change.`
           : `. They had no marks in ${paths.document}, which is unchanged.`}`,
       });
       return ok(mergeSessionResolutionMetadata({

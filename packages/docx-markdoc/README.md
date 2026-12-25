@@ -651,7 +651,8 @@ classifiers, and content-specific remediation remain application concerns and
 are intentionally not ported.
 
 Leading or trailing spaces in operative text must be written as `&#32;` because
-Markdown treats ordinary boundary spaces as syntax. The importer does this
+Markdown treats boundary spaces as syntax. The same goes for other white space:
+write a no-break space there as `&#160;`. The importer does this
 automatically, including escaping literal `&` first, so import and replay remain
 exact. Ordinary interior spaces stay ordinary and readable.
 
