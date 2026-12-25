@@ -242,6 +242,9 @@ tools, you have nothing to change.
   as inserted. Before, the new address stayed after Reject All, and nothing
   said so. A link that only got a new id on save no longer makes a comment
   appear twice. (#2088)
+- `compare`: when a comment changed, its unchanged replies stay with it on
+  Reject All. Before, only the new comment had them, and Reject All removed
+  them. (#2088)
 - `compare` now finds footnotes, endnotes and comments that a document keeps
   at another path than Word does (`word/footnotes.xml` and so on). Before,
   an edit to such a note was neither tracked nor listed. The redline has the

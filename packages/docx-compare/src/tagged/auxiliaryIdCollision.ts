@@ -248,6 +248,35 @@ function sameComment(
   return written(original, originalRelationships) === written(revised, revisedRelationships);
 }
 
+/** The comment that each reply answers, by `w:id`, from the rows of commentsExtended.xml. */
+async function readCommentParents(archive: DocxArchive, comments: ReadonlyMap<string, Element>): Promise<Map<string, string>> {
+  const idByParaId = new Map<string, string>();
+  for (const [id, comment] of comments) {
+    for (const paragraph of Array.from(comment.getElementsByTagName('w:p'))) {
+      const paraId = paragraph.getAttribute('w14:paraId');
+      if (paraId) idByParaId.set(normalizeParaId(paraId), id);
+    }
+  }
+  const parents = new Map<string, string>();
+  const xml = await archive.getFile('word/commentsExtended.xml');
+  for (const row of xml ? Array.from(parseXml(xml).getElementsByTagName('w15:commentEx')) : []) {
+    const [reply, parent] = ['w15:paraId', 'w15:paraIdParent'].map((name) =>
+      idByParaId.get(normalizeParaId(row.getAttribute(name) ?? '')));
+    if (reply !== undefined && parent !== undefined) parents.set(reply, parent);
+  }
+  return parents;
+}
+
+/** Whether `id` is a reply to one of `comments`, directly or through other replies. */
+function answersOneOf(comments: ReadonlySet<string>, id: string, parents: ReadonlyMap<string, string>): boolean {
+  const seen = new Set([id]);
+  for (let parent = parents.get(id); parent !== undefined && !seen.has(parent); parent = parents.get(parent)) {
+    if (comments.has(parent)) return true;
+    seen.add(parent);
+  }
+  return false;
+}
+
 /** Whether a note anchors any comment whose definition differs between the sides. */
 function bindsAnyComment(entry: Element, commentIds: Set<string>): boolean {
   if (commentIds.size === 0) return false;
@@ -413,7 +442,20 @@ export async function renumberCollidingAuxiliaryIds(
       }
       collidingIds.push(id);
     }
-    if (descriptor.label === 'comment') for (const id of collidingIds) collidingCommentIds.add(id);
+    if (descriptor.label === 'comment' && collidingIds.length > 0) {
+      // A comment that changed is in the redline twice. So are its replies, as
+      // one reply cannot belong to both: Reject All would remove it.
+      const changed = new Set(collidingIds);
+      const parents = await Promise.all([
+        readCommentParents(originalArchive, originalParsed.entries),
+        readCommentParents(revisedArchive, revisedParsed.entries),
+      ]);
+      for (const id of revisedParsed.entries.keys()) {
+        if (changed.has(id) || !originalParsed.entries.has(id)) continue;
+        if (parents.some((parentOf) => answersOneOf(changed, id, parentOf))) collidingIds.push(id);
+      }
+      for (const id of collidingIds) collidingCommentIds.add(id);
+    }
     if (collidingIds.length > 0) plans.push({ descriptor, collidingIds });
   }
   if (plans.length === 0) return [];
