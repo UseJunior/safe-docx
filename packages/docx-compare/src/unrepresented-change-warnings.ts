@@ -128,7 +128,14 @@ function buildingBlockWarning(change: UnrepresentedChange): string {
 /** The warning for a deleted or changed reply to a comment (`comment` scope, #2109). */
 function commentWarning(change: UnrepresentedChange): string {
   const { comment } = change;
-  return `Unrepresented change: the revised document no longer has the reply${comment ? ` "${comment.text}" by ${comment.author || 'an unnamed author'}` : ''} to a comment. ` +
+  const text = comment && comment.text.length > 80 ? `${comment.text.slice(0, 79)}…` : comment?.text;
+  const reply = `reply${comment ? ` "${text}" by ${comment.author || 'an unnamed author'}` : ''} to a comment`;
+  if (change.kind === 'changed') {
+    return `Unrepresented change: the ${reply} stands at another place in the revised document. ` +
+      'The redline has it twice, because Word would remove the whole thread with a tracked deletion of the first. ' +
+      'Accept All keeps both. Delete one of them manually.';
+  }
+  return `Unrepresented change: the revised document no longer has the ${reply}. ` +
     'The redline keeps it without a tracked deletion, because Word would remove the whole thread with it. ' +
     'Accept All keeps it too. If its text changed, the new reply is tracked as added. Delete the old reply manually.';
 }

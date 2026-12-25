@@ -93,8 +93,8 @@ section, and the redline carries the revised side's version of that content
 untracked.
 
 Replies to comments: when the revised document no longer has a reply, but
-still has the comment that started the thread, the redline keeps the reply and
-lists it with scope `comment`. Accept All keeps it too. A changed reply is
+still has the comment that started the thread, the redline keeps the reply
+next to that comment and lists it with scope `comment`. Accept All keeps it too. A changed reply is
 listed the same way, and its new text is tracked as an added reply. Word has
 no tracked form for deleting one reply: with one, Accept All in Word would
 remove the whole thread
