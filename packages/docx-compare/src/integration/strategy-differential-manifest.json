@@ -5015,9 +5015,9 @@
     {
       "fixture": {
         "id": "synthetic/ancillary-definitions",
-        "pairSha256": "9e6d34e0cf5e498fd978c8f8bbfc2a7b7fe6edd3e3a5fefd7b04555d46b28e93",
-        "originalSha256": "7a863cea39d679229b7c1e90f6393a0d1725e63bc3f9c077cf31bcf85a81adf1",
-        "revisedSha256": "04867f7bfd47eafa78825cbdb12ba0e3d207f72f3d13dffe2ed2cf5e8acdcfaf",
+        "pairSha256": "adfc5553eff1f105bed89aefc32ff4ba11a1546012d111ddca9585cd448bceb2",
+        "originalSha256": "914c80d9a4a0bfe116e9778befac71ffa88b570b16431adc21c63f0965b44b9a",
+        "revisedSha256": "dc0f5e42c41e0e5367b428dfa44cbf3ddba5500fd9d059fae905906b365bc1fc",
         "capabilityTags": [
           "auxiliary-definitions",
           "bookmarks",
@@ -5062,8 +5062,8 @@
         "packageParts": [
           {
             "path": "[Content_Types].xml",
-            "bytes": 1020,
-            "sha256": "f93fd8a60f7da86c799a2b981765a891848dc15d9f8aa1a390168adadba2f73c",
+            "bytes": 1098,
+            "sha256": "c2b11e0a9e4fb781875692727515decd9be4d73a4016508df4112203fad2654e",
             "kind": "xml"
           },
           {
