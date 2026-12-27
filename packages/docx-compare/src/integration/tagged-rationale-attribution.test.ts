@@ -7,12 +7,8 @@
  */
 
 import JSZip from 'jszip';
-import {
-  addTrackedRangeComments,
-  buildSyntheticDocx,
-  DocxDocument,
-  parseXml,
-} from '@usejunior/docx-core';
+import { addTrackedRangeComments, DocxDocument, parseXml } from '@usejunior/docx-core';
+import { buildSyntheticDocx } from '@usejunior/docx-core/testing';
 import { describe, expect, test } from 'vitest';
 import { compareDocumentsAtomizer } from '../tagged/pipeline.js';
 

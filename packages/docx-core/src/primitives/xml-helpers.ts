@@ -58,10 +58,3 @@ export function getFirstChild(parent: Element | Document, ns: string, localName:
   }
   return null;
 }
-
-/**
- * Return the first descendant element matching tag name, or null.
- */
-export function findChild(parent: Element | Document, tagName: string): Element | null {
-  return parent.getElementsByTagName(tagName).item(0) as Element | null;
-}

@@ -436,7 +436,7 @@ reader('LibreOffice table-row projections on a real document', () => {
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
   // @conformance ECMA-376 edition 5, Part 1 § 17.4.17
   test('accepts and rejects an edited row beside an inserted row in the NVCA investors rights agreement', async () => {
-    const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
+    const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
     const corpus = process.env[REAL_CORPUS_ENV];
     const sourcePath = corpus ? join(corpus, 'nvca-investors-rights-agreement', 'source.docx') : '';
     expect(existsSync(sourcePath), `${REAL_CORPUS_ENV} must hold the NVCA corpus`).toBe(true);

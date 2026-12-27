@@ -5,6 +5,7 @@ import { currentTimeBudget } from '../timeBudget.js';
 import { isReservedNoteEntry } from './reservedNoteEntry.js';
 import { rethrowIfAborting } from '../errors.js';
 import { removeWordSaveMarkers, WORD_SAVE_MARKER_NAMES } from './wordSaveMarkers.js';
+import { leadsToPackagePart } from './relationshipTarget.js';
 
 const W = OOXML.W_NS;
 const serializer = new XMLSerializer();
@@ -29,7 +30,7 @@ const PACKAGE_RELATIONSHIPS = 'http://schemas.openxmlformats.org/package/2006/re
 /**
  * The definition content whose meaning is fully carried by the note itself:
  * paragraphs and runs with their properties, text and simple run atoms, and
- * hyperlinks to an external target. Anything else (comment anchors, fields,
+ * hyperlinks to an external target or a bookmark. Anything else (comment anchors, fields,
  * bookmarks or internal hyperlink anchors, nested notes, drawings, content
  * controls, extension markup) can depend on another part or on names that
  * later collision handling rewrites, so a definition holding it is never
@@ -45,12 +46,12 @@ let neverMatchingSerial = 0;
 
 /**
  * A definition's identity apart from its own `w:id`, or a key that matches
- * nothing when identity cannot be shown from the note alone. An external
- * hyperlink's `r:id` resolves through each package's own note relationships,
- * so the key carries the URL: the same raw XML pointing at a different URL is
- * a changed note.
+ * nothing when identity cannot be shown from the note alone. A hyperlink's
+ * `r:id` resolves through each package's own note relationships, so the key
+ * carries the URL or bookmark: the same raw XML pointing elsewhere is a
+ * changed note.
  */
-function definitionKey(entry: Element, relationships: Map<string, { key: string; external: boolean }>): string {
+function definitionKey(entry: Element, relationships: Map<string, { key: string; leadsToPart: boolean }>): string {
   const copy = entry.cloneNode(true) as Element;
   copy.removeAttributeNS(W, 'id');
   const resolved: string[] = [];
@@ -68,7 +69,7 @@ function definitionKey(entry: Element, relationships: Map<string, { key: string;
         if (attribute.namespaceURI === W && ['anchor', 'docLocation'].includes(attribute.localName)) comparable = false;
         if (attribute.namespaceURI !== R) continue;
         const target = relationships.get(attribute.value);
-        if (!target?.external) comparable = false;
+        if (!target || target.leadsToPart) comparable = false;
         else resolved.push(target.key);
       }
       visit(node);
@@ -80,16 +81,16 @@ function definitionKey(entry: Element, relationships: Map<string, { key: string;
   return JSON.stringify([serializer.serializeToString(copy), resolved]);
 }
 
-async function readRelationships(archive: DocxArchive, kind: NoteKind): Promise<Map<string, { key: string; external: boolean }> | undefined> {
+async function readRelationships(archive: DocxArchive, kind: NoteKind): Promise<Map<string, { key: string; leadsToPart: boolean }> | undefined> {
   const xml = await archive.getFile(`word/_rels/${kind}s.xml.rels`);
-  const relationships = new Map<string, { key: string; external: boolean }>();
+  const relationships = new Map<string, { key: string; leadsToPart: boolean }>();
   if (!xml) return relationships;
   let document: Document;
   try { document = parseXml(xml); } catch (error) { rethrowIfAborting(error); return; }
   for (const relationship of Array.from(document.getElementsByTagNameNS(PACKAGE_RELATIONSHIPS, 'Relationship'))) {
     relationships.set(relationship.getAttribute('Id') ?? '', {
       key: JSON.stringify([relationship.getAttribute('Type'), relationship.getAttribute('Target')]),
-      external: relationship.getAttribute('TargetMode') === 'External',
+      leadsToPart: leadsToPackagePart(relationship.getAttribute('Target') ?? '', relationship.getAttribute('TargetMode')),
     });
   }
   return relationships;
@@ -161,6 +162,72 @@ function alignByKey(left: string[], right: string[]): Array<[number, number]> {
     }
   }
   return pairs;
+}
+
+/**
+ * Move an original note off an identifier the revised document reserves.
+ *
+ * Word gives the continuation notice an ordinary identifier, often 1, which
+ * the other document may use for a cited note. The redline has one notes part.
+ * The reserved entry has to keep its identifier there, because settings.xml
+ * names it, so a deleted citation of the original note would lead to the
+ * notice, and the text of the note would be in the redline nowhere. The
+ * original note and its citations take an identifier neither document uses.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.11.14
+ * @conformance ECMA-376 edition 5, Part 1 § 17.11.7
+ * @conformance ECMA-376 edition 5, Part 1 § 17.18.33
+ * @see https://github.com/UseJunior/safe-docx/issues/1666
+ */
+export async function moveNotesOffReservedIds(
+  originalArchive: DocxArchive,
+  revisedArchive: DocxArchive,
+): Promise<void> {
+  const idOf = (element: Element) => canonicalNoteId(element.getAttributeNS(W, 'id') ?? '');
+  for (const kind of ['footnote', 'endnote'] as const) {
+    const part = `word/${kind}s.xml`;
+    const [originalXml, revisedXml] = await Promise.all([originalArchive.getFile(part), revisedArchive.getFile(part)]);
+    if (!originalXml || !revisedXml) continue;
+    const entriesOf = (notes: Document) => Array.from(notes.getElementsByTagNameNS(W, kind));
+    const stories = new Map<string, Document>();
+    try {
+      const original = parseXml(originalXml);
+      const revisedEntries = entriesOf(parseXml(revisedXml));
+      const reserved = new Set(revisedEntries.filter(isReservedNoteEntry).map(idOf));
+      const colliding = entriesOf(original).filter((entry) => {
+        const id = idOf(entry);
+        return id !== undefined && !isReservedNoteEntry(entry) && reserved.has(id);
+      });
+      if (colliding.length === 0) continue;
+      stories.set(part, original);
+      for (const path of originalArchive.listFiles()) {
+        if (path === part || !/^word\/[^/]+\.xml$/u.test(path)) continue;
+        const xml = await originalArchive.getFile(path);
+        if (xml?.includes(`${kind}Reference`)) stories.set(path, parseXml(xml));
+      }
+      const citations = [...stories.values()].flatMap((story) =>
+        Array.from(story.getElementsByTagNameNS(W, `${kind}Reference`)));
+      let next = 1n;
+      for (const element of [...entriesOf(original), ...revisedEntries, ...citations]) {
+        const id = idOf(element);
+        if (id !== undefined && BigInt(id) >= next) next = BigInt(id) + 1n;
+      }
+      const moved = new Map<string, string>();
+      for (const entry of colliding) {
+        const id = idOf(entry)!;
+        if (!moved.has(id)) moved.set(id, (next++).toString());
+        entry.setAttributeNS(W, 'w:id', moved.get(id)!);
+      }
+      for (const citation of citations) {
+        const target = moved.get(idOf(citation) ?? '');
+        if (target !== undefined) citation.setAttributeNS(W, 'w:id', target);
+      }
+    } catch (error) {
+      rethrowIfAborting(error);
+      continue; // The publication check refuses a citation this leaves on a reserved entry.
+    }
+    for (const [path, story] of stories) originalArchive.setFile(path, serializer.serializeToString(story));
+  }
 }
 
 /**

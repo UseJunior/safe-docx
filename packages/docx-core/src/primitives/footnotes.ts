@@ -10,7 +10,7 @@ import { OOXML, W } from './namespaces.js';
 import { parseXml, serializeXml } from './xml.js';
 import { DocxZip } from './zip.js';
 import { buildParagraphIndex } from './paragraph-index.js';
-import { splitRunAtVisibleOffset } from './text.js';
+import { getDirectContentElements, splitRunAtVisibleOffset } from './text.js';
 import { getParagraphBookmarkId } from './bookmarks.js';
 import { findUniqueSubstringMatch } from './matching.js';
 import { childElements, isW } from './dom-helpers.js';
@@ -23,6 +23,8 @@ import {
   type ThemeModel,
 } from './styles.js';
 import { emitFormattingTags, mergeAdjacentTags, type AnnotatedRun } from './formatting_tags.js';
+import { assertParagraphAcceptsReference, findTextOnlyControlInParagraph, refuseReference } from './text_only_control.js';
+import { isMarkRun, isolateReferenceRun, plainRunText } from './reference_run.js';
 import { ensureExternalHyperlinkRelationships } from './relationships.js';
 import { findRelatedPartPathInRelationships, partCreationPath, relationshipTargetFrom, resolveDocxPartPaths, type DocxPartPaths } from './part-paths.js';
 import {
@@ -444,8 +446,8 @@ function extractFootnoteText(footnoteEl: Element): string {
  *
  * The flattened `text` intentionally reproduces {@link extractFootnoteText}'s
  * historical behavior byte-for-byte: `w:t` content concatenated, `w:tab`/`w:br`
- * ignored, and runs carrying a `w:footnoteRef` marker (the auto-number glyph)
- * skipped so the footnote number never leaks into the body text. The reserved
+ * ignored, and a run that holds the `w:footnoteRef` marker (the auto-number
+ * glyph) and at most blanks skipped, so neither leaks into the body text. The reserved
  * separator paragraphs are filtered out by the caller (`isReservedFootnote`).
  */
 function extractFootnoteParagraphs(
@@ -467,15 +469,11 @@ function extractFootnoteParagraphs(
 
     for (let ri = 0; ri < runs.length; ri++) {
       const run = runs.item(ri) as Element;
-      // Skip runs that contain footnoteRef (the auto-number glyph, not body text).
-      if (run.getElementsByTagNameNS(OOXML.W_NS, W.footnoteRef).length > 0) continue;
+      // Skip the auto-number glyph, which is not body text.
+      if (isMarkRun(run, W.footnoteRef)) continue;
 
       // Flattened text mirrors extractFootnoteText: only w:t content.
-      let runText = '';
-      const ts = run.getElementsByTagNameNS(OOXML.W_NS, W.t);
-      for (let ti = 0; ti < ts.length; ti++) {
-        runText += (ts.item(ti) as Element).textContent ?? '';
-      }
+      const runText = plainRunText(run);
       if (!runText) continue;
       textParts.push(runText);
 
@@ -536,6 +534,7 @@ export async function addFootnote(
   if (afterText !== undefined && visibleOffset !== undefined) {
     throw new Error('afterText and visibleOffset are mutually exclusive footnote anchors');
   }
+  assertParagraphAcceptsReference(paragraphEl);
 
   // Load or bootstrap footnotes.xml
   const footnotesXml = await zip.readText(partPaths.footnotes);
@@ -608,6 +607,17 @@ function insertFootnoteReference(
     const run = runs[i]!;
     const runEnd = pos + run.visibleText.length;
 
+    const control = insertOffset <= runEnd ? findTextOnlyControlInParagraph(run.element) : null;
+    if (control) {
+      const isInControl = (other: typeof run | undefined) =>
+        other !== undefined && findTextOnlyControlInParagraph(other.element) === control;
+      const textBefore = insertOffset > pos || isInControl(runs[i - 1]);
+      const textAfter = insertOffset < runEnd || isInControl(runs[i + 1]);
+      if (textBefore && textAfter) refuseReference(control, 'The requested place is in the middle of its text.');
+      control.parentNode!.insertBefore(refAnchor, textBefore ? control.nextSibling : control);
+      return;
+    }
+
     if (insertOffset <= pos) {
       // Insert before this run
       const parent = run.element.parentNode!;
@@ -653,19 +663,8 @@ function splitRunAndInsertReference(
   parent.insertBefore(referenceNode, right);
 
   // Clean up empty runs
-  if (!hasVisibleContent(left)) left.parentNode?.removeChild(left);
-  if (!hasVisibleContent(right)) right.parentNode?.removeChild(right);
-}
-
-function hasVisibleContent(run: Element): boolean {
-  for (const child of Array.from(run.childNodes)) {
-    if (child.nodeType !== 1) continue;
-    const el = child as Element;
-    if (el.namespaceURI !== OOXML.W_NS) continue;
-    if (el.localName === W.rPr) continue;
-    return true;
-  }
-  return false;
+  if (getDirectContentElements(left).length === 0) left.parentNode?.removeChild(left);
+  if (getDirectContentElements(right).length === 0) right.parentNode?.removeChild(right);
 }
 
 function addFootnoteElement(
@@ -925,7 +924,7 @@ export async function deleteFootnote(
     run.removeChild(ref);
 
     // If the run is now empty (no visible content), remove it
-    if (!hasVisibleContent(run)) {
+    if (getDirectContentElements(run).length === 0) {
       run.parentNode?.removeChild(run);
     }
   }
@@ -1011,8 +1010,10 @@ function wrapFootnoteParagraphTextRuns(
 }
 
 /**
- * Collect every `<w:r>` descendant of the paragraph that does NOT contain a
- * `footnoteRef` marker, grouped by immediate parent in document order. The
+ * Collect every `<w:r>` descendant of the paragraph except the one that holds
+ * the `footnoteRef` marker, grouped by immediate parent in document order. Text
+ * that shares a run with the marker first gets a run of its own (#2080). A
+ * group ends at the marker, so text before it stays before it. The
  * traversal intentionally crosses `<w:ins>` / `<w:del>` wrappers so footnote
  * text already carrying revision history (third-party documents or prior
  * tracked edits in the same session) is still captured by
@@ -1020,15 +1021,23 @@ function wrapFootnoteParagraphTextRuns(
  * containers so linked text is captured without being detached from its link.
  */
 function collectFootnoteTextRunGroups(paragraph: Element): Array<{ parent: Element; runs: Element[] }> {
+  for (const mark of Array.from(paragraph.getElementsByTagNameNS(OOXML.W_NS, W.footnoteRef))) {
+    const run = mark.parentNode as Element;
+    if (isW(run, W.r) && !isMarkRun(run, W.footnoteRef)) isolateReferenceRun(run, mark);
+  }
+
   const groups: Array<{ parent: Element; runs: Element[] }> = [];
+  let open: { parent: Element; runs: Element[] } | null = null;
 
   function visit(parent: Element): void {
     for (const child of childElements(parent)) {
       if (isW(child, W.r)) {
-        if (runContainsFootnoteRef(child)) continue;
-        const last = groups[groups.length - 1];
-        if (last && last.parent === parent) last.runs.push(child);
-        else groups.push({ parent, runs: [child] });
+        if (runContainsFootnoteRef(child)) {
+          open = null;
+          continue;
+        }
+        if (open?.parent === parent) open.runs.push(child);
+        else groups.push(open = { parent, runs: [child] });
         continue;
       }
       if (isW(child, 'ins') || isW(child, 'del') || isW(child, W.hyperlink)) {
@@ -1057,83 +1066,4 @@ function cleanupEmptyRunContainers(element: Element): void {
     cleanupEmptyRunContainers(child);
     if (childElements(child).length === 0) element.removeChild(child);
   }
-}
-
-function isolateReferenceRun(run: Element, ref: Element): Element {
-  if (canWrapRunAsIs(run, ref)) {
-    return run;
-  }
-
-  const parent = run.parentNode;
-  const doc = run.ownerDocument;
-  if (!parent || !doc) {
-    throw new Error('Footnote reference run is detached');
-  }
-
-  const beforeNodes: Node[] = [];
-  const afterNodes: Node[] = [];
-  let seenRef = false;
-
-  for (const child of Array.from(run.childNodes)) {
-    if (child === ref) {
-      seenRef = true;
-      continue;
-    }
-    if (child.nodeType === 1 && isW(child as Element, W.rPr)) {
-      continue;
-    }
-    if (seenRef) {
-      afterNodes.push(child);
-    } else {
-      beforeNodes.push(child);
-    }
-  }
-
-  const beforeRun = beforeNodes.length > 0 ? cloneRunShell(run) : null;
-  const referenceRun = cloneRunShell(run);
-  const afterRun = afterNodes.length > 0 ? cloneRunShell(run) : null;
-
-  if (beforeRun) {
-    parent.insertBefore(beforeRun, run);
-    for (const child of beforeNodes) {
-      beforeRun.appendChild(child);
-    }
-  }
-
-  parent.insertBefore(referenceRun, run);
-  run.removeChild(ref);
-  referenceRun.appendChild(ref);
-
-  if (afterRun) {
-    parent.insertBefore(afterRun, run);
-    for (const child of afterNodes) {
-      afterRun.appendChild(child);
-    }
-  }
-
-  parent.removeChild(run);
-  return referenceRun;
-}
-
-function canWrapRunAsIs(run: Element, ref: Element): boolean {
-  for (const child of childElements(run)) {
-    if (child === ref) continue;
-    if (isW(child, W.rPr)) continue;
-    return false;
-  }
-  return true;
-}
-
-function cloneRunShell(run: Element): Element {
-  const doc = run.ownerDocument;
-  if (!doc) throw new Error('Run has no ownerDocument');
-
-  const clone = doc.createElementNS(OOXML.W_NS, 'w:r');
-  for (const child of childElements(run)) {
-    if (isW(child, W.rPr)) {
-      clone.appendChild(child.cloneNode(true));
-      break;
-    }
-  }
-  return clone;
 }

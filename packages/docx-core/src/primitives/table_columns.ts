@@ -12,7 +12,6 @@ import {
   setTableAttr as setAttr,
   tableAttr as attr,
   tableEditTarget as target,
-  type TableEditDetail,
   type WidthUpdate,
 } from './table_edit_common.js';
 import { removeOrphanedRangeEndpointsForSubtree } from './table_rows.js';
@@ -28,7 +27,6 @@ export type InsertTableColumnParams = {
 export type DeleteTableColumnParams = { anchorParagraphId: string; columnIndex: number };
 export type InsertTableColumnResult = { gridColumns: number; cellParagraphIds: string[] };
 export type DeleteTableColumnResult = { gridColumns: number; deleted: true };
-export type TableColumnEditDetail = TableEditDetail;
 
 /**
  * Insert a clean logical table-grid column, leaving source XML untouched on failure.

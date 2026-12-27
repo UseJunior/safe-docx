@@ -5,11 +5,10 @@ import { compareDocuments } from '../index.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 
 /**
- * Move detection only relocates content the in-order alignment leaves
- * unpaired, and only when both sides resemble each other as spans (#1498).
- * In-place edits of a sequence whose order is unchanged produce no moves.
- * Verbatim text relocated between paired paragraphs is still a move: that
- * exact pass is unchanged and pinned by paragraphMoveReview.test.ts.
+ * In-place edits of a sequence whose order is unchanged produce no moves
+ * (#1498). Only unchanged content is a move (#2019, editedMove.test.ts);
+ * verbatim text relocated between paired paragraphs is one too, pinned by
+ * paragraphMoveReview.test.ts.
  */
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -136,13 +135,13 @@ describe('genuine moves are still detected (#1498 positive controls)', () => {
     expect(texts(rejectAllChanges(result.xml))).toEqual(base);
   });
 
-  test('a moved paragraph with a small edit is a move', async () => {
+  test('a moved paragraph with a small edit is a deletion and an insertion (#2019)', async () => {
     const edited = LONG_B.replace('any amount', 'any unpaid amount');
     const base = [LONG_A, LONG_B, LONG_C, LONG_D];
     const revised = [LONG_A, LONG_C, LONG_D, edited];
     const result = await compareParagraphs(paragraphs(base), paragraphs(revised));
-    expect(result.moveFrom).toBeGreaterThan(0);
-    expect(result.moveTo).toBeGreaterThan(0);
+    expect(result.moveFrom + result.moveTo).toBe(0);
+    expect(result.stats.moves).toBe(0);
     expect(texts(acceptAllChanges(result.xml))).toEqual(revised);
     expect(texts(rejectAllChanges(result.xml))).toEqual(base);
   });

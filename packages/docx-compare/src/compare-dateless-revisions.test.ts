@@ -15,7 +15,8 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DocxArchive, buildSyntheticDocx, parseXml } from '@usejunior/docx-core';
+import { DocxArchive, parseXml } from '@usejunior/docx-core';
+import { buildSyntheticDocx } from '@usejunior/docx-core/testing';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 import { describe, expect, test } from 'vitest';

@@ -112,7 +112,8 @@ describe('tagged option-to-observable matrix freshness', () => {
       'utf8',
     );
     const nestedLowLevelOptions = new Map<string, string[]>([
-      ['moveDetection', interfaceProperties(coreTypes, 'MoveDetectionSettings')],
+      // The similarity settings docx-core still declares have no effect (#2019).
+      ['moveDetection', ['detectMoves']],
       ['formatDetection', interfaceProperties(coreTypes, 'FormatDetectionSettings')],
       ['numbering', interfaceProperties(numberingIntegration, 'NumberingIntegrationOptions')],
     ]);

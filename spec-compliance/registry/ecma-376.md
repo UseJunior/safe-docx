@@ -858,6 +858,24 @@ other element (statistics, heading pairs, titles of parts) untouched, creates
 a missing part in the strict namespace when the main document relationship is
 strict (§15.2.12.3), and lets generation omit `Application`.
 
+## [ECMA-PART1-17-5-2-6] w:dataBinding XML mapping of a structured document tag
+
+```yaml
+edition: 5
+part: 1
+section: "17.5.2.6"
+url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
+schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_DataBinding
+verifiedBy: packages/docx-core/src/primitives/bound_content_control.ts; packages/docx-core/src/primitives/bound_content_control.test.ts
+```
+
+`w:sdtPr/w:dataBinding` maps a structured document tag to an XML element in a
+custom XML part. When the mapping finds an element, the contents of that
+element replace the run content of the tag. safe-docx refuses a text edit
+inside such a tag, because the bound value would overwrite it. The clause says
+to ignore the mapping on a rich-text tag; Word applies it there, so safe-docx
+refuses those edits as well.
+
 ## [ECMA-PART1-17-5-2-18] w:id structured document tag unique ID
 
 ```yaml
@@ -985,6 +1003,23 @@ verifiedBy: packages/docx-compare/src/tagged/opaquePassthrough.ts; packages/docx
 The pilot retains known and ignorable-extension children under `w:sdtPr` in
 their source order. Retention of unknown extension payload is a metamorphic
 SafeDocX invariant, not an ECMA-376 requirement.
+
+## [ECMA-PART1-17-5-2-44] w:text plain text structured document tag
+
+```yaml
+edition: 5
+part: 1
+section: "17.5.2.44"
+url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
+schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_SdtText
+verifiedBy: packages/docx-core/src/primitives/text_only_control.ts; packages/docx-core/src/primitives/text_only_control.test.ts
+```
+
+`w:sdtPr/w:text` makes a structured document tag a plain text box. Its contents
+may hold only a single run, except for soft line breaks. safe-docx therefore
+puts a comment or footnote reference beside such a tag, or refuses it. Word
+rejects a reference in date, combo box, drop-down list and data-bound tags as
+well, so safe-docx treats those the same way.
 
 ## [ECMA-PART1-17-6-17] w:sectPr document-final section properties
 
@@ -1600,6 +1635,22 @@ Footer parts mirror header parts as `w:ftr` documents (word/footerN.xml);
 "Page X of Y" footers carry complete five-part PAGE/NUMPAGES fields with
 cached results.
 
+## [ECMA-PART1-11-3-2] Comments part located through the main document
+
+```yaml
+edition: 5
+part: 1
+section: "11.3.2"
+url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
+schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:comments
+verifiedBy: packages/docx-compare/src/tagged/conventionalPartPaths.ts; packages/docx-compare/src/tagged/pipeline-notes-at-other-paths.test.ts
+```
+
+Part 1 §11.3.2 makes the document's Comments part the target of an implicit
+relationship from the Main Document part. Comparison finds the part through that
+relationship and brings it to `word/comments.xml` in both inputs first, so
+it is compared whatever its name.
+
 ## [ECMA-PART1-11-3-3] Document Settings part
 
 ```yaml
@@ -1616,6 +1667,38 @@ main document relationship and package content types. The part contains the
 baseline compatibility structure plus conditional even/odd-header and color
 scheme settings. This entry covers part presence and package wiring, not the
 Microsoft-specific meaning of compatibility mode value 15.
+
+## [ECMA-PART1-11-3-4] Endnotes part located through the main document
+
+```yaml
+edition: 5
+part: 1
+section: "11.3.4"
+url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
+schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:endnotes
+verifiedBy: packages/docx-compare/src/tagged/conventionalPartPaths.ts; packages/docx-compare/src/tagged/pipeline-notes-at-other-paths.test.ts
+```
+
+Part 1 §11.3.4 makes the document's Endnotes part the target of an implicit
+relationship from the Main Document part. Comparison finds the part through that
+relationship and brings it to `word/endnotes.xml` in both inputs first, so
+it is compared whatever its name.
+
+## [ECMA-PART1-11-3-7] Footnotes part located through the main document
+
+```yaml
+edition: 5
+part: 1
+section: "11.3.7"
+url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
+schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:footnotes
+verifiedBy: packages/docx-compare/src/tagged/conventionalPartPaths.ts; packages/docx-compare/src/tagged/pipeline-notes-at-other-paths.test.ts
+```
+
+Part 1 §11.3.7 makes the document's Footnotes part the target of an implicit
+relationship from the Main Document part. Comparison finds the part through that
+relationship and brings it to `word/footnotes.xml` in both inputs first, so
+it is compared whatever its name.
 
 ## [ECMA-PART1-11-3-10] Main Document part located through the package relationship
 

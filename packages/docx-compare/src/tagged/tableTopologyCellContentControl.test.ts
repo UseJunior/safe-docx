@@ -307,7 +307,7 @@ reader('LibreOffice reads a row replacement beside a cell-level content control 
   // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.32
   test(
     'accepts and rejects every body replacement to the revised and original tables', async () => {
-      const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
+      const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
       const items = await Promise.all(CASES.map(async ([, originalRow, revisedRow]) => {
         const original = await docx(body([originalRow, secondRow]));
         const revised = await docx(body([revisedRow, secondRow], editedIntro));

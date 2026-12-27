@@ -3,10 +3,10 @@ import {
   checkGeneratedPackage,
   type StructuralCheckResult,
   type StructuralCheckOptions,
-  collectFieldStructureIssues,
   parseXml,
   validateBookmarkIntegrity,
 } from '@usejunior/docx-core';
+import { collectFieldStructureIssues } from '@usejunior/docx-core/testing';
 import {
   REVISION_ID_ELEMENT_NAMES,
   REVISION_RANGE_ELEMENT_NAMES,

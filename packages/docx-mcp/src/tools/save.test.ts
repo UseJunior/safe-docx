@@ -13,7 +13,8 @@ import {
   createTrackedTempDir,
 } from '../testing/session-test-utils.js';
 import { makeDocxWithDocumentXml } from '../testing/docx_test_utils.js';
-import { buildDocxFromParts, DocxZip, parseXml } from '@usejunior/docx-core';
+import { DocxZip, parseXml } from '@usejunior/docx-core';
+import { buildDocxFromParts } from '@usejunior/docx-core/testing';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 

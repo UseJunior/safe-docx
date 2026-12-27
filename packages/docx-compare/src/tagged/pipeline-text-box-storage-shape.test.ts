@@ -732,7 +732,7 @@ reader('LibreOffice reads a re-stored, edited text box as the source text (#1383
   // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.22
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5
   test('accepts to the revised box text and rejects to the original, body and footer', async () => {
-    const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
+    const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
     // Which copy of a twin LibreOffice renders: Choice and Fallback disagree here.
     const probe = await bodyPackage(
       '<w:r><mc:AlternateContent><mc:Choice Requires="wps">' + drawingMl('choice copy') +

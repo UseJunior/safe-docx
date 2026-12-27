@@ -1,10 +1,17 @@
 {
   "name": "@usejunior/google-docs-core",
-  "version": "0.29.0",
+  "version": "0.30.0",
   "description": "Google Docs core library: read, write, and anchor management via Google Docs API",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
   "scripts": {
     "clean:dist": "node -e \"const { rmSync } = require('node:fs'); rmSync('dist', { recursive: true, force: true });\"",
     "build": "npm run clean:dist && tsc -p tsconfig.build.json",
@@ -40,6 +47,7 @@
   },
   "files": [
     "dist",
+    "!dist/.tsbuildinfo",
     "NOTICE"
   ],
   "keywords": [

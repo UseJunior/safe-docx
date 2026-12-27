@@ -89,4 +89,18 @@ describe('content read without run divisions (#1979)', () => {
       expect(read(SHOWN)).not.toBe(read(UNSHOWN));
     }
   });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.4.37
+  // Tables 14 deep exhausted the memory when each level was a string inside the next (#2041).
+  test('the signature of nested tables grows by the same length with every level', () => {
+    const nested = (depth: number, innermost: string): string => {
+      const cell = depth === 0 ? innermost : nested(depth - 1, innermost);
+      return `<w:tbl><w:tr><w:tc>${cell}<w:p/></w:tc></w:tr></w:tbl>`;
+    };
+    const signature = (depth: number, innermost = '<w:p/>'): string =>
+      readingSignature(parseXml(`<w:body xmlns:w="${OOXML.W_NS}">${nested(depth, innermost)}</w:body>`).documentElement as WmlElement);
+    const perLevel = signature(2).length - signature(1).length;
+    expect(signature(10).length - signature(9).length).toBe(perLevel);
+    expect(signature(10, '<w:p><w:r><w:tab/></w:r></w:p>')).not.toBe(signature(10));
+  });
 });

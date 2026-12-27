@@ -3,7 +3,8 @@
  * End-to-end test: create DOCX files with tables, render via document view,
  * and write output files for visual inspection.
  */
-import { DocxDocument, createZipBuffer, renderToon } from '@usejunior/docx-core';
+import { DocxDocument, renderToon } from '@usejunior/docx-core';
+import { createZipBuffer } from '@usejunior/docx-core/testing';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 

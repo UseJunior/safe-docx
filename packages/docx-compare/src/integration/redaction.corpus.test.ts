@@ -22,7 +22,7 @@ const CORPUS_ROOT = process.env[REAL_CORPUS_ENV] ?? '';
 const TIMEOUT_MS = 1_200_000;
 const WINDOW = 24;
 /** The pair whose document text the control plants in an error. */
-const CONTROL_PAIR = 'nvca-ira-2020-to-2021';
+const CONTROL_PAIR = 'nvca-pipe-rra-2024-to-2025';
 
 const refusals = authoredPairs().filter((pair) => pair.expected !== 'success');
 

@@ -17,7 +17,7 @@ import { describe, expect, test } from 'vitest';
 import { DOMParser } from '@xmldom/xmldom';
 import { compareDocuments } from '@usejunior/docx-compare';
 import { DocxArchive } from '../shared/docx/DocxArchive.js';
-import { validateFieldStructure } from '@usejunior/docx-compare';
+import { validateFieldStructure } from '../shared/field-structure.js';
 import {
   acceptAllChanges,
   rejectAllChanges,

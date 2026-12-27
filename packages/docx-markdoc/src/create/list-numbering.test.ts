@@ -3,7 +3,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import JSZip from 'jszip';
 import { describe, expect, test } from 'vitest';
-import { OOXML, computeListLabelForParagraph, parseNumberingXml, parseXml, type NumberingCounters } from '@usejunior/docx-core';
+import { OOXML, parseNumberingXml, parseXml, type NumberingCounters } from '@usejunior/docx-core';
+import { computeListLabelForParagraph } from '@usejunior/docx-core/testing';
 import { createDocumentFromMarkdoc } from './create.js';
 import { lowerCreationMarkdoc } from './lower.js';
 

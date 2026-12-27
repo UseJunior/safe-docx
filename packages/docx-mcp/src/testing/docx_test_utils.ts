@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
-import { DocxArchive, OOXML, WML_STRICT_NS, createZipBuffer, readZipText } from '@usejunior/docx-core';
+import { DocxArchive, OOXML } from '@usejunior/docx-core';
+import { WML_STRICT_NS, createZipBuffer, readZipText } from '@usejunior/docx-core/testing';
 
 function xmlEscape(text: string): string {
   return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');

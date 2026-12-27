@@ -6,20 +6,15 @@ import {
   canonical,
   children,
   mainStoryRelatedPartPath,
-  originalPropertyRecord,
-  rejectedProperties,
+  propertiesDiffer,
   wChild,
-  writeDefinitionRecords,
-  type PendingDefinitionRecord,
-  type PropertySlot,
-  type StyleDefinitionRevisionOptions,
 } from './styleDefinitionRevisions.js';
 
 const W = OOXML.W_NS;
 const NUMBERING_RELATIONSHIP_TYPE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering';
 
-/** CT_Lvl children before `w:pPr`, in schema order; none of them takes a revision record. */
-const LEVEL_UNTRACKED_ORDER = [
+/** CT_Lvl children before `w:pPr`, in schema order. */
+const LEVEL_ELEMENT_ORDER = [
   'start', 'numFmt', 'lvlRestart', 'pStyle', 'isLgl', 'suff', 'lvlText', 'lvlPicBulletId', 'legacy', 'lvlJc',
 ];
 
@@ -28,14 +23,7 @@ const LEVEL_UNTRACKED_ORDER = [
  * `multiLevelType`, `tmpl` and `name` identify a definition or describe it to
  * an editing application; they do not change a rendered label or indent.
  */
-const ABSTRACT_UNTRACKED_ORDER = ['styleLink', 'numStyleLink'];
-
-export interface NumberingDefinitionRevisionResult {
-  document: Buffer;
-  unrepresentedChanges: UnrepresentedChange[];
-  /** Property-change records written into the numbering part's list levels. */
-  recordCount: number;
-}
+const ABSTRACT_ELEMENT_ORDER = ['styleLink', 'numStyleLink'];
 
 /** Elements of `parent` named `localName`, keyed by `attribute`; a duplicated key maps to null. */
 function keyed(parent: Element, localName: string, attribute: string): Map<string, Element | null> {
@@ -56,7 +44,7 @@ function keyed(parent: Element, localName: string, attribute: string): Map<strin
  * A definition without one is paired by `w:abstractNumId` with an original
  * definition that has none either. Anything else (a duplicated id or
  * `w:nsid`, an `w:nsid` the other document does not hold) stays unpaired:
- * no record is written for it, and an instance that binds it is listed as a
+ * its levels are not compared, and an instance that binds it is listed as a
  * changed binding.
  */
 function pairAbstractDefinitions(
@@ -111,42 +99,29 @@ function childValue(parent: Element, localName: string): string | undefined {
   return child ? (child.getAttributeNS(W, 'val') ?? '').trim() : undefined;
 }
 
-/** Insert a level property container where CT_Lvl expects it (`w:pPr` before `w:rPr`, both last). */
-function ensureLevelContainer(level: Element, slot: PropertySlot): Element {
-  const existing = wChild(level, slot.container);
-  if (existing) return existing;
-  const container = level.ownerDocument!.createElementNS(W, `w:${slot.container}`);
-  const before = slot.container === 'pPr' ? wChild(level, 'rPr') : undefined;
-  level.insertBefore(container, before ?? null);
-  return container;
-}
-
 interface Finding {
   kind: UnrepresentedChangeKind;
   detail: Omit<UnrepresentedNumberingChange, 'partPath'>;
 }
 
-/**
- * Compare two paired levels. Differing `w:pPr` / `w:rPr` queue a record;
- * every other differing child is returned to be listed.
- */
-function compareLevels(
-  originalLevel: Element,
-  comparedLevel: Element,
-  comparedDocument: Document,
-  pending: PendingDefinitionRecord[],
-): string[] {
+/** The names of the children in which two paired levels differ, in schema order, extension children last. */
+function compareLevels(originalLevel: Element, comparedLevel: Element): string[] {
   const differing: string[] = [];
-  const known = new Set([...LEVEL_UNTRACKED_ORDER, 'pPr', 'rPr']);
+  const known = new Set([...LEVEL_ELEMENT_ORDER, 'pPr', 'rPr']);
   const extra = new Set<string>();
   for (const level of [originalLevel, comparedLevel]) {
     for (const child of children(level)) {
       if (child.namespaceURI !== W || !known.has(child.localName)) extra.add(`${child.namespaceURI ?? ''}|${child.localName}`);
     }
   }
-  for (const name of LEVEL_UNTRACKED_ORDER) {
+  for (const name of LEVEL_ELEMENT_ORDER) {
     if (canonicalElement(wChild(originalLevel, name)) !== canonicalElement(wChild(comparedLevel, name))) {
       differing.push(`w:${name}`);
+    }
+  }
+  for (const slot of SLOTS) {
+    if (propertiesDiffer(wChild(originalLevel, slot.container), wChild(comparedLevel, slot.container), slot)) {
+      differing.push(`w:${slot.container}`);
     }
   }
   // Extension or unknown children: compared by name, listed by local name.
@@ -157,16 +132,6 @@ function compareLevels(
       .map(canonicalElement).join('');
     if (pick(originalLevel) !== pick(comparedLevel)) differing.push(localName);
   }
-  for (const slot of SLOTS) {
-    const originalProperties = wChild(originalLevel, slot.container);
-    const comparedProperties = wChild(comparedLevel, slot.container);
-    if (rejectedProperties(originalProperties, slot) === rejectedProperties(comparedProperties, slot)) continue;
-    pending.push({
-      host: comparedLevel,
-      slot,
-      source: originalPropertyRecord(comparedDocument, originalProperties, comparedProperties, slot),
-    });
-  }
   return differing;
 }
 
@@ -174,8 +139,6 @@ function compareLevels(
 function compareLevelSets(
   originalHolder: Element,
   comparedHolder: Element,
-  comparedDocument: Document,
-  pending: PendingDefinitionRecord[],
   report: (kind: UnrepresentedChangeKind, ilvl: string | undefined, elements: string[]) => void,
 ): void {
   const originalLevels = keyed(originalHolder, 'lvl', 'ilvl');
@@ -200,7 +163,7 @@ function compareLevelSets(
       }
       continue;
     }
-    const differing = compareLevels(originalLevel, comparedLevel, comparedDocument, pending);
+    const differing = compareLevels(originalLevel, comparedLevel);
     if (differing.length > 0) report('changed', ilvl, differing);
   }
 }
@@ -255,54 +218,49 @@ export async function relocateNumberingChanges(
 }
 
 /**
- * Track the list formatting a numbering definition changes between the two
- * documents, and list what cannot be tracked. The redline is built on the
- * revised package, so its numbering part holds the revised definitions; a
- * numbered paragraph whose list reference is the same on both sides would
- * otherwise show the revised indent and number formatting after Reject All,
- * with nothing in the result saying so.
+ * List what differs in the numbering definitions of the two documents. The
+ * redline is built on the revised package, so its numbering part holds the
+ * revised definitions: a numbered paragraph whose list reference is the same
+ * on both sides shows the revised indent, number format and label text after
+ * Reject All, and this list is what says so.
+ *
+ * No revision is written into the numbering part. The schema allows a
+ * `w:pPrChange` / `w:rPrChange` in a level's `w:pPr` / `w:rPr`, but Word's
+ * Reject All ignores both there and keeps the revised value, and LibreOffice
+ * crashes on a document that holds one (#2035). A record the revised part
+ * already carries is left as it is.
  *
  * Abstract definitions are paired by `w:nsid` (or, for definitions without
  * one, by `w:abstractNumId`; see `pairAbstractDefinitions`), numbering
- * instances by `w:numId`, and levels by `w:ilvl`. For each paired level whose
- * paragraph or number-text run properties differ, the level's `w:pPr` /
- * `w:rPr` gets a `w:pPrChange` / `w:rPrChange` holding the original's
- * properties (the original's own record, with its author, when the current
- * properties are unchanged), so Reject All restores them. Everything else
- * that differs in a definition an instance or numbering style uses has no
- * revision record and is returned as an unrepresented `numbering` change; the
- * redline keeps the revised value for it. An instance whose binding does not
- * lead to the paired definition (rebound, or bound to a definition that could
- * not be paired) is listed as a changed `w:abstractNumId`, and its level
+ * instances by `w:numId`, and levels by `w:ilvl`. Everything that differs in
+ * a definition an instance or numbering style uses is returned as an
+ * unrepresented `numbering` change. An instance whose binding does not lead
+ * to the paired definition (rebound, or bound to a definition that could not
+ * be paired) is listed as a changed `w:abstractNumId`, and its level
  * overrides are not compared.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.9.6
  * @conformance ECMA-376 edition 5, Part 1 § 17.9.22
- * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
- * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
  * @see https://github.com/UseJunior/safe-docx/issues/1644
+ * @see https://github.com/UseJunior/safe-docx/issues/2035
  */
-export async function trackNumberingDefinitionChanges(
+export async function listNumberingDefinitionChanges(
   original: Buffer,
   compared: Buffer,
-  options: StyleDefinitionRevisionOptions,
-): Promise<NumberingDefinitionRevisionResult> {
-  const unchanged = { document: compared, unrepresentedChanges: [], recordCount: 0 };
+): Promise<UnrepresentedChange[]> {
   const originalArchive = await DocxArchive.load(original);
   const comparedArchive = await DocxArchive.load(compared);
   const originalPath = await mainStoryRelatedPartPath(originalArchive, NUMBERING_RELATIONSHIP_TYPE);
   const comparedPath = await mainStoryRelatedPartPath(comparedArchive, NUMBERING_RELATIONSHIP_TYPE);
-  if (!originalPath || !comparedPath) return unchanged;
+  if (!originalPath || !comparedPath) return [];
   const originalXml = await originalArchive.getFile(originalPath);
   const comparedXml = await comparedArchive.getFile(comparedPath);
-  if (originalXml === null || comparedXml === null || originalXml === comparedXml) return unchanged;
+  if (originalXml === null || comparedXml === null || originalXml === comparedXml) return [];
   const originalRoot = parseXml(originalXml).documentElement;
-  const comparedDocument = parseXml(comparedXml);
-  const comparedRoot = comparedDocument.documentElement;
+  const comparedRoot = parseXml(comparedXml).documentElement;
   const isNumbering = (root: Element) => root.namespaceURI === W && root.localName === 'numbering';
-  if (!isNumbering(originalRoot) || !isNumbering(comparedRoot)) return unchanged;
+  if (!isNumbering(originalRoot) || !isNumbering(comparedRoot)) return [];
 
-  const pending: PendingDefinitionRecord[] = [];
   const findings: Finding[] = [];
 
   const originalAbstracts = keyed(originalRoot, 'abstractNum', 'abstractNumId');
@@ -311,10 +269,12 @@ export async function trackNumberingDefinitionChanges(
   const comparedNums = keyed(comparedRoot, 'num', 'numId');
   // An abstract definition is in use when an instance binds it or a numbering
   // style links to it; a difference in an unused definition changes nothing a
-  // reader sees, so it is recorded (when it can be) but not listed.
+  // reader sees, so it is not listed.
+  // Every instance counts here, one with a repeated `w:numId` included.
   const used = new Set<string>();
-  for (const num of comparedNums.values()) {
-    const bound = num ? childValue(num, 'abstractNumId') : undefined;
+  for (const num of children(comparedRoot)) {
+    if (num.namespaceURI !== W || num.localName !== 'num') continue;
+    const bound = childValue(num, 'abstractNumId');
     if (bound !== undefined) used.add(bound);
   }
   for (const [abstractNumId, abstract] of comparedAbstracts) {
@@ -331,11 +291,11 @@ export async function trackNumberingDefinitionChanges(
         findings.push({ kind, detail: { definition: 'abstractNum', abstractNumId: comparedId, ...(ilvl === undefined ? {} : { ilvl }), elements } });
       }
     };
-    const differing = ABSTRACT_UNTRACKED_ORDER.filter((name) =>
+    const differing = ABSTRACT_ELEMENT_ORDER.filter((name) =>
       canonicalElement(wChild(originalAbstract, name)) !== canonicalElement(wChild(comparedAbstract, name)))
       .map((name) => `w:${name}`);
     if (differing.length > 0) report('changed', undefined, differing);
-    compareLevelSets(originalAbstract, comparedAbstract, comparedDocument, pending, report);
+    compareLevelSets(originalAbstract, comparedAbstract, report);
   }
 
   for (const [numId, comparedNum] of comparedNums) {
@@ -389,30 +349,19 @@ export async function trackNumberingDefinitionChanges(
         continue;
       }
       if (originalLevel && comparedLevel) {
-        appendAll(elements, compareLevels(originalLevel, comparedLevel, comparedDocument, pending));
+        appendAll(elements, compareLevels(originalLevel, comparedLevel));
       }
       if (elements.length > 0) report('changed', ilvl, elements);
     }
   }
 
-  if (pending.length === 0 && findings.length === 0) return unchanged;
-
-  let document = compared;
-  if (pending.length > 0) {
-    document = await writeDefinitionRecords(
-      comparedArchive, comparedPath, comparedDocument, originalRoot, pending, ensureLevelContainer, options,
-    );
-  }
+  if (findings.length === 0) return [];
 
   const sectionIndexFor = numberingFindingLocator(comparedNums, await comparedArchive.getDocumentXml());
-  return {
-    document,
-    recordCount: pending.length,
-    unrepresentedChanges: findings.map(({ kind, detail }) => ({
-      scope: 'numbering',
-      kind,
-      sectionIndex: sectionIndexFor(detail),
-      numbering: { partPath: comparedPath, ...detail },
-    })),
-  };
+  return findings.map(({ kind, detail }) => ({
+    scope: 'numbering',
+    kind,
+    sectionIndex: sectionIndexFor(detail),
+    numbering: { partPath: comparedPath, ...detail },
+  }));
 }

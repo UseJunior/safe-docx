@@ -1,11 +1,9 @@
-import { recordDegradations } from '../degradations.js';
 import { describe, expect, test } from 'vitest';
 import { XMLSerializer } from '@xmldom/xmldom';
 import { parseXml, validateBookmarkIntegrity, validateFieldStructure } from '@usejunior/docx-core';
 import { verifyMoveRelations, verifyTaggedTree, type TaggedMoveRelation, type TaggedNode } from './taggedTree.js';
 import {
   constructTaggedTree,
-  globallyPairCandidates,
   verifyGlobalEqualContentInvariant,
 } from './taggedTreeConstruction.js';
 import { createPreservePlan, serializeTaggedTree, verifySerializedMoveRanges } from './taggedTreeSerializer.js';
@@ -224,49 +222,6 @@ describe('complete tagged-tree construction', () => {
     },
   );
 
-  test('past the fuzzy-move candidate cap only exact moves are kept, and the cap is reported', async () => {
-    const original = body([
-      'Stable opening anchor remains unchanged.',
-      'Exact moved clause remains stable and intact.',
-      'Supplier shall deliver quarterly reports to buyer promptly.',
-      'Stable closing anchor remains unchanged.',
-    ]);
-    const revised = body([
-      'Stable opening anchor remains unchanged.',
-      'Stable closing anchor remains unchanged.',
-      'Exact moved clause remains stable and intact.',
-      'Supplier shall deliver all quarterly reports to buyer promptly.',
-    ]);
-    const { result, diagnostics } = await recordDegradations('word/document.xml', async () => constructTaggedTree(original, revised, {
-      moveSimilarityThreshold: 0.8,
-      moveMinimumWordCount: 5,
-      maxFuzzyMoveAssignmentCells: 0,
-    }));
-    expect(result.moves.map((move) => move.source.node.textContent)).toEqual(['Exact moved clause remains stable and intact.']);
-    expect(diagnostics?.degradations.map((degradation) => degradation.kind)).toContain('fuzzyMoveCandidatesCapped');
-  });
-
-  test('the fuzzy-move cap counts the assignment table, dummy columns included', async () => {
-    // Two unpaired sources and one unpaired destination: 2 score pairs, but a
-    // 2 × (1 + 2) = 6-cell assignment table.
-    const original = body([
-      'Opening anchor stays in place.',
-      'Supplier shall deliver quarterly reports to buyer promptly.',
-      'Buyer shall pay every invoice within thirty days.',
-      'Closing anchor stays in place.',
-    ]);
-    const revised = body([
-      'Opening anchor stays in place.',
-      'Closing anchor stays in place.',
-      'Supplier shall deliver monthly reports to buyer promptly.',
-    ]);
-    const kinds = async (cells: number) => (await recordDegradations('word/document.xml', async () => constructTaggedTree(original, revised, {
-      moveSimilarityThreshold: 0.5, moveMinimumWordCount: 5, maxFuzzyMoveAssignmentCells: cells,
-    }))).diagnostics?.degradations.map((degradation) => degradation.kind) ?? [];
-    expect(await kinds(5)).toContain('fuzzyMoveCandidatesCapped');
-    expect(await kinds(6)).not.toContain('fuzzyMoveCandidatesCapped');
-  });
-
   test('certifies move endpoint membership and unique direction IDs', () => {
     const original = body(['A', 'B']);
     const revised = body(['B', 'A']);
@@ -276,7 +231,7 @@ describe('complete tagged-tree construction', () => {
   });
 
   test(
-    'binds an exact relocation before assigning a similar residual relocation',
+    'moves only the unchanged one of two relocated paragraphs (#2019)',
     () => {
       const original = body([
         'Stable opening anchor remains unchanged.',
@@ -290,19 +245,14 @@ describe('complete tagged-tree construction', () => {
         'Exact moved clause remains stable and intact.',
         'Supplier shall deliver all quarterly reports to buyer promptly.',
       ]);
-      const result = constructTaggedTree(original, revised, {
-        moveSimilarityThreshold: 0.8,
-        moveMinimumWordCount: 5,
-      });
-      expect(result.moves).toHaveLength(2);
+      const result = constructTaggedTree(original, revised);
+      expect(result.moves).toHaveLength(1);
       expect(result.moves[0]?.source.node.textContent).toBe(
         'Exact moved clause remains stable and intact.',
       );
       expect(result.moves[0]?.destination.node.textContent).toBe(
         'Exact moved clause remains stable and intact.',
       );
-      expect(result.moves[1]?.source.node.textContent).toContain('quarterly reports');
-      expect(result.moves[1]?.destination.node.textContent).toContain('all quarterly reports');
       const output = serializeTaggedTree(
         result.tree,
         createPreservePlan(original, revised, result.tree, {
@@ -317,46 +267,11 @@ describe('complete tagged-tree construction', () => {
   );
 
   test(
-    'chooses the maximum-weight assignment instead of consuming the first local best match',
-    () => {
-      expect(globallyPairCandidates([
-        [0.9, 0.8],
-        [0.85, undefined],
-      ])).toEqual([
-        [0, 1],
-        [1, 0],
-      ]);
-      expect(globallyPairCandidates([
-        [0.8, 0.8],
-        [0.8, 0.8],
-      ])).toEqual(globallyPairCandidates([
-        [0.8, 0.8],
-        [0.8, 0.8],
-      ]));
-      // Rows and columns with no eligible score cannot pair; skipping them must
-      // not change the pairs chosen or the indices they are reported under.
-      expect(globallyPairCandidates([
-        [undefined, undefined, undefined],
-        [0.9, undefined, 0.8],
-        [undefined, undefined, undefined],
-        [0.85, undefined, undefined],
-      ])).toEqual([
-        [1, 2],
-        [3, 0],
-      ]);
-      expect(globallyPairCandidates([[undefined, undefined], [undefined, undefined]])).toEqual([]);
-    },
-  );
-
-  test(
     'keeps a similar in-place paragraph rewrite as ordinary insertion and deletion ranges',
     () => {
       const original = body(['The supplier delivers detailed monthly reports to the purchaser.']);
       const revised = body(['The supplier delivers detailed quarterly reports to the purchaser.']);
-      const result = constructTaggedTree(original, revised, {
-        moveSimilarityThreshold: 0.1,
-        moveMinimumWordCount: 1,
-      });
+      const result = constructTaggedTree(original, revised);
       expect(result.tree.children[0]?.tag).toBe('both');
       expect(result.moves).toEqual([]);
     },
@@ -425,35 +340,7 @@ describe('complete tagged-tree construction', () => {
     }
   });
 
-  test('honors fuzzy move threshold, minimum word count, and case behavior', () => {
-    const original = body([
-      'Opening anchor remains unchanged.',
-      'ALPHA BETA GAMMA DELTA EPSILON',
-      'Closing anchor remains unchanged.',
-    ]);
-    const revised = body([
-      'Opening anchor remains unchanged.',
-      'Closing anchor remains unchanged.',
-      'alpha beta gamma delta epsilon zeta',
-    ]);
-    expect(constructTaggedTree(original, revised, {
-      moveSimilarityThreshold: 0.8,
-      moveMinimumWordCount: 5,
-      caseInsensitiveMove: true,
-    }).moves).toHaveLength(1);
-    expect(constructTaggedTree(original, revised, {
-      moveSimilarityThreshold: 0.8,
-      moveMinimumWordCount: 5,
-      caseInsensitiveMove: false,
-    }).moves).toHaveLength(0);
-    expect(constructTaggedTree(original, revised, {
-      moveSimilarityThreshold: 0.8,
-      moveMinimumWordCount: 7,
-      caseInsensitiveMove: true,
-    }).moves).toHaveLength(0);
-  });
-
-  test('leaves relocated block containers unpaired and remains stable for repeated similar blocks', () => {
+  test('leaves relocated block containers unpaired', () => {
     const nested = (text: string) => '<w:sdt><w:sdtContent>'
       + `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`
       + '</w:sdtContent></w:sdt>';
@@ -462,50 +349,21 @@ describe('complete tagged-tree construction', () => {
       + '<w:p><w:r><w:t>Stable closing anchor</w:t></w:r></w:p></w:body>').documentElement;
     const revisedNested = parseXml(`<w:body xmlns:w="${W_NS}">`
       + '<w:p><w:r><w:t>Stable closing anchor</w:t></w:r></w:p>'
-      + nested('Nested moved clause has enough stable words now')
+      + nested('Nested moved clause has enough stable words here')
       + '</w:body>');
-    const nestedResult = constructTaggedTree(originalNested, revisedNested.documentElement, {
-      moveMinimumWordCount: 5,
-      moveSimilarityThreshold: 0.7,
-    });
+    const nestedResult = constructTaggedTree(originalNested, revisedNested.documentElement);
     // No revision particle can wrap a block w:sdt, so a relocated one is a
     // tracked deletion and insertion of its content, never a move (#1386).
     expect(nestedResult.moves).toHaveLength(0);
-
-    const repeatedOriginalXml = [
-      'Opening anchor remains unchanged.',
-      'Alpha beta gamma delta first repeated clause.',
-      'Alpha beta gamma delta second repeated clause.',
-      'Closing anchor remains unchanged.',
-    ];
-    const repeatedRevisedXml = [
-      'Opening anchor remains unchanged.',
-      'Closing anchor remains unchanged.',
-      'Alpha beta gamma delta first revised clause.',
-      'Alpha beta gamma delta second revised clause.',
-    ];
-    const summarize = () => constructTaggedTree(
-      body(repeatedOriginalXml),
-      body(repeatedRevisedXml),
-      { moveMinimumWordCount: 5, moveSimilarityThreshold: 0.7 },
-    ).moves.map((move) => ({
-      source: move.source.node.textContent,
-      destination: move.destination.node.textContent,
-      name: move.name,
-      sourceRangeId: move.sourceRangeId,
-      destinationRangeId: move.destinationRangeId,
-    }));
-    expect(summarize()).toEqual(summarize());
-    expect(summarize()).toHaveLength(2);
   });
 
-  test('excludes fields, ranges, tables, text boxes, notes, and preserved moves from fuzzy pairing', () => {
+  test('excludes fields, ranges, tables, text boxes, notes, and preserved moves from move pairing', () => {
     const movedStory = (unsafe: string): [Element, Element] => [
       parseXml(`<w:body xmlns:w="${W_NS}">${unsafe}`
         + '<w:p><w:r><w:t>Stable closing anchor</w:t></w:r></w:p></w:body>').documentElement,
       parseXml(`<w:body xmlns:w="${W_NS}">`
         + '<w:p><w:r><w:t>Stable closing anchor</w:t></w:r></w:p>'
-        + `${unsafe.replace('original', 'revised')}</w:body>`).documentElement,
+        + `${unsafe}</w:body>`).documentElement,
     ];
     const cases: Array<[string, string]> = [
       ['field', '<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>original field words here</w:instrText></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>'],
@@ -516,10 +374,7 @@ describe('complete tagged-tree construction', () => {
     ];
     for (const [name, unsafe] of cases) {
       const [original, revised] = movedStory(unsafe);
-      expect(constructTaggedTree(original, revised, {
-        moveMinimumWordCount: 1,
-        moveSimilarityThreshold: 0.1,
-      }).moves, name).toEqual([]);
+      expect(constructTaggedTree(original, revised).moves, name).toEqual([]);
     }
     const equalTable = cases.find(([name]) => name === 'table')![1];
     const equalOriginal = parseXml(`<w:body xmlns:w="${W_NS}">${equalTable}`
@@ -535,11 +390,8 @@ describe('complete tagged-tree construction', () => {
       + '<w:p><w:r><w:t>Stable closing anchor</w:t></w:r></w:p></w:footnote>').documentElement;
     const revisedNote = parseXml(`<w:footnote xmlns:w="${W_NS}" w:id="3">`
       + '<w:p><w:r><w:t>Stable closing anchor</w:t></w:r></w:p>'
-      + '<w:p><w:r><w:t>revised note words remain here</w:t></w:r></w:p></w:footnote>').documentElement;
-    expect(constructTaggedTree(originalNote, revisedNote, {
-      moveMinimumWordCount: 1,
-      moveSimilarityThreshold: 0.1,
-    }).moves).toEqual([]);
+      + '<w:p><w:r><w:t>original note words remain here</w:t></w:r></w:p></w:footnote>').documentElement;
+    expect(constructTaggedTree(originalNote, revisedNote).moves).toEqual([]);
   });
 
   test('uses rendered numbering identities without serializing virtual labels', () => {

@@ -124,13 +124,19 @@ export type EmptyNumberedParagraphOutcome =
  * edit deletes the text and the paragraph mark (accept-all removes the
  * paragraph, reject-all restores it). A paragraph the blanking rules keep
  * (section properties, a spanning bookmark or comment anchor, a field, or a
- * required table-cell paragraph) stays; local bookmarks may be removed under
+ * required table-cell paragraph) stays, and so does one whose remaining
+ * whitespace is in a data-bound content control; local bookmarks may be removed under
  * this explicit policy, with their cross-reference targets reported.
  */
 function removeEmptyNumberedParagraph(doc: DocxDocument, paragraph: Element, ctx: RevisionContext | undefined): boolean {
   const remaining = getParagraphText(paragraph);
   if (remaining.length > 0) {
-    replaceParagraphTextRange(paragraph, 0, remaining.length, '', ctx);
+    try {
+      replaceParagraphTextRange(paragraph, 0, remaining.length, '', ctx);
+    } catch (e: unknown) {
+      if (e instanceof SafeDocxError && e.code === 'DATA_BOUND_CONTENT_CONTROL') return false;
+      throw e;
+    }
     doc.markMutated();
   }
   removeEmptyBookmarkedNumberedParagraph(paragraph, ctx, doc.isParagraphNumbered(paragraph));

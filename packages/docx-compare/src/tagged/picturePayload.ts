@@ -43,6 +43,7 @@ import type { UnrepresentedChange, UnrepresentedPictureChange } from '../compare
 import { storedEntry } from './storedPartPath.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import { appendAll } from '@usejunior/docx-core';
+import { leadsToPackagePart } from './relationshipTarget.js';
 
 const W_NS = OOXML.W_NS;
 const PACKAGE_RELATIONSHIPS_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -184,9 +185,9 @@ export class PayloadFingerprints {
           const edges: string[] = [];
           if (own !== 'missing') {
             for (const [id, relationship] of await this.relationshipsInIdOrder(current)) {
-              edges.push(relationship.targetMode === 'External'
-                ? `${id}|${relationship.type}|External|${relationship.target}`
-                : `${id}|${relationship.type}||#${await visit(resolvePartPath(current, relationship.target))}`);
+              edges.push(leadsToPackagePart(relationship.target, relationship.targetMode)
+                ? `${id}|${relationship.type}||#${await visit(resolvePartPath(current, relationship.target))}`
+                : `${id}|${relationship.type}|${relationship.targetMode === 'External' ? 'External' : 'Bookmark'}|${relationship.target}`);
             }
           }
           lines[ordinal] = `${own}[${edges.join(',')}]`;
@@ -204,8 +205,8 @@ export class PayloadFingerprints {
   async payloadOf(ownerPartPath: string, id: string): Promise<string> {
     const relationship = (await this.relationshipsOf(ownerPartPath)).get(id);
     if (!relationship) return 'unresolved';
-    if (relationship.targetMode === 'External') {
-      return `${relationship.type}|External|${relationship.target}`;
+    if (!leadsToPackagePart(relationship.target, relationship.targetMode)) {
+      return `${relationship.type}|${relationship.targetMode === 'External' ? 'External' : 'Bookmark'}|${relationship.target}`;
     }
     return `${relationship.type}||${await this.closureOf(resolvePartPath(ownerPartPath, relationship.target))}`;
   }
@@ -256,6 +257,17 @@ function pictureReferences(root: Element): PictureReference[] {
   };
   visit(root, undefined, undefined);
   return references;
+}
+
+/** Remove what `auditPicturePayloads` compares, so that a caller can compare the rest of the story. */
+export function removePictureReferences(root: Element): void {
+  for (const { container } of pictureReferences(root)) {
+    for (const element of [container, ...Array.from(container.getElementsByTagName('*'))]) {
+      for (const attribute of Array.from(element.attributes)) {
+        if (isRelationshipReference(attribute)) element.removeAttributeNode(attribute);
+      }
+    }
+  }
 }
 
 /**

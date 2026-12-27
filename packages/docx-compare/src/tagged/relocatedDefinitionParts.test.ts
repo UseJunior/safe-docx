@@ -92,6 +92,21 @@ async function assertSchema(docx: Buffer): Promise<void> {
   }
 }
 
+/**
+ * `docx` with a change record in every revised list level of the relocated
+ * part. The comparison writes none there (#2035), but a document may hold
+ * them, and accept and reject still resolve them.
+ */
+async function withLevelRecords(docx: Buffer): Promise<Buffer> {
+  const zip = await JSZip.loadAsync(docx);
+  let id = 90000;
+  zip.file(NUMBERING, (await zip.file(NUMBERING)!.async('string')).replaceAll(
+    '<w:ind w:left="2880" w:hanging="720"/>',
+    () => `<w:ind w:left="2880" w:hanging="720"/><w:pPrChange w:id="${id++}" w:author="Comparison">` +
+      '<w:pPr><w:ind w:left="1800" w:hanging="360"/></w:pPr></w:pPrChange>'));
+  return zip.generateAsync({ type: 'nodebuffer' });
+}
+
 type Resolution = (doc: DocxDocument) => Promise<unknown>;
 
 const RESOLUTIONS: Array<{ name: string; mode: 'accept' | 'reject'; run: Resolution }> = [
@@ -104,10 +119,13 @@ const RESOLUTIONS: Array<{ name: string; mode: 'accept' | 'reject'; run: Resolut
 describe('comparison and accept/reject on relocated styles and numbering parts', () => {
   // @conformance ECMA-376 edition 5, Part 1 § 11.3.11
   // @conformance ECMA-376 edition 5, Part 1 § 11.3.12
-  test('comparison records the definition changes in the relocated parts', async () => {
+  test('comparison records style changes and lists list changes in the relocated parts', async () => {
     const result = await compareDocuments(await build(false), await build(true), { author: 'Comparison' });
     expect(records(await part(result.document, STYLES))).toBeGreaterThan(0);
-    expect(records(await part(result.document, NUMBERING))).toBeGreaterThan(0);
+    expect(await part(result.document, NUMBERING)).toBe(await part(await build(true), NUMBERING));
+    const lists = (result.unrepresentedChanges ?? []).filter((change) => change.scope === 'numbering');
+    expect(lists.length).toBeGreaterThan(0);
+    expect(lists.every((change) => change.numbering?.partPath === NUMBERING)).toBe(true);
     expect(await part(result.document, 'word/styles.xml')).toBeNull();
     expect(await part(result.document, 'word/numbering.xml')).toBeNull();
     await assertSchema(result.document);
@@ -121,7 +139,9 @@ describe('comparison and accept/reject on relocated styles and numbering parts',
       const revised = await build(true);
       const result = await compareDocuments(original, revised, { author: 'Comparison' });
 
-      const doc = await DocxDocument.load(result.document);
+      const redline = await withLevelRecords(result.document);
+      expect(records(await part(redline, NUMBERING))).toBeGreaterThan(0);
+      const doc = await DocxDocument.load(redline);
       await resolution.run(doc);
       const out = (await doc.toBuffer({ cleanBookmarks: true })).buffer;
 

@@ -1,11 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { readFile } from 'node:fs/promises';
-import {
-  DocxArchive,
-  buildDocxFromParts,
-  parseXml,
-  OOXML,
-} from '@usejunior/docx-core';
+import { DocxArchive, parseXml, OOXML } from '@usejunior/docx-core';
+import { buildDocxFromParts } from '@usejunior/docx-core/testing';
 import { appendPlainTextRun, compileGreenfieldMarkdoc, parseGreenfieldMarkdoc } from './greenfield.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';

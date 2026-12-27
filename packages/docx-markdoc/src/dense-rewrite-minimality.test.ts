@@ -18,7 +18,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import JSZip from 'jszip';
-import { buildSyntheticDocx } from '@usejunior/docx-core';
+import { buildSyntheticDocx } from '@usejunior/docx-core/testing';
 import { emittedRedlineMinimality } from '../../docx-release-verifier/src/minimality.js';
 import { compileMarkdoc } from './compile.js';
 import { importDocxToMarkdoc } from './import.js';

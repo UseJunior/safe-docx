@@ -3,7 +3,8 @@ import { readFile } from 'node:fs/promises';
 import { resolve, basename } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { compareDocuments } from '@usejunior/docx-compare';
-import { DocxArchive, DocxDocument, hash } from '@usejunior/docx-core';
+import { DocxArchive, DocxDocument } from '@usejunior/docx-core';
+import { hash } from '@usejunior/docx-core/testing';
 import { SessionManager, getRevisionContextForSession } from '../packages/docx-mcp/dist/session/manager.js';
 import { preflightAiRevisionMutation } from '../packages/docx-mcp/dist/tools/ai_revision_guard.js';
 

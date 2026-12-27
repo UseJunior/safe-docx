@@ -3,13 +3,6 @@ import { auditSectPr } from '../primitives/sectPrAudit.js';
 import { parseXml } from '../primitives/xml.js';
 import { resolveDocxPartPaths, type DocxPartPaths } from '../primitives/part-paths.js';
 
-export const REVISION_STORY_PART_PATHS = [
-  'word/footnotes.xml',
-  'word/endnotes.xml',
-  'word/comments.xml',
-  'word/glossary/document.xml',
-] as const;
-
 export const REVISION_SIDE_PART_PATHS = [
   'word/comments.xml',
   'word/commentsExtended.xml',
@@ -27,21 +20,6 @@ export const REVISION_SIDE_PART_PATHS = [
  */
 export function revisionStoryPartPathsFor(paths: DocxPartPaths): string[] {
   return [paths.footnotes, paths.endnotes, paths.comments, paths.glossary];
-}
-
-export const NUMBERED_HEADER_FOOTER_RE = /^word\/(?:header|footer)\d*\.xml$/;
-
-export function isRevisionHeaderFooterPart(path: string): boolean {
-  return NUMBERED_HEADER_FOOTER_RE.test(path);
-}
-
-/** Preserve the legacy filename-based synchronous inventory for callers. */
-export function enumerateRevisionStoryPartPaths(zip: DocxZip): string[] {
-  const paths = new Set<string>(REVISION_STORY_PART_PATHS);
-  for (const entry of zip.listFiles()) {
-    if (isRevisionHeaderFooterPart(entry)) paths.add(entry);
-  }
-  return [...paths].sort();
 }
 
 /**

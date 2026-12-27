@@ -169,12 +169,12 @@ const runHolder = (run: WmlElement): string => `${semanticAttributeSignature(run
  * at most, in where their runs are divided.
  */
 export function runsReading(runs: readonly WmlElement[]): unknown[] {
-  const reading: Array<[holder: string, kind: string, content: string]> = [];
+  const reading: Array<[holder: string, kind: string, content: unknown]> = [];
   for (const run of runs) {
     const holder = runHolder(run);
     for (const child of runContent(run)) {
       if (!isW(child) || !TEXT_NAMES.has(child.localName)) {
-        reading.push([holder, '', readingSignature(child)]);
+        reading.push([holder, '', elementReading(child)]);
         continue;
       }
       // White space that is not shown is not the same content as text that
@@ -182,7 +182,7 @@ export function runsReading(runs: readonly WmlElement[]): unknown[] {
       for (const { text, shown } of textParts(child)) {
         const kind = shown ? child.localName : `${child.localName} unshown`;
         const last = reading[reading.length - 1];
-        if (last?.[0] === holder && last[1] === kind) last[2] += text;
+        if (last?.[0] === holder && last[1] === kind) last[2] = `${last[2] as string}${text}`;
         else reading.push([holder, kind, text]);
       }
     }
@@ -203,6 +203,15 @@ export function runsReading(runs: readonly WmlElement[]): unknown[] {
  * refuses as corrupt (nvca-coi-2024-to-2025).
  */
 export function readingSignature(element: WmlElement): string {
+  return JSON.stringify(elementReading(element));
+}
+
+/**
+ * `readingSignature` before it is turned into text. Nested content is nested
+ * values: a string inside a string has its quotes escaped again at every
+ * level, and tables nested 14 deep then exhaust the memory.
+ */
+function elementReading(element: WmlElement): unknown[] {
   let ownText = '';
   for (let child = element.firstChild; child; child = child.nextSibling) {
     if (child.nodeType === 3 || child.nodeType === 4) ownText += child.nodeValue ?? '';
@@ -213,16 +222,16 @@ export function readingSignature(element: WmlElement): string {
     let end = index;
     while (end < children.length && isRun(children[end]!)) end++;
     if (end > index) content.push(['runs', runsReading(children.slice(index, end))]);
-    else content.push(readingSignature(children[end++]!));
+    else content.push(elementReading(children[end++]!));
     index = end;
   }
-  return JSON.stringify([
+  return [
     element.namespaceURI ?? '',
     element.localName ?? element.tagName,
     semanticAttributeSignature(element),
     ownText,
     isRun(element) ? runsReading([element]) : content,
-  ]);
+  ];
 }
 
 /**

@@ -7,13 +7,9 @@
 
 import { describe, expect, test } from 'vitest';
 import { XmlPartParseError } from '@usejunior/docx-core';
-import {
-  compareDocuments,
-  ComparisonInternalError,
-  comparisonErrorInfo,
-  TaggedPublicationSafetyError,
-} from './index.js';
-import { toComparisonError } from './errors.js';
+import { compareDocuments, comparisonErrorInfo } from './index.js';
+import { ComparisonInternalError, toComparisonError } from './errors.js';
+import { TaggedPublicationSafetyError } from './tagged/pipeline.js';
 import { compareWithRevisionAttribution } from './markdoc.js';
 import { redactComparisonError } from './redaction.js';
 import { FUZZ_AUTHOR, FUZZ_DATE, renderFuzzDocx } from './testing/structuralFuzz.js';

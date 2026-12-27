@@ -6,7 +6,8 @@ import { spawnSync } from 'node:child_process';
 import { XMLSerializer } from '@xmldom/xmldom';
 import { describe, expect, test } from 'vitest';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
-import { acceptChanges, DocxArchive, parseXml, rejectChanges, serializeXml } from '@usejunior/docx-core';
+import { DocxArchive, parseXml, serializeXml } from '@usejunior/docx-core';
+import { acceptChanges, rejectChanges } from '@usejunior/docx-core/testing';
 import { compareDocuments, formatUnrepresentedChangeWarnings } from '../index.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 

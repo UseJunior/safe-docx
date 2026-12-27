@@ -12,10 +12,10 @@ import JSZip from 'jszip';
 import { describe, expect, test } from 'vitest';
 import {
   DocxArchive,
-  removeRepeatedNamespaceDeclarations,
   XmlNamespaceRedeclarationError,
   XmlPartParseError,
 } from '@usejunior/docx-core';
+import { removeRepeatedNamespaceDeclarations } from '@usejunior/docx-core/testing';
 import { buildDocxWithDefaultFooter } from '../testing/footer-story-fixture.js';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import { compareDocuments as compareDocumentsRedacted, type CompareResult } from '../index.js';

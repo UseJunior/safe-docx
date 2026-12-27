@@ -58,6 +58,7 @@ import {
   subtractRepresentedPackageChanges,
 } from './unrepresentedChanges.js';
 import { normalizeExplicitStorySlots, reportSlotChangesAgainstInputs } from './storySlotNormalization.js';
+import { withConventionalPartPaths } from './conventionalPartPaths.js';
 import { alignEvenAndOddHeaders } from './evenAndOddHeadersAlignment.js';
 import { storedEntry } from './storedPartPath.js';
 import { auditPicturePayloads, payloadSwappedRelationshipIds } from './picturePayload.js';
@@ -67,7 +68,7 @@ import {
 } from './numberingIntegration.js';
 import { styleDefinitionPass } from './styleDefinitionRevisions.js';
 import { checkTimeBudget } from '../timeBudget.js';
-import { trackNumberingDefinitionChanges } from './numberingDefinitionRevisions.js';
+import { listNumberingDefinitionChanges } from './numberingDefinitionRevisions.js';
 export {
   validateFieldStructure,
   type FieldStory,
@@ -101,6 +102,7 @@ import {
 import { markWholeTrackedContainers } from './emptiedBlockContainers.js';
 import {
   compareParagraphProperties,
+  finalMarkParagraphStays,
   finalParagraphMarkResolvesAway,
   projectWithSurvivingMarkProperties,
   stampSurvivingMarkProperties,
@@ -137,8 +139,11 @@ import {
 import { resolveTaggedRevisionAttributions } from './taggedTreeSerializer.js';
 import { enforceConsumerCompatibility } from './consumerCompatibility.js';
 import { coalesceProjectionEquivalentBookmarkSplits } from './bookmarkSplitCoalescing.js';
+import { leadsToPackagePart } from './relationshipTarget.js';
+import { keepThreadsOfDeletedReplies } from './keptReplies.js';
+import { separateRepeatedComments } from './repeatedComments.js';
 import { canonicalizeNoteArchiveIds, copiedParagraphNoteIds } from './noteReferenceIdentity.js';
-import { alignRenumberedNoteIds } from './noteRenumberAlignment.js';
+import { alignRenumberedNoteIds, moveNotesOffReservedIds } from './noteRenumberAlignment.js';
 import { alignedInlineNoteAnchorPair } from './inlineFootnoteAnchorPair.js';
 import { markLifecycleNoteBodies, separateNoteReferencesInLifecycleOrder } from './noteLifecycleMarking.js';
 import {
@@ -147,6 +152,7 @@ import {
   createOriginalBookmarkRenameMap,
   disambiguateOriginalBookmarkIds,
   renameOriginalBookmarkTargetsAcrossWordParts,
+  writeBookmarkLinksAsAnchors,
 } from './bookmarkProjectionCompatibility.js';
 import {
   allocateRevisionId,
@@ -207,6 +213,8 @@ import {
 import { relocateNumberingChanges } from './numberingDefinitionRevisions.js';
 import type { ComparisonLimits } from '../compare-types.js';
 import { inDegradationStory, recordDegradation, recordDegradations } from '../degradations.js';
+import { buildingBlockChanges } from './buildingBlockChanges.js';
+import { noteSeparatorChanges } from './noteSeparatorChanges.js';
 import { isReservedNoteEntry } from './reservedNoteEntry.js';
 
 const OFFICE_RELATIONSHIP_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -230,7 +238,7 @@ export interface StandaloneTaggedPackageOptions {
   author: string;
   /** The revision date; `null` writes revisions without `w:date`. */
   date: Date | null;
-  moveDetection: MoveDetectionSettings;
+  moveDetection: Pick<MoveDetectionSettings, 'detectMoves'>;
   formatDetection: FormatDetectionSettings;
   numbering: NumberingIntegrationOptions;
   revisionAttributionRanges?: readonly import('../compare-types.js').RevisionAttributionRange[];
@@ -246,6 +254,8 @@ export interface StandaloneTaggedPackageOptions {
   onOriginalBookmarkRenames?: (renames: ReadonlyMap<string, string>) => void;
   /** @internal The keys the body's children are aligned by (#1740). */
   onBodyAlignmentKeys?: (original: readonly string[], revised: readonly string[]) => void;
+  /** @internal See `TaggedTreeConstructionOptions.preferSectionBreaks`. */
+  preferSectionBreaks?: boolean;
   /** @internal Original header/footer parts whose `mc:Ignorable` list was aligned with the revised part's (#1984). */
   respelledStoryParts?: ReadonlySet<string>;
   /** @internal First package-wide ID available to generated comparison revisions. */
@@ -275,6 +285,8 @@ export interface StandaloneTaggedPackageResult {
   unrepresentedChanges?: UnrepresentedChange[];
   /** See `TaggedCompareResult.respelledSlots`. */
   respelledSlots?: UnrepresentedChange[];
+  /** See `TaggedCompareResult.relationshipOnlySlots`. */
+  relationshipOnlySlots?: UnrepresentedChange[];
 }
 
 /**
@@ -404,7 +416,7 @@ async function reconcileTaggedNotes(options: {
     // prefixes read as they did there (#1980).
     const importedEntry = copyDefinition(importedSide === 'original' ? originalEntry : revisedEntry);
     const relationshipImport = await planStoryRelationshipImport(
-      importedEntry,
+      [importedEntry],
       importedSide === 'original' ? options.originalArchive : options.revisedArchive,
       part,
       options.resultArchive,
@@ -594,6 +606,7 @@ async function buildTaggedPackage(
   const revisedArchive = await DocxArchive.load(revised);
   await canonicalizeNoteArchiveIds(originalArchive);
   await canonicalizeNoteArchiveIds(revisedArchive);
+  await moveNotesOffReservedIds(originalArchive, revisedArchive);
   // An unchanged note renumbered by an earlier insertion or deletion keeps
   // one live reference (#1387).
   await alignRenumberedNoteIds(originalArchive, revisedArchive);
@@ -664,9 +677,6 @@ async function buildTaggedPackage(
       date: options.date,
       detectFormatChanges: options.formatDetection.detectFormatChanges,
       detectMoves: options.moveDetection.detectMoves,
-      moveSimilarityThreshold: options.moveDetection.moveSimilarityThreshold,
-      moveMinimumWordCount: options.moveDetection.moveMinimumWordCount,
-      caseInsensitiveMove: options.moveDetection.caseInsensitiveMove,
       numberingEnabled: options.numbering.enabled,
       originalNumberingXml: originalNumberingXml ?? undefined,
       revisedNumberingXml: revisedNumberingXml ?? undefined,
@@ -678,6 +688,7 @@ async function buildTaggedPackage(
       minimumRevisionId: options.minimumRevisionId,
       guardTableTopology: options.guardTableTopology ?? true,
       onBodyAlignmentKeys: options.onBodyAlignmentKeys,
+      preferSectionBreaks: options.preferSectionBreaks,
     });
     return {
       taggedOriginalXml,
@@ -698,17 +709,21 @@ async function buildTaggedPackage(
   };
 
   let publication = await publish();
-  const originalBookmarks = collectBookmarkDiagnostics(originalXml);
   const revisedBookmarks = collectBookmarkDiagnostics(revisedXml);
-  const generatedDuplicateNames = collectBookmarkDiagnostics(
-    publication.finalizedPublication.xml,
-  ).duplicateStartNames.filter((name) =>
-    originalBookmarks.startNames.includes(name) &&
-    revisedBookmarks.startNames.includes(name) &&
-    !originalBookmarks.duplicateStartNames.includes(name) &&
-    !revisedBookmarks.duplicateStartNames.includes(name),
-  );
-  if (generatedDuplicateNames.length > 0) {
+  // The new names can change which paragraphs are paired, and so give another
+  // bookmark two copies. Each round renames names that both documents still
+  // share, so the rounds end.
+  for (;;) {
+    const originalBookmarks = collectBookmarkDiagnostics(originalXml);
+    const generatedDuplicateNames = collectBookmarkDiagnostics(
+      publication.finalizedPublication.xml,
+    ).duplicateStartNames.filter((name) =>
+      originalBookmarks.startNames.includes(name) &&
+      revisedBookmarks.startNames.includes(name) &&
+      !originalBookmarks.duplicateStartNames.includes(name) &&
+      !revisedBookmarks.duplicateStartNames.includes(name),
+    );
+    if (generatedDuplicateNames.length === 0) break;
     const existingNames = await collectWordPartBookmarkNames([
       originalArchive,
       revisedArchive,
@@ -718,6 +733,13 @@ async function buildTaggedPackage(
     const renames = createOriginalBookmarkRenameMap(generatedDuplicateNames, reservedNames);
     for (const name of renames.values()) reservedNames.add(name);
     await renameOriginalBookmarkTargetsAcrossWordParts(originalArchive, renames);
+    // A link stored as a relationship now leads elsewhere than the revised one (#2079).
+    await renumberCollidingRelationshipIds(originalArchive, revisedArchive);
+    // So does a cross-reference in a note, which makes the notes differ (#2086).
+    // A comment with one stays a single comment: two copies would look changed.
+    if ((await renumberCollidingAuxiliaryIds(originalArchive, revisedArchive, { notesOnly: true })).length > 0) {
+      revisedXml = await revisedArchive.getDocumentXml();
+    }
     options.onOriginalBookmarkRenames?.(renames);
     originalXml = await originalArchive.getDocumentXml();
     originalNumberingXml = await originalArchive.getNumberingXml();
@@ -876,9 +898,14 @@ async function buildTaggedPackage(
       }
     }
   }
+  // Measured under the same surviving-mark reading as the candidate, so a
+  // source that already holds pending mark revisions is not judged by a
+  // different convention than the redline (#1493).
+  const originalReadingXml = survivingMarkProjection(originalXml, 'reject', rejectAllChanges, originalProjectionXml);
+  const revisedReadingXml = survivingMarkProjection(revisedXml, 'accept', acceptAllChanges, revisedProjectionXml);
   const publicationSafety = (options.publicationSafetyEvaluator ?? evaluateSafetyChecks)(
-    extractRoundTripComparisonText(originalProjectionXml, { layoutCharacters: true }),
-    extractRoundTripComparisonText(revisedProjectionXml, { layoutCharacters: true }),
+    extractRoundTripComparisonText(originalReadingXml, { layoutCharacters: true }),
+    extractRoundTripComparisonText(revisedReadingXml, { layoutCharacters: true }),
     collectBookmarkDiagnostics(originalXml),
     collectBookmarkDiagnostics(revisedXml),
     taggedXml,
@@ -890,16 +917,12 @@ async function buildTaggedPackage(
     {
       // As for formatting fidelity: with format detection off, Reject All may
       // intentionally keep revised properties, so only Accept is held to them.
-      // Measured under the same surviving-mark reading as the candidate, so
-      // a source that already holds pending mark revisions is not judged by
-      // a different convention than the redline (#1493).
       original: options.formatDetection.detectFormatChanges
-        ? extractRoundTripParagraphProperties(
-          survivingMarkProjection(originalXml, 'reject', rejectAllChanges, originalProjectionXml)).properties
+        ? extractRoundTripParagraphProperties(originalReadingXml).properties
         : undefined,
-      revised: extractRoundTripParagraphProperties(
-        survivingMarkProjection(revisedXml, 'accept', acceptAllChanges, revisedProjectionXml)).properties,
+      revised: extractRoundTripParagraphProperties(revisedReadingXml).properties,
     },
+    { original: originalProjectionXml, revised: revisedProjectionXml },
   );
   // The sources are read the way the candidate is (#1664): a source that
   // already holds pending paragraph-mark revisions merges under the surviving
@@ -980,6 +1003,7 @@ async function buildTaggedPackage(
     unrepresentedChanges:
       changes.length > 0 ? changes : undefined,
     respelledSlots: respelledSlots.alike,
+    relationshipOnlySlots: respelledSlots.changed,
   };
 }
 
@@ -995,10 +1019,6 @@ function locatedRejectFormatting(
   if (fidelity.accept.score !== 1 || reject.unalignedExpectedParagraphs || reject.unalignedActualParagraphs) return;
   if (fidelity.score !== 1 && !reject.divergences.length) return;
   if (!propertyIndexes.length && !reject.divergences.length) return [];
-  // A paragraph warning cannot vouch for a changed section or story binding.
-  // Retain the existing separate exception only for purely listed sections.
-  if (reject.divergences.some((entry) => entry.scope === 'section') &&
-    (propertyIndexes.length || reject.divergences.some((entry) => entry.scope !== 'section'))) return;
   const locations = formattingLocations(originalXml);
   const grouped = new Map<number, UnrepresentedChange>();
   const paragraphFindings = new Set<number>();
@@ -1016,13 +1036,14 @@ function locatedRejectFormatting(
     }
     return true;
   }
+  const besideDrift = propertyIndexes.length > 0 || reject.divergences.some((entry) => entry.scope !== 'section');
   for (const divergence of reject.divergences) {
     if (divergence.scope === 'section') {
       // Story bindings and section topology need independent package evidence.
       if (!sectionDivergenceIsReported(divergence, reported, {
         projectedSectionCount: countSections(originalXml),
         revisedSectionCount: countSections(revisedXml),
-      })) return;
+      }, besideDrift)) return;
       continue;
     }
     const location = locations.measured[divergence.paragraphIndex];
@@ -1055,7 +1076,8 @@ const STORY_SCOPE_BY_REFERENCE_PROPERTY: Readonly<Record<string, 'header' | 'foo
  * cannot carry header/footer references, so reject keeps the live references;
  * a reference divergence must therefore be matched by an unrepresented
  * header/footer change on the same section (#944). Any other section property
- * divergence still needs an unrepresented section change.
+ * divergence still needs an unrepresented section change, on the same section
+ * when `sameSection` is set.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
  * @conformance ECMA-376 edition 5, Part 1 § 17.10.5
@@ -1065,10 +1087,11 @@ export function sectionDivergenceIsReported(
   divergence: Pick<FormattingDivergence, 'scope' | 'property' | 'sectionIndex'>,
   unrepresentedChanges: readonly UnrepresentedChange[],
   rejectProjection?: { projectedSectionCount: number; revisedSectionCount: number },
+  sameSection = false,
 ): boolean {
   if (divergence.scope !== 'section') return false;
   const storyScope = STORY_SCOPE_BY_REFERENCE_PROPERTY[divergence.property];
-  if (!storyScope) return unrepresentedChanges.some((change) => change.scope === 'section');
+  if (!storyScope && !sameSection) return unrepresentedChanges.some((change) => change.scope === 'section');
   // Unrepresented changes are indexed by the revised document's sections. A
   // Reject All divergence is indexed by the projection's sections, and when
   // the redline adds a section break the two differ: the projection's final
@@ -1084,7 +1107,7 @@ export function sectionDivergenceIsReported(
     reportedIndexes.add(rejectProjection.revisedSectionCount - 1);
   }
   return unrepresentedChanges.some((change) =>
-    change.scope === storyScope &&
+    change.scope === (storyScope ?? 'section') &&
     change.sectionIndex !== undefined &&
     reportedIndexes.has(change.sectionIndex));
 }
@@ -1123,11 +1146,11 @@ async function relationshipClosureDigest(
         const type = relationship.getAttribute('Type') ?? '';
         const target = relationship.getAttribute('Target') ?? '';
         const mode = relationship.getAttribute('TargetMode') ?? '';
-        const identity = mode === 'External'
-          ? target
-          : await relationshipClosureDigest(
+        const identity = leadsToPackagePart(target, mode)
+          ? await relationshipClosureDigest(
             archive, relationshipPartPath(partPath, target), nextAncestors, cache,
-          );
+          )
+          : target;
         const semantics = JSON.stringify([type, mode, identity]);
         children.push(semantics);
         if (id) childSemanticsById.set(id, semantics);
@@ -1173,9 +1196,8 @@ async function relationshipSemanticsById(archive: DocxArchive): Promise<Map<stri
     const type = relationship.getAttribute('Type') ?? '';
     const target = relationship.getAttribute('Target') ?? '';
     const mode = relationship.getAttribute('TargetMode') ?? '';
-    const identity = mode === 'External'
-      ? target
-      : await relationshipClosureDigest(
+    const identity = leadsToPackagePart(target, mode)
+      ? await relationshipClosureDigest(
         archive,
         relationshipPartPath('word/document.xml', target),
         new Set(),
@@ -1183,7 +1205,8 @@ async function relationshipSemanticsById(archive: DocxArchive): Promise<Map<stri
         // promises between roots can deadlock when A and B reference each
         // other from separate concurrent traversals.
         new Map(),
-      );
+      )
+      : target;
     return [id, JSON.stringify([type, mode, identity])] as const;
   }));
   return new Map(entries.filter(([id]) => id.length > 0));
@@ -1248,7 +1271,7 @@ export interface AtomizerOptions {
   /** Timestamp for track changes; `null` writes revisions without `w:date`. Default: current time */
   date?: Date | null;
   /** Move detection settings */
-  moveDetection?: Partial<MoveDetectionSettings>;
+  moveDetection?: Partial<Pick<MoveDetectionSettings, 'detectMoves'>>;
   /** Format detection settings */
   formatDetection?: Partial<FormatDetectionSettings>;
   /** Numbering integration settings. */
@@ -1261,6 +1284,8 @@ export interface AtomizerOptions {
   onOriginalBookmarkRenames?: StandaloneTaggedPackageOptions['onOriginalBookmarkRenames'];
   /** @internal The keys the body's children are aligned by (#1740). */
   onBodyAlignmentKeys?: StandaloneTaggedPackageOptions['onBodyAlignmentKeys'];
+  /** @internal Set for the second attempt; see `compareAdmittedDocuments`. */
+  preferSectionBreaks?: boolean;
   /** @internal Original header/footer parts whose `mc:Ignorable` list was aligned with the revised part's (#1984). */
   respelledStoryParts?: StandaloneTaggedPackageOptions['respelledStoryParts'];
   /** @internal Test seam for exercising fail-safe publication without malformed fixtures. */
@@ -1271,8 +1296,10 @@ export interface AtomizerOptions {
 
 /** Internal tagged result metadata used by attribution-aware callers. */
 export interface TaggedCompareResult extends CompareResult {
-  /** Aligned header/footer slots still to be checked in the finished redline (`respelledStorySlots`). @internal */
+  /** Header/footer slots that read alike in both inputs, still to be checked in the finished redline (`respelledStorySlots`). @internal */
   respelledSlots?: UnrepresentedChange[];
+  /** Listed header/footer slots with the same markup in both inputs, whose relationships differ or cannot be resolved (`respelledStorySlots`). @internal */
+  relationshipOnlySlots?: UnrepresentedChange[];
   /** Exact tagged revision ranges requested through private attribution input. @internal */
   revisionAttributions?: RevisionAttribution[];
 }
@@ -1463,8 +1490,8 @@ function isTerminalParagraphMarkResidue(
 /**
  * Compare paragraph topology: the same number of paragraphs, and the same
  * paragraphs empty. When `finalMarkResolvesAway` is set (see
- * {@link finalParagraphMarkResolvesAway}), one extra empty paragraph at the
- * very end is accepted as terminal paragraph-mark residue. Returns
+ * {@link finalMarkParagraphStays}), one extra empty paragraph at the very end
+ * is accepted as terminal paragraph-mark residue. Returns
  * `undefined` when the topologies agree.
  *
  * @see https://github.com/UseJunior/safe-docx/issues/1027
@@ -1725,6 +1752,12 @@ export function evaluateSafetyChecks(
     original?: readonly string[];
     revised: readonly string[];
   },
+  /**
+   * The source sides that `expectedParagraphTopology` was read from: the
+   * original after Reject All and the revised document after Accept All.
+   * Without them, no container counts as emptied in a source already (#1971).
+   */
+  sourceProjections?: { readonly original: string; readonly revised: string },
 ): {
   safe: boolean;
   checks: PublicationSafetyEvaluatorChecks;
@@ -1735,40 +1768,42 @@ export function evaluateSafetyChecks(
 } {
   const acceptedXml = acceptAllChanges(candidateXml);
   const rejectedXml = rejectAllChanges(candidateXml);
-  const acceptedText = extractRoundTripComparisonText(acceptedXml, { layoutCharacters: true });
-  const rejectedText = extractRoundTripComparisonText(rejectedXml, { layoutCharacters: true });
+  // The text projection reads a contents entry's page number as its live field,
+  // and knows the entry by its paragraph style. Where removed paragraphs merge
+  // into the entry, the style is the surviving mark's, as in Word.
+  const acceptedReading = survivingMarkProjection(candidateXml, 'accept', acceptAllChanges, acceptedXml);
+  const rejectedReading = survivingMarkProjection(candidateXml, 'reject', rejectAllChanges, rejectedXml);
+  const acceptedText = extractRoundTripComparisonText(acceptedReading, { layoutCharacters: true });
+  const rejectedText = extractRoundTripComparisonText(rejectedReading, { layoutCharacters: true });
   // Stamp whole inserted or deleted block containers first, so the shell
   // each leaves in the projection removing its content is recognised.
   const topologyProjection = (
     revision: 'w:ins' | 'w:del',
     project: (xml: string) => string,
     projected: string,
+    reading: string,
   ): { texts: string[]; properties: string[] } => {
-    const { xml: stamped, marker } = markWholeTrackedContainers(candidateXml, revision);
-    const texts = extractRoundTripParagraphProperties(
-      stamped === candidateXml ? projected : project(stamped), marker).texts;
+    const { xml: stamped, marker } = markWholeTrackedContainers(
+      candidateXml, revision, revision === 'w:ins' ? sourceProjections?.original : sourceProjections?.revised);
+    const resolved = stamped === candidateXml ? projected : project(stamped);
+    const texts = extractRoundTripParagraphProperties(resolved, marker).texts;
     if (!expectedParagraphProperties) return { texts, properties: [] };
     // Measure properties on a copy whose removed marks already carry the
     // properties of the mark that survives each merge (#1493).
-    const root = parseDocumentXml(stamped);
-    const survivorStamped = stampSurvivingMarkProperties(root, revision === 'w:del' ? 'accept' : 'reject');
-    const properties = !survivorStamped && stamped === candidateXml
-      ? extractRoundTripParagraphProperties(projected, marker).properties
-      : extractRoundTripParagraphProperties(project(survivorStamped ? serializeToXml(root) : stamped), marker).properties;
-    return { texts, properties };
+    const measured = stamped === candidateXml ? reading : survivingMarkProjection(
+      stamped, revision === 'w:del' ? 'accept' : 'reject', project, resolved);
+    return { texts, properties: extractRoundTripParagraphProperties(measured, marker).properties };
   };
-  const acceptParagraphs = topologyProjection('w:del', acceptAllChanges, acceptedXml);
-  const rejectParagraphs = topologyProjection('w:ins', rejectAllChanges, rejectedXml);
-  const acceptTopologyMismatch = compareParagraphTopology(
-    expectedParagraphTopology.revised,
-    acceptParagraphs.texts,
-    finalParagraphMarkResolvesAway(candidateXml, 'accept'),
-  );
-  const rejectTopologyMismatch = compareParagraphTopology(
-    expectedParagraphTopology.original,
-    rejectParagraphs.texts,
-    finalParagraphMarkResolvesAway(candidateXml, 'reject'),
-  );
+  const acceptParagraphs = topologyProjection('w:del', acceptAllChanges, acceptedXml, acceptedReading);
+  const rejectParagraphs = topologyProjection('w:ins', rejectAllChanges, rejectedXml, rejectedReading);
+  const topologyMismatch = (projection: 'accept' | 'reject', expected: readonly string[], actual: readonly string[]) => {
+    const mismatch = compareParagraphTopology(expected, actual);
+    return mismatch && finalMarkParagraphStays(candidateXml, projection)
+      ? compareParagraphTopology(expected, actual, true)
+      : mismatch;
+  };
+  const acceptTopologyMismatch = topologyMismatch('accept', expectedParagraphTopology.revised, acceptParagraphs.texts);
+  const rejectTopologyMismatch = topologyMismatch('reject', expectedParagraphTopology.original, rejectParagraphs.texts);
   // #1493: which mark survives a merge decides the merged paragraph's
   // properties, and text alone cannot see it.
   const acceptPropertyMismatch = expectedParagraphProperties && compareParagraphProperties(
@@ -1934,8 +1969,7 @@ async function compareDocumentsTaggedCore(
     author: options.author ?? 'Comparison',
     date: revisionDate(options),
     moveDetection: {
-      ...DEFAULT_MOVE_DETECTION_SETTINGS,
-      ...options.moveDetection,
+      detectMoves: options.moveDetection?.detectMoves ?? DEFAULT_MOVE_DETECTION_SETTINGS.detectMoves,
     },
     formatDetection: {
       ...DEFAULT_FORMAT_DETECTION_SETTINGS,
@@ -1952,6 +1986,7 @@ async function compareDocumentsTaggedCore(
     bookmarkNameReservations,
     onOriginalBookmarkRenames: options.onOriginalBookmarkRenames,
     onBodyAlignmentKeys: options.onBodyAlignmentKeys,
+    preferSectionBreaks: options.preferSectionBreaks,
     respelledStoryParts: options.respelledStoryParts,
     minimumRevisionId,
     guardTableTopology,
@@ -1963,6 +1998,7 @@ async function compareDocumentsTaggedCore(
     engine: 'tagged-tree',
     unrepresentedChanges: standalone.unrepresentedChanges,
     respelledSlots: standalone.respelledSlots,
+    relationshipOnlySlots: standalone.relationshipOnlySlots,
     ancillaryFieldEvidence: standalone.ancillaryFieldEvidence,
     revisionAttributions: standalone.revisionAttributions,
   };
@@ -2012,18 +2048,26 @@ async function compareDocumentsTagged(
   const reserveBookmarkNames = (): Promise<Set<string>> =>
     collectWordPartBookmarkNames([originalArchive, revisedArchive]);
   let bookmarkNameReservations = preparedPlan ? await reserveBookmarkNames() : undefined;
+  const renamedInBody = new Map<string, string>();
+  const outerOptions: AtomizerOptions = {
+    ...options,
+    onOriginalBookmarkRenames: (renames) => {
+      for (const [name, renamed] of renames) renamedInBody.set(name, renamed);
+      options.onOriginalBookmarkRenames?.(renames);
+    },
+  };
   const outerResult = preparedPlan
     ? await compareDocumentsTaggedCore(
       preparedPlan.outerOriginal,
       preparedPlan.outerRevised,
-      options,
+      outerOptions,
       bookmarkNameReservations,
       undefined,
       true,
       true,
       deferStoryCheck,
     )
-    : await compareDocumentsTaggedCore(original, revised, options, undefined, undefined, true, true, deferStoryCheck);
+    : await compareDocumentsTaggedCore(original, revised, outerOptions, undefined, undefined, true, true, deferStoryCheck);
   let sectionAligned: Awaited<ReturnType<typeof sectionAlignedOrdinaryStoryInputs>> | undefined;
   if (!preparedPlan) {
     // No text-box or topology-matched story to split out. A header/footer
@@ -2196,7 +2240,9 @@ async function compareDocumentsTagged(
       inDegradationStory(story.partPath, () => compareDocumentsTaggedCore(
         lifecycleEmptySide ?? story.original,
         lifecycleEmptySide ?? story.revised,
-        options,
+        // The ranges name paragraphs of the body, and this story holds none of
+        // them. The body's own comparison has attributed them already (#1966).
+        { ...options, revisionAttributionRanges: undefined },
         bookmarkNameReservations,
         nextPackageRevisionId,
         guardTableTopology,
@@ -2306,7 +2352,18 @@ async function compareDocumentsTagged(
       story,
     });
   };
-  for (const story of textBoxPlan.stories) await compareStory(story);
+  for (const story of textBoxPlan.stories) {
+    // The plan was made before the body comparison renamed bookmarks. A text
+    // box in the body takes the new names (#2086). In a header or footer a
+    // changed field code would keep the whole part from being tracked, so
+    // those keep their names and are listed (`movedReferenceChanges`).
+    if (renamedInBody.size > 0 && story.partPath === 'word/document.xml') {
+      const archive = await DocxArchive.load(story.original);
+      await renameOriginalBookmarkTargetsAcrossWordParts(archive, renamedInBody);
+      story.original = await archive.save();
+    }
+    await compareStory(story);
+  }
   // Every part no story above wrote is open to section-aligned pairing (#1390).
   // These stories prove their own pages right in both projections
   // (`pairStoriesThroughSectionAlignment`), so they do not ask for the
@@ -2522,10 +2579,16 @@ async function compareDocumentsTagged(
         : undefined,
   });
   // Nor may such a redline list a header/footer it did not track: the
-  // projection check reads displayed pages only (#1502).
+  // projection check reads displayed pages only (#1502). A slot listed for its
+  // relationships alone has no markup to track (#1993), unless a text-box
+  // story left uncompared falls on the same slot.
   if (textBoxPlan.exactAncillaryProjectionRequired) {
+    const names = (slots: readonly UnrepresentedChange[], change: UnrepresentedChange): boolean =>
+      slots.some((slot) => slot.scope === change.scope && slot.kind === change.kind &&
+        slot.sectionIndex === change.sectionIndex && slot.role === change.role);
     await assertListedStoryPartsCompared(revised, {
-      changes: result.unrepresentedChanges ?? [],
+      changes: (result.unrepresentedChanges ?? []).filter((change) =>
+        !names(outerResult.relationshipOnlySlots ?? [], change) || names(refusedPartChanges, change)),
       comparedPartPaths: new Set(storyResults.map(({ partPath }) => partPath)),
     });
   }
@@ -2545,7 +2608,7 @@ async function compareDocumentsTagged(
 async function withRepresentedPackageChangesRemoved(
   original: Buffer,
   revised: Buffer,
-  { respelledSlots = [], ...result }: TaggedCompareResult,
+  { respelledSlots = [], relationshipOnlySlots: _relationshipOnlySlots, ...result }: TaggedCompareResult,
 ): Promise<TaggedCompareResult> {
   const changes = result.unrepresentedChanges ?? [];
   if (respelledSlots.length === 0 && !changes.some((change) => (PACKAGE_SCOPES as ReadonlySet<string>).has(change.scope))) {
@@ -2568,19 +2631,58 @@ async function withRepresentedPackageChangesRemoved(
 }
 
 /**
+ * List each header and footer that refers to a paragraph that moved. The
+ * redline holds that paragraph twice, and the bookmark of the original's copy
+ * has another name (`renamed`), so after Reject All the reference does not
+ * lead to it (#2086). One that only the original shows is listed as removed,
+ * with its section there.
+ */
+async function movedReferenceChanges(
+  revised: DocxArchive,
+  redline: DocxArchive,
+  renamed: ReadonlyMap<string, string>,
+  listed: readonly UnrepresentedChange[],
+): Promise<UnrepresentedChange[]> {
+  if (renamed.size === 0) return [];
+  // A header that was compared but then left as it is has no renamed bookmark.
+  const inRedline = await collectWordPartBookmarkNames([redline]);
+  const lost = new Set([...renamed].filter(([, name]) => inRedline.has(name)).map(([name]) => name));
+  if (lost.size === 0) return [];
+  const bindingsOf = async (archive: DocxArchive, resolve = (xml: string) => xml) =>
+    auditSectPr(resolve(await archive.getDocumentXml()), await archive.getFile('word/_rels/document.xml.rels')).bindings;
+  // The redline keeps the revised parts at their paths.
+  const revisedBindings = await bindingsOf(revised);
+  const shown = new Set(revisedBindings.map(({ targetPath }) => targetPath));
+  const restored = (await bindingsOf(redline, rejectAllChanges)).filter(({ targetPath }) => !shown.has(targetPath));
+  const changes: UnrepresentedChange[] = [];
+  for (const { kind: scope, sectionOrdinal: sectionIndex, role, targetPath } of [...revisedBindings, ...restored]) {
+    const kind = shown.has(targetPath) ? 'changed' : 'removed';
+    const xml = await redline.getFile(targetPath);
+    if (!xml || listed.some((change) => change.scope === scope && change.kind === kind &&
+      change.sectionIndex === sectionIndex && change.role === role)) continue;
+    const relationships = await redline.getFile(relationshipPartRelsPath(targetPath)) ?? undefined;
+    const references = collectBookmarkReferenceNamesInXml(writeBookmarkLinksAsAnchors(rejectAllChanges(xml), relationships));
+    if (references.some((name) => lost.has(name))) changes.push({ scope, kind, sectionIndex, role });
+  }
+  return changes;
+}
+
+/**
  * List every picture or object whose payload the redline does not reproduce:
  * after Reject All it must resolve to the original's payload and after
  * Accept All to the revised's, in every story a reader sees. The main story
  * redlines such swaps itself; a header, footer or note story cannot, so a
  * swap there is named in `unrepresentedChanges` rather than carried silently.
+ * Then list the headers and footers that refer to a paragraph that moved.
  *
  * @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
  * @see https://github.com/UseJunior/safe-docx/issues/1430
  */
-async function withPicturePayloadAudit(
+async function withRedlineAudits(
   original: Buffer,
   revised: Buffer,
   result: TaggedCompareResult,
+  renamedBookmarks: ReadonlyMap<string, string>,
 ): Promise<TaggedCompareResult> {
   const [originalArchive, revisedArchive, outputArchive] = await Promise.all([
     DocxArchive.load(original),
@@ -2588,9 +2690,11 @@ async function withPicturePayloadAudit(
     DocxArchive.load(result.document),
   ]);
   const reported = result.unrepresentedChanges ?? [];
-  const pictures = await auditPicturePayloads(originalArchive, revisedArchive, outputArchive, reported);
-  if (pictures.length === 0) return result;
-  return { ...result, unrepresentedChanges: [...reported, ...pictures] };
+  const added = [
+    ...await auditPicturePayloads(originalArchive, revisedArchive, outputArchive, reported),
+    ...await movedReferenceChanges(revisedArchive, outputArchive, renamedBookmarks, reported),
+  ];
+  return added.length === 0 ? result : { ...result, unrepresentedChanges: [...reported, ...added] };
 }
 
 /** Whether a nested story package's body holds a text box (`w:txbxContent`). */
@@ -2721,6 +2825,58 @@ async function planElision(
   }
 }
 
+/** Whether a paragraph of the body ends a section, as in every document with more than one. */
+async function hasSectionBreak(document: Buffer): Promise<boolean> {
+  return countSections(await (await DocxArchive.load(document)).getDocumentXml()) > 1;
+}
+
+/**
+ * {@link compareAlignedDocuments}, with a second attempt for a redline that
+ * fails the publication checks. An unchanged section break can be aligned with
+ * a blank line that was added before it. It is then tracked as removed and
+ * added, and its header references move on Reject All, which the checks
+ * refuse. The second attempt aligns breaks with breaks where that is as good.
+ *
+ * It is not the first attempt because it can also make a redline worse: the
+ * edit in a table above the break is then tracked by replacing the table. What
+ * the first attempt publishes therefore stays as it is. When the second fails
+ * too, the first refusal stands.
+ * @internal
+ */
+export async function compareAdmittedDocuments(
+  original: Buffer,
+  revised: Buffer,
+  options: AtomizerOptions,
+  dateless: boolean,
+  admitted: AdmittedComparisonInputs,
+): Promise<TaggedCompareResult> {
+  original = await withConventionalPartPaths(original);
+  revised = await withConventionalPartPaths(revised);
+  const attempt = async (preferSectionBreaks: boolean): Promise<TaggedCompareResult> => {
+    // Reported only for the redline that is returned.
+    const renames: Array<ReadonlyMap<string, string>> = [];
+    const result = await compareAlignedDocuments(original, revised, {
+      ...options,
+      preferSectionBreaks,
+      onOriginalBookmarkRenames: options.onOriginalBookmarkRenames && ((map) => { renames.push(map); }),
+    }, dateless, admitted);
+    for (const map of renames) options.onOriginalBookmarkRenames?.(map);
+    return result;
+  };
+  try {
+    return await attempt(false);
+  } catch (refusal) {
+    if (!(refusal instanceof TaggedPublicationSafetyError) ||
+        !await hasSectionBreak(original) || !await hasSectionBreak(revised)) throw refusal;
+    countOperation('alignment.sectionBreakAttempt');
+    try {
+      return await attempt(true);
+    } catch {
+      throw refusal;
+    }
+  }
+}
+
 /**
  * The comparison for inputs that have already passed admission, recording
  * degradations. compareDocuments calls it after admitting its inputs itself,
@@ -2733,7 +2889,7 @@ async function planElision(
  * When the runs cannot be put back exactly, the full documents are compared.
  * @internal
  */
-export async function compareAdmittedDocuments(
+async function compareAlignedDocuments(
   original: Buffer,
   revised: Buffer,
   options: AtomizerOptions,
@@ -2807,7 +2963,18 @@ export async function compareAdmittedDocuments(
     enforceParagraphLimit(admitted);
     compared = await compare(original, revised);
   }
-  const { result, diagnostics } = compared;
+  const { diagnostics } = compared;
+  const kept = await keepThreadsOfDeletedReplies(
+    original,
+    revised,
+    await separateRepeatedComments(compared.result.document),
+    comparisonRevisionPredicate(options.author ?? 'Comparison', date),
+  );
+  const result = {
+    ...compared.result,
+    document: kept.document,
+    ...(kept.changes.length > 0 && { unrepresentedChanges: [...(compared.result.unrepresentedChanges ?? []), ...kept.changes] }),
+  };
   return diagnostics ? { ...result, diagnostics } : result;
 }
 
@@ -2839,19 +3006,28 @@ async function runTaggedComparison(
     };
     const displacedCopyPartPaths = new Set<string>();
     let deferredStoryFailure: TaggedPublicationSafetyError | undefined;
-    const audited = await withPicturePayloadAudit(
+    const renamedBookmarks = new Map<string, string>();
+    const audited = await withRedlineAudits(
       normalized.original,
       normalized.revised,
       await compareDocumentsTagged(
         normalized.original,
         normalized.revised,
-        { ...options, respelledStoryParts: normalized.respelledParts },
+        {
+          ...options,
+          respelledStoryParts: normalized.respelledParts,
+          onOriginalBookmarkRenames: (renames) => {
+            for (const [name, renamed] of renames) renamedBookmarks.set(name, renamed);
+            options.onOriginalBookmarkRenames?.(renames);
+          },
+        },
         blankSlotParts,
         (failure) => {
           deferredStoryFailure = failure;
         },
         displacedCopyPartPaths,
       ),
+      renamedBookmarks,
     );
     checkTimeBudget('renumber');
     // Revision identifiers are unique across the document, not per part (#1466).
@@ -2867,22 +3043,20 @@ async function runTaggedComparison(
     // A style reference both sides share resolves through the revised
     // styles part; record the original definitions so Reject restores them
     // in every story (#1578).
-    // The same holds for a list reference: record the original list-level
-    // formatting and list what no revision record can carry (#1644).
+    // Word ignores such a record in a list definition or the document
+    // defaults, so what differs there is listed instead (#1644, #2035).
     let numberingChanges: UnrepresentedChange[] = [];
     if (options.formatDetection?.detectFormatChanges !== false) {
       const recordOptions = { author: options.author ?? 'Comparison', date: revisionDate(options) };
       // What no style revision record can carry is listed instead (#1593).
       const styles = await styleDefinitionPass(normalized.original, result.document, recordOptions);
       result.document = styles.document;
-      const numbering = await trackNumberingDefinitionChanges(normalized.original, result.document, recordOptions);
-      result.document = numbering.document;
+      const numbering = await listNumberingDefinitionChanges(normalized.original, result.document);
       result.stats = {
         ...result.stats,
         styleDefinitionChanges: styles.recordCount,
-        numberingLevelChanges: numbering.recordCount,
       };
-      numberingChanges = [...numbering.unrepresentedChanges, ...styles.unrepresentedChanges];
+      numberingChanges = [...numbering, ...styles.unrepresentedChanges];
     }
     if (deferredStoryFailure && !await acceptedStoryBindingsMatch(normalized.revised, result.document, displacedCopyPartPaths)) {
       throw deferredStoryFailure;
@@ -2890,12 +3064,21 @@ async function runTaggedComparison(
     const reported = result.unrepresentedChanges && normalized.slots.length > 0
       ? { ...result, unrepresentedChanges: reportSlotChangesAgainstInputs(result.unrepresentedChanges, normalized.slots) }
       : result;
+    // No revision is written in these entries, so what differs is listed (#2011).
+    const redline = await DocxArchive.load(result.document);
+    const untrackedChanges = [
+      ...await noteSeparatorChanges(evenAndOdd.archives.original, redline, {
+        detectFormatChanges: options.formatDetection?.detectFormatChanges !== false,
+      }),
+      ...await buildingBlockChanges(evenAndOdd.archives.original, redline), // (#2072)
+    ];
     const appended = [
       ...(evenAndOdd.change ? [evenAndOdd.change] : []),
       ...(reported.unrepresentedChanges ?? []),
       ...numberingChanges,
+      ...untrackedChanges,
     ];
-    return evenAndOdd.change || numberingChanges.length > 0
+    return evenAndOdd.change || numberingChanges.length > 0 || untrackedChanges.length > 0
       ? { ...reported, unrepresentedChanges: appended }
       : reported;
   } catch (error) {
@@ -3102,27 +3285,19 @@ async function mergeAuxiliaryPartDefinitions(
 
   if (missingElements.length === 0) return result;
 
-  // A note copied from the other package names its hyperlinks by that
-  // package's note-part relationship ids. The same id can resolve to a
-  // different target in the result's table, so re-express each copied note
+  // An entry copied from the other package names its hyperlinks by that
+  // package's relationship ids. The same id can resolve to a different target
+  // in the result's table, or to none, so re-express each copied entry
   // against the result's relationships: an identical relationship is reused
-  // and any other gets a fresh id (#1579).
-  if (resultPartXml && resultParsed && (descriptor.label === 'footnote' || descriptor.label === 'endnote')) {
-    for (let index = 0; index < missingElements.length; index++) {
-      const copy = missingElements[index]!.cloneNode(true) as Element;
-      const relationshipImport = await planStoryRelationshipImport(
-        copy, sourceArchive, descriptor.partPath, resultArchive, descriptor.partPath,
-      );
-      await relationshipImport.commit();
-      missingElements[index] = copy;
-    }
-  }
+  // and any other gets a fresh id (#1579). A part that is created here has no
+  // relationships yet, so it needs this too.
+  const copies = await copyEntriesWithRelationships(missingElements, sourceArchive, resultArchive, descriptor.partPath);
 
   if (resultPartXml && resultParsed) {
     // Insert missing entries into existing result part
     const rootEl = resultParsed.doc.getElementsByTagName(descriptor.rootTag)[0] as Element;
     if (rootEl) {
-      for (const el of missingElements) {
+      for (const el of copies) {
         const imported = resultParsed.doc.importNode(el, true);
         rootEl.appendChild(imported);
       }
@@ -3147,7 +3322,7 @@ async function mergeAuxiliaryPartDefinitions(
       for (const el of toRemove) {
         rootEl.removeChild(el);
       }
-      for (const el of missingElements) {
+      for (const el of copies) {
         const imported = newDoc.importNode(el, true);
         rootEl.appendChild(imported);
       }
@@ -3159,6 +3334,21 @@ async function mergeAuxiliaryPartDefinitions(
   }
 
   return result;
+}
+
+/** Copies of notes or comments from `sourceArchive` whose links and pictures resolve in the result's part `partPath`. */
+async function copyEntriesWithRelationships(
+  entries: readonly Element[],
+  sourceArchive: DocxArchive,
+  resultArchive: DocxArchive,
+  partPath: string,
+): Promise<Element[]> {
+  const copies = entries.map((entry) => entry.cloneNode(true) as Element);
+  const relationshipImport = await planStoryRelationshipImport(
+    copies, sourceArchive, partPath, resultArchive, partPath, { comparePayloads: true },
+  );
+  await relationshipImport.commit();
+  return copies;
 }
 
 // =============================================================================
@@ -3327,9 +3517,9 @@ async function mergeTextBoxStoryComments(
 /**
  * Walk the comment reply graph from each root referenced in the result
  * document, merging reply <w:comment> entries, their commentsExtended.xml
- * threading entries, and people.xml authors. Replies have no
- * <w:commentReference> in document.xml — they're discoverable only via
- * w15:paraIdParent in commentsExtended.xml. Without this expansion, rebuild
+ * threading entries, and people.xml authors. A reply that
+ * SafeDocx wrote until 0.30 has no <w:commentReference> in document.xml: only
+ * w15:paraIdParent in commentsExtended.xml leads to it. Without this expansion, rebuild
  * mode silently drops reply threads (issue #108).
  */
 async function mergeCommentAncillaryParts(
@@ -3420,7 +3610,7 @@ async function mergeCommentAncillaryParts(
   // Append any reply <w:comment> definitions still missing from result.
   // The generic merge already added roots when needed; we add the replies
   // (and any roots not yet present in the result, defensively).
-  await mergeMissingCommentDefinitions(resultArchive, commentById, includedCommentIds);
+  await mergeMissingCommentDefinitions(sourceArchive, resultArchive, commentById, includedCommentIds);
 
   // Merge commentsExtended, commentsIds, and people for the expanded set.
   await mergeCommentsExtended(sourceArchive, resultArchive, includedParaIds);
@@ -3464,6 +3654,7 @@ function getCommentAncillaryParaId(commentEl: Element): string | null {
  * pattern used by mergeCommentsExtended below.
  */
 async function mergeMissingCommentDefinitions(
+  sourceArchive: DocxArchive,
   resultArchive: DocxArchive,
   commentById: Map<string, Element>,
   includedCommentIds: Set<string>,
@@ -3485,18 +3676,14 @@ async function mergeMissingCommentDefinitions(
     if (id) existingIds.add(id);
   }
 
-  let appended = false;
-  for (const id of includedCommentIds) {
-    if (existingIds.has(id)) continue;
-    const sourceEl = commentById.get(id);
-    if (!sourceEl) continue;
-    rootEl.appendChild(resultDoc.importNode(sourceEl, true));
-    appended = true;
+  const missing = [...includedCommentIds].filter((id) => !existingIds.has(id))
+    .map((id) => commentById.get(id))
+    .filter((comment): comment is Element => comment !== undefined);
+  if (missing.length === 0) return;
+  for (const copy of await copyEntriesWithRelationships(missing, sourceArchive, resultArchive, 'word/comments.xml')) {
+    rootEl.appendChild(resultDoc.importNode(copy, true));
   }
-
-  if (appended) {
-    resultArchive.setFile('word/comments.xml', serializer.serializeToString(resultDoc));
-  }
+  resultArchive.setFile('word/comments.xml', serializer.serializeToString(resultDoc));
 }
 
 async function mergeCommentsExtended(
@@ -3571,7 +3758,7 @@ const COMMENTS_EXTENDED_DESCRIPTOR: AuxiliaryPartDescriptor = {
   referenceTag: '',
   entryTag: 'w15:commentEx',
   rootTag: 'w15:commentsEx',
-  contentType: 'application/vnd.ms-word.commentsExtended+xml',
+  contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.commentsExtended+xml',
   relationshipType: 'http://schemas.microsoft.com/office/2011/relationships/commentsExtended',
   idBearingTags: [], // keyed by w15:paraId, not w:id
 };
@@ -3667,7 +3854,7 @@ const PEOPLE_DESCRIPTOR: AuxiliaryPartDescriptor = {
   referenceTag: '',
   entryTag: 'w15:person',
   rootTag: 'w15:people',
-  contentType: 'application/vnd.ms-word.people+xml',
+  contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.people+xml',
   relationshipType: 'http://schemas.microsoft.com/office/2011/relationships/people',
   idBearingTags: [], // keyed by w15:author, not w:id
 };

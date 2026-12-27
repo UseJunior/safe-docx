@@ -60,6 +60,9 @@ function describeScope(change: UnrepresentedChange): string {
   if (change.scope === 'style') {
     const style = change.style;
     if (!style) return 'style definition';
+    if (style.type === 'documentDefaults') {
+      return `document default formatting (${style.elements.join(', ')}) in ${style.partPath}`;
+    }
     const detail = change.kind === 'changed' ? ` (${style.elements.join(', ')})` : '';
     return `${style.type} style ${style.styleId}${detail} in ${style.partPath}`;
   }
@@ -94,6 +97,49 @@ function settingWarning(change: UnrepresentedChange): string {
     '. Review that part manually.';
 }
 
+/** The warning for a footnote or endnote separator or continuation notice (`noteSeparator` scope, #2011). */
+function noteSeparatorWarning(change: UnrepresentedChange): string {
+  const names = {
+    separator: 'separator', continuationSeparator: 'continuation separator', continuationNotice: 'continuation notice',
+  };
+  const entry = change.noteSeparator;
+  const notes = entry?.partPath === 'word/endnotes.xml' ? 'endnote' : 'footnote';
+  return `Unrepresented change: ${change.kind} ${notes} ${entry ? names[entry.type] : 'separator'}` +
+    `${entry ? ` in ${entry.partPath}` : ''} has no tracked-change markup in the redline; ` +
+    (change.kind === 'removed'
+      ? 'the redline leaves it out, as the revised document does, and Reject All does not restore it.'
+      : 'the redline carries the revised document\'s version, which Reject All keeps.') +
+    ' Review that part manually.';
+}
+
+/** The warning for text stored for later use (`buildingBlock` scope, #2072). */
+function buildingBlockWarning(change: UnrepresentedChange): string {
+  const block = change.buildingBlock;
+  return `Unrepresented change: ${change.kind} building block${block ? ` "${block.name}" (gallery ${block.gallery}) in ${block.partPath}` : ''}: ` +
+    (block?.gallery === 'placeholder'
+      ? 'it holds the placeholder text of a content control. '
+      : 'its text is stored in the document and can be inserted, but no page shows it. ') +
+    (change.kind === 'removed'
+      ? 'The redline leaves it out, as the revised document does, and Reject All does not restore it.'
+      : 'The redline carries the revised document\'s version, which Reject All keeps.') +
+    ' Review it manually.';
+}
+
+/** The warning for a deleted or changed reply to a comment (`comment` scope, #2109). */
+function commentWarning(change: UnrepresentedChange): string {
+  const { comment } = change;
+  const text = comment && comment.text.length > 80 ? `${comment.text.slice(0, 79)}…` : comment?.text;
+  const reply = `reply${comment ? ` "${text}" by ${comment.author || 'an unnamed author'}` : ''} to a comment`;
+  if (change.kind === 'changed') {
+    return `Unrepresented change: the ${reply} stands at another place in the revised document. ` +
+      'The redline has it twice, because Word would remove the whole thread with a tracked deletion of the first. ' +
+      'Accept All keeps both. Delete one of them manually.';
+  }
+  return `Unrepresented change: the revised document no longer has the ${reply}. ` +
+    'The redline keeps it without a tracked deletion, because Word would remove the whole thread with it. ' +
+    'Accept All keeps it too. If its text changed, the new reply is tracked as added. Delete the old reply manually.';
+}
+
 function isWholeContainer(change: UnrepresentedChange): boolean {
   return change.scope === 'contentControl'
     && (change.contentControl?.element === 'sdt' || change.contentControl?.element === 'customXml');
@@ -119,6 +165,12 @@ export function formatUnrepresentedChangeWarnings(
       `, original paragraph ${change.formatting.paragraphIndex + 1} (${change.formatting.properties.join(', ')}). Review this paragraph.`
     : change.scope === 'settings'
     ? settingWarning(change)
+    : change.scope === 'noteSeparator'
+    ? noteSeparatorWarning(change)
+    : change.scope === 'buildingBlock'
+    ? buildingBlockWarning(change)
+    : change.scope === 'comment'
+    ? commentWarning(change)
     : isWholeContainer(change)
     ? `Unrepresented change: ${change.kind} ${describeScope(change)} in section ${change.sectionIndex + 1} ` +
       `(sectionIndex ${change.sectionIndex}): the redline tracks its content, but the container itself takes no ` +

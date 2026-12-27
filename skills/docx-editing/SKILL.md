@@ -239,6 +239,8 @@ For DOCX body paragraphs, `replace_text` and each `batch_edit` replacement step 
 
 Set `preserve_references: true` to stop before removing a footnote or endnote. On `REFERENCE_IN_REPLACEMENT_RANGE`, edit the words on either side separately if both are outside revisions. On a revision boundary, stop and review. Splitting there can make selective acceptance and rejection ambiguous. See the [runnable example](../../examples/preserve-formatting/README.md).
 
+`DATA_BOUND_CONTENT_CONTROL` means the text belongs to a content control that Word fills from custom XML, such as a document property. Word would replace the edit with the bound value, so `replace_text`, `insert_paragraph` and the whole `batch_edit` are refused and nothing changes. Edit text outside the control, or tell the user which control holds the value.
+
 ## Heading Detection (read_file JSON output)
 
 `read_file(format="json")` returns an optional top-level `heading` object per paragraph:
@@ -302,6 +304,8 @@ For 3+ edits on one document, prefer `batch_edit` over sequential `replace_text`
 **Comments:** `add_comment` anchors to a paragraph (optionally to a text span via `anchor_text`). Use `get_comments` to list, `delete_comment` to remove. Supports threaded replies via `parent_comment_id`.
 
 **Footnotes:** `add_footnote` inserts a footnote marker in a paragraph (optionally after specific text via `after_text`). Use `get_footnotes`, `update_footnote`, `delete_footnote` to manage.
+
+**Text-only content controls:** Word does not accept a comment or footnote inside a plain-text, date, combo box, drop-down list or data-bound content control. `add_comment` on part of its text covers the whole control and returns a warning. `add_footnote` works after the last word, not in the middle. If the control wraps the whole paragraph, both fail with `UNSUPPORTED_EDIT`: choose text outside the control.
 
 ## Comparing Documents
 

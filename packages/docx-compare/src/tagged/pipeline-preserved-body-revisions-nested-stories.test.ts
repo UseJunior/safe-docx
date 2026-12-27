@@ -28,7 +28,8 @@ import { spawnSync } from 'node:child_process';
 import { XMLSerializer } from '@xmldom/xmldom';
 import JSZip from 'jszip';
 import { describe, expect, vi, test } from 'vitest';
-import { DocxArchive, DocxDocument, OOXML, parseXml, rejectChanges, serializeXml } from '@usejunior/docx-core';
+import { DocxArchive, DocxDocument, OOXML, parseXml, serializeXml } from '@usejunior/docx-core';
+import { rejectChanges } from '@usejunior/docx-core/testing';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import { extractRoundTripComparisonText } from '../fieldComparisonSemantics.js';
 import { compareDocumentsAtomizer as compareDocumentsAtomizerRedacted, type TaggedCompareResult } from './pipeline.js';
@@ -569,7 +570,7 @@ reader('LibreOffice reads a redline that keeps pending body revisions (#1486)', 
     // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
     // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
     test(`accepts to the revised Accept All and rejects to the original Reject All for ${name}`, async () => {
-      const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
+      const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
       const storyCase = STORY_CHANGE_CASES.find((candidate) => candidate.name === name)!;
       const [original, revised] = await Promise.all([
         sidePackage('w:ins and w:del', storyCase.original),

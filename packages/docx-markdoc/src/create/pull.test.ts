@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
 import { describe, expect, test } from 'vitest';
-import { COMPLETE_PAGE_FIELD } from '../../../docx-core/src/testing/ooxml-fixtures.js';
+import { COMPLETE_PAGE_FIELD } from '@usejunior/docx-core/testing';
 import { runCli } from '../cli-run.js';
 import type { PdfRenderTools } from '../pdf/tools.js';
 import { runCreateCommand } from './cli-create.js';

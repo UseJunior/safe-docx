@@ -41,15 +41,25 @@ const KNOWN_READER_DIVERGENCES: Readonly<Record<string, string>> = {
     'Accept All leaves the six paragraphs of a deleted table row (w:trPr/w:del, marks not deleted) as empty paragraphs',
   'bonterms-nda-playbook-2025-02-to-2025-10':
     'Accept All keeps one extra empty paragraph where a cell paragraph with a deleted mark precedes the cell\'s last empty paragraph',
-  'yc-safe-cap-us-to-cayman': 'LibreOffice saves no output for the Accept All job',
   // Added 2026-12-07; Word's Accept All matches the revised document on all three, and its Reject All
   // matches ours except where noted.
   'seriesseedfi-sha-small-investors-2020-to-2021':
     'Accept All reads a defined term anchored by a comment into the comment body',
   'seriesseedfi-sha-vc-lead-2020-to-2021':
     'Accept All reads a defined term anchored by a comment into the comment body',
+  // Added 2026-12-23; Word's Accept All matches the revised document.
+  'nvca-ira-2020-to-2021':
+    'Accept All shows zero-width joiners in an inserted table that neither input nor the redline holds, and keeps one empty paragraph beside the deleted table',
   'ukgov-msc-schedules-ew-v2.2-to-v2.2A':
     'Reject All recomputes REF cross-reference numbers that Word keeps as the original shows; Word also drops one of two leading tabs on five paragraphs that ours keeps',
+  // Observed 2026-12-23 on macOS, once LibreOffice no longer crashed on these three redlines (#2035).
+  // Word's Accept All and Reject All give the source text on each.
+  'nvca-coi-2024-to-2025':
+    'Accept All and Reject All mix deleted and inserted words in footnotes with several edits ("the companyCion")',
+  'nvca-spa-2024-to-2025':
+    'Accept All repeats two headings and Reject All shows other cross-reference numbers than the original',
+  'yc-safe-cap-us-to-cayman':
+    'Reject All joins the "Options" and "Proceeds" definitions into one paragraph; Accept All agrees',
 };
 
 /** Body paragraph and heading text, in document order, from an ODT content.xml. */
@@ -69,7 +79,8 @@ reader('authored corpus pairs read back by LibreOffice', () => {
     const divergence = KNOWN_READER_DIVERGENCES[pair.id];
     if (divergence) {
       test(`${pair.id}: LibreOffice still disagrees (${divergence})`, async () => {
-        const agrees = await readerAgrees(pair).catch(() => false);
+        // Not caught: LibreOffice crashing or saving nothing is a failure, not a known misreading.
+        const agrees = await readerAgrees(pair);
         expect(agrees, 'LibreOffice now agrees: remove the pair from KNOWN_READER_DIVERGENCES').toBe(false);
       }, TIMEOUT_MS);
       continue;
@@ -97,7 +108,7 @@ async function readBack(pair: AuthoredPair) {
     date: new Date('2026-01-02T03:04:05Z'),
     limits: CORPUS_COMPARISON_LIMITS,
   });
-  const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
+  const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
   const [originalRead, revisedRead, accepted, rejected] = (await runLibreOfficeOracle([
     { op: 'identity', docx: original, saveAs: 'odt' },
     { op: 'identity', docx: revised, saveAs: 'odt' },

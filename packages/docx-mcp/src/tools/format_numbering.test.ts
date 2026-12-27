@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { readZipText } from '@usejunior/docx-core';
+import { readZipText } from '@usejunior/docx-core/testing';
 import { dispatchToolCall } from '../server.js';
 import {
   assertFailure,

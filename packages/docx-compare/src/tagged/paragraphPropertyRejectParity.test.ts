@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { parseXml, serializeXml, rejectChanges } from '@usejunior/docx-core';
+import { parseXml, serializeXml } from '@usejunior/docx-core';
+import { rejectChanges } from '@usejunior/docx-core/testing';
 import { rejectAllChanges } from './trackChangesAcceptorAst.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';

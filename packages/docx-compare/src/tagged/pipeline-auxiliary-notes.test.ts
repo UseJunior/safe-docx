@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import JSZip from 'jszip';
 import { DOMParser } from '@xmldom/xmldom';
-import { buildSyntheticDocx } from '@usejunior/docx-core';
+import { buildSyntheticDocx } from '@usejunior/docx-core/testing';
 import { compareDocumentsAtomizer, noteDefinitionRequiresCollisionSafeFallback } from './pipeline.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import { duplicateRevisionIdsInPackage } from '../testing/revisionIdUniqueness.js';

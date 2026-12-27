@@ -108,8 +108,6 @@ export function areRunPropertiesEqual(left: Element | null, right: Element | nul
   return serialize(normalizeDirectProperties(left)) === serialize(normalizeDirectProperties(right));
 }
 
-export { areRunPropertiesEqual as areNormalizedRunPropertiesEqual };
-
 function propertyMap(properties: Element | null): Map<string, NormalizedProperty> {
   return new Map(normalizeDirectProperties(properties).children.map((property) => [property.tagName, property]));
 }
@@ -130,30 +128,4 @@ export function getChangedPropertyNames(
     .filter((tag) => JSON.stringify(before.get(tag)) !== JSON.stringify(after.get(tag)))
     .map(propertyName)
     .sort();
-}
-
-/** Categorize direct OOXML property changes using the same stable names. */
-export function categorizePropertyChanges(
-  original: Element | null,
-  revised: Element | null,
-): { added: string[]; removed: string[]; changed: string[] } {
-  const before = propertyMap(original);
-  const after = propertyMap(revised);
-  const added: string[] = [];
-  const removed: string[] = [];
-  const changed: string[] = [];
-  for (const tag of after.keys()) {
-    if (!before.has(tag)) added.push(propertyName(tag));
-  }
-  for (const tag of before.keys()) {
-    if (!after.has(tag)) removed.push(propertyName(tag));
-    else if (JSON.stringify(before.get(tag)) !== JSON.stringify(after.get(tag))) {
-      changed.push(propertyName(tag));
-    }
-  }
-  return {
-    added: added.sort(),
-    removed: removed.sort(),
-    changed: changed.sort(),
-  };
 }

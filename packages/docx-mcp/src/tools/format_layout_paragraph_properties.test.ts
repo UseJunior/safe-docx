@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { parseXml, readZipText } from '@usejunior/docx-core';
+import { parseXml } from '@usejunior/docx-core';
+import { readZipText } from '@usejunior/docx-core/testing';
 import {
   assertFailure,
   assertSuccess,

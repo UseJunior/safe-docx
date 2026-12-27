@@ -522,6 +522,36 @@ describe('a section break beside a retained or a final section whose footer hold
     await expectRoundTrip(original, revised, result);
   });
 
+  // The link's markup is the same in both, so only the address is left to list.
+  for (const reference of ['the same', 'a renumbered'] as const) {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.16.22
+    // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+    test(`lists a cover header link that leads elsewhere under ${reference} reference beside the same shape (#1993)`, async () => {
+      const build = async (edited: boolean): Promise<Buffer> => {
+        const cover: PartSpec = {
+          id: edited && reference === 'a renumbered' ? 'rIdH7' : 'rIdH1', kind: 'header', target: 'header1.xml',
+          xml: paragraph(`<w:hyperlink r:id="rId1">${text('Cover header')}</w:hyperlink>`),
+        };
+        const middle: PartSpec = { id: 'rIdH3', kind: 'header', target: 'header3.xml', xml: paragraph(text('Middle header')) };
+        const last: PartSpec = {
+          id: 'rIdH5', kind: 'header', target: 'header5.xml',
+          xml: storyXml('DrawingML', { ...BASE_STORY, legend: edited ? 'Header final' : 'Header draft', boxText: 'Header box' }),
+        };
+        const footer = edited ? LEADING_EDITED : LEADING;
+        const archive = await DocxArchive.load(await sectionedPackage(
+          ['First.', 'Second.', 'Third.', ...(edited ? ['Added last.'] : [])],
+          [[cover, footer], [middle], [last], ...(edited ? [[]] : [])], [cover, middle, last, footer]));
+        archive.setFile('word/_rels/header1.xml.rels', `<Relationships xmlns="${PKG_NS}"><Relationship Id="rId1"` +
+          ` Type="${R_NS}/hyperlink" Target="https://example.com/${edited ? 'two' : 'one'}" TargetMode="External"/></Relationships>`);
+        return archive.save();
+      };
+      const [original, revised] = [await build(false), await build(true)];
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      expect(result.unrepresentedChanges).toEqual([{ scope: 'header', kind: 'changed', sectionIndex: 0, role: 'default' }]);
+      await expectRoundTrip(original, revised, result);
+    });
+  }
+
   for (const direction of ['added', 'removed'] as const) {
     // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
     // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
@@ -768,6 +798,91 @@ describe('a section break beside a retained or a final section whose footer hold
   // @conformance ECMA-376 edition 5, Part 1 § 17.6.18
   // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
   // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
+  // Word writes new ids on paragraphs and runs whenever it saves, so a footer
+  // nobody touched differs from its original in them.
+  const saved = (session: string, part: PartSpec = LEADING): PartSpec => ({
+    ...part,
+    xml: part.xml.replaceAll('<w:p>',
+      `<w:p w:rsidR="${session}" w:rsidRDefault="${session}" w14:paraId="${session}" w14:textId="77777777">`),
+  });
+
+  for (const direction of ['added', 'removed'] as const) {
+    test(`pairs a boxed footer that differs only in Word's save ids when another section is ${direction}`, async () => {
+      const plain = (id: string, value: string): PartSpec =>
+        ({ id: `rIdP${id}`, kind: 'footer', target: `footer5${id}.xml`, xml: paragraph(text(value)) });
+      const [first, middle, last] = [plain('1', 'Opening pages'), plain('2', 'Middle pages'), plain('3', 'Closing pages')];
+      const long = (boxed: PartSpec): Promise<Buffer> => sectionedPackage(
+        ['First.', 'Boxed.', 'Middle.', 'Last.'], [[first], [boxed], [middle], [last]], [first, boxed, middle, last]);
+      const short = (boxed: PartSpec): Promise<Buffer> => sectionedPackage(
+        ['First.', 'Boxed.', 'Last.'], [[first], [boxed], [last]], [first, boxed, last]);
+      const [before, after] = [saved('00AA0001'), saved('00BB0002')];
+      const [original, revised] = await Promise.all(
+        direction === 'added' ? [short(before), long(after)] : [long(before), short(after)]);
+      const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+      expect(result.unrepresentedChanges).toBeUndefined();
+      const untouched = (await (await DocxArchive.load(result.document)).getFile('word/footer1.xml'))!;
+      expect(untouched).not.toMatch(/<w:(?:ins|del) /u);
+      await expectRoundTrip(original, revised, result);
+    });
+  }
+
+  // Two copies of a footer in one document differ in nothing but those ids,
+  // which then tell the copies apart.
+  const TWIN: PartSpec = saved('00CC0003', { ...LEADING, id: 'rIdTwin', target: 'footer60.xml' });
+  const EDITED_LEADING = saved('00AA0001', LEADING_EDITED);
+
+  test('tracks an edit in one of two footers alike but for their save ids when a section is added', async () => {
+    const [original, revised] = await Promise.all([
+      sectionedPackage(['First.', 'Second.'], [[saved('00AA0001')], [TWIN]], [saved('00AA0001'), TWIN]),
+      sectionedPackage(['First.', 'Second.', 'Third.'], [[EDITED_LEADING], [TWIN], []], [EDITED_LEADING, TWIN]),
+    ]);
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+    expect(result.unrepresentedChanges).toBeUndefined();
+    expect(await storyRevisionCount(result.document)).toBeGreaterThan(0);
+    await expectRoundTrip(original, revised, result);
+  });
+
+  // The unedited copy would match the original footer and leave its edited
+  // version, with the edit, untracked.
+  test('publishes a full redline or refuses when a copy of a footer is added and the footer itself is edited and saved again', async () => {
+    const other = (session: string, target: string): PartSpec =>
+      saved(session, { ...FINAL, id: `rId${target.replace('.xml', '')}`, target });
+    const boxed = (session: string, target: string, boxText = 'Confidential'): PartSpec =>
+      saved(session, FOOTER(`rId${target.replace('.xml', '')}`, target, 'Legend draft', boxText));
+    const [d, a] = [other('00AA0001', 'footer1.xml'), boxed('00AA0002', 'footer2.xml')];
+    const [copy, d2, edited] = [
+      boxed('00BB0001', 'footer3.xml'), other('00BB0002', 'footer2.xml'),
+      boxed('00BB0003', 'footer1.xml', 'Confidential draft'),
+    ];
+    const [original, revised] = await Promise.all([
+      sectionedPackage(['One.', 'Two.', 'Three.', 'Four.'], [[d], [a], [d], [d]], [d, a]),
+      sectionedPackage(['New.', 'One.', 'Two.', 'Three.', 'Four.'], [[copy], [d2], [edited], [d2], [d2]], [copy, d2, edited]),
+    ]);
+    const outcome = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS).catch((error: unknown) => error);
+    if (outcome instanceof Error) {
+      expect(outcome).toBeInstanceOf(UnsupportedTextBoxRevisionError);
+      return;
+    }
+    expect((outcome as TaggedCompareResult).unrepresentedChanges).toBeUndefined();
+    await expectRoundTrip(original, revised, outcome as TaggedCompareResult);
+  });
+
+  test('tracks an edited footer when a section with a copy of the unedited one is added before it', async () => {
+    const [original, revised] = await Promise.all([
+      sectionedPackage(['Second.'], [[saved('00AA0001')]], [saved('00AA0001')]),
+      sectionedPackage(['First.', 'Second.'], [[TWIN], [EDITED_LEADING]], [TWIN, EDITED_LEADING]),
+    ]);
+    const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+    expect(result.unrepresentedChanges).toBeUndefined();
+    expect(await storyRevisionCount(result.document)).toBeGreaterThan(0);
+    await expectRoundTrip(original, revised, result);
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.6.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   test('keeps an unchanged first footer paired with itself when the final section and its footer are removed', async () => {
     const [original, revised] = await Promise.all([
       sectionedPackage(['First.', 'Last.'], [[LEADING], [FINAL]], [LEADING, FINAL]),
@@ -829,7 +944,7 @@ reader('LibreOffice reads a footer text-box redline across a section break (#148
     // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
     // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
     test(`accepts to the revised footer and rejects to the original one when a section break is ${direction}`, async () => {
-      const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
+      const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
       const part = (story: Story): PartSpec =>
         ({ id: 'rIdStory', kind: 'footer', target: 'footer1.xml', xml: storyXml('DrawingML', story) });
       const before = part(BASE_STORY);

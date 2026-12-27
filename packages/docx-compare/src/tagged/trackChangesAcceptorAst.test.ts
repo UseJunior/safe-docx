@@ -8,13 +8,11 @@ import {
   compareTexts,
 } from './trackChangesAcceptorAst.js';
 import { parseDocumentXml } from './xmlToWmlElement.js';
+import { findAllByTagName, parseXml, serializeXml } from '@usejunior/docx-core';
 import {
-  findAllByTagName,
   acceptChanges as acceptChangesPrimitive,
   rejectChanges as rejectChangesPrimitive,
-  parseXml,
-  serializeXml,
-} from '@usejunior/docx-core';
+} from '@usejunior/docx-core/testing';
 
 describe('trackChangesAcceptorAst', () => {
   describe('acceptAllChanges', () => {

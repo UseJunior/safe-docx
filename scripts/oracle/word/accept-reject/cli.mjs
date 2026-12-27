@@ -49,13 +49,13 @@ const timeoutSeconds = Number(values.timeout);
 if (!Number.isFinite(timeoutSeconds) || timeoutSeconds <= 0) throw new Error('--timeout must be a positive number of seconds');
 
 const dist = (pkg, file) => path.join(ROOT, 'packages', pkg, 'dist', file);
-for (const file of [dist('docx-core', 'integration/word-accept-reject-oracle.js'), dist('docx-core', 'index.js'), dist('docx-compare', 'index.js')]) {
+for (const file of [dist('docx-core', 'testing/entry.js'), dist('docx-core', 'index.js'), dist('docx-compare', 'index.js')]) {
   if (!existsSync(file)) {
     console.error(`Missing ${path.relative(ROOT, file)}; run \`npm run build\` first.`);
     process.exit(2);
   }
 }
-const oracle = await import(pathToFileURL(dist('docx-core', 'integration/word-accept-reject-oracle.js')).href);
+const oracle = await import('@usejunior/docx-core/testing');
 const { DocxDocument } = await import(pathToFileURL(dist('docx-core', 'index.js')).href);
 const { acceptAllChanges, rejectAllChanges, compareDocuments } = await import(pathToFileURL(dist('docx-compare', 'index.js')).href);
 

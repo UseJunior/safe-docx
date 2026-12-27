@@ -22,7 +22,8 @@
  */
 
 import { describe, expect, test } from 'vitest';
-import { acceptChanges, parseXml, rejectChanges, serializeXml } from '@usejunior/docx-core';
+import { parseXml, serializeXml } from '@usejunior/docx-core';
+import { acceptChanges, rejectChanges } from '@usejunior/docx-core/testing';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';

@@ -1,7 +1,7 @@
 import JSZip from 'jszip';
 import { afterEach, describe, expect, vi, test } from 'vitest';
-import { buildSyntheticDocx, DocxDocument, OOXML, ZIP_EPOCH } from '@usejunior/docx-core';
-import { buildDocxWithAncillaryParts } from '../../docx-core/src/testing/ooxml-fixtures.js';
+import { DocxDocument, OOXML, ZIP_EPOCH } from '@usejunior/docx-core';
+import { buildSyntheticDocx, buildDocxWithAncillaryParts } from '@usejunior/docx-core/testing';
 import { compileMarkdoc } from './compile.js';
 import { importDocxToMarkdoc } from './import.js';
 import { requireMarkdoc } from './markdoc.js';

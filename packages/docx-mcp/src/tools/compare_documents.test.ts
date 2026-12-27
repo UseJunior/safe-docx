@@ -2,7 +2,8 @@ import { describe, expect, vi, test } from 'vitest';
 import * as comparison from '@usejunior/docx-compare';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { createZipBuffer, DocxArchive } from '@usejunior/docx-core';
+import { DocxArchive } from '@usejunior/docx-core';
+import { createZipBuffer } from '@usejunior/docx-core/testing';
 
 import { compareDocuments_tool } from './compare_documents.js';
 import { replaceText } from './replace_text.js';

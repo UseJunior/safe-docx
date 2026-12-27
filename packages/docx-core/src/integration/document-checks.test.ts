@@ -348,18 +348,57 @@ describe('document checks — stories per reading', () => {
     await expectAllChecksPass(docx);
   });
 
-  it('keeps a comment whose reference is dropped, as the product does', async () => {
+  it('drops a comment whose reference is dropped, and keeps one that never had any', async () => {
     const docx = await buildDocxWithAncillaryParts({
       bodyXml: p(r('Keep')) + p(del(5, `<w:r><w:commentReference w:id="0"/></w:r>${dr('gone')}`)),
       sectPrXml: '<w:sectPr/>',
       relationships: [{ id: 'rIdC', type: `${REL}/comments`, target: 'comments.xml' }],
       parts: [{
         path: 'word/comments.xml', contentType: COMMENTS_CT,
-        xml: `<w:comments xmlns:w="${W}"><w:comment w:id="0" w:author="A">${p(r('C0'))}</w:comment></w:comments>`,
+        xml: `<w:comments xmlns:w="${W}"><w:comment w:id="0" w:author="A">${p(r('C0'))}</w:comment><w:comment w:id="1" w:author="A">${p(r('C1'))}</w:comment></w:comments>`,
       }],
     });
     const comments = (await readStories(await readStoryPackage(docx), 'accepted')).find((s) => s.part === 'word/comments.xml');
-    expect(comments?.paragraphs).toEqual(['C0']);
+    expect(comments?.paragraphs).toEqual(['C1']);
+    await expectAllChecksPass(docx);
+  });
+
+  it('drops the replies of a dropped comment, also when the comment stood in a dropped footnote', async () => {
+    const W14 = 'http://schemas.microsoft.com/office/word/2010/wordml';
+    const W15 = 'http://schemas.microsoft.com/office/word/2012/wordml';
+    const comment = (id: number) =>
+      `<w:comment w:id="${id}" w:author="A"><w:p w14:paraId="1000000${id}">${r(`C${id}`)}</w:p></w:comment>`;
+    const row = (id: number, parent?: number) =>
+      `<w15:commentEx w15:paraId="1000000${id}"${parent === undefined ? '' : ` w15:paraIdParent="1000000${parent}"`}/>`;
+    const ref = (id: number) => `<w:r><w:commentReference w:id="${id}"/></w:r>`;
+    const docx = await buildDocxWithAncillaryParts({
+      bodyXml: p(r('Keep') + del(5, ref(0)) + ref(1) + ref(5)) + p(r('Note') + del(6, '<w:r><w:footnoteReference w:id="2"/></w:r>')),
+      sectPrXml: '<w:sectPr/>',
+      relationships: [
+        { id: 'rIdC', type: `${REL}/comments`, target: 'comments.xml' },
+        { id: 'rIdF', type: `${REL}/footnotes`, target: 'footnotes.xml' },
+        { id: 'rIdX', type: 'http://schemas.microsoft.com/office/2011/relationships/commentsExtended', target: 'commentsExtended.xml' },
+      ],
+      parts: [
+        {
+          path: 'word/comments.xml', contentType: COMMENTS_CT,
+          xml: `<w:comments xmlns:w="${W}" xmlns:w14="${W14}">${[0, 1, 2, 3, 4, 5].map(comment).join('')}</w:comments>`,
+        },
+        {
+          path: 'word/footnotes.xml', contentType: FOOTNOTES_CT,
+          xml: `<w:footnotes xmlns:w="${W}"><w:footnote w:id="2">${p(r('N') + ref(3))}</w:footnote></w:footnotes>`,
+        },
+        {
+          path: 'word/commentsExtended.xml',
+          contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.commentsExtended+xml',
+          xml: `<w15:commentsEx xmlns:w15="${W15}">${row(0)}${row(1, 0)}${row(2, 1)}${row(3)}${row(4, 3)}${row(5)}</w15:commentsEx>`,
+        },
+      ],
+    });
+    const comments = async (mode: ReadingMode) =>
+      (await readStories(await readStoryPackage(docx), mode)).find((s) => s.part === 'word/comments.xml')?.paragraphs;
+    expect(await comments('accepted')).toEqual(['C5']);
+    expect(await comments('rejected')).toEqual(['C0', 'C1', 'C2', 'C3', 'C4', 'C5']);
     await expectAllChecksPass(docx);
   });
 });

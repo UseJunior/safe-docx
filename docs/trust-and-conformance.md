@@ -51,7 +51,8 @@ Safe Docx reads WordprocessingML **Transitional** packages only. A document save
 Comparison no longer invokes an external formal checker. Delivery workflows
 use `@usejunior/docx-release-verifier` for deterministic package, exact replay,
 expectation, native-comment, mutation-control, and renderer-evidence gates.
-No separate theorem prover or compiled checker is required.
+No separate theorem prover or compiled checker is required. The verifier is a
+private package of this repository and is not published to npm.
 
 The release verifier validates the artifacts presented to it. It is not a
 proof of the TypeScript source code, visual fidelity, or the complete

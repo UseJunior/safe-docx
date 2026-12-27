@@ -1,7 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, test } from 'vitest';
 import JSZip from 'jszip';
-import { buildDocxFromParts, buildSyntheticDocx, DocxDocument, OOXML, parseRelationshipEntries, parseXml } from '@usejunior/docx-core';
+import { DocxDocument, OOXML, parseRelationshipEntries, parseXml } from '@usejunior/docx-core';
+import { buildDocxFromParts, buildSyntheticDocx } from '@usejunior/docx-core/testing';
 import { compileMarkdoc } from './compile.js';
 import { importDocxToMarkdoc } from './import.js';
 import { requireMarkdoc } from './markdoc.js';

@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildSyntheticDocx } from '@usejunior/docx-core';
+import { buildSyntheticDocx } from '@usejunior/docx-core/testing';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import type { StrategyDifferentialFixture } from './strategy-differential-harness.js';
 import {

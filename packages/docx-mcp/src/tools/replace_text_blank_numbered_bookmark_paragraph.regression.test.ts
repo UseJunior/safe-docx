@@ -10,7 +10,8 @@
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import { describe, expect, test } from 'vitest';
-import { DocxArchive, acceptChanges, parseXml, rejectChanges } from '@usejunior/docx-core';
+import { DocxArchive, parseXml } from '@usejunior/docx-core';
+import { completeField, acceptChanges, rejectChanges } from '@usejunior/docx-core/testing';
 import {
   openSession,
   assertSuccess,
@@ -21,8 +22,6 @@ import { replaceText, type AffectedRefField } from './replace_text.js';
 import { readFile } from './read_file.js';
 import { batchEdit } from './batch_edit.js';
 import { collectTargetingRefFields } from './bookmark_references.js';
-
-const { completeField } = await import(new URL('../../../docx-core/src/testing/ooxml-fixtures.ts', import.meta.url).href);
 import { getDocumentOutline } from './get_document_outline.js';
 import { save } from './save.js';
 

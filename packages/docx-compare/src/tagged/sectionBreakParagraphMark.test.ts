@@ -27,13 +27,12 @@ import { tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  acceptChanges,
   DocxArchive,
   OOXML,
   parseXml,
-  rejectChanges,
   serializeXml,
 } from '@usejunior/docx-core';
+import { acceptChanges, rejectChanges } from '@usejunior/docx-core/testing';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import { duplicateRevisionIdsInPackage } from '../testing/revisionIdUniqueness.js';
 import { compareDocumentsAtomizer } from './pipeline.js';

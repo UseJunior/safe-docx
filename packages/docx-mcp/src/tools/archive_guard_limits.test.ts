@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { createZipBuffer } from '@usejunior/docx-core';
+import { createZipBuffer } from '@usejunior/docx-core/testing';
 
 import { openDocument } from './open_document.js';
 import { createTestSessionManager, createTrackedTempDir, registerCleanup } from '../testing/session-test-utils.js';

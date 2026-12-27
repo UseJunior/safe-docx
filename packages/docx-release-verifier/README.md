@@ -2,6 +2,7 @@
 
 `@usejunior/docx-release-verifier` independently checks finished DOCX bytes. It
 does not import Safe DOCX mutation, comparison, replay, or generator packages.
+It is private to this repository and is not published to npm.
 
 Its manifest names an original DOCX, intended-clean DOCX, and tracked DOCX. The
 verifier derives accept/reject text from `word/document.xml`, checks hashes and

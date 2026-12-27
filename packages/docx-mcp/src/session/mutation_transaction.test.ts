@@ -2,7 +2,8 @@ import { afterEach, describe, expect, vi, test } from 'vitest';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
-import { DocxDocument, OOXML, buildSyntheticDocx } from '@usejunior/docx-core';
+import { DocxDocument, OOXML } from '@usejunior/docx-core';
+import { buildDocxFromBodyXml, buildSyntheticDocx } from '@usejunior/docx-core/testing';
 import { createRevisionIdState } from '@usejunior/docx-core/revisions';
 import { OdfArchive, OdfDocument } from '@usejunior/odf-core';
 import { SessionManager, type DocxSession } from './manager.js';
@@ -22,10 +23,6 @@ import { insertParagraph } from '../tools/insert_paragraph.js';
 import { addFootnote } from '../tools/add_footnote.js';
 import { updateFootnote } from '../tools/update_footnote.js';
 import { deleteFootnote } from '../tools/delete_footnote.js';
-
-// Shared source fixtures are deliberately excluded from core's published build.
-const { buildDocxFromBodyXml }: { buildDocxFromBodyXml(body: string): Promise<Buffer> } =
-  await import(new URL('../../../docx-core/src/testing/ooxml-fixtures.ts', import.meta.url).href);
 
 const managers: SessionManager[] = [];
 const dirs: string[] = [];

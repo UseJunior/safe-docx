@@ -16,7 +16,7 @@
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { startOperationCounting, stopOperationCounting } from '@usejunior/docx-core';
+import { startOperationCounting, stopOperationCounting } from '@usejunior/docx-core/testing';
 import { afterAll, describe, expect, test } from 'vitest';
 import { compareDocuments } from '../index.js';
 import { buildCase, type Profile, type Tier } from '../testing/scalingCases.js';

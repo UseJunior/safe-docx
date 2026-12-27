@@ -440,7 +440,7 @@ reader('LibreOffice reads a header edit beside a listed footer as documented (#1
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
   test('accepts to the revised header and footer, rejects to the original header and the revised footer', async () => {
-    const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
+    const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
     const original = await storyPackage({ body: BODY_EDIT.original, header: paragraph(run('Draft')), footer: paragraph(logo()) });
     const revised = await storyPackage({
       body: BODY_EDIT.revised,

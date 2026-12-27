@@ -2,6 +2,294 @@
 
 ## Unreleased
 
+If an import fails after you upgrade from 0.30.0, search for the name in
+[Names and import paths removed since 0.30.0](docs/removed-exports.md). It
+lists every name that left a published entry, with what to use instead or
+"no replacement". If you only run the MCP server or the command-line
+tools, you have nothing to change.
+
+- **Breaking change** — import only from the paths that a package lists in
+  its `exports`. A file path such as `@usejunior/docx-core/dist/index.js`
+  now fails with `ERR_PACKAGE_PATH_NOT_EXPORTED`. `docx-core` had allowed
+  every path under `dist/`; `docx-mcp`, `docx-markdoc`, `odf-core` and
+  `google-docs-core` had no `exports` and allowed every file. No name left
+  the root of the last four, so import from there. For `docx-core`, the
+  page says where each name is now, or that it is gone. (#1997, #2016)
+- **Breaking change** — the root of `@usejunior/docx-core` exports 438
+  names instead of 834. 30 of the 396 removed names are in
+  `@usejunior/docx-core/revisions`: change only the import path. Most
+  functions that edited a parsed XML `Document`, such as `addComment` and
+  `acceptChanges`, are methods of a loaded `DocxDocument`. Most
+  WordprocessingML name constants, XML helpers and older list-number
+  functions have no direct replacement. `@usejunior/docx-core/node` lost
+  the same names and four more. (#2005, #2009)
+- **Breaking change** — the root of `@usejunior/docx-compare` no longer
+  exports 52 of its 96 names. To tell comparison errors apart, use
+  `comparisonErrorInfo(error)?.code` or `?.family` instead of `instanceof`
+  with a specific error class. It returns `undefined` for other errors.
+  `ComparisonError` and `DocumentTooLargeError` stay. Text and similarity
+  helpers have no replacement. (#2012)
+- **Breaking change** — eight test helpers are gone and have no
+  replacement. `buildSyntheticDocx`, `buildDocxFromParts`,
+  `SyntheticDocxOptions` and `DocxPartsOptions` were in the root of
+  `@usejunior/docx-core` and in `@usejunior/docx-core/node`.
+  `resolveSoffice`, `probeSofficeUsable`, `runLibreOfficeOracle` and
+  `OracleJob` were only in the Node.js build: they are the four more names
+  above. To create a document, use `generateDocx`. (#2005)
+- **Breaking change (TypeScript)** — `UnrepresentedChange.scope` in
+  `@usejunior/docx-compare` has a new value, `noteSeparator`. A `switch`
+  that must handle every scope no longer type-checks until it handles this
+  one. The value is for a footnote or endnote separator, continuation
+  separator or continuation notice that Reject All does not restore. Such
+  a change is now listed in `unrepresentedChanges`, with its part and type
+  in the new `noteSeparator` field (`UnrepresentedNoteSeparatorChange`).
+  The MCP tool and the command-line tools print a warning for it. Before,
+  nothing reported it. (#2014)
+- **Breaking change (TypeScript)** — `UnrepresentedChange.scope` in
+  `@usejunior/docx-compare` has another new value, `buildingBlock`. It is
+  for text that is stored in the document and can be inserted, such as an
+  AutoText entry, but that no page shows. If such text differs, it is now
+  listed in `unrepresentedChanges`, with the part, name and gallery of the
+  block in the new `buildingBlock` field, and the tools print a warning.
+  Before, nothing reported it. A block that only has a new name, or another
+  format, picture or comment, is not listed, nor is a placeholder of a
+  content control that was added, removed or renamed. (#2072)
+- **Breaking change (TypeScript)** — `UnrepresentedStyleChange.type` in
+  `@usejunior/docx-compare` has a new value, `documentDefaults`. It is for
+  changed default formatting, such as the default font size
+  (`w:docDefaults`), which is now listed in `unrepresentedChanges` with an
+  empty `styleId`. A changed indent or number format in a list definition
+  is listed too, with the scope `numbering`. Redlines no longer carry
+  tracked changes for either: Word's Reject All ignored them, and
+  LibreOffice crashed on the document. The statistic
+  `numberingLevelChanges` is now always 0. (#2040)
+- **Breaking change** — a text edit inside a data-bound content control now
+  fails with `DATA_BOUND_CONTENT_CONTROL` and leaves the document as it was.
+  Before, the edit was reported as done, but Word replaced it with the bound
+  value when it opened the file, tracked changes included. The error names
+  the control. In a batch, no step is applied. You can still change the
+  formatting inside such a control and the text around it. (#1810)
+- **Behaviour change** — `delete_comment` no longer tracks the deletion.
+  Before, with an author set, the comment was removed but its mark stayed in
+  the text as a tracked deletion. Microsoft Word cannot open such a document.
+  This also affects 0.30.0. Now the comment and its mark are both removed, and
+  the save report says so. Reject All does not bring the comment back; it did
+  not before either. To repair a document that has such a mark, open it in
+  SafeDocx, use `accept_ai_edits` with the author who deleted the comment and
+  save it. `accept_changes` also repairs it, but accepts every other tracked
+  change too. Rejecting the changes repairs it as well. (#2085, #2087)
+- Word now shows the comment replies that SafeDocx adds. Before, it listed
+  only the first comment and dropped the replies when it saved the file. A
+  reply made by `add_comment`, `DocxDocument.addCommentReply` or Markdoc now
+  puts a reference of its own in the paragraph, as a tracked insertion when
+  tracking is on. New comments also get only ids that Word accepts. A reply
+  from an earlier version is still in the file until Word saves it. It gets
+  its reference when you answer it. A reply to a comment in a footnote still
+  does not show in Word (#2070): `add_comment` returns a warning, and
+  `addCommentReply` returns `withoutReference: true`. (#2068)
+- `delete_comment` now also removes the comment's marks from footnotes,
+  endnotes, headers and footers, and the save report names those parts.
+  Before, they stayed, and the report only said that the main document was
+  unchanged. A new comment no longer gets the id of a mark that an older
+  version left behind; it was then tied to that mark too. When you accept or
+  reject the tracked deletion of a comment mark that 0.30 wrote (#2085), all
+  marks of that comment go, if the comment itself is gone.
+  `DocxDocument.deleteComment` returns the parts that had marks. (#2087)
+- Accept All and Reject All no longer leave a comment in the file when they
+  remove its mark from the text. Before, `get_comments` still listed it, and
+  its range marks could stay in the text. Its replies go with it, as in
+  Word. When you accept or reject the edits of one author only, a reply that
+  still has its mark stays, as a comment of its own. Rejecting a comment that
+  was added with tracking on now removes it completely. A comment whose text
+  is removed but whose mark is not stays, unlike in Word. (#2050)
+- You can compare two documents from code with only
+  `@usejunior/safe-docx` installed: import `compareDocuments` from
+  `@usejunior/safe-docx/compare`. It does not start the MCP server. The
+  entry also exports `comparisonErrorInfo`, `ComparisonError`,
+  `DocumentTooLargeError` and the types of the options and the result.
+  (#2021)
+- The npm packages no longer contain source maps, TypeScript build caches
+  or compiled test helpers. The source maps pointed to files that were
+  never shipped. (#2005, #2025)
+- Comparison no longer refuses two documents because Word renumbered the
+  reference to a header or footer that did not change. A link in a header
+  or footer whose address changed while its text stayed the same is now
+  listed in `unrepresentedChanges`, with the scope `header` or `footer`.
+  Reject All keeps the new address. (#2008)
+- `update_footnote` now replaces the old text when the note's number mark and
+  its text share a run. Before, the note kept the old text beside the new,
+  and the tool reported success. `get_footnotes` and `get_comments` left such
+  text out, a tracked `delete_footnote` did not mark it as deleted, and
+  `updateCommentBody` kept it. Importing such a note into Markdoc lost the
+  text; now it is kept, or the import stops if the text has formatting that
+  Markdoc cannot hold. Reject All no longer moves a note's number behind text
+  that stood before it. Files saved by Word are not affected. (#2080, #2081)
+- A deleted footnote or endnote keeps its text in the redline when the
+  other document uses the note's id for a separator, continuation
+  separator or continuation notice. Before, the text was lost and nothing
+  reported it. If a note reference in the redline would still lead to such
+  an entry in place of a note's text, the comparison is refused with
+  `ANCILLARY_STORY_UNSAFE`. The known case is an original whose notes part
+  cannot be read. A reference that led to no note in its own document is
+  not refused. (#2010)
+- A paragraph that was moved and also changed, in text or in formatting,
+  now shows as deleted in one place and inserted in the other. Only
+  unchanged content is tracked as a move. Before, an edited move was
+  tracked as a move, and Word's Reject All put the paragraph back in its
+  old place with the revised wording. The statistics `moves`,
+  `movedParagraphs`, `moveFromRanges` and `moveToRanges` are lower for
+  such documents, and `insertions` and `deletions` are higher. The warning
+  `fuzzyMoveCandidatesCapped` stays in the types and is no longer
+  reported. (#2023)
+- Comparison now returns a redline for more documents that it used to
+  refuse. Text and paragraph structure are still checked against both
+  inputs after Accept All and Reject All.
+  - After Reject All, a paragraph's formatting and a section's settings,
+    such as a header or the page size, both differ from the original.
+    Each difference is listed in `unrepresentedChanges`. (#2018)
+  - The last paragraph moved past one with different formatting. (#2024)
+  - A content control or table replaced paragraphs that hold links, such
+    as an older contents table, or a content control that holds links was
+    removed. (#2034)
+  - A section was added or removed, and a header or footer with a text box
+    differs only in the ids Word writes on each save. (#2038)
+  - A blank line was added before a section break. (#2039)
+- A cross-reference keeps its code and its result when the same clause is
+  referred to twice in a paragraph and one reference is removed or edited.
+  Before, Accept All could leave both references broken. (#2031)
+- A contents table that was rebuilt with an entry added or removed stays
+  one field in the redline. Before, Word's Reject All could turn the
+  original table into plain text with its field code showing, and nothing
+  reported it. Some such documents were refused; they now return a
+  redline. A field whose other end also changed can still be split.
+  (#2036)
+- Comparing documents with deeply nested tables or content controls no
+  longer stops the Node process with an out-of-memory error. Tables
+  nested 14 deep were enough. (#2043)
+- An edit, comment or footnote next to a text box or shape in the same
+  paragraph works with tracking on. Before, it was refused with
+  `REVISION_FIDELITY_VIOLATION`. With tracking off, the saved file had a
+  second copy of the text box, or lost it when the edit covered text on
+  both sides, and a footnote could land after the wrong word. (#2000)
+- `compare` no longer refuses two documents because a cross-reference in a
+  footnote or endnote, written as a simple field (`w:fldSimple`), was added,
+  removed or given another field code. The change is tracked, as in the
+  body. (#2089)
+- `compare`: when a paragraph moves, a cross-reference or link to it in a
+  footnote, an endnote or a text box of the body still works after Reject
+  All. Before, it could lead nowhere. A reference in a header or footer is
+  not corrected; that part is now listed in `unrepresentedChanges`. A link
+  in a comment is neither corrected nor listed. (#2086)
+- Tracked edits now work in a document that has a link or a linked picture
+  stored with the target `#bookmark`. Before, every tracked edit was refused
+  with `REVISION_FIDELITY_VIOLATION`, wherever it was. (#2062)
+- An edit next to an emoji in the same paragraph works. Before, it was
+  refused with `REPLACE_POSTCONDITION_FAILED`. (#2000)
+- A comment or footnote on a content control that holds only text no longer
+  makes Word report the file as unreadable. This applies to plain-text,
+  date, combo box, drop-down list and data-bound controls. The comment or
+  footnote mark now goes beside the control. A comment on part of the text
+  covers the whole control, and `add_comment` returns a warning. A footnote
+  in the middle of the text, or either one in a paragraph that such a
+  control wraps, fails with `UNSUPPORTED_EDIT`. The same applies to
+  `DocxDocument.addComment` and `addFootnote`, where the result field
+  `widenedToContentControl` takes the place of the warning. (#2044)
+- `delete_comment` with tracked changes no longer fails when the comment's
+  mark is next to text with the same formatting. Before, it was refused with
+  `REVISION_FIDELITY_VIOLATION`. A program that called `docx-core` directly
+  got a deletion that covered the text too. (#2067)
+- Comparing two versions of a document in which a commented paragraph was
+  moved, or was rewritten beside a new paragraph, no longer gives a redline
+  that Word reports as unreadable. The deleted and the inserted paragraph
+  no longer refer to one comment: one of them gets a copy of it, with its
+  replies, so Accept All and Reject All each leave the comment once. (#2049)
+- A Markdoc build no longer fails with `VERIFICATION_FAILED` when an edit adds
+  the last paragraph of a document or table cell and its rationale becomes a
+  comment. The comment's mark is now a tracked insertion, like the paragraph,
+  so Reject All removes both. (#2078)
+- Markdoc: a no-break space, or another Unicode space, at the start or end of
+  a paragraph is kept. Before, importing and compiling a comment or footnote
+  lost it without a message, and a document with such a body paragraph could
+  not be compiled at all (`SOURCE_TEXT_DRIFT`), even without edits. Import now
+  writes it as a character reference, such as `&#160;`. Import a document
+  again to get this. (#2092)
+- A Markdoc build with rationale comments no longer fails with
+  `RATIONALE_ANCHOR_AMBIGUOUS` when a header or footer is edited too.
+  `compareWithRevisionAttribution` failed on such a pair, and when a text
+  box differed, even if every requested range was in the body. (#1966)
+- Comparing documents no longer writes a redline from which Word loses text
+  when a field that runs across paragraphs is added, removed or ends in a
+  different paragraph. Such a field can be a link or a contents table. Word
+  removed every line inside the field with it, or joined two paragraphs.
+  Those paragraphs are now tracked as deleted and inserted, so more text is
+  marked than before. A field around a table, content control or section
+  break that both documents have is still written as it was (#2051).
+  (#2033, #2015)
+- `accept_changes`, `reject_changes` and the `accept_ai_edits` and
+  `reject_ai_edits` tools remove a link whose whole text is gone. Before, an
+  empty link stayed. If the whole paragraph was that link, its formatting went
+  to the next paragraph, or an empty paragraph stayed at the end. An edit
+  without tracking that deletes the whole text of a link removes the link,
+  too. (#2094)
+- Accept All in Word no longer breaks a table when the last paragraphs of a
+  cell were deleted. Before, the text left in the cell moved out of the
+  table, or joined the next cell, or Word failed. One deleted blank line at
+  the end was enough. At the end of a document, a blank line stayed. Some
+  documents that already had tracked paragraph breaks there are still written
+  as before (#2055). (#2052)
+- `compare`: a deleted last paragraph whose text is a link no longer leaves an
+  empty paragraph after Accept All. In a table cell, or beside a new or
+  emptied content control, such a pair was refused; now it compares. So does
+  a link paragraph that was added at the end of a cell: Reject All may leave a
+  blank line there, as for plain text (#2055). A deleted link paragraph inside
+  the document is now marked in the same way as one with plain text. The check
+  on empty paragraphs at the end is stricter. (#2074, #2076)
+- `compare`: Word can now open the redline when the original has comment
+  threads and the revised document has none, such as a commented draft and
+  its clean final version. The redline gave comment parts that it added a
+  content type that Word does not accept, so Word called it unreadable. If
+  you have such a redline from an earlier version, compare the documents
+  again. (#2111)
+- `compare`: a link in a comment that is only in the original document keeps
+  its address in the redline. Before, the link could lead nowhere, or to
+  another comment's address, and nothing said so. The same happened to links
+  in footnotes and endnotes when the revised document had none left. 0.30.0
+  does this too. A picture in such a comment or note also keeps its content
+  when the revised document has another picture under the same file name.
+  (#2104)
+- `compare`: a comment whose link leads to another address in the revised
+  document is now shown as changed: the old comment as deleted, the new one
+  as inserted. Before, the new address stayed after Reject All, and nothing
+  said so. A link that only got a new id on save no longer makes a comment
+  appear twice. (#2088)
+- `compare`: when only a reply to a comment was deleted, Accept All in Word
+  removed the whole thread, with comments that nobody deleted. The redline now
+  keeps such a reply and lists it in `unrepresentedChanges` with the new scope
+  `comment`. Accept All keeps the reply too, also in SafeDocx: delete it by
+  hand. A changed reply is listed the same way, and the new one is tracked as
+  added. (#2109)
+- `compare`: when a comment changed, its unchanged replies stay with it on
+  Reject All. Before, only the new comment had them, and Reject All removed
+  them. (#2088)
+- `compare` now finds footnotes, endnotes and comments that a document keeps
+  at another path than Word does (`word/footnotes.xml` and so on). Before,
+  an edit to such a note was neither tracked nor listed. The redline has the
+  usual paths. Files saved by Word are not affected. (#2013)
+- `compare` no longer ends in an internal error when a document has a link or
+  a linked picture stored with the target `#bookmark`. A link that now names
+  another bookmark is reported like a changed external address. When the
+  bookmark's paragraph moves, Reject All also gives a link in the body the
+  right bookmark. (#2079)
+- `compare` no longer refuses a document in which an earlier author inserted
+  or deleted the whole content of a content control with tracking. Before, it
+  stopped with `PUBLICATION_PROOF_FAILED`, even when the edit was elsewhere or
+  the two documents were the same. One rare case that compared before is now
+  refused, because its redline was wrong: next to such a control, a control
+  that holds only a table loses the table. Rejecting all changes left an extra
+  empty line there (#2075). (#1971)
+
+## 0.30.0
+
 - **Breaking change (TypeScript)** — in `@usejunior/docx-core`,
   `RevisionContext.date` is now optional (`string | undefined`). Code that
   reads it as a `string` must handle `undefined`. The new
@@ -21,6 +309,38 @@
   a `w:id`. The `revisions` sub-entry adds `canonicalRevisionId`,
   `reserveRevisionId` and `reserveRevisionIds`, and its builders accept an
   `{ id }` the caller already holds. (#1911)
+- `replace_text`, `batch_edit`, the CLI and the TypeScript API can now set
+  exact emphasis when a replacement spans differently styled runs. Use
+  `formatting_mode: explicit` (`--formatting-mode explicit`) to set bold,
+  italic, underline and strike per segment. The default still inherits the
+  predominant run's formatting. (#1904)
+- Set `preserve_references` (`--preserve-references true`) to refuse a
+  replacement that would remove a footnote or endnote anchor inside the
+  changed text. The error is `REFERENCE_IN_REPLACEMENT_RANGE`. The guard is
+  off by default. (#1904)
+- Opening a document in Word and saving it without an edit no longer fills
+  a redline with false changes. Comparison ignores spelling marks, saved
+  page ends, run boundaries, and unused `mc:Ignorable` entries. Footnotes
+  and endnotes that read the same count as the same note. In a paragraph
+  both documents have, Reject All no longer restores the original's
+  spelling and page-end markers. Text and formatting are unaffected.
+  (#1985, #1987, #1990, #1991)
+- Header and footer edits are now tracked when a Word save also changed the
+  part's hidden ids or namespace lists. Before, such an edit could be left
+  unmarked. (#1989)
+- Attributes in an input document that share a name with comparison's
+  private marks no longer affect the redline, the statistics or an earlier
+  author's revisions. (#1954, #1962, #1963, #1964, #1965)
+- `docx-markdoc compile` accepts before and after blocks written on one
+  line, as the README shows. A Markdown link definition inside an edit is
+  now rejected instead of being dropped without an error. (#1978)
+- The PDF check in `docx-markdoc create` keeps reading later footnotes after
+  LibreOffice drops a note paragraph. (#1847)
+- Reading, importing and validating large documents repeats fewer paragraph
+  searches. (#1889, #1890, #1894, #1895, #1896, #1897, #1899, #1900, #1901,
+  #1902)
+- `@usejunior/docx-core/revisions` is a new entry point for tracked-change
+  names, ids and builders. (#1944, #1946, #1952)
 
 ## 0.29.0
 

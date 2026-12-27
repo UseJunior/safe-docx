@@ -16,7 +16,8 @@
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import { describe, expect, test } from 'vitest';
-import { DocxArchive, acceptChanges, parseXml, rejectChanges } from '@usejunior/docx-core';
+import { DocxArchive, parseXml } from '@usejunior/docx-core';
+import { acceptChanges, rejectChanges } from '@usejunior/docx-core/testing';
 import {
   openSession,
   assertSuccess,

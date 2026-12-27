@@ -10,9 +10,12 @@
  */
 
 import { afterEach, describe, expect, vi, test } from 'vitest';
-import { buildSyntheticDocx, DocxArchive, XmlPartParseError } from '@usejunior/docx-core';
-import { compareDocuments as compareDocumentsRedacted, ComparisonInternalError, NoteDefinitionComparisonDeclinedError } from '../index.js';
+import { DocxArchive, XmlPartParseError } from '@usejunior/docx-core';
+import { buildSyntheticDocx } from '@usejunior/docx-core/testing';
+import { ComparisonInternalError } from '../errors.js';
+import { compareDocuments as compareDocumentsRedacted } from '../index.js';
 import { AncillaryStorySafetyError, evaluateAncillaryFieldSafety } from '../tagged/ancillaryFieldSafety.js';
+import { NoteDefinitionComparisonDeclinedError } from '../tagged/ancillaryNoteComparison.js';
 import { normalizeExplicitStorySlots } from '../tagged/storySlotNormalization.js';
 
 // These tests read refusal details, which the default errorDetail

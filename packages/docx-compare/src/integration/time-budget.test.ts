@@ -9,7 +9,7 @@
  */
 
 import { afterEach, describe, expect, vi, test } from 'vitest';
-import { buildSyntheticDocx } from '@usejunior/docx-core';
+import { buildSyntheticDocx } from '@usejunior/docx-core/testing';
 import { compareDocuments, comparisonErrorInfo } from '../index.js';
 import { compareDocumentsAtomizer } from '../tagged/pipeline.js';
 import { defaultSuitePairs, directions } from '../testing/comparisonPairs.js';

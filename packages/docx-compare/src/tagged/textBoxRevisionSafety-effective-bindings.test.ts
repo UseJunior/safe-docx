@@ -843,7 +843,7 @@ reader('LibreOffice accepts and rejects a carried footer per section (#1454)', (
   // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('displaced inherited footers and carried bordered tables', async () => {
-    const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
+    const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
     // `owner` is the last section whose footer is the first (or only) page
     // style LibreOffice builds from the changed part; see below.
     const cases: Array<{ label: string; owner: number; pair: [Buffer, Buffer] }> = [

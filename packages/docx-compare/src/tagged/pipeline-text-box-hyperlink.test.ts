@@ -642,7 +642,7 @@ reader('LibreOffice reads a redlined text-box hyperlink as the source links (#13
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
   // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
   test('accepts and rejects body and footer text-box link changes to the revised and original targets', async () => {
-    const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
+    const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
     const cases = await Promise.all(CASES.map(compareCase));
     const packages: Buffer[] = [];
     await runLibreOfficeOracle(

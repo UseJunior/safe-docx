@@ -487,7 +487,7 @@ reader('LibreOffice reads vertical-merge band replacements as the source tables'
   // @conformance ECMA-376 edition 5, Part 1 § 17.4.84
   test(
     'accepts and rejects every synthetic band replacement to the revised and original tables', async () => {
-      const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
+      const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
       const readerCases: Array<{ name: string; original: string; revised: string }> = [...CASES,
         // Shapes published without a band, or beside one, read the same way.
         { name: 'a plain deletion of a merge continuation row', original: tableOf(['R', 'C', 'C', '']),
@@ -521,7 +521,7 @@ reader('LibreOffice reads vertical-merge band replacements as the source tables'
   // @conformance ECMA-376 edition 5, Part 1 § 17.4.84
   test(
     'merges two cells vertically in an NVCA investors rights agreement table beside a body edit', async () => {
-      const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
+      const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
       const corpus = process.env[REAL_CORPUS_ENV];
       const sourcePath = corpus ? join(corpus, 'nvca-investors-rights-agreement', 'source.docx') : '';
       expect(existsSync(sourcePath), `${REAL_CORPUS_ENV} must hold the NVCA corpus`).toBe(true);

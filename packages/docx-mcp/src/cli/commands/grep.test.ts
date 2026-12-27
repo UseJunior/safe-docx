@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { buildSyntheticDocx } from '@usejunior/docx-core';
+import { buildSyntheticDocx } from '@usejunior/docx-core/testing';
 import { makeStrictDocx } from '../../testing/docx_test_utils.js';
 import { createTrackedTempDir, registerCleanup } from '../../testing/session-test-utils.js';
 import { runGrepCommand } from './grep.js';

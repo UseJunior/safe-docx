@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { buildDocxFromParts, parseXml } from '@usejunior/docx-core';
+import { parseXml } from '@usejunior/docx-core';
+import { buildDocxFromParts } from '@usejunior/docx-core/testing';
 
 import { convertDocxToOdt } from './docx_to_odt.js';
 import { OdfArchive } from '../shared/odf/OdfArchive.js';

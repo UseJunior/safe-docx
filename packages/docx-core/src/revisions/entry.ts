@@ -2,12 +2,12 @@
 //
 // The entry gives tracked-change (revision) code one public import path for
 // the packages built on docx-core (docx-compare, docx-mcp, docx-markdoc).
-// Names the entry shares with the package root are
-// the same bindings, and the root keeps its existing revision names. New
+// The package root exports five of these names, which outside callers and kept
+// signatures use (#1912); they are the same bindings. New
 // revision plumbing is exported from this entry only, one name at a time; each
 // addition is listed in API_REPORT.md and in
-// test-primitives/revisions_entry.test.ts. Some root revision names are left
-// out on purpose (legacy part inventories, a filename-pattern RegExp, a partial
+// test-primitives/revisions_entry.test.ts. Some revision names are left
+// out on purpose (fixed part inventories, a partial
 // attribute escaper): adding a name later is free, removing one is not.
 //
 // The list is explicit rather than `export * from './index.js'`: the barrel

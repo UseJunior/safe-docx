@@ -51,7 +51,7 @@ A small set of `npm run` scripts is also allowlisted (`npm run lint`, `npm run c
   - `w:ins`/`w:del` pairing; tracked-changes revision IDs are package-wide and seed from all revision-bearing side parts
   - `w:fldChar` must live sibling-level, never inside `w:del`; deleted instruction text uses `w:delInstrText`
   - Prefixed attributes (`w14:*`, `w15:*`) require namespace-aware writes via `setAttributeNS` with the right namespace URI; root aliases (`xmlns:w14`, `xmlns:w15`) declared via `XMLNS_NS`
-  - Side parts (`comments.xml`, `footnotes.xml`, `endnotes.xml`, headers, footers, glossary) are listed in `REVISION_STORY_PART_PATHS`; accept/reject must sweep them all
+  - Side parts (`comments.xml`, `footnotes.xml`, `endnotes.xml`, headers, footers, glossary) are listed by `enumerateSelectedRevisionStoryPartPaths`; accept/reject must sweep them all
   - Each ECMA story has its own field-balance budget; global balance is not sufficient
 - **Conventions enforced by mechanical CI**:
   - `@conformance ECMA-376 edition <N>, Part <N> § <SECTION>` JSDoc tags (lint: `check:conformance-citations`)

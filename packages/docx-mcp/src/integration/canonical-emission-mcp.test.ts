@@ -1,7 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { parseXml, readZipText } from '@usejunior/docx-core';
+import { parseXml } from '@usejunior/docx-core';
+import { readZipText } from '@usejunior/docx-core/testing';
 import { SessionManager } from '../session/manager.js';
 import { openSession, assertSuccess, registerCleanup } from '../testing/session-test-utils.js';
 import { replaceText } from '../tools/replace_text.js';
@@ -613,7 +614,35 @@ describe('Tool integration through SessionManager: canonical revision emission',
     expect(documentXml).toContain('w:commentReference');
   });
 
-  test('delete_comment saves a SafeDocX-authored deletion wrapper for the removed comment reference', async () => {
+  test('add_comment saves the reference of a reply as a tracked insertion', async () => {
+    const opened = await openSession(['Comment target paragraph.'], { mgr: createManager() });
+    const root = await addComment(opened.mgr, {
+      file_path: opened.inputPath,
+      target_paragraph_id: opened.firstParaId,
+      author: AI_AUTHOR,
+      text: 'Root.',
+    });
+    assertSuccess(root, 'add_comment');
+    const reply = await addComment(opened.mgr, {
+      file_path: opened.inputPath,
+      parent_comment_id: 0,
+      author: AI_AUTHOR,
+      text: 'Reply.',
+    });
+    assertSuccess(reply, 'add_comment reply');
+
+    const parts = await saveAndReadParts(
+      opened.mgr, opened.inputPath, path.join(opened.tmpDir, 'add-reply-regression.docx'), ['word/document.xml'],
+    );
+    const references = Array.from(parseXml(parts['word/document.xml']!).getElementsByTagNameNS(W_NS, 'commentReference'));
+    const wrappers = references.map((reference) => reference.parentNode!.parentNode as Element);
+    expect(references.map((reference) => wordAttr(reference, 'id'))).toEqual(['0', '1']);
+    expect(wrappers.map((wrapper) => [wrapper.localName, wordAttr(wrapper, 'author')]))
+      .toEqual([['ins', AI_AUTHOR], ['ins', AI_AUTHOR]]);
+    expect(wrappers[0]).not.toBe(wrappers[1]);
+  });
+
+  test('delete_comment saves a document without the comment and without its mark (#2085)', async () => {
     let opened: Awaited<ReturnType<typeof openSession>>;
     let documentXml: string;
 
@@ -644,7 +673,8 @@ describe('Tool integration through SessionManager: canonical revision emission',
       documentXml = parts['word/document.xml'];
     }
 
-    expectTrackedElementsWithAuthor(documentXml, ['del']);
+    expect(documentXml).toContain('Comment delete paragraph.');
+    expect(documentXml).not.toMatch(/<w:(del|comment)/);
   });
 
   test('add_footnote saves SafeDocX-authored insertions in document.xml and footnotes.xml', async () => {

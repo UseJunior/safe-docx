@@ -1,27 +1,28 @@
 // The AppleScript driver's cache and retry logic, with osascript replaced by a fake Word.
-// Needs the built docx-core oracle module (`npm run build`).
+// Needs docx-core built (`npm run build`).
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { buildPackage } from './fixtures/package.mjs';
 import { createWordDriver } from './word.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
-const ORACLE = path.join(ROOT, 'packages/docx-core/dist/integration/word-accept-reject-oracle.js');
+const DIST = path.join(ROOT, 'packages/docx-core/dist');
 const REV = 'w:id="1" w:author="T" w:date="2026-01-01T00:00:00Z"';
-const skip = existsSync(ORACLE) ? false : 'run `npm run build` first';
+// Skip only when docx-core is not built at all: a build without the entry is a fault, and the import fails.
+const skip = existsSync(DIST) ? false : 'run `npm run build` first';
 
 let oracle;
 let dir;
 before(async () => {
-  if (!skip) oracle = await import(pathToFileURL(ORACLE).href);
+  if (!skip) oracle = await import('@usejunior/docx-core/testing');
   dir = await mkdtemp(path.join(os.tmpdir(), 'word-driver-test-'));
 });
-after(async () => { await rm(dir, { recursive: true, force: true }); });
+after(async () => { if (dir) await rm(dir, { recursive: true, force: true }); });
 
 const resolved = () => buildPackage('<w:p><w:r><w:t>done</w:t></w:r></w:p><w:sectPr/>');
 const unresolved = () => buildPackage(`<w:p><w:ins ${REV}><w:r><w:t>left</w:t></w:r></w:ins></w:p><w:sectPr/>`);

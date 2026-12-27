@@ -4,7 +4,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildSyntheticDocx, DocxArchive, DocxDocument, parseXml } from '@usejunior/docx-core';
+import { DocxArchive, DocxDocument, parseXml } from '@usejunior/docx-core';
+import { buildSyntheticDocx } from '@usejunior/docx-core/testing';
 import { compareDocuments } from '../index.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 
@@ -636,7 +637,7 @@ reader('LibreOffice binds a note compared in place on both projections', () => {
   test(
     'accepts and rejects notes holding fields, hyperlinks and comments with each anchor on its own body',
     async () => {
-      const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
+      const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
       const T = 'urn:oasis:names:tc:opendocument:xmlns:text:1.0';
       const X = 'http://www.w3.org/1999/xlink';
       const project = (xml: string) => Array.from(parseXml(xml).getElementsByTagName('*'))

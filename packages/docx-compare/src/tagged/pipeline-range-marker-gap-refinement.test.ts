@@ -238,8 +238,8 @@ describe('range boundaries inside a refined run gap (#1022)', () => {
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
   test('whole-paragraph deletion still hoists the bookmark outside its content wrappers', async () => {
     const deleted = bracketed(BOUNDARIES.bookmark!, 'alpha ', 'beta gamma', ' omega');
-    const originalBody = await (plain('keep') + deleted);
-    const xml = await compare(originalBody, plain('keep'));
+    // Not the last paragraph: that one keeps its break (pipeline-deleted-story-end.test.ts).
+    const xml = await compare(plain('keep') + deleted + plain('last'), plain('keep') + plain('last'));
 
     const paragraph = body(xml).getElementsByTagNameNS(W_NS, 'p')[1]!;
     {
@@ -248,7 +248,7 @@ describe('range boundaries inside a refined run gap (#1022)', () => {
         .map((element) => element.localName);
       expect(children).toEqual(['pPr', 'del', 'bookmarkStart', 'del', 'bookmarkEnd', 'del']);
     }
-    expect(projection(rejectAllChanges(xml))).toBe('keep¶alpha [Clause:beta gamma:Clause] omega');
-    expect(projection(acceptAllChanges(xml))).toBe('keep');
+    expect(projection(rejectAllChanges(xml))).toBe('keep¶alpha [Clause:beta gamma:Clause] omega¶last');
+    expect(projection(acceptAllChanges(xml))).toBe('keep¶last');
   });
 });

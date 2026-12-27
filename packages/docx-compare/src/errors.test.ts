@@ -7,15 +7,16 @@
 
 import { describe, expect, test } from 'vitest';
 import { XmlPartParseError } from '@usejunior/docx-core';
+import { compareDocuments, ComparisonError, comparisonErrorInfo } from './index.js';
 import {
-  compareDocuments,
-  ComparisonError,
+  comparisonOptionError,
   ComparisonInternalError,
-  comparisonErrorInfo,
-  TaggedPublicationSafetyError,
-  UnsupportedTextBoxRevisionError,
-} from './index.js';
-import { comparisonOptionError, ComparisonTimeoutError, rethrowIfAborting, toComparisonError } from './errors.js';
+  ComparisonTimeoutError,
+  rethrowIfAborting,
+  toComparisonError,
+} from './errors.js';
+import { TaggedPublicationSafetyError } from './tagged/pipeline.js';
+import { UnsupportedTextBoxRevisionError } from './tagged/textBoxRevisionSafety.js';
 import { buildDocxFromBodyXml } from './testing/ooxml-fixtures.js';
 import { FUZZ_AUTHOR, FUZZ_DATE, renderFuzzDocx } from './testing/structuralFuzz.js';
 

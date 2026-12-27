@@ -1,10 +1,17 @@
 {
   "name": "@usejunior/odf-core",
-  "version": "0.29.0",
+  "version": "0.30.0",
   "description": "OpenDocument Format (.odt) core library: archive packaging, document view, surgical text replacement, and tracked-changes comparison",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
   "scripts": {
     "clean:dist": "node -e \"const { rmSync } = require('node:fs'); rmSync('dist', { recursive: true, force: true });\"",
     "build": "npm run clean:dist && tsc -p tsconfig.build.json",
@@ -16,7 +23,7 @@
     "lint": "tsc --noEmit && npm run check:api-report"
   },
   "dependencies": {
-    "@usejunior/docx-core": "^0.29.0",
+    "@usejunior/docx-core": "^0.30.0",
     "@xmldom/xmldom": "^0.9.12",
     "jszip": "^3.10.1"
   },
@@ -41,6 +48,7 @@
   },
   "files": [
     "dist",
+    "!dist/.tsbuildinfo",
     "NOTICE"
   ],
   "keywords": [

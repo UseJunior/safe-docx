@@ -32,8 +32,3 @@ export function stopOperationCounting(): Record<string, number> {
   active = undefined;
   return Object.fromEntries([...counts.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 }
-
-/** True while a counting window is open. */
-export function isCountingOperations(): boolean {
-  return active !== undefined;
-}

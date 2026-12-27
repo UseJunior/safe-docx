@@ -30,12 +30,8 @@
 
 import { describe, expect, test } from 'vitest';
 import { compareDocuments } from '@usejunior/docx-compare';
-import {
-  acceptAllChanges,
-  rejectAllChanges,
-  extractTextWithParagraphs,
-  normalizeText,
-} from '@usejunior/docx-compare';
+import { acceptAllChanges, rejectAllChanges } from '@usejunior/docx-compare';
+import { extractTextWithParagraphs, normalizeText } from '@usejunior/docx-compare/testing';
 import { DocxArchive } from '../shared/docx/DocxArchive.js';
 import { DocxDocument } from '../primitives/document.js';
 import { getParagraphBookmarkId } from '../primitives/bookmarks.js';

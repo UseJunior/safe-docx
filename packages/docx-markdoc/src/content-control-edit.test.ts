@@ -1,7 +1,7 @@
 import JSZip from 'jszip';
 import { describe, expect, test } from 'vitest';
 import { DocxDocument, getParagraphRuns, parseXml } from '@usejunior/docx-core';
-import { buildDocxFromBodyXml } from '../../docx-core/src/testing/ooxml-fixtures.js';
+import { buildDocxFromBodyXml } from '@usejunior/docx-core/testing';
 import { compileMarkdoc, validateMarkdocAgainstSource } from './compile.js';
 import { importDocxToMarkdoc } from './import.js';
 import { requireMarkdoc } from './markdoc.js';

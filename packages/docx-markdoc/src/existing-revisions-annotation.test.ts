@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import JSZip from 'jszip';
 import { DocxDocument, getParagraphRuns } from '@usejunior/docx-core';
-import { buildDocxFromBodyXml } from '../../docx-core/src/testing/ooxml-fixtures.js';
+import { buildDocxFromBodyXml } from '@usejunior/docx-core/testing';
 import { compileMarkdoc } from './compile.js';
 import { verifyRevisionPreservation } from './revision-preservation.js';
 import { importDocxToMarkdoc } from './import.js';
@@ -316,7 +316,8 @@ describe('annotation-only projection preserves existing revisions', () => {
     expect(result.certificate).toMatchObject({ existingRevisionsPreserved: true, existingRevisionCount: 1, projectedRevisionCount: 1 });
     expect(await insertionsWrappingCommentReferences(result.tracked)).toEqual([]);
     const rejected = await rejectAll(result.tracked);
-    expect(rejected.referenceIds).toHaveLength(1);
+    // The root, the reply and the reply to the reply: Word drops one that has no reference (#2068).
+    expect(rejected.referenceIds).toHaveLength(3);
     expect(rejected.comments).toHaveLength(1);
     expect(rejected.comments[0]).toMatchObject({ author: 'Reviewer', initials: 'RX', text: 'Original note' });
     expect(rejected.comments[0]?.replies[0]).toMatchObject({ author: 'Responder', text: 'Original reply' });

@@ -28,6 +28,7 @@ import {
   type EffectiveStoryBindings,
 } from './effectiveStoryBindings.js';
 import { createResolvedStoryReader, type ResolvedStoryReader } from './storyRelationshipIdentity.js';
+import { PayloadFingerprints, removePictureReferences } from './picturePayload.js';
 import { canonicalNode } from './opaquePassthrough.js';
 import { rethrowIfAborting } from '../errors.js';
 import { MC_NAMESPACE } from '../markupCompatibility.js';
@@ -343,20 +344,32 @@ export async function detectUnrepresentedChanges(
 }
 
 /**
- * The slots holding an original part that was given the revised part's
- * `mc:Ignorable` list (`alignIgnorableLists`), less those `listed` already
- * names. The parts are not the same bytes, so where the save also renumbered
- * the reference, the publication gate has to be told that the two differ
- * only as written (`sectionDivergenceIsReported`).
+ * The slots `listed` does not name although their parts are not the same bytes
+ * or the parts' relationships differ. The publication gate has to know them
+ * before it can accept a reference Reject All leaves as the revised
+ * document's (`sectionDivergenceIsReported`). Word writes new relationship
+ * ids, and new editing-session ids inside the parts, on an ordinary save, and
+ * comparison itself gives an original part the revised part's `mc:Ignorable`
+ * list (`alignIgnorableLists`). The two parts are then not the same bytes,
+ * though they may read the same.
  *
  * `alike` slots show the same story with relationships resolved, so the
  * inputs give nothing to report. They are for the gate, and are reported only
  * where the finished redline does not show that story on both sides
  * (`subtractRepresentedPackageChanges`). In a `changed` slot something the
  * markup only names, such as a link's target, differs, and that is reported.
+ * So is a slot with a new reference whose story cannot be resolved, for
+ * example because it names a missing part: nothing shows that it is unchanged.
+ *
+ * A slot whose own reference is the same on both sides is compared too. Its
+ * link can lead elsewhere while the markup stays the same (#1993), and Reject
+ * All then shows the new address. A replaced picture in such a slot is left to
+ * `auditPicturePayloads`, which names the picture.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.10.5
  * @see https://github.com/UseJunior/safe-docx/issues/1984
+ * @see https://github.com/UseJunior/safe-docx/issues/1993
+ * @see https://github.com/UseJunior/safe-docx/issues/1666
  */
 export async function respelledStorySlots(
   original: DocxArchive,
@@ -365,22 +378,40 @@ export async function respelledStorySlots(
   listed: readonly UnrepresentedChange[],
 ): Promise<{ alike: UnrepresentedChange[]; changed: UnrepresentedChange[] }> {
   const slots: { alike: UnrepresentedChange[]; changed: UnrepresentedChange[] } = { alike: [], changed: [] };
-  if (respelledParts.size === 0) return slots;
   const bindingsOf = async (archive: DocxArchive): Promise<SectPrBinding[]> =>
     auditSectPr(await archive.getDocumentXml(), await archive.getFile('word/_rels/document.xml.rels')).bindings;
   const readStory = createResolvedStoryReader();
-  const storyOf = async (archive: DocxArchive, path: string): Promise<string | undefined> => {
-    const xml = await archive.getFile(path);
-    return xml === null ? undefined : (await readStory(archive, path, normalizedStoryXml(xml)))?.semantic;
+  const storyOf = async (archive: DocxArchive, path: string, pictures: boolean): Promise<string | undefined> => {
+    let xml = await archive.getFile(path);
+    if (xml === null) return undefined;
+    if (!pictures) {
+      const story = parseXml(xml);
+      removePictureReferences(story.documentElement);
+      xml = new XMLSerializer().serializeToString(story);
+    }
+    return (await readStory(archive, path, normalizedStoryXml(xml)))?.semantic;
   };
   const revisedBindings = await bindingsOf(revised);
-  for (const { kind, role, sectionOrdinal, targetPath } of await bindingsOf(original)) {
+  for (const { kind, role, sectionOrdinal, targetPath, rid } of await bindingsOf(original)) {
     const opposite = revisedBindings.find((candidate) =>
       candidate.kind === kind && candidate.role === role && candidate.sectionOrdinal === sectionOrdinal);
-    if (!opposite || !respelledParts.has(targetPath) || listed.some((change) =>
+    if (!opposite || listed.some((change) =>
       change.scope === kind && change.role === role && change.sectionIndex === sectionOrdinal)) continue;
-    const story = await storyOf(original, targetPath);
-    const same = story !== undefined && story === await storyOf(revised, opposite.targetPath);
+    const settled = rid === opposite.rid && targetPath === opposite.targetPath && !respelledParts.has(targetPath);
+    const before = await storyOf(original, targetPath, !settled);
+    const after = await storyOf(revised, opposite.targetPath, !settled);
+    let same = before !== undefined && before === after;
+    if (settled) {
+      // Unresolved on both sides, the relationships themselves are what is left to compare.
+      if (before === undefined && after === undefined) {
+        const relationshipsOf = async (archive: DocxArchive): Promise<string> =>
+          JSON.stringify([...await new PayloadFingerprints(archive).relationshipsOf(targetPath)]
+            .sort(([left], [right]) => (left < right ? -1 : 1)));
+        same = await relationshipsOf(original) === await relationshipsOf(revised);
+      }
+      // The gate has nothing to accept for an unchanged reference to an unchanged story.
+      if (same) continue;
+    }
     slots[same ? 'alike' : 'changed'].push({ scope: kind, kind: 'changed', sectionIndex: sectionOrdinal, role });
   }
   return slots;

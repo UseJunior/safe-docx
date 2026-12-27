@@ -2,11 +2,6 @@ import { createHash } from '../runtime/hash.js';
 import { OOXML, W } from './namespaces.js';
 import { getParagraphText } from './text.js';
 
-export type ParagraphBookmark = {
-  name: string; // _bk_{hex10}
-  numericId: number; // w:id
-};
-
 export type BookmarkReservation = {
   usedNames: Set<string>;
   nextNumericId: number;

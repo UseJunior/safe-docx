@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { getParagraphRuns, readZipText } from '@usejunior/docx-core';
+import { getParagraphRuns } from '@usejunior/docx-core';
+import { readZipText } from '@usejunior/docx-core/testing';
 import { replaceText } from './replace_text.js';
 import { readFile } from './read_file.js';
 import {

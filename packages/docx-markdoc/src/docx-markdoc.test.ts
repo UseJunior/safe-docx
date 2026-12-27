@@ -2,9 +2,14 @@ import { describe, expect, vi, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { buildDocxFromBodyXml, buildDocxWithAncillaryParts } from '../../docx-core/src/testing/ooxml-fixtures.js';
+import {
+  buildDocxFromBodyXml,
+  buildDocxWithAncillaryParts,
+  buildDocxFromParts,
+  buildSyntheticDocx,
+} from '@usejunior/docx-core/testing';
 import JSZip from 'jszip';
-import { buildDocxFromParts, buildSyntheticDocx, DocxDocument, OOXML, parseXml } from '@usejunior/docx-core';
+import { DocxDocument, OOXML, parseXml } from '@usejunior/docx-core';
 import { compileMarkdoc, validateMarkdocAgainstSource } from './compile.js';
 import { DocxMarkdocError } from './errors.js';
 import { exportAdjacentRevisionPairs, exportEditPairs } from './export.js';

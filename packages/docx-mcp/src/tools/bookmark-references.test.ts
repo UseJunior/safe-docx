@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { DocxDocument, OOXML, parseXml } from '@usejunior/docx-core';
-const { buildDocxFromBodyXml, completeField, paragraphWithText } = await import(new URL('../../../docx-core/src/testing/ooxml-fixtures.ts', import.meta.url).href);
+import { buildDocxFromBodyXml, completeField, paragraphWithText } from '@usejunior/docx-core/testing';
 import { collectLocalUserBookmarks, collectTargetingRefFields } from './bookmark_references.js';
 
 const W = OOXML.W_NS;

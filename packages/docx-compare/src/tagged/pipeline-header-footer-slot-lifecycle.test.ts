@@ -687,7 +687,7 @@ reader('LibreOffice accepts and rejects a header/footer slot lifecycle (#1394)',
   // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
   test('a plain or boxed footer attached to or dropped from a surviving section', async () => {
-    const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
+    const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
     const plain = story('rIdF', 'footer', 'footer1.xml', paragraph('Confidential'));
     const boxed = story('rIdF', 'footer', 'footer1.xml', vmlBox('Boxed notice') + paragraph('Confidential'));
     const withFooter = (part: Part, text: string) => packageWith(paragraph(text), ref('footer', 'rIdF'), [part]);

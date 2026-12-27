@@ -10,13 +10,12 @@ import fs from 'node:fs/promises';
 import { describe, expect, test } from 'vitest';
 import {
   DocxArchive,
-  acceptChanges,
   getParagraphBookmarkId,
   getParagraphText,
   parseXml,
-  rejectChanges,
   serializeXml,
 } from '@usejunior/docx-core';
+import { acceptChanges, rejectChanges } from '@usejunior/docx-core/testing';
 import {
   assertFailure,
   assertSuccess,

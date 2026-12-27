@@ -57,9 +57,6 @@ export interface TaggedTreeShadowInput {
   fixtureIdentity?: string;
   detectFormatChanges?: boolean;
   detectMoves?: boolean;
-  moveSimilarityThreshold?: number;
-  moveMinimumWordCount?: number;
-  caseInsensitiveMove?: boolean;
   numberingEnabled?: boolean;
   originalNumberingXml?: string;
   revisedNumberingXml?: string;
@@ -73,6 +70,8 @@ export interface TaggedTreeShadowInput {
   retainStatisticsMarkers?: boolean;
   /** @internal See `TaggedTreeConstructionOptions.onBodyAlignmentKeys`. */
   onBodyAlignmentKeys?: (original: readonly string[], revised: readonly string[]) => void;
+  /** @internal See `TaggedTreeConstructionOptions.preferSectionBreaks`. */
+  preferSectionBreaks?: boolean;
   /** @internal First package-wide ID available to generated comparison revisions. */
   minimumRevisionId?: number;
   /** @internal Main-body table-topology guard; nested stories try it first (#1393). */
@@ -666,9 +665,6 @@ export function buildTaggedTreePublication(
   const constructed = constructTaggedTree(original, revised, {
     detectFormatChanges: input.detectFormatChanges,
     detectMoves: input.detectMoves,
-    moveSimilarityThreshold: input.moveSimilarityThreshold,
-    moveMinimumWordCount: input.moveMinimumWordCount,
-    caseInsensitiveMove: input.caseInsensitiveMove,
     numberingEnabled: input.numberingEnabled,
     originalNumberingXml: input.originalNumberingXml,
     revisedNumberingXml: input.revisedNumberingXml,
@@ -677,6 +673,7 @@ export function buildTaggedTreePublication(
     revisionAttributionRanges: input.revisionAttributionRanges,
     revisionIds,
     onBodyAlignmentKeys: input.onBodyAlignmentKeys,
+    preferSectionBreaks: input.preferSectionBreaks,
   });
   const leftOutTables: UnrepresentedChange[] = [];
   if (input.guardTableTopology) {
@@ -755,9 +752,6 @@ export function runTaggedTreeShadow(input: TaggedTreeShadowInput): TaggedTreeSha
   const constructed = constructTaggedTree(original, revised, {
     detectFormatChanges: input.detectFormatChanges,
     detectMoves: input.detectMoves,
-    moveSimilarityThreshold: input.moveSimilarityThreshold,
-    moveMinimumWordCount: input.moveMinimumWordCount,
-    caseInsensitiveMove: input.caseInsensitiveMove,
     numberingEnabled: input.numberingEnabled,
     originalNumberingXml: input.originalNumberingXml,
     revisedNumberingXml: input.revisedNumberingXml,

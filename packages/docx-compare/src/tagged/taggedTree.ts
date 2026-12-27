@@ -29,6 +29,12 @@ import { compareCodeUnits } from '@usejunior/docx-core';
 import { appendAll } from '@usejunior/docx-core';
 import { contentChildren } from './wordSaveMarkers.js';
 
+/** Marks without content that open or close a bookmark, comment or move range. */
+export const RANGE_BOUNDARY_LOCALS: ReadonlySet<string> = new Set([
+  'bookmarkStart', 'bookmarkEnd', 'commentRangeStart', 'commentRangeEnd',
+  'moveFromRangeStart', 'moveFromRangeEnd', 'moveToRangeStart', 'moveToRangeEnd',
+]);
+
 /** The two input documents a comparison projects back to. */
 export type Side = 'original' | 'revised';
 
@@ -176,6 +182,12 @@ export interface OriginalNode extends TaggedNodeBase {
   tag: 'original';
   node: WmlElement;
   paragraphJoin?: ParagraphJoin;
+  /**
+   * Replaced whole with the field around it, so it is not a move even when the
+   * other document holds the same paragraph: Word would resolve the field and
+   * the move separately.
+   */
+  inReplacedField?: true;
 }
 
 /** A node present only in the revised document — an insertion. */
@@ -183,6 +195,8 @@ export interface RevisedNode extends TaggedNodeBase {
   tag: 'revised';
   node: WmlElement;
   paragraphJoin?: ParagraphJoin;
+  /** As {@link OriginalNode.inReplacedField}. */
+  inReplacedField?: true;
 }
 
 /**
@@ -404,7 +418,10 @@ const SIGNATURE_SEPARATOR = '\u0001';
  * `a="x b=y"` and `a="x" b="y"` collapse to the same string — and a false
  * equality here silently passes a wrong projection.
  */
-export function elementSignature(element: WmlElement): string {
+export function elementSignature(
+  element: WmlElement,
+  ignored: (attribute: Attr) => boolean = () => false,
+): string {
   const attrs: Array<[string, string, string]> = [];
   const attributes = element.attributes;
   for (let i = 0; i < attributes.length; i++) {
@@ -413,7 +430,7 @@ export function elementSignature(element: WmlElement): string {
     // Namespace declarations describe the serialization rather than the
     // content, and the writer re-emits them; comparing them would report a
     // difference where the projected content is the same.
-    if (attr.name === 'xmlns' || attr.name.startsWith('xmlns:')) continue;
+    if (attr.name === 'xmlns' || attr.name.startsWith('xmlns:') || ignored(attr)) continue;
     attrs.push([attr.namespaceURI ?? '', attr.localName ?? attr.name, attr.value]);
   }
   attrs.sort((a, b) => (a[0] === b[0] ? compareCodeUnits(a[1], b[1]) : compareCodeUnits(a[0], b[0])));

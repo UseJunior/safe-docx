@@ -1,10 +1,17 @@
 {
   "name": "@usejunior/docx-markdoc",
-  "version": "0.29.0",
+  "version": "0.30.0",
   "description": "Hash-pinned Markdoc authoring and replay for brownfield DOCX documents.",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
   "bin": {
     "docx-markdoc": "dist/cli.js"
   },
@@ -22,8 +29,8 @@
   },
   "dependencies": {
     "@markdoc/markdoc": "^0.5.0",
-    "@usejunior/docx-compare": "^0.29.0",
-    "@usejunior/docx-core": "^0.29.0",
+    "@usejunior/docx-compare": "^0.30.0",
+    "@usejunior/docx-core": "^0.30.0",
     "jszip": "^3.10.1"
   },
   "devDependencies": {
@@ -44,6 +51,7 @@
   },
   "files": [
     "dist",
+    "!dist/.tsbuildinfo",
     "README.md",
     "NOTICE"
   ],

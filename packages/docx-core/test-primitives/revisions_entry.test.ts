@@ -5,8 +5,9 @@ import * as revisions from '@usejunior/docx-core/revisions';
 import * as root from '../src/index.js';
 
 /**
- * Rule for the `@usejunior/docx-core/revisions` entry: the root keeps its
- * existing revision names, and new revision names go into this entry only.
+ * Rule for the `@usejunior/docx-core/revisions` entry: revision names are exported from
+ * this entry only. The root exports two of its runtime names, because an outside caller
+ * imports them from there (#1912).
  *
  * SHARED_WITH_ROOT lists entry names the root also exports; each must be the
  * same binding. ENTRY_ONLY lists names that must not be exported from the
@@ -18,7 +19,9 @@ import * as root from '../src/index.js';
  * The entry is imported by its package subpath so the test also exercises the
  * subpath alias in vitest.config.ts.
  */
-const SHARED_WITH_ROOT = [
+const SHARED_WITH_ROOT = ['createRevisionContext', 'inferStartingRevisionIdState'];
+
+const ENTRY_ONLY: string[] = [
   'REVISION_ANNOTATION_ELEMENT_NAMES',
   'REVISION_ID_ELEMENT_NAMES',
   'REVISION_ID_ELEMENT_NAME_SET',
@@ -35,32 +38,27 @@ const SHARED_WITH_ROOT = [
   'buildTcPrChangeElement',
   'buildTrPrBaseSnapshot',
   'buildTrPrChangeElement',
+  'canonicalRevisionId',
   'convertSerializedDeletionContent',
+  'createCustomXmlRangeStart',
+  'createMoveRangeStart',
+  'createPropertyChangeRecord',
   'createRevisionContainer',
-  'createRevisionContext',
   'createRevisionIdState',
+  'createRevisionRangeEnd',
+  'createTableGridChangeRecord',
   'enumerateSelectedHeaderFooterPartPaths',
   'enumerateSelectedRevisionStoryPartPaths',
   'formatDate',
   'getSidePartRevisionSeedDocs',
-  'inferStartingRevisionIdState',
   'prepareElementForDeletion',
+  'reserveRevisionId',
+  'reserveRevisionIds',
   'revisionStoryPartPathsFor',
   'wrapElementWithDel',
   'wrapElementWithIns',
   'wrapSerializedContentWithDel',
   'wrapSerializedContentWithIns',
-];
-
-const ENTRY_ONLY: string[] = [
-  'canonicalRevisionId',
-  'createCustomXmlRangeStart',
-  'createMoveRangeStart',
-  'createPropertyChangeRecord',
-  'createRevisionRangeEnd',
-  'createTableGridChangeRecord',
-  'reserveRevisionId',
-  'reserveRevisionIds',
 ];
 
 describe('@usejunior/docx-core/revisions entry', () => {

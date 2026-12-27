@@ -5,9 +5,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { XMLSerializer } from '@xmldom/xmldom';
-import { buildSyntheticDocx, DocxArchive, DocxDocument, parseXml } from '@usejunior/docx-core';
-import { compareDocuments, extractTextWithParagraphs } from '../index.js';
-import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
+import { DocxArchive, DocxDocument, parseXml } from '@usejunior/docx-core';
+import { buildSyntheticDocx } from '@usejunior/docx-core/testing';
+import { compareDocuments } from '../index.js';
+import { acceptAllChanges, extractTextWithParagraphs, rejectAllChanges } from './trackChangesAcceptorAst.js';
 
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -431,7 +432,7 @@ reader('LibreOffice binds added and removed note bodies on both projections', ()
   test(
     'accepts and rejects added and removed footnotes and endnotes with each anchor on its own body',
     async () => {
-      const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
+      const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
       const T = 'urn:oasis:names:tc:opendocument:xmlns:text:1.0';
       const project = (xml: string) => Array.from(parseXml(xml).getElementsByTagName('*'))
         .filter(n => n.namespaceURI === T && ['p', 'h'].includes(n.localName) && !hasOdfNoteAncestor(n, T))

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import JSZip from 'jszip';
-import { buildSyntheticDocx, DocxDocument, getParagraphRuns } from '@usejunior/docx-core';
+import { DocxDocument, getParagraphRuns } from '@usejunior/docx-core';
+import { buildSyntheticDocx } from '@usejunior/docx-core/testing';
 import { compareDocuments } from '@usejunior/docx-compare';
 import { compileMarkdoc, projectionChecksPassed, verifyFormattingProjections } from './compile.js';
 import { importDocxToMarkdoc } from './import.js';

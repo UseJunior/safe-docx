@@ -50,6 +50,8 @@ Before adding OOXML / DOCX test fixtures, check `packages/docx-core/src/testing/
 - **Minimal DOCX package from raw body XML**: use `buildDocxFromBodyXml(bodyXml)` from `ooxml-fixtures.ts`. Do not copy-paste a local `JSZip` builder unless the test needs a deliberately different package shape (e.g., to test how the engine handles a missing `_rels/.rels`).
 - **Paragraph-array DOCX with optional footnote/comment/bookmark scaffolding**: use `buildSyntheticDocx` from `packages/docx-core/src/integration/synthetic-docx-fixture.ts`.
 
+Tests in other packages import these helpers, and the LibreOffice oracle, from `@usejunior/docx-core/testing`, not by relative path. If a helper you need is not there, export it from `packages/docx-core/src/testing/entry.ts`.
+
 Inline OOXML literals are acceptable for scenario fixtures that are *the subject* of a test (e.g., a deliberately malformed standalone-`<w:fldChar>` regression guard). They are not acceptable for re-deriving shapes that already live in the fixtures module — that produces the kind of cross-file drift issue #221 was filed to fix.
 
 ## Skills

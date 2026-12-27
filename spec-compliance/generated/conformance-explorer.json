@@ -97,6 +97,30 @@
       ]
     },
     {
+      "id": "ECMA-PART1-11-3-2",
+      "title": "Comments part located through the main document",
+      "classification": "targeted",
+      "citation": {
+        "standard": "ECMA-376",
+        "edition": 5,
+        "part": 1,
+        "section": "11.3.2"
+      },
+      "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
+      "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:comments",
+      "claimRationale": "Part 1 §11.3.2 makes the document's Comments part the target of an implicit\nrelationship from the Main Document part. Comparison finds the part through that\nrelationship and brings it to `word/comments.xml` in both inputs first, so\nit is compared whatever its name.",
+      "evidence": [
+        {
+          "kind": "source",
+          "path": "packages/docx-compare/src/tagged/conventionalPartPaths.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-compare/src/tagged/pipeline-notes-at-other-paths.test.ts"
+        }
+      ]
+    },
+    {
       "id": "ECMA-PART1-11-3-3",
       "title": "Document Settings part",
       "classification": "targeted",
@@ -121,6 +145,54 @@
         {
           "kind": "test",
           "path": "packages/docx-core/src/integration/cross-implementation-suite.test.ts"
+        }
+      ]
+    },
+    {
+      "id": "ECMA-PART1-11-3-4",
+      "title": "Endnotes part located through the main document",
+      "classification": "targeted",
+      "citation": {
+        "standard": "ECMA-376",
+        "edition": 5,
+        "part": 1,
+        "section": "11.3.4"
+      },
+      "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
+      "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:endnotes",
+      "claimRationale": "Part 1 §11.3.4 makes the document's Endnotes part the target of an implicit\nrelationship from the Main Document part. Comparison finds the part through that\nrelationship and brings it to `word/endnotes.xml` in both inputs first, so\nit is compared whatever its name.",
+      "evidence": [
+        {
+          "kind": "source",
+          "path": "packages/docx-compare/src/tagged/conventionalPartPaths.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-compare/src/tagged/pipeline-notes-at-other-paths.test.ts"
+        }
+      ]
+    },
+    {
+      "id": "ECMA-PART1-11-3-7",
+      "title": "Footnotes part located through the main document",
+      "classification": "targeted",
+      "citation": {
+        "standard": "ECMA-376",
+        "edition": 5,
+        "part": 1,
+        "section": "11.3.7"
+      },
+      "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
+      "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:footnotes",
+      "claimRationale": "Part 1 §11.3.7 makes the document's Footnotes part the target of an implicit\nrelationship from the Main Document part. Comparison finds the part through that\nrelationship and brings it to `word/footnotes.xml` in both inputs first, so\nit is compared whatever its name.",
+      "evidence": [
+        {
+          "kind": "source",
+          "path": "packages/docx-compare/src/tagged/conventionalPartPaths.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-compare/src/tagged/pipeline-notes-at-other-paths.test.ts"
         }
       ]
     },
@@ -4205,6 +4277,54 @@
       ]
     },
     {
+      "id": "ECMA-PART1-17-5-2-44",
+      "title": "w:text plain text structured document tag",
+      "classification": "targeted",
+      "citation": {
+        "standard": "ECMA-376",
+        "edition": 5,
+        "part": 1,
+        "section": "17.5.2.44"
+      },
+      "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
+      "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_SdtText",
+      "claimRationale": "`w:sdtPr/w:text` makes a structured document tag a plain text box. Its contents\nmay hold only a single run, except for soft line breaks. safe-docx therefore\nputs a comment or footnote reference beside such a tag, or refuses it. Word\nrejects a reference in date, combo box, drop-down list and data-bound tags as\nwell, so safe-docx treats those the same way.",
+      "evidence": [
+        {
+          "kind": "source",
+          "path": "packages/docx-core/src/primitives/text_only_control.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-core/src/primitives/text_only_control.test.ts"
+        }
+      ]
+    },
+    {
+      "id": "ECMA-PART1-17-5-2-6",
+      "title": "w:dataBinding XML mapping of a structured document tag",
+      "classification": "targeted",
+      "citation": {
+        "standard": "ECMA-376",
+        "edition": 5,
+        "part": 1,
+        "section": "17.5.2.6"
+      },
+      "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
+      "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_DataBinding",
+      "claimRationale": "`w:sdtPr/w:dataBinding` maps a structured document tag to an XML element in a\ncustom XML part. When the mapping finds an element, the contents of that\nelement replace the run content of the tag. safe-docx refuses a text edit\ninside such a tag, because the bound value would overwrite it. The clause says\nto ignore the mapping on a rich-text tag; Word applies it there, so safe-docx\nrefuses those edits as well.",
+      "evidence": [
+        {
+          "kind": "source",
+          "path": "packages/docx-core/src/primitives/bound_content_control.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-core/src/primitives/bound_content_control.test.ts"
+        }
+      ]
+    },
+    {
       "id": "ECMA-PART1-17-6-11",
       "title": "w:pgMar page margin emission",
       "classification": "targeted",
@@ -6010,6 +6130,20 @@
         {
           "contextPath": "schema/group:EG_RunInnerContent/choice/element:endnoteReference",
           "declaredType": "CT_FtnEdnRef"
+        }
+      ]
+    },
+    {
+      "id": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:endnotes",
+      "schemaPath": "spec-compliance/ecma-376/schemas/transitional/wml.xsd",
+      "conformanceClass": "transitional",
+      "targetNamespace": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+      "kind": "element",
+      "name": "endnotes",
+      "occurrences": [
+        {
+          "contextPath": "schema/element:endnotes",
+          "declaredType": "CT_Endnotes"
         }
       ]
     },
@@ -7850,6 +7984,19 @@
       ]
     },
     {
+      "id": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_DataBinding",
+      "schemaPath": "spec-compliance/ecma-376/schemas/transitional/wml.xsd",
+      "conformanceClass": "transitional",
+      "targetNamespace": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+      "kind": "type",
+      "name": "CT_DataBinding",
+      "occurrences": [
+        {
+          "contextPath": "schema/type:CT_DataBinding"
+        }
+      ]
+    },
+    {
       "id": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_Fonts",
       "schemaPath": "spec-compliance/ecma-376/schemas/transitional/wml.xsd",
       "conformanceClass": "transitional",
@@ -7989,6 +8136,19 @@
       "occurrences": [
         {
           "contextPath": "schema/type:CT_SdtRun"
+        }
+      ]
+    },
+    {
+      "id": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#type:CT_SdtText",
+      "schemaPath": "spec-compliance/ecma-376/schemas/transitional/wml.xsd",
+      "conformanceClass": "transitional",
+      "targetNamespace": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+      "kind": "type",
+      "name": "CT_SdtText",
+      "occurrences": [
+        {
+          "contextPath": "schema/type:CT_SdtText"
         }
       ]
     },

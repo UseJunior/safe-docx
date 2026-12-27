@@ -29,7 +29,8 @@
  */
 
 import { describe, expect, test } from 'vitest';
-import { buildSyntheticDocx, DocxArchive, parseXml } from '@usejunior/docx-core';
+import { DocxArchive, parseXml } from '@usejunior/docx-core';
+import { buildSyntheticDocx } from '@usejunior/docx-core/testing';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import { compareDocuments } from '../index.js';
 

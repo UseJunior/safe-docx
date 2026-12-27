@@ -20,7 +20,7 @@ reader('independent paragraph merge release readiness', () => {
       const revised = await buildDocxFromBodyXml(second);
       const options = { author: 'Comparator', date: new Date('2026-09-17T00:00:00Z'), moveDetection: { detectMoves: false } };
       const candidate = await compareDocumentsAtomizer(original, revised, options);
-      const { runLibreOfficeOracle } = await import('../../../docx-core/dist/integration/libreoffice-oracle.js');
+      const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
       const states = await runLibreOfficeOracle([
         { op: 'identity', docx: original, saveAs: 'odt' }, { op: 'identity', docx: revised, saveAs: 'odt' },
         { op: 'accept', docx: candidate.document, saveAs: 'odt' }, { op: 'reject', docx: candidate.document, saveAs: 'odt' },

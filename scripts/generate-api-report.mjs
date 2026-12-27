@@ -6,7 +6,8 @@
  * every export of each entry with its kind and its full signature
  * (functions), member list (interfaces, classes) or type (aliases, values).
  * A class, function or value that an entry exports only as a type is marked
- * `type-only`: a caller cannot use it at run time. A package without `exports` is reported by its `main`. The file is checked
+ * `type-only`: a caller cannot use it at run time. A type that shares its name
+ * with a value is marked `value not exported` in the same case. A package without `exports` is reported by its `main`. The file is checked
  * in, so any change to the public surface appears as a reviewable diff, and
  * `--check` (run by each package's `npm run lint`) fails when it is stale.
  *
@@ -18,6 +19,11 @@
  *
  * A wildcard entry (`./dist/*`) is not itemised; its header line gives the
  * number of modules it exposes, so removing one shows as a diff.
+ *
+ * An entry that is left out of the tarball (UNPUBLISHED_ENTRIES in
+ * lib/unpublished-entries.mjs) is named in the header and not itemised: nobody
+ * who installs the package can import it, so a change to its names is not a
+ * change to the public surface and must not look like one in the diff.
  *
  * Runs in the package directory (npm scripts do):
  *
@@ -33,6 +39,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadTypeScript } from './check_dependency_direction.mjs';
 import { normaliseExports } from './check_package_subpath_imports.mjs';
+import { isUnpublishedEntry } from './lib/unpublished-entries.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const REPORT = 'API_REPORT.md';
@@ -186,7 +193,7 @@ function readEntries(ts, packageRoot, manifest) {
   const exportsMap = normaliseExports(manifest.exports, manifest.name);
   const entryPoints = [];
   for (const [exportPath, target] of Object.entries(exportsMap ?? { '.': `./${manifest.main.replace(/^\.\//, '')}` })) {
-    if (exportPath.includes('*') || exportPath === './package.json') continue;
+    if (exportPath.includes('*') || exportPath === './package.json' || isUnpublishedEntry(manifest.name, exportPath)) continue;
     const source = sourceFor(packageRoot, defaultTarget(target));
     if (!source) throw new ConfigError(`${manifest.name}: export ${exportPath} (${JSON.stringify(target)}) does not map to a source file`);
     entryPoints.push({ exportPath, source });
@@ -196,6 +203,7 @@ function readEntries(ts, packageRoot, manifest) {
     return { entryPoints, header: [`package.json has no "exports", so every file in the tarball can be imported. Entry, from "main" (\`${manifest.main}\`): ${names}.`, ''] };
   }
   const wildcards = Object.keys(exportsMap).filter((key) => key.includes('*'));
+  const unpublished = Object.keys(exportsMap).filter((key) => isUnpublishedEntry(manifest.name, key));
   return {
     entryPoints,
     header: [
@@ -210,6 +218,9 @@ function readEntries(ts, packageRoot, manifest) {
           .map((key) => `\`${key}\` → \`${typeof exportsMap[key] === 'string' ? exportsMap[key] : JSON.stringify(exportsMap[key])}\``).join(', ')} (${wildcardModuleCount(ts, packageRoot)} modules).`
         : 'Wildcard exports: none.',
       '',
+      ...(unpublished.length
+        ? [`Not published, so not itemised here: ${unpublished.map((key) => `\`${key}\``).join(', ')} (test support for this repository; left out of the tarball).`, '']
+        : []),
     ],
   };
 }
@@ -253,7 +264,7 @@ export function renderApiReport(packageRoot) {
     const meaning = [
       checker.getPropertyOfType(namespace, exported.name) ? 'value' : '',
       symbol.flags & ts.SymbolFlags.Type ? 'type' : '',
-    ].filter(Boolean).join('+');
+    ].filter(Boolean).join('+') || 'type-only';
     return { symbol, meaning, typeOnly: Boolean(symbol.flags & ts.SymbolFlags.Value) && !meaning.startsWith('value') };
   };
   entryPoints.forEach(({ exportPath }, index) => {
@@ -304,7 +315,10 @@ export function renderApiReport(packageRoot) {
       .sort(byName);
     out.push(`Exports: ${entries.length}`, '');
     for (const entry of entries) {
-      const kind = `${entry.kind}${ownBindings.get(entry.name).typeOnly ? ', type-only' : ''}`;
+      // A name can hold a type and a value (`const X` beside `type X`). Such a
+      // name is listed as its type, so what is missing is the value half.
+      const mark = entry.kind === 'type' || entry.kind === 'interface' ? 'value not exported' : 'type-only';
+      const kind = `${entry.kind}${ownBindings.get(entry.name).typeOnly ? `, ${mark}` : ''}`;
       out.push(`## \`${entry.name}\` (${kind})`, '', '```ts', ...entry.lines, '```', '');
     }
   });

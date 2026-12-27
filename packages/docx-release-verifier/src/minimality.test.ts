@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DocxArchive } from '@usejunior/docx-core';
-import { buildDocxFromBodyXml } from '../../docx-core/src/testing/ooxml-fixtures.js';
+import { buildDocxFromBodyXml } from '@usejunior/docx-core/testing';
 import { compareDocumentsAtomizer } from '../../docx-compare/src/tagged/pipeline.js';
 import { emittedRedlineMinimality } from './minimality.js';
 
