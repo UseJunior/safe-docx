@@ -326,7 +326,8 @@ tools, you have nothing to change.
 - `@usejunior/docx-core`: `DocxDocument.deleteParagraph` deletes a paragraph,
   tracked or not. `formatTextAtRange`, `formatStoryTextAtRange` and
   `deleteStoryParagraph` take a revision context. With `partFormatting: 'new'`,
-  replacement text carries no record of a formatting change. (#1957)
+  replacement text carries no record of a formatting change. Deleting a header or
+  footer paragraph keeps a bookmark that goes on outside it. (#1957)
 
 ## 0.30.0
 

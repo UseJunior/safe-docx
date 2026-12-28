@@ -124,7 +124,6 @@ import { TRACKED_CHANGE_ELEMENT_NAME_SET } from '../revisions/vocabulary.js';
 import {
   insertTableRow as insertTableRowImpl,
   deleteTableRow as deleteTableRowImpl,
-  removeOrphanedRangeEndpointsForSubtree,
   type InsertTableRowParams,
   type InsertTableRowResult,
   type DeleteTableRowParams,
@@ -925,8 +924,7 @@ export class DocxDocument {
         end.getAttributeNS(OOXML.W_NS, 'id') ?? end.getAttribute('w:id')
       ) === bookmarkNumericId)
       : undefined;
-    removeOrphanedRangeEndpointsForSubtree(story.documentElement, paragraph);
-    paragraph.parentNode?.removeChild(paragraph);
+    deleteWholeParagraph(paragraph);
     bookmarkStart?.parentNode?.removeChild(bookmarkStart);
     bookmarkEnd?.parentNode?.removeChild(bookmarkEnd);
     this.zip.writeText(partPath, serializeXml(story));

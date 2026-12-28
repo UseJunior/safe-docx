@@ -332,6 +332,33 @@ describe('selected header/footer Markdoc import', () => {
     }
   });
 
+  /** Import a header, delete the named paragraph and compile. */
+  const deleteFromHeader = async (header: string, text: string) => {
+    const imported = await importDocxToMarkdoc(await singleHeader(header));
+    const paragraph = requireMarkdoc(imported.markdoc).storyScaffold!.find((item) => item.originalText === text)!;
+    const block = new RegExp(`\\{% para story="${paragraph.story}" id="${paragraph.id}"[\\s\\S]*?\\{% /para %\\}`, 'u');
+    return compileMarkdoc(imported.anchoredSource, imported.markdoc.replace(block, [
+      `{% change story="${paragraph.story}" id="${paragraph.id}" fingerprint="${paragraph.fingerprint}" style="${paragraph.style}" edit="delete" format="inherit-source-paragraph" %}`,
+      '{% before %}', text, '{% /before %}', '{% after %}', '{% /after %}', '{% /change %}',
+    ].join('\n')));
+  };
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+  test('deleting a header paragraph keeps a bookmark that started before it', async () => {
+    const result = await deleteFromHeader('<w:p><w:bookmarkStart w:id="900" w:name="span"/><w:r><w:t>Kept</w:t></w:r></w:p>'
+      + '<w:p><w:r><w:t>Gone</w:t></w:r><w:bookmarkEnd w:id="900"/></w:p>', 'Gone');
+    expect(result.certificate.passed).toBe(true);
+    const clean = (await readZipText(result.clean, 'word/header1.xml'))!;
+    expect(clean).toMatch(/<w:bookmarkStart w:id="900"[^>]*>.*Kept.*<w:bookmarkEnd w:id="900"\/>/su);
+    expect(clean).not.toContain('Gone');
+  });
+
+  test('refuses a deletion that would leave a header ending in a content control', async () => {
+    const control = '<w:sdt><w:sdtPr/><w:sdtContent><w:p><w:r><w:t>Inside</w:t></w:r></w:p></w:sdtContent></w:sdt>';
+    await expect(deleteFromHeader(`<w:p><w:r><w:t>First</w:t></w:r></w:p>${control}<w:p><w:r><w:t>Gone</w:t></w:r></w:p>`, 'Gone'))
+      .rejects.toMatchObject({ code: 'STORY_REQUIRES_PARAGRAPH' });
+  });
+
   test('[SDX-MDOC-126] partial alias closure is rejected before mutation', async () => {
     const imported = await importDocxToMarkdoc(await sharedHeader());
     const shortened = imported.markdoc.replace('bindings="0:default,1:default"', 'bindings="0:default"');

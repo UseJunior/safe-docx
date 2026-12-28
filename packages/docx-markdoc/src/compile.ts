@@ -187,7 +187,7 @@ async function projectContentControls(source: Buffer, clean: Buffer, tracked: Bu
       'CONTENT_CONTROL_PROJECTION_FAILED',
       `The ${view} does not keep the source's inline content controls (control ${index + 1} of ${expectedCount}): `
         + (projection === 'tracked-reject'
-          ? 'a deleted control must carry its source properties and text, and the tracked comparison may have matched a deleted row to another row holding the same text.'
+          ? 'a deleted control must carry its source properties and text, and with a new table column the comparison may have matched a deleted row to another row holding the same text.'
           : 'each must match its source control byte for byte.'),
       { projection, controlIndex: index, sourceControls: expectedCount, outputControls: actual },
     );
@@ -200,8 +200,8 @@ async function projectContentControls(source: Buffer, clean: Buffer, tracked: Bu
   const cleanIndex = firstMismatch(cleanControls, kept);
   if (cleanIndex >= 0) fail('clean', cleanIndex, cleanControls.length, kept.length);
 
-  // The tracked comparison may move a paragraph's anchor bookmark out of the paragraph, so tracked controls are
-  // sorted into the two views by the revisions around them, not by their paragraph.
+  // Comparison, used for a new table column, may move a paragraph's anchor bookmark out of the paragraph, so tracked
+  // controls are sorted into the two views by the revisions around them, not by their paragraph.
   const accepted = trackedEntries.filter((entry) => !entry.deleted);
   const rejected = trackedEntries.filter((entry) => !entry.inserted);
   let restored = false;
