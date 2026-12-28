@@ -199,7 +199,9 @@ tools, you have nothing to change.
   refused with `REVISION_FIDELITY_VIOLATION` when Reject All would not put
   one back in its paragraph, or when Accept All would lose or move one that
   the same edit without tracking keeps. `assertRevisionFidelity` does this
-  by default; `checkAnchors: false` turns it off. (#1961)
+  by default; `checkAnchors: false` turns it off. `untrackedCommentMarks:
+  true`, for a comment deletion, leaves comment marks out of the Reject All
+  comparison. (#1961)
 - A comment or footnote on a content control that holds only text no longer
   makes Word report the file as unreadable. This applies to plain-text,
   date, combo box, drop-down list and data-bound controls. The comment or

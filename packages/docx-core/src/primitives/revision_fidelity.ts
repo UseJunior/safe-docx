@@ -46,9 +46,10 @@ export interface RevisionFidelityOptions {
    */
   checkAnchors?: boolean;
   /**
-   * Leave a comment's marks out of the Reject All comparison, for a comment
-   * deletion: it is never tracked, so Reject All does not bring them back.
-   * Accept All must still have the marks that the plain copy has.
+   * Leave every comment's marks out of the Reject All comparison, for a comment
+   * deletion: it is never tracked, so Reject All does not bring them back. The
+   * marks of the comments that stay are left out too. Accept All must still
+   * have the marks that the plain copy has.
    */
   untrackedCommentMarks?: boolean;
   normalizeText?: (text: string) => string;
