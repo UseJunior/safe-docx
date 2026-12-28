@@ -1,6 +1,6 @@
 {
   "name": "@usejunior/docx-release-verifier",
-  "version": "0.30.0",
+  "version": "0.31.0",
   "private": true,
   "description": "Independent finished-artifact verification for DOCX releases.",
   "type": "module",
@@ -29,7 +29,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
-    "@usejunior/docx-core": "^0.30.0",
+    "@usejunior/docx-core": "^0.31.0",
     "typescript": "^5.7.2",
     "vitest": "^4.1.12"
   },
