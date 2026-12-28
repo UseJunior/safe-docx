@@ -262,7 +262,7 @@ const RANGE_MARKUP_BLOCK_SIBLING_TAGS = new Set([
 
 /**
  * Find the next sibling paragraph a paragraph-mark revision can merge into,
- * skipping block-level range/annotation markers. Returns undefined when the
+ * skipping block-level range/annotation markers, tracked ones too. Returns undefined when the
  * next block is not a paragraph (table, sdt, sectPr, end of parent).
  */
 export function findFollowingSiblingParagraph(p: Element): Element | undefined {
@@ -274,10 +274,21 @@ export function findFollowingSiblingParagraph(p: Element): Element | undefined {
   for (let i = idx + 1; i < siblings.length; i++) {
     const sibling = siblings[i]!;
     if (sibling.tagName === 'w:p') return sibling;
-    if (RANGE_MARKUP_BLOCK_SIBLING_TAGS.has(sibling.tagName)) continue;
+    if (isRangeMarkBlock(sibling)) continue;
     return undefined;
   }
   return undefined;
+}
+
+/**
+ * Whether `block` is a bookmark, comment or other range mark between
+ * paragraphs, or the tracked insertion or deletion of such marks only.
+ */
+export function isRangeMarkBlock(block: Element): boolean {
+  if (RANGE_MARKUP_BLOCK_SIBLING_TAGS.has(block.tagName)) return true;
+  if (block.tagName !== 'w:del' && block.tagName !== 'w:ins') return false;
+  const children = childElements(block);
+  return children.length > 0 && children.every((child) => RANGE_MARKUP_BLOCK_SIBLING_TAGS.has(child.tagName));
 }
 
 /**
@@ -294,7 +305,7 @@ export function followingBlockKind(p: Element): 'paragraph' | 'table' | 'content
   for (let i = siblings.indexOf(p) + 1; i > 0 && i < siblings.length; i++) {
     const sibling = siblings[i]!;
     if (sibling.tagName === 'w:p') return 'paragraph';
-    if (RANGE_MARKUP_BLOCK_SIBLING_TAGS.has(sibling.tagName) || sibling.tagName === 'w:sectPr') continue;
+    if (isRangeMarkBlock(sibling) || sibling.tagName === 'w:sectPr') continue;
     if (sibling.tagName === 'w:tbl') return 'table';
     if (sibling.tagName === 'w:sdt') return 'contentControl';
     return 'other';
@@ -876,6 +887,10 @@ function projectAccepted(documentXml: string): string {
   removeParaMarkers(root);
   removeEmptyParagraphMarkerContainers(root);
 
+  // Drop hyperlink wrappers emptied by the accepted deletions above first, so that
+  // a paragraph with nothing else is resolved as an empty one (#2074).
+  removeEmptyHyperlinks(root);
+
   // Resolve the PPR-DEL-marked paragraphs (their paragraph mark was deleted):
   // merge each into its following paragraph (document order, so consecutive
   // mark-deleted paragraphs cascade forward into the first surviving one).
@@ -885,9 +900,6 @@ function projectAccepted(documentXml: string): string {
     rescueBookmarksFromUnmergedEmptyParagraph(root, p, bookmarksById);
     resolveParagraphMarkRevision(p, 'accept');
   }
-
-  // Drop hyperlink wrappers emptied by the accepted deletions above.
-  removeEmptyHyperlinks(root);
 
   return serializeToXml(root);
 }
@@ -1044,6 +1056,10 @@ function projectRejected(documentXml: string): string {
   resolveTableCellRevisions(root, 'reject');
   removeEmptyTablePropertyContainers(root);
 
+  // Drop hyperlink wrappers emptied by the rejected insertions above first, so that
+  // a paragraph with nothing else is resolved as an empty one (#2074).
+  removeEmptyHyperlinks(root);
+
   // Resolve property history on each original paragraph BEFORE choosing the
   // merged paragraph's formatting, matching the core rejectChanges phases.
   // Otherwise a following paragraph's old snapshot can overwrite the chosen
@@ -1056,9 +1072,6 @@ function projectRejected(documentXml: string): string {
   // Strip paragraph-level markers now that changes are rejected.
   removeParaMarkers(root);
   removeEmptyParagraphMarkerContainers(root);
-
-  // Drop hyperlink wrappers emptied by the rejected insertions above.
-  removeEmptyHyperlinks(root);
 
   return serializeToXml(root);
 }

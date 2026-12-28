@@ -8,6 +8,7 @@ import {
   type RevisionContext,
 } from '../revisions/emit.js';
 import { buildParagraphIndex } from './paragraph-index.js';
+import { hyperlinksWithContent, removeEmptiedHyperlinks } from './emptied_hyperlinks.js';
 import { canSafelyRemoveEmptyParagraph } from './paragraph_structure.js';
 import { runContentVisibleLength } from './run_content_visible_text.js';
 import { SYM_LOCAL_NAME } from './symbol_run_content.js';
@@ -1385,6 +1386,7 @@ export function replaceParagraphTextRange(
     if (needsEndSplit) rangeEndRunEl = splitEnd(rangeEndRunEl);
   }
 
+  const links = hyperlinksWithContent(p);
   const parent = rangeStartRunEl.parentNode;
   if (!parent) throw new Error('Run has no parent');
   if (rangeEndRunEl.parentNode !== parent) {
@@ -1584,6 +1586,8 @@ export function replaceParagraphTextRange(
   }
 
   cleanupEmptyRuns(parent);
+  // Accepting a tracked edit removes a link that it emptied, so this does too.
+  removeEmptiedHyperlinks(links);
 
   // Untracked counterpart of the paragraph-mark deletion above: with no
   // revision for a clean save to resolve, the emptied paragraph is removed

@@ -231,7 +231,7 @@ describe('comment and footnote tools report the parts the package names', () => 
       for (const touched of removed.touched) expect(touched).toEqual(commentTouched(l));
       expect(lastManifestParts(await session(mgr, filePath), 'delete_comment')).toEqual([l.document, l.comments, l.commentsExtended]);
       expect(lastManifestDescription(await session(mgr, filePath), 'delete_comment'))
-        .toContain(`comment side parts (${base(l.comments)}, ${base(l.commentsExtended)}); their w:commentRangeStart/End milestones were removed from ${l.document} as`);
+        .toContain(`comment side parts (${base(l.comments)}, ${base(l.commentsExtended)}), and their marks from ${l.document}. This is not a tracked change.`);
 
       // The saved package keeps the layout it was opened with.
       const outPath = path.join(path.dirname(filePath), 'out.docx');

@@ -376,11 +376,15 @@ function hoistBookmarkMarkers(
     return;
   }
 
-  // Wrapper lifting above has already moved nested markers to paragraph level,
-  // so every marker of this paragraph is now visible to the enclosure test.
+  // Wrapper lifting above has moved nested markers to paragraph level, apart
+  // from those it kept because both ends leave with the same projections. Taken
+  // out here, such a mark would stay behind an emptied revision (#2052).
   for (const markerTag of BOOKMARK_MARKER_TAGS) {
     for (const marker of Array.from(node.getElementsByTagName(markerTag)) as Element[]) {
       if (bookmarkRangeIsEnclosedBy(node, marker)) continue;
+      const wrapper = marker.parentNode as Element;
+      if (preserveEnclosedRanges && REVISION_WRAPPER_TAGS.has(wrapper.tagName) &&
+          bookmarkRangeHasMatchingRevisionWrappers(wrapper, marker)) continue;
       node.parentNode.insertBefore(marker, node);
     }
   }

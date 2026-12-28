@@ -227,30 +227,25 @@ interface RoundTripParagraphProjection {
   text: string;
   /** The paragraph belongs to a text box story (`w:txbxContent`). */
   insideTextBox: boolean;
-  /** The sole paragraph of a block container stamped as emptied. */
-  emptiedContainerPlaceholder: boolean;
+  /** The paragraph is all that a block container (`w:sdt`, `w:customXml`) holds. */
+  aloneInContainer: boolean;
+  /** The stamp `markWholeTrackedContainers` left on that container, if any. */
+  emptiedStamp: string | undefined;
   /** {@link paragraphPropertySignature} of the paragraph. */
   propertySignature: string;
 }
 
-/**
- * The placeholder paragraph a whole inserted or deleted block container keeps
- * in the projection that removes its content, once the candidate has been
- * stamped by `markWholeTrackedContainers` under `marker`. XML that was not
- * marked is read with no `marker`, and then no paragraph qualifies (#1953).
- */
-function isEmptiedContainerPlaceholderParagraph(paragraph: Element, marker: string | undefined): boolean {
-  if (!marker) return false;
+/** The block container (`w:sdt`, `w:customXml`) that holds this paragraph and nothing else. */
+function containerHoldingOnly(paragraph: Element): Element | undefined {
   const parent = paragraph.parentNode as Element | null;
   if (!parent || parent.namespaceURI !== OOXML.W_NS ||
-      !['sdtContent', 'customXml'].includes(parent.localName)) return false;
-  const container = parent.localName === 'sdtContent' ? parent.parentNode as Element | null : parent;
-  if (!container?.getAttribute(marker)) return false;
+      !['sdtContent', 'customXml'].includes(parent.localName)) return undefined;
   let siblings = 0;
   for (let node = parent.firstChild; node; node = node.nextSibling) {
     if (node.nodeType === 1 && (node as Element).localName !== 'customXmlPr') siblings++;
   }
-  return siblings === 1;
+  if (siblings !== 1) return undefined;
+  return parent.localName === 'sdtContent' ? parent.parentNode as Element | null ?? undefined : parent;
 }
 
 function isInsideTextBox(paragraph: Element): boolean {
@@ -361,10 +356,14 @@ function projectRoundTripParagraphs(
       }
     };
     walk(paragraph, false);
+    const container = containerHoldingOnly(paragraph);
     projections.push({
       text: text.join(''),
       insideTextBox: isInsideTextBox(paragraph),
-      emptiedContainerPlaceholder: isEmptiedContainerPlaceholderParagraph(paragraph, emptiedMarker),
+      aloneInContainer: container !== undefined,
+      // XML that was not marked is read with no marker name, and then no
+      // paragraph counts as a placeholder (#1953).
+      emptiedStamp: (emptiedMarker && container?.getAttribute(emptiedMarker)) || undefined,
       propertySignature: paragraphPropertySignature(paragraph),
     });
   }
@@ -431,9 +430,43 @@ export function extractRoundTripParagraphTopology(documentXml: string, emptiedMa
 }
 
 function topologyParagraphs(documentXml: string, emptiedMarker: string | undefined): RoundTripParagraphProjection[] {
+  return storyParagraphs(documentXml, emptiedMarker)
+    .filter((paragraph) => !(paragraph.emptiedStamp && isBlankText(paragraph.text)));
+}
+
+function storyParagraphs(documentXml: string, emptiedMarker: string | undefined): RoundTripParagraphProjection[] {
   return projectRoundTripParagraphs(documentXml, { layoutCharacters: true }, emptiedMarker)
-    .filter((paragraph) => !paragraph.insideTextBox &&
-      !(paragraph.emptiedContainerPlaceholder && paragraph.text.replace(/ +/gu, '') === ''));
+    .filter((paragraph) => !paragraph.insideTextBox);
+}
+
+function isBlankText(text: string): boolean {
+  return text.replace(/ +/gu, '') === '';
+}
+
+/** An empty story paragraph, as {@link blankParagraphStretches} reads it. */
+export interface BlankParagraph {
+  /** The paragraph is all that a block container holds. */
+  aloneInContainer: boolean;
+  /** The stamp `markWholeTrackedContainers` left on that container, if any. */
+  emptiedStamp: string | undefined;
+  propertySignature: string;
+}
+
+/**
+ * The empty paragraphs the paragraph-topology check reads, grouped by the text
+ * they stand between: one list before the first paragraph with text, one after
+ * each paragraph with text. Unlike the topology itself, the placeholders of
+ * containers stamped under `emptiedMarker` are kept, with their stamps.
+ *
+ * @see https://github.com/UseJunior/safe-docx/issues/1971
+ */
+export function blankParagraphStretches(documentXml: string, emptiedMarker?: string): BlankParagraph[][] {
+  const stretches: BlankParagraph[][] = [[]];
+  for (const paragraph of storyParagraphs(documentXml, emptiedMarker)) {
+    if (isBlankText(paragraph.text)) stretches[stretches.length - 1]!.push(paragraph);
+    else stretches.push([]);
+  }
+  return stretches;
 }
 
 /**

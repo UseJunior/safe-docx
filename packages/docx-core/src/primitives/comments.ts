@@ -10,6 +10,7 @@ import { createHash } from '../runtime/hash.js';
 import { OOXML, W } from './namespaces.js';
 import { parseXml, serializeXml } from './xml.js';
 import { DocxZip } from './zip.js';
+import { isMarkRun, isolateReferenceRun, plainRunText } from './reference_run.js';
 import { getDirectContentElements, getParagraphRuns, getParagraphText, splitRunAtVisibleOffset, type TextRun } from './text.js';
 import { getParagraphBookmarkId } from './bookmarks.js';
 import { isW } from './dom-helpers.js';
@@ -21,11 +22,14 @@ import { emitFormattingTags, mergeAdjacentTags, type AnnotatedRun } from './form
 import { ensureExternalHyperlinkRelationships } from './relationships.js';
 import { findRelatedPartPathInRelationships, partCreationPath, relationshipTargetFrom, resolveDocxPartPaths, type DocxPartPaths } from './part-paths.js';
 import { SafeDocxError } from './errors.js';
+import { assertParagraphAcceptsReference, findTextOnlyControlInParagraph } from './text_only_control.js';
 import {
   createRevisionContainer,
-  prepareElementForDeletion,
+  createRevisionContext,
   type RevisionContext,
 } from '../revisions/emit.js';
+import { inferStartingRevisionIdState } from '../revisions/ids.js';
+import { enumerateSelectedRevisionStoryPartPaths, getSidePartRevisionSeedDocs } from '../revisions/parts.js';
 
 // ── Relationship types ──────────────────────────────────────────────────
 
@@ -62,9 +66,16 @@ const PEOPLE_XML_TEMPLATE =
 // ── Helpers ─────────────────────────────────────────────────────────────
 
 function generateParaId(): string {
-  // 8-hex-digit random ID used for w14:paraId / w15:paraId
-  const val = Math.floor(Math.random() * 0xFFFFFFFF);
-  return val.toString(16).toUpperCase().padStart(8, '0');
+  return formatParaId(Math.floor(Math.random() * 0x80000000));
+}
+
+/**
+ * Write a number as a `w14:paraId`. [MS-DOCX] allows only values above 0 and
+ * below 0x80000000. Word replaces any other value, and a reply then no longer
+ * finds its parent (#2068).
+ */
+function formatParaId(value: number): string {
+  return ((value & 0x7fffffff) || 1).toString(16).toUpperCase().padStart(8, '0');
 }
 
 function isoNow(): string {
@@ -247,6 +258,12 @@ function commentBodyDestinations(body: CommentBodyParagraph[] | undefined): stri
 
 export type AddCommentResult = {
   commentId: number;
+  /**
+   * Set when the comment is not exactly where asked: the range began or ended
+   * in the middle of a content control that holds only text. The comment now
+   * covers the whole control or, for an empty range, stands right after it.
+   */
+  widenedToContentControl?: true;
 };
 
 export type AddTrackedRangeCommentParams = {
@@ -266,11 +283,10 @@ export type TrackedRevisionLocator = {
 };
 
 function deterministicParaId(params: AddTrackedRangeCommentParams, commentId: number): string {
-  return createHash('sha256')
+  const digest = createHash('sha256')
     .update(`${commentId}\0${params.author}\0${params.initials}\0${params.date}\0${params.text}`)
-    .digest('hex')
-    .slice(0, 8)
-    .toUpperCase();
+    .digest('hex');
+  return formatParaId(Number.parseInt(digest.slice(0, 8), 16));
 }
 
 function findUniqueRevision(documentXml: Document, locator: TrackedRevisionLocator): Element {
@@ -280,6 +296,68 @@ function findUniqueRevision(documentXml: Document, locator: TrackedRevisionLocat
     throw new Error(`Tracked revision ${locator.type}#${locator.id} must occur exactly once; found ${matches.length}.`);
   }
   return matches[0]!;
+}
+
+function paragraphOf(node: Node): Element | null {
+  let paragraph: Node | null = node;
+  while (paragraph && !(paragraph.nodeType === 1 && isW(paragraph as Element, W.p))) paragraph = paragraph.parentNode;
+  return paragraph as Element | null;
+}
+
+function assertRevisionAcceptsReference(revision: Element): void {
+  const paragraph = paragraphOf(revision);
+  if (paragraph) assertParagraphAcceptsReference(paragraph);
+}
+
+function isInsertedIn(paragraph: Element, node: Node): boolean {
+  for (let parent = node.parentNode; parent && parent !== paragraph; parent = parent.parentNode) {
+    if (isW(parent as Element, 'ins')) return true;
+  }
+  return false;
+}
+
+/**
+ * The tracked insertion of the paragraph's mark, if the paragraph is inserted
+ * as a whole. One that holds kept text beside an inserted mark was split.
+ */
+function wholeParagraphInsertion(paragraph: Element): Element | null {
+  const pPr = getFirstChild(paragraph, OOXML.W_NS, W.pPr);
+  const rPr = pPr && getFirstChild(pPr, OOXML.W_NS, W.rPr);
+  const insertion = rPr && getFirstChild(rPr, OOXML.W_NS, 'ins');
+  if (!insertion) return null;
+  return Array.from(paragraph.getElementsByTagNameNS('*', 'r')).every((run) => isInsertedIn(paragraph, run)) ? insertion : null;
+}
+
+/** Number new revisions apart from those in every part: the parts share one series. */
+async function packageRevisionIdState(zip: DocxZip, documentXml: Document): Promise<RevisionContext['idState']> {
+  const { styles, numbering } = await resolveDocxPartPaths(zip);
+  const definitions: Document[] = [];
+  for (const path of [styles, numbering]) {
+    const xml = await zip.readTextOrNull(path);
+    if (xml) definitions.push(parseXml(xml));
+  }
+  return inferStartingRevisionIdState(documentXml, ...await getSidePartRevisionSeedDocs(zip), ...definitions);
+}
+
+/** The reference to a comment, inserted with its paragraph if that is new. */
+async function trackedRangeReference(
+  documentXml: Document,
+  commentId: number,
+  endAnchor: Element,
+  idState: () => Promise<RevisionContext['idState']>,
+): Promise<Element> {
+  const reference = createCommentReference(documentXml, commentId);
+  const paragraph = paragraphOf(endAnchor);
+  const insertion = paragraph && !isInsertedIn(paragraph, endAnchor) ? wholeParagraphInsertion(paragraph) : null;
+  if (!insertion) return reference;
+  const attribute = (name: string) => getAttributeSafe(insertion, OOXML.W_NS, name, 'w', { bareFallback: false });
+  const wrapper = createRevisionContainer(documentXml, 'ins', createRevisionContext({
+    author: attribute('author') ?? '',
+    date: attribute('date'),
+    idState: await idState(),
+  }));
+  wrapper.appendChild(reference);
+  return wrapper;
 }
 
 function createCommentReference(documentXml: Document, commentId: number): Element {
@@ -297,9 +375,18 @@ function createCommentReference(documentXml: Document, commentId: number): Eleme
 
 /**
  * Materialize root comments around an OOXML tracked-revision range. Markers
- * are placed immediately outside the identified revision containers so
- * accept/reject keeps a balanced annotation and naturally collapses it when
- * that revision's text is removed.
+ * are placed immediately outside the identified revision containers so that
+ * the annotation of an edit in a kept paragraph stays balanced, and collapses
+ * when that revision's text is removed. A revision inside a content control that
+ * holds only text gets its markers around the whole control instead. When such
+ * a control wraps the whole end paragraph, the comment is refused. A comment
+ * may start in a wrapped paragraph: Word for Mac opens and saves that file.
+ *
+ * When the range ends in a paragraph that is inserted as a whole, the
+ * comment's reference is inserted with it, in the same author's name. Left
+ * untracked, it is content that Reject All must keep, and the paragraph with
+ * it (#2078). Rejecting then removes the reference. The comment's text stays
+ * in the comments part.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.4.2
  * @see https://github.com/UseJunior/safe-docx/issues/860
@@ -314,6 +401,9 @@ export async function addTrackedRangeComments(
   const partPaths = await resolveDocxPartPaths(zip);
   const documentXml = parseXml(await zip.readText(partPaths.document));
   const commentsDoc = parseXml(await zip.readText(partPaths.comments));
+  const marked = await markedCommentIds(documentXml, zip);
+  let revisionIds: RevisionContext['idState'] | undefined;
+  const idState = async () => (revisionIds ??= await packageRevisionIdState(zip, documentXml));
 
   for (const params of comments) {
     const startRevision = findUniqueRevision(documentXml, params.startRevision);
@@ -327,14 +417,19 @@ export async function addTrackedRangeComments(
       }
     }
 
-    const commentId = allocateNextCommentId(commentsDoc);
+    assertRevisionAcceptsReference(endRevision);
+
+    const commentId = allocateNextCommentId(commentsDoc, marked);
     const rangeStart = documentXml.createElementNS(OOXML.W_NS, 'w:commentRangeStart');
     rangeStart.setAttribute('w:id', String(commentId));
     const rangeEnd = documentXml.createElementNS(OOXML.W_NS, 'w:commentRangeEnd');
     rangeEnd.setAttribute('w:id', String(commentId));
-    startParent.insertBefore(rangeStart, startRevision);
-    endParent.insertBefore(rangeEnd, endRevision.nextSibling);
-    endParent.insertBefore(createCommentReference(documentXml, commentId), rangeEnd.nextSibling);
+    const startAnchor = findTextOnlyControlInParagraph(startRevision) ?? startRevision;
+    const endAnchor = findTextOnlyControlInParagraph(endRevision) ?? endRevision;
+    startAnchor.parentNode!.insertBefore(rangeStart, startAnchor);
+    endAnchor.parentNode!.insertBefore(rangeEnd, endAnchor.nextSibling);
+    const reference = await trackedRangeReference(documentXml, commentId, endAnchor, idState);
+    endAnchor.parentNode!.insertBefore(reference, rangeEnd.nextSibling);
 
     addCommentElement(commentsDoc, {
       id: commentId,
@@ -373,6 +468,7 @@ export async function addComment(
 ): Promise<AddCommentResult> {
   const partPaths = await resolveDocxPartPaths(zip);
   const { paragraphEl, author, text, initials } = params;
+  assertParagraphAcceptsReference(paragraphEl);
   const visibleLen = getParagraphText(paragraphEl).length;
   const start = params.start ?? 0;
   const end = params.end ?? visibleLen;
@@ -390,10 +486,10 @@ export async function addComment(
   const commentsDoc = parseXml(commentsXml);
 
   // Allocate next comment ID
-  const commentId = allocateNextCommentId(commentsDoc);
+  const commentId = allocateNextCommentId(commentsDoc, await markedCommentIds(documentXml, zip));
 
   // Insert range markers and reference in document body
-  insertCommentMarkers(documentXml, paragraphEl, commentId, start, end, ctx);
+  const widened = insertCommentMarkers(documentXml, paragraphEl, commentId, start, end, ctx);
 
   // Add comment element to comments.xml
   const paraId = generateParaId();
@@ -417,7 +513,7 @@ export async function addComment(
   // Add author to people.xml
   await ensureAuthorInPeople(zip, author);
 
-  return { commentId };
+  return { commentId, ...(widened ? { widenedToContentControl: true } : {}) };
 }
 
 /**
@@ -447,22 +543,32 @@ export type AddCommentReplyParams = {
 export type AddCommentReplyResult = {
   commentId: number;
   parentCommentId: number;
+  /**
+   * Set when the main document does not refer to the thread, for example
+   * because it belongs to a footnote. The reply then has no reference either,
+   * and Word does not show it.
+   */
+  withoutReference?: true;
 };
 
 /**
  * Add a threaded reply to an existing comment.
  *
- * Replies don't have range markers in the document body.
- * Thread linkage is stored in commentsExtended.xml via paraIdParent.
- * Replies emit no body revision markup (there is nothing to anchor), but the
- * reply's comment definition still claims creation metadata — so a
- * caller-supplied `params.date` (or, failing that, `ctx.date`) stamps
- * `w:date` exactly as it does for root comments, keeping reply timestamps
- * deterministic alongside the rest of the operation. Author and initials
- * intentionally stay sourced from `params`.
+ * Thread linkage is stored in commentsExtended.xml via paraIdParent. The
+ * reply's own `w:commentReference` goes after the last one of its thread,
+ * because Word drops a comment that the document does not refer to (#2068).
+ * With a revision context that reference is a tracked insertion, as it is for
+ * a root comment. Range markers are not needed: Word gives a reply without
+ * them the range of its thread. A thread that has no reference in the main
+ * document gets none for the reply either; the result then says so.
+ *
+ * `params.date` (or, failing that, `ctx.date`) stamps `w:date` as it does for
+ * root comments. Author and initials always come from `params`.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
  */
 export async function addCommentReply(
-  _documentXml: Document,
+  documentXml: Document,
   zip: DocxZip,
   params: AddCommentReplyParams,
   ctx?: RevisionContext,
@@ -474,14 +580,18 @@ export async function addCommentReply(
   const commentsXml = await zip.readText(partPaths.comments);
   const commentsDoc = parseXml(commentsXml);
 
-  // Find parent comment's paraId
-  const parentParaId = findCommentParaId(commentsDoc, parentCommentId);
-  if (!parentParaId) {
+  if (!findCommentParaId(commentsDoc, parentCommentId)) {
     throw new Error(`Parent comment ID ${parentCommentId} not found in comments.xml`);
   }
 
+  const extText = await zip.readTextOrNull(partPaths.commentsExtended);
+  const extDoc = extText ? parseXml(extText) : null;
+  const thread = resolveCommentThread(commentsDoc, extDoc, parentCommentId);
+  const repaired = repairThreadParaIds(commentsDoc, extDoc, thread);
+  const parentParaId = findCommentParaId(commentsDoc, parentCommentId)!;
+
   // Allocate ID and add reply comment
-  const commentId = allocateNextCommentId(commentsDoc);
+  const commentId = allocateNextCommentId(commentsDoc, await markedCommentIds(documentXml, zip));
   const replyParaId = generateParaId();
   const hyperlinkRelationshipIds = await ensureExternalHyperlinkRelationships(
     zip,
@@ -500,6 +610,9 @@ export async function addCommentReply(
   });
   zip.writeText(partPaths.comments, serializeXml(commentsDoc));
 
+  if (repaired && extDoc) zip.writeText(partPaths.commentsExtended, serializeXml(extDoc));
+  const referenced = insertReplyReference(documentXml, thread, commentId, ctx);
+
   // Link reply in commentsExtended.xml
   await linkReplyInCommentsExtended(zip, replyParaId, parentParaId);
 
@@ -509,7 +622,124 @@ export async function addCommentReply(
   // Add author to people.xml
   await ensureAuthorInPeople(zip, author);
 
-  return { commentId, parentCommentId };
+  return { commentId, parentCommentId, ...(referenced ? {} : { withoutReference: true }) };
+}
+
+type CommentThread = {
+  /** The ids of every comment in the thread. */
+  ids: ReadonlySet<number>;
+  /** The comment itself and the comments it replies to, root first. */
+  lineage: readonly number[];
+};
+
+/** The thread that `commentId` belongs to, as `getComments` shows it. */
+function resolveCommentThread(commentsDoc: Document, extDoc: Document | null, commentId: number): CommentThread {
+  const identities = indexCommentThreadIdentities(commentsDoc.getElementsByTagNameNS(OOXML.W_NS, W.comment));
+  const { parentByChildParaId } = resolveCommentThreadLinks(identities.orderedParaIds, extDoc);
+  const pathToRoot = (paraId: string): string[] => {
+    const path = [paraId];
+    for (let parent = parentByChildParaId.get(paraId); parent !== undefined; parent = parentByChildParaId.get(parent)) {
+      path.push(parent);
+    }
+    return path;
+  };
+  const own = identities.elements.find(({ id }) => id === commentId)?.paraId;
+  if (!own) return { ids: new Set([commentId]), lineage: [commentId] };
+  const [, ...ancestors] = pathToRoot(own);
+  const root = ancestors.at(-1) ?? own;
+  const ids = new Set([commentId]);
+  for (const { id, paraId } of identities.elements) {
+    if (paraId && pathToRoot(paraId).at(-1) === root) ids.add(id);
+  }
+  return { ids, lineage: [...ancestors.reverse().map((paraId) => identities.ownerByParaId.get(paraId)!), commentId] };
+}
+
+/**
+ * Replace the paragraph ids of a thread that are outside the allowed range.
+ * SafeDocx wrote such ids until 0.30, for about half of all comments. Word
+ * replaces them too, but then loses the link between a reply and its parent.
+ */
+function repairThreadParaIds(commentsDoc: Document, extDoc: Document | null, thread: CommentThread): boolean {
+  const paragraphs = Array.from(commentsDoc.getElementsByTagNameNS(OOXML.W_NS, W.p));
+  const paraIdOf = (el: Element) => getAttributeSafe(el, OOXML.W14_NS, 'paraId', 'w14', { bareFallback: false });
+  const { elements } = indexCommentThreadIdentities(commentsDoc.getElementsByTagNameNS(OOXML.W_NS, W.comment));
+  let repaired = false;
+  for (const { id, paraId } of elements) {
+    if (!paraId || !thread.ids.has(id)) continue;
+    const value = Number.parseInt(paraId, 16);
+    if (value > 0 && value < 0x80000000) continue;
+    const carriers = paragraphs.filter((paragraph) => paraIdOf(paragraph) === paraId);
+    if (carriers.length !== 1) continue; // A repeated id: which comment its thread row means is not known.
+    const replacement = generateParaId();
+    carriers[0]!.setAttributeNS(OOXML.W14_NS, 'w14:paraId', replacement);
+    for (const row of Array.from(extDoc?.getElementsByTagNameNS(OOXML.W15_NS, 'commentEx') ?? [])) {
+      for (const name of ['paraId', 'paraIdParent']) {
+        if (getAttributeSafe(row, OOXML.W15_NS, name, 'w15', { bareFallback: false }) === paraId) {
+          row.setAttributeNS(OOXML.W15_NS, `w15:${name}`, replacement);
+        }
+      }
+    }
+    repaired = true;
+  }
+  return repaired;
+}
+
+/**
+ * The run after which a new reference of the thread goes: the last one in the
+ * main document that refers to it. Word reads the `mc:Choice` copy of a text
+ * box, so references in the `mc:Fallback` copy do not count.
+ */
+function lastThreadReferenceRun(references: readonly Element[], threadIds: ReadonlySet<number>): Element | undefined {
+  return references
+    .filter((reference) => threadIds.has(getCommentMarkerId(reference) ?? -1) && isW(reference.parentNode as Element, W.r))
+    .map((reference) => reference.parentNode as Element)
+    .filter((run) => {
+      for (let node = run.parentNode; node; node = node.parentNode) {
+        if ((node as Element).localName === 'Fallback') return false;
+      }
+      return true;
+    })
+    .at(-1);
+}
+
+/**
+ * Refer to a reply right after the last reference of its thread. Comments it
+ * replies to that have no reference, as SafeDocx wrote them until 0.30, get
+ * one as well, or Word drops them and the reply loses its parent. Other
+ * comments of the thread are left alone: one without a reference can be a
+ * reply that somebody deleted.
+ *
+ * A reference stands outside any other tracked change of its paragraph, so
+ * that each author's change can be accepted by itself and a reply does not go
+ * away with another author's rejected comment.
+ *
+ * Returns whether the main document refers to the reply.
+ */
+function insertReplyReference(
+  documentXml: Document,
+  thread: CommentThread,
+  commentId: number,
+  ctx?: RevisionContext,
+): boolean {
+  const references = Array.from(documentXml.getElementsByTagNameNS(OOXML.W_NS, W.commentReference));
+  let anchor = lastThreadReferenceRun(references, thread.ids);
+  if (!anchor) return false;
+  for (let node = anchor.parentNode as Element; node && !isW(node, W.p); node = node.parentNode as Element) {
+    if (['ins', 'del', 'moveFrom', 'moveTo'].some((name) => isW(node, name))) anchor = node;
+  }
+
+  const referenced = new Set(references.map(getCommentMarkerId));
+  for (const id of [...thread.lineage.filter((ancestor) => !referenced.has(ancestor)), commentId]) {
+    let reference = createCommentReference(documentXml, id);
+    if (ctx) {
+      const insertion = createRevisionContainer(documentXml, 'ins', ctx);
+      insertion.appendChild(reference);
+      reference = insertion;
+    }
+    anchor.parentNode!.insertBefore(reference, anchor.nextSibling);
+    anchor = reference;
+  }
+  return true;
 }
 
 /**
@@ -574,6 +804,13 @@ export async function updateCommentBody(
     }
   }
 
+  // Old text that shares a run with the mark is replaced like the rest (#2080).
+  let markerRun = markerRuns[0];
+  if (markerRun && !isMarkRun(markerRun, W.annotationRef)) {
+    const mark = markerRun.getElementsByTagNameNS(OOXML.W_NS, W.annotationRef).item(0) as Element;
+    if (mark.parentNode === markerRun) markerRun = isolateReferenceRun(markerRun, mark);
+  }
+
   const body = params.body ?? [{ runs: [{ text: params.text }] }];
   const paragraphId = getCommentElParaId(commentEl);
   const hyperlinkRelationshipIds = await ensureExternalHyperlinkRelationships(
@@ -598,7 +835,7 @@ export async function updateCommentBody(
     for (const child of Array.from(paragraph.childNodes)) {
       if (child.nodeType !== 1) continue;
       const element = child as Element;
-      if (isW(element, W.pPr) || (index === 0 && element === markerRuns[0])) continue;
+      if (isW(element, W.pPr) || (index === 0 && element === markerRun)) continue;
       paragraph.removeChild(element);
     }
     appendCommentBodyRuns(paragraph, body[index]!.runs, commentsDoc, hyperlinkRelationshipIds);
@@ -609,7 +846,42 @@ export async function updateCommentBody(
 
 // ── Internal helpers ────────────────────────────────────────────────────
 
-function allocateNextCommentId(commentsDoc: Document): number {
+/**
+ * The ids that comment marks in the package use. A mark can outlive its
+ * comment (#2087), and a new comment with its id would be tied to that mark.
+ */
+async function markedCommentIds(documentXml: Document, zip: DocxZip): Promise<Set<number>> {
+  const ids = new Set<number>();
+  const marks: ReadonlySet<string> = new Set([W.commentRangeStart, W.commentRangeEnd, W.commentReference]);
+  // One walk: this runs for every new comment, and the document can be large.
+  const visit = (element: Element): void => {
+    if (marks.has(element.localName ?? '') && element.namespaceURI === OOXML.W_NS) {
+      const id = getCommentMarkerId(element);
+      if (id !== null) ids.add(id);
+    }
+    for (let child = element.firstChild; child; child = child.nextSibling) {
+      if (child.nodeType === 1) visit(child as Element);
+    }
+  };
+  if (documentXml.documentElement) visit(documentXml.documentElement);
+
+  const parts = await resolveDocxPartPaths(zip);
+  // These hold no story of this document; the glossary document has comments of its own.
+  const skipped = new Set([parts.document, parts.comments, parts.commentsExtended, parts.people,
+    parts.styles, parts.numbering, parts.theme, parts.settings, parts.glossary]);
+  for (const path of zip.listFiles()) {
+    if (!path.endsWith('.xml') || skipped.has(path)) continue;
+    // Reading the text is enough here: an id too many does no harm.
+    const xml = await zip.readTextOrNull(path) ?? '';
+    for (const [tag] of xml.matchAll(/<(?:\w+:)?comment(?:RangeStart|RangeEnd|Reference)\s[^>]*>/gu)) {
+      const id = /\s(?:\w+:)?id\s*=\s*["'](\d+)["']/u.exec(tag);
+      if (id) ids.add(Number(id[1]));
+    }
+  }
+  return ids;
+}
+
+function allocateNextCommentId(commentsDoc: Document, marked: ReadonlySet<number>): number {
   const commentEls = commentsDoc.getElementsByTagNameNS(OOXML.W_NS, W.comment);
   let maxId = -1;
   for (let i = 0; i < commentEls.length; i++) {
@@ -620,7 +892,9 @@ function allocateNextCommentId(commentsDoc: Document): number {
       if (id > maxId) maxId = id;
     }
   }
-  return maxId + 1;
+  let next = maxId + 1;
+  while (marked.has(next)) next += 1;
+  return next;
 }
 
 function findCommentParaId(commentsDoc: Document, commentId: number): string | null {
@@ -812,6 +1086,10 @@ function buildCommentBodyRun(doc: Document, bodyRun: CommentBodyRun): Element {
   return run;
 }
 
+/**
+ * Insert the range markers and the reference run. Returns whether the range had
+ * to grow, or an empty range to move, to an edge of a text-only content control.
+ */
 function insertCommentMarkers(
   documentXml: Document,
   paragraphEl: Element,
@@ -819,7 +1097,7 @@ function insertCommentMarkers(
   start: number,
   end: number,
   ctx?: RevisionContext,
-): void {
+): boolean {
   const runs = getParagraphRuns(paragraphEl);
 
   const rangeStart = documentXml.createElementNS(OOXML.W_NS, 'w:commentRangeStart');
@@ -828,15 +1106,7 @@ function insertCommentMarkers(
   const rangeEnd = documentXml.createElementNS(OOXML.W_NS, 'w:commentRangeEnd');
   rangeEnd.setAttribute('w:id', String(commentId));
 
-  const refRun = documentXml.createElementNS(OOXML.W_NS, 'w:r');
-  const rPr = documentXml.createElementNS(OOXML.W_NS, 'w:rPr');
-  const rStyle = documentXml.createElementNS(OOXML.W_NS, 'w:rStyle');
-  rStyle.setAttribute('w:val', 'CommentReference');
-  rPr.appendChild(rStyle);
-  refRun.appendChild(rPr);
-  const commentRef = documentXml.createElementNS(OOXML.W_NS, 'w:commentReference');
-  commentRef.setAttribute('w:id', String(commentId));
-  refRun.appendChild(commentRef);
+  const refRun = createCommentReference(documentXml, commentId);
   const refAnchor = ctx ? createRevisionContainer(documentXml, 'ins', ctx) : refRun;
   if (ctx) {
     refAnchor.appendChild(refRun);
@@ -846,17 +1116,33 @@ function insertCommentMarkers(
     paragraphEl.appendChild(rangeStart);
     paragraphEl.appendChild(rangeEnd);
     paragraphEl.appendChild(refAnchor);
-    return;
+    return false;
   }
 
   const mapping = mapOffsetsToRuns(runs, start, end);
-  const { startRunIdx, startOffset, endRunIdx, endOffset } = mapping;
+  const { endRunIdx, endOffset } = mapping;
+  let { startRunIdx, startOffset } = mapping;
+
+  // A range that starts at the end of a run covers only later runs. Beside a
+  // text-only control that decides on which side of its edge the marker goes.
+  if (start < end && startOffset === runs[startRunIdx]!.text.length
+    && [startRunIdx, startRunIdx + 1].some((idx) => findTextOnlyControlInParagraph(runs[idx]!.r))) {
+    startRunIdx += 1;
+    startOffset = 0;
+  }
+  const startEdge = textOnlyControlEdge(runs, startRunIdx, startOffset);
+  const endEdge = textOnlyControlEdge(runs, endRunIdx, endOffset);
 
   // Collapsed range (start === end): insert both markers at the same boundary.
   // Splitting again here would create an empty <w:r> inside the marker pair —
   // replaceParagraphTextRange() avoids this by deleting the temporary run, which
   // we can't do for comments. Handle the boundary directly.
   if (startRunIdx === endRunIdx && startOffset === endOffset) {
+    if (endEdge) {
+      const reference = endEdge.textBefore ? endEdge.control.nextSibling : endEdge.control;
+      for (const marker of [rangeStart, rangeEnd, refAnchor]) endEdge.control.parentNode!.insertBefore(marker, reference);
+      return endEdge.textBefore && endEdge.textAfter;
+    }
     insertCollapsedRangeMarkers(
       runs[startRunIdx]!,
       startOffset,
@@ -864,7 +1150,7 @@ function insertCommentMarkers(
       rangeEnd,
       refAnchor,
     );
-    return;
+    return false;
   }
 
   // Split boundary runs at the exact visible-text offsets so the markers can sit
@@ -873,7 +1159,13 @@ function insertCommentMarkers(
   let startRunEl: Element = runs[startRunIdx]!.r;
   let endRunEl: Element = runs[endRunIdx]!.r;
 
-  if (startRunIdx === endRunIdx) {
+  // A text-only control stays whole: its edges, not its runs, take the markers.
+  if (startEdge || endEdge) {
+    if (startEdge) startRunEl = startEdge.control;
+    else if (startOffset > 0) startRunEl = splitRunAtVisibleOffset(startRunEl, startOffset).right;
+    if (endEdge) endRunEl = endEdge.control;
+    else if (endOffset < runs[endRunIdx]!.text.length) endRunEl = splitRunAtVisibleOffset(endRunEl, endOffset).left;
+  } else if (startRunIdx === endRunIdx) {
     const runLen = runs[startRunIdx]!.text.length;
     if (endOffset < runLen) {
       const { left } = splitRunAtVisibleOffset(startRunEl, endOffset);
@@ -908,6 +1200,26 @@ function insertCommentMarkers(
   startParent.insertBefore(rangeStart, startRunEl);
   endParent.insertBefore(rangeEnd, endRunEl.nextSibling);
   endParent.insertBefore(refAnchor, rangeEnd.nextSibling);
+  return Boolean(startEdge?.textBefore || endEdge?.textAfter);
+}
+
+/**
+ * The text-only control that holds a range edge, and whether the control has
+ * visible text on either side of that edge.
+ */
+function textOnlyControlEdge(
+  runs: TextRun[],
+  runIdx: number,
+  offset: number,
+): { control: Element; textBefore: boolean; textAfter: boolean } | null {
+  const control = findTextOnlyControlInParagraph(runs[runIdx]!.r);
+  if (!control) return null;
+  const isInControl = (run: TextRun | undefined) => run !== undefined && findTextOnlyControlInParagraph(run.r) === control;
+  return {
+    control,
+    textBefore: offset > 0 || isInControl(runs[runIdx - 1]),
+    textAfter: offset < runs[runIdx]!.text.length || isInControl(runs[runIdx + 1]),
+  };
 }
 
 function mapOffsetsToRuns(
@@ -1141,7 +1453,7 @@ export async function getComments(
     const date = getAttributeSafe(el, OOXML.W_NS, 'date', 'w', { bareFallback: false }) ?? '';
     const initials = getAttributeSafe(el, OOXML.W_NS, 'initials', 'w', { bareFallback: false }) ?? '';
 
-    // Extract text from <w:t> elements, skipping annotationRef runs
+    // Extract text from <w:t> elements, skipping the annotationRef mark
     const paragraphs = extractCommentParagraphs(el, styles, theme);
     const text = paragraphs.map((paragraph) => paragraph.text).join('\n');
 
@@ -1292,35 +1604,94 @@ function findCommentById(comments: Comment[], id: number): Comment | null {
  *
  * - Removes comment elements from comments.xml
  * - Removes commentEx entries from commentsExtended.xml (if present)
- * - For root comments: removes commentRangeStart, commentRangeEnd, and
- *   commentReference from document.xml (element-level; run removed only if empty)
+ * - Removes their commentRangeStart, commentRangeEnd, and commentReference
+ *   from document.xml and from `storyPaths`, by default every note, header
+ *   and footer (element-level; run removed only if empty)
  * - Transitive cascade: deleting any node also deletes all descendants
+ *
+ * The deletion is never tracked, also when a revision context is given. The
+ * comment itself cannot be part of a tracked change, and Word cannot open a
+ * document that keeps only its reference in a `w:del` (#2085). Rejecting all
+ * changes does not bring the comment back.
+ *
+ * Returns the parts whose text had marks of the deleted comments.
  */
 export async function deleteComment(
   documentXml: Document,
   zip: DocxZip,
   params: { commentId: number },
-  ctx?: RevisionContext,
-): Promise<void> {
-  const partPaths = await resolveDocxPartPaths(zip);
+  _ctx?: RevisionContext,
+  storyPaths?: readonly string[],
+): Promise<string[]> {
   const { commentId } = params;
+  const commentsText = await zip.readTextOrNull((await resolveDocxPartPaths(zip)).comments);
+  if (!commentsText || !findCommentElementById(parseXml(commentsText), commentId)) {
+    throw new Error(`Comment ID ${commentId} not found`);
+  }
+  const deleted = await deleteCommentDefinitions(zip, new Set([commentId]));
+  const changed = await removeSideStoryCommentMarkers(zip, storyPaths ?? await enumerateSelectedRevisionStoryPartPaths(zip), deleted);
+  if (removeCommentMarkers(documentXml, deleted) > 0) changed.unshift((await resolveDocxPartPaths(zip)).document);
+  return changed;
+}
 
+/**
+ * Remove the marks of comments from side stories: notes, headers and footers.
+ * Returns the parts that had any. The glossary document has comments and ids
+ * of its own, so it is left alone.
+ */
+export async function removeSideStoryCommentMarkers(
+  zip: DocxZip,
+  storyPaths: readonly string[],
+  commentIds: ReadonlySet<number>,
+): Promise<string[]> {
+  const { glossary } = await resolveDocxPartPaths(zip);
+  const changed: string[] = [];
+  for (const partPath of storyPaths) {
+    if (partPath === glossary) continue;
+    const xml = await zip.readTextOrNull(partPath);
+    if (!xml || !/commentRange|commentReference/u.test(xml)) continue;
+    const story = parseXml(xml);
+    if (removeCommentMarkers(story, commentIds) === 0) continue;
+    zip.writeText(partPath, serializeXml(story));
+    changed.push(partPath);
+  }
+  return changed;
+}
+
+/** The ids of the comments that the package holds. */
+export async function readCommentIds(zip: DocxZip): Promise<Set<number>> {
+  const xml = await zip.readTextOrNull((await resolveDocxPartPaths(zip)).comments);
+  if (!xml) return new Set();
+  return new Set(Array.from(parseXml(xml).getElementsByTagNameNS(OOXML.W_NS, W.comment))
+    .map(getCommentMarkerId)
+    .filter((id): id is number => id !== null));
+}
+
+/**
+ * Delete the text and thread data of comments and of all their descendants.
+ * A descendant in `keep` stays with its own replies, and becomes a comment of
+ * its own when its parent goes. Returns the ids of the deleted comments. The
+ * caller removes their marks from the stories.
+ */
+export async function deleteCommentDefinitions(
+  zip: DocxZip,
+  commentIds: ReadonlySet<number>,
+  keep: ReadonlySet<number> = new Set(),
+): Promise<Set<number>> {
+  const partPaths = await resolveDocxPartPaths(zip);
   const commentsText = await zip.readTextOrNull(partPaths.comments);
-  if (!commentsText) throw new Error(`Comment ID ${commentId} not found`);
-
+  if (!commentsText) return new Set();
   const commentsDoc = parseXml(commentsText);
-
-  // Find the target comment element and its paraId
-  const targetEl = findCommentElementById(commentsDoc, commentId);
-  if (!targetEl) throw new Error(`Comment ID ${commentId} not found`);
 
   // Identify comments exactly as getComments does, so the cascade follows the
   // tree get_comments shows even when packages repeat a w:id or a paraId.
   const allCommentEls = commentsDoc.getElementsByTagNameNS(OOXML.W_NS, W.comment);
   const identities = indexCommentThreadIdentities(allCommentEls);
 
-  // Collect all IDs to delete: the target + all transitive descendants
-  const idsToDelete = new Set<number>([commentId]);
+  // Collect all IDs to delete: the targets + all transitive descendants
+  const existing = new Set(Array.from(allCommentEls).map(getCommentMarkerId));
+  const idsToDelete = new Set([...commentIds].filter((id) => existing.has(id)));
+  if (idsToDelete.size === 0) return idsToDelete;
   const extText = await zip.readTextOrNull(partPaths.commentsExtended);
   const extDoc = extText ? parseXml(extText) : null;
   if (extDoc) {
@@ -1333,10 +1704,10 @@ export async function deleteComment(
       if (arr) arr.push(childId);
       else childrenById.set(parentId, [childId]);
     }
-    const queue = [commentId];
+    const queue = [...idsToDelete];
     while (queue.length > 0) {
       for (const childId of childrenById.get(queue.shift()!) ?? []) {
-        if (!idsToDelete.has(childId)) {
+        if (!idsToDelete.has(childId) && !keep.has(childId)) {
           idsToDelete.add(childId);
           queue.push(childId);
         }
@@ -1399,8 +1770,11 @@ export async function deleteComment(
     for (let i = 0; i < exEls.length; i++) {
       const ex = exEls.item(i) as Element;
       const pid = getAttributeSafe(ex, OOXML.W15_NS, 'paraId', 'w15', { bareFallback: false });
+      const parentPid = getAttributeSafe(ex, OOXML.W15_NS, 'paraIdParent', 'w15', { bareFallback: false });
       if (pid && paraIdsToDelete.has(pid)) exToRemove.push(ex);
-      else if (pid && paraIdsToUnparent.has(pid)) ex.removeAttributeNS(OOXML.W15_NS, 'paraIdParent');
+      else if (pid && (paraIdsToUnparent.has(pid) || (keep.size > 0 && parentPid && paraIdsToDelete.has(parentPid)))) {
+        ex.removeAttributeNS(OOXML.W15_NS, 'paraIdParent');
+      }
     }
     for (const ex of exToRemove) {
       ex.parentNode?.removeChild(ex);
@@ -1408,10 +1782,7 @@ export async function deleteComment(
     zip.writeText(partPaths.commentsExtended, serializeXml(extDoc));
   }
 
-  // 3. Remove range markers and commentReference from document.xml (for root comments)
-  for (const cid of idsToDelete) {
-    removeCommentMarkersFromDocument(documentXml, cid, ctx);
-  }
+  return idsToDelete;
 }
 
 function findCommentElementById(commentsDoc: Document, commentId: number): Element | null {
@@ -1552,54 +1923,22 @@ function resolveCommentThreadLinks(commentParaIds: readonly string[], extDoc: Do
   return { parentByChildParaId, unresolvedByChildParaId };
 }
 
-function removeCommentMarkersFromDocument(
-  documentXml: Document,
-  commentId: number,
-  ctx?: RevisionContext,
-): void {
-  const cidStr = String(commentId);
+/**
+ * Remove the range markers and references of the given comments from a story.
+ * Returns how many it found. The removal is never tracked: the comment is
+ * gone, and Word cannot open a document with a mark of a missing comment
+ * (#2085).
+ */
+export function removeCommentMarkers(story: Document, commentIds: ReadonlySet<number>): number {
+  const marks = (name: string): Element[] => Array.from(story.getElementsByTagNameNS(OOXML.W_NS, name))
+    .filter((el) => commentIds.has(getCommentMarkerId(el) ?? -1));
+  const rangeMarks = [...marks(W.commentRangeStart), ...marks(W.commentRangeEnd)];
+  const references = marks(W.commentReference);
+  for (const el of rangeMarks) el.parentNode?.removeChild(el);
 
-  // Remove commentRangeStart elements
-  const rangeStarts = documentXml.getElementsByTagNameNS(OOXML.W_NS, W.commentRangeStart);
-  const startsToRemove: Element[] = [];
-  for (let i = 0; i < rangeStarts.length; i++) {
-    const el = rangeStarts.item(i) as Element;
-    const id = getAttributeSafe(el, OOXML.W_NS, 'id', 'w', { bareFallback: false });
-    if (id === cidStr) startsToRemove.push(el);
-  }
-  for (const el of startsToRemove) el.parentNode?.removeChild(el);
-
-  // Remove commentRangeEnd elements
-  const rangeEnds = documentXml.getElementsByTagNameNS(OOXML.W_NS, W.commentRangeEnd);
-  const endsToRemove: Element[] = [];
-  for (let i = 0; i < rangeEnds.length; i++) {
-    const el = rangeEnds.item(i) as Element;
-    const id = getAttributeSafe(el, OOXML.W_NS, 'id', 'w', { bareFallback: false });
-    if (id === cidStr) endsToRemove.push(el);
-  }
-  for (const el of endsToRemove) el.parentNode?.removeChild(el);
-
-  // Remove commentReference elements, or preserve their containing run under
-  // a deletion wrapper when tracked changes are requested.
-  const refs = documentXml.getElementsByTagNameNS(OOXML.W_NS, W.commentReference);
-  const refsToRemove: Element[] = [];
-  for (let i = 0; i < refs.length; i++) {
-    const el = refs.item(i) as Element;
-    const id = getAttributeSafe(el, OOXML.W_NS, 'id', 'w', { bareFallback: false });
-    if (id === cidStr) refsToRemove.push(el);
-  }
-  for (const ref of refsToRemove) {
+  for (const ref of references) {
     const run = ref.parentNode as Element | null;
     if (!run) continue;
-    if (ctx) {
-      const parent = run.parentNode;
-      if (!parent) continue;
-
-      const deletion = createRevisionContainer(documentXml, 'del', ctx);
-      parent.replaceChild(deletion, run);
-      deletion.appendChild(prepareElementForDeletion(run));
-      continue;
-    }
     run.removeChild(ref);
     // Remove run only if it has no content after removing the reference
     if (getDirectContentElements(run).length === 0) {
@@ -1615,6 +1954,7 @@ function removeCommentMarkersFromDocument(
       }
     }
   }
+  return rangeMarks.length + references.length;
 }
 
 function hasElementChildren(element: Element): boolean {
@@ -1633,10 +1973,8 @@ function extractCommentParagraphs(commentEl: Element, styles: StylesModel, theme
     const runs = paragraph.getElementsByTagNameNS(OOXML.W_NS, W.r);
     for (let ri = 0; ri < runs.length; ri++) {
       const run = runs.item(ri) as Element;
-      if (run.getElementsByTagNameNS(OOXML.W_NS, W.annotationRef).length > 0) continue;
-      let text = '';
-      const ts = run.getElementsByTagNameNS(OOXML.W_NS, W.t);
-      for (let ti = 0; ti < ts.length; ti++) text += (ts.item(ti) as Element).textContent ?? '';
+      if (isMarkRun(run, W.annotationRef)) continue;
+      const text = plainRunText(run);
       if (!text) continue;
       const formatting = extractAnnotationRunFormatting({
         run,
@@ -1656,4 +1994,23 @@ function extractCommentParagraphs(commentEl: Element, styles: StylesModel, theme
     result.push({ text: annotated.map((run) => run.text).join(''), tagged_text, style });
   }
   return result;
+}
+
+/** The ids of the comments that stories refer to, and of those with a reference in a tracked deletion. */
+export type CommentReferenceIds = { all: Set<number>; deleted: Set<number> };
+
+/** Add the ids of the comments that a story refers to. */
+export function collectCommentReferenceIds(
+  story: Document,
+  ids: CommentReferenceIds = { all: new Set(), deleted: new Set() },
+): CommentReferenceIds {
+  for (const reference of Array.from(story.getElementsByTagNameNS(OOXML.W_NS, W.commentReference))) {
+    const id = getCommentMarkerId(reference);
+    if (id === null) continue;
+    ids.all.add(id);
+    let node = reference.parentNode as Element | null;
+    while (node && node.nodeType === 1 && !isW(node, 'del')) node = node.parentNode as Element | null;
+    if (node?.nodeType === 1) ids.deleted.add(id);
+  }
+  return ids;
 }

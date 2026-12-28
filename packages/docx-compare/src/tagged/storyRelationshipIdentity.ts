@@ -16,6 +16,7 @@ import { createHash } from '@usejunior/docx-core';
 import { posix } from '@usejunior/docx-core';
 import { DocxArchive, parseXml } from '@usejunior/docx-core';
 import { canonicalNode } from './opaquePassthrough.js';
+import { leadsToPackagePart } from './relationshipTarget.js';
 
 const RELATIONSHIPS_NS =
   'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -78,6 +79,10 @@ export function createResolvedStoryReader(): ResolvedStoryReader {
       const target = relationship.getAttribute('Target') ?? '';
       if (relationship.getAttribute('TargetMode') === 'External') {
         resolved.set(id, `${type}|external|${target}`);
+        continue;
+      }
+      if (!leadsToPackagePart(target, null)) {
+        resolved.set(id, `${type}|bookmark|${target}`);
         continue;
       }
       // A relative target resolves against the source part's directory; a

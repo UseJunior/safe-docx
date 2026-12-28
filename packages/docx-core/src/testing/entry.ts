@@ -13,6 +13,7 @@ export {
   COMPLETE_PAGE_FIELD,
   completeField,
   fldChar,
+  delInstrText,
   instrText,
   paragraphWithText,
   resultText,
