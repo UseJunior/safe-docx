@@ -206,15 +206,23 @@ describe('Traceability: Accept Tracked Changes', () => {
     },
     {
       revision: 'a paired move (source paragraph, then destination)',
+      // The ordinary runs are inside the ranges, so each one touches the move wrapper.
+      ranges: [
+        ['<w:moveFromRangeStart w:id="1" w:author="Author" w:date="2024-01-01T00:00:00Z" w:name="move1"/>', '<w:moveFromRangeEnd w:id="1"/>'],
+        ['<w:moveToRangeStart w:id="3" w:author="Author" w:date="2024-01-01T00:00:00Z" w:name="move1"/>', '<w:moveToRangeEnd w:id="3"/>'],
+      ],
       revised: [
-        '<w:moveFromRangeStart w:id="1" w:author="Author" w:date="2024-01-01T00:00:00Z" w:name="move1"/><w:moveFrom w:id="2" w:author="Author"><w:r><w:t xml:space="preserve">moved </w:t></w:r></w:moveFrom><w:moveFromRangeEnd w:id="1"/>',
-        '<w:moveToRangeStart w:id="3" w:author="Author" w:date="2024-01-01T00:00:00Z" w:name="move1"/><w:moveTo w:id="4" w:author="Author"><w:r><w:t xml:space="preserve">moved </w:t></w:r></w:moveTo><w:moveToRangeEnd w:id="3"/>',
+        '<w:moveFrom w:id="2" w:author="Author"><w:r><w:t xml:space="preserve">moved </w:t></w:r></w:moveFrom>',
+        '<w:moveTo w:id="4" w:author="Author"><w:r><w:t xml:space="preserve">moved </w:t></w:r></w:moveTo>',
       ],
       text: ['before after', 'before moved after'],
     },
-  ])('accepting $revision keeps the runs before and after it', ({ revised, text }) => {
+  ])('accepting $revision keeps the runs before and after it', ({ revised, ranges, text }) => {
     const body = revised
-      .map((xml) => `<w:p><w:r><w:t xml:space="preserve">before </w:t></w:r>${xml}<w:r><w:t>after</w:t></w:r></w:p>`)
+      .map((xml, i) => {
+        const [start, end] = ranges?.[i] ?? ['', ''];
+        return `<w:p>${start}<w:r><w:t xml:space="preserve">before </w:t></w:r>${xml}<w:r><w:t>after</w:t></w:r>${end}</w:p>`;
+      })
       .join('');
     const doc = parseXml(wrapBodyXml(body));
 
