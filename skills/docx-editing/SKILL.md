@@ -9,13 +9,13 @@ description: >-
   (generateDocx), not in this MCP server.
 license: Apache-2.0
 compatibility: >-
-  Works with any MCP-compatible agent. Requires Node.js >=18.0.0 and npm
-  (for npx) on the host machine. The MCP server runs locally as a stdio
-  child process. Install-time: npm registry fetch (one-time, cacheable).
+  Works with any MCP-compatible agent. Requires Node.js 20.16 or later
+  (on Node 22, 22.3 or later) and npm (for npx) on the host machine.
+  The MCP server runs locally as a stdio child process. Install-time: npm registry fetch (one-time, cacheable).
   Runtime: zero network calls, file access limited to ~/ and system temp.
 requires:
   binaries:
-    - node (>=18.0.0)
+    - node (>=20.16.0)
     - npx (bundled with npm)
   network:
     install_time: npm registry (registry.npmjs.org) — one-time fetch
@@ -50,7 +50,7 @@ Safe-DOCX requires these binaries to be available on the host:
 
 | Binary | Minimum version | Why |
 |--------|-----------------|-----|
-| `node` | 18.0.0 | Authoritative version from `packages/safe-docx/package.json` engines field |
+| `node` | 20.16.0 | On Node 22, 22.3.0 or later. Authoritative version from `packages/safe-docx/package.json` engines field |
 | `npx` | Bundled with npm | Used by the recommended MCP connector to launch the server |
 
 If you prefer not to use `npx`, see **Offline / Pinned Installation** below for alternatives.
