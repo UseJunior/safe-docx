@@ -97,6 +97,30 @@
       ]
     },
     {
+      "id": "ECMA-PART1-11-3-2",
+      "title": "Comments part located through the main document",
+      "classification": "targeted",
+      "citation": {
+        "standard": "ECMA-376",
+        "edition": 5,
+        "part": 1,
+        "section": "11.3.2"
+      },
+      "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
+      "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:comments",
+      "claimRationale": "Part 1 §11.3.2 makes the document's Comments part the target of an implicit\nrelationship from the Main Document part. Comparison finds the part through that\nrelationship and brings it to `word/comments.xml` in both inputs first, so\nit is compared whatever its name.",
+      "evidence": [
+        {
+          "kind": "source",
+          "path": "packages/docx-compare/src/tagged/conventionalPartPaths.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-compare/src/tagged/pipeline-notes-at-other-paths.test.ts"
+        }
+      ]
+    },
+    {
       "id": "ECMA-PART1-11-3-3",
       "title": "Document Settings part",
       "classification": "targeted",
@@ -121,6 +145,54 @@
         {
           "kind": "test",
           "path": "packages/docx-core/src/integration/cross-implementation-suite.test.ts"
+        }
+      ]
+    },
+    {
+      "id": "ECMA-PART1-11-3-4",
+      "title": "Endnotes part located through the main document",
+      "classification": "targeted",
+      "citation": {
+        "standard": "ECMA-376",
+        "edition": 5,
+        "part": 1,
+        "section": "11.3.4"
+      },
+      "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
+      "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:endnotes",
+      "claimRationale": "Part 1 §11.3.4 makes the document's Endnotes part the target of an implicit\nrelationship from the Main Document part. Comparison finds the part through that\nrelationship and brings it to `word/endnotes.xml` in both inputs first, so\nit is compared whatever its name.",
+      "evidence": [
+        {
+          "kind": "source",
+          "path": "packages/docx-compare/src/tagged/conventionalPartPaths.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-compare/src/tagged/pipeline-notes-at-other-paths.test.ts"
+        }
+      ]
+    },
+    {
+      "id": "ECMA-PART1-11-3-7",
+      "title": "Footnotes part located through the main document",
+      "classification": "targeted",
+      "citation": {
+        "standard": "ECMA-376",
+        "edition": 5,
+        "part": 1,
+        "section": "11.3.7"
+      },
+      "canonicalUrl": "https://ecma-international.org/publications-and-standards/standards/ecma-376/",
+      "schemaRef": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:footnotes",
+      "claimRationale": "Part 1 §11.3.7 makes the document's Footnotes part the target of an implicit\nrelationship from the Main Document part. Comparison finds the part through that\nrelationship and brings it to `word/footnotes.xml` in both inputs first, so\nit is compared whatever its name.",
+      "evidence": [
+        {
+          "kind": "source",
+          "path": "packages/docx-compare/src/tagged/conventionalPartPaths.ts"
+        },
+        {
+          "kind": "test",
+          "path": "packages/docx-compare/src/tagged/pipeline-notes-at-other-paths.test.ts"
         }
       ]
     },
@@ -6058,6 +6130,20 @@
         {
           "contextPath": "schema/group:EG_RunInnerContent/choice/element:endnoteReference",
           "declaredType": "CT_FtnEdnRef"
+        }
+      ]
+    },
+    {
+      "id": "spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:endnotes",
+      "schemaPath": "spec-compliance/ecma-376/schemas/transitional/wml.xsd",
+      "conformanceClass": "transitional",
+      "targetNamespace": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+      "kind": "element",
+      "name": "endnotes",
+      "occurrences": [
+        {
+          "contextPath": "schema/element:endnotes",
+          "declaredType": "CT_Endnotes"
         }
       ]
     },

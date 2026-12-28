@@ -68,11 +68,11 @@ describe.each([['no author', null], ['a tracked author', 'Editor']])('edits besi
       if (edit === comment) expect(textAround(xml, 'w:commentReference')).toEqual(['The Buyer', ' shall pay the Price.']);
 
       const accepted = await DocxDocument.load(saved);
-      accepted.acceptChanges();
+      await accepted.acceptChanges();
       expect(getParagraphText(accepted.getParagraphs()[0]!), edit.name).toBe(expected);
       if (defaultAiAuthor) {
         const rejected = await DocxDocument.load(saved);
-        rejected.rejectChanges();
+        await rejected.rejectChanges();
         expect(getParagraphText(rejected.getParagraphs()[0]!), edit.name).toBe('The Buyer shall pay the Price.');
       }
     }

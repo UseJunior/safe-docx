@@ -1635,6 +1635,22 @@ Footer parts mirror header parts as `w:ftr` documents (word/footerN.xml);
 "Page X of Y" footers carry complete five-part PAGE/NUMPAGES fields with
 cached results.
 
+## [ECMA-PART1-11-3-2] Comments part located through the main document
+
+```yaml
+edition: 5
+part: 1
+section: "11.3.2"
+url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
+schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:comments
+verifiedBy: packages/docx-compare/src/tagged/conventionalPartPaths.ts; packages/docx-compare/src/tagged/pipeline-notes-at-other-paths.test.ts
+```
+
+Part 1 §11.3.2 makes the document's Comments part the target of an implicit
+relationship from the Main Document part. Comparison finds the part through that
+relationship and brings it to `word/comments.xml` in both inputs first, so
+it is compared whatever its name.
+
 ## [ECMA-PART1-11-3-3] Document Settings part
 
 ```yaml
@@ -1651,6 +1667,38 @@ main document relationship and package content types. The part contains the
 baseline compatibility structure plus conditional even/odd-header and color
 scheme settings. This entry covers part presence and package wiring, not the
 Microsoft-specific meaning of compatibility mode value 15.
+
+## [ECMA-PART1-11-3-4] Endnotes part located through the main document
+
+```yaml
+edition: 5
+part: 1
+section: "11.3.4"
+url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
+schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:endnotes
+verifiedBy: packages/docx-compare/src/tagged/conventionalPartPaths.ts; packages/docx-compare/src/tagged/pipeline-notes-at-other-paths.test.ts
+```
+
+Part 1 §11.3.4 makes the document's Endnotes part the target of an implicit
+relationship from the Main Document part. Comparison finds the part through that
+relationship and brings it to `word/endnotes.xml` in both inputs first, so
+it is compared whatever its name.
+
+## [ECMA-PART1-11-3-7] Footnotes part located through the main document
+
+```yaml
+edition: 5
+part: 1
+section: "11.3.7"
+url: https://ecma-international.org/publications-and-standards/standards/ecma-376/
+schemaRef: spec-compliance/ecma-376/schemas/transitional/wml.xsd#element:footnotes
+verifiedBy: packages/docx-compare/src/tagged/conventionalPartPaths.ts; packages/docx-compare/src/tagged/pipeline-notes-at-other-paths.test.ts
+```
+
+Part 1 §11.3.7 makes the document's Footnotes part the target of an implicit
+relationship from the Main Document part. Comparison finds the part through that
+relationship and brings it to `word/footnotes.xml` in both inputs first, so
+it is compared whatever its name.
 
 ## [ECMA-PART1-11-3-10] Main Document part located through the package relationship
 
