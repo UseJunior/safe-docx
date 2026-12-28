@@ -328,6 +328,9 @@ tools, you have nothing to change.
   `deleteStoryParagraph` take a revision context. With `partFormatting: 'new'`,
   replacement text carries no record of a formatting change. Deleting a header or
   footer paragraph keeps a bookmark that goes on outside it. (#1957)
+- Accept All removes a bookmark with the deleted paragraph that holds it, also
+  when a comment or permission range marks the paragraph. Before, an empty
+  bookmark stayed behind in the next paragraph. (#1957)
 
 ## 0.30.0
 

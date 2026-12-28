@@ -373,8 +373,9 @@ function resolveDeletedBookmarkBoundariesPass(
   for (const paragraph of markDeletedParagraphs) {
     const direct = Array.from(paragraph.childNodes)
       .filter((child): child is Element => child.nodeType === 1);
+    // A comment or permission range beside the bookmark is no content either: it does not keep the bookmark.
     const substantive = direct.filter((child) =>
-      !isW(child, 'pPr') && !isW(child, 'bookmarkStart') && !isW(child, 'bookmarkEnd'));
+      !(child.namespaceURI === W_NS && (child.localName === 'pPr' || RANGE_MARKUP_BLOCK_SIBLING_LOCALS.has(child.localName))));
     if (substantive.length === 0 || !substantive.every((child) =>
       (isW(child, 'del') || isW(child, 'moveFrom')) && filter(child))) {
       continue;
