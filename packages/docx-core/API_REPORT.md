@@ -522,14 +522,15 @@ buildParagraphBookmarkIndex(): ReadonlyMap<string, Element>
 convertCommentsToFootnotes(options?: ConvertCommentsToFootnotesOptions): Promise<ConvertCommentsToFootnotesReport>
 deleteComment(params: { commentId: number; }, ctx?: RevisionContext | undefined): Promise<{ partsWithMarks: Array<string>; }>
 deleteFootnote(params: { noteId: number; }, ctx?: RevisionContext | undefined): Promise<void>
-deleteStoryParagraph(partPath: string, paragraphId: string): Promise<void>
+deleteParagraph(params: { targetParagraphId: string; }, ctx?: RevisionContext | undefined): "removed" | "emptied"
+deleteStoryParagraph(partPath: string, paragraphId: string, ctx?: RevisionContext | undefined): Promise<void>
 deleteTableColumn(params: DeleteTableColumnParams, ctx?: RevisionContext | undefined): DeleteTableColumnResult
 deleteTableRow(params: DeleteTableRowParams, ctx?: RevisionContext | undefined): DeleteTableRowResult
 extractTables(options?: ExtractTablesOptions | undefined): ExtractTablesResult
 findStoryPartForParagraph(bookmarkId: string): Promise<string | null>
 fork(): DocxDocument
-formatStoryTextAtRange(params: { partPath: string; targetParagraphId: string; start: number; end: number; format: TextRangeRunFormat; }): Promise<void>
-formatTextAtRange(params: { targetParagraphId: string; start: number; end: number; format: TextRangeRunFormat; }): void
+formatStoryTextAtRange(params: { partPath: string; targetParagraphId: string; start: number; end: number; format: TextRangeRunFormat; }, ctx?: RevisionContext | undefined): Promise<void>
+formatTextAtRange(params: { targetParagraphId: string; start: number; end: number; format: TextRangeRunFormat; }, ctx?: RevisionContext | undefined): void
 getComment(commentId: number): Promise<Comment | null>
 getComments(): Promise<Array<Comment>>
 getCommentsXmlClone(): Promise<Document | null>
@@ -574,7 +575,7 @@ rejectAIEdits(selector: AiEditSelector): Promise<{ result: RejectChangesResult; 
 rejectChanges(): Promise<RejectChangesResult>
 removeJuniorBookmarks(): number
 replaceStoryText(params: { partPath: string; targetParagraphId: string; findText: string; replaceText: string | Array<ReplacementPart>; }): Promise<void>
-replaceStoryTextAtRange(params: { partPath: string; targetParagraphId: string; start: number; end: number; replaceText: string | Array<ReplacementPart>; }, ctx?: RevisionContext | undefined): Promise<void>
+replaceStoryTextAtRange(params: Pick<ReplacementControls, "partFormatting"> & { partPath: string; targetParagraphId: string; start: number; end: number; replaceText: string | Array<ReplacementPart>; }, ctx?: RevisionContext | undefined): Promise<void>
 replaceText(params: ReplacementControls & { targetParagraphId: string; findText: string; replaceText: string | Array<ReplacementPart>; }, ctx?: RevisionContext | undefined): void
 replaceTextAtRange(params: ReplacementControls & { targetParagraphId: string; start: number; end: number; replaceText: string | Array<ReplacementPart>; }, ctx?: RevisionContext | undefined): void
 setDirectParagraphNumbering(mutation: ParagraphNumberingMutation, ctx?: RevisionContext | undefined): ParagraphNumberingMutationResult
@@ -1413,7 +1414,7 @@ ReplacementControls & { paragraphIsNumbered?: boolean; removeBookmarkedNumberedP
 ## `ReplacementControls` (type)
 
 ```ts
-{ formattingMode?: "inherit" | "explicit"; preserveReferences?: boolean; }
+{ formattingMode?: "inherit" | "explicit"; preserveReferences?: boolean; partFormatting?: "changed" | "new"; }
 ```
 
 ## `ReplacementPart` (type)

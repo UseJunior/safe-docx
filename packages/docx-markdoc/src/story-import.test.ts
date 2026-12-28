@@ -166,15 +166,19 @@ describe('selected header/footer Markdoc import', () => {
     }
   });
 
-  test('[SDX-MDOC-127] deleting the sole header paragraph is rejected in preflight', async () => {
+  test('[SDX-MDOC-127] deleting the sole header paragraph empties it', async () => {
     const imported = await importDocxToMarkdoc(await singleHeader('<w:p><w:r><w:t>Only</w:t></w:r></w:p>'));
     const paragraph = requireMarkdoc(imported.markdoc).storyScaffold![0]!;
     const block = [`{% para story="${paragraph.story}" id="${paragraph.id}" fingerprint="${paragraph.fingerprint}" style="${paragraph.style}" %}`,
       'Only', '{% /para %}'].join('\n');
     const deletion = [`{% change story="${paragraph.story}" id="${paragraph.id}" fingerprint="${paragraph.fingerprint}" style="${paragraph.style}" edit="delete-only" format="inherit-source-paragraph" %}`,
       '{% before %}', 'Only', '{% /before %}', '{% after %}', '{% /after %}', '{% /change %}'].join('\n');
-    await expect(compileMarkdoc(imported.anchoredSource, imported.markdoc.replace(block, deletion)))
-      .rejects.toMatchObject({ code: 'STORY_REQUIRES_PARAGRAPH' });
+    const result = await compileMarkdoc(imported.anchoredSource, imported.markdoc.replace(block, deletion));
+    expect(result.certificate.passed).toBe(true);
+    const header = parseXml((await readZipText(result.clean, 'word/header1.xml'))!).documentElement;
+    const last = Array.from(header.childNodes).filter((node) => node.nodeType === 1 && (node as Element).localName !== 'bookmarkEnd').at(-1) as Element;
+    expect(last.localName).toBe('p');
+    expect(last.textContent).toBe('');
   });
 
   test('[SDX-MDOC-124] cumulative cell deletions fail with a typed preflight diagnostic', async () => {
@@ -195,7 +199,7 @@ describe('selected header/footer Markdoc import', () => {
       .rejects.toMatchObject({ code: 'UNSUPPORTED_STORY_EDIT' });
   });
 
-  test('[SDX-MDOC-127] a header root cannot lose its final direct paragraph after a table', async () => {
+  test('[SDX-MDOC-127] deleting the paragraph after the last table of a header empties it', async () => {
     const imported = await importDocxToMarkdoc(await singleHeader(
       '<w:p><w:r><w:t>Intro</w:t></w:r></w:p>'
       + '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2400"/></w:tblGrid><w:tr><w:tc><w:tcPr/><w:p><w:r><w:t>Cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl>'
@@ -206,8 +210,12 @@ describe('selected header/footer Markdoc import', () => {
       'Tail', '{% /para %}'].join('\n');
     const deletion = [`{% change story="${tail.story}" id="${tail.id}" fingerprint="${tail.fingerprint}" style="${tail.style}" edit="delete-tail" format="inherit-source-paragraph" %}`,
       '{% before %}', 'Tail', '{% /before %}', '{% after %}', '{% /after %}', '{% /change %}'].join('\n');
-    await expect(compileMarkdoc(imported.anchoredSource, imported.markdoc.replace(block, deletion)))
-      .rejects.toMatchObject({ code: 'STORY_REQUIRES_PARAGRAPH' });
+    const result = await compileMarkdoc(imported.anchoredSource, imported.markdoc.replace(block, deletion));
+    expect(result.certificate.passed).toBe(true);
+    const header = parseXml((await readZipText(result.clean, 'word/header1.xml'))!).documentElement;
+    const last = Array.from(header.childNodes).filter((node) => node.nodeType === 1 && (node as Element).localName !== 'bookmarkEnd').at(-1) as Element;
+    expect(last.localName).toBe('p');
+    expect(last.textContent).toBe('');
   });
 
   test('[SDX-MDOC-127] deleting a hyperlink-bearing story paragraph is explicitly unsupported', async () => {

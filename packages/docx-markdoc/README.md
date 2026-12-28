@@ -52,8 +52,9 @@ file that still uses it fails validation with `REMOVED_EDIT_ATTRIBUTE` naming
 the replacement, so rename the attribute. Import emits only `edit=`.
 
 Compilation verifies the clean before state against the pinned source, applies
-the clean after state, and derives native tracked changes with Safe DOCX's
-comparison engine. It then proves reject-all equals source and accept-all equals
+the clean after state, and writes each edit into a second copy as native
+tracked changes. Only a new table column is tracked by comparing the two whole
+documents. It then proves reject-all equals source and accept-all equals
 clean. Inline `ins`/`del` is available only as generated display/export syntax;
 models and lawyers author familiar complete sentences.
 
@@ -238,7 +239,7 @@ alias and tag, for an edit that:
 - deletes the paragraph that holds it (`delete-paragraph`);
 - uses `retain-format` on text inside it (`retain-format`).
 
-The tracked comparison can rewrite a control's markup without changing what
+Tracking a new table column can rewrite a control's markup without changing what
 it says (it drops an empty `w:t`, for example), even in a paragraph compile
 never edited; where a tracked control holds the same text and revisions as
 the source control, compile puts the source control back. The certificate
@@ -250,10 +251,9 @@ controls (the reject-all view) match the source's, a live one byte for byte
 and a deleted one, whose text is `w:delText`, by its `w:sdtPr` and text.
 `delete-table-row` removes the controls in its row, so the
 clean document drops them and the tracked document shows each one deleted
-with its source properties and text (if the comparison matches the deleted
-row to another row holding the same text, compile refuses). A row the
-comparison replaces whole, as it does for `insert-table-column`, shows its
-controls deleted and inserted, which satisfies both views.
+with its source properties and text. `insert-table-column` replaces whole
+rows, so it shows their controls deleted and inserted, which satisfies both
+views.
 
 Change the text inside a control, or delete it, in Word.
 
@@ -486,6 +486,11 @@ adjacent list level and a list terminator:
 
 This supports editing text within existing list topology; changing numbering
 definitions, restarting a list, or changing list levels remains out of scope.
+
+A deleted paragraph goes, unless Word needs one in its place: the only
+paragraph of the body, a header, a footer or a content control, one after the
+last table, one between two tables, and one that ends a section. That one stays
+and is emptied, with its formatting.
 
 Anchored text replacement, insertion, and deletion are supported inside an
 existing table cell. Inserted paragraphs must inherit formatting from that same

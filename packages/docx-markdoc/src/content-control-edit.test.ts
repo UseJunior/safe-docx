@@ -269,15 +269,16 @@ describe('editing beside inline content controls', () => {
       expect(elements(deleted[0]!, 'delText').map((text) => text.textContent).join('')).toBe('Beta');
       expect(await paragraphTexts(removedRow.tracked, 'reject')).toContain('Seller: Beta');
       expect(await paragraphTexts(removedRow.tracked, 'accept')).not.toContain('Seller: Beta');
-      // Two rows holding the same text: today the tracked comparison deletes the second row's control in place of the
-      // first's, so the reject projection would lose the first control. Compile refuses that output.
+      // Two rows holding the same text: the row that was named goes, with its own control.
       const twins = '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid>'
         + '<w:tr><w:tc><w:p>' + inlineControl('Acme', '5454545', 'Buyer', 'buyer') + '</w:p></w:tc></w:tr>'
         + '<w:tr><w:tc><w:p>' + inlineControl('Acme', '5555555', 'Seller', 'seller') + '</w:p></w:tc></w:tr></w:tbl>';
       const twinTable = await importDocxToMarkdoc(await buildDocxFromBodyXml('<w:p>' + run('Parties.') + '</w:p>' + twins));
       const buyerRow = requireMarkdoc(twinTable.markdoc).scaffold.filter((paragraph) => paragraph.originalText === 'Acme')[0]!.id;
-      await expect(compileMarkdoc(twinTable.anchoredSource, `${twinTable.markdoc}\n{% delete-table-row anchor="${buyerRow}" edit="remove-row" /%}\n`))
-        .rejects.toMatchObject({ code: 'CONTENT_CONTROL_PROJECTION_FAILED', details: { projection: 'tracked-reject' } });
+      const twinResult = await compileMarkdoc(twinTable.anchoredSource, `${twinTable.markdoc}\n{% delete-table-row anchor="${buyerRow}" edit="remove-row" /%}\n`);
+      const [, sellerControl] = await inlineControls(twinTable.anchoredSource);
+      expect(await inlineControls(twinResult.tracked)).toEqual([sellerControl]);
+      expect(await inlineControls(twinResult.clean)).toEqual([sellerControl]);
       // A new column makes the comparison replace each row, so each control shows deleted and inserted; both views keep it.
       const columns = await importDocxToMarkdoc(await buildDocxFromBodyXml('<w:p>' + run('Parties.') + '</w:p>'
         + '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2400"/></w:tblGrid>'

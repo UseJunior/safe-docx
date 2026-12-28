@@ -1,0 +1,76 @@
+/**
+ * Tracked deletion of a whole paragraph and tracked formatting of kept text,
+ * each checked against the same edit made without tracking.
+ *
+ * @see https://github.com/UseJunior/safe-docx/issues/1957
+ */
+import { describe, expect, test } from 'vitest';
+import { DocxDocument, OOXML, applyCheckedEdit, createRevisionContext, getParagraphBookmarkId, type RevisionContext } from '../src/index.js';
+import { buildDocxFromBodyXml } from '../src/testing/entry.js';
+
+const context = (): RevisionContext => createRevisionContext({ author: 'Reviewer', date: '2026-12-28T00:00:00Z' });
+
+async function load(bodyXml: string): Promise<{ doc: DocxDocument; ids: string[] }> {
+  const doc = await DocxDocument.load(await buildDocxFromBodyXml(bodyXml));
+  doc.insertParagraphBookmarks('tracked-edits');
+  return { doc, ids: doc.getParagraphs().map((paragraph) => getParagraphBookmarkId(paragraph)!) };
+}
+const all = (doc: DocxDocument, name: string): Element[] =>
+  Array.from(doc.getDocumentXmlClone().getElementsByTagNameNS(OOXML.W_NS, name)) as Element[];
+const p = (content: string, pPr = '') => `<w:p>${pPr}${content}</w:p>`;
+const r = (text: string, rPr = '') => `<w:r>${rPr}<w:t xml:space="preserve">${text}</w:t></w:r>`;
+
+describe('deleteParagraph', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  test.each<[string, string, 'removed' | 'emptied']>([
+    ['plain text', p(r('Gone')) + p(r('B')), 'removed'],
+    ['a link', p(`<w:hyperlink w:anchor="x">${r('Gone')}</w:hyperlink>${r(' too')}`) + p(r('B')), 'removed'],
+    ['an inline content control', p(`${r('a ')}<w:sdt><w:sdtPr/><w:sdtContent>${r('Gone')}</w:sdtContent></w:sdt>${r(' z')}`) + p(r('B')), 'removed'],
+    ['the end of a section', p(r('Gone'), '<w:pPr><w:sectPr/></w:pPr>') + p(r('B')), 'emptied'],
+    ['the only paragraph of a cell', `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol/></w:tblGrid><w:tr><w:tc>${p(r('Gone'))}</w:tc></w:tr></w:tbl>${p(r('B'))}`, 'emptied'],
+    ['the only paragraph of the body', p(r('Gone')), 'emptied'],
+  ])('%s', async (_name, body, outcome) => {
+    const { doc, ids } = await load(body);
+    const { doc: tracked, result } = await applyCheckedEdit(doc, context(), (target, ctx) => target.deleteParagraph({ targetParagraphId: ids[0]! }, ctx));
+    expect(result).toBe(outcome);
+    // Everything deleted is in one piece per container, and nothing live is left.
+    expect(all(tracked, 'delText').map((text) => text.textContent).join('')).toContain('Gone');
+    expect(all(tracked, 't').map((text) => text.textContent).join('')).not.toContain('Gone');
+    const plain = doc.fork();
+    expect(plain.deleteParagraph({ targetParagraphId: ids[0]! })).toBe(outcome);
+    expect(plain.getParagraphs()).toHaveLength(ids.length - (outcome === 'removed' ? 1 : 0));
+  });
+
+  test('refuses an unknown paragraph', async () => {
+    const { doc } = await load(p(r('A')));
+    expect(() => doc.deleteParagraph({ targetParagraphId: 'missing' })).toThrow('Paragraph not found: missing');
+  });
+});
+
+describe('formatTextAtRange with a revision context', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  test('keeps the text in place and records the old formatting of each run that changes', async () => {
+    const { doc, ids } = await load(p(r('Plain and ') + r('bold', '<w:rPr><w:b/></w:rPr>') + r(' text')));
+    const { doc: tracked } = await applyCheckedEdit(doc, context(), (target, ctx) =>
+      target.formatTextAtRange({ targetParagraphId: ids[0]!, start: 6, end: 14, format: { underline: 'single' } }, ctx));
+    expect(all(tracked, 'del')).toHaveLength(0);
+    expect(all(tracked, 'ins')).toHaveLength(0);
+    const changes = all(tracked, 'rPrChange');
+    expect(changes.map((change) => (change.parentNode!.parentNode as Element).textContent)).toEqual(['and ', 'bold']);
+    expect(changes.map((change) => change.getElementsByTagNameNS(OOXML.W_NS, 'b').length)).toEqual([0, 1]);
+    expect(changes.map((change) => change.getElementsByTagNameNS(OOXML.W_NS, 'u').length)).toEqual([0, 0]);
+  });
+});
+
+describe('replaceTextAtRange with partFormatting', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test.each<['new' | undefined, number]>([[undefined, 1], ['new', 0]])('%s records %i formatting changes on the insertion', async (partFormatting, count) => {
+    const { doc, ids } = await load(p(r('Pay soon.')));
+    const { doc: tracked } = await applyCheckedEdit(doc, context(), (target, ctx) => target.replaceTextAtRange({
+      targetParagraphId: ids[0]!, start: 4, end: 8, partFormatting, replaceText: [{ text: 'now', addRunProps: { highlight: 'yellow' } }],
+    }, ctx));
+    expect(all(tracked, 'rPrChange')).toHaveLength(count);
+    expect(all(tracked, 'ins').map((insertion) => insertion.textContent)).toEqual(['now']);
+  });
+});

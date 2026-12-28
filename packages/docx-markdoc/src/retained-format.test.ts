@@ -264,14 +264,13 @@ describe('retained common-text formatting', () => {
 
   // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.28
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
-  it('[SDX-MDOC-133][SDX-MDOC-138] maps comparator-wide punctuation replacement to a retained-scope diagnostic', async () => {
+  it('[SDX-MDOC-133][SDX-MDOC-138] keeps the text beside a hyphen when only the word before it changes', async () => {
     const imported = await importDocxToMarkdoc(await buildSyntheticDocx({ paragraphs: ['Draft-Complete', 'Status pending'] }));
-    const failing = change(imported.markdoc, 'Draft-Complete', 'Final-{% retain-format underline="single" %}Complete{% /retain-format %}', 'bad-edit');
-    const both = change(failing, 'Status pending', '{% retain-format underline="single" %}Status{% /retain-format %} pending', 'good-edit');
-    await expect(compileMarkdoc(imported.anchoredSource, both)).rejects.toMatchObject({
-      code: 'NON_COMMON_RETAINED_SCOPE',
-      message: 'Retained formatting could not be certified over comparator-common text for edits: bad-edit.',
-    });
+    const first = change(imported.markdoc, 'Draft-Complete', 'Final-{% retain-format underline="single" %}Complete{% /retain-format %}', 'hyphen-edit');
+    const both = change(first, 'Status pending', '{% retain-format underline="single" %}Status{% /retain-format %} pending', 'good-edit');
+    const result = await compileMarkdoc(imported.anchoredSource, both);
+    expect(result.certificate.passed).toBe(true);
+    expect(result.certificate.retainedFormatting).toMatchObject({ passed: true, textRevisionOverlaps: 0 });
   });
 
   // @conformance ECMA-376 edition 5, Part 1 § 17.3.2.28

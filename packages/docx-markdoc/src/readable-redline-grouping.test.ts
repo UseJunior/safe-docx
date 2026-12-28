@@ -73,15 +73,14 @@ describe('readable redline grouping', () => {
     expect(contentDeletions[0]!.textContent).toBe('old red');
     expect(contentInsertions.map((wrapper) => wrapper.textContent)).toEqual(['new blue']);
     // The bridge: the deleted words come from one source run and stay in one
-    // run, the space between them in its text; the inserted words come from
-    // three runs, the bridging space alone in the middle one.
+    // run, the space between them in its text; so do the inserted words.
     const runsOf = (wrapper: Element): Array<[string, string | null]> =>
       Array.from(wrapper.getElementsByTagNameNS('*', 'r')).map((run) => {
         const text = Array.from(run.getElementsByTagNameNS('*', '*')).find((child) => ['t', 'delText'].includes(child.localName))!;
         return [text.textContent ?? '', text.getAttribute('xml:space')];
       });
     expect(runsOf(contentDeletions[0]!)).toEqual([['old red', null]]);
-    expect(runsOf(contentInsertions[0]!)).toEqual([['new', null], [' ', 'preserve'], ['blue', null]]);
+    expect(runsOf(contentInsertions[0]!)).toEqual([['new blue', null]]);
   });
 
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
