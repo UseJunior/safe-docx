@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- **Breaking change** — `@usejunior/safe-docx`, `@usejunior/docx-mcp`,
+  `@usejunior/docx-markdoc` and the desktop bundle now require Node.js 20.16
+  or later, and 22.3 or later on Node 22. They declared Node 18 or 20.0, but
+  the comparison code they use already required 20.16: before that, its time
+  budget and its limit on XML nesting depth do not work. If you use an older
+  version, upgrade Node first. (#2117, #2125)
+- **Breaking change** — `MoveDetectionSettings` and
+  `DEFAULT_MOVE_DETECTION_SETTINGS` in `@usejunior/docx-core` no longer have
+  `moveSimilarityThreshold`, `moveMinimumWordCount` and
+  `caseInsensitiveMove`, and `ComparisonDegradationKind` in
+  `@usejunior/docx-compare` and `@usejunior/safe-docx/compare` no longer has
+  `fuzzyMoveCandidatesCapped`. They had no effect, because only unchanged
+  content is tracked as a move. Delete code that names them. To turn move
+  tracking off, pass `detectMoves: false` to `compareDocuments`. Comparison
+  results do not change. (#2118)
+
 ## 0.31.0
 
 **Upgrade if you delete comments, add replies to comments, or compare a
