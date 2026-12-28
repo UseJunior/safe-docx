@@ -1,6 +1,29 @@
 # Changelog
 
-## Unreleased
+## 0.31.0
+
+**Upgrade if you delete comments, add replies to comments, or compare a
+commented draft with a clean version.** 0.30.0 can write files that Microsoft
+Word calls unreadable, and Word does not show the replies that 0.30.0 adds.
+
+- **To repair a document damaged by a comment deletion:** work on a copy, open
+  it in SafeDocx, use `accept_ai_edits` with the author who deleted the
+  comment, and save it. The author is `SafeDocX` unless you set
+  `SAFE_DOCX_AI_AUTHOR`. This also accepts that author's other tracked
+  changes. Do not reject instead: that undoes them. (#2085)
+- **To repair a redline that Word cannot open:** compare the two documents
+  again with 0.31.0. (#2111)
+- **In a redline from `compare`, Accept All now keeps a reply that was
+  deleted**, because Word would remove the whole thread with it. The reply is
+  listed in `unrepresentedChanges`; delete it by hand. (#2109)
+- **Accept or reject all changes in Word or in SafeDocx, not in LibreOffice.**
+  LibreOffice reads some redlines wrongly. Its Accept All can delete contract
+  text beside a changed comment (about a fifth of the body in one agreement)
+  or keep deleted text, and its Reject All can drop text. The redline itself
+  is right, and most of these faults are in 0.30.0 too. (#2116)
+- **452 names were removed from the main entries of the code packages:** 400
+  from `@usejunior/docx-core`, of which 30 only moved to
+  `@usejunior/docx-core/revisions`, and 52 from `@usejunior/docx-compare`.
 
 If an import fails after you upgrade from 0.30.0, search for the name in
 [Names and import paths removed since 0.30.0](docs/removed-exports.md). It
@@ -262,6 +285,9 @@ tools, you have nothing to change.
   as inserted. Before, the new address stayed after Reject All, and nothing
   said so. A link that only got a new id on save no longer makes a comment
   appear twice. (#2088)
+- **Breaking change (TypeScript)** — `UnrepresentedChange.scope` in
+  `@usejunior/docx-compare` has a third new value, `comment`, described in the
+  next entry. (#2109)
 - `compare`: when only a reply to a comment was deleted, Accept All in Word
   removed the whole thread, with comments that nobody deleted. The redline now
   keeps such a reply and lists it in `unrepresentedChanges` with the new scope
