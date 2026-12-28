@@ -4,10 +4,10 @@
 
 - **Breaking change** — `@usejunior/safe-docx`, `@usejunior/docx-mcp`,
   `@usejunior/docx-markdoc` and the desktop bundle now require Node.js 20.16
-  or later, and 22.3 or later on Node 22. They declared Node 18 or 20.0, but
-  the comparison code they use already required 20.16: before that, its time
-  budget and its limit on XML nesting depth do not work. If you use an older
-  version, upgrade Node first. (#2117, #2125)
+  or later. They declared Node 18 or 20.0, but the comparison code they use
+  already required 20.16. If you use an older version, upgrade Node first.
+  Avoid Node 21, and Node 22 before 22.3: comparison runs there, but its time
+  budget and its limit on XML nesting depth do not work. (#2117, #2125)
 - **Breaking change** — `MoveDetectionSettings` and
   `DEFAULT_MOVE_DETECTION_SETTINGS` in `@usejunior/docx-core` no longer have
   `moveSimilarityThreshold`, `moveMinimumWordCount` and
