@@ -97,6 +97,33 @@ describe('compile writes tracked edits directly', () => {
     expect(await paragraphs(result.tracked, 'rejectChanges')).toEqual(await paragraphs(result.source));
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  test.each<[string, string]>([
+    ['a picture', '<w:r><w:pict/></w:r>'],
+    ['an equation', '<m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><m:r><m:t>x</m:t></m:r></m:oMath>'],
+    ['a note reference', '<w:r><w:endnoteReference w:id="1"/></w:r>'],
+  ])('%s between two replaced words is kept, and the words are replaced one by one', async (_name, between) => {
+    const body = `<w:p><w:r><w:t>Alpha one</w:t></w:r>${between}<w:r><w:t xml:space="preserve"> two three.</w:t></w:r></w:p>`;
+    const result = await edit(body, { 'Alpha one two three.': 'Alpha uno dos three.' });
+    const xml = parseXml((await readZipText(result.tracked, 'word/document.xml'))!);
+    const deleted = Array.from(xml.getElementsByTagNameNS(OOXML.W_NS, 'del')) as Element[];
+    expect(deleted.map((deletion) => deletion.textContent)).toEqual(['one', 'two']);
+    const name = /<(?:w|m):(pict|oMath|endnoteReference)/u.exec(between)![1]!;
+    const kept = (Array.from(xml.getElementsByTagName('*')) as Element[]).filter((element) => element.localName === name);
+    expect(kept).toHaveLength(1);
+    expect(deleted.some((deletion) => deletion.contains(kept[0]!))).toBe(false);
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  test('a deleted paragraph takes its equation with it', async () => {
+    const equation = '<m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><m:r><m:t>x</m:t></m:r></m:oMath>';
+    const result = await edit(p('A') + `<w:p><w:r><w:t>Gone</w:t></w:r>${equation}</w:p>` + p('B'), { Gone: null });
+    const accepted = await DocxDocument.load(result.tracked);
+    await accepted.acceptChanges();
+    const xml = (await readZipText((await accepted.toBuffer({ cleanBookmarks: false })).buffer, 'word/document.xml'))!;
+    expect(xml).not.toContain('oMath>');
+  });
+
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
   test('formatting declared for new text is part of the insertion; on kept text it is a formatting change', async () => {
     const result = await edit(p('Draft term here.'), {

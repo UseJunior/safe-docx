@@ -9,7 +9,7 @@ import {
 } from '../revisions/emit.js';
 import { buildParagraphIndex } from './paragraph-index.js';
 import { hyperlinksWithContent, removeEmptiedHyperlinks } from './emptied_hyperlinks.js';
-import { canSafelyRemoveEmptyParagraph } from './paragraph_structure.js';
+import { RANGE_MARKUP_BLOCK_SIBLING_LOCALS, canSafelyRemoveEmptyParagraph } from './paragraph_structure.js';
 import { runContentVisibleLength } from './run_content_visible_text.js';
 import { SYM_LOCAL_NAME } from './symbol_run_content.js';
 import { compareCodeUnits } from './code_unit_order.js';
@@ -904,10 +904,21 @@ export function removeEmptyBookmarkedNumberedParagraph(p: Element, ctx: Revision
   else removeBlankedParagraph(p, true);
 }
 
+/** Children of a paragraph or an inline container that are properties, marks around content, or already gone. */
+const NOT_LIVE_CONTENT = new Set<string>([
+  W.pPr, 'sdtPr', 'sdtEndPr', 'smartTagPr', 'customXmlPr', 'proofErr', 'permStart', 'permEnd',
+  'del', 'moveFrom', ...RANGE_MARKUP_BLOCK_SIBLING_LOCALS,
+]);
+/** Inline containers that `w:del` cannot hold: their content is deleted inside them. */
+const DELETED_INSIDE = new Set(['ins', 'moveTo', 'hyperlink', 'fldSimple', 'sdtContent']);
+const OTHER_REVISIONS = ['ins', 'del', 'moveFrom', 'moveTo'];
+
 /**
- * The parts of a paragraph's content that a deletion takes whole: runs and
- * inline content controls, outermost only. A text box goes with the run that
- * holds it, and the runs in a control go with the control.
+ * The parts of a paragraph's content that a deletion takes whole, outermost
+ * only: runs, equations, inline content controls, smart tags and the like. A
+ * text box goes with the run that holds it. A container that already holds
+ * tracked changes is entered instead, so none of them ends up inside another
+ * author's deletion.
  */
 function paragraphContentUnits(p: Element): Element[] {
   const units: Element[] = [];
@@ -915,8 +926,12 @@ function paragraphContentUnits(p: Element): Element[] {
     for (const child of Array.from(node.childNodes)) {
       if (child.nodeType !== 1) continue;
       const el = child as Element;
-      if (isW(el, W.r) || isW(el, 'sdt')) units.push(el);
-      else if (!isW(el, W.pPr) && !isW(el, W.del) && !isW(el, W.moveFrom)) visit(el);
+      const local = el.namespaceURI === OOXML.W_NS ? el.localName ?? '' : '';
+      if (NOT_LIVE_CONTENT.has(local)) continue;
+      const enter = DELETED_INSIDE.has(local) || (local !== '' && local !== W.r
+        && OTHER_REVISIONS.some((name) => el.getElementsByTagNameNS(OOXML.W_NS, name).length > 0));
+      if (enter) visit(el);
+      else units.push(el);
     }
   };
   visit(p);
@@ -942,6 +957,22 @@ export function trackParagraphContentDeletion(p: Element, ctx: RevisionContext):
 }
 
 /**
+ * Move the ends of ranges that go on outside a paragraph to just before it, so
+ * a bookmark that starts here and ends later survives the paragraph's removal,
+ * as it does when Accept All merges the paragraph away.
+ */
+function keepSpanningRangeMarkers(p: Element): void {
+  const markers = Array.from(p.getElementsByTagNameNS(OOXML.W_NS, '*'))
+    .filter((el) => RANGE_MARKUP_BLOCK_SIBLING_LOCALS.has(el.localName) && el.localName !== 'proofErr');
+  const partnerOf = (name: string): string => name.endsWith('Start') ? name.replace(/Start$/, 'End') : name.replace(/End$/, 'Start');
+  const key = (el: Element, name: string): string => `${name}:${el.getAttributeNS(OOXML.W_NS, 'id')}`;
+  const inside = new Set(markers.map((el) => key(el, el.localName)));
+  for (const marker of markers) {
+    if (!inside.has(key(marker, partnerOf(marker.localName)))) p.parentNode?.insertBefore(marker, p);
+  }
+}
+
+/**
  * Delete a whole paragraph with everything in it.
  *
  * A paragraph that its container cannot lose stays and is emptied instead: the
@@ -962,10 +993,20 @@ export function trackParagraphContentDeletion(p: Element, ctx: RevisionContext):
  */
 export function deleteWholeParagraph(p: Element, ctx?: RevisionContext): 'removed' | 'emptied' {
   assertOutsideDataBoundControl(p.parentNode);
+  // Neither would go with its content, and Accept All would move the empty shell into the next paragraph.
+  for (const unit of paragraphContentUnits(p)) {
+    for (let node = unit.parentNode; node && node !== p; node = node.parentNode) {
+      const local = (node as Element).localName ?? '';
+      if (!['ins', 'moveTo', 'hyperlink'].includes(local)) {
+        throw new SafeDocxError('UNSUPPORTED_EDIT', `The paragraph holds a w:${local === 'sdtContent' ? 'sdt' : local} that cannot be deleted with it.`);
+      }
+    }
+  }
   const pPr = getDirectChild(p, W.pPr);
   const stays = !canSafelyRemoveEmptyParagraph(p) || isRequiredTableCellParagraph(p)
     || (pPr !== null && getDirectChild(pPr, W.sectPr) !== null);
   if (!ctx && !stays) {
+    keepSpanningRangeMarkers(p);
     p.parentNode?.removeChild(p);
     return 'removed';
   }

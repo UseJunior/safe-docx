@@ -4,7 +4,9 @@ import {
   DocxZip,
   OOXML,
   W,
+  RevisionFidelityViolation,
   addTrackedRangeComments,
+  assertRevisionFidelity,
   buildParagraphIndex,
   classifyFieldInstruction,
   contentFingerprintMatches,
@@ -13,6 +15,7 @@ import {
   getParagraphRuns,
   getParagraphText,
   parseXml,
+  readRevisionFidelityParts,
   relationshipPartPath,
   runContentVisibleText,
   serializeXml,
@@ -1029,6 +1032,34 @@ function rangeMarkerOffsets(paragraph: Element): number[] {
   return offsets;
 }
 
+const RUN_TEXT = new Set<string>([W.rPr, W.t, W.tab, W.br, 'cr', 'noBreakHyphen', 'softHyphen', 'sym', 'lastRenderedPageBreak']);
+
+/** Text offsets where a paragraph holds something a reader of its text cannot see. */
+function nonTextOffsets(paragraph: Element): number[] {
+  const lengths = new Map(getParagraphRuns(paragraph).map((run) => [run.r, run.text.length]));
+  const offsets: number[] = [];
+  let offset = 0;
+  const visit = (node: Element): void => {
+    for (const child of Array.from(node.childNodes)) {
+      if (child.nodeType !== 1) continue;
+      const element = child as Element;
+      if ([W.pPr, 'sdtPr', 'sdtEndPr', 'proofErr'].includes(element.localName)) continue;
+      if (element.localName !== W.r) {
+        if (element.namespaceURI !== OOXML.W_NS || element.childNodes.length === 0) offsets.push(offset);
+        else visit(element);
+        continue;
+      }
+      const length = lengths.get(element) ?? 0;
+      const textOnly = Array.from(element.childNodes).every((content) => content.nodeType !== 1 || RUN_TEXT.has((content as Element).localName));
+      // Where in a mixed run the other content stands does not matter: nothing is joined across that run.
+      if (!textOnly) for (let at = offset; at <= offset + length; at += 1) offsets.push(at);
+      offset += length;
+    }
+  };
+  visit(paragraph);
+  return offsets;
+}
+
 /**
  * A pure insertion that starts or ends with a space has an equivalent offset
  * one space away: inserting "up to " before "[Number]" equals inserting
@@ -1090,21 +1121,24 @@ function bodyTextHunks(before: string, after: string, paragraph: Element, declar
   const controlEdges = controls.flatMap((control) => [control.start, control.end]);
   const spans = runSpans(paragraph);
   const edges = [...rangeMarkerOffsets(paragraph), ...controlEdges];
-  return joinHunksAcrossSpaces(placeInsertionHunks(hunks, spans, before, edges), spans, before, edges);
+  return joinHunksAcrossSpaces(placeInsertionHunks(hunks, spans, before, edges), paragraph, before, controlEdges);
 }
 
 /**
  * Join replacements that only unchanged spaces separate, so that a reader sees
  * one phrase replaced by another instead of alternating words. Both sides of
  * the join must replace text, the text between must have one formatting, and
- * no range marker or content control may lie between.
+ * nothing that is not text may lie between: no range marker, content control,
+ * note reference, picture, equation or field.
  *
  * @see https://github.com/UseJunior/safe-docx/issues/846
  * @see https://github.com/UseJunior/safe-docx/issues/1957
  */
-function joinHunksAcrossSpaces(hunks: TextHunk[], spans: RunSpan[], source: string, edges: readonly number[]): TextHunk[] {
+function joinHunksAcrossSpaces<T extends TextHunk>(hunks: T[], paragraph: Element, source: string, controlEdges: readonly number[] = []): T[] {
+  const spans = runSpans(paragraph);
+  const edges = [...controlEdges, ...nonTextOffsets(paragraph)];
   const replaces = (hunk: TextHunk) => hunk.end > hunk.start && hunk.replacement.length > 0;
-  const joined: TextHunk[] = [];
+  const joined: T[] = [];
   for (const hunk of hunks) {
     const left = joined.at(-1);
     const between = left ? source.slice(left.end, hunk.start) : '';
@@ -1121,10 +1155,9 @@ function joinHunksAcrossSpaces(hunks: TextHunk[], spans: RunSpan[], source: stri
         continue;
       }
       joined[joined.length - 1] = {
-        start: left.start,
+        ...left,
         end: hunk.end,
         replacement: left.replacement + between + hunk.replacement,
-        revisedStart: left.revisedStart,
         revisedEnd: hunk.revisedEnd,
       };
     } else joined.push(hunk);
@@ -2761,7 +2794,8 @@ async function applyOperations(
     // References keep their protected field ranges; ordinary body edits use
     // the same equivalent placement in preflight, application and rationale.
     const operationHunks = references.length > 0
-      ? hunksAroundCrossReferences(original, operation.revisedText, references, operation.revisedCrossReferences ?? [])
+      ? joinHunksAcrossSpaces(
+        hunksAroundCrossReferences(original, operation.revisedText, references, operation.revisedCrossReferences ?? []), paragraph, original)
       : bodyTextHunks(original, operation.revisedText, paragraph, declaresFormatting(bodyFormatDeclaration(operation)));
     const generated = operationHunks.filter((hunk) => hunk.replacement.length > 0);
     if (generated.length > 0) {
@@ -3006,6 +3040,23 @@ function rationaleMaterializations(config: ResolvedCompilation, ir: MarkdocEditI
   }));
 }
 
+/**
+ * The certificate compares text and formatting. This also compares what has
+ * neither: equations, notes, pictures, fields, controls and bookmarks. An edit
+ * that leaves one behind, or moves it, is refused.
+ */
+async function assertDirectEditsReadBack(source: Buffer, clean: Buffer, tracked: Buffer): Promise<void> {
+  const [sourceParts, intended, output] = await Promise.all([source, clean, tracked].map(readRevisionFidelityParts));
+  try {
+    assertRevisionFidelity({ source: sourceParts!, intended: intended!, output: output! });
+  } catch (error) {
+    if (!(error instanceof RevisionFidelityViolation)) throw error;
+    throw new DocxMarkdocError('VERIFICATION_FAILED', 'The tracked changes do not read back as the source and the edited document.', {
+      failures: error.failures,
+    });
+  }
+}
+
 export async function compileMarkdoc(
   sourceBuffer: Buffer,
   markdoc: string,
@@ -3109,6 +3160,7 @@ export async function compileMarkdoc(
         date: resolvedCompilation.date,
         idState: inferStartingRevisionIdState(...await sourceDocument.getRevisionSeedDocuments()),
       }));
+      await assertDirectEditsReadBack(sourceBuffer, clean, direct.buffer);
       written = {
         document: direct.buffer,
         revisionAttributions: await operationRevisions(direct.buffer, direct.firstRevisionIds, direct.ranges),
@@ -3117,7 +3169,8 @@ export async function compileMarkdoc(
   } catch (error) {
     // A document too large to compare is that, not an attribution problem:
     // keep the typed refusal, its sizes and its remedy.
-    if (materializations.length === 0 || (error as { code?: unknown }).code === 'DOCUMENT_TOO_LARGE') throw error;
+    if (materializations.length === 0 || error instanceof DocxMarkdocError
+      || (error as { code?: unknown }).code === 'DOCUMENT_TOO_LARGE') throw error;
     throw new DocxMarkdocError(
       'RATIONALE_ANCHOR_AMBIGUOUS',
       'Selected rationale could not be mapped to one exact tracked edit range.',
@@ -3333,7 +3386,7 @@ export async function compileMarkdoc(
   if (!certificate.projectionPassed) throw new DocxMarkdocError(
     retainedSpans.length > 0 && !retainedFormatting.passed ? 'NON_COMMON_RETAINED_SCOPE' : 'VERIFICATION_FAILED',
     retainedSpans.length > 0 && !retainedFormatting.passed
-      ? `Retained formatting could not be certified over comparator-common text for edits: ${failedRetainedOperationIds.join(', ')}.`
+      ? `Retained formatting could not be certified over text that both versions share for edits: ${failedRetainedOperationIds.join(', ')}.`
       : 'Strict replay verification failed.', {
     certificate,
     sourceText,

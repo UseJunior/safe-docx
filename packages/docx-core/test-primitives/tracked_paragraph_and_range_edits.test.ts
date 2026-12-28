@@ -19,6 +19,12 @@ const all = (doc: DocxDocument, name: string): Element[] =>
   Array.from(doc.getDocumentXmlClone().getElementsByTagNameNS(OOXML.W_NS, name)) as Element[];
 const p = (content: string, pPr = '') => `<w:p>${pPr}${content}</w:p>`;
 const r = (text: string, rPr = '') => `<w:r>${rPr}<w:t xml:space="preserve">${text}</w:t></w:r>`;
+const MATH = 'http://schemas.openxmlformats.org/officeDocument/2006/math';
+const equation = `<m:oMath xmlns:m="${MATH}"><m:r><m:t>x+1</m:t></m:r></m:oMath>`;
+/** Equations that no tracked deletion covers. */
+const liveEquations = (doc: DocxDocument): number =>
+  (Array.from(doc.getDocumentXmlClone().getElementsByTagNameNS(MATH, 'oMath')) as Element[])
+    .filter((math) => (math.parentNode as Element).localName !== 'del').length;
 
 describe('deleteParagraph', () => {
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
@@ -27,6 +33,11 @@ describe('deleteParagraph', () => {
     ['plain text', p(r('Gone')) + p(r('B')), 'removed'],
     ['a link', p(`<w:hyperlink w:anchor="x">${r('Gone')}</w:hyperlink>${r(' too')}`) + p(r('B')), 'removed'],
     ['an inline content control', p(`${r('a ')}<w:sdt><w:sdtPr/><w:sdtContent>${r('Gone')}</w:sdtContent></w:sdt>${r(' z')}`) + p(r('B')), 'removed'],
+    ['an equation', p(`${r('Gone')}${equation}${r(' too')}`) + p(r('B')), 'removed'],
+    ['a smart tag', p(`<w:smartTag w:uri="u" w:element="place">${r('Gone')}</w:smartTag>${r(' too')}`) + p(r('B')), 'removed'],
+    ['a bookmark that ends later', p(`<w:bookmarkStart w:id="900" w:name="span"/>${r('Gone')}`) + p(`${r('B')}<w:bookmarkEnd w:id="900"/>`), 'removed'],
+    ['a bookmark that starts earlier', p(`${r('Gone')}<w:bookmarkEnd w:id="900"/>`).replace('<w:p>', '<w:bookmarkStart w:id="900" w:name="span"/><w:p>') + p(r('B')), 'removed'],
+    ['an equation, in a paragraph that stays', p(`${r('Gone')}${equation}`), 'emptied'],
     ['the end of a section', p(r('Gone'), '<w:pPr><w:sectPr/></w:pPr>') + p(r('B')), 'emptied'],
     ['the only paragraph of a cell', `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol/></w:tblGrid><w:tr><w:tc>${p(r('Gone'))}</w:tc></w:tr></w:tbl>${p(r('B'))}`, 'emptied'],
     ['the only paragraph of the body', p(r('Gone')), 'emptied'],
@@ -37,8 +48,14 @@ describe('deleteParagraph', () => {
     // Everything deleted is in one piece per container, and nothing live is left.
     expect(all(tracked, 'delText').map((text) => text.textContent).join('')).toContain('Gone');
     expect(all(tracked, 't').map((text) => text.textContent).join('')).not.toContain('Gone');
+    expect(liveEquations(tracked)).toBe(0);
     const plain = doc.fork();
     expect(plain.deleteParagraph({ targetParagraphId: ids[0]! })).toBe(outcome);
+    expect(liveEquations(plain)).toBe(0);
+    if (body.includes('w:name="span"')) {
+      expect(all(plain, 'bookmarkStart').filter((start) => start.getAttribute('w:name') === 'span')).toHaveLength(1);
+      expect(all(plain, 'bookmarkEnd').filter((end) => end.getAttribute('w:id') === '900')).toHaveLength(1);
+    }
     expect(plain.getParagraphs()).toHaveLength(ids.length - (outcome === 'removed' ? 1 : 0));
   });
 

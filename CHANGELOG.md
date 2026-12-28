@@ -316,6 +316,11 @@ tools, you have nothing to change.
   - deleting one of two table rows with the same text deletes the right one
     when they hold content controls. Before, compile refused.
 
+  Compile now also refuses to delete a paragraph inside a content control that
+  Word fills from stored data, as it already refused to replace text there. It
+  also checks that equations, notes, pictures, fields and bookmarks survive
+  Accept All and Reject All, not only text and formatting.
+
   `--max-paragraphs` and `DOCUMENT_TOO_LARGE` now apply only with a new table
   column. (#1957)
 - `@usejunior/docx-core`: `DocxDocument.deleteParagraph` deletes a paragraph,
