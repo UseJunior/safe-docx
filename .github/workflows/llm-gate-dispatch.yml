@@ -23,12 +23,7 @@ concurrency:
   group: central-llm-gate-${{ github.event.pull_request.number || inputs.pr_number }}
   # A label event for an unrelated label starts a run whose job is skipped.
   # It must not cancel the one gate run that is still dispatching.
-  cancel-in-progress: >-
-    ${{
-      (github.event.action != 'labeled' && github.event.action != 'unlabeled') ||
-      github.event.label.name == 'llm-gate/override' ||
-      github.event.label.name == 'llm-gate/rerun'
-    }}
+  cancel-in-progress: ${{ (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'llm-gate/override' || github.event.label.name == 'llm-gate/rerun' }}
 
 jobs:
   dispatch:
