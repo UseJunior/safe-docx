@@ -3035,6 +3035,9 @@ export async function compileMarkdoc(
   if (!sourceHashMatches) throw new DocxMarkdocError('SOURCE_HASH_DRIFT', 'Source DOCX hash does not match canonical Markdoc.');
   const sourceRevisions = await revisionSnapshot(sourceBuffer);
   const sourceContainsRevisions = sourceRevisions.length > 0;
+  // Import shows another author's pending insertion as ordinary text and leaves out a pending deletion. The before
+  // text then does not tell the person editing that some of those words are not settled, or that others are waiting
+  // to go, so an edit could rewrite someone else's change unseen.
   if (sourceContainsRevisions && ir.operations.length > 0) {
     throw new DocxMarkdocError(
       'EXISTING_REVISIONS_WITH_OPERATIVE_EDITS_UNSUPPORTED',

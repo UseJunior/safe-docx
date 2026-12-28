@@ -59,7 +59,7 @@ describe('compile writes tracked edits directly', () => {
     compareWhole.mockClear();
     const body = p('Alpha term.') + p('Old clause.') + table(p('Row one'), p('Row two')) + p('End.');
     const result = await edit(body, { 'Alpha term.': 'Beta term.', 'Old clause.': null }, (id) => [
-      '', `{% insert-after anchor="${id('End.')}" edit="new-end" style-source="${id('End.')}" %}`, 'New ending.', '{% /insert-after %}',
+      '', `{% insert-after anchor="${id('End.')}" edit="new-end" style-source="${id('End.')}" %}`, '{% after %}', 'New ending.', '{% /after %}', '{% /insert-after %}',
       `{% delete-table-row anchor="${id('Row one')}" edit="row" /%}`, '',
     ].join('\n'));
     expect(compareWhole).not.toHaveBeenCalled();
