@@ -2,7 +2,10 @@ name: LLM Gate Central Dispatch
 
 on:
   pull_request:
-    types: [opened, ready_for_review, synchronize, labeled, unlabeled]
+    # No `synchronize`: each run costs money, so the advisory check runs once,
+    # when a pull request is ready, not on every push. To check a later commit,
+    # start this workflow by hand with the pull request number.
+    types: [opened, ready_for_review, labeled, unlabeled]
   workflow_dispatch:
     inputs:
       pr_number:
