@@ -74,12 +74,13 @@ describe('comments', () => {
     expect(failingSides(p(run('Old')) + other, commented, tracked)).toEqual([]);
   });
 
-  test('a comment deletion may remove the range markers but not the reference', () => {
+  test('only a comment deletion may remove the marks untracked, and Accept All is still compared', () => {
     const plain = p(run('Old')) + other;
-    const deleted = p(run('Old'), `<w:del w:id="93" w:author="Guard">${reference}</w:del>`) + other;
-    expect(failingSides(commented, plain, deleted)).toEqual(['reject']);
-    expect(failingSides(commented, plain, deleted, { untrackedCommentRanges: true })).toEqual([]);
-    expect(failingSides(commented, plain, plain, { untrackedCommentRanges: true })).toEqual(['reject']);
+    expect(failingSides(commented, plain, plain)).toEqual(['reject']);
+    expect(failingSides(commented, plain, plain, { untrackedCommentMarks: true })).toEqual([]);
+    expect(failingSides(commented, plain, commented, { untrackedCommentMarks: true })).toEqual(['accept']);
+    const bookmarked = p(bookmark('Clause_4', run('Old')), start, end, reference);
+    expect(failingSides(bookmarked, p(bookmark('Clause_4', run('Old'))), p(run('Old')), { untrackedCommentMarks: true })).toEqual(['reject', 'accept']);
   });
 });
 

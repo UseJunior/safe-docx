@@ -446,15 +446,11 @@ describe('publication gate: paragraph topology (#1027)', () => {
   // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.4
   // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.18
   // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.29
-  test('characterization: a deleted terminal hyperlink paragraph leaves an empty final paragraph on Accept', async () => {
-    // The #891 relocation does not move a terminal mark revision whose
-    // paragraph content sits in a hyperlink, so the final paragraph survives
-    // Accept empty. LibreOffice Accept All does the same. Follow-up, not
-    // fixed here; the topology check reads it as terminal residue.
+  test('a deleted terminal hyperlink paragraph leaves no paragraph on Accept (#2074)', async () => {
     const result = await compareDocumentsAtomizer(
       await buildDocxFromBodyXml(head + TERMINAL_LINK), await buildDocxFromBodyXml(head), OPTIONS);
     const xml = await (await DocxArchive.load(result.document)).getDocumentXml();
-    expect(extractRoundTripParagraphTopology(acceptAllChanges(xml))).toEqual(['Head', '']);
+    expect(extractRoundTripParagraphTopology(acceptAllChanges(xml))).toEqual(['Head']);
   });
 
   // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.32

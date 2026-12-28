@@ -46,10 +46,11 @@ export interface RevisionFidelityOptions {
    */
   checkAnchors?: boolean;
   /**
-   * Leave comment range markers out, for a comment deletion: they have no
-   * tracked form, so they are removed outright and reported separately.
+   * Leave a comment's marks out of the Reject All comparison, for a comment
+   * deletion: it is never tracked, so Reject All does not bring them back.
+   * Accept All must still have the marks that the plain copy has.
    */
-  untrackedCommentRanges?: boolean;
+  untrackedCommentMarks?: boolean;
   normalizeText?: (text: string) => string;
   /** Fixed existing stories for edits whose separately reported package lifecycle is untracked. */
   storyPaths?: readonly string[];
@@ -138,8 +139,8 @@ function snapshot(parts: RevisionFidelityParts, side: RevisionFidelitySide, opti
       const name = el.getAttributeNS(W, 'name') ?? '';
       return isSessionBookmarkName(name) ? undefined : `bookmark:${name}`;
     }
-    const isRange = ['commentRangeStart', 'commentRangeEnd'].includes(el.localName);
-    if (isRange ? options.untrackedCommentRanges : el.localName !== 'commentReference') return undefined;
+    if (!['commentRangeStart', 'commentRangeEnd', 'commentReference'].includes(el.localName)) return undefined;
+    if (options.untrackedCommentMarks && side === 'reject') return undefined;
     const doc = el.ownerDocument!;
     let referenced = referencedComments.get(doc);
     if (!referenced) {
@@ -170,6 +171,18 @@ function snapshot(parts: RevisionFidelityParts, side: RevisionFidelitySide, opti
     relationshipCache.set(owner, result);
     return result;
   };
+  /**
+   * What a relationship leads to: an external address, the content of another
+   * part, or a place in the same document. `Target="#name"` is such a place,
+   * not a path (#2062), so it is compared as written and never resolved.
+   *
+   * @conformance-gap ECMA-376 edition 5, Part 2 § 6.5.3.4 — an internal target that starts with "#" is read as a bookmark name instead of being refused
+   */
+  const relationshipIdentity = (owner: string, rel: Relationship): unknown => {
+    if (rel.external) return [rel.type, rel.target];
+    if (rel.target.startsWith('#')) return [rel.type, 'same-document', rel.target];
+    return [rel.type, asset(normalizeOpcRelationshipTarget({ ownerPart: owner, target: rel.target }).target)];
+  };
   let assetVisits = 0;
   const asset = (path: string): unknown => {
     if (activeAssets.has(path)) throw new ProjectionError(path, 'cyclic asset relationships');
@@ -180,8 +193,6 @@ function snapshot(parts: RevisionFidelityParts, side: RevisionFidelitySide, opti
     if (activeAssets.size >= 128 || ++assetVisits > 10000) throw new ProjectionError(path, 'asset graph exceeds validation budget');
     activeAssets.add(path);
     const rels = relationships(path);
-    const identity = (rel: Relationship): unknown => [rel.type, rel.external ? rel.target
-      : asset(normalizeOpcRelationshipTarget({ownerPart:path,target:rel.target}).target)];
     const canonical = (node: Node): unknown => {
       if (node.nodeType === 3 || node.nodeType === 4) return node.nodeValue;
       if (node.nodeType !== 1) return null;
@@ -189,7 +200,7 @@ function snapshot(parts: RevisionFidelityParts, side: RevisionFidelitySide, opti
       const attrs = Array.from(el.attributes).filter(a => a.namespaceURI !== 'http://www.w3.org/2000/xmlns/').map(a => {
         const reference = a.namespaceURI === R ||
           (a.namespaceURI === 'urn:schemas-microsoft-com:office:office' && a.localName === 'relid');
-        const value = reference ? (rels.has(a.value) ? identity(rels.get(a.value)!) : ['missing-relationship']) : a.value;
+        const value = reference ? (rels.has(a.value) ? relationshipIdentity(path, rels.get(a.value)!) : ['missing-relationship']) : a.value;
         return [`${a.namespaceURI ?? ''}:${a.localName}`, value];
       }).sort((a,b) => compareCodeUnits(String(a[0]), String(b[0])));
       const hasElements = elements(el).length > 0;
@@ -198,7 +209,7 @@ function snapshot(parts: RevisionFidelityParts, side: RevisionFidelitySide, opti
     };
     const value = hash(JSON.stringify([
       canonical(parseXml(parts[path]!).documentElement),
-      [...rels.values()].map(identity).map(v => JSON.stringify(v)).sort(),
+      [...rels.values()].map(rel => relationshipIdentity(path, rel)).map(v => JSON.stringify(v)).sort(),
     ]));
     activeAssets.delete(path);
     assetCache.set(path, value);
@@ -212,7 +223,7 @@ function snapshot(parts: RevisionFidelityParts, side: RevisionFidelitySide, opti
         (a.namespaceURI === 'urn:schemas-microsoft-com:office:office' && a.localName === 'relid'))
       .map(a => {
         const rel = rels.get(a.value);
-        return !rel ? ['missing-relationship'] : [rel.type, rel.external ? rel.target : asset(normalizeOpcRelationshipTarget({ownerPart:owner,target:rel.target}).target)];
+        return !rel ? ['missing-relationship'] : relationshipIdentity(owner, rel);
       }));
     return [...new Set(values.map(v => JSON.stringify(v)))].sort();
   };

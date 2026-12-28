@@ -121,6 +121,75 @@ describe('comments — edge cases and branch coverage', () => {
       await expect(addTrackedRangeComments(paragraphPropertyRevision, params)).rejects.toThrow('property container');
     },
   );
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test.each([
+    ['with a date', ' w:date="2026-09-20T00:00:00Z"', '2026-09-20T00:00:00Z'],
+    ['without a date', '', null],
+  ])('inserts the comment reference with the inserted paragraph it ends in, %s', async (_, date, expectedDate) => {
+    const inserted = (text: string, id: number) =>
+      `<w:p><w:pPr><w:rPr><w:ins w:id="${id}" w:author="Editor"${date}/></w:rPr></w:pPr>`
+      + `<w:ins w:id="${id + 1}" w:author="Editor"${date}><w:r><w:t>${text}</w:t></w:r></w:ins></w:p>`;
+    const buffer = await makeDocxBuffer(`<w:p><w:r><w:t>Kept.</w:t></w:r></w:p>${inserted('One.', 40)}${inserted('Two.', 42)}`);
+    const comment = {
+      startRevision: { type: 'ins' as const, id: '41' },
+      endRevision: { type: 'ins' as const, id: '43' },
+      author: 'Reviewer',
+      initials: 'R',
+      date: '2026-09-21T00:00:00.000Z',
+    };
+    const zip = await loadZip(await addTrackedRangeComments(buffer, [{ ...comment, text: 'First' }, { ...comment, text: 'Second' }]));
+    const doc = parseXml(await zip.readText('word/document.xml'));
+    const wrappers = Array.from(doc.getElementsByTagNameNS(W_NS, 'commentReference'))
+      .map((reference) => reference.parentNode!.parentNode as Element);
+    expect(wrappers.map((wrapper) => [
+      wrapper.localName, wrapper.getAttribute('w:author'), wrapper.getAttributeNS(W_NS, 'date') || null,
+    ])).toEqual([['ins', 'Editor', expectedDate], ['ins', 'Editor', expectedDate]]);
+  });
+
+  const rangeCommentOn = async (bodyXml: string, id: string, extraFiles?: Record<string, string>) => {
+    const revision = { type: 'ins' as const, id };
+    const zip = await loadZip(await addTrackedRangeComments(await makeDocxBuffer(bodyXml, extraFiles), [{
+      startRevision: revision, endRevision: revision, author: 'Reviewer', initials: 'R', date: '2026-09-21T00:00:00.000Z', text: 'Why',
+    }]));
+    const doc = parseXml(await zip.readText('word/document.xml'));
+    const run = doc.getElementsByTagNameNS(W_NS, 'commentReference')[0]!.parentNode as Element;
+    return { doc, holder: run.parentNode as Element };
+  };
+  const mark = '<w:pPr><w:rPr><w:ins w:id="40" w:author="Editor"/></w:rPr></w:pPr>';
+
+  test('numbers the inserted reference apart from the changes in other parts', async () => {
+    const { holder } = await rangeCommentOn(
+      `<w:p>${mark}<w:ins w:id="41" w:author="Editor"><w:r><w:t>New.</w:t></w:r></w:ins></w:p>`, '41', {
+        'word/footnotes.xml': `<w:footnotes xmlns:w="${W_NS}"><w:footnote w:id="2"><w:p><w:ins w:id="42" w:author="Editor"><w:r><w:t>Note</w:t></w:r></w:ins></w:p></w:footnote></w:footnotes>`,
+        'word/styles.xml': `<w:styles xmlns:w="${W_NS}"><w:style w:type="paragraph" w:styleId="A"><w:rPr><w:b/><w:rPrChange w:id="43" w:author="Editor"><w:rPr/></w:rPrChange></w:rPr></w:style></w:styles>`,
+      },
+    );
+    expect([holder.localName, holder.getAttribute('w:id')]).toEqual(['ins', '44']);
+  });
+
+  test('does not track the reference in a paragraph that was split off and keeps text', async () => {
+    const { holder } = await rangeCommentOn(
+      `<w:p>${mark}<w:r><w:t>Kept </w:t></w:r><w:ins w:id="41" w:author="Editor"><w:r><w:t>added.</w:t></w:r></w:ins></w:p><w:p/>`, '41',
+    );
+    expect(holder.localName).toBe('p');
+  });
+
+  test('does not put an insertion into the insertion that already holds the reference', async () => {
+    const { doc, holder } = await rangeCommentOn(
+      `<w:p>${mark}<w:ins w:id="41" w:author="Editor"><w:ins w:id="42" w:author="Other"><w:r><w:t>New.</w:t></w:r></w:ins></w:ins></w:p>`, '42',
+    );
+    expect(holder.getAttribute('w:id')).toBe('41');
+    expect(doc.getElementsByTagNameNS(W_NS, 'ins')).toHaveLength(3);
+  });
+
+  test('takes a paragraph with an inserted text box as inserted as a whole', async () => {
+    const { holder } = await rangeCommentOn(
+      `<w:p>${mark}<w:ins w:id="41" w:author="Editor"><w:r><w:pict><w:txbxContent><w:p><w:r><w:t>Box</w:t></w:r></w:p></w:txbxContent></w:pict></w:r></w:ins></w:p>`, '41',
+    );
+    expect(holder.localName).toBe('ins');
+  });
+
   describe('updateCommentBody', () => {
     test('updates only the selected comment body while preserving metadata and unrelated XML', async () => {
       const commentsXml =
@@ -1481,83 +1550,26 @@ describe('comments — edge cases and branch coverage', () => {
       }
     });
 
-    test('deleteComment wraps the removed commentReference run in w:del while range markers are still removed', async () => {
-      let trackedZip: DocxZip;
-      let trackedDoc: Document;
-      let trackedParagraph: Element;
-      let controlZip: DocxZip;
-      let controlDoc: Document;
-      let controlParagraph: Element;
-      let trackedCommentsXml: string;
-      let trackedCommentsExtendedXml: string;
-      let trackedPeopleXml: string;
-      let controlCommentsXml: string;
-      let controlCommentsExtendedXml: string;
-      let controlPeopleXml: string;
-
-      const ctx = createRevisionContext({
-        author: 'SafeDocX AI',
-        date: '2026-05-03T14:15:16Z',
-        idState: createRevisionIdState(),
-      });
-
-      {
-        ({ zip: trackedZip, doc: trackedDoc, p: trackedParagraph } = await setupWithComment());
-        ({ zip: controlZip, doc: controlDoc, p: controlParagraph } = await setupWithComment());
-
+    // Word cannot open a document whose tracked deletion holds the mark of a comment that is gone (#2085).
+    test('deleteComment with a revision context gives the same package as without one', async () => {
+      const [tracked, control] = [await setupWithComment(), await setupWithComment()];
+      for (const { doc, zip, p } of [tracked, control]) {
         await withDeterministicMetadata([0.222222222], async () => {
-          await addComment(controlDoc, controlZip, {
-            paragraphEl: controlParagraph,
-            start: 0,
-            end: 5,
-            author: 'Reviewer',
-            text: 'Delete me',
-          });
-        });
-
-        await withDeterministicMetadata([0.222222222], async () => {
-          await addComment(trackedDoc, trackedZip, {
-            paragraphEl: trackedParagraph,
-            start: 0,
-            end: 5,
-            author: 'Reviewer',
-            text: 'Delete me',
-          });
+          await addComment(doc, zip, { paragraphEl: p, start: 0, end: 5, author: 'Reviewer', text: 'Delete me' });
         });
       }
+      await deleteComment(tracked.doc, tracked.zip, { commentId: 0 }, createRevisionContext({ author: 'SafeDocX AI', idState: createRevisionIdState() }));
+      await deleteComment(control.doc, control.zip, { commentId: 0 });
 
-      await deleteComment(controlDoc, controlZip, { commentId: 0 });
-      await deleteComment(trackedDoc, trackedZip, { commentId: 0 }, ctx);
-
-      trackedCommentsXml = await trackedZip.readText('word/comments.xml');
-      trackedCommentsExtendedXml = await trackedZip.readText('word/commentsExtended.xml');
-      trackedPeopleXml = await trackedZip.readText('word/people.xml');
-      controlCommentsXml = await controlZip.readText('word/comments.xml');
-      controlCommentsExtendedXml = await controlZip.readText('word/commentsExtended.xml');
-      controlPeopleXml = await controlZip.readText('word/people.xml');
-
-      {
-        expect(trackedParagraph.getElementsByTagNameNS(W_NS, W.commentRangeStart)).toHaveLength(0);
-        expect(trackedParagraph.getElementsByTagNameNS(W_NS, W.commentRangeEnd)).toHaveLength(0);
-        expect(directChildElementNames(trackedParagraph)).toEqual(['r', 'del', 'r']);
-
-        const deletion = trackedParagraph.getElementsByTagNameNS(W_NS, 'del').item(0) as Element;
-        expect(deletion).toBeTruthy();
-        expect(deletion.parentNode).toBe(trackedParagraph);
-        expect(deletion.getAttribute('w:id')).toBe('1');
-        expect(deletion.getAttribute('w:author')).toBe('SafeDocX AI');
-        expect(deletion.getAttribute('w:date')).toBe('2026-05-03T14:15:16Z');
-        expect(deletion.getElementsByTagNameNS(W_NS, W.r)).toHaveLength(1);
-        expect(deletion.getElementsByTagNameNS(W_NS, W.commentReference)).toHaveLength(1);
-        expect(deletion.getElementsByTagNameNS(W_NS, 'delText')).toHaveLength(0);
-
-        expect(trackedCommentsXml).toBe(controlCommentsXml);
-        expect(trackedCommentsExtendedXml).toBe(controlCommentsExtendedXml);
-        expect(trackedPeopleXml).toBe(controlPeopleXml);
+      expect(serializeXml(tracked.doc)).toBe(serializeXml(control.doc));
+      expect(serializeXml(tracked.doc)).not.toMatch(/w:(comment|del)/);
+      for (const part of ['word/comments.xml', 'word/commentsExtended.xml', 'word/people.xml']) {
+        expect(await tracked.zip.readText(part), part).toBe(await control.zip.readText(part));
       }
     });
 
-    test('addCommentReply accepts ctx but leaves the document body untouched while side-part writes stay identical', async () => {
+    // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
+    test('addCommentReply tracks its reference with ctx while side-part writes stay identical', async () => {
       let trackedZip: DocxZip;
       let trackedDoc: Document;
       let trackedParagraph: Element;
@@ -1634,10 +1646,13 @@ describe('comments — edge cases and branch coverage', () => {
         controlPeopleXml = await controlZip.readText('word/people.xml');
       }
 
-      expect(trackedBodyAfterReply).toBe(trackedBodyBeforeReply);
-      expect(trackedBodyAfterReply).toBe(controlBodyAfterReply);
-      expect(trackedDoc.getElementsByTagNameNS(W_NS, 'ins')).toHaveLength(0);
+      const insertions = trackedDoc.getElementsByTagNameNS(W_NS, 'ins');
+      expect(insertions).toHaveLength(1);
       expect(trackedDoc.getElementsByTagNameNS(W_NS, 'del')).toHaveLength(0);
+      const [insertionXml, runXml] = trackedBodyAfterReply.match(/<w:ins\b[^>]*>(.*?)<\/w:ins>/u)!;
+      expect(runXml).toContain('<w:commentReference w:id="1"/>');
+      expect(trackedBodyAfterReply.replace(insertionXml, '')).toBe(trackedBodyBeforeReply);
+      expect(controlBodyAfterReply).toBe(trackedBodyAfterReply.replace(insertionXml, runXml!));
 
       expect(trackedCommentsXml).toBe(controlCommentsXml);
       expect(trackedCommentsExtendedXml).toBe(controlCommentsExtendedXml);
@@ -1927,7 +1942,8 @@ describe('comments — edge cases and branch coverage', () => {
         expect(bodyAfterAdd).toContain('<w:commentReference');
         expect(bodyAfterAdd).not.toContain('<w:ins');
         expect(bodyAfterAdd).not.toContain('<w:del');
-        expect(bodyAfterReply).toBe(bodyAfterAdd);
+        expect(bodyAfterReply.match(/<w:commentReference /gu)).toHaveLength(2);
+        expect(bodyAfterReply).not.toContain('<w:ins');
         expect(directChildElementNames(paragraph)).toEqual(['r', 'r']);
         expect(paragraph.getElementsByTagNameNS(W_NS, W.commentRangeStart)).toHaveLength(0);
         expect(paragraph.getElementsByTagNameNS(W_NS, W.commentRangeEnd)).toHaveLength(0);
@@ -1993,114 +2009,18 @@ describe('comments — edge cases and branch coverage', () => {
       },
     );
 
-    test('allocates distinct revision IDs across tracked addComment and deleteComment operations sharing one context', async () => {
-      let zip: DocxZip;
-      let doc: Document;
-      let firstParagraph: Element;
-      let secondParagraph: Element;
-      let emittedIds: number[];
-
-      const ctx = createRevisionContext({
-        author: 'SafeDocX AI',
-        date: '2026-05-03T14:15:16Z',
-        idState: createRevisionIdState(),
+    test('deleting a comment whose insertion is still tracked leaves nothing of it', async () => {
+      const { zip, doc, p } = await setupWithComment();
+      const text = p.textContent;
+      const ctx = createRevisionContext({ author: 'SafeDocX AI', idState: createRevisionIdState() });
+      await withDeterministicMetadata([0.222222222], async () => {
+        await addComment(doc, zip, { paragraphEl: p, start: 0, end: 5, author: 'Reviewer', text: 'Comment that will be deleted' }, ctx);
       });
+      expect(p.getElementsByTagNameNS(W_NS, 'ins')).toHaveLength(1);
 
-      {
-        ({ zip, doc } = await setupWithComment(
-          '<w:p><w:r><w:t>Alpha</w:t></w:r></w:p><w:p><w:r><w:t>Beta</w:t></w:r></w:p>',
-        ));
-        firstParagraph = doc.getElementsByTagNameNS(W_NS, W.p).item(0) as Element;
-        secondParagraph = doc.getElementsByTagNameNS(W_NS, W.p).item(1) as Element;
-
-        await withDeterministicMetadata([0.777777777], async () => {
-          await addComment(doc, zip, {
-            paragraphEl: firstParagraph,
-            start: 0,
-            end: 5,
-            author: 'Root',
-            text: 'Delete this one',
-          });
-        });
-      }
-
-      {
-        await withDeterministicMetadata([0.888888888], async () => {
-          await addComment(doc, zip, {
-            paragraphEl: secondParagraph,
-            start: 0,
-            end: 4,
-            author: 'Reviewer',
-            text: 'Keep this tracked comment',
-          }, ctx);
-        });
-
-        await deleteComment(doc, zip, { commentId: 0 }, ctx);
-
-        emittedIds = [
-          ...Array.from(doc.getElementsByTagNameNS(W_NS, 'ins')),
-          ...Array.from(doc.getElementsByTagNameNS(W_NS, 'del')),
-        ].map((element) => Number((element as Element).getAttribute('w:id')));
-      }
-
-      expect(emittedIds.slice().sort((left, right) => left - right)).toEqual([1, 2]);
-      expect(new Set(emittedIds).size).toBe(2);
-    });
-
-    test('tracked deleteComment of a tracked addComment yields nested w:ins > w:del around the reference run', async () => {
-      let zip: DocxZip;
-      let doc: Document;
-      let p: Element;
-      let nestedDeletion: Element;
-
-      const ctx = createRevisionContext({
-        author: 'SafeDocX AI',
-        date: '2026-05-03T14:15:16Z',
-        idState: createRevisionIdState(),
-      });
-
-      {
-        ({ zip, doc, p } = await setupWithComment());
-
-        await withDeterministicMetadata([0.222222222], async () => {
-          await addComment(doc, zip, {
-            paragraphEl: p,
-            start: 0,
-            end: 5,
-            author: 'Reviewer',
-            text: 'Comment that will be deleted',
-          }, ctx);
-        });
-
-        // Confirm precondition: reference run is currently inside <w:ins>
-        const insertion = p.getElementsByTagNameNS(W_NS, 'ins').item(0) as Element | null;
-        expect(insertion).toBeTruthy();
-        expect(insertion!.getElementsByTagNameNS(W_NS, W.commentReference)).toHaveLength(1);
-      }
-
-      {
-        await deleteComment(doc, zip, { commentId: 0 }, ctx);
-
-        const deletions = p.getElementsByTagNameNS(W_NS, 'del');
-        expect(deletions).toHaveLength(1);
-        nestedDeletion = deletions.item(0) as Element;
-      }
-
-      {
-        const parentIns = nestedDeletion.parentNode as Element;
-        expect(parentIns).toBeTruthy();
-        expect(parentIns.namespaceURI).toBe(W_NS);
-        expect(parentIns.localName).toBe('ins');
-
-        // The reference run is preserved inside <w:del> (not removed).
-        const runs = nestedDeletion.getElementsByTagNameNS(W_NS, W.r);
-        expect(runs).toHaveLength(1);
-        expect(runs.item(0)!.getElementsByTagNameNS(W_NS, W.commentReference)).toHaveLength(1);
-
-        // commentRangeStart / commentRangeEnd are still removed entirely.
-        expect(p.getElementsByTagNameNS(W_NS, W.commentRangeStart)).toHaveLength(0);
-        expect(p.getElementsByTagNameNS(W_NS, W.commentRangeEnd)).toHaveLength(0);
-      }
+      await deleteComment(doc, zip, { commentId: 0 }, ctx);
+      expect(p.textContent).toBe(text);
+      expect(serializeXml(doc)).not.toMatch(/<w:(comment|ins|del)/);
     });
 
     test('addComment with ctx wraps the reference run on an empty paragraph (no-runs branch)', async () => {

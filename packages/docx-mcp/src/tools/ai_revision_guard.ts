@@ -143,8 +143,8 @@ export type SessionEditOptions = {
   insertedText?: string;
   /** A package operation explicitly reports its header/footer writes as untracked. */
   untrackedStoryBindings?: boolean;
-  /** A comment deletion reports the range markers it removes as untracked. */
-  untrackedCommentRanges?: boolean;
+  /** A comment deletion reports the marks it removes as untracked. */
+  untrackedCommentMarks?: boolean;
 };
 
 /**
@@ -188,7 +188,7 @@ export async function applySessionEdit<T>(
       // set_header_footer reports story creation, retargeting and rewrites
       // separately because those package mutations have no revision encoding.
       storyPaths: options.untrackedStoryBindings ? [] : undefined,
-      untrackedCommentRanges: options.untrackedCommentRanges,
+      untrackedCommentMarks: options.untrackedCommentMarks,
     });
   } catch (error) {
     if (!(error instanceof RevisionFidelityViolation)) throw error;

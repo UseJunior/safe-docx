@@ -17,9 +17,11 @@ import {
   disambiguateOriginalBookmarkIds,
   renameBookmarkTargetsInXml,
   renameOriginalBookmarkTargetsAcrossWordParts,
+  writeBookmarkLinksAsAnchors,
 } from './bookmarkProjectionCompatibility.js';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 
 function instruction(documentXml: string): string {
   const document = parseXml(documentXml);
@@ -210,5 +212,44 @@ describe('original-side bookmark target compatibility', () => {
     });
     expect(await archive.getDocumentXml()).toContain('w:name="_safe_docx_original_1"');
     expect(instruction(header ?? '')).toBe(' REF _safe_docx_original_1 ');
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.16.22
+  test('renames the bookmark in a relationship and leaves every other target alone', async () => {
+    const archive = await DocxArchive.load(await buildDocxFromBodyXml('<w:p/>'));
+    archive.setFile('word/_rels/header1.xml.rels', relationshipsXml);
+    archive.setFile('word/_rels/header2.xml.rels', relationshipsXml.replace('#SharedTarget', '#Unrelated'));
+    const result = await renameOriginalBookmarkTargetsAcrossWordParts(archive, new Map([['SharedTarget', '_safe_docx_original_1']]));
+    expect(result).toEqual({ renamedBookmarks: 0, rewrittenFields: 0, rewrittenHyperlinks: 1 });
+    expect(targets((await archive.getFile('word/_rels/header1.xml.rels'))!)).toEqual(
+      ['#_safe_docx_original_1', '#Other', 'https://example.com/#SharedTarget', '#NoId', null]);
+    expect(await archive.getFile('word/_rels/header2.xml.rels')).toBe(relationshipsXml.replace('#SharedTarget', '#Unrelated'));
+  });
+});
+
+const relationshipsXml = '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+  + ['Id="rId1" Target="#SharedTarget"', 'Id="rId2" Target="#Other"', 'Id="rId3" Target="https://example.com/#SharedTarget" TargetMode="External"', 'Target="#NoId"', 'Id="rId5"']
+    .map((attributes) => `<Relationship ${attributes}/>`).join('') + '</Relationships>';
+
+function targets(xml: string): (string | null)[] {
+  return Array.from(parseXml(xml).getElementsByTagNameNS('*', 'Relationship')).map((relationship) => relationship.getAttribute('Target'));
+}
+
+// @conformance ECMA-376 edition 5, Part 1 § 17.16.22
+describe('writeBookmarkLinksAsAnchors', () => {
+  const story = (...links: string[]) =>
+    `<w:hdr xmlns:w="${W_NS}" xmlns:r="${R_NS}"><w:p>${links.map((attributes) => `<w:hyperlink ${attributes}/>`).join('')}</w:p></w:hdr>`;
+
+  test('writes the bookmark of a relationship as the anchor of its link', () => {
+    const written = parseXml(writeBookmarkLinksAsAnchors(story('r:id="rId1"', 'r:id="rId3"', 'r:id="rId2" w:anchor="Own"', 'w:anchor="Plain"'), relationshipsXml));
+    expect(Array.from(written.getElementsByTagName('w:hyperlink')).map((link) => [link.getAttribute('r:id') || null, link.getAttribute('w:anchor') || null])).toEqual([
+      [null, 'SharedTarget'], ['rId3', null], ['rId2', 'Own'], [null, 'Plain'],
+    ]);
+  });
+
+  test('returns the story as it is when no link leads to a bookmark', () => {
+    const external = story('r:id="rId3"');
+    expect(writeBookmarkLinksAsAnchors(external, relationshipsXml)).toBe(external);
+    expect(writeBookmarkLinksAsAnchors(external, undefined)).toBe(external);
   });
 });

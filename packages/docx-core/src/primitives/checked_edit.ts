@@ -32,7 +32,7 @@ export async function applyCheckedEdit<T>(
   doc: DocxDocument,
   ctx: RevisionContext,
   edit: DocumentEdit<T>,
-  options: Pick<RevisionFidelityOptions, 'enabled' | 'storyPaths' | 'untrackedCommentRanges'> = {},
+  options: Pick<RevisionFidelityOptions, 'enabled' | 'storyPaths' | 'untrackedCommentMarks'> = {},
 ): Promise<CheckedEdit<T>> {
   const tracked = doc.fork();
   const trackedCtx: RevisionContext = { ...ctx, idState: structuredClone(ctx.idState) };

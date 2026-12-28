@@ -122,8 +122,8 @@ const VISIBLE_INLINE_CONTENT = /<(?:w:r|w:fldSimple|w:smartTag|w:sdt|w:customXml
 /**
  * Unwrap `w:hyperlink` elements with no run-level content. Projecting a
  * redline where both a link's text and its target changed leaves the old (or
- * new) hyperlink with nothing in it; the comparison's acceptor drops it,
- * docx-core's keeps an empty element. An empty hyperlink shows nothing and
+ * new) hyperlink with nothing in it. The comparison's acceptor drops it, and
+ * docx-core's does unless the link was empty before. An empty hyperlink shows nothing and
  * contributes no text, so the proof treats both as equal. Bookmarks or other
  * markers inside are kept (unwrapped), not deleted.
  */

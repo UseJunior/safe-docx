@@ -243,9 +243,10 @@ describe('OpenSpec traceability: add-comment-delete-tool', () => {
 describe('delete_comment in a tracked session', () => {
   registerCleanup();
 
-  // Reject All cannot bring back the range markers of a comment the file
-  // already held, and the edit check compares them for every other tool.
+  // Reject All does not bring back the marks of a comment the file already
+  // held, and the edit check compares them for every other tool.
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.4
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
   test('deletes a comment on a range of text that was already in the file', async () => {
     const opened = await openSession(['Alpha beta gamma'], { mgr: createTestSessionManager({ defaultAiAuthor: null }) });
     assertSuccess(await addComment(opened.mgr, {

@@ -333,7 +333,7 @@ export async function buildSyntheticDocx(opts: SyntheticDocxOptions): Promise<Bu
         `</w15:commentsEx>`;
       zip.file('word/commentsExtended.xml', commentsExtendedXml);
       contentTypeParts.push(
-        `<Override PartName="/word/commentsExtended.xml" ContentType="application/vnd.ms-word.commentsExtended+xml"/>`
+        `<Override PartName="/word/commentsExtended.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.commentsExtended+xml"/>`
       );
       rIdCounter++;
       docRelEntries.push(
@@ -356,7 +356,7 @@ export async function buildSyntheticDocx(opts: SyntheticDocxOptions): Promise<Bu
         `</w15:people>`;
       zip.file('word/people.xml', peopleXml);
       contentTypeParts.push(
-        `<Override PartName="/word/people.xml" ContentType="application/vnd.ms-word.people+xml"/>`
+        `<Override PartName="/word/people.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.people+xml"/>`
       );
       rIdCounter++;
       docRelEntries.push(
