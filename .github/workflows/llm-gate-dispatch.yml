@@ -4,7 +4,7 @@ name: LLM Gate Central Dispatch
 # pull request (when it opens, or when a draft is marked ready) and not on each
 # push. To run it again on the current head, add the `llm-gate/rerun` label
 # (remove it first if it is already there) or run this workflow by hand with
-# the pull request number.
+# the pull request number. The label does nothing on a draft; the manual run does.
 on:
   pull_request:
     types: [opened, ready_for_review, labeled, unlabeled]
@@ -21,7 +21,14 @@ permissions:
 
 concurrency:
   group: central-llm-gate-${{ github.event.pull_request.number || inputs.pr_number }}
-  cancel-in-progress: true
+  # A label event for an unrelated label starts a run whose job is skipped.
+  # It must not cancel the one gate run that is still dispatching.
+  cancel-in-progress: >-
+    ${{
+      (github.event.action != 'labeled' && github.event.action != 'unlabeled') ||
+      github.event.label.name == 'llm-gate/override' ||
+      github.event.label.name == 'llm-gate/rerun'
+    }}
 
 jobs:
   dispatch:
