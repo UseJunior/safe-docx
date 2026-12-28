@@ -29,7 +29,7 @@ export default [
   },
   {
     q: 'Does it need LibreOffice or Microsoft Word installed?',
-    a: 'No. Safe DOCX is pure TypeScript with zero native dependencies. It runs anywhere JavaScript runs — Node.js, Cloudflare Workers, Vercel Edge, Lambda, or any V8 isolate.',
+    a: 'No. Safe DOCX is pure TypeScript with zero native dependencies. It runs anywhere JavaScript runs — Node.js (20.16 or later), Cloudflare Workers, Vercel Edge, Lambda, or any V8 isolate.',
   },
   {
     q: 'How do I know it works correctly?',

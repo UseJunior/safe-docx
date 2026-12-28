@@ -72,7 +72,7 @@ Parameters and behavior for each tool are in the [tool reference](https://github
 
 ## Compare Documents From Code
 
-`@usejunior/safe-docx/compare` compares two DOCX files without starting the server. It is an ES module. The package requires Node.js 20.16 or later; on Node 22 use 22.3 or later. On Node 21, on Node 22 before 22.3 and on unsupported older versions the comparison runs, but `timeBudgetMs` has no effect and the limit on XML nesting depth is not applied.
+`@usejunior/safe-docx/compare` compares two DOCX files without starting the server. It is an ES module. The package requires Node.js 20.16 or later; on Node 22 use 22.3 or later. On Node 21 and on Node 22 before 22.3 the comparison runs, but `timeBudgetMs` is not enforced and the limit on XML nesting depth is not applied.
 
 ```js
 import { readFile, writeFile } from 'node:fs/promises';
