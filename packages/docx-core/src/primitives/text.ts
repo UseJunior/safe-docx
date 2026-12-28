@@ -7,9 +7,10 @@ import {
   prepareElementForDeletion,
   type RevisionContext,
 } from '../revisions/emit.js';
+import { bookmarkMarkersById, rescueBookmarksFromUnmergedEmptyParagraph } from './bookmark_rescue.js';
 import { buildParagraphIndex } from './paragraph-index.js';
 import { hyperlinksWithContent, removeEmptiedHyperlinks } from './emptied_hyperlinks.js';
-import { RANGE_MARKUP_BLOCK_SIBLING_LOCALS, canSafelyRemoveEmptyParagraph } from './paragraph_structure.js';
+import { RANGE_MARKUP_BLOCK_SIBLING_LOCALS, findFollowingSiblingParagraph, canSafelyRemoveEmptyParagraph } from './paragraph_structure.js';
 import { runContentVisibleLength } from './run_content_visible_text.js';
 import { SYM_LOCAL_NAME } from './symbol_run_content.js';
 import { compareCodeUnits } from './code_unit_order.js';
@@ -957,18 +958,57 @@ export function trackParagraphContentDeletion(p: Element, ctx: RevisionContext):
 }
 
 /**
- * Move the ends of ranges that go on outside a paragraph to just before it, so
- * a bookmark that starts here and ends later survives the paragraph's removal,
- * as it does when Accept All merges the paragraph away.
+ * Range ends that an earlier deletion moved into the paragraph they are in now.
+ * A bookmark within one deleted paragraph goes with it, but Accept All keeps
+ * one that covered several, as an empty bookmark in the text that is left
+ * (#1019). Once its ends have met in one paragraph, only this tells them apart.
+ */
+const carriedRangeMarkers = new WeakSet<Element>();
+
+/**
+ * Move the ends of ranges that go on outside a paragraph to where Accept All
+ * puts them when the paragraph goes, so a bookmark that starts here and ends
+ * later survives: to the start of the next paragraph, or, when none follows,
+ * where the bookmark rescue puts them. The end of another kind of range then
+ * stays where the paragraph was.
  */
 function keepSpanningRangeMarkers(p: Element): void {
-  const markers = Array.from(p.getElementsByTagNameNS(OOXML.W_NS, '*'))
-    .filter((el) => RANGE_MARKUP_BLOCK_SIBLING_LOCALS.has(el.localName) && el.localName !== 'proofErr');
   const partnerOf = (name: string): string => name.endsWith('Start') ? name.replace(/Start$/, 'End') : name.replace(/End$/, 'Start');
   const key = (el: Element, name: string): string => `${name}:${el.getAttributeNS(OOXML.W_NS, 'id')}`;
-  const inside = new Set(markers.map((el) => key(el, el.localName)));
-  for (const marker of markers) {
-    if (!inside.has(key(marker, partnerOf(marker.localName)))) p.parentNode?.insertBefore(marker, p);
+  const markers = Array.from(p.getElementsByTagNameNS(OOXML.W_NS, '*'))
+    .filter((el) => RANGE_MARKUP_BLOCK_SIBLING_LOCALS.has(el.localName) && el.localName !== 'proofErr');
+  const inside = new Map(markers.map((el) => [key(el, el.localName), el]));
+  const spanning = markers.filter((el) => {
+    const partner = inside.get(key(el, partnerOf(el.localName)));
+    return !partner || carriedRangeMarkers.has(el) || carriedRangeMarkers.has(partner);
+  });
+  if (spanning.length === 0) return;
+  for (const marker of spanning) carriedRangeMarkers.add(marker);
+
+  const next = findFollowingSiblingParagraph(p);
+  if (!next) {
+    for (const marker of markers) marker.parentNode!.removeChild(marker);
+    for (const marker of spanning) p.appendChild(marker);
+    // Not ownerDocument.documentElement: in a forked document that is not always the tree this paragraph is in.
+    let root = p;
+    while (root.parentNode?.nodeType === 1) root = root.parentNode as Element;
+    rescueBookmarksFromUnmergedEmptyParagraph(root, p, bookmarkMarkersById(root));
+    for (const marker of spanning) {
+      if (marker.parentNode === p && !marker.localName.startsWith('bookmark')) p.parentNode!.insertBefore(marker, p);
+    }
+    return;
+  }
+
+  const between = new Set<string>();
+  for (let node = p.nextSibling; node && node !== next; node = node.nextSibling) {
+    if (node.nodeType === 1) between.add(key(node as Element, (node as Element).localName));
+  }
+  const pPr = getDirectChild(next, W.pPr);
+  const start = pPr ? pPr.nextSibling : next.firstChild;
+  for (const marker of spanning) {
+    // A range that ends between the two paragraphs stays there: in the next one it would start after its end.
+    if (between.has(key(marker, partnerOf(marker.localName)))) p.parentNode!.insertBefore(marker, p);
+    else next.insertBefore(marker, start);
   }
 }
 

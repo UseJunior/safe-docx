@@ -37,6 +37,8 @@ describe('deleteParagraph', () => {
     ['a smart tag', p(`<w:smartTag w:uri="u" w:element="place">${r('Gone')}</w:smartTag>${r(' too')}`) + p(r('B')), 'removed'],
     ['a bookmark that ends later', p(`<w:bookmarkStart w:id="900" w:name="span"/>${r('Gone')}`) + p(`${r('B')}<w:bookmarkEnd w:id="900"/>`), 'removed'],
     ['a bookmark that starts earlier', p(`${r('Gone')}<w:bookmarkEnd w:id="900"/>`).replace('<w:p>', '<w:bookmarkStart w:id="900" w:name="span"/><w:p>') + p(r('B')), 'removed'],
+    ['a bookmark that ends after the table that follows', p(`<w:bookmarkStart w:id="900" w:name="span"/>${r('Gone')}`)
+      + `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol/></w:tblGrid><w:tr><w:tc>${p(r('Cell'))}</w:tc></w:tr></w:tbl>` + p(`${r('B')}<w:bookmarkEnd w:id="900"/>`), 'removed'],
     ['an equation, in a paragraph that stays', p(`${r('Gone')}${equation}`), 'emptied'],
     ['the end of a section', p(r('Gone'), '<w:pPr><w:sectPr/></w:pPr>') + p(r('B')), 'emptied'],
     ['the only paragraph of a cell', `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol/></w:tblGrid><w:tr><w:tc>${p(r('Gone'))}</w:tc></w:tr></w:tbl>${p(r('B'))}`, 'emptied'],

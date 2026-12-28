@@ -114,6 +114,24 @@ describe('compile writes tracked edits directly', () => {
     expect(deleted.some((deletion) => deletion.contains(kept[0]!))).toBe(false);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+  test.each<[string, string, string[]]>([
+    ['every paragraph it covers', p('B'), ['One', 'Two', 'Three']],
+    ['every paragraph it covers, at the end of the document', '', ['One', 'Two', 'Three']],
+    ['every paragraph it covers, last one first', p('B'), ['Three', 'Two', 'One']],
+    ['its first two paragraphs', p('B'), ['One', 'Two']],
+    ['its last paragraph, before a table', table(p('Cell')) + p('B'), ['Three']],
+  ])('deleting %s keeps a bookmark that covers three paragraphs', async (_name, tail, gone) => {
+    const body = p('A') + '<w:p><w:bookmarkStart w:id="900" w:name="span"/><w:r><w:t>One</w:t></w:r></w:p>' + p('Two')
+      + '<w:p><w:r><w:t>Three</w:t></w:r><w:bookmarkEnd w:id="900"/></w:p>' + tail;
+    const result = await edit(body, Object.fromEntries(gone.map((text) => [text, null])));
+    expect(result.certificate.passed).toBe(true);
+    const clean = (await readZipText(result.clean, 'word/document.xml'))!;
+    expect(clean.match(/w:name="span"/gu)).toHaveLength(1);
+    expect(clean.indexOf('w:name="span"')).toBeLessThan(clean.indexOf('<w:bookmarkEnd w:id="900"/>'));
+  });
+
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
   test('a deleted paragraph takes its equation with it', async () => {
     const equation = '<m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><m:r><m:t>x</m:t></m:r></m:oMath>';

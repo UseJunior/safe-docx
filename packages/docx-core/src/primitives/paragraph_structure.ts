@@ -35,6 +35,28 @@ export const RANGE_MARKUP_BLOCK_SIBLING_LOCALS: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Find the next sibling paragraph a paragraph-mark revision can merge into,
+ * skipping block-level range/annotation markers. Returns null when the next
+ * block is not a paragraph (table, sdt, sectPr, end of parent).
+ */
+export function findFollowingSiblingParagraph(p: Element): Element | null {
+  let sibling: Node | null = p.nextSibling;
+  while (sibling) {
+    if (sibling.nodeType === 1) {
+      if (isW(sibling, 'p')) return sibling;
+      const el = sibling as Element;
+      if (el.namespaceURI === W_NS && RANGE_MARKUP_BLOCK_SIBLING_LOCALS.has(el.localName ?? '')) {
+        sibling = sibling.nextSibling;
+        continue;
+      }
+      return null;
+    }
+    sibling = sibling.nextSibling;
+  }
+  return null;
+}
+
+/**
  * True iff removing an emptied paragraph keeps its parent structurally valid
  * for Word: the parent must retain at least one block element, must not end
  * on a w:tbl (a trailing table needs a following paragraph), and two tables
