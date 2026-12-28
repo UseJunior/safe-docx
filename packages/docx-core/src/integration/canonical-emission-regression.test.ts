@@ -431,7 +431,8 @@ describe('Canonical emission catalog', () => {
     expect(commentsXml).toContain('Comment body');
   });
 
-  test('Table B: comments.ts addCommentReply performs package mutation only with no body revision', async () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
+  test('Table A: comments.ts addCommentReply inserts a tracked reference beside its thread and nothing else in the body', async () => {
     let beforeDocumentXml: string;
     let afterDocumentXml: string;
     let commentsXml: string;
@@ -475,9 +476,10 @@ describe('Canonical emission catalog', () => {
       ]));
     }
 
-    expect(afterDocumentXml).toBe(beforeDocumentXml);
-    expect(afterDocumentXml).not.toContain('<w:ins');
-    expect(afterDocumentXml).not.toContain('<w:del');
+    const insertions = afterDocumentXml.match(/<w:ins\b(?:(?!<\/w:ins>).)*<\/w:ins>/gu) ?? [];
+    expect(insertions).toHaveLength(1);
+    expect(insertions[0]).toContain('<w:commentReference w:id="2"/>');
+    expect(afterDocumentXml.replace(insertions[0]!, '')).toBe(beforeDocumentXml);
     expect(commentsXml).toContain('Reply body');
     // Package-mutation half of the Table B contract — commentsExtended.xml
     // gets the threaded-reply linkage and people.xml gets the new author.

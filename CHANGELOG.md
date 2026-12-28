@@ -45,6 +45,15 @@ tools, you have nothing to change.
   in the new `noteSeparator` field (`UnrepresentedNoteSeparatorChange`).
   The MCP tool and the command-line tools print a warning for it. Before,
   nothing reported it. (#2014)
+- **Breaking change (TypeScript)** — `UnrepresentedChange.scope` in
+  `@usejunior/docx-compare` has another new value, `buildingBlock`. It is
+  for text that is stored in the document and can be inserted, such as an
+  AutoText entry, but that no page shows. If such text differs, it is now
+  listed in `unrepresentedChanges`, with the part, name and gallery of the
+  block in the new `buildingBlock` field, and the tools print a warning.
+  Before, nothing reported it. A block that only has a new name, or another
+  format, picture or comment, is not listed, nor is a placeholder of a
+  content control that was added, removed or renamed. (#2072)
 - **Breaking change (TypeScript)** — `UnrepresentedStyleChange.type` in
   `@usejunior/docx-compare` has a new value, `documentDefaults`. It is for
   changed default formatting, such as the default font size
@@ -68,7 +77,31 @@ tools, you have nothing to change.
   not before either. To repair a document that has such a mark, open it in
   SafeDocx, use `accept_ai_edits` with the author who deleted the comment and
   save it. `accept_changes` also repairs it, but accepts every other tracked
-  change too. Do not reject the changes first: that keeps the mark. (#2085)
+  change too. Rejecting the changes repairs it as well. (#2085, #2087)
+- Word now shows the comment replies that SafeDocx adds. Before, it listed
+  only the first comment and dropped the replies when it saved the file. A
+  reply made by `add_comment`, `DocxDocument.addCommentReply` or Markdoc now
+  puts a reference of its own in the paragraph, as a tracked insertion when
+  tracking is on. New comments also get only ids that Word accepts. A reply
+  from an earlier version is still in the file until Word saves it. It gets
+  its reference when you answer it. A reply to a comment in a footnote still
+  does not show in Word (#2070): `add_comment` returns a warning, and
+  `addCommentReply` returns `withoutReference: true`. (#2068)
+- `delete_comment` now also removes the comment's marks from footnotes,
+  endnotes, headers and footers, and the save report names those parts.
+  Before, they stayed, and the report only said that the main document was
+  unchanged. A new comment no longer gets the id of a mark that an older
+  version left behind; it was then tied to that mark too. When you accept or
+  reject the tracked deletion of a comment mark that 0.30 wrote (#2085), all
+  marks of that comment go, if the comment itself is gone.
+  `DocxDocument.deleteComment` returns the parts that had marks. (#2087)
+- Accept All and Reject All no longer leave a comment in the file when they
+  remove its mark from the text. Before, `get_comments` still listed it, and
+  its range marks could stay in the text. Its replies go with it, as in
+  Word. When you accept or reject the edits of one author only, a reply that
+  still has its mark stays, as a comment of its own. Rejecting a comment that
+  was added with tracking on now removes it completely. A comment whose text
+  is removed but whose mark is not stays, unlike in Word. (#2050)
 - You can compare two documents from code with only
   `@usejunior/safe-docx` installed: import `compareDocuments` from
   `@usejunior/safe-docx/compare`. It does not start the MCP server. The
@@ -83,6 +116,14 @@ tools, you have nothing to change.
   or footer whose address changed while its text stayed the same is now
   listed in `unrepresentedChanges`, with the scope `header` or `footer`.
   Reject All keeps the new address. (#2008)
+- `update_footnote` now replaces the old text when the note's number mark and
+  its text share a run. Before, the note kept the old text beside the new,
+  and the tool reported success. `get_footnotes` and `get_comments` left such
+  text out, a tracked `delete_footnote` did not mark it as deleted, and
+  `updateCommentBody` kept it. Importing such a note into Markdoc lost the
+  text; now it is kept, or the import stops if the text has formatting that
+  Markdoc cannot hold. Reject All no longer moves a note's number behind text
+  that stood before it. Files saved by Word are not affected. (#2080, #2081)
 - A deleted footnote or endnote keeps its text in the redline when the
   other document uses the note's id for a separator, continuation
   separator or continuation notice. Before, the text was lost and nothing
@@ -134,6 +175,11 @@ tools, you have nothing to change.
   footnote or endnote, written as a simple field (`w:fldSimple`), was added,
   removed or given another field code. The change is tracked, as in the
   body. (#2089)
+- `compare`: when a paragraph moves, a cross-reference or link to it in a
+  footnote, an endnote or a text box of the body still works after Reject
+  All. Before, it could lead nowhere. A reference in a header or footer is
+  not corrected; that part is now listed in `unrepresentedChanges`. A link
+  in a comment is neither corrected nor listed. (#2086)
 - Tracked edits now work in a document that has a link or a linked picture
   stored with the target `#bookmark`. Before, every tracked edit was refused
   with `REVISION_FIDELITY_VIOLATION`, wherever it was. (#2062)
@@ -162,6 +208,16 @@ tools, you have nothing to change.
   that Word reports as unreadable. The deleted and the inserted paragraph
   no longer refer to one comment: one of them gets a copy of it, with its
   replies, so Accept All and Reject All each leave the comment once. (#2049)
+- A Markdoc build no longer fails with `VERIFICATION_FAILED` when an edit adds
+  the last paragraph of a document or table cell and its rationale becomes a
+  comment. The comment's mark is now a tracked insertion, like the paragraph,
+  so Reject All removes both. (#2078)
+- Markdoc: a no-break space, or another Unicode space, at the start or end of
+  a paragraph is kept. Before, importing and compiling a comment or footnote
+  lost it without a message, and a document with such a body paragraph could
+  not be compiled at all (`SOURCE_TEXT_DRIFT`), even without edits. Import now
+  writes it as a character reference, such as `&#160;`. Import a document
+  again to get this. (#2092)
 - A Markdoc build with rationale comments no longer fails with
   `RATIONALE_ANCHOR_AMBIGUOUS` when a header or footer is edited too.
   `compareWithRevisionAttribution` failed on such a pair, and when a text
@@ -193,6 +249,33 @@ tools, you have nothing to change.
   blank line there, as for plain text (#2055). A deleted link paragraph inside
   the document is now marked in the same way as one with plain text. The check
   on empty paragraphs at the end is stricter. (#2074, #2076)
+- `compare`: Word can now open the redline when the original has comment
+  threads and the revised document has none, such as a commented draft and
+  its clean final version. The redline gave comment parts that it added a
+  content type that Word does not accept, so Word called it unreadable. If
+  you have such a redline from an earlier version, compare the documents
+  again. (#2111)
+- `compare`: a link in a comment that is only in the original document keeps
+  its address in the redline. Before, the link could lead nowhere, or to
+  another comment's address, and nothing said so. The same happened to links
+  in footnotes and endnotes when the revised document had none left. 0.30.0
+  does this too. A picture in such a comment or note also keeps its content
+  when the revised document has another picture under the same file name.
+  (#2104)
+- `compare`: a comment whose link leads to another address in the revised
+  document is now shown as changed: the old comment as deleted, the new one
+  as inserted. Before, the new address stayed after Reject All, and nothing
+  said so. A link that only got a new id on save no longer makes a comment
+  appear twice. (#2088)
+- `compare`: when only a reply to a comment was deleted, Accept All in Word
+  removed the whole thread, with comments that nobody deleted. The redline now
+  keeps such a reply and lists it in `unrepresentedChanges` with the new scope
+  `comment`. Accept All keeps the reply too, also in SafeDocx: delete it by
+  hand. A changed reply is listed the same way, and the new one is tracked as
+  added. (#2109)
+- `compare`: when a comment changed, its unchanged replies stay with it on
+  Reject All. Before, only the new comment had them, and Reject All removed
+  them. (#2088)
 - `compare` now finds footnotes, endnotes and comments that a document keeps
   at another path than Word does (`word/footnotes.xml` and so on). Before,
   an edit to such a note was neither tracked nor listed. The redline has the

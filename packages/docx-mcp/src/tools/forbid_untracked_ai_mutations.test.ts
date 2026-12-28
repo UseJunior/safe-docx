@@ -368,7 +368,7 @@ describe('Forbid untracked AI mutations (#122)', () => {
   );
 
   test(
-    'Scenario: comment reply mode is package-only with no tracked element',
+    'Scenario: comment reply mode tracks its reference and records side parts',
     async () => {
       const opened = await (async () => {
         const o = await openSession([], {
@@ -400,19 +400,19 @@ describe('Forbid untracked AI mutations (#122)', () => {
         assertSuccess(reply, 'reply');
         const session = await docxSession(opened.mgr, opened.filePath);
         const revisionsAfterReply = await countAiRevisions(session.doc, AI);
-        expect(revisionsAfterReply, 'reply must not emit a new tracked-change element').toBe(revisionsBeforeReply);
-        // The reply's manifest entry names side parts only — never document.xml.
+        expect(revisionsAfterReply, 'the reply reference must be one tracked insertion').toBe(revisionsBeforeReply + 1);
+        // The body reference is a revision, so the manifest entry names side parts only.
         const replyEntry = session.nonRevisionManifest.find(
           (e) => e.tool === 'add_comment' && !e.parts.includes('word/document.xml'),
         );
-        expect(replyEntry, 'expected a package-only reply manifest entry').toBeDefined();
+        expect(replyEntry, 'expected a side-part reply manifest entry').toBeDefined();
         expect(replyEntry!.parts).toContain('word/commentsExtended.xml');
       }
     },
   );
 
   test(
-    'Scenario: comment reply deletion is package-only',
+    'Scenario: comment reply deletion records the side parts and the main document',
     async () => {
       const opened = await (async () => {
         const o = await openSession([], {
@@ -446,7 +446,7 @@ describe('Forbid untracked AI mutations (#122)', () => {
           (e) => e.tool === 'delete_comment' && e.editRevision === session.editRevision,
         );
         expect(entry, 'expected a delete_comment manifest entry').toBeDefined();
-        expect(entry!.parts).not.toContain('word/document.xml');
+        expect(entry!.parts).toContain('word/document.xml');
         expect(entry!.parts).toContain('word/comments.xml');
       }
     },

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { OOXML } from '@usejunior/docx-core';
+import { DocxArchive, OOXML, parseXml } from '@usejunior/docx-core';
 import { buildDocxWithAncillaryParts } from '@usejunior/docx-core/testing';
 import { SessionManager } from '../session/manager.js';
 import { deleteComment } from './delete_comment.js';
@@ -51,4 +51,30 @@ describe('what delete_comment reports', () => {
       await manager.clearAllSessions();
     });
   }
+
+  test('a comment on footnote text: its marks go, and the footnotes part is named (#2087)', async () => {
+    const manager = new SessionManager({ defaultAiAuthor: 'Reviewer' });
+    const file = '/virtual/report-footnote.docx';
+    const content = (type: string) => `application/vnd.openxmlformats-officedocument.wordprocessingml.${type}+xml`;
+    const session = await manager.createSession(await buildDocxWithAncillaryParts({
+      bodyXml: '<w:p><w:r><w:t>Text</w:t></w:r><w:r><w:footnoteReference w:id="2"/></w:r></w:p>',
+      sectPrXml: '<w:sectPr/>',
+      relationships: ['comments', 'footnotes'].map((type) => ({ id: `rId${type}`, type: `${OOXML.R_NS}/${type}`, target: `${type}.xml` })),
+      parts: [
+        { path: 'word/comments.xml', contentType: content('comments'), xml: `<w:comments xmlns:w="${OOXML.W_NS}"><w:comment w:id="0" w:author="Other"><w:p><w:r><w:t>note</w:t></w:r></w:p></w:comment></w:comments>` },
+        { path: 'word/footnotes.xml', contentType: content('footnotes'), xml: `<w:footnotes xmlns:w="${OOXML.W_NS}"><w:footnote w:id="2"><w:p><w:r><w:footnoteRef/></w:r><w:commentRangeStart w:id="0"/><w:r><w:t>Foot</w:t></w:r><w:commentRangeEnd w:id="0"/><w:r><w:commentReference w:id="0"/></w:r></w:p></w:footnote></w:footnotes>` },
+      ],
+    }), 'report.docx', file);
+
+    expect(await deleteComment(manager, { file_path: file, comment_id: 0 })).toMatchObject({ success: true });
+
+    const entry = session.nonRevisionManifest.at(-1)!;
+    expect(entry.parts).toEqual(['word/footnotes.xml', 'word/comments.xml', 'word/commentsExtended.xml']);
+    expect(entry.description).toContain('and their marks from word/footnotes.xml. This is not a tracked change.');
+    const saved = await DocxArchive.load((await session.doc.toBuffer()).buffer);
+    const footnotes = parseXml(await saved.getFile('word/footnotes.xml') ?? '');
+    expect(['commentRangeStart', 'commentRangeEnd', 'commentReference']
+      .flatMap((name) => Array.from(footnotes.getElementsByTagNameNS(OOXML.W_NS, name)))).toEqual([]);
+    await manager.clearAllSessions();
+  });
 });

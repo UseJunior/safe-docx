@@ -88,3 +88,23 @@ function cloneRunShell(run: Element): Element {
   }
   return clone;
 }
+
+/** The text of a run's `w:t` elements. Tabs, breaks and marks add nothing to it. */
+export function plainRunText(run: Element): string {
+  return Array.from(run.getElementsByTagNameNS(OOXML.W_NS, W.t)).map((text) => text.textContent ?? '').join('');
+}
+
+const BLANKS: ReadonlySet<string> = new Set(['tab', 'br', 'cr', 'lastRenderedPageBreak']);
+
+/**
+ * Whether a run holds the number mark of a note or comment (`mark`) and at most
+ * blanks beside it: spaces, tabs or breaks. Those belong to the mark. Anything
+ * else beside it is part of the note and must be read and edited like the
+ * content of any other run (#2080).
+ */
+export function isMarkRun(run: Element, mark: string): boolean {
+  return run.getElementsByTagNameNS(OOXML.W_NS, mark).length > 0 && childElements(run).every((child) =>
+    isW(child, W.rPr) || isW(child, mark)
+    || (child.namespaceURI === OOXML.W_NS && BLANKS.has(child.localName))
+    || (isW(child, W.t) && (child.textContent ?? '').trim() === ''));
+}
