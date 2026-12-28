@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { acceptChanges } from '../src/primitives/accept_changes.js';
+import { getParagraphText } from '../src/primitives/text.js';
 import { parseXml, serializeXml } from '../src/primitives/xml.js';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -174,4 +175,26 @@ describe('Traceability: Accept Tracked Changes', () => {
       expect(result.xml.includes('Still here')).toBe(true);
     },
   );
+
+  // The run on each side of a revision is ordinary text, so accepting the revision must keep it.
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.25
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  test.each([
+    { revision: 'an insertion', xml: '<w:ins w:id="1" w:author="Author"><w:r><w:t>new </w:t></w:r></w:ins>', text: 'before new after' },
+    { revision: 'a deletion', xml: '<w:del w:id="1" w:author="Author"><w:r><w:delText>old </w:delText></w:r></w:del>', text: 'before after' },
+    { revision: 'a property change', xml: '<w:r><w:rPr><w:b/><w:rPrChange w:id="1" w:author="Author"><w:rPr/></w:rPrChange></w:rPr><w:t>bold </w:t></w:r>', text: 'before bold after' },
+    { revision: 'a move source', xml: '<w:moveFrom w:id="1" w:author="Author"><w:r><w:t>moved </w:t></w:r></w:moveFrom>', text: 'before after' },
+    { revision: 'a move destination', xml: '<w:moveTo w:id="1" w:author="Author"><w:r><w:t>moved </w:t></w:r></w:moveTo>', text: 'before moved after' },
+  ])('accepting $revision keeps the runs before and after it', ({ xml, text }) => {
+    const doc = parseXml(wrapBodyXml('<w:p><w:r><w:t>before </w:t></w:r>' + xml + '<w:r><w:t>after</w:t></w:r></w:p>'));
+
+    acceptChanges(doc);
+
+    expect(Array.from(doc.getElementsByTagNameNS(W_NS, 'p')).map(getParagraphText)).toEqual([text]);
+    const elementNames = Array.from(doc.getElementsByTagNameNS(W_NS, '*')).map((el) => el.localName);
+    expect(elementNames.filter((name) => ['ins', 'del', 'delText', 'rPrChange', 'moveFrom', 'moveTo'].includes(name!))).toEqual([]);
+  });
 });
