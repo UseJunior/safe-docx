@@ -112,6 +112,34 @@ function noteSeparatorWarning(change: UnrepresentedChange): string {
     ' Review that part manually.';
 }
 
+/** The warning for text stored for later use (`buildingBlock` scope, #2072). */
+function buildingBlockWarning(change: UnrepresentedChange): string {
+  const block = change.buildingBlock;
+  return `Unrepresented change: ${change.kind} building block${block ? ` "${block.name}" (gallery ${block.gallery}) in ${block.partPath}` : ''}: ` +
+    (block?.gallery === 'placeholder'
+      ? 'it holds the placeholder text of a content control. '
+      : 'its text is stored in the document and can be inserted, but no page shows it. ') +
+    (change.kind === 'removed'
+      ? 'The redline leaves it out, as the revised document does, and Reject All does not restore it.'
+      : 'The redline carries the revised document\'s version, which Reject All keeps.') +
+    ' Review it manually.';
+}
+
+/** The warning for a deleted or changed reply to a comment (`comment` scope, #2109). */
+function commentWarning(change: UnrepresentedChange): string {
+  const { comment } = change;
+  const text = comment && comment.text.length > 80 ? `${comment.text.slice(0, 79)}…` : comment?.text;
+  const reply = `reply${comment ? ` "${text}" by ${comment.author || 'an unnamed author'}` : ''} to a comment`;
+  if (change.kind === 'changed') {
+    return `Unrepresented change: the ${reply} stands at another place in the revised document. ` +
+      'The redline has it twice, because Word would remove the whole thread with a tracked deletion of the first. ' +
+      'Accept All keeps both. Delete one of them manually.';
+  }
+  return `Unrepresented change: the revised document no longer has the ${reply}. ` +
+    'The redline keeps it without a tracked deletion, because Word would remove the whole thread with it. ' +
+    'Accept All keeps it too. If its text changed, the new reply is tracked as added. Delete the old reply manually.';
+}
+
 function isWholeContainer(change: UnrepresentedChange): boolean {
   return change.scope === 'contentControl'
     && (change.contentControl?.element === 'sdt' || change.contentControl?.element === 'customXml');
@@ -139,6 +167,10 @@ export function formatUnrepresentedChangeWarnings(
     ? settingWarning(change)
     : change.scope === 'noteSeparator'
     ? noteSeparatorWarning(change)
+    : change.scope === 'buildingBlock'
+    ? buildingBlockWarning(change)
+    : change.scope === 'comment'
+    ? commentWarning(change)
     : isWholeContainer(change)
     ? `Unrepresented change: ${change.kind} ${describeScope(change)} in section ${change.sectionIndex + 1} ` +
       `(sectionIndex ${change.sectionIndex}): the redline tracks its content, but the container itself takes no ` +
