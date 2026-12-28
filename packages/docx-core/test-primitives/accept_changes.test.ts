@@ -183,18 +183,46 @@ describe('Traceability: Accept Tracked Changes', () => {
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.25
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
   test.each([
-    { revision: 'an insertion', xml: '<w:ins w:id="1" w:author="Author"><w:r><w:t>new </w:t></w:r></w:ins>', text: 'before new after' },
-    { revision: 'a deletion', xml: '<w:del w:id="1" w:author="Author"><w:r><w:delText>old </w:delText></w:r></w:del>', text: 'before after' },
-    { revision: 'a property change', xml: '<w:r><w:rPr><w:b/><w:rPrChange w:id="1" w:author="Author"><w:rPr/></w:rPrChange></w:rPr><w:t>bold </w:t></w:r>', text: 'before bold after' },
-    { revision: 'a move source', xml: '<w:moveFrom w:id="1" w:author="Author"><w:r><w:t>moved </w:t></w:r></w:moveFrom>', text: 'before after' },
-    { revision: 'a move destination', xml: '<w:moveTo w:id="1" w:author="Author"><w:r><w:t>moved </w:t></w:r></w:moveTo>', text: 'before moved after' },
-  ])('accepting $revision keeps the runs before and after it', ({ xml, text }) => {
-    const doc = parseXml(wrapBodyXml('<w:p><w:r><w:t>before </w:t></w:r>' + xml + '<w:r><w:t>after</w:t></w:r></w:p>'));
+    {
+      revision: 'an insertion',
+      revised: [
+        '<w:ins w:id="1" w:author="Author"><w:r><w:t xml:space="preserve">new </w:t></w:r></w:ins>',
+      ],
+      text: ['before new after'],
+    },
+    {
+      revision: 'a deletion',
+      revised: [
+        '<w:del w:id="1" w:author="Author"><w:r><w:delText xml:space="preserve">old </w:delText></w:r></w:del>',
+      ],
+      text: ['before after'],
+    },
+    {
+      revision: 'a property change',
+      revised: [
+        '<w:r><w:rPr><w:b/><w:rPrChange w:id="1" w:author="Author"><w:rPr/></w:rPrChange></w:rPr><w:t xml:space="preserve">bold </w:t></w:r>',
+      ],
+      text: ['before bold after'],
+    },
+    {
+      revision: 'a paired move (source paragraph, then destination)',
+      revised: [
+        '<w:moveFromRangeStart w:id="1" w:author="Author" w:date="2024-01-01T00:00:00Z" w:name="move1"/><w:moveFrom w:id="2" w:author="Author"><w:r><w:t xml:space="preserve">moved </w:t></w:r></w:moveFrom><w:moveFromRangeEnd w:id="1"/>',
+        '<w:moveToRangeStart w:id="3" w:author="Author" w:date="2024-01-01T00:00:00Z" w:name="move1"/><w:moveTo w:id="4" w:author="Author"><w:r><w:t xml:space="preserve">moved </w:t></w:r></w:moveTo><w:moveToRangeEnd w:id="3"/>',
+      ],
+      text: ['before after', 'before moved after'],
+    },
+  ])('accepting $revision keeps the runs before and after it', ({ revised, text }) => {
+    const body = revised
+      .map((xml) => `<w:p><w:r><w:t xml:space="preserve">before </w:t></w:r>${xml}<w:r><w:t>after</w:t></w:r></w:p>`)
+      .join('');
+    const doc = parseXml(wrapBodyXml(body));
 
     acceptChanges(doc);
 
-    expect(Array.from(doc.getElementsByTagNameNS(W_NS, 'p')).map(getParagraphText)).toEqual([text]);
-    const elementNames = Array.from(doc.getElementsByTagNameNS(W_NS, '*')).map((el) => el.localName);
-    expect(elementNames.filter((name) => ['ins', 'del', 'delText', 'rPrChange', 'moveFrom', 'moveTo'].includes(name!))).toEqual([]);
+    expect(Array.from(doc.getElementsByTagNameNS(W_NS, 'p')).map(getParagraphText)).toEqual(text);
+    const names = Array.from(doc.getElementsByTagNameNS(W_NS, '*')).map((el) => el.localName!);
+    // `move` also covers the four range markers of a paired move.
+    expect(names.filter((name) => name.startsWith('move') || ['ins', 'del', 'delText', 'rPrChange'].includes(name))).toEqual([]);
   });
 });
