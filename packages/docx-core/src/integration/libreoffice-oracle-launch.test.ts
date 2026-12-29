@@ -55,8 +55,8 @@ describe('runSoffice', () => {
   });
 
   test('says that a launch was stopped even when it then exits normally', async () => {
-    const ending = await runSoffice(stub(`trap 'exit 0' TERM\nwhile :; do sleep 0.1; done`), [], LIMIT_MS);
-    expect(ending).toMatch(/^stopped at the 3 s limit after /);
+    const ending = await runSoffice(stub(`trap 'echo asked; exit 0' TERM\nwhile :; do sleep 0.1; done`), [], LIMIT_MS);
+    expect(ending).toMatch(/^stopped at the 3 s limit after [\d.]+ s: asked$/);
   }, 40_000);
 
   test('forces a program that ignores the request to stop', async () => {

@@ -40,11 +40,15 @@ import { stopAtLimit } from './stop-at-limit.js';
 
 const execFileAsync = promisify(execFile);
 
+const CONVERT_LIMIT_MS = 45_000;
+
 export type ConvertDiagnostics = {
   /** Process exit code, or null when the run was terminated by a signal. */
   readonly exitCode: number | null;
-  /** Terminating signal, when the run was killed. SIGTERM also stands for the 45 s limit, however the run then ended. */
+  /** Terminating signal, when a signal ended the run. */
   readonly signal: string | null;
+  /** The run reached its time limit. It did not finish, whatever its exit code says. */
+  readonly limitReached: boolean;
   /** Captured soffice stderr (falling back to stdout), kept on every path. */
   readonly output: string;
 };
@@ -76,9 +80,11 @@ export class ConvertProbeError extends Error {
 
   constructor(message: string, diagnostics: ConvertDiagnostics) {
     const status =
-      diagnostics.signal !== null
-        ? `killed by ${diagnostics.signal}`
-        : `exit ${diagnostics.exitCode ?? 'unknown'}`;
+      diagnostics.limitReached
+        ? `stopped at the ${CONVERT_LIMIT_MS / 1000} s limit`
+        : diagnostics.signal !== null
+          ? `killed by ${diagnostics.signal}`
+          : `exit ${diagnostics.exitCode ?? 'unknown'}`;
     super(
       `${message}\nsoffice status: ${status}\nsoffice output:\n` +
         `${diagnostics.output.trim() || '(no output)'}`,
@@ -121,13 +127,13 @@ async function runConvert(
     // converter failure.
     const diagnostics = await withSofficeLock(soffice, async (): Promise<ConvertDiagnostics> => {
       const running = execFileAsync(soffice, args, { maxBuffer: 8 * 1024 * 1024 });
-      const limit = stopAtLimit(running.child, 45_000);
+      const limit = stopAtLimit(running.child, CONVERT_LIMIT_MS);
       try {
         const r = await running;
         return {
           exitCode: 0,
-          // A run stopped at the limit may still exit with 0. It did not finish.
-          signal: limit.reached() ? 'SIGTERM' : null,
+          signal: null,
+          limitReached: limit.reached(),
           output: String(r.stderr ?? '') || String(r.stdout ?? ''),
         };
       } catch (err) {
@@ -144,7 +150,8 @@ async function runConvert(
           // status, so both land as null and the signal/status check below
           // still rejects because exitCode !== 0.
           exitCode: typeof e.code === 'number' ? e.code : null,
-          signal: limit.reached() ? 'SIGTERM' : typeof e.signal === 'string' ? e.signal : null,
+          signal: typeof e.signal === 'string' ? e.signal : null,
+          limitReached: limit.reached(),
           output: String(e.stderr ?? e.stdout ?? e.message ?? ''),
         };
       } finally {
@@ -158,7 +165,7 @@ async function runConvert(
     // this way (observed: exit 0 with "Error: source file could not be
     // loaded" on stderr and no output at all), which is why the file checks
     // below remain and are not replaced by the status check.
-    if (diagnostics.exitCode !== 0 || diagnostics.signal !== null) {
+    if (diagnostics.exitCode !== 0 || diagnostics.signal !== null || diagnostics.limitReached) {
       throw new ConvertProbeError(
         `LibreOffice failed while converting the generated package to ${outExt}.`,
         diagnostics,
