@@ -26,7 +26,7 @@ describe.each(['Reviewer', undefined])('replace_text on text that another author
     texts: Array.from(xml.getElementsByTagNameNS(OOXML.W_NS, 'p')).map(getParagraphText),
     // The mark of a paragraph is inserted by an empty w:ins in its properties: that one is right.
     insertions: Array.from(xml.getElementsByTagNameNS(OOXML.W_NS, 'ins'))
-      .filter((element) => element.parentNode!.localName !== 'rPr').map((element) => element.textContent),
+      .filter((element) => (element.parentNode as Element).localName !== 'rPr').map((element) => element.textContent),
   });
   const edit = async (body: string, old_string: string, new_string: string) => {
     const manager = new SessionManager({ defaultAiAuthor });
