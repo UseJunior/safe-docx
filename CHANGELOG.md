@@ -17,6 +17,11 @@
   content is tracked as a move. Delete code that names them. To turn move
   tracking off, pass `detectMoves: false` to `compareDocuments`. Comparison
   results do not change. (#2118)
+- Reject All of an inserted paragraph no longer changes the formatting of
+  an empty paragraph after it, as in Word. `insert_paragraph` before such a
+  paragraph works with tracking on; before, it could be refused with
+  `REVISION_FIDELITY_VIOLATION`. Comparison no longer warns about this
+  formatting. (#2058)
 
 ## 0.31.0
 

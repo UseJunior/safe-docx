@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "recordedAt": "2026-12-24",
+  "issue": 2058,
+  "purpose": "The alignment (w:jc) Microsoft Word leaves on the next paragraph when Reject All removes an inserted paragraph, or Accept All a deleted one.",
+  "word": {
+    "platform": "Mac",
+    "version": "16.118"
+  },
+  "procedure": "Each case was a short run of paragraphs in one document, once with inserted and once with deleted paragraphs. scripts/oracle/word/accept-reject/applescript/apply.applescript rejected the first and accepted the second, saved each as a new DOCX, and w:jc was read from word/document.xml. The redline of the case pinned for #1633 was rejected the same way: its last paragraph has no w:numPr afterwards. Only w:jc and that w:numPr were read. SafeDocx differs in the last two cases (#2059).",
+  "cases": [
+    {
+      "before": "inserted right 'New'; text center",
+      "wordAfterRejectAll": "center",
+      "wordAfterAcceptAllOfTheSameDeletion": "center"
+    },
+    {
+      "before": "inserted right 'New'; empty center",
+      "wordAfterRejectAll": "center",
+      "wordAfterAcceptAllOfTheSameDeletion": "center"
+    },
+    {
+      "before": "inserted unformatted 'New'; empty center",
+      "wordAfterRejectAll": "center",
+      "wordAfterAcceptAllOfTheSameDeletion": "center"
+    },
+    {
+      "before": "inserted right 'New'; empty unformatted",
+      "wordAfterRejectAll": "none",
+      "wordAfterAcceptAllOfTheSameDeletion": "none"
+    },
+    {
+      "before": "inserted right, no text; empty center",
+      "wordAfterRejectAll": "center",
+      "wordAfterAcceptAllOfTheSameDeletion": "center"
+    },
+    {
+      "before": "inserted right 'New1'; inserted both 'New2'; empty center",
+      "wordAfterRejectAll": "center",
+      "wordAfterAcceptAllOfTheSameDeletion": "center"
+    },
+    {
+      "before": "inserted right 'New'; bookmark only, center",
+      "wordAfterRejectAll": "center",
+      "wordAfterAcceptAllOfTheSameDeletion": "center"
+    },
+    {
+      "before": "inserted right 'New'; empty center; empty both",
+      "wordAfterRejectAll": "center, both",
+      "wordAfterAcceptAllOfTheSameDeletion": "center, both"
+    },
+    {
+      "before": "'Kept' right with a tracked mark; 'Next' center",
+      "wordAfterRejectAll": "'KeptNext' center",
+      "wordAfterAcceptAllOfTheSameDeletion": "'KeptNext' center"
+    },
+    {
+      "before": "'Kept' right with a tracked mark; empty center",
+      "wordAfterRejectAll": "'Kept' center",
+      "wordAfterAcceptAllOfTheSameDeletion": "'Kept' center"
+    }
+  ]
+}

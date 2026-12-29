@@ -168,9 +168,10 @@ describe('structural fuzzer', () => {
 
   /**
    * Pinned from a shrunk fuzzer counterexample (seed 7).
+   * Word 16.118 leaves the final paragraph without numbering here (#2058).
    * @see https://github.com/UseJunior/safe-docx/issues/1633
    */
-  test('pinned #1633: reports the original paragraph formatting when a list precedes a growing final table', async () => {
+  test('pinned #1633: Reject All keeps the original paragraph formatting when a list precedes a growing final table', async () => {
     const table = (rows: string[]) => ({
       kind: 'table' as const,
       columns: 1,
@@ -183,14 +184,11 @@ describe('structural fuzzer', () => {
     };
     const revised = await renderFuzzDocx(revisedModel);
     const result = await compareDocuments(original, revised, { author: FUZZ_AUTHOR, date: FUZZ_DATE });
-    expect(result.unrepresentedChanges?.filter((change) => change.scope === 'formatting')).toEqual([{
-      scope: 'formatting', kind: 'changed', sectionIndex: 0,
-      formatting: { projection: 'reject', partPath: 'word/document.xml', paragraphIndex: 1, properties: ['numbering'] },
-    }]);
+    expect(result.unrepresentedChanges?.filter((change) => change.scope === 'formatting') ?? []).toEqual([]);
     const xml = async (bytes: Buffer) => (await JSZip.loadAsync(bytes)).file('word/document.xml')!.async('string');
     const proof = compareSourceProjectedFormattingFidelity(await xml(original), await xml(revised), await xml(result.document));
     expect(proof.accept.score).toBe(1);
-    expect(proof.reject.divergences).toMatchObject([{ scope: 'paragraph', paragraphIndex: 1, property: 'numbering' }]);
+    expect(proof.reject.divergences).toEqual([]);
     expect(await finalPackageProofFailures(original, revised, result.document)).toEqual([]);
   }, TIMEOUT_MS);
 });
