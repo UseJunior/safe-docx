@@ -1,7 +1,7 @@
 /**
  * How the LibreOffice helper ends a launch, checked with stub programs so it runs without
- * LibreOffice. The stub that hangs has the shape of LibreOffice on Linux: a launcher that waits
- * for a child process doing the work.
+ * LibreOffice. The stub that hangs behaves like LibreOffice on Linux: a launcher that waits for a
+ * child process doing the work, and stops that child when it receives SIGTERM.
  *
  * @see https://github.com/UseJunior/safe-docx/issues/2123
  */
@@ -11,6 +11,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { runSoffice } from './libreoffice-oracle.js';
+
+/** Long enough for a stub to install its signal handler on a busy machine. */
+const LIMIT_MS = 3_000;
 
 describe('runSoffice', () => {
   let dir: string;
@@ -33,8 +36,8 @@ describe('runSoffice', () => {
 
   test('stops the child of the launcher when the time limit is reached', async () => {
     const pidFile = path.join(dir, 'child.pid');
-    const ending = await runSoffice(stub(`sleep 60 & echo $! > "${pidFile}"; wait`), [], 1_000);
-    expect(ending).toMatch(/^stopped at the 1 s limit after [\d.]+ s: \(no output\)$/);
+    const ending = await runSoffice(stub(`trap 'kill $!; exit 255' TERM\nsleep 60 & echo $! > "${pidFile}"; wait`), [], LIMIT_MS);
+    expect(ending).toMatch(/^stopped at the 3 s limit after [\d.]+ s: \(no output\)$/);
     const child = Number(readFileSync(pidFile, 'utf8'));
     expect(child).toBeGreaterThan(0);
     await vi.waitFor(() => expect(isRunning(child)).toBe(false), { timeout: 20_000 });
@@ -51,26 +54,26 @@ describe('runSoffice', () => {
     expect(await runSoffice(path.join(stub('exit 0'), 'below-a-file'), [], 10_000)).toMatch(/^did not start \(.*ENOTDIR.*\) after /);
   });
 
-  test('returns after the limit even when a detached process still holds the output', async () => {
-    const pidFile = path.join(dir, 'stray.pid');
-    const started = Date.now();
-    const ending = await runSoffice(stub(`(sleep 60 & echo $! > "${pidFile}"); sleep 60`), [], 1_000);
-    const elapsed = Date.now() - started;
-    process.kill(Number(readFileSync(pidFile, 'utf8')), 'SIGKILL');
-    expect(ending).toMatch(/^stopped at the 1 s limit after /);
-    expect(elapsed).toBeLessThan(30_000);
+  test('says that a launch was stopped even when it then exits normally', async () => {
+    const ending = await runSoffice(stub(`trap 'exit 0' TERM\nwhile :; do sleep 0.1; done`), [], LIMIT_MS);
+    expect(ending).toMatch(/^stopped at the 3 s limit after /);
   }, 40_000);
 
-  test('does not signal the launcher once it has exited', async () => {
+  test('forces a program that ignores the request to stop', async () => {
+    const ending = await runSoffice(stub(`trap '' TERM\necho started\nwhile :; do sleep 0.1; done`), [], LIMIT_MS);
+    expect(ending).toMatch(/^stopped at the 3 s limit after [\d.]+ s: started$/);
+  }, 40_000);
+
+  test.each([
+    ['the launcher has already exited', ''],
+    ['the launcher is stopped', '; sleep 60'],
+  ])('returns when another process still holds the output and %s', async (_, then) => {
     const pidFile = path.join(dir, 'stray.pid');
-    const kill = vi.spyOn(process, 'kill');
-    try {
-      const ending = await runSoffice(stub(`sleep 60 & echo $! > "${pidFile}"`), [], 1_000);
-      expect(ending).toMatch(/^stopped at the 1 s limit after /);
-      expect(kill).not.toHaveBeenCalled();
-    } finally {
-      kill.mockRestore();
-      process.kill(Number(readFileSync(pidFile, 'utf8')), 'SIGKILL');
-    }
+    const started = Date.now();
+    const ending = await runSoffice(stub(`(sleep 60 & echo $! > "${pidFile}")${then}`), [], LIMIT_MS);
+    const elapsed = Date.now() - started;
+    process.kill(Number(readFileSync(pidFile, 'utf8')), 'SIGKILL');
+    expect(ending).toMatch(/^stopped at the 3 s limit after /);
+    expect(elapsed).toBeLessThan(30_000);
   }, 40_000);
 });

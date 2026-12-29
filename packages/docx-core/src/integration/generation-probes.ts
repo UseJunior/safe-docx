@@ -36,13 +36,14 @@ import { parseXml } from '../primitives/xml.js';
 import { readZipText } from '../primitives/zip.js';
 import { resolveSoffice } from './libreoffice-oracle.js';
 import { withSofficeLock } from './soffice-lock.js';
+import { stopAtLimit } from './stop-at-limit.js';
 
 const execFileAsync = promisify(execFile);
 
 export type ConvertDiagnostics = {
   /** Process exit code, or null when the run was terminated by a signal. */
   readonly exitCode: number | null;
-  /** Terminating signal, when the run was killed (the 45s timeout ⇒ SIGKILL). */
+  /** Terminating signal, when the run was killed. SIGTERM also stands for the 45 s limit, however the run then ended. */
   readonly signal: string | null;
   /** Captured soffice stderr (falling back to stdout), kept on every path. */
   readonly output: string;
@@ -119,11 +120,14 @@ async function runConvert(
     // lock wraps the whole launch so a lock timeout surfaces as its own error, never as a
     // converter failure.
     const diagnostics = await withSofficeLock(soffice, async (): Promise<ConvertDiagnostics> => {
+      const running = execFileAsync(soffice, args, { maxBuffer: 8 * 1024 * 1024 });
+      const limit = stopAtLimit(running.child, 45_000);
       try {
-        const r = await execFileAsync(soffice, args, { timeout: 45_000, killSignal: 'SIGKILL', maxBuffer: 8 * 1024 * 1024 });
+        const r = await running;
         return {
           exitCode: 0,
-          signal: null,
+          // A run stopped at the limit may still exit with 0. It did not finish.
+          signal: limit.reached() ? 'SIGTERM' : null,
           output: String(r.stderr ?? '') || String(r.stdout ?? ''),
         };
       } catch (err) {
@@ -140,9 +144,11 @@ async function runConvert(
           // status, so both land as null and the signal/status check below
           // still rejects because exitCode !== 0.
           exitCode: typeof e.code === 'number' ? e.code : null,
-          signal: typeof e.signal === 'string' ? e.signal : null,
+          signal: limit.reached() ? 'SIGTERM' : typeof e.signal === 'string' ? e.signal : null,
           output: String(e.stderr ?? e.stdout ?? e.message ?? ''),
         };
+      } finally {
+        limit.clear();
       }
     });
 
