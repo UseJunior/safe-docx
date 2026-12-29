@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import JSZip from 'jszip';
 import { flatOpcToZip, FlatOpcError } from '../testing/document-checks/flat-opc.js';
-import { CHECK_NAMES, type DocumentCheckRecord } from '../testing/document-checks/types.js';
+import { CHECK_NAMES, type DocumentCheckRecord, sameOutcomeRecord } from '../testing/document-checks/types.js';
 import { runDocumentChecks } from '../testing/document-checks/run-document-checks.js';
 import {
   UnsupportedEncoding,
@@ -182,14 +182,15 @@ describe('document checks — XML encoding and DOCTYPE in round-trip comparison'
 describe('document checks — run script worker replies and timeouts', () => {
   const sha = '5'.repeat(64);
   const pass = { status: 'pass' };
+  const allPass = sameOutcomeRecord(sha, { status: 'pass' }).checks;
   const record = (checks: Record<string, unknown>): unknown => ({ sha256: sha, checks });
 
   it('accepts only a reply with the expected sha256 and a known outcome for every check', () => {
-    expect(validateReply(record({ roundTrip: pass, acceptAll: pass, rejectAll: pass }), sha)).not.toBeNull();
-    expect(validateReply(record({ roundTrip: pass, acceptAll: pass, rejectAll: pass }), '6'.repeat(64))).toBeNull();
+    expect(validateReply(record(allPass), sha)).not.toBeNull();
+    expect(validateReply(record(allPass), '6'.repeat(64))).toBeNull();
     expect(validateReply({ sha256: sha }, sha)).toBeNull();
     expect(validateReply(record({ roundTrip: pass, acceptAll: pass }), sha)).toBeNull();
-    expect(validateReply(record({ roundTrip: pass, acceptAll: pass, rejectAll: { status: 'weird' } }), sha)).toBeNull();
+    expect(validateReply(record({ ...allPass, rejectAll: { status: 'weird' } }), sha)).toBeNull();
     expect(validateReply(null, sha)).toBeNull();
     expect(validateReply('x', sha)).toBeNull();
   });
@@ -202,9 +203,9 @@ describe('document checks — run script worker replies and timeouts', () => {
 
   it('a timed-out document is listed as incomplete, apart from harness failures', () => {
     const rec = (checks: DocumentCheckRecord['checks']): { record: DocumentCheckRecord } => ({ record: { sha256: sha, checks } });
-    const timeout = rec({ roundTrip: { status: 'timeout' }, acceptAll: { status: 'timeout' }, rejectAll: { status: 'timeout' } });
-    const ok = rec({ roundTrip: { status: 'pass' }, acceptAll: { status: 'pass' }, rejectAll: { status: 'pass' } });
-    const harness = rec({ roundTrip: { status: 'error', errorName: 'HarnessReplyMismatch' }, acceptAll: { status: 'pass' }, rejectAll: { status: 'pass' } });
+    const timeout = rec(sameOutcomeRecord(sha, { status: 'timeout' }).checks);
+    const ok = rec(allPass);
+    const harness = rec({ ...allPass, roundTrip: { status: 'error', errorName: 'HarnessReplyMismatch' } });
     const { incomplete, harnessFailures } = classifyRecords([timeout, ok, harness]);
     expect(incomplete).toEqual([timeout]);
     expect(harnessFailures).toEqual([harness]);
