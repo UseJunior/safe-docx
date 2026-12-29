@@ -20,7 +20,7 @@
 
 import { resolveTableCellRevisions } from './table_cell_revisions.js';
 import { OOXML } from './namespaces.js';
-import { hyperlinksWithContent, removeEmptiedHyperlinks } from './emptied_hyperlinks.js';
+import { containersWithContent, removeEmptiedContainers } from './emptied_hyperlinks.js';
 import { resolveCustomXmlRangeRevisions } from './custom_xml_range_revisions.js';
 import { removeResolvedRowMarker, removeTableRowAndEmptyTable } from './table_rows.js';
 import { RANGE_MARKUP_BLOCK_SIBLING_LOCALS, canSafelyRemoveEmptyParagraph, findFollowingSiblingParagraph } from './paragraph_structure.js';
@@ -883,7 +883,7 @@ export function rejectChanges(
   // retain their live-DOM call order. The existing deleted-text/move-source order
   // is retained for compatibility; it leaves a pre-existing selective move-source
   // text projection gap and is not claimed as a resolved or protected policy.
-  const links = hyperlinksWithContent(root);
+  const containers = containersWithContent(root);
   const customXml = resolveCustomXmlRangeRevisions(root, 'reject', selective);
   const rowRevisions = resolveTableRowRevisionsPass(root, filter);
   const { markInsertedParagraphs, removedMoveToBookmarkIds, resolvedMarkProperties } =
@@ -896,7 +896,7 @@ export function rejectChanges(
   const moveFromUnwrapped = unwrapMoveSourcesPass(root, filter);
   const propertyChangesReverted = restorePropertyChangesPass(doc, root, filter);
   const cells = resolveTableCellRevisions(root, 'reject', filter);
-  removeEmptiedHyperlinks(links);
+  removeEmptiedContainers(containers);
   cleanupParagraphMarksAndRevisionsPass(root, filter, selective, markInsertedParagraphs, resolvedMarkProperties);
   return {
     insertionsRemoved: insertionsRemoved + cells.insertions + customXml.insertions,

@@ -24,7 +24,7 @@
 import { bookmarkMarkersById, rescueBookmarksFromUnmergedEmptyParagraph } from './bookmark_rescue.js';
 import { resolveTableCellRevisions } from './table_cell_revisions.js';
 import { OOXML } from './namespaces.js';
-import { hyperlinksWithContent, removeEmptiedHyperlinks } from './emptied_hyperlinks.js';
+import { containersWithContent, removeEmptiedContainers } from './emptied_hyperlinks.js';
 import { resolveCustomXmlRangeRevisions } from './custom_xml_range_revisions.js';
 import { carryHeaderFooterRefsFromRemovedBoundary } from './section_boundary_references.js';
 import { retainLeadingParagraphFormatting, isEmptyParagraphFormattingRun, removeEmptyParagraphMarkProperties } from './paragraph_merge_formatting.js';
@@ -605,7 +605,7 @@ export function acceptChanges(
   // Keep calls explicit and ordered. Capture marks/bookmarks before wrappers
   // disappear; settle properties before merging paragraphs. Do not precompute
   // filter results: selectors observe the established traversal of the live DOM.
-  const links = hyperlinksWithContent(root);
+  const containers = containersWithContent(root);
   const customXml = resolveCustomXmlRangeRevisions(root, 'accept', selective);
   const rowRevisions = resolveTableRowRevisionsPass(root, filter);
   const { markDeletedParagraphs, resolvedMarkProperties } = identifyParagraphMarkRevisionsPass(root, filter);
@@ -614,7 +614,7 @@ export function acceptChanges(
   const { insertionsAccepted, moveToUnwrapped } = unwrapInsertionsAndMoveDestinationsPass(root, filter, rowRevisions.insertions);
   const propertyChangesResolved = resolvePropertyChangesPass(root, filter);
   const cells = resolveTableCellRevisions(root, 'accept', filter);
-  removeEmptiedHyperlinks(links);
+  removeEmptiedContainers(containers);
   cleanupParagraphMarksAndRevisionsPass(root, filter, selective, markDeletedParagraphs, resolvedMarkProperties);
 
   return {
