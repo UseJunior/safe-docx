@@ -24,6 +24,18 @@ const CORPUS_ROOT = process.env[REAL_CORPUS_ENV] ?? '';
 // duration itself is tracked in #1925.
 const TIMEOUT_MS = 2_400_000;
 
+/**
+ * Redlines the library gives and the check the MCP server runs by default
+ * refuses, with what is left untracked. The header and footer words are listed
+ * in `unrepresentedChanges` (#2124).
+ */
+const SERVER_REFUSES: Readonly<Record<string, string>> = {
+  'nhs-standard-contract-particulars-full-2024-to-2025': 'changed properties of a content control in the body',
+  'nhs-subcontract-multi-head-2024-to-2025': 'a header Reject All shows in a section that had none',
+  'nvca-spa-2024-to-2025': 'document stamps added to footers, and one footer of a replaced section',
+  'yc-safe-cap-us-to-cayman': 'an added even-page footer that no page shows',
+};
+
 describe('authored corpus pairs', () => {
   test('every pinned pair is present in the corpus cache', () => {
     expect(CORPUS_ROOT, `${REAL_CORPUS_ENV} must name the prepared corpus cache`).not.toBe('');
@@ -37,7 +49,11 @@ describe('authored corpus pairs', () => {
       const revised = readFileSync(paths.revised);
       expect(sha256(original)).toBe(pair.original.sha256);
       expect(sha256(revised)).toBe(pair.revised.sha256);
-      expect(await authoredPairOutcome(original, revised)).toBe(pair.expected);
+      const { outcome, serverRefuses } = await authoredPairOutcome(original, revised);
+      expect(outcome).toBe(pair.expected);
+      if (serverRefuses !== undefined) {
+        expect(serverRefuses, 'whether the check the MCP server runs refuses the redline').toBe(pair.id in SERVER_REFUSES);
+      }
     }, TIMEOUT_MS);
   }
 });

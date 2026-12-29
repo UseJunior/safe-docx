@@ -17,6 +17,9 @@
  *    the Transitional schema, and the package wiring (content types,
  *    relationship targets, r:id resolution) is intact
  *    (`scripts/check_emitted_document_schema.mjs --all-parts`).
+ * 3. No header or footer text differs without a word: where Accept All or
+ *    Reject All shows other text there than the document it stands for, an
+ *    entry of `unrepresentedChanges` gives both texts (#2124).
  *
  * Production-hardening plan item 0.4. Node-only (spawns xmllint through the
  * schema script).
@@ -71,7 +74,8 @@ export interface FinalPackageProofOptions {
    * The comparison's `unrepresentedChanges`. A header/footer slot listed there
    * carries the revised story untracked, so its Reject All cannot reproduce
    * the original: that mismatch is a reported limitation, not a proof
-   * failure, and is permitted. Every other slot must still match. The same
+   * failure, and is permitted, but if its text differs the entry has to give
+   * both texts. Every other slot must still match. The same
    * holds on Reject All for a note separator or a content control's changed
    * properties listed there.
    */
@@ -86,8 +90,57 @@ export interface FinalPackageProofOptions {
 }
 
 export interface FinalPackageProofFailure {
-  check: `fidelity:${FinalPackageAcceptor}` | 'schema';
+  check: `fidelity:${FinalPackageAcceptor}` | 'schema' | 'wording';
   detail: string;
+}
+
+/**
+ * Header and footer slots whose text Accept All or Reject All of the output
+ * gets wrong and no listed entry gives in words. Read with docx-core's
+ * acceptor and plain `w:t` text, apart from the code that writes the entries.
+ * The other text may be empty: that document may not have the section.
+ */
+function unlistedStoryWording(
+  source: RevisionFidelityParts,
+  intended: RevisionFidelityParts,
+  output: RevisionFidelityParts,
+  changes: readonly UnrepresentedChange[],
+): string[] {
+  const letters = (text: string): string => text.replace(/\s+/gu, '');
+  const textsOf = (parts: RevisionFidelityParts, side: 'accept' | 'reject'): Map<string, string> => {
+    const project = (xml: string): Document => {
+      const document = parseXml(xml);
+      if (side === 'accept') acceptChanges(document); else rejectChanges(document);
+      return document;
+    };
+    const texts = new Map<string, string>();
+    for (const { sectionOrdinal, kind, role, targetPath } of storyBindings(serializeXml(project(parts['word/document.xml']!)), parts)) {
+      const xml = parts[targetPath];
+      if (xml === undefined) continue;
+      const story = project(xml);
+      for (const fallback of Array.from(story.getElementsByTagName('mc:Fallback'))) fallback.parentNode?.removeChild(fallback);
+      texts.set(`${sectionOrdinal}/${kind}/${role}`, letters(Array.from(story.getElementsByTagName('w:t'))
+        .map((text) => text.textContent ?? '').join('')));
+    }
+    return texts;
+  };
+  const missing: string[] = [];
+  for (const [side, input] of [['reject', source], ['accept', intended]] as const) {
+    const expected = textsOf(input, side);
+    const actual = textsOf(output, side);
+    for (const key of new Set([...expected.keys(), ...actual.keys()])) {
+      const [wanted, shown] = [expected.get(key) ?? '', actual.get(key) ?? ''];
+      if (wanted === shown) continue;
+      const [section, kind, role] = key.split('/');
+      // A section that inherits the story is named by the entry of an earlier one.
+      const listed = changes.some(({ scope, role: listedRole, sectionIndex, wording }) =>
+        scope === kind && listedRole === role && sectionIndex <= Number(section) && wording !== undefined &&
+        letters(side === 'reject' ? wording.original : wording.revised) === wanted &&
+        ['', shown].includes(letters(side === 'reject' ? wording.revised : wording.original)));
+      if (!listed) missing.push(`${side} ${key}: expected ${JSON.stringify(wanted)} actual ${JSON.stringify(shown)}`);
+    }
+  }
+  return missing;
 }
 
 /**
@@ -310,6 +363,8 @@ export async function finalPackageProofFailures(
       if (detail !== undefined) failures.push({ check: `fidelity:${acceptor}`, detail });
     }
   }
+  const unlisted = unlistedStoryWording(source, intended, result, options.unrepresentedChanges ?? []);
+  if (unlisted.length > 0) failures.push({ check: 'wording', detail: unlisted.join('\n') });
   if (options.schema ?? true) {
     const schema = await finalPackageSchemaFailure(output);
     if (schema) failures.push({ check: 'schema', detail: schema });
