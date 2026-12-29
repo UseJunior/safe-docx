@@ -19,35 +19,41 @@ export type PdfRenderTools = {
  * running (issue #2123). So SIGTERM comes first, and SIGKILL follows for a program that ignores it.
  */
 export async function runWithLimit(command: string, args: string[], limitMs = 60_000, graceMs = 5_000): Promise<PdfToolResult> {
+  let limitReached = false;
   let stoppedWith: 'SIGTERM' | 'SIGKILL' | undefined;
   let timer: NodeJS.Timeout | undefined;
+  const result = (code: number, stdout: unknown, stderr: unknown, signal?: string | null): PdfToolResult => ({
+    // A program may exit with 0 after SIGTERM. It was still stopped before it finished.
+    code: limitReached && code === 0 ? 1 : code,
+    stdout: String(stdout ?? ''),
+    stderr: String(stderr || (limitReached && !stoppedWith ? `output still open after ${limitMs / 1000} seconds` : '')),
+    ...(signal ? { signal } : {}),
+  });
   try {
     const running = execFileAsync(command, args, { killSignal: 'SIGKILL', maxBuffer: 16 * 1024 * 1024 });
+    const { child } = running;
+    // `kill` returns false when the program has already exited and only its output is still open.
+    const stop = (signal: 'SIGTERM' | 'SIGKILL'): boolean => {
+      const sent = child.kill(signal);
+      if (sent) stoppedWith = signal;
+      return sent;
+    };
+    // A process that still holds the output open must not keep us waiting.
+    const closeOutput = (): void => { child.stdout?.destroy(); child.stderr?.destroy(); };
     timer = setTimeout(() => {
-      stoppedWith = 'SIGTERM';
-      running.child.kill('SIGTERM');
-      timer = setTimeout(() => {
-        stoppedWith = 'SIGKILL';
-        running.child.kill('SIGKILL');
-        // A process that still holds the output open must not keep us waiting.
-        running.child.stdout?.destroy();
-        running.child.stderr?.destroy();
-      }, graceMs);
+      limitReached = true;
+      if (!stop('SIGTERM')) return closeOutput();
+      timer = setTimeout(() => { stop('SIGKILL'); closeOutput(); }, graceMs);
     }, limitMs);
-    const result = await running;
-    // A program may exit with 0 after SIGTERM. It was still stopped before it finished.
-    return { code: stoppedWith ? 1 : 0, stdout: String(result.stdout ?? ''), stderr: String(result.stderr ?? ''), ...(stoppedWith ? { signal: stoppedWith } : {}) };
+    const finished = await running;
+    return result(0, finished.stdout, finished.stderr, stoppedWith);
   } catch (error) {
     const failure = error as { code?: number; signal?: string | null; stdout?: unknown; stderr?: unknown; message?: string };
     const signal = stoppedWith ?? failure.signal;
-    return {
-      code: typeof failure.code === 'number' ? failure.code : 1,
-      stdout: String(failure.stdout ?? ''),
-      // Only a spawn failure (ENOENT, EACCES: no exit code, no signal) falls back to Node's message; an exit or
-      // signal failure's message is "Command failed: <full command line>", which would hide the real output.
-      stderr: String(failure.stderr || (typeof failure.code !== 'number' && !signal ? failure.message ?? '' : '')),
-      ...(signal ? { signal } : {}),
-    };
+    // Only a spawn failure (ENOENT, EACCES: no exit code, no signal) falls back to Node's message; an exit or
+    // signal failure's message is "Command failed: <full command line>", which would hide the real output.
+    const message = typeof failure.code !== 'number' && !signal ? failure.message : '';
+    return result(typeof failure.code === 'number' ? failure.code : 1, failure.stdout, failure.stderr || message, signal);
   } finally {
     clearTimeout(timer);
   }
