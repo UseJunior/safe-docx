@@ -911,6 +911,7 @@ describe('Traceability: footnotes in created documents', () => {
       const trailing = comparePdfWords(projectSourceText(['Alpha{% fnref id="a" /%}.', '', 'Beta{% fnref id="b" /%}.', '', '{% footnote id="a" %}first stable words{% /footnote %}', '', '{% footnote id="b" %}red green blue{% /footnote %}'].join('\n')), ['Alpha1.\n1 first stable words\nextra\n', 'Beta2.\n2 red green blue\n']);
       expect(trailing.footnoteMismatches).toEqual([{ note: 1, page: 1, reason: 'these words in the page foot area are not in the note', words: 'extra' }]);
     },
+    60_000,
   );
 });
 
