@@ -17,6 +17,10 @@
   content is tracked as a move. Delete code that names them. To turn move
   tracking off, pass `detectMoves: false` to `compareDocuments`. Comparison
   results do not change. (#2118)
+- **Fix (Linux)** — when LibreOffice hangs while `@usejunior/docx-markdoc`
+  creates a PDF, the standard `soffice` launcher is now asked to stop its
+  working process at the 60-second limit. That process used to stay behind,
+  using a processor core. (#2130)
 - Reject All of an inserted paragraph no longer changes the formatting of
   an empty paragraph after it, as in Word. `insert_paragraph` before such a
   paragraph works with tracking on; before, it could be refused with
