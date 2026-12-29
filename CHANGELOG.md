@@ -17,6 +17,9 @@
   content is tracked as a move. Delete code that names them. To turn move
   tracking off, pass `detectMoves: false` to `compareDocuments`. Comparison
   results do not change. (#2118)
+- **Fix (Linux)** — when LibreOffice hangs while `@usejunior/docx-markdoc`
+  creates a PDF, all of it is now stopped at the 60-second limit. Before, one
+  LibreOffice process kept running and used a processor core. (#2123)
 
 ## 0.31.0
 
