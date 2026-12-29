@@ -5,7 +5,7 @@ await build({
   bundle: true,
   outfile: 'dist/index.js',
   platform: 'node',
-  target: 'node18',
+  target: 'node20.16',
   format: 'esm',
   banner: { js: '#!/usr/bin/env node' },
   // Bundle everything — workspace deps, transitive deps — into one file.

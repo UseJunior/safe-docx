@@ -975,9 +975,7 @@ export type ComparisonDegradationKind =
   /** A preference-weighted alignment passed its cell cap; the longest alignment was kept without the preference. */
   | 'alignmentPreferenceCapped'
   /** The statistics alignment of a paragraph passed its cell cap; its counts come from an unweighted alignment. */
-  | 'statisticsAlignmentCapped'
-  /** No longer reported: the comparison no longer searches for moved text that was edited (#2019). */
-  | 'fuzzyMoveCandidatesCapped';
+  | 'statisticsAlignmentCapped';
 
 export interface ComparisonDegradation {
   kind: ComparisonDegradationKind;
