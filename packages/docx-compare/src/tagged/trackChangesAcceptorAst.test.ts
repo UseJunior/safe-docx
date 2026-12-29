@@ -1013,6 +1013,7 @@ describe('Paragraph-mark revisions merge into the following paragraph (#431)', (
     }
   });
 
+  // As Word does: scripts/oracle/word/evidence/issue-2059-word-16.118.1.json
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('text that joins across a deleted table or an unwrapped control takes the following paragraph\'s formatting (#2059)', () => {
     const del = (id: number) => `<w:del w:id="${id}" w:author="T" w:date="2024-01-01T00:00:00Z"/>`;

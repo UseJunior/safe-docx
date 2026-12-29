@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "recordedAt": "2026-12-29",
+  "issue": 2059,
+  "purpose": "The alignment (w:jc) Microsoft Word gives text whose paragraph mark is deleted, when Accept All also removes a table or a content control between it and the next paragraph.",
+  "word": {
+    "platform": "Mac",
+    "version": "16.118.1"
+  },
+  "procedure": "Each case was one small document with a plain paragraph before and after. npm run oracle:word:accept-reject -- --suite none --fixture <file> --keep accepted all changes and saved a new DOCX, and the text and w:jc of each paragraph were read from its word/document.xml. Neither output still holds a table or a control.",
+  "cases": [
+    {
+      "before": "'head ' right with a deleted mark; a table whose only row is deleted; 'tail' center",
+      "wordAfterAcceptAll": "'head tail' center"
+    },
+    {
+      "before": "'head ' right with a deleted mark; a content control deleted by a w:customXmlDelRangeStart/End pair, holding 'inner ' left with a deleted mark; 'tail' center",
+      "wordAfterAcceptAll": "'head inner tail' center"
+    }
+  ]
+}
