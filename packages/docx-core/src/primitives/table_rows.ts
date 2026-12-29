@@ -7,6 +7,7 @@ import { childElements, createWmlElement, getDirectChildrenByName, isW } from '.
 import { SafeDocxError } from './errors.js';
 import { OOXML } from './namespaces.js';
 import { inventoryTableOccupancy, TableOccupancyError } from './table_occupancy.js';
+import { trackParagraphContentDeletion } from './text.js';
 import { createRevisionContainer, type RevisionContext } from '../revisions/emit.js';
 
 export type TableRowEditFeature =
@@ -396,21 +397,7 @@ export function deleteTableRow(doc: Document, params: DeleteTableRowParams, ctx?
     const paragraphs = getDirectChildrenByName(cell, 'p');
     for (const [paragraphIndex, paragraph] of paragraphs.entries()) {
       if (paragraphIndex < paragraphs.length - 1) ensureParagraphMarker(paragraph, 'del', ctx);
-      for (const run of Array.from(paragraph.getElementsByTagNameNS(OOXML.W_NS, 'r'))) {
-        const parent = run.parentNode;
-        const parentElement = parent?.nodeType === 1 ? parent as Element : null;
-        if (!parentElement || isW(parentElement, 'ins') || isW(parentElement, 'del') || isW(parentElement, 'moveFrom') || isW(parentElement, 'moveTo')) continue;
-        const wrapper = createRevisionContainer(doc, 'del', ctx);
-        const cloned = run.cloneNode(true) as Element;
-        for (const text of Array.from(cloned.getElementsByTagNameNS(OOXML.W_NS, 't'))) {
-          const renamed = createWmlElement(doc, 'delText');
-          for (let i = 0; i < text.attributes.length; i++) { const a = text.attributes.item(i)!; renamed.setAttributeNS(a.namespaceURI, a.name, a.value); }
-          while (text.firstChild) renamed.appendChild(text.firstChild);
-          text.parentNode?.replaceChild(renamed, text);
-        }
-        wrapper.appendChild(cloned);
-        parentElement.replaceChild(wrapper, run);
-      }
+      trackParagraphContentDeletion(paragraph, ctx);
     }
   }
   return { rowIndex: shape.rowIndex, deleted: true };

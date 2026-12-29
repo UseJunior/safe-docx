@@ -7,9 +7,10 @@ import {
   prepareElementForDeletion,
   type RevisionContext,
 } from '../revisions/emit.js';
+import { bookmarkMarkersById, rescueBookmarksFromUnmergedEmptyParagraph } from './bookmark_rescue.js';
 import { buildParagraphIndex } from './paragraph-index.js';
 import { hyperlinksWithContent, removeEmptiedHyperlinks } from './emptied_hyperlinks.js';
-import { canSafelyRemoveEmptyParagraph } from './paragraph_structure.js';
+import { RANGE_MARKUP_BLOCK_SIBLING_LOCALS, findFollowingSiblingParagraph, canSafelyRemoveEmptyParagraph } from './paragraph_structure.js';
 import { runContentVisibleLength } from './run_content_visible_text.js';
 import { SYM_LOCAL_NAME } from './symbol_run_content.js';
 import { compareCodeUnits } from './code_unit_order.js';
@@ -519,14 +520,20 @@ export type TextRangeRunFormat = {
  * per touched run, so harmless physical fragmentation is retained rather than
  * flattened.
  *
+ * With a revision context the text stays where it is and each run whose
+ * formatting changes records the old formatting in a `w:rPrChange`.
+ *
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.28
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
  * @see #998
+ * @see #1957
  */
 export function formatParagraphTextRange(
   paragraph: Element,
   start: number,
   end: number,
   format: TextRangeRunFormat,
+  ctx?: RevisionContext,
 ): void {
   const text = getParagraphText(paragraph);
   if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end <= start || end > text.length) {
@@ -582,6 +589,16 @@ export function formatParagraphTextRange(
     });
   }
   if (parts.length === 0) throw new SafeDocxError('INVALID_ARGUMENT', 'Formatting range does not intersect visible run text.');
+  if (ctx) {
+    formatRunsInPlace(
+      paragraph,
+      start,
+      end,
+      parts.map((part) => ({ length: part.text.length, addRunProps: part.addRunProps })),
+      ctx,
+    );
+    return;
+  }
   replaceParagraphTextRange(paragraph, start, end, parts);
 }
 
@@ -649,8 +666,6 @@ export function formatTrackedInsertionTextRange(
   segments: readonly RunFormattingSegment[],
   ctx: RevisionContext,
 ): boolean {
-  const doc = p.ownerDocument;
-  if (!doc) throw new Error('Paragraph has no ownerDocument');
   const total = segments.reduce((sum, segment) => sum + segment.length, 0);
   if (
     !Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end <= start
@@ -671,6 +686,27 @@ export function formatTrackedInsertionTextRange(
     if (!isTrackedInsertionRun(run, ctx.author)) return false;
   }
   if (offset < end) return false;
+
+  formatRunsInPlace(p, start, end, segments, ctx);
+  return true;
+}
+
+/**
+ * Change the formatting of [start, end) without moving its text, recording the
+ * old formatting of each changed run in a `w:rPrChange`. The segments tile the
+ * range.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+ */
+function formatRunsInPlace(
+  p: Element,
+  start: number,
+  end: number,
+  segments: readonly RunFormattingSegment[],
+  ctx: RevisionContext,
+): void {
+  const doc = p.ownerDocument;
+  if (!doc) throw new Error('Paragraph has no ownerDocument');
 
   // Split runs so every segment boundary falls between runs.
   const cuts = [start];
@@ -710,7 +746,6 @@ export function formatTrackedInsertionTextRange(
     }
     if (rPr && rPr.childNodes.length === 0) run.r.removeChild(rPr);
   }
-  return true;
 }
 
 function getDirectChild(parent: Element, localName: string): Element | null {
@@ -868,6 +903,159 @@ export function removeEmptyBookmarkedNumberedParagraph(p: Element, ctx: Revision
   if (!isParagraphInertAfterBlanking(p, !!ctx, true)) return;
   if (ctx) addParagraphMarkDeletion(p, ctx);
   else removeBlankedParagraph(p, true);
+}
+
+/** Children of a paragraph or an inline container that are properties, marks around content, or already gone. */
+const NOT_LIVE_CONTENT = new Set<string>([
+  W.pPr, 'sdtPr', 'sdtEndPr', 'smartTagPr', 'customXmlPr', 'proofErr', 'permStart', 'permEnd',
+  'del', 'moveFrom', ...RANGE_MARKUP_BLOCK_SIBLING_LOCALS,
+]);
+/** Inline containers that `w:del` cannot hold: their content is deleted inside them. */
+const DELETED_INSIDE = new Set(['ins', 'moveTo', 'hyperlink', 'fldSimple', 'sdtContent']);
+const OTHER_REVISIONS = ['ins', 'del', 'moveFrom', 'moveTo'];
+
+/**
+ * The parts of a paragraph's content that a deletion takes whole, outermost
+ * only: runs, equations, inline content controls, smart tags and the like. A
+ * text box goes with the run that holds it. A container that already holds
+ * tracked changes is entered instead, so none of them ends up inside another
+ * author's deletion.
+ */
+function paragraphContentUnits(p: Element): Element[] {
+  const units: Element[] = [];
+  const visit = (node: Element): void => {
+    for (const child of Array.from(node.childNodes)) {
+      if (child.nodeType !== 1) continue;
+      const el = child as Element;
+      const local = el.namespaceURI === OOXML.W_NS ? el.localName ?? '' : '';
+      if (NOT_LIVE_CONTENT.has(local)) continue;
+      const enter = DELETED_INSIDE.has(local) || (local !== '' && local !== W.r
+        && OTHER_REVISIONS.some((name) => el.getElementsByTagNameNS(OOXML.W_NS, name).length > 0));
+      if (enter) visit(el);
+      else units.push(el);
+    }
+  };
+  visit(p);
+  return units;
+}
+
+/**
+ * Mark everything in a paragraph as deleted, neighbouring parts in one `w:del`.
+ * What is already deleted or moved away stays as it is.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+ */
+export function trackParagraphContentDeletion(p: Element, ctx: RevisionContext): void {
+  let open: Element | null = null;
+  for (const unit of paragraphContentUnits(p)) {
+    if (!open || open.nextSibling !== unit) {
+      open = createRevisionContainer(p.ownerDocument!, 'del', ctx);
+      unit.parentNode!.insertBefore(open, unit);
+    }
+    unit.parentNode!.removeChild(unit);
+    open.appendChild(prepareElementForDeletion(unit));
+  }
+}
+
+/**
+ * Range ends that an earlier deletion moved into the paragraph they are in now.
+ * A bookmark within one deleted paragraph goes with it, but Accept All keeps
+ * one that covered several, as an empty bookmark in the text that is left
+ * (#1019). Once its ends have met in one paragraph, only this tells them apart.
+ */
+const carriedRangeMarkers = new WeakSet<Element>();
+
+/**
+ * Move the ends of ranges that go on outside a paragraph to where Accept All
+ * puts them when the paragraph goes, so a bookmark that starts here and ends
+ * later survives: to the start of the next paragraph, or, when none follows,
+ * where the bookmark rescue puts them. The end of another kind of range then
+ * stays where the paragraph was.
+ */
+function keepSpanningRangeMarkers(p: Element): void {
+  const partnerOf = (name: string): string => name.endsWith('Start') ? name.replace(/Start$/, 'End') : name.replace(/End$/, 'Start');
+  const key = (el: Element, name: string): string => `${name}:${el.getAttributeNS(OOXML.W_NS, 'id')}`;
+  const markers = Array.from(p.getElementsByTagNameNS(OOXML.W_NS, '*'))
+    .filter((el) => RANGE_MARKUP_BLOCK_SIBLING_LOCALS.has(el.localName) && el.localName !== 'proofErr');
+  const inside = new Map(markers.map((el) => [key(el, el.localName), el]));
+  const spanning = markers.filter((el) => {
+    const partner = inside.get(key(el, partnerOf(el.localName)));
+    return !partner || carriedRangeMarkers.has(el) || carriedRangeMarkers.has(partner);
+  });
+  if (spanning.length === 0) return;
+  for (const marker of spanning) carriedRangeMarkers.add(marker);
+
+  const next = findFollowingSiblingParagraph(p);
+  if (!next) {
+    for (const marker of markers) marker.parentNode!.removeChild(marker);
+    for (const marker of spanning) p.appendChild(marker);
+    // Not ownerDocument.documentElement: in a forked document that is not always the tree this paragraph is in.
+    let root = p;
+    while (root.parentNode?.nodeType === 1) root = root.parentNode as Element;
+    rescueBookmarksFromUnmergedEmptyParagraph(root, p, bookmarkMarkersById(root));
+    for (const marker of spanning) {
+      if (marker.parentNode === p && !marker.localName.startsWith('bookmark')) p.parentNode!.insertBefore(marker, p);
+    }
+    return;
+  }
+
+  const between = new Set<string>();
+  for (let node = p.nextSibling; node && node !== next; node = node.nextSibling) {
+    if (node.nodeType === 1) between.add(key(node as Element, (node as Element).localName));
+  }
+  const pPr = getDirectChild(next, W.pPr);
+  const start = pPr ? pPr.nextSibling : next.firstChild;
+  for (const marker of spanning) {
+    // A range that ends between the two paragraphs stays there: in the next one it would start after its end.
+    if (between.has(key(marker, partnerOf(marker.localName)))) p.parentNode!.insertBefore(marker, p);
+    else next.insertBefore(marker, start);
+  }
+}
+
+/**
+ * Delete a whole paragraph with everything in it.
+ *
+ * A paragraph that its container cannot lose stays and is emptied instead: the
+ * only one in a body, cell, text box or content control, one that ends a cell
+ * or body after a table, one that separates two tables, and one that ends a
+ * section. Word keeps those too.
+ *
+ * With a revision context the content becomes tracked deletions, and the
+ * paragraph mark is deleted only when the paragraph goes. Without one the
+ * paragraph is removed, so Accept All of the first reads as the second.
+ *
+ * Returns whether the paragraph goes (`removed`) or stays empty (`emptied`).
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+ * @see https://github.com/UseJunior/safe-docx/issues/1957
+ * @see https://github.com/UseJunior/safe-docx/issues/2069
+ */
+export function deleteWholeParagraph(p: Element, ctx?: RevisionContext): 'removed' | 'emptied' {
+  assertOutsideDataBoundControl(p.parentNode);
+  // Neither would go with its content, and Accept All would move the empty shell into the next paragraph.
+  for (const unit of paragraphContentUnits(p)) {
+    for (let node = unit.parentNode; node && node !== p; node = node.parentNode) {
+      const local = (node as Element).localName ?? '';
+      if (!['ins', 'moveTo', 'hyperlink'].includes(local)) {
+        throw new SafeDocxError('UNSUPPORTED_EDIT', `The paragraph holds a w:${local === 'sdtContent' ? 'sdt' : local} that cannot be deleted with it.`);
+      }
+    }
+  }
+  const pPr = getDirectChild(p, W.pPr);
+  const stays = !canSafelyRemoveEmptyParagraph(p) || isRequiredTableCellParagraph(p)
+    || (pPr !== null && getDirectChild(pPr, W.sectPr) !== null);
+  if (!ctx && !stays) {
+    keepSpanningRangeMarkers(p);
+    p.parentNode?.removeChild(p);
+    return 'removed';
+  }
+  const links = hyperlinksWithContent(p);
+  if (ctx) trackParagraphContentDeletion(p, ctx);
+  else for (const unit of paragraphContentUnits(p)) unit.parentNode!.removeChild(unit);
+  removeEmptiedHyperlinks(links);
+  if (ctx && !stays) addParagraphMarkDeletion(p, ctx);
+  return stays ? 'emptied' : 'removed';
 }
 
 function removeBlankedParagraph(p: Element, bookmarksAreInert = false): void {
@@ -1183,6 +1371,12 @@ export type ReplacementControls = {
   formattingMode?: 'inherit' | 'explicit';
   /** Refuse to consume a live footnote or endnote anchor. */
   preserveReferences?: boolean;
+  /**
+   * `'new'` treats the formatting of the parts as belonging to the new text: a
+   * tracked insertion then carries no record of a formatting change. Default
+   * `'changed'` records how each part differs from the run it was modelled on.
+   */
+  partFormatting?: 'changed' | 'new';
 };
 
 /**
@@ -1522,7 +1716,7 @@ export function replaceParagraphTextRange(
     applyRunProps(doc, newRun, part.addRunProps, part.clearHighlight, options?.formattingMode === 'explicit');
     const newRPr = getDirectChild(newRun, W.rPr);
     const hasExplicitFormattingMutation = options?.formattingMode === 'explicit' || !!part.addRunProps || !!part.clearHighlight;
-    if (ctx && hasExplicitFormattingMutation && rPrComparableSignature(newRPr) !== sourceRPrSignature) {
+    if (ctx && options?.partFormatting !== 'new' && hasExplicitFormattingMutation && rPrComparableSignature(newRPr) !== sourceRPrSignature) {
       ensureRPr(doc, newRun).appendChild(buildRPrChangeElement(getSnapshotRPr(doc, sourceRPr), ctx));
     }
     const partOffset = replacementOffset;

@@ -269,15 +269,16 @@ describe('editing beside inline content controls', () => {
       expect(elements(deleted[0]!, 'delText').map((text) => text.textContent).join('')).toBe('Beta');
       expect(await paragraphTexts(removedRow.tracked, 'reject')).toContain('Seller: Beta');
       expect(await paragraphTexts(removedRow.tracked, 'accept')).not.toContain('Seller: Beta');
-      // Two rows holding the same text: today the tracked comparison deletes the second row's control in place of the
-      // first's, so the reject projection would lose the first control. Compile refuses that output.
+      // Two rows holding the same text: the row that was named goes, with its own control.
       const twins = '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid>'
         + '<w:tr><w:tc><w:p>' + inlineControl('Acme', '5454545', 'Buyer', 'buyer') + '</w:p></w:tc></w:tr>'
         + '<w:tr><w:tc><w:p>' + inlineControl('Acme', '5555555', 'Seller', 'seller') + '</w:p></w:tc></w:tr></w:tbl>';
       const twinTable = await importDocxToMarkdoc(await buildDocxFromBodyXml('<w:p>' + run('Parties.') + '</w:p>' + twins));
       const buyerRow = requireMarkdoc(twinTable.markdoc).scaffold.filter((paragraph) => paragraph.originalText === 'Acme')[0]!.id;
-      await expect(compileMarkdoc(twinTable.anchoredSource, `${twinTable.markdoc}\n{% delete-table-row anchor="${buyerRow}" edit="remove-row" /%}\n`))
-        .rejects.toMatchObject({ code: 'CONTENT_CONTROL_PROJECTION_FAILED', details: { projection: 'tracked-reject' } });
+      const twinResult = await compileMarkdoc(twinTable.anchoredSource, `${twinTable.markdoc}\n{% delete-table-row anchor="${buyerRow}" edit="remove-row" /%}\n`);
+      const [, sellerControl] = await inlineControls(twinTable.anchoredSource);
+      expect(await inlineControls(twinResult.tracked)).toEqual([sellerControl]);
+      expect(await inlineControls(twinResult.clean)).toEqual([sellerControl]);
       // A new column makes the comparison replace each row, so each control shows deleted and inserted; both views keep it.
       const columns = await importDocxToMarkdoc(await buildDocxFromBodyXml('<w:p>' + run('Parties.') + '</w:p>'
         + '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2400"/></w:tblGrid>'
@@ -300,6 +301,25 @@ describe('editing beside inline content controls', () => {
       expect(result.certificate.passed).toBe(true);
       expect(await blockControlProperties(result.tracked)).toEqual(await blockControlProperties(imported.anchoredSource));
       expect(await paragraphTexts(result.tracked, 'accept')).toContain(before.replace('Delaware', 'New York'));
+    },
+    TIMEOUT_MS,
+  );
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.31
+  test(
+    'a new table column leaves the controls of the other paragraphs byte for byte',
+    async () => {
+      // Only a new column still goes through comparison, which drops the empty w:t; compile puts the source control back.
+      const imported = await importDocxToMarkdoc(await buildDocxFromBodyXml('<w:p>' + inlineControl('Acme', '5858585')
+        + inlineControl('', '5959595', 'Middle', 'middle') + run(' signs.') + '</w:p>'
+        + '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2400"/></w:tblGrid><w:tr><w:tc><w:p>' + run('Fee') + '</w:p></w:tc></w:tr></w:tbl>'
+        + '<w:p>' + run('End.') + '</w:p>'));
+      const result = await compileMarkdoc(imported.anchoredSource, `${imported.markdoc}\n{% insert-table-column anchor="${paragraphBlock(imported.markdoc, 'Fee').id}" width-twips=1200 edit="add-column" %}\n{% column-cell text="One" /%}\n{% /insert-table-column %}\n`);
+      expect(result.certificate.passed).toBe(true);
+      const controls = await inlineControls(imported.anchoredSource);
+      expect(controls).toHaveLength(2);
+      expect(await inlineControls(result.clean)).toEqual(controls);
+      expect(await inlineControls(result.tracked)).toEqual(controls);
     },
     TIMEOUT_MS,
   );

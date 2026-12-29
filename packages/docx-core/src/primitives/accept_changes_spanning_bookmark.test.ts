@@ -257,6 +257,16 @@ describe('native Accept keeps bookmarks spanning out of a deleted paragraph (#10
 
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  test.each(['perm', 'commentRange'])('a local pair goes with a wholly deleted paragraph that a %s range marks too', (range) => {
+    const doc = document(
+      `<w:p>${mark('del', 1)}<w:bookmarkStart w:id="79" w:name="Local"/><w:${range}Start w:id="5"/>${deleted('GONE')}<w:${range}End w:id="5"/><w:bookmarkEnd w:id="79"/></w:p>` +
+      '<w:p><w:r><w:t>STABLE</w:t></w:r></w:p>');
+    acceptChanges(doc);
+    expect(shape(doc)).toEqual([['t:STABLE']]);
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
   test('a local pair around mixed surviving content keeps its current behaviour', () => {
     const doc = document(
       `<w:p>${mark('del', 1)}<w:bookmarkStart w:id="80" w:name="Mixed"/>${deleted('GONE')}` +

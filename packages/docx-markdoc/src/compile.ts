@@ -4,7 +4,9 @@ import {
   DocxZip,
   OOXML,
   W,
+  RevisionFidelityViolation,
   addTrackedRangeComments,
+  assertRevisionFidelity,
   buildParagraphIndex,
   classifyFieldInstruction,
   contentFingerprintMatches,
@@ -13,6 +15,7 @@ import {
   getParagraphRuns,
   getParagraphText,
   parseXml,
+  readRevisionFidelityParts,
   relationshipPartPath,
   runContentVisibleText,
   serializeXml,
@@ -21,13 +24,16 @@ import {
   type StructuralDiagnostic,
   type ReplacementPart,
 } from '@usejunior/docx-core';
+import { createRevisionContainer, createRevisionContext, inferStartingRevisionIdState, type RevisionContext } from '@usejunior/docx-core/revisions';
 import {
   compareFormattingFidelity,
   type FormattingFidelityReport,
 } from '@usejunior/docx-compare';
 import {
   compareWithRevisionAttribution,
+  type RevisionAttribution,
   type RevisionAttributionOptions,
+  type RevisionAttributionResult,
 } from '@usejunior/docx-compare/markdoc';
 import { DocxMarkdocError } from './errors.js';
 import { sha256 } from './hash.js';
@@ -144,7 +150,7 @@ function controlProperties(sdt: Element): string {
  * (as it does for a new table column) shows each of its controls twice,
  * deleted and inserted, and satisfies both.
  *
- * The tracked comparison rebuilds every paragraph, and in doing so it can
+ * Comparison, used for a new table column, rebuilds every paragraph, and in doing so it can
  * rewrite a control's markup without changing what it says (it drops an
  * empty `w:t`, for example), even in a paragraph compile never edited. Where
  * a live or inserted tracked control holds the same text and revisions as
@@ -181,7 +187,7 @@ async function projectContentControls(source: Buffer, clean: Buffer, tracked: Bu
       'CONTENT_CONTROL_PROJECTION_FAILED',
       `The ${view} does not keep the source's inline content controls (control ${index + 1} of ${expectedCount}): `
         + (projection === 'tracked-reject'
-          ? 'a deleted control must carry its source properties and text, and the tracked comparison may have matched a deleted row to another row holding the same text.'
+          ? 'a deleted control must carry its source properties and text, and with a new table column the comparison may have matched a deleted row to another row holding the same text.'
           : 'each must match its source control byte for byte.'),
       { projection, controlIndex: index, sourceControls: expectedCount, outputControls: actual },
     );
@@ -194,8 +200,8 @@ async function projectContentControls(source: Buffer, clean: Buffer, tracked: Bu
   const cleanIndex = firstMismatch(cleanControls, kept);
   if (cleanIndex >= 0) fail('clean', cleanIndex, cleanControls.length, kept.length);
 
-  // The tracked comparison may move a paragraph's anchor bookmark out of the paragraph, so tracked controls are
-  // sorted into the two views by the revisions around them, not by their paragraph.
+  // Comparison, used for a new table column, may move a paragraph's anchor bookmark out of the paragraph, so tracked
+  // controls are sorted into the two views by the revisions around them, not by their paragraph.
   const accepted = trackedEntries.filter((entry) => !entry.deleted);
   const rejected = trackedEntries.filter((entry) => !entry.inserted);
   let restored = false;
@@ -1026,6 +1032,34 @@ function rangeMarkerOffsets(paragraph: Element): number[] {
   return offsets;
 }
 
+const RUN_TEXT = new Set<string>([W.rPr, W.t, W.tab, W.br, 'cr', 'noBreakHyphen', 'softHyphen', 'sym', 'lastRenderedPageBreak']);
+
+/** Text offsets where a paragraph holds something a reader of its text cannot see. */
+function nonTextOffsets(paragraph: Element): number[] {
+  const lengths = new Map(getParagraphRuns(paragraph).map((run) => [run.r, run.text.length]));
+  const offsets: number[] = [];
+  let offset = 0;
+  const visit = (node: Element): void => {
+    for (const child of Array.from(node.childNodes)) {
+      if (child.nodeType !== 1) continue;
+      const element = child as Element;
+      if ([W.pPr, 'sdtPr', 'sdtEndPr', 'proofErr'].includes(element.localName)) continue;
+      if (element.localName !== W.r) {
+        if (element.namespaceURI !== OOXML.W_NS || element.childNodes.length === 0) offsets.push(offset);
+        else visit(element);
+        continue;
+      }
+      const length = lengths.get(element) ?? 0;
+      const textOnly = Array.from(element.childNodes).every((content) => content.nodeType !== 1 || RUN_TEXT.has((content as Element).localName));
+      // Where in a mixed run the other content stands does not matter: nothing is joined across that run.
+      if (!textOnly) for (let at = offset; at <= offset + length; at += 1) offsets.push(at);
+      offset += length;
+    }
+  };
+  visit(paragraph);
+  return offsets;
+}
+
 /**
  * A pure insertion that starts or ends with a space has an equivalent offset
  * one space away: inserting "up to " before "[Number]" equals inserting
@@ -1085,7 +1119,50 @@ function bodyTextHunks(before: string, after: string, paragraph: Element, declar
   if (declaresFormatting) return hunks;
   // A content control's edges are markers too: an insertion never slides into or across a control.
   const controlEdges = controls.flatMap((control) => [control.start, control.end]);
-  return placeInsertionHunks(hunks, runSpans(paragraph), before, [...rangeMarkerOffsets(paragraph), ...controlEdges]);
+  const spans = runSpans(paragraph);
+  const edges = [...rangeMarkerOffsets(paragraph), ...controlEdges];
+  return joinHunksAcrossSpaces(placeInsertionHunks(hunks, spans, before, edges), paragraph, before, controlEdges);
+}
+
+/**
+ * Join replacements that only unchanged spaces separate, so that a reader sees
+ * one phrase replaced by another instead of alternating words. Both sides of
+ * the join must replace text, the text between must have one formatting, and
+ * nothing that is not text may lie between: no range marker, content control,
+ * note reference, picture, equation or field.
+ *
+ * @see https://github.com/UseJunior/safe-docx/issues/846
+ * @see https://github.com/UseJunior/safe-docx/issues/1957
+ */
+function joinHunksAcrossSpaces<T extends TextHunk>(hunks: T[], paragraph: Element, source: string, controlEdges: readonly number[] = []): T[] {
+  const spans = runSpans(paragraph);
+  const edges = [...controlEdges, ...nonTextOffsets(paragraph)];
+  const replaces = (hunk: TextHunk) => hunk.end > hunk.start && hunk.replacement.length > 0;
+  const joined: T[] = [];
+  for (const hunk of hunks) {
+    const left = joined.at(-1);
+    const between = left ? source.slice(left.end, hunk.start) : '';
+    if (left && replaces(left) && /^ +$/u.test(between)
+      && !edges.some((edge) => edge > left.start && edge < hunk.end)
+      && new Set(spans.filter((span) => span.start < hunk.end && span.end > left.start).map((span) => span.signature)).size === 1) {
+      if (hunk.replacement.length === 0 && source.slice(hunk.start, hunk.end).endsWith(between)) {
+        // Deleting "into " after a kept space reads the same as deleting " into" and keeping the later space.
+        joined[joined.length - 1] = { ...left, end: hunk.end - between.length };
+        continue;
+      }
+      if (!replaces(hunk)) {
+        joined.push(hunk);
+        continue;
+      }
+      joined[joined.length - 1] = {
+        ...left,
+        end: hunk.end,
+        replacement: left.replacement + between + hunk.replacement,
+        revisedEnd: hunk.revisedEnd,
+      };
+    } else joined.push(hunk);
+  }
+  return joined;
 }
 
 /** Whether a hunk changes a control: the overlap rule `assertContentControlHunks` refuses. */
@@ -1330,6 +1407,36 @@ function declaresFormatting(operation: {
     || (operation.runFormatSpans?.length ?? 0) > 0 || (operation.retainedFormatSpans?.length ?? 0) > 0;
 }
 
+/**
+ * Insert text just before `reference`, a child of `parent`, in runs of its own.
+ * docx-core joins an insertion to the run on its left, so a placeholder run is
+ * put there first and replaced. The placeholder never existed for the reader:
+ * with a revision context only the new runs are marked.
+ */
+function insertBeside(
+  document: DocxDocument,
+  id: string,
+  parent: Node,
+  reference: Node | null,
+  offset: number,
+  replacement: ReplacementPart[],
+  ctx: RevisionContext | undefined,
+): void {
+  const owner = parent.ownerDocument!;
+  const placeholder = owner.createElementNS(OOXML.W_NS, 'w:r');
+  const text = owner.createElementNS(OOXML.W_NS, 'w:t');
+  text.appendChild(owner.createTextNode('\u2060'));
+  placeholder.appendChild(text);
+  parent.insertBefore(placeholder, reference);
+  const previous = placeholder.previousSibling;
+  document.replaceTextAtRange({ targetParagraphId: id, start: offset, end: offset + 1, replaceText: replacement });
+  if (!ctx) return;
+  const first = previous ? previous.nextSibling : parent.firstChild;
+  const insertion = createRevisionContainer(owner, 'ins', ctx);
+  parent.insertBefore(insertion, first);
+  while (insertion.nextSibling && insertion.nextSibling !== reference) insertion.appendChild(insertion.nextSibling);
+}
+
 function replacePreservingMixedFormatting(
   document: DocxDocument,
   id: string,
@@ -1340,6 +1447,7 @@ function replacePreservingMixedFormatting(
   runFormat?: RunFormat,
   runFormatSpans: RunFormatSpan[] = [],
   operationId = id,
+  ctx?: RevisionContext,
 ): void {
   const spans = runSpans(paragraph);
   const formatted = runFormat ? requireSingleGeneratedHunk(id, hunks) : undefined;
@@ -1359,16 +1467,10 @@ function replacePreservingMixedFormatting(
       ? controls.find((control) => control.end === hunk.start) ?? controls.find((control) => control.start === hunk.start)
       : undefined;
     if (edge) {
-      const owner = paragraph.ownerDocument!;
-      const placeholder = owner.createElementNS(OOXML.W_NS, 'w:r');
-      const text = owner.createElementNS(OOXML.W_NS, 'w:t');
-      text.appendChild(owner.createTextNode('\u2060'));
-      placeholder.appendChild(text);
-      paragraph.insertBefore(placeholder, edge.end === hunk.start ? edge.element.nextSibling : edge.element);
-      document.replaceTextAtRange({ targetParagraphId: id, start: hunk.start, end: hunk.start + 1, replaceText: replacement });
+      insertBeside(document, id, paragraph, edge.end === hunk.start ? edge.element.nextSibling : edge.element, hunk.start, replacement, ctx);
       continue;
     }
-    document.replaceTextAtRange({ targetParagraphId: id, start: hunk.start, end: hunk.end, replaceText: replacement });
+    document.replaceTextAtRange({ targetParagraphId: id, start: hunk.start, end: hunk.end, replaceText: replacement, partFormatting: 'new' }, ctx);
   }
   const controlsAfter = contentControlSnapshot(paragraph);
   const changed = controls.find((_, index) => controlsAfter[index] !== controlsBefore[index]);
@@ -1818,6 +1920,7 @@ function replaceAroundCrossReferences(
   before: string,
   revised: string,
   formatSource: string | undefined,
+  ctx?: RevisionContext,
 ): void {
   const unsupportedDescendants = new Set(['hyperlink', 'sdt', 'fldSimple']);
   const encountered = Array.from(paragraph.getElementsByTagName('*')).map((element) => element.localName).filter((name) => unsupportedDescendants.has(name));
@@ -1838,24 +1941,18 @@ function replaceAroundCrossReferences(
     }
   }
   const spans = runSpans(paragraph);
-  const ownerDocument = paragraph.ownerDocument!;
   for (const hunk of [...hunks].reverse()) {
     const templateRun = hunk.replacement.length === 0 ? undefined : templateForHunk(spans, hunk, before, id, formatSource);
     const replacement = templateRun ? replacementPartsForHunk(hunk, templateRun, []) : [];
     if (!hunk.boundary || replacement.length === 0) {
-      document.replaceTextAtRange({ targetParagraphId: id, start: hunk.start, end: hunk.end, replaceText: replacement });
+      document.replaceTextAtRange({ targetParagraphId: id, start: hunk.start, end: hunk.end, replaceText: replacement, partFormatting: 'new' }, ctx);
       continue;
     }
     // A one-character placeholder run just outside the field, replaced by the insertion.
     const field = buildParagraphIndex(paragraph).fields[hunk.boundary.field];
     if (!field?.end) throw new DocxMarkdocError('XREF_EDIT_UNSUPPORTED', `Paragraph ${id} lost a field while it was edited.`);
-    const placeholder = ownerDocument.createElementNS(OOXML.W_NS, 'w:r');
-    const text = ownerDocument.createElementNS(OOXML.W_NS, 'w:t');
-    text.appendChild(ownerDocument.createTextNode('\u2060'));
-    placeholder.appendChild(text);
     const marker = enclosingRun(hunk.boundary.side === 'after' ? field.end.element : field.begin.element);
-    marker.parentNode!.insertBefore(placeholder, hunk.boundary.side === 'after' ? marker.nextSibling : marker);
-    document.replaceTextAtRange({ targetParagraphId: id, start: hunk.start, end: hunk.start + 1, replaceText: replacement });
+    insertBeside(document, id, marker.parentNode!, hunk.boundary.side === 'after' ? marker.nextSibling : marker, hunk.start, replacement, ctx);
   }
   const bookmarks = documentBookmarkTargets(paragraph.ownerDocument!);
   const reread = paragraphCrossReferences(paragraph, { bookmarks });
@@ -2452,11 +2549,13 @@ async function applyOperations(
   ir: MarkdocEditIR,
   retainedSpans: ResolvedRetainedSpan[],
   stories: ReadonlyMap<string, SelectedStory>,
-): Promise<{ buffer: Buffer; ranges: AttributedRange[] }> {
+  ctx?: RevisionContext,
+): Promise<{ buffer: Buffer; ranges: AttributedRange[]; firstRevisionIds: Array<[operationId: string, id: number]> }> {
   const document = await DocxDocument.load(sourceBuffer);
   const sourceZip = await DocxZip.load(sourceBuffer);
   const sourceStoryDocs = new Map<string, Document>();
   const ranges: AttributedRange[] = [];
+  const firstRevisionIds: Array<[operationId: string, id: number]> = [];
   // Insertions consume source formatting before any authored source edits.
   // Keep relative insertion order stable within this explicit first phase.
   const executionPlan = [
@@ -2464,6 +2563,7 @@ async function applyOperations(
     ...ir.operations.filter((operation) => !isInsertOperation(operation)),
   ];
   for (const operation of executionPlan) {
+    if (ctx) firstRevisionIds.push([operation.operationId, ctx.idState.nextId]);
     const storyId = operationStory(operation);
     if (storyId) {
       const story = stories.get(storyId);
@@ -2506,7 +2606,7 @@ async function applyOperations(
           newText: operation.revisedText,
           styleSourceId: operation.styleSourceId,
           runStyleSourceText: operation.formatSource,
-        });
+        }, ctx);
         if (templateRun && (operation.runFormat || operation.runFormatSpans?.length)) {
           await document.replaceStoryTextAtRange({
             partPath: story.partPath,
@@ -2517,13 +2617,13 @@ async function applyOperations(
               start: 0, end: 0, replacement: operation.revisedText,
               revisedStart: 0, revisedEnd: operation.revisedText.length,
             }, templateRun, operation.runFormatSpans ?? [], operation.runFormat),
-          });
+          }); // Untracked: this text is already inside the operation's insertion.
         }
       } else if (operation.kind === 'delete-source') {
         const sourceParagraph = findParagraphByBookmarkId(storyDom, operation.id);
         if (!sourceParagraph) throw new DocxMarkdocError('STORY_ANCHOR_MISMATCH', `Story paragraph ${operation.id} is missing.`);
         assertStoryParagraphDeletionPreservesProtectedContent(sourceParagraph, operation.operationId);
-        await document.deleteStoryParagraph(story.partPath, operation.id);
+        await document.deleteStoryParagraph(story.partPath, operation.id, ctx);
       } else {
         const sourceParagraph = findParagraphByBookmarkId(storyDom, operation.id);
         if (!sourceParagraph) throw new DocxMarkdocError('STORY_ANCHOR_MISMATCH', `Story paragraph ${operation.id} is missing.`);
@@ -2548,7 +2648,8 @@ async function applyOperations(
             replaceText: template
               ? replacementPartsForHunk(hunk, template, operation.runFormatSpans ?? [], hunk === formatted ? operation.runFormat : undefined)
               : [],
-          });
+            partFormatting: 'new',
+          }, ctx);
         }
         for (const span of [...storyRetained].reverse()) {
           await document.formatStoryTextAtRange({
@@ -2557,7 +2658,7 @@ async function applyOperations(
             start: span.start,
             end: span.end,
             format: span.format,
-          });
+          }, ctx);
         }
       }
       continue;
@@ -2579,7 +2680,7 @@ async function applyOperations(
           positionalAnchorNodeId: anchorId,
           relativePosition: operation.relativePosition,
           cellTexts: row,
-        });
+        }, ctx);
         insertedCells.push(...inserted.cellParagraphIds.map((id, index) => ({ id, text: row[index] ?? '' })));
         if (operation.relativePosition === 'AFTER') anchorId = inserted.cellParagraphIds[0]!;
       }
@@ -2615,7 +2716,7 @@ async function applyOperations(
           end: nonEmptyParagraphs.at(-1)!.text.length,
         });
       }
-      document.deleteTableRow({ targetParagraphId: operation.anchorId });
+      document.deleteTableRow({ targetParagraphId: operation.anchorId }, ctx);
       continue;
     }
     if (isInsertOperation(operation)) {
@@ -2631,7 +2732,7 @@ async function applyOperations(
         newText: operation.revisedText,
         styleSourceId: operation.styleSourceId,
         runStyleSourceText,
-      });
+      }, ctx);
       const insertedTexts = operation.revisedText.replace(/\r\n/gu, '\n').split(/\n{2,}/u);
       ranges.push({
         operationId: operation.operationId,
@@ -2642,6 +2743,7 @@ async function applyOperations(
         end: insertedTexts.at(-1)!.length,
       });
       if (templateRun && (operation.runFormat || operation.runFormatSpans?.length)) {
+        // Untracked: this text is already inside the operation's insertion.
         document.replaceTextAtRange({
           targetParagraphId: inserted.newParagraphId,
           start: 0,
@@ -2686,13 +2788,14 @@ async function applyOperations(
         endParagraphId: operation.id,
         end: original.length,
       });
-      paragraph.parentNode?.removeChild(paragraph);
+      document.deleteParagraph({ targetParagraphId: operation.id }, ctx);
       continue;
     }
     // References keep their protected field ranges; ordinary body edits use
     // the same equivalent placement in preflight, application and rationale.
     const operationHunks = references.length > 0
-      ? hunksAroundCrossReferences(original, operation.revisedText, references, operation.revisedCrossReferences ?? [])
+      ? joinHunksAcrossSpaces(
+        hunksAroundCrossReferences(original, operation.revisedText, references, operation.revisedCrossReferences ?? []), paragraph, original)
       : bodyTextHunks(original, operation.revisedText, paragraph, declaresFormatting(bodyFormatDeclaration(operation)));
     const generated = operationHunks.filter((hunk) => hunk.replacement.length > 0);
     if (generated.length > 0) {
@@ -2725,6 +2828,7 @@ async function applyOperations(
         original,
         operation.revisedText,
         operation.kind === 'replace-source' ? operation.formatSource : undefined,
+        ctx,
       );
     } else {
       replacePreservingMixedFormatting(
@@ -2737,6 +2841,7 @@ async function applyOperations(
         operation.runFormat,
         operation.runFormatSpans,
         operation.operationId,
+        ctx,
       );
     }
     const operationRetained = retainedSpans.filter((span) => span.operationId === operation.operationId);
@@ -2747,7 +2852,7 @@ async function applyOperations(
           start: span.start,
           end: span.end,
           format: span.format,
-        });
+        }, ctx);
       } catch (error) {
         const cause = error as Error & { code?: string };
         if (cause.code === 'UNSUPPORTED_EDIT') {
@@ -2771,7 +2876,49 @@ async function applyOperations(
       });
     }
   }
-  return { buffer: (await document.toBuffer({ cleanBookmarks: false })).buffer, ranges };
+  return { buffer: (await document.toBuffer({ cleanBookmarks: false })).buffer, ranges, firstRevisionIds };
+}
+
+/** The tracked document, and the revisions that express each operation. */
+type TrackedCompilation = {
+  document: Buffer;
+  revisionAttributions: RevisionAttribution[];
+  /** Changes whole-document comparison could not write as revisions; direct edits have none. */
+  unrepresentedChanges?: RevisionAttributionResult['unrepresentedChanges'];
+};
+
+type RevisionLocator = RevisionAttribution['startRevision'];
+
+/**
+ * The first and last revision each operation wrote around content, in document
+ * order. Every operation takes its identifiers from one counter in turn, so an
+ * operation's revisions are those numbered from its first to the next one's.
+ * Row and paragraph-mark revisions hold no content a comment could cover. A
+ * comment covers the text an operation added, or what it deleted if it added
+ * nothing.
+ */
+async function operationRevisions(
+  tracked: Buffer,
+  firstRevisionIds: ReadonlyArray<[operationId: string, id: number]>,
+  ranges: readonly AttributedRange[],
+): Promise<RevisionAttribution[]> {
+  const byOperation = new Map<string, RevisionAttribution>();
+  const document = parseXml(await documentXml(tracked));
+  for (const element of Array.from(document.getElementsByTagNameNS(OOXML.W_NS, '*')) as Element[]) {
+    if (element.localName !== 'ins' && element.localName !== 'del') continue;
+    if (['rPr', 'trPr'].includes((element.parentNode as Element).localName)) continue;
+    const id = element.getAttributeNS(OOXML.W_NS, 'id') ?? '';
+    const operationId = firstRevisionIds.filter(([, first]) => Number(id) >= first).at(-1)?.[0];
+    const projection = ranges.find((range) => range.operationId === operationId)?.projection;
+    if (operationId === undefined || element.localName !== (projection === 'source' ? 'del' : 'ins')) continue;
+    const revision: RevisionLocator = { type: element.localName, id };
+    byOperation.set(operationId, {
+      operationId,
+      startRevision: byOperation.get(operationId)?.startRevision ?? revision,
+      endRevision: revision,
+    });
+  }
+  return [...byOperation.values()];
 }
 
 async function preflightTableOperations(sourceBuffer: Buffer, ir: MarkdocEditIR): Promise<void> {
@@ -2893,6 +3040,23 @@ function rationaleMaterializations(config: ResolvedCompilation, ir: MarkdocEditI
   }));
 }
 
+/**
+ * The certificate compares text and formatting. This also compares what has
+ * neither: equations, notes, pictures, fields, controls and bookmarks. An edit
+ * that leaves one behind, or moves it, is refused.
+ */
+async function assertDirectEditsReadBack(source: Buffer, clean: Buffer, tracked: Buffer): Promise<void> {
+  const [sourceParts, intended, output] = await Promise.all([source, clean, tracked].map(readRevisionFidelityParts));
+  try {
+    assertRevisionFidelity({ source: sourceParts!, intended: intended!, output: output! });
+  } catch (error) {
+    if (!(error instanceof RevisionFidelityViolation)) throw error;
+    throw new DocxMarkdocError('VERIFICATION_FAILED', 'The tracked changes do not read back as the source and the edited document.', {
+      failures: error.failures,
+    });
+  }
+}
+
 export async function compileMarkdoc(
   sourceBuffer: Buffer,
   markdoc: string,
@@ -2922,6 +3086,9 @@ export async function compileMarkdoc(
   if (!sourceHashMatches) throw new DocxMarkdocError('SOURCE_HASH_DRIFT', 'Source DOCX hash does not match canonical Markdoc.');
   const sourceRevisions = await revisionSnapshot(sourceBuffer);
   const sourceContainsRevisions = sourceRevisions.length > 0;
+  // Import shows another author's pending insertion as ordinary text and leaves out a pending deletion. The before
+  // text then does not tell the person editing that some of those words are not settled, or that others are waiting
+  // to go, so an edit could rewrite someone else's change unseen.
   if (sourceContainsRevisions && ir.operations.length > 0) {
     throw new DocxMarkdocError(
       'EXISTING_REVISIONS_WITH_OPERATIVE_EDITS_UNSUPPORTED',
@@ -2982,34 +3149,44 @@ export async function compileMarkdoc(
     // without changing either accept/reject character projection.
     // See https://github.com/UseJunior/safe-docx/issues/846 and pull/43.
   };
-  let comparison: Awaited<ReturnType<typeof compareWithRevisionAttribution>> | undefined;
+  let written: TrackedCompilation | undefined;
   try {
-    comparison = ir.operations.length === 0
-      ? undefined
-      : await compareWithRevisionAttribution(sourceBuffer, clean, comparisonOptions);
+    if (ir.operations.some((operation) => operation.kind === 'insert-table-column')) {
+      // docx-core has no tracked edit for a table column, so comparison still writes these.
+      written = await compareWithRevisionAttribution(sourceBuffer, clean, comparisonOptions);
+    } else if (ir.operations.length > 0) {
+      const direct = await applyOperations(sourceBuffer, ir, retainedSpans, storyById, createRevisionContext({
+        author: resolvedCompilation.author,
+        date: resolvedCompilation.date,
+        idState: inferStartingRevisionIdState(...await sourceDocument.getRevisionSeedDocuments()),
+      }));
+      await assertDirectEditsReadBack(sourceBuffer, clean, direct.buffer);
+      written = {
+        document: direct.buffer,
+        revisionAttributions: await operationRevisions(direct.buffer, direct.firstRevisionIds, direct.ranges),
+      };
+    }
   } catch (error) {
     // A document too large to compare is that, not an attribution problem:
     // keep the typed refusal, its sizes and its remedy.
-    if (materializations.length === 0 || (error as { code?: unknown }).code === 'DOCUMENT_TOO_LARGE') throw error;
+    if (materializations.length === 0 || error instanceof DocxMarkdocError
+      || (error as { code?: unknown }).code === 'DOCUMENT_TOO_LARGE') throw error;
     throw new DocxMarkdocError(
       'RATIONALE_ANCHOR_AMBIGUOUS',
       'Selected rationale could not be mapped to one exact tracked edit range.',
       { cause: (error as Error).message },
     );
   }
-  // A no-operation replay has no comparison to represent. Preserve the exact
+  // A no-operation replay has no change to track. Preserve the exact
   // source package instead of needlessly reassembling relationship IDs and
   // turning package-normalization noise into a false formatting failure.
-  if (comparison) comparison = { ...comparison, document: await projectContentControls(sourceBuffer, clean, comparison.document) };
-  let tracked = comparison?.document ?? sourceBuffer;
+  if (written) written = { ...written, document: await projectContentControls(sourceBuffer, clean, written.document) };
+  let tracked = written?.document ?? sourceBuffer;
   if (materializations.length > 0) {
     const identity = resolvedCompilation.commentIdentity!;
     try {
-      if (comparison?.engine !== 'tagged-tree') {
-        throw new Error('tagged attribution comparison did not publish the tagged strategy');
-      }
       const attributedByOperation = new Map(
-        (comparison.revisionAttributions ?? []).map((item) => [item.operationId, item]),
+        (written?.revisionAttributions ?? []).map((item) => [item.operationId, item]),
       );
       const comments = materializations.flatMap((item) => {
         const attributed = attributedByOperation.get(item.range.operationId);
@@ -3022,7 +3199,7 @@ export async function compileMarkdoc(
           text,
         }));
       });
-      tracked = await addTrackedRangeComments(comparison.document, comments.map((item) => ({
+      tracked = await addTrackedRangeComments(tracked, comments.map((item) => ({
         ...item,
         author: identity.author,
         initials: identity.initials,
@@ -3108,7 +3285,7 @@ export async function compileMarkdoc(
       accepted: acceptedBuffer,
       rejected: rejectedBuffer,
       edited: editedStories,
-      unrepresentedChanges: comparison?.unrepresentedChanges,
+      unrepresentedChanges: written?.unrepresentedChanges,
     });
   }
   let tableTopology: TableTopologyReport | undefined;
@@ -3209,7 +3386,7 @@ export async function compileMarkdoc(
   if (!certificate.projectionPassed) throw new DocxMarkdocError(
     retainedSpans.length > 0 && !retainedFormatting.passed ? 'NON_COMMON_RETAINED_SCOPE' : 'VERIFICATION_FAILED',
     retainedSpans.length > 0 && !retainedFormatting.passed
-      ? `Retained formatting could not be certified over comparator-common text for edits: ${failedRetainedOperationIds.join(', ')}.`
+      ? `Retained formatting could not be certified over text that both versions share for edits: ${failedRetainedOperationIds.join(', ')}.`
       : 'Strict replay verification failed.', {
     certificate,
     sourceText,

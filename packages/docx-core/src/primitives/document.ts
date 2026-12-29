@@ -33,8 +33,9 @@ import {
   type BookmarkReservation,
 } from './bookmarks.js';
 import { assertOutsideDataBoundControl } from './bound_content_control.js';
+import { canSafelyRemoveEmptyParagraph } from './paragraph_structure.js';
 import { assertParagraphAcceptsReference } from './text_only_control.js';
-import { formatParagraphTextRange, getParagraphRuns, getParagraphText, replaceParagraphTextRange, type ReplacementControls, type ReplacementPart, type TextRangeRunFormat } from './text.js';
+import { deleteWholeParagraph, formatParagraphTextRange, getParagraphRuns, getParagraphText, replaceParagraphTextRange, type ReplacementControls, type ReplacementPart, type TextRangeRunFormat } from './text.js';
 import {
   createRevisionContainer,
   type RevisionContext,
@@ -123,7 +124,6 @@ import { TRACKED_CHANGE_ELEMENT_NAME_SET } from '../revisions/vocabulary.js';
 import {
   insertTableRow as insertTableRowImpl,
   deleteTableRow as deleteTableRowImpl,
-  removeOrphanedRangeEndpointsForSubtree,
   type InsertTableRowParams,
   type InsertTableRowResult,
   type DeleteTableRowParams,
@@ -802,8 +802,8 @@ export class DocxDocument {
     return storyParagraphTableContext(paragraph);
   }
 
-  /** Mutate intended-clean story text; comparison is responsible for tracked output. */
-  async replaceStoryTextAtRange(params: {
+  /** Replace a range of header or footer text; tracked when a revision context is given. */
+  async replaceStoryTextAtRange(params: Pick<ReplacementControls, 'partFormatting'> & {
     partPath: string;
     targetParagraphId: string;
     start: number;
@@ -816,7 +816,7 @@ export class DocxDocument {
     assertStoryParagraphMutationSafe(paragraph, 'replace');
     // With a revision context the range is written as w:del/w:ins in the
     // story part (#1051); without one it is an intended-clean edit.
-    replaceParagraphTextRange(paragraph, params.start, params.end, params.replaceText, ctx);
+    replaceParagraphTextRange(paragraph, params.start, params.end, params.replaceText, ctx, { partFormatting: params.partFormatting });
     this.zip.writeText(params.partPath, serializeXml(story));
     this.markMutated();
   }
@@ -858,12 +858,12 @@ export class DocxDocument {
     start: number;
     end: number;
     format: TextRangeRunFormat;
-  }): Promise<void> {
+  }, ctx?: RevisionContext): Promise<void> {
     const story = await this.selectedStoryDocument(params.partPath);
     const paragraph = findParagraphByBookmarkId(story, params.targetParagraphId);
     if (!paragraph) throw new Error(`Paragraph not found in ${params.partPath}: ${params.targetParagraphId}`);
     assertStoryParagraphMutationSafe(paragraph, 'replace');
-    formatParagraphTextRange(paragraph, params.start, params.end, params.format);
+    formatParagraphTextRange(paragraph, params.start, params.end, params.format, ctx);
     this.zip.writeText(params.partPath, serializeXml(story));
     this.markMutated();
   }
@@ -898,12 +898,21 @@ export class DocxDocument {
     return result;
   }
 
-  /** Remove an intended-clean story paragraph; comparison is responsible for tracked output. */
-  async deleteStoryParagraph(partPath: string, paragraphId: string): Promise<void> {
+  /**
+   * Delete a paragraph of a header or footer; tracked when a revision context
+   * is given. A paragraph that has to stay is emptied instead.
+   */
+  async deleteStoryParagraph(partPath: string, paragraphId: string, ctx?: RevisionContext): Promise<void> {
     const story = await this.selectedStoryDocument(partPath);
     const paragraph = findParagraphByBookmarkId(story, paragraphId);
     if (!paragraph) throw new Error(`Paragraph not found in ${partPath}: ${paragraphId}`);
     assertStoryParagraphMutationSafe(paragraph, 'delete');
+    if (ctx || !canSafelyRemoveEmptyParagraph(paragraph)) {
+      deleteWholeParagraph(paragraph, ctx);
+      this.zip.writeText(partPath, serializeXml(story));
+      this.markMutated();
+      return;
+    }
     const bookmarkStart = Array.from(story.getElementsByTagNameNS(OOXML.W_NS, W.bookmarkStart))
       .find((start) => (
         start.getAttributeNS(OOXML.W_NS, 'name') ?? start.getAttribute('w:name')
@@ -915,8 +924,7 @@ export class DocxDocument {
         end.getAttributeNS(OOXML.W_NS, 'id') ?? end.getAttribute('w:id')
       ) === bookmarkNumericId)
       : undefined;
-    removeOrphanedRangeEndpointsForSubtree(story.documentElement, paragraph);
-    paragraph.parentNode?.removeChild(paragraph);
+    deleteWholeParagraph(paragraph);
     bookmarkStart?.parentNode?.removeChild(bookmarkStart);
     bookmarkEnd?.parentNode?.removeChild(bookmarkEnd);
     this.zip.writeText(partPath, serializeXml(story));
@@ -1421,6 +1429,7 @@ export class DocxDocument {
     replaceParagraphTextRange(p, match.start, match.end, replaceText, ctx, {
       formattingMode: params.formattingMode,
       preserveReferences: params.preserveReferences,
+      partFormatting: params.partFormatting,
       paragraphIsNumbered: this.isParagraphNumbered(p),
     });
     this.markMutated();
@@ -1448,16 +1457,30 @@ export class DocxDocument {
     replaceParagraphTextRange(p, start, end, replaceText, ctx, {
       formattingMode: params.formattingMode,
       preserveReferences: params.preserveReferences,
+      partFormatting: params.partFormatting,
       paragraphIsNumbered: this.isParagraphNumbered(p),
     });
     this.markMutated();
   }
 
-  formatTextAtRange(params: { targetParagraphId: string; start: number; end: number; format: TextRangeRunFormat }): void {
+  /** Change underline or highlight over a range; tracked when a revision context is given. */
+  formatTextAtRange(params: { targetParagraphId: string; start: number; end: number; format: TextRangeRunFormat }, ctx?: RevisionContext): void {
     const paragraph = findParagraphByBookmarkId(this.documentXml, params.targetParagraphId);
     if (!paragraph) throw new Error(`Paragraph not found: ${params.targetParagraphId}`);
-    formatParagraphTextRange(paragraph, params.start, params.end, params.format);
+    formatParagraphTextRange(paragraph, params.start, params.end, params.format, ctx);
     this.markMutated();
+  }
+
+  /**
+   * Delete a paragraph and everything in it; tracked when a revision context is
+   * given. A paragraph that has to stay is emptied instead, as the result says.
+   */
+  deleteParagraph(params: { targetParagraphId: string }, ctx?: RevisionContext): 'removed' | 'emptied' {
+    const paragraph = findParagraphByBookmarkId(this.documentXml, params.targetParagraphId);
+    if (!paragraph) throw new Error(`Paragraph not found: ${params.targetParagraphId}`);
+    const outcome = deleteWholeParagraph(paragraph, ctx);
+    this.markMutated();
+    return outcome;
   }
 
   insertParagraph(params: {

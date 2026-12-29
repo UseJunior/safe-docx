@@ -23,7 +23,7 @@ import { OOXML } from './namespaces.js';
 import { hyperlinksWithContent, removeEmptiedHyperlinks } from './emptied_hyperlinks.js';
 import { resolveCustomXmlRangeRevisions } from './custom_xml_range_revisions.js';
 import { removeResolvedRowMarker, removeTableRowAndEmptyTable } from './table_rows.js';
-import { RANGE_MARKUP_BLOCK_SIBLING_LOCALS, canSafelyRemoveEmptyParagraph } from './paragraph_structure.js';
+import { RANGE_MARKUP_BLOCK_SIBLING_LOCALS, canSafelyRemoveEmptyParagraph, findFollowingSiblingParagraph } from './paragraph_structure.js';
 import { carryHeaderFooterRefsFromRemovedBoundary } from './section_boundary_references.js';
 import { retainLeadingParagraphFormatting, isEmptyParagraphFormattingRun, removeEmptyParagraphMarkProperties } from './paragraph_merge_formatting.js';
 import type { RevisionFilter } from './accept_changes.js';
@@ -278,28 +278,6 @@ function restoreParagraphMarkRunProperties(
     restored.insertBefore(marker, restored.firstChild);
   }
   return restored;
-}
-
-/**
- * Find the next sibling paragraph a paragraph-mark revision can merge into,
- * skipping block-level range/annotation markers. Returns null when the next
- * block is not a paragraph (table, sdt, sectPr, end of parent).
- */
-function findFollowingSiblingParagraph(p: Element): Element | null {
-  let sibling: Node | null = p.nextSibling;
-  while (sibling) {
-    if (sibling.nodeType === 1) {
-      if (isW(sibling, 'p')) return sibling;
-      const el = sibling as Element;
-      if (el.namespaceURI === W_NS && RANGE_MARKUP_BLOCK_SIBLING_LOCALS.has(el.localName ?? '')) {
-        sibling = sibling.nextSibling;
-        continue;
-      }
-      return null;
-    }
-    sibling = sibling.nextSibling;
-  }
-  return null;
 }
 
 /** True iff the paragraph still holds content beyond w:pPr and bare annotation markers. */

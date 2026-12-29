@@ -527,7 +527,8 @@ export type CompileOptions = {
   configurationSource?: 'api' | 'cli';
   annotationPresentation?: AnnotationPresentationProfile;
   /**
-   * docx-compare's `limits.maxParagraphs` for the tracked-change comparison:
+   * docx-compare's `limits.maxParagraphs`. It applies only when a table column
+   * is inserted, the one operation tracked by comparing whole documents:
    * a source or clean document with more paragraphs is refused as
    * `DOCUMENT_TOO_LARGE`. Raise it together with Node's heap
    * (`--max-old-space-size`). Default: the library's limit.

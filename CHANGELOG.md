@@ -48,6 +48,25 @@
   by default; `checkAnchors: false` turns it off. `untrackedCommentMarks:
   true`, for a comment deletion, leaves comment marks out of the Reject All
   comparison. (#1961)
+- `docx-markdoc compile` writes each edit as tracked changes itself. It no
+  longer compares the whole source with the whole result, except for a new
+  table column. A redline can look different:
+  - a replaced phrase is one deletion and one insertion more often, and an
+    unchanged tab or space next to a change stays;
+  - new table rows stand where the file puts them, also next to a deleted row;
+  - deleting a paragraph that Word needs, such as the only one in a header or
+    the one after the last table, empties it. Before, compile stopped with an
+    error that did not say why (#2069);
+  - deleting one of two table rows with the same text deletes the right one
+    when they hold content controls. Before, compile refused.
+- `@usejunior/docx-core`: `DocxDocument.deleteParagraph` deletes a paragraph,
+  tracked or not. `formatTextAtRange`, `formatStoryTextAtRange` and
+  `deleteStoryParagraph` take a revision context. With `partFormatting: 'new'`,
+  replacement text carries no record of a formatting change. Deleting a header or
+  footer paragraph keeps a bookmark that goes on outside it. (#1957)
+- Accept All removes a bookmark with the deleted paragraph that holds it, also
+  when a comment or permission range marks the paragraph. Before, an empty
+  bookmark stayed behind in the next paragraph. (#1957)
 
 ## 0.31.0
 

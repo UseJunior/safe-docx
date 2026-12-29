@@ -205,7 +205,7 @@ describe('relationship-selected story paragraph primitives', () => {
   // @conformance ECMA-376 edition 5, Part 1 § 17.4.66
   // @conformance ECMA-376 edition 5, Part 1 § 17.4.84
   test(
-    'rejects nested-table edits and repairs foreign ranges cut by deletion',
+    'rejects nested-table edits and keeps a bookmark that goes on after a deleted paragraph',
     async () => {
       const nested =
         '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2400"/></w:tblGrid>'
@@ -235,8 +235,8 @@ describe('relationship-selected story paragraph primitives', () => {
         (await rangedDocument.toBuffer({ cleanBookmarks: false })).buffer,
         'word/header1.xml',
       );
-      expect(output).not.toContain('w:id="77"');
-      expect(output).toContain('Keep me');
+      expect(output).toMatch(/<w:bookmarkStart w:id="77"[^>]*>.*<w:bookmarkEnd w:id="77"\/>.*Keep me/su);
+      expect(output).not.toContain('Delete me');
     },
   );
 });
