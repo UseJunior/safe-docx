@@ -102,6 +102,111 @@ function hexIdAllocator(sources: readonly string[]): () => string {
   };
 }
 
+/** Told when a revision was split: what follows the reference has the id `restId`. */
+type RevisionSplitListener = (type: 'ins' | 'del', id: string, restId: string) => void;
+
+/** The first child element with this name. */
+const childOf = (element: Element, localName: string): Element | undefined =>
+  Array.from(element.childNodes).find((node): node is Element => node.nodeType === 1 && (node as Element).localName === localName);
+
+/** Move what follows `node` in `parent` to a copy of `parent` that stands after it; undefined when nothing follows. */
+function splitAfter(node: Element, parent: Element): Element | undefined {
+  if (!node.nextSibling) return undefined;
+  const rest = parent.cloneNode(false) as Element;
+  const properties = parent.localName === 'r' ? childOf(parent, 'rPr') : undefined;
+  if (properties) rest.appendChild(properties.cloneNode(true));
+  while (node.nextSibling) rest.appendChild(node.nextSibling);
+  parent.parentNode!.insertBefore(rest, parent.nextSibling);
+  return rest;
+}
+
+/**
+ * Take a reference that this comparison deleted and inserted again at one
+ * place out of both revisions, so that the comment stays as it is.
+ *
+ * Between the two stands only text that the comparison deleted or inserted.
+ * The order of deleted text against inserted text is free, so the one
+ * reference can stand after what precedes it in each document and before what
+ * follows it. Another format of its run becomes a tracked format change.
+ *
+ * @returns whether the two references became one
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+ * @see https://github.com/UseJunior/safe-docx/issues/2112
+ */
+function joinReference(
+  marks: CommentMarks,
+  isOwn: (revision: Element) => boolean,
+  allocateRevisionId: () => string,
+  onSplit: RevisionSplitListener,
+): boolean {
+  if (marks.reference.length !== 2 || marks.start.length > 1 || marks.end.length > 1) return false;
+  const deleted = marks.reference.find((reference) => closest(reference, W, 'del'));
+  const inserted = marks.reference.find((reference) => reference !== deleted && closest(reference, W, 'ins'));
+  if (!deleted || !inserted) return false;
+  const [deletedRun, insertedRun] = [deleted.parentNode as Element, inserted.parentNode as Element];
+  const [deletion, insertion] = [deletedRun.parentNode as Element, insertedRun.parentNode as Element];
+  if (deletion.localName !== 'del' || insertion.localName !== 'ins' || deletion.parentNode !== insertion.parentNode) return false;
+  const [oldFormat, newFormat] = [childOf(deletedRun, 'rPr'), childOf(insertedRun, 'rPr')];
+  // An earlier format change has a meaning of its own.
+  if ([oldFormat, newFormat].some((format) => format && childOf(format, 'rPrChange'))) return false;
+
+  const siblings = Array.from(deletion.parentNode!.childNodes).filter((node): node is Element => node.nodeType === 1);
+  const [first, last] = [siblings.indexOf(deletion), siblings.indexOf(insertion)].sort((a, b) => a - b) as [number, number];
+  const region = siblings.slice(first, last + 1);
+  if (!region.every((node) => node.namespaceURI === W && ['del', 'ins'].includes(node.localName!) && isOwn(node))) return false;
+  // Halves of a deleted and an inserted field must not stand between each other.
+  if (region.some((node) => wordElements(node, 'fldChar').length > 0)) return false;
+
+  const parent = deletion.parentNode!;
+  const after = new Set<Element>();
+  const rests = new Map<Element, Element>();
+  const sides = [[deleted, deletedRun, deletion], [inserted, insertedRun, insertion]] as const;
+  for (const [reference, referenceRun, revision] of sides) {
+    for (const node of region.slice(region.indexOf(revision) + 1)) if (node.localName === revision.localName) after.add(node);
+    splitAfter(reference, referenceRun);
+    const rest = splitAfter(referenceRun, revision);
+    if (!rest) continue;
+    setId(rest, allocateRevisionId());
+    region.splice(region.indexOf(revision) + 1, 0, rest);
+    after.add(rest);
+    rests.set(revision, rest);
+  }
+  const place = region[region.length - 1]!.nextSibling;
+  const joined = insertedRun.cloneNode(false) as Element;
+  if (newFormat) joined.appendChild(newFormat.cloneNode(true));
+  const serializer = new XMLSerializer();
+  const content = (format: Element | undefined) => Array.from(format?.childNodes ?? []).map((node) => serializer.serializeToString(node)).join('');
+  if (content(oldFormat) !== content(newFormat)) {
+    const document = deleted.ownerDocument!;
+    const format = childOf(joined, 'rPr') ?? joined.appendChild(document.createElementNS(W, 'w:rPr'));
+    const change = format.appendChild(document.createElementNS(W, 'w:rPrChange'));
+    for (const name of ['author', 'date']) {
+      const value = attribute(deletion, name)?.value;
+      if (value !== undefined) change.setAttributeNS(W, `w:${name}`, value);
+    }
+    setId(change, allocateRevisionId());
+    change.appendChild(oldFormat?.cloneNode(true) ?? document.createElementNS(W, 'w:rPr'));
+  }
+  joined.appendChild(inserted.cloneNode(true));
+  for (const node of [...region.filter((entry) => !after.has(entry)), joined, ...region.filter((entry) => after.has(entry))]) {
+    parent.insertBefore(node, place);
+  }
+  for (const [reference, referenceRun, revision] of sides) {
+    referenceRun.removeChild(reference);
+    if (Array.from(referenceRun.childNodes).some((node) => node.nodeType === 1 && (node as Element).localName !== 'rPr')) continue;
+    revision.removeChild(referenceRun);
+    if (Array.from(revision.childNodes).some((node) => node.nodeType === 1)) continue;
+    parent.removeChild(revision);
+    // The result can name a revision by its id, so what is left of it keeps that.
+    const rest = rests.get(revision);
+    if (rest) setId(rest, idOf(revision));
+    rests.delete(revision);
+  }
+  for (const [revision, rest] of rests) onSplit(revision.localName as 'ins' | 'del', idOf(revision), idOf(rest));
+  marks.reference = [wordElements(joined, 'commentReference')[0]!];
+  return true;
+}
+
 /**
  * Give every reference to a comment a comment of its own.
  *
@@ -110,7 +215,9 @@ function hexIdAllocator(sources: readonly string[]): () => string {
  * which two references name one comment as unreadable. The reference that
  * Accept All keeps stays as it is. Each other one gets a copy of the comment,
  * with its replies, its resolved state and new Word ids, so Accept All and
- * Reject All each leave the comment once.
+ * Reject All each leave the comment once. A comment whose reference was only
+ * rewritten in place is not copied: its replies stay in the text, and could
+ * answer only one of the copies (#2112).
  *
  * Runs on the finished document: a text box is compared as a document of its
  * own, and numbers handed out there could repeat. Checked in Word for Mac
@@ -120,7 +227,11 @@ function hexIdAllocator(sources: readonly string[]): () => string {
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.4.2
  * @see https://github.com/UseJunior/safe-docx/issues/2049
  */
-export async function separateRepeatedComments(document: Buffer): Promise<Buffer> {
+export async function separateRepeatedComments(
+  document: Buffer,
+  isOwn: (revision: Element) => boolean,
+  onSplit: RevisionSplitListener = () => {},
+): Promise<Buffer> {
   // A package names its parts in plain bytes, so most documents need no unpacking.
   if (!new TextDecoder('latin1').decode(document).includes(COMMENTS_PART)) return document;
   const archive = await DocxArchive.load(document);
@@ -138,6 +249,17 @@ export async function separateRepeatedComments(document: Buffer): Promise<Buffer
     for (const [id, { reference }] of marks) references.set(id, [...(references.get(id) ?? []), ...reference]);
   }
   if ([...references.values()].every((elements) => elements.length < 2)) return document;
+
+  const usedRevisionIds = stories.flatMap(({ xml }) => Array.from(xml.getElementsByTagName('*')).map((element) => Number(idOf(element))));
+  let lastRevisionId = usedRevisionIds.reduce((highest, id) => (id > highest ? id : highest), 0);
+  for (const story of stories) {
+    for (const [id, marks] of story.marks) {
+      // The other reference can be in another story.
+      if (references.get(id)!.length !== 2 || !joinReference(marks, isOwn, () => String(++lastRevisionId), onSplit)) continue;
+      references.set(id, marks.reference);
+      story.changed = true;
+    }
+  }
 
   const comments = parseXml(commentsXml);
   const definitions = new Map(wordElements(comments, 'comment').map((comment) => [idOf(comment), comment]));

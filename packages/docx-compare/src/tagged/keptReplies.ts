@@ -181,7 +181,11 @@ export async function keepThreadsOfDeletedReplies(
       const run = closest(end, W, 'r')!;
       const added = run.cloneNode(false) as Element;
       const properties = Array.from(run.childNodes).find((node) => (node as Element).localName === 'rPr');
-      if (properties) added.appendChild(properties.cloneNode(true));
+      if (properties) {
+        const copy = added.appendChild(properties.cloneNode(true)) as Element;
+        // A tracked format change of the first comment's reference is not one of the reply.
+        for (const change of wordElements(copy, 'rPrChange')) copy.removeChild(change);
+      }
       const mark = added.appendChild(end.cloneNode(true)) as Element;
       mark.setAttributeNS(W, 'w:id', id);
       // Reject All removes what this comparison inserted, and the reply has to stay then too.

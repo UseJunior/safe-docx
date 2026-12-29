@@ -147,7 +147,8 @@ export interface CompareStats {
    * the comparison marks as inserted in the published story, counted before
    * ancillary (note) reconciliation, so a note edit that moves into its
    * definition is not counted twice. Revisions already in the inputs are
-   * not counted. This is not a final-package w:ins element inventory.
+   * not counted. This is not a final-package w:ins element inventory: a
+   * comment reference that the redline afterwards keeps in place still counts.
    */
   insertions: number;
   /**
@@ -155,7 +156,8 @@ export interface CompareStats {
    * the comparison marks as deleted in the published story, counted before
    * ancillary (note) reconciliation, so a note edit that moves into its
    * definition is not counted twice. Revisions already in the inputs are
-   * not counted. This is not a final-package w:del element inventory.
+   * not counted. This is not a final-package w:del element inventory: a
+   * comment reference that the redline afterwards keeps in place still counts.
    */
   deletions: number;
   /**

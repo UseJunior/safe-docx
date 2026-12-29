@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'vitest';
-import { DocxArchive, DocxDocument, OOXML, parseXml } from '@usejunior/docx-core';
+import { addTrackedRangeComments, DocxArchive, DocxDocument, OOXML, parseXml } from '@usejunior/docx-core';
 import { buildDocxWithAncillaryParts } from '@usejunior/docx-core/testing';
 import { compareDocuments } from '../index.js';
+import { compareWithRevisionAttribution } from '../markdoc.js';
 import { formatUnrepresentedChangeWarnings } from '../unrepresented-change-warnings.js';
 
 const run = (text: string) => `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`;
@@ -210,5 +211,98 @@ describe('deleted and changed replies to a comment that stays (#2109)', () => {
       await build(pending + LAST, [root, old]), await build(pending + paragraph(run('Added')) + LAST, [root, old]));
     expect(unrepresentedChanges ?? []).toEqual([]);
     expect(await deletedMarks(document, author)).toEqual(['2']);
+  }, 30_000);
+});
+
+const style = '<w:rPr><w:rStyle w:val="CommentReference"/></w:rPr>';
+/** The reference of the first comment in a run with a format and text of its own. */
+const rootReference = (format = '', before = '', after = '') => {
+  const text = (content: string) => (content ? `<w:t xml:space="preserve">${content}</w:t>` : '');
+  return `<w:r>${format}${text(before)}<w:commentReference w:id="1"/>${text(after)}</w:r>`;
+};
+const marked = (first: string, withReply: boolean, tail = '') => paragraph(
+  `<w:commentRangeStart w:id="1"/>${withReply ? '<w:commentRangeStart w:id="2"/>' : ''}${run('Body')}<w:commentRangeEnd w:id="1"/>${first}`
+  + (withReply ? `<w:commentRangeEnd w:id="2"/>${reference(2)}` : '') + tail);
+
+/**
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+ */
+describe('a first comment whose reference was only rewritten in place (#2112)', () => {
+  test.each<[string, string, string, string, string]>([
+    ['has another format', rootReference(style), rootReference(), 'Body', 'Body'],
+    ['shared a run with deleted text', rootReference('', ' gone'), rootReference(), 'Body gone', 'Body'],
+    ['now shares a run with new text', rootReference(), rootReference('', ' new'), 'Body', 'Body new'],
+    ['stands between texts that changed', rootReference('', ' gone', ' lost'), rootReference(style, ' new', ' here'), 'Body gone lost', 'Body new here'],
+  ])('%s: the thread is not copied, and both results have its reply', async (_name, before, after, rejected, accepted) => {
+    for (const replyStays of [true, false]) {
+      const { document, unrepresentedChanges } = await compare(
+        await build(marked(before, true) + LAST, [root, old]), await build(marked(after, replyStays) + LAST, replyStays ? [root, old] : [root]));
+      expect(unrepresentedChanges?.map(({ comment }) => comment?.text) ?? []).toEqual(replyStays ? [] : ['Old']);
+      expect(await deletedMarks(document)).toEqual([]);
+      expect((await marks(document)).filter((mark) => mark.startsWith('r/'))).toEqual(['r/commentReference 1', 'r/commentReference 2']);
+      expect(await threads(document, 'rejectChanges')).toEqual({ text: `${rejected}|Last`, comments: ['Root', ['Old']] });
+      expect(await threads(document, 'acceptChanges')).toEqual({ text: `${accepted}|Last`, comments: ['Root', ['Old']] });
+      const xml = parseXml(await (await DocxArchive.load(document)).getDocumentXml());
+      const revisionIds = ['w:ins', 'w:del', 'w:rPrChange'].flatMap((name) => Array.from(xml.getElementsByTagName(name)).map((node) => node.getAttribute('w:id')));
+      expect(new Set(revisionIds).size).toBe(revisionIds.length);
+    }
+  }, 30_000);
+
+  test('Reject All gives the reference its old format back', async () => {
+    const { document } = await compare(await build(marked(rootReference(style, ' gone'), true) + LAST, [root, old]), await build(marked(rootReference(), true) + LAST, [root, old]));
+    const styles = async (resolve: 'acceptChanges' | 'rejectChanges') => {
+      const copy = await DocxDocument.load(document);
+      await copy[resolve]();
+      const xml = parseXml(await (await DocxArchive.load((await copy.toBuffer({ cleanBookmarks: true })).buffer)).getDocumentXml());
+      const [mark] = Array.from(xml.getElementsByTagName('w:commentReference'));
+      return Array.from((mark!.parentNode as Element).getElementsByTagName('w:rStyle')).map((node) => node.getAttribute('w:val'));
+    };
+    expect(await styles('rejectChanges')).toEqual(['CommentReference']);
+    expect(await styles('acceptChanges')).toEqual([]);
+  }, 30_000);
+
+  test('a deleted and an inserted field around the reference each stay whole', async () => {
+    const char = (type: string) => `<w:r><w:fldChar w:fldCharType="${type}"/></w:r>`;
+    const field = (target: string, first: string) =>
+      `${char('begin')}<w:r><w:instrText xml:space="preserve"> HYPERLINK "https://example.com/${target}" </w:instrText></w:r>${char('separate')}${first}${char('end')}`;
+    const { document } = await compare(
+      await build(marked(field('a', rootReference(style, 'old link', ' rest old')), true) + LAST, [root, old]),
+      await build(marked(field('b', rootReference('', 'new link', ' rest new')), true) + LAST, [root, old]));
+    const xml = parseXml(await (await DocxArchive.load(document)).getDocumentXml());
+    const chars = Array.from(xml.getElementsByTagName('w:fldChar')).map((node) => node.getAttribute('w:fldCharType'));
+    expect(chars).toEqual(Array(chars.length / 3).fill(['begin', 'separate', 'end']).flat());
+    expect((await threads(document, 'rejectChanges')).text).toBe('Body HYPERLINK "https://example.com/a" old link rest old|Last');
+    expect((await threads(document, 'acceptChanges')).text).toBe('Body HYPERLINK "https://example.com/b" new link rest new|Last');
+  }, 30_000);
+
+  /** The result names the first and the last revision of an edit, and the reason for the edit is a comment on them. */
+  test.each([['in the middle of', ' gone', ' new'], ['before', '', '']])('an attributed edit is named whole with the reference %s it', async (_name, gone, added) => {
+    const [before, after] = [rootReference(style, gone, ' lost'), rootReference('', added, ' here')];
+    const anchored = await DocxDocument.load(await build(marked(before, false) + LAST, [root]));
+    anchored.insertParagraphBookmarks('attribution');
+    const [paragraphId] = anchored.buildDocumentView().nodes.map(({ id }) => id);
+    const original = (await anchored.toBuffer({ cleanBookmarks: false })).buffer;
+    const archive = await DocxArchive.load(original);
+    const source = await archive.getDocumentXml();
+    expect(source).toContain(before);
+    archive.setFile('word/document.xml', source.replace(before, after));
+    const { document, revisionAttributions } = await compareWithRevisionAttribution(original, await archive.save(), {
+      author: 'Ann', date: DATE, revisionAttributionRanges: [{
+        operationId: 'edit', side: 'revised', startParagraphId: paragraphId!, start: 'Body'.length, endParagraphId: paragraphId!, end: `Body${added} here`.length,
+      }],
+    });
+    const commented = await addTrackedRangeComments(document, revisionAttributions.map((attribution) => (
+      { ...attribution, text: 'Reason', author: 'Ann', initials: 'A', date: DATE.toISOString() })));
+    const xml = parseXml(await (await DocxArchive.load(commented)).getDocumentXml());
+    const reason = Array.from(xml.getElementsByTagName('w:commentRangeStart')).map((mark) => mark.getAttribute('w:id')).find((id) => id !== '1');
+    let covered = '';
+    let isInside = false;
+    for (const element of Array.from(xml.getElementsByTagName('*'))) {
+      if (element.localName === 'commentRangeStart' && element.getAttribute('w:id') === reason) isInside = true;
+      if (element.localName === 'commentRangeEnd' && element.getAttribute('w:id') === reason) isInside = false;
+      if (isInside && element.localName === 't') covered += element.textContent;
+    }
+    expect(covered).toBe(`${added} here`);
   }, 30_000);
 });
