@@ -10,6 +10,7 @@
     "src/testing/ooxml-fixtures.ts",
     "src/integration/libreoffice-oracle.ts",
     "src/integration/soffice-lock.ts",
+    "src/integration/stop-at-limit.ts",
     "src/integration/synthetic-docx-fixture.ts",
     "src/integration/word-accept-reject-oracle.ts"
   ],
