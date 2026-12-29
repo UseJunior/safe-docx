@@ -97,6 +97,11 @@
   paragraph then go with its mark.
   `@usejunior/docx-core` no longer exports `retainLeadingParagraphFormatting`
   and `isEmptyParagraphFormattingRun`, which nothing uses any more. (#2059)
+- `insert_paragraph` and `DocxDocument.insertParagraph` no longer copy pending
+  changes from the paragraph they take the formatting from. With tracking off,
+  the new paragraph used to carry another author's deletion, move, insertion or
+  formatting change, so Accept All could treat it as deleted. With tracking on,
+  an insert beside a deleted or moved paragraph was refused. (#2065)
 
 ## 0.31.0
 
