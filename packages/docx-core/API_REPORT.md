@@ -1071,10 +1071,7 @@ tableIndex: number
 ## `MoveDetectionSettings` (interface)
 
 ```ts
-caseInsensitiveMove: boolean
 detectMoves: boolean
-moveMinimumWordCount: number
-moveSimilarityThreshold: number
 ```
 
 ## `NODE_TYPE` (value)

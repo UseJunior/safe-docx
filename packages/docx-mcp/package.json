@@ -1,6 +1,6 @@
 {
   "name": "@usejunior/docx-mcp",
-  "version": "0.30.0",
+  "version": "0.31.0",
   "description": "MCP server for reading, editing, and comparing Word (.docx) and OpenDocument (.odt) files with tracked changes. For Claude, Gemini CLI, Cursor, and any MCP client. Apache-2.0 licensed.",
   "type": "module",
   "main": "dist/index.js",
@@ -38,21 +38,21 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.1",
-    "@usejunior/docx-compare": "^0.30.0",
-    "@usejunior/docx-core": "^0.30.0",
-    "@usejunior/odf-core": "^0.30.0",
+    "@usejunior/docx-compare": "^0.31.0",
+    "@usejunior/docx-core": "^0.31.0",
+    "@usejunior/odf-core": "^0.31.0",
     "@xmldom/xmldom": "^0.9.12",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
-    "@vitest/coverage-v8": "^4.1.8",
+    "@vitest/coverage-v8": "^4.1.12",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",
-    "vitest": "^4.1.11"
+    "vitest": "^4.1.12"
   },
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=20.16.0"
   },
   "repository": {
     "type": "git",
@@ -67,7 +67,7 @@
     "NOTICE"
   ],
   "peerDependencies": {
-    "@usejunior/google-docs-core": "^0.30.0"
+    "@usejunior/google-docs-core": "^0.31.0"
   },
   "peerDependenciesMeta": {
     "@usejunior/google-docs-core": {

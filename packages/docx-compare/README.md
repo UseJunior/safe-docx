@@ -510,7 +510,6 @@ deliberately took a coarser path than its best one, as
 | `numberingPartUnreadable` | A numbering part could not be parsed; list labels were compared without it. |
 | `alignmentCellCapExceeded` | An alignment passed its size cap (about 2 billion cells); only content found exactly once on each side was paired, so more shows as deleted and inserted. |
 | `alignmentPreferenceCapped` | An alignment passed its size cap (1 billion cells) for choosing among equally long alignments by formatting, list label or section break; the longest one was kept without that choice. |
-| `fuzzyMoveCandidatesCapped` | No longer reported. Earlier versions also searched for moved text that was edited, and reported here that the search was skipped. |
 | `statisticsAlignmentCapped` | The statistics for a very long paragraph passed their size cap; its counts come from a simpler alignment and may differ slightly. |
 
 An empty list means the comparison took its best path everywhere. A

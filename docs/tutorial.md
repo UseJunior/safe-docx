@@ -21,7 +21,7 @@ The agent handles the tool calls. You describe the result and review the output 
 
 ## Step 1: Install Safe Docx
 
-You need Node.js 18 or later and an existing `.docx` file. Follow [Installation](installation.md) to inspect and install the npm package.
+You need Node.js 20.16 or later (on Node 22, 22.3 or later) and an existing `.docx` file. Follow [Installation](installation.md) to inspect and install the npm package.
 
 Safe Docx works through MCP and through direct CLI commands. For Claude Code:
 
