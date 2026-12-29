@@ -102,6 +102,12 @@
   the new paragraph used to carry another author's deletion, move, insertion or
   formatting change, so Accept All could treat it as deleted. With tracking on,
   an insert beside a deleted or moved paragraph was refused. (#2065)
+- A tracked replacement or deletion of text keeps an optional or no-break
+  hyphen whose formatting differs from the text around it, so Reject All can
+  bring it back. `replace_text` used to refuse such an edit with
+  `REVISION_FIDELITY_VIOLATION`. Alignment tabs, page numbers and date parts
+  are kept too; for these the edit went through and Reject All lost them.
+  (#2064)
 
 ## 0.31.0
 

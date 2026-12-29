@@ -397,12 +397,18 @@ function runEndsWithZeroLengthContent(run: Element): boolean {
  * comment's range markers stay live around the edit, so its reference must
  * too (issue #1083), whereas a note is anchored only by its reference, and a
  * caller replacing the text around it has covered it.
+ *
+ * A no-break or optional hyphen, an alignment tab, a page number and a date
+ * part are printed, but have no character in the paragraph text. They go with
+ * the text around them (issue #2064).
  */
 const DELETABLE_ZERO_LENGTH_LOCALS: ReadonlySet<string> = new Set([
   W.fldChar,
   W.instrText,
   W.footnoteReference,
   W.endnoteReference,
+  'noBreakHyphen', 'softHyphen', 'ptab', 'pgNum',
+  'dayShort', 'monthShort', 'yearShort', 'dayLong', 'monthLong', 'yearLong',
 ]);
 
 /**
@@ -421,7 +427,10 @@ const DELETABLE_ZERO_LENGTH_LOCALS: ReadonlySet<string> = new Set([
  * A footnote or endnote reference mark alone in a run — the shape Word
  * writes, with `w:rStyle` FootnoteReference — was dropped the same way
  * (issue #1094); it now joins the `w:del` so reject-all restores the note.
+ * So was a hyphen formatted differently from the text around it (issue #2064).
  *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.3.18
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.3.29
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.3.30
  * @conformance ECMA-376 edition 5, Part 1 § 17.16.18
  * @conformance ECMA-376 edition 5, Part 1 § 17.11.14
