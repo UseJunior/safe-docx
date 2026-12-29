@@ -1,8 +1,10 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import type { PdfToolResult } from './tools.js';
 
 const execFileAsync = promisify(execFile);
+
+/** `signal` is set when the process was killed by a signal (for example at the time limit). */
+export type PdfToolResult = { code: number; stdout: string; stderr: string; signal?: string };
 
 /**
  * Run a program and stop it at a time limit. On Linux `soffice` is a launcher that stops its child,
@@ -17,7 +19,8 @@ export async function runWithLimit(command: string, args: string[], limitMs = 60
     // A program may exit with 0 after SIGTERM. It was still stopped before it finished.
     code: limitReached && code === 0 ? 1 : code,
     stdout: String(stdout ?? ''),
-    stderr: String(stderr || '') + (limitReached && !stoppedWith ? `output still open after ${limitMs / 1000} seconds\n` : ''),
+    // On a line of its own: LibreOffice's known harmless lines are dropped whole.
+    stderr: limitReached && !stoppedWith ? `${String(stderr || '').trimEnd()}\noutput still open after ${limitMs / 1000} seconds\n`.trimStart() : String(stderr || ''),
     ...(signal ? { signal } : {}),
   });
   try {

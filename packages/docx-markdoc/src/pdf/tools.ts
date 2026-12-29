@@ -1,8 +1,7 @@
 import { existsSync } from 'node:fs';
-import { runWithLimit } from './run-with-limit.js';
+import { runWithLimit, type PdfToolResult } from './run-with-limit.js';
 
-/** `signal` is set when the process was killed by a signal (for example at the time limit). */
-export type PdfToolResult = { code: number; stdout: string; stderr: string; signal?: string };
+export type { PdfToolResult };
 
 /** The two external tools a plain PDF render needs, injectable for tests. */
 export type PdfRenderTools = {

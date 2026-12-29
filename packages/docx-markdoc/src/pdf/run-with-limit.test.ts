@@ -48,7 +48,7 @@ describe('runWithLimit', () => {
 
   test('does not claim to have stopped a launcher that had already exited', async () => {
     const pidFile = path.join(dir, 'stray.pid');
-    const verdict = await runWithLimit(stub(`echo warning >&2; sleep 60 & echo $! > "${pidFile}"`), [], LIMIT_MS, 20_000);
+    const verdict = await runWithLimit(stub(`printf warning >&2; sleep 60 & echo $! > "${pidFile}"`), [], LIMIT_MS, 20_000);
     process.kill(Number(readFileSync(pidFile, 'utf8')), 'SIGKILL');
     expect(verdict).toEqual({ code: 1, stdout: '', stderr: 'warning\noutput still open after 3 seconds\n' });
   }, 50_000);
