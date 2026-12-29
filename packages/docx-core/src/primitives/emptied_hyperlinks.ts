@@ -28,13 +28,14 @@ export function containersWithContent(root: Element): Element[] {
  */
 export function removeEmptiedContainers(containers: readonly Element[]): void {
   const candidates = new Set<Node>(containers);
-  const removeIfEmpty = (container: Element): void => {
-    const parent = container.parentNode;
-    if (!parent || holdsContent(container)) return;
-    for (const mark of children(container)) parent.insertBefore(mark, container);
-    parent.removeChild(container);
-    // A container that held only an emptied one is empty too.
-    if (candidates.has(parent)) removeIfEmpty(parent as Element);
-  };
-  containers.forEach(removeIfEmpty);
+  for (const start of containers) {
+    // Upwards from each one: a container that held only an emptied one is empty too.
+    let container: Element | null = start;
+    while (container?.parentNode && !holdsContent(container)) {
+      const parent: Node = container.parentNode;
+      for (const mark of children(container)) parent.insertBefore(mark, container);
+      parent.removeChild(container);
+      container = candidates.has(parent) ? parent as Element : null;
+    }
+  }
 }
