@@ -122,9 +122,6 @@ describe('Default Settings', () => {
   describe('DEFAULT_MOVE_DETECTION_SETTINGS', () => {
     test('has expected default values', async () => {
       expect(DEFAULT_MOVE_DETECTION_SETTINGS.detectMoves).toBe(true);
-      expect(DEFAULT_MOVE_DETECTION_SETTINGS.moveSimilarityThreshold).toBe(0.8);
-      expect(DEFAULT_MOVE_DETECTION_SETTINGS.moveMinimumWordCount).toBe(5);
-      expect(DEFAULT_MOVE_DETECTION_SETTINGS.caseInsensitiveMove).toBe(true);
     });
   });
 

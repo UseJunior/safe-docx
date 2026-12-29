@@ -81,12 +81,6 @@ export type WmlElement = Element;
 export interface MoveDetectionSettings {
   /** Enable move detection. Default: true */
   detectMoves: boolean;
-  /** Minimum Jaccard similarity for a match to be considered a move. Default: 0.8 */
-  moveSimilarityThreshold: number;
-  /** Minimum word count for a block to be considered for move detection. Default: 5 */
-  moveMinimumWordCount: number;
-  /** Case insensitive comparison for move matching. Default: true */
-  caseInsensitiveMove: boolean;
 }
 
 /**
@@ -94,9 +88,6 @@ export interface MoveDetectionSettings {
  */
 export const DEFAULT_MOVE_DETECTION_SETTINGS: MoveDetectionSettings = {
   detectMoves: true,
-  moveSimilarityThreshold: 0.8,
-  moveMinimumWordCount: 5,
-  caseInsensitiveMove: true,
 };
 
 // =============================================================================
