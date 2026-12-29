@@ -24,7 +24,7 @@
  * was authored against, in both reconstruction modes.
  *
  * IDs whose definitions are the same on both sides (`sameNoteReading`,
- * `sameComment`) are left alone so their anchors still match as unchanged
+ * `commentComparer`) are left alone so their anchors still match as unchanged
  * content (no duplicate definitions), which keeps the common derived-document
  * case stable.
  *
@@ -39,12 +39,14 @@
  */
 
 import { XMLSerializer } from '@xmldom/xmldom';
-import { parseXml } from '@usejunior/docx-core';
+import { OOXML, parseXml } from '@usejunior/docx-core';
 import type { DocxArchive, WmlElement } from '@usejunior/docx-core';
+import { rethrowIfAborting } from '../errors.js';
+import { isRelationshipReference, PayloadFingerprints } from './picturePayload.js';
 import { isReservedNoteEntry } from './reservedNoteEntry.js';
 import { readingSignature } from './runContent.js';
 import { scopeIndependentNoteCopy } from './compatibilityAttributes.js';
-import { serializeWithoutWordSaveMarkers } from './wordSaveMarkers.js';
+import { removeWordSaveIds, serializeWithoutWordSaveMarkers } from './wordSaveMarkers.js';
 
 const serializer = new XMLSerializer();
 
@@ -121,7 +123,7 @@ export interface RenumberedAuxiliaryId {
 }
 
 
-function trackMaxNumericId(value: string | null, current: number): number {
+export function trackMaxNumericId(value: string | null, current: number): number {
   if (!value) return current;
   const parsed = Number.parseInt(value, 10);
   if (!Number.isSafeInteger(parsed)) return current;
@@ -130,7 +132,7 @@ function trackMaxNumericId(value: string | null, current: number): number {
 
 const RELATIONSHIPS_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const PACKAGE_RELATIONSHIPS_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
-const COMMENT_ID_TAGS = ['w:commentReference', 'w:commentRangeStart', 'w:commentRangeEnd'];
+export const COMMENT_ID_TAGS = ['w:commentReference', 'w:commentRangeStart', 'w:commentRangeEnd'];
 
 /**
  * Each relationship of a part, keyed by `Id`, as its type, target and target
@@ -215,37 +217,105 @@ export function sameNoteReading(original: Element, revised: Element): boolean {
   return readingSignature(originalCopy as WmlElement) === readingSignature(revisedCopy as WmlElement);
 }
 
+/** What each relationship of the comments part leads to, by id. */
+async function readCommentPayloads(archive: DocxArchive): Promise<Map<string, string>> {
+  const fingerprints = new PayloadFingerprints(archive);
+  const payloads = new Map<string, string>();
+  try {
+    for (const id of (await fingerprints.relationshipsOf('word/comments.xml')).keys()) {
+      payloads.set(id, await fingerprints.payloadOf('word/comments.xml', id));
+    }
+  } catch (error) {
+    rethrowIfAborting(error); // Unreadable relationships are compared by id.
+  }
+  return payloads;
+}
+
+/** The style id with which the original names each style that the revised document names with another id. */
+async function readRenamedStyles(originalArchive: DocxArchive, revisedArchive: DocxArchive): Promise<Map<string, string>> {
+  const [original, revised] = await Promise.all([originalArchive, revisedArchive].map(async (archive) => {
+    const names = new Map<string, string>();
+    const xml = await archive.getStylesXml();
+    let styles: Element[] = [];
+    try {
+      if (xml) styles = Array.from(parseXml(xml).getElementsByTagNameNS(OOXML.W_NS, 'style'));
+    } catch (error) {
+      rethrowIfAborting(error); // The style comparison reports a malformed part.
+    }
+    for (const style of styles) {
+      const name = style.getElementsByTagNameNS(OOXML.W_NS, 'name')[0]?.getAttributeNS(OOXML.W_NS, 'val');
+      if (name) names.set(style.getAttributeNS(OOXML.W_NS, 'styleId') ?? '', name);
+    }
+    return names;
+  }));
+  const originalIds = new Map([...original!].map(([id, name]) => [name, id]));
+  const renamed = new Map<string, string>();
+  for (const [id, name] of revised!) {
+    const originalId = originalIds.get(name);
+    if (originalId !== undefined && original!.get(id) !== name) renamed.set(id, originalId);
+  }
+  return renamed;
+}
+
 /**
- * Whether two comments under one id are the same comment. A comment is
- * compared as written, less Word's save markers. Its `w14:paraId` keys the
- * rows of the comment ancillary parts, so it is not save data here.
+ * Two functions that give the content of a comment of the original and of the
+ * revised document: its author, date and initials and what it reads, as for a
+ * note (`sameNoteReading`), without its `w:id`. Word can divide the text into
+ * other runs on save. The `w14:paraId` of a paragraph is left out too: it keys
+ * the rows of the comment ancillary parts, and says nothing about the comment.
  *
- * A link, also one on a picture, is compared by where it leads. Its `r:id` alone says nothing: Word
- * can give an unchanged link another id on save, and the same id can lead to
- * another address in the other document. Other relationships, such as a
- * picture's, are compared by id: Word renames picture files on save.
+ * A link is compared by where it leads and a picture by its file's content.
+ * The `r:id` alone says nothing: Word can give an unchanged link or picture
+ * another id on save, and the same id can lead to something else in the other
+ * document.
+ *
+ * A style is compared by its name: the ids of the built-in styles depend on
+ * the language of the Word that wrote the document.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.16.22
+ * @conformance ECMA-376 edition 5, Part 4 § 19.1.2.11
  * @see https://github.com/UseJunior/safe-docx/issues/2088
+ * @see https://github.com/UseJunior/safe-docx/issues/2150
  */
-function sameComment(
-  original: Element,
-  originalRelationships: Map<string, string>,
-  revised: Element,
-  revisedRelationships: Map<string, string>,
-): boolean {
-  const written = (comment: Element, relationships: Map<string, string>): string => {
-    const copy = comment.cloneNode(true) as Element;
+export async function commentContentReaders(
+  originalArchive: DocxArchive,
+  revisedArchive: DocxArchive,
+): Promise<[original: (comment: Element) => string, revised: (comment: Element) => string]> {
+  const [originalPayloads, revisedPayloads, renamedStyles] = await Promise.all([
+    readCommentPayloads(originalArchive),
+    readCommentPayloads(revisedArchive),
+    readRenamedStyles(originalArchive, revisedArchive),
+  ]);
+  const reader = (payloads: ReadonlyMap<string, string>, styles: ReadonlyMap<string, string>) => (comment: Element): string => {
+    const readable = scopeIndependentNoteCopy(comment);
+    const copy = readable ?? comment.cloneNode(true) as Element;
+    copy.removeAttributeNS(OOXML.W_NS, 'id');
+    removeWordSaveIds(copy);
     for (const element of Array.from(copy.getElementsByTagName('*'))) {
       for (const attribute of Array.from(element.attributes)) {
-        if (attribute.namespaceURI !== RELATIONSHIPS_NS) continue;
-        const relationship = relationships.get(attribute.value);
-        if (relationship?.includes('/relationships/hyperlink"')) attribute.value = relationship;
+        if (isRelationshipReference(attribute)) attribute.value = payloads.get(attribute.value) ?? attribute.value;
       }
+      if (element.namespaceURI !== OOXML.W_NS || !['pStyle', 'rStyle', 'tblStyle'].includes(element.localName)) continue;
+      const style = styles.get(element.getAttributeNS(OOXML.W_NS, 'val') ?? '');
+      if (style !== undefined) element.setAttributeNS(OOXML.W_NS, 'w:val', style);
     }
-    return serializeWithoutWordSaveMarkers(copy);
+    return readable ? `reads ${readingSignature(copy as WmlElement)}` : `is written ${serializeWithoutWordSaveMarkers(copy)}`;
   };
-  return written(original, originalRelationships) === written(revised, revisedRelationships);
+  return [reader(originalPayloads, new Map()), reader(revisedPayloads, renamedStyles)];
+}
+
+/**
+ * Whether two comments are one comment for the redline: the same id and the
+ * same content. An unchanged comment with another id was given the original's
+ * by `alignRenumberedComments`.
+ */
+async function commentComparer(
+  originalArchive: DocxArchive,
+  revisedArchive: DocxArchive,
+): Promise<(original: Element, revised: Element) => boolean> {
+  const [originalContent, revisedContent] = await commentContentReaders(originalArchive, revisedArchive);
+  return (original, revised) => original.getAttribute('w:id') === revised.getAttribute('w:id') &&
+    originalContent(original) === revisedContent(revised);
 }
 
 /** The comment that each reply answers, by `w:id`, from the rows of commentsExtended.xml. */
@@ -363,6 +433,20 @@ export class LazyArchiveXml {
   }
 }
 
+/** Every part that can define or anchor a comment or a note, by path. */
+export async function openAuxiliaryStories(archive: DocxArchive): Promise<Map<string, LazyArchiveXml>> {
+  const stories = new Map<string, LazyArchiveXml>();
+  for (const path of [
+    'word/document.xml',
+    ...archive.listFiles().filter((p) => /^word\/(?:header|footer)\d*\.xml$/.test(p)),
+    ...AUXILIARY_PARTS.map((d) => d.partPath),
+  ]) {
+    const xml = await archive.getFile(path);
+    if (xml) stories.set(path, new LazyArchiveXml(archive, path, xml));
+  }
+  return stories;
+}
+
 /**
  * Detect auxiliary `w:id` values defined with different content on both
  * sides and renumber the revised side's definitions and anchors into a fresh
@@ -423,6 +507,8 @@ export async function renumberCollidingAuxiliaryIds(
       readPartRelationships(revisedArchive, descriptor.partPath),
     ]);
 
+    const isSameComment = isNote ? undefined : await commentComparer(originalArchive, revisedArchive);
+
     const collidingIds: string[] = [];
     for (const [id, revisedEntry] of revisedParsed.entries) {
       const originalEntry = originalParsed.entries.get(id);
@@ -431,12 +517,12 @@ export async function renumberCollidingAuxiliaryIds(
       // renumbering one leaves that id dangling.
       if (isReservedNoteEntry(originalEntry) || isReservedNoteEntry(revisedEntry)) continue;
       if (
-        isNote
+        !isSameComment
           ? sameNoteReading(originalEntry, revisedEntry) &&
             !bindsAnyComment(originalEntry, collidingCommentIds) &&
             resolvedRelationshipTargets(originalEntry, originalRels) ===
               resolvedRelationshipTargets(revisedEntry, revisedRels)
-          : sameComment(originalEntry, originalRels, revisedEntry, revisedRels)
+          : isSameComment(originalEntry, revisedEntry)
       ) {
         continue;
       }
@@ -464,16 +550,7 @@ export async function renumberCollidingAuxiliaryIds(
   // anchor auxiliary content; each descriptor's definitions AND anchors are
   // rewritten through this one set of parsed docs so later descriptors can't
   // clobber earlier rewrites of the same file.
-  const rewriteFiles = new Map<string, LazyArchiveXml>();
-  const rewritePaths = [
-    'word/document.xml',
-    ...revisedArchive.listFiles().filter((p) => /^word\/(?:header|footer)\d*\.xml$/.test(p)),
-    ...AUXILIARY_PARTS.map((d) => d.partPath),
-  ];
-  for (const path of rewritePaths) {
-    const xml = await revisedArchive.getFile(path);
-    if (xml) rewriteFiles.set(path, new LazyArchiveXml(revisedArchive, path, xml));
-  }
+  const rewriteFiles = await openAuxiliaryStories(revisedArchive);
   const originalDocumentDoc = parseXml(await originalArchive.getDocumentXml());
 
   const renumbered: RenumberedAuxiliaryId[] = [];
@@ -527,7 +604,7 @@ export interface RestampedCommentParaId {
   toParaId: string;
 }
 
-function normalizeParaId(value: string): string {
+export function normalizeParaId(value: string): string {
   return value.toUpperCase();
 }
 
@@ -571,12 +648,44 @@ function collectAttributeValues(xml: string | null, tag: string, attrNames: stri
   return values;
 }
 
-function collectUsedParaIds(xml: string | null, used: Set<string>): void {
+export function collectUsedParaIds(xml: string | null, used: Set<string>): void {
   if (!xml) return;
   const paraIdAttrPattern =
     /(?:w14:paraId|w15:paraId|w15:paraIdParent|w16cid:paraId)\s*=\s*["']([0-9A-Fa-f]{1,8})["']/g;
   for (const match of xml.matchAll(paraIdAttrPattern)) {
     used.add(normalizeParaId(match[1]!));
+  }
+}
+
+/** Hands out paragraph ids that no comment part and neither body uses. */
+export async function createParaIdAllocator(...archives: DocxArchive[]): Promise<() => string> {
+  const usedParaIds = new Set<string>();
+  for (const archive of archives) {
+    for (const path of ['word/comments.xml', 'word/commentsExtended.xml', 'word/commentsIds.xml', 'word/document.xml']) {
+      collectUsedParaIds(await archive.getFile(path), usedParaIds);
+    }
+  }
+  let next = 1;
+  return () => {
+    let paraId: string;
+    do {
+      paraId = (next++).toString(16).toUpperCase().padStart(8, '0');
+    } while (usedParaIds.has(paraId));
+    return paraId;
+  };
+}
+
+/** Rewrite the paragraph ids that key the rows of commentsExtended.xml and commentsIds.xml. */
+export async function rewriteCommentRowParaIds(archive: DocxArchive, paraIds: Map<string, string>): Promise<void> {
+  for (const [path, tag, names] of [
+    ['word/commentsExtended.xml', 'w15:commentEx', ['w15:paraId', 'w15:paraIdParent']],
+    ['word/commentsIds.xml', 'w16cid:commentId', ['w16cid:paraId']],
+  ] as const) {
+    const xml = await archive.getFile(path);
+    if (!xml) continue;
+    const rows = new LazyArchiveXml(archive, path, xml);
+    for (const name of names) rows.applyAttributeMap([tag], name, paraIds, normalizeParaId);
+    rows.flush();
   }
 }
 
@@ -611,10 +720,7 @@ export async function restampCollidingCommentParaIds(
 
   const originalOwners = collectCommentParaIdOwners(originalCommentsXml);
   if (originalOwners.size === 0) return [];
-  const [originalRelationships, revisedRelationships] = await Promise.all([
-    readPartRelationships(originalArchive, 'word/comments.xml'),
-    readPartRelationships(revisedArchive, 'word/comments.xml'),
-  ]);
+  const isSameComment = await commentComparer(originalArchive, revisedArchive);
 
   const revisedOwners = collectCommentParaIdOwners(revisedCommentsXml);
   const collidingParaIds = new Set<string>();
@@ -625,7 +731,7 @@ export async function restampCollidingCommentParaIds(
     if (
       originalOwnerEntries.length === 1 &&
       revisedOwnerEntries.length === 1 &&
-      sameComment(originalOwnerEntries[0]!, originalRelationships, revisedOwnerEntries[0]!, revisedRelationships)
+      isSameComment(originalOwnerEntries[0]!, revisedOwnerEntries[0]!)
     ) {
       continue;
     }
@@ -658,53 +764,14 @@ export async function restampCollidingCommentParaIds(
 
   if (collidingParaIds.size === 0) return [];
 
-  const usedParaIds = new Set<string>();
-  const allocationScanPaths = [
-    'word/comments.xml',
-    'word/commentsExtended.xml',
-    'word/commentsIds.xml',
-    'word/document.xml',
-  ];
-  for (const archive of [originalArchive, revisedArchive]) {
-    await Promise.all(
-      allocationScanPaths.map(async (path) => {
-        collectUsedParaIds(await archive.getFile(path), usedParaIds);
-      }),
-    );
+  const allocateParaId = await createParaIdAllocator(originalArchive, revisedArchive);
+  const valueMap = new Map([...collidingParaIds].sort().map((fromParaId) => [fromParaId, allocateParaId()]));
+  if (revisedCommentsXml) {
+    const comments = new LazyArchiveXml(revisedArchive, 'word/comments.xml', revisedCommentsXml);
+    comments.applyAttributeMap(['w:p'], 'w14:paraId', valueMap, normalizeParaId);
+    comments.flush();
   }
-
-  const valueMap = new Map<string, string>();
-  let next = 1;
-  for (const fromParaId of [...collidingParaIds].sort()) {
-    let toParaId: string;
-    do {
-      toParaId = next.toString(16).toUpperCase().padStart(8, '0');
-      next++;
-    } while (usedParaIds.has(toParaId) || toParaId === '00000000');
-    usedParaIds.add(toParaId);
-    valueMap.set(fromParaId, toParaId);
-  }
-
-  const rewriteFiles = new Map<string, LazyArchiveXml>();
-  for (const path of ['word/comments.xml', 'word/commentsExtended.xml', 'word/commentsIds.xml']) {
-    const xml = await revisedArchive.getFile(path);
-    if (xml) rewriteFiles.set(path, new LazyArchiveXml(revisedArchive, path, xml));
-  }
-
-  rewriteFiles
-    .get('word/comments.xml')
-    ?.applyAttributeMap(['w:p'], 'w14:paraId', valueMap, normalizeParaId);
-  rewriteFiles
-    .get('word/commentsExtended.xml')
-    ?.applyAttributeMap(['w15:commentEx'], 'w15:paraId', valueMap, normalizeParaId);
-  rewriteFiles
-    .get('word/commentsExtended.xml')
-    ?.applyAttributeMap(['w15:commentEx'], 'w15:paraIdParent', valueMap, normalizeParaId);
-  rewriteFiles
-    .get('word/commentsIds.xml')
-    ?.applyAttributeMap(['w16cid:commentId'], 'w16cid:paraId', valueMap, normalizeParaId);
-
-  for (const file of rewriteFiles.values()) file.flush();
+  await rewriteCommentRowParaIds(revisedArchive, valueMap);
 
   return [...valueMap].map(([fromParaId, toParaId]) => ({ fromParaId, toParaId }));
 }

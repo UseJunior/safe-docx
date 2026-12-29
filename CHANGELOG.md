@@ -84,6 +84,13 @@
   source is missing uses the anchor's style and says so.
   `deleteStoryParagraph` returns whether it removed or emptied the paragraph.
   A cell that continues a vertical merge is still refused. (#1960)
+- A comparison shows a comment as unchanged when only its number, paragraph
+  ids, style ids, relationship ids or division into runs differ. Before, one
+  new comment near the top of a draft made every later comment appear as
+  deleted and added again. A comment with another text, author, date or
+  initials is still a changed comment, and so is a reply that now answers
+  another comment. A comment whose picture was replaced under the same id is now
+  shown as changed; before, the old picture was lost. (#2150)
 
 ## 0.31.0
 

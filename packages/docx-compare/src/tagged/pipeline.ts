@@ -143,6 +143,7 @@ import { leadsToPackagePart } from './relationshipTarget.js';
 import { keepThreadsOfDeletedReplies } from './keptReplies.js';
 import { separateRepeatedComments } from './repeatedComments.js';
 import { canonicalizeNoteArchiveIds, copiedParagraphNoteIds } from './noteReferenceIdentity.js';
+import { alignRenumberedComments } from './commentRenumberAlignment.js';
 import { alignRenumberedNoteIds, moveNotesOffReservedIds } from './noteRenumberAlignment.js';
 import { alignedInlineNoteAnchorPair } from './inlineFootnoteAnchorPair.js';
 import { markLifecycleNoteBodies, separateNoteReferencesInLifecycleOrder } from './noteLifecycleMarking.js';
@@ -610,6 +611,7 @@ async function buildTaggedPackage(
   // An unchanged note renumbered by an earlier insertion or deletion keeps
   // one live reference (#1387).
   await alignRenumberedNoteIds(originalArchive, revisedArchive);
+  await alignRenumberedComments(originalArchive, revisedArchive);
   const detectedPackageChanges = await detectUnrepresentedChanges(
     originalArchive,
     revisedArchive,
@@ -3446,7 +3448,7 @@ async function ensureOpcMetadata(
 // =============================================================================
 
 /**
- * Resolve comment id and comment paragraph-id collisions once, on the whole
+ * Align comments and resolve their id and paragraph-id collisions once, on the whole
  * revised package, when a body text box holds a comment anchor.
  *
  * Each text-box story is compared in a package of its own, and the
@@ -3478,9 +3480,10 @@ async function withTextBoxCommentCollisionsResolved(
   ) {
     return revised;
   }
+  const aligned = await alignRenumberedComments(originalArchive, revisedArchive);
   const renumbered = await renumberCollidingAuxiliaryIds(originalArchive, revisedArchive);
   const restamped = await restampCollidingCommentParaIds(originalArchive, revisedArchive);
-  return renumbered.length === 0 && restamped.length === 0 ? revised : revisedArchive.save();
+  return !aligned && renumbered.length === 0 && restamped.length === 0 ? revised : revisedArchive.save();
 }
 
 /**
