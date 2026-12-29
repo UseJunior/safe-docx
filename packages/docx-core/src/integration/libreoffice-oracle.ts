@@ -23,7 +23,7 @@
  * Vitest workers and sibling processes never start concurrent headless LibreOffice instances of
  * the same binary (issue #1037).
  */
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -37,39 +37,62 @@ const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** Stop a process and everything it started. */
+function stopProcessTree(root: number): void {
+  const tree = [root];
+  try {
+    const rows = execFileSync('ps', ['-A', '-o', 'pid=,ppid='], { encoding: 'utf8' })
+      .trim().split('\n').map((row) => row.trim().split(/\s+/).map(Number));
+    // Children are appended while the list is walked, so their own children are found too.
+    for (const parent of tree) for (const [pid, ppid] of rows) if (ppid === parent) tree.push(pid!);
+  } catch { /* no process list: stop the root alone */ }
+  for (const pid of tree) {
+    try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ }
+  }
+}
+
 /**
- * Run LibreOffice once and say how it ended, how long it took and what it printed. Never throws.
+ * Run LibreOffice once and say how it ended, how long it took and what it printed. Never rejects.
  *
  * On Linux `soffice` is a launcher and the work happens in a child process, `soffice.bin`. Stopping
  * only the launcher leaves that child running with the profile open, and it then swallows every
- * later launch with the same profile (issue #2123). So LibreOffice gets its own process group, and
- * reaching the limit stops the whole group.
+ * later launch with the same profile (issue #2123). So reaching the limit stops the child too.
  */
 export function runSoffice(soffice: string, args: string[], timeoutMs: number): Promise<string> {
-  return new Promise((resolve) => {
-    const started = Date.now();
-    const child = spawn(soffice, args, { detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const started = Date.now();
+  return new Promise<string>((resolve) => {
     let stdout = '';
     let stderr = '';
     let limitReached = false;
-    child.stdout.on('data', (chunk) => { stdout += String(chunk); });
-    child.stderr.on('data', (chunk) => { stderr += String(chunk); });
-    const stopGroup = (): void => {
-      try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* already gone, or never started */ }
-    };
-    // A separate group no longer receives the terminal's Ctrl-C, so stop it when this process ends.
-    process.once('exit', stopGroup);
-    const timer = setTimeout(() => { limitReached = true; stopGroup(); }, timeoutMs);
+    let timer: NodeJS.Timeout | undefined;
     const finish = (ending: string): void => {
       clearTimeout(timer);
-      process.off('exit', stopGroup);
       const seconds = ((Date.now() - started) / 1000).toFixed(1);
       resolve(`${ending} after ${seconds} s: ${(stderr || stdout || '(no output)').trim()}`);
     };
-    child.on('error', (error) => finish(`did not start (${error.message})`));
-    child.on('close', (code, signal) => finish(
-      limitReached ? `stopped at the ${timeoutMs / 1000} s limit` : signal ? `signal ${signal}` : `exit code ${code}`,
-    ));
+    const limitEnding = `stopped at the ${timeoutMs / 1000} s limit`;
+    try {
+      const child = spawn(soffice, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+      child.stdout.on('data', (chunk) => { stdout += String(chunk); });
+      child.stderr.on('data', (chunk) => { stderr += String(chunk); });
+      child.on('error', (error) => finish(`did not start (${error.message})`));
+      child.on('close', (code, signal) => finish(
+        limitReached ? limitEnding : signal ? `signal ${signal}` : `exit code ${code}`,
+      ));
+      timer = setTimeout(() => {
+        limitReached = true;
+        if (child.pid !== undefined) stopProcessTree(child.pid);
+        // 'close' waits for every holder of the output pipes; do not let a stray one extend the limit.
+        timer = setTimeout(() => {
+          child.stdout.destroy();
+          child.stderr.destroy();
+          finish(limitEnding);
+        }, 2_000);
+      }, timeoutMs);
+    } catch (error) {
+      // Some launch failures, such as a path through a file, are thrown rather than emitted.
+      finish(`did not start (${error instanceof Error ? error.message : String(error)})`);
+    }
   });
 }
 

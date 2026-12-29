@@ -43,5 +43,16 @@ describe('runSoffice', () => {
 
   test('reports a program that cannot be started', async () => {
     expect(await runSoffice(path.join(dir, 'missing'), [], 10_000)).toMatch(/^did not start \(.*ENOENT.*\) after /);
+    expect(await runSoffice(path.join(stub('exit 0'), 'below-a-file'), [], 10_000)).toMatch(/^did not start \(.*ENOTDIR.*\) after /);
   });
+
+  test('returns after the limit even when a detached process still holds the output', async () => {
+    const pidFile = path.join(dir, 'stray.pid');
+    const started = Date.now();
+    const ending = await runSoffice(stub(`(sleep 60 & echo $! > "${pidFile}"); sleep 60`), [], 1_000);
+    const elapsed = Date.now() - started;
+    process.kill(Number(readFileSync(pidFile, 'utf8')), 'SIGKILL');
+    expect(ending).toMatch(/^stopped at the 1 s limit after /);
+    expect(elapsed).toBeLessThan(30_000);
+  }, 40_000);
 });
