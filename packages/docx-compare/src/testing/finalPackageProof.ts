@@ -98,6 +98,7 @@ export interface FinalPackageProofFailure {
  * Header and footer slots whose text Accept All or Reject All of the output
  * gets wrong and no listed entry gives in words. Read with docx-core's
  * acceptor and plain `w:t` text, apart from the code that writes the entries.
+ * The other text may be empty: that document may not have the section.
  */
 function unlistedStoryWording(
   source: RevisionFidelityParts,
@@ -135,7 +136,7 @@ function unlistedStoryWording(
       const listed = changes.some(({ scope, role: listedRole, sectionIndex, wording }) =>
         scope === kind && listedRole === role && sectionIndex <= Number(section) && wording !== undefined &&
         letters(side === 'reject' ? wording.original : wording.revised) === wanted &&
-        letters(side === 'reject' ? wording.revised : wording.original) === shown);
+        ['', shown].includes(letters(side === 'reject' ? wording.revised : wording.original)));
       if (!listed) missing.push(`${side} ${key}: expected ${JSON.stringify(wanted)} actual ${JSON.stringify(shown)}`);
     }
   }

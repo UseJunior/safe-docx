@@ -897,7 +897,7 @@ describe('a section break beside a retained or a final section whose footer hold
     // would show the removed story on the first section's pages instead.
     {
       expect(result.unrepresentedChanges).toEqual([{ scope: 'footer', kind: 'removed', sectionIndex: 1, role: 'default',
-        wording: { original: expect.stringContaining('Final section footer'), revised: expect.stringContaining('Legend draft') } }]);
+        wording: { original: expect.stringContaining('Final section footer'), revised: '' } }]);
       const expectedAccepted = await shownPages(revised);
       expect(await shownPages(result.document, acceptAllChanges)).toEqual(expectedAccepted);
       expect(await shownPages(await appliedByDocxCore(result.document, 'accept'))).toEqual(expectedAccepted);

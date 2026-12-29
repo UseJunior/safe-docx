@@ -110,12 +110,44 @@ describe('header and footer wording (#2124)', () => {
       .toContain('The link "the standard" led to https://example.com/2.0 and now leads to https://example.com/2.1.');
   });
 
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
+  test('refuses a changed address that a picture uses as well, because only the text link is listed', async () => {
+    const story = paragraph(link('rId1', 'the standard') + line(1).replace('name="Line"/>',
+      'name="Line"><a:hlinkClick xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" r:id="rId1"/></wp:docPr>'));
+    const original = await withFooter(story, { rId1: 'https://example.com/2.0' });
+    const revised = await withFooter(story, { rId1: 'https://example.com/2.1' });
+    const result = await compareDocuments(original, revised, { author: 'Test' });
+    expect(footerEntries(result)).toEqual([expect.objectContaining({
+      linkAddresses: [{ text: 'the standard', original: 'https://example.com/2.0', revised: 'https://example.com/2.1' }],
+    })]);
+    await expect(compareDocuments(original, revised, { author: 'Test', revisionFidelity: true }))
+      .rejects.toMatchObject({ code: 'REVISION_FIDELITY_VIOLATION' });
+  });
+
+  /** A footer in a block content control with another tag: no revision records that, so it stays untracked. */
+  const control = (tag: string, contents: string): string =>
+    `<w:sdt><w:sdtPr><w:tag w:val="${tag}"/></w:sdtPr><w:sdtContent>${paragraph(contents)}</w:sdtContent></w:sdt>`;
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.18
+  test.each([
+    ['an equation', (month: string) =>
+      `<m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><m:r><m:t>${month}</m:t></m:r></m:oMath>`,
+    'May', 'June'],
+    ['a non-breaking hyphen', (hyphen: string) =>
+      `<w:r><w:t>non</w:t>${hyphen ? '<w:noBreakHyphen/>' : ''}<w:t>payment</w:t></w:r>`, '\u2011', ''],
+  ])('gives the words of an untracked footer that differ in %s', async (_name, contents, before, after) => {
+    const result = await compareDocuments(
+      await withFooter(control('a', contents(before))), await withFooter(control('b', contents(after))), { author: 'Test' });
+    const entries = footerEntries(result);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]!.wording?.original).toContain(before);
+    expect(entries[0]!.wording?.revised).toContain(after);
+    expect(entries[0]!.wording?.revised).not.toContain(before);
+  });
+
   test('lists the old and the new words of a footer it cannot track, and the check still refuses it', async () => {
-    // Block content controls with different properties: no revision records them.
-    const control = (tag: string, text: string): string =>
-      `<w:sdt><w:sdtPr><w:tag w:val="${tag}"/></w:sdtPr><w:sdtContent>${paragraph(run(text))}</w:sdtContent></w:sdt>`;
-    const original = await withFooter(control('a', 'Draft of May'));
-    const revised = await withFooter(control('b', 'Draft of June'));
+    const original = await withFooter(control('a', run('Draft of May')));
+    const revised = await withFooter(control('b', run('Draft of June')));
     const result = await compareDocuments(original, revised, { author: 'Test' });
     expect(footerEntries(result)).toEqual([expect.objectContaining({
       sectionIndex: 0, role: 'default', wording: { original: 'Draft of May', revised: 'Draft of June' },

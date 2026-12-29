@@ -31,6 +31,11 @@ import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const RELS_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
+/** Namespaces besides WordprocessingML whose `t` element holds text a reader sees: equations and DrawingML. */
+const OTHER_TEXT_NAMESPACES = [
+  'http://schemas.openxmlformats.org/officeDocument/2006/math',
+  'http://schemas.openxmlformats.org/drawingml/2006/main',
+];
 const MC_NS = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
 
 interface StoryLink {
@@ -42,9 +47,11 @@ interface StoryLink {
 interface StoryWords {
   text: string;
   links: StoryLink[];
+  /** Relationships that something other than a text link uses, such as a clickable picture. */
+  usedElsewhere: ReadonlySet<string>;
 }
 
-const NO_STORY: StoryWords = { text: '', links: [] };
+const NO_STORY: StoryWords = { text: '', links: [], usedElsewhere: new Set() };
 
 /** A link in the redline that Reject All leaves at the revised document's address. */
 export interface KeptLinkAddress {
@@ -86,7 +93,20 @@ async function storyView(archive: DocxArchive, project: (xml: string) => string)
         relationshipId,
       }];
     });
-    return { text: extractRoundTripComparisonText(new XMLSerializer().serializeToString(document)).trim(), links };
+    const usedElsewhere = new Set(Array.from(document.getElementsByTagName('*'))
+      .filter((element) => !(element.namespaceURI === W_NS && element.localName === 'hyperlink'))
+      .flatMap((element) => Array.from(element.attributes))
+      .filter((attribute) => attribute.namespaceURI === R_NS)
+      .map((attribute) => attribute.value));
+    for (const namespace of OTHER_TEXT_NAMESPACES) {
+      for (const text of Array.from(document.getElementsByTagNameNS(namespace, 't'))) {
+        const readable = document.createElementNS(W_NS, 'w:t');
+        readable.appendChild(document.createTextNode(text.textContent ?? ''));
+        text.parentNode!.replaceChild(readable, text);
+      }
+    }
+    const text = extractRoundTripComparisonText(new XMLSerializer().serializeToString(document), { layoutCharacters: true }).trim();
+    return { text, links, usedElsewhere };
   };
   return {
     bindings: resolveEffectiveStoryBindings({
@@ -142,7 +162,8 @@ export async function describeUntrackedStoryWording(
             ? expected.links.flatMap((link, index) => {
               const shown = actual.links[index]!;
               if (link.address === shown.address) return [];
-              if (reject && outputPath !== undefined) {
+              // Another use of the relationship is not listed, so it is not excused.
+              if (reject && outputPath !== undefined && !actual.usedElsewhere.has(shown.relationshipId)) {
                 const key = `${outputPath}\u0000${shown.relationshipId}\u0000${link.address}`;
                 if (!kept.has(key)) {
                   kept.add(key);
@@ -157,9 +178,13 @@ export async function describeUntrackedStoryWording(
             })
             : [];
           if (!textDiffers && linkAddresses.length === 0) continue;
+          // In a section the other document does not have, the redline's text is not that document's.
+          const other = expected.text !== '' && sectionOrdinal >= (reject ? revisedView : originalView).bindings.sectionCount
+            ? ''
+            : actual.text;
           const wording = reject
-            ? { original: expected.text, revised: actual.text }
-            : { original: actual.text, revised: expected.text };
+            ? { original: expected.text, revised: other }
+            : { original: other, revised: expected.text };
           const detail: Pick<UnrepresentedChange, 'wording' | 'linkAddresses'> = {
             ...(textDiffers ? { wording } : {}),
             ...(linkAddresses.length > 0 ? { linkAddresses } : {}),
