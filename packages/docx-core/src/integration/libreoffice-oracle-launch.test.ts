@@ -25,7 +25,9 @@ describe('runSoffice', () => {
   };
   /** A stopped process that its parent has not collected yet (state Z) does not count as running. */
   const isRunning = (pid: number): boolean => {
-    const state = spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' }).stdout.trim();
+    const lookup = spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8', timeout: 5_000, killSignal: 'SIGKILL' });
+    if (lookup.error) throw lookup.error;
+    const state = lookup.stdout.trim();
     return state !== '' && !state.startsWith('Z');
   };
 
@@ -57,5 +59,18 @@ describe('runSoffice', () => {
     process.kill(Number(readFileSync(pidFile, 'utf8')), 'SIGKILL');
     expect(ending).toMatch(/^stopped at the 1 s limit after /);
     expect(elapsed).toBeLessThan(30_000);
+  }, 40_000);
+
+  test('does not signal the launcher once it has exited', async () => {
+    const pidFile = path.join(dir, 'stray.pid');
+    const kill = vi.spyOn(process, 'kill');
+    try {
+      const ending = await runSoffice(stub(`sleep 60 & echo $! > "${pidFile}"`), [], 1_000);
+      expect(ending).toMatch(/^stopped at the 1 s limit after /);
+      expect(kill).not.toHaveBeenCalled();
+    } finally {
+      kill.mockRestore();
+      process.kill(Number(readFileSync(pidFile, 'utf8')), 'SIGKILL');
+    }
   }, 40_000);
 });

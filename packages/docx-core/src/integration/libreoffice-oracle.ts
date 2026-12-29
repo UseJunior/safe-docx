@@ -81,7 +81,9 @@ export function runSoffice(soffice: string, args: string[], timeoutMs: number): 
       ));
       timer = setTimeout(() => {
         limitReached = true;
-        if (child.pid !== undefined) stopProcessTree(child.pid);
+        // Once the launcher has exited, its process id may belong to an unrelated process.
+        const launcherRunning = child.exitCode === null && child.signalCode === null;
+        if (child.pid !== undefined && launcherRunning) stopProcessTree(child.pid);
         // 'close' waits for every holder of the output pipes; do not let a stray one extend the limit.
         timer = setTimeout(() => {
           child.stdout.destroy();
