@@ -452,7 +452,9 @@ function requireInScope(scope: PartScope, paragraphId: string, what = 'Paragraph
   return paragraph;
 }
 
-const noteMarks = (element: Element): number => element.getElementsByTagNameNS(OOXML.W_NS, 'footnoteRef').length;
+/** The footnote numbers in an element that Accept All keeps. */
+const noteMarks = (element: Element): number => Array.from(element.getElementsByTagNameNS(OOXML.W_NS, 'footnoteRef'))
+  .filter((mark) => !nearestWordAncestor(mark, 'del') && !nearestWordAncestor(mark, 'moveFrom')).length;
 const holdsNoteMark = (element: Element): boolean => noteMarks(element) > 0;
 
 /** Word shows nothing of a cell that continues a vertical merge, so an edit there would go unseen. */

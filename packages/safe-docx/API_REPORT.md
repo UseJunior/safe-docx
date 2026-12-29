@@ -472,6 +472,7 @@ insertParagraph(params: InsertParagraphParams & { part: StoredPart; }, ctx?: Rev
 insertParagraph(params: InsertParagraphParams & { part: DocumentPart; }, ctx?: RevisionContext | undefined): InsertParagraphResult | Promise<InsertParagraphResult>
 insertParagraph(params: InsertParagraphParams & { part?: BodyPart | undefined; }, ctx?: RevisionContext | undefined): InsertParagraphResult
 insertParagraphBookmarks(attachmentId: string, part: StoredPart): Promise<{ paragraphCount: number; }>
+insertParagraphBookmarks(attachmentId: string, part: DocumentPart): { paragraphCount: number; } | Promise<{ paragraphCount: number; }>
 insertParagraphBookmarks(attachmentId: string, part?: BodyPart | undefined): { paragraphCount: number; }
 insertSectionBreak(mutation: InsertSectionBreakMutation, ctx?: RevisionContext | undefined): InsertSectionBreakResult
 insertStoryParagraph({ partPath, ...params }: InsertParagraphParams & { partPath: string; }, ctx?: RevisionContext | undefined): Promise<InsertParagraphResult>

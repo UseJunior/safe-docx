@@ -164,6 +164,12 @@ describe('one address for edits in the body, a header and a footnote', () => {
         .rejects.toMatchObject({ code: 'UNSUPPORTED_EDIT' });
     }
     expect(await mid.getMutationSnapshot()).toEqual(before);
+    // The number shares a run with the text, so a tracked replacement would delete it with the run.
+    const shared = await DocxDocument.load(await notesOnly('<w:p><w:r><w:t>Abc</w:t><w:footnoteRef/><w:t> def</w:t></w:r></w:p>'));
+    await shared.insertParagraphBookmarks('test', note);
+    const [sharedLine] = await shared.getPartParagraphs(note);
+    await expect(shared.replaceTextAtRange({ part: note, targetParagraphId: sharedLine!.id!, start: 0, end: 5, replaceText: 'Z' }, createRevisionContext({ author: 'Reviewer' })))
+      .rejects.toMatchObject({ code: 'UNSUPPORTED_EDIT' });
     await mid.replaceText({ part: note, targetParagraphId: line!.id!, findText: 'the note', replaceText: 'this' });
     expect((await mid.getPartParagraphs(note))[0]!.text).toBe('See  this.');
   });

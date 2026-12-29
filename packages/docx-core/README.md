@@ -76,7 +76,7 @@ const [title] = await document.getPartParagraphs(header);
 await document.replaceText({ part: header, targetParagraphId: title!.id!, findText: 'Draft', replaceText: 'Final' }, tracking);
 ```
 
-`await` an edit that names a part: the part is read first, and the edit is done when the promise resolves. An edit of the body is done on return. `getSelectedHeaderFooterPartPaths()` lists the headers and footers in use. For a footnote, use `{ kind: 'footnote', noteId }`. An edit that would remove a footnote's number, or move it off the note's first line, is refused; `deleteFootnote` deletes the note. In a header, footer or footnote, so is an edit in a table cell that continues a vertical merge, because Word does not show that cell.
+`await` an edit that names a part: the part is read first, and the edit is done when the promise resolves. Await it before you call `fork`, `toBuffer` or `applyCheckedEdit`, which do not wait for it. An edit of the body is done on return. `getSelectedHeaderFooterPartPaths()` lists the headers and footers in use. For a footnote, use `{ kind: 'footnote', noteId }`. An edit that would remove a footnote's number, or move it off the note's first line, is refused; `deleteFootnote` deletes the note. In a header, footer or footnote, so is an edit in a table cell that continues a vertical merge, because Word does not show that cell.
 
 ## Bounded table-row editing
 
