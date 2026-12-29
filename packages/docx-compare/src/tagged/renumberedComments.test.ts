@@ -208,6 +208,17 @@ describe('an unchanged comment that has another number in the revised document (
     expect((await trackedComments(whole, await divided.save())).tracked).toEqual({ del: [], ins: ['New'] });
   });
 
+  test('a UTC date that a newer Word added on save', async () => {
+    const before = await build(plain(HEADING) + twoComments(), TWO);
+    const after = await DocxArchive.load(before);
+    after.setFile('word/comments.xml', (await after.getFile('word/comments.xml'))!.replaceAll('<w:comment w:id',
+      '<w:comment xmlns:w16du="http://schemas.microsoft.com/office/word/2023/wordml/word16du" w16du:dateUtc="2026-01-01T05:00:00Z" w:id'));
+    const saved = await after.save();
+    for (const [original, revised] of [[before, saved], [saved, before]] as const) {
+      expect((await trackedComments(original, revised)).tracked).toEqual({ del: [], ins: [] });
+    }
+  });
+
   test('in a footnote', async () => {
     const body = (heading: string) => heading + p(run('See the note.') + '<w:r><w:footnoteReference w:id="1"/></w:r>') + plain(CLOSING);
     const { archive, references, tracked } = await trackedComments(

@@ -131,6 +131,7 @@ export function trackMaxNumericId(value: string | null, current: number): number
 }
 
 const RELATIONSHIPS_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const W16DU_NS = 'http://schemas.microsoft.com/office/word/2023/wordml/word16du';
 const PACKAGE_RELATIONSHIPS_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
 export const COMMENT_ID_TAGS = ['w:commentReference', 'w:commentRangeStart', 'w:commentRangeEnd'];
 
@@ -290,6 +291,7 @@ export async function commentContentReaders(
     const readable = scopeIndependentNoteCopy(comment);
     const copy = readable ?? comment.cloneNode(true) as Element;
     copy.removeAttributeNS(OOXML.W_NS, 'id');
+    copy.removeAttributeNS(W16DU_NS, 'dateUtc'); // A newer Word adds it on save, beside `w:date`.
     removeWordSaveIds(copy);
     for (const element of Array.from(copy.getElementsByTagName('*'))) {
       for (const attribute of Array.from(element.attributes)) {
