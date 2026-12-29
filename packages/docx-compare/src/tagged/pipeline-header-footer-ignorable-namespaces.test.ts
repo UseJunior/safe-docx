@@ -462,7 +462,8 @@ describe('an edited header or footer whose mc:Ignorable differs (#1984)', () => 
         '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
         `<Relationship Id="rIdLink" Type="${R_NS}/hyperlink" Target="https://example.com/${page as string}" TargetMode="External"/></Relationships>`)));
     const { listed } = await compared('header', original!, revised!);
-    expect(listed).toEqual([{ scope: 'header', kind: 'changed', sectionIndex: 0, role: 'default' }]);
+    expect(listed).toEqual([{ scope: 'header', kind: 'changed', sectionIndex: 0, role: 'default',
+      linkAddresses: [{ text: 'Terms', original: 'https://example.com/one', revised: 'https://example.com/two' }] }]);
   });
 
   describe('ids Word writes on save', () => {
@@ -565,7 +566,8 @@ describe('an edited header or footer whose mc:Ignorable differs (#1984)', () => 
       for (const kind of ['header', 'footer'] as const) {
         const revisedPackage = await build(kind, after, revised);
         const result = await compareDocuments(await build(kind, before, original), revisedPackage, COMPARE_OPTIONS);
-        expect(result.unrepresentedChanges).toEqual([{ scope: kind, kind: 'changed', sectionIndex: 0, role: 'default' }]);
+        expect(result.unrepresentedChanges).toEqual([{ scope: kind, kind: 'changed', sectionIndex: 0, role: 'default',
+          wording: { original: 'Draft one', revised: 'Draft two' } }]);
         expect(paragraphsOf(await partOf(result.document, kind))).toEqual(paragraphsOf(await partOf(revisedPackage, kind)));
       }
     });
@@ -677,7 +679,8 @@ describe('an edited header or footer whose mc:Ignorable differs (#1984)', () => 
         `<w:p><w:pPr>$1</w:pPr></w:p>${paragraphWithText('Annex')}<w:sectPr>${footer('rIdFoot2')}</w:sectPr></w:body>`));
       expect((await (await DocxArchive.load(revised)).getDocumentXml()).match(/<w:sectPr>/gu)).toHaveLength(3);
       const { listed } = await outcome(original, revised);
-      expect(listed).toContainEqual({ scope: 'header', kind: 'changed', sectionIndex: 1, role: 'default' });
+      expect(listed).toContainEqual({ scope: 'header', kind: 'changed', sectionIndex: 1, role: 'default',
+        wording: { original: 'Schedule', revised: 'Draft one' } });
     });
 
     // The default header differs in a way the redline cannot show, so it is
@@ -707,7 +710,8 @@ describe('an edited header or footer whose mc:Ignorable differs (#1984)', () => 
         await twoSections([[TWO, NEWER], [TWO, { ...NEWER, ignorable: 'w14 wp14 w15' }]]));
       expect(stats).toMatchObject({ insertions: 1, deletions: 1 });
       // Added: the original's second section names no header of its own.
-      expect(listed).toEqual([{ scope: 'header', kind: 'added', sectionIndex: 1, role: 'default' }]);
+      expect(listed).toEqual([{ scope: 'header', kind: 'added', sectionIndex: 1, role: 'default',
+        wording: { original: 'Draft one', revised: 'Draft two' } }]);
       expect(read).toEqual([[DRAFT_ONE, DRAFT_TWO], [DRAFT_TWO, DRAFT_TWO]]);
     });
   });

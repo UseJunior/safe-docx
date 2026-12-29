@@ -18,7 +18,10 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { RevisionFidelityViolation } from '@usejunior/docx-core';
 import { comparisonErrorInfo } from '../errors.js';
+import { alignEvenAndOddHeaders } from '../tagged/evenAndOddHeadersAlignment.js';
+import { assertComparisonRevisionFidelity } from '../tagged/revisionFidelity.js';
 import { TaggedPublicationSafetyError } from '../tagged/pipeline.js';
 import { compareForProof, finalPackageProofFailures } from './finalPackageProof.js';
 
@@ -71,23 +74,48 @@ export const CORPUS_COMPARISON_LIMITS = Object.freeze({ maxParagraphs: 20_000 })
 /**
  * Compare one pair (forward) and classify the result as a pinnable string:
  * `success`, `published-with-gaps:<checks>`, `proofFailure:<checks>`, or
- * `error:<family>:<code>` for a coded comparison error.
+ * `error:<family>:<code>` for a coded comparison error. `serverRefuses` says
+ * whether the check the MCP server runs by default (`revisionFidelity`)
+ * refuses the redline that was published.
  */
-export async function authoredPairOutcome(original: Uint8Array, revised: Uint8Array): Promise<string> {
+export async function authoredPairOutcome(
+  original: Uint8Array,
+  revised: Uint8Array,
+): Promise<{ outcome: string; serverRefuses?: boolean }> {
   let compared: Awaited<ReturnType<typeof compareForProof>>;
   try {
     compared = await compareForProof(original, revised, { author: AUTHOR, date: DATE, limits: CORPUS_COMPARISON_LIMITS });
   } catch (error) {
     if (error instanceof TaggedPublicationSafetyError) {
-      return `proofFailure:${[...error.failedChecks].sort().join(',')}`;
+      return { outcome: `proofFailure:${[...error.failedChecks].sort().join(',')}` };
     }
     const info = comparisonErrorInfo(error);
-    return info ? `error:${info.family}:${info.code}` : `error:${error instanceof Error ? error.name : typeof error}`;
+    return { outcome: info ? `error:${info.family}:${info.code}` : `error:${error instanceof Error ? error.name : typeof error}` };
   }
   const failures = await finalPackageProofFailures(original, revised, compared.result.document, {
     bookmarkRenames: compared.bookmarkRenames,
     unrepresentedChanges: compared.result.unrepresentedChanges,
   });
-  if (failures.length === 0) return 'success';
-  return `published-with-gaps:${[...new Set(failures.map((failure) => failure.check))].sort().join(',')}`;
+  const serverRefuses = await serverCheckRefuses(original, revised, compared);
+  if (failures.length === 0) return { outcome: 'success', serverRefuses };
+  return {
+    outcome: `published-with-gaps:${[...new Set(failures.map((failure) => failure.check))].sort().join(',')}`,
+    serverRefuses,
+  };
+}
+
+/** Run the `revisionFidelity` check as `compareDocuments` does, on a redline already made. */
+async function serverCheckRefuses(
+  original: Uint8Array,
+  revised: Uint8Array,
+  { result, bookmarkRenames }: Awaited<ReturnType<typeof compareForProof>>,
+): Promise<boolean> {
+  const aligned = await alignEvenAndOddHeaders(Buffer.from(original), Buffer.from(revised));
+  try {
+    await assertComparisonRevisionFidelity(aligned.original, aligned.revised, result.document, bookmarkRenames, result.keptLinkAddresses);
+    return false;
+  } catch (error) {
+    if (error instanceof RevisionFidelityViolation) return true;
+    throw error;
+  }
 }

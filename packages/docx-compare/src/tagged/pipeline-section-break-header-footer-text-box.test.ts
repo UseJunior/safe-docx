@@ -547,7 +547,8 @@ describe('a section break beside a retained or a final section whose footer hold
       };
       const [original, revised] = [await build(false), await build(true)];
       const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
-      expect(result.unrepresentedChanges).toEqual([{ scope: 'header', kind: 'changed', sectionIndex: 0, role: 'default' }]);
+      expect(result.unrepresentedChanges).toEqual([{ scope: 'header', kind: 'changed', sectionIndex: 0, role: 'default',
+        linkAddresses: [{ text: 'Cover header', original: 'https://example.com/one', revised: 'https://example.com/two' }] }]);
       await expectRoundTrip(original, revised, result);
     });
   }
@@ -895,7 +896,8 @@ describe('a section break beside a retained or a final section whose footer hold
     // unchanged first footer must not be paired with the removed one, which
     // would show the removed story on the first section's pages instead.
     {
-      expect(result.unrepresentedChanges).toEqual([{ scope: 'footer', kind: 'removed', sectionIndex: 1, role: 'default' }]);
+      expect(result.unrepresentedChanges).toEqual([{ scope: 'footer', kind: 'removed', sectionIndex: 1, role: 'default',
+        wording: { original: expect.stringContaining('Final section footer'), revised: expect.stringContaining('Legend draft') } }]);
       const expectedAccepted = await shownPages(revised);
       expect(await shownPages(result.document, acceptAllChanges)).toEqual(expectedAccepted);
       expect(await shownPages(await appliedByDocxCore(result.document, 'accept'))).toEqual(expectedAccepted);

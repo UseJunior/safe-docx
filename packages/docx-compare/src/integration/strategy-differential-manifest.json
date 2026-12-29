@@ -521,26 +521,26 @@
           },
           {
             "path": "word/footer10.xml",
-            "bytes": 3366,
-            "sha256": "f5892e6522f85dfa75c916f8fdb680c1df0fd37c9bcde38a1ad4d9b32365329e",
+            "bytes": 3541,
+            "sha256": "37c209e3bd6224f3aad9e7132892c686f707b340b96edef6129c2012a3e2703a",
             "kind": "xml"
           },
           {
             "path": "word/footer11.xml",
-            "bytes": 5871,
-            "sha256": "a3973eb0649b3d6d8d113d644a0e47a41a08552f023ae88c597aafbbe5745768",
+            "bytes": 6499,
+            "sha256": "acf1c0b55634ddf5949a62451f215d992a24081212cd054aba425e228bbfa1bf",
             "kind": "xml"
           },
           {
             "path": "word/footer12.xml",
-            "bytes": 3366,
-            "sha256": "ac1e9152052d3f399bca4609961fade6874566506e145c9af9ca6a6921d6a149",
+            "bytes": 3541,
+            "sha256": "df3f703fba0a8a0f6aecc3e43506be0b690b95362ccf9052503df4b203a87c5a",
             "kind": "xml"
           },
           {
             "path": "word/footer2.xml",
-            "bytes": 4477,
-            "sha256": "6d794ba8314391bfd686167c89a2b03466e61200b050063790ac2710ed002f39",
+            "bytes": 4652,
+            "sha256": "70f835ccd9c2abb001fe1f611c2dc18256658b0af51787ee71ab452e2de634d6",
             "kind": "xml"
           },
           {
@@ -551,38 +551,38 @@
           },
           {
             "path": "word/footer4.xml",
-            "bytes": 3815,
-            "sha256": "dcb2c3bb8f85d5f82b539ea33271ed860f353589cb3a65f5b1208e692f1b786e",
+            "bytes": 4443,
+            "sha256": "2b7d72428936b9b0167e4fac6f4f0851806c073b1f07b6a2b48bc04f7146a25c",
             "kind": "xml"
           },
           {
             "path": "word/footer5.xml",
-            "bytes": 3366,
-            "sha256": "05ea18b5b286553023dc80b46ff83633821c0474adb99e3d47f0f96d2f24583e",
+            "bytes": 3541,
+            "sha256": "82a9e469746f0d96e2a7cd2844d3cae0e0136d7cc4ce070b3c1e73b9fc785665",
             "kind": "xml"
           },
           {
             "path": "word/footer6.xml",
-            "bytes": 3538,
-            "sha256": "425c18091e282b97bafadcdb8b287227b47e2e06435d92527c249704a3e790cb",
+            "bytes": 4238,
+            "sha256": "155e361a438911238701743039691a9cd65e996f5f46ce3cf0f7606422ec045e",
             "kind": "xml"
           },
           {
             "path": "word/footer7.xml",
-            "bytes": 3466,
-            "sha256": "3ffe2c132c90a7cdbcee8c123c04a0a2ef87e28799970b9f0c6dddaddee5b642",
+            "bytes": 3557,
+            "sha256": "67e27ecb4fcfe35b86d3eb535149c0c1af6133bc44ab468883f80b550967e68e",
             "kind": "xml"
           },
           {
             "path": "word/footer8.xml",
-            "bytes": 3366,
-            "sha256": "4de0bd0b460fbb68bcba7996dce6083b77b83ab60b5137bb25ab1c1e423709d9",
+            "bytes": 3541,
+            "sha256": "a7d87ad8b7a9fd73b579c47945561a0d2036ca48b2aa6beeb1975c375608c291",
             "kind": "xml"
           },
           {
             "path": "word/footer9.xml",
-            "bytes": 5851,
-            "sha256": "e10b51a8c5c3c432e9bcac08f7e17d5766df509d2f385119c4e083732972c27d",
+            "bytes": 7801,
+            "sha256": "673379fdda6adff91db5b4e10e2814e0c5023fec1f2a82bf5453829d4cda9848",
             "kind": "xml"
           },
           {
@@ -726,16 +726,16 @@
         ],
         "stats": {
           "atomMetricVersion": "tagged-token-v1",
-          "insertions": 125,
-          "deletions": 100,
-          "modifications": 37,
-          "insertedRanges": 125,
-          "deletedRanges": 100,
-          "insertedAtoms": 3194,
-          "deletedAtoms": 1369,
-          "modifiedParagraphs": 37,
-          "formatChanges": 19,
-          "formatChangeAtoms": 61,
+          "insertions": 148,
+          "deletions": 106,
+          "modifications": 40,
+          "insertedRanges": 148,
+          "deletedRanges": 106,
+          "insertedAtoms": 3286,
+          "deletedAtoms": 1391,
+          "modifiedParagraphs": 40,
+          "formatChanges": 22,
+          "formatChangeAtoms": 86,
           "insertedTableRows": 0,
           "deletedTableRows": 0,
           "moves": 0,

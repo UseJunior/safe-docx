@@ -622,9 +622,8 @@ describe('text-box drawing shape changes (#1382)', { timeout: LOAD_SENSITIVE_TIM
   // @conformance ECMA-376 edition 5, Part 4 § 19.1.2.22
   // @conformance ECMA-376 edition 5, Part 1 § 20.4.2.38
   test('lists a footer drawing-only change beside an unrelated header change without refusing', async () => {
-    // The header holds a plain VML rectangle (no text box) that is resized:
-    // a header change the redline does not carry, listed as before. The
-    // footer drawing entry must not pull the whole-package projection check
+    // The header holds a plain VML rectangle (no text box) that is resized,
+    // which the redline tracks. The footer drawing entry must not pull the whole-package projection check
     // in and refuse the comparison over it.
     const withHeader = async (footerBox: string, rectWidth: string): Promise<Buffer> => {
       const archive = await DocxArchive.load(await footerPackage(footerBox));
@@ -652,14 +651,12 @@ describe('text-box drawing shape changes (#1382)', { timeout: LOAD_SENSITIVE_TIM
     const revised = await withHeader(vmlBox('Footer notice', { width: '260pt' }), '150pt');
     const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
-    expect(result.unrepresentedChanges).toEqual(expect.arrayContaining([
-      expect.objectContaining({ scope: 'header', kind: 'changed', sectionIndex: 0, role: 'default' }),
+    expect(result.unrepresentedChanges).toEqual([
       expect.objectContaining({
         scope: 'drawing',
         drawing: expect.objectContaining({ story: 'footer', partPath: 'word/footer1.xml' }),
       }),
-    ]));
-    expect(result.unrepresentedChanges).toHaveLength(2);
+    ]);
   });
 
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5

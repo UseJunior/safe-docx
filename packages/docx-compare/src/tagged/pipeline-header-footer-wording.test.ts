@@ -1,0 +1,128 @@
+/**
+ * The wording of a header or footer is tracked although something else in it
+ * differs, and what cannot be tracked is listed with its words (#2124).
+ *
+ * @see https://github.com/UseJunior/safe-docx/issues/2124
+ */
+import { describe, expect, test } from 'vitest';
+import { DocxArchive, OOXML, parseXml } from '@usejunior/docx-core';
+import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
+import { extractRoundTripComparisonText } from '../fieldComparisonSemantics.js';
+import { compareDocuments } from '../index.js';
+import { formatUnrepresentedChangeWarnings } from '../unrepresented-change-warnings.js';
+import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
+
+const W_NS = OOXML.W_NS;
+const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const PKG_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
+
+const run = (text: string): string => `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`;
+const paragraph = (contents: string): string => `<w:p>${contents}</w:p>`;
+const link = (id: string, text: string): string => `<w:hyperlink r:id="${id}">${run(text)}</w:hyperlink>`;
+const fieldChar = (type: string): string => `<w:r><w:fldChar w:fldCharType="${type}"/></w:r>`;
+const stamp = (separator: boolean): string => paragraph(
+  fieldChar('begin') + '<w:r><w:instrText xml:space="preserve"> DOCVARIABLE stamp </w:instrText></w:r>' +
+  (separator ? fieldChar('separate') : '') + fieldChar('end'));
+/** An anchored line, as Word stores it: `docPr` ids change on an ordinary save. */
+const line = (docPrId: number): string =>
+  '<w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">' +
+  `<wp:extent cx="914400" cy="9144"/><wp:docPr id="${docPrId}" name="Line"/>` +
+  '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">' +
+  '<a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">' +
+  '<wps:wsp xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:cNvCnPr/>' +
+  '<wps:spPr><a:prstGeom prst="line"><a:avLst/></a:prstGeom></wps:spPr><wps:bodyPr/></wps:wsp>' +
+  '</a:graphicData></a:graphic></wp:inline></w:drawing></w:r>';
+
+/** A one-section document whose footer holds `story`; `links` are its external relationships. */
+async function withFooter(story: string, links: Record<string, string> = {}): Promise<Buffer> {
+  const archive = await DocxArchive.load(await buildDocxFromBodyXml(paragraph(run('Body.')), [], { namespaces: { r: R_NS } }));
+  archive.setDocumentXml((await archive.getDocumentXml()).replace('<w:sectPr/>',
+    '<w:sectPr><w:footerReference w:type="default" r:id="rIdFooter"/><w:pgSz w:w="12240" w:h="15840"/></w:sectPr>'));
+  archive.setFile('word/_rels/document.xml.rels',
+    `<Relationships xmlns="${PKG_NS}"><Relationship Id="rIdFooter" Type="${R_NS}/footer" Target="footer1.xml"/></Relationships>`);
+  archive.setFile('word/footer1.xml',
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr xmlns:w="${W_NS}" xmlns:r="${R_NS}">${story}</w:ftr>`);
+  if (Object.keys(links).length > 0) {
+    archive.setFile('word/_rels/footer1.xml.rels', `<Relationships xmlns="${PKG_NS}">${Object.entries(links).map(([id, target]) =>
+      `<Relationship Id="${id}" Type="${R_NS}/hyperlink" Target="${target}" TargetMode="External"/>`).join('')}</Relationships>`);
+  }
+  const contentTypes = (await archive.getFile('[Content_Types].xml'))!;
+  archive.setFile('[Content_Types].xml', contentTypes.replace('</Types>',
+    '<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/></Types>'));
+  return archive.save();
+}
+
+async function footerText(document: Uint8Array, project: (xml: string) => string): Promise<string> {
+  const archive = await DocxArchive.load(Buffer.from(document));
+  const paths = Array.from(parseXml((await archive.getFile('word/_rels/document.xml.rels'))!).getElementsByTagName('Relationship'))
+    .filter((relationship) => relationship.getAttribute('Type')!.endsWith('/footer'))
+    .map((relationship) => `word/${relationship.getAttribute('Target')}`);
+  expect(paths).toHaveLength(1);
+  return extractRoundTripComparisonText(project((await archive.getFile(paths[0]!))!)).trim();
+}
+
+const footerEntries = (result: Awaited<ReturnType<typeof compareDocuments>>) =>
+  (result.unrepresentedChanges ?? []).filter((change) => change.scope === 'footer');
+
+describe('header and footer wording (#2124)', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test.each([
+    ['a field stored without its separator', stamp(true), stamp(false)],
+    ['a picture with another id', paragraph(line(23)), paragraph(line(42))],
+    ['a simple field stored as a complex one',
+      paragraph(`<w:fldSimple w:instr=" PAGE ">${run('1')}</w:fldSimple>`),
+      paragraph(fieldChar('begin') + '<w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r>' +
+        fieldChar('separate') + run('1') + fieldChar('end'))],
+  ])('tracks a changed year beside %s', async (_name, before, after) => {
+    const original = await withFooter(paragraph(run('Last Updated October 2024')) + before);
+    const revised = await withFooter(paragraph(run('Last Updated October 2025')) + after);
+    // The check the MCP server uses passes as well.
+    const result = await compareDocuments(original, revised, { author: 'Test', revisionFidelity: true });
+    expect(await footerText(result.document, rejectAllChanges)).toContain('Last Updated October 2024');
+    expect(await footerText(result.document, rejectAllChanges)).not.toContain('2025');
+    expect(await footerText(result.document, acceptAllChanges)).toContain('Last Updated October 2025');
+    expect(await footerText(result.document, acceptAllChanges)).not.toContain('2024');
+    for (const entry of footerEntries(result)) expect(entry.wording).toBeUndefined();
+  });
+
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
+  test('tracks the words beside a link whose address changed, and the link', async () => {
+    const original = await withFooter(paragraph(run('Version 2.0 of ') + link('rId1', 'the standard')), { rId1: 'https://example.com/2.0' });
+    const revised = await withFooter(paragraph(run('Version 2.1 of ') + link('rId1', 'the standard')), { rId1: 'https://example.com/2.1' });
+    const result = await compareDocuments(original, revised, { author: 'Test', revisionFidelity: true });
+    expect(await footerText(result.document, rejectAllChanges)).toBe('Version 2.0 of the standard');
+    expect(await footerText(result.document, acceptAllChanges)).toBe('Version 2.1 of the standard');
+    expect(footerEntries(result)).toEqual([]);
+  });
+
+  // @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
+  test('gives the redline and names both addresses when only the address of a link changed', async () => {
+    const story = paragraph(link('rId1', 'the standard'));
+    const original = await withFooter(story, { rId1: 'https://example.com/2.0' });
+    const revised = await withFooter(story, { rId1: 'https://example.com/2.1' });
+    const result = await compareDocuments(original, revised, { author: 'Test', revisionFidelity: true });
+    expect(footerEntries(result)).toEqual([{
+      scope: 'footer', kind: 'changed', sectionIndex: 0, role: 'default',
+      linkAddresses: [{ text: 'the standard', original: 'https://example.com/2.0', revised: 'https://example.com/2.1' }],
+    }]);
+    expect(formatUnrepresentedChangeWarnings(result.unrepresentedChanges).join('\n'))
+      .toContain('The link "the standard" led to https://example.com/2.0 and now leads to https://example.com/2.1.');
+  });
+
+  test('lists the old and the new words of a footer it cannot track, and the check still refuses it', async () => {
+    // Block content controls with different properties: no revision records them.
+    const control = (tag: string, text: string): string =>
+      `<w:sdt><w:sdtPr><w:tag w:val="${tag}"/></w:sdtPr><w:sdtContent>${paragraph(run(text))}</w:sdtContent></w:sdt>`;
+    const original = await withFooter(control('a', 'Draft of May'));
+    const revised = await withFooter(control('b', 'Draft of June'));
+    const result = await compareDocuments(original, revised, { author: 'Test' });
+    expect(footerEntries(result)).toEqual([expect.objectContaining({
+      sectionIndex: 0, role: 'default', wording: { original: 'Draft of May', revised: 'Draft of June' },
+    })]);
+    expect(formatUnrepresentedChangeWarnings(result.unrepresentedChanges).join('\n'))
+      .toContain('Original text: "Draft of May". Revised text: "Draft of June".');
+    await expect(compareDocuments(original, revised, { author: 'Test', revisionFidelity: true }))
+      .rejects.toMatchObject({ code: 'REVISION_FIDELITY_VIOLATION' });
+  });
+});

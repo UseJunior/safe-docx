@@ -91,6 +91,11 @@ async function compared(original: Buffer, revised: Buffer): Promise<Outcome> {
   return { document: document as Buffer, insertions: stats.insertions, deletions: stats.deletions, listed: unrepresentedChanges ?? [] };
 }
 
+/** What a listed link names: its text and where it led and leads (#2124). */
+const NEW_ADDRESS = {
+  linkAddresses: [{ text: 'Terms', original: 'https://example.com/one', revised: 'https://example.com/two' }],
+};
+
 describe('an unchanged header or footer whose reference a save renumbered (#1666)', () => {
   for (const kind of ['header', 'footer'] as const) {
     for (const [direction, before, after] of [['a later', FIRST_SAVE, LATER_SAVE], ['an earlier', LATER_SAVE, FIRST_SAVE]] as const) {
@@ -139,7 +144,7 @@ describe('an unchanged header or footer whose reference a save renumbered (#1666
           const { listed } = await compared(
             await build(section('https://example.com/one', 'rId20'), FIRST_SAVE),
             await build(section('https://example.com/two', 'rId21'), LATER_SAVE));
-          expect(listed).toEqual([{ scope: kind, kind: 'changed', sectionIndex: 0, role }]);
+          expect(listed).toEqual([{ scope: kind, kind: 'changed', sectionIndex: 0, role, ...NEW_ADDRESS }]);
         });
       }
     }
@@ -154,14 +159,14 @@ describe('an unchanged header or footer whose reference a save renumbered (#1666
         const { listed } = await compared(
           await build(sections('https://example.com/one'), FIRST_SAVE),
           await build(sections('https://example.com/two'), LATER_SAVE));
-        expect(listed).toEqual([{ scope: kind, kind: 'changed', sectionIndex: 1, role: 'default' }]);
+        expect(listed).toEqual([{ scope: kind, kind: 'changed', sectionIndex: 1, role: 'default', ...NEW_ADDRESS }]);
       });
     }
 
     // A bookmark named like a relationship id leaves the story unresolved, so
     // the relationships are compared instead, whatever their order in the file.
     for (const [name, address, expected] of [
-      ['lists', 'https://example.com/two', [{ scope: kind, kind: 'changed', sectionIndex: 0, role: 'default' }]],
+      ['lists', 'https://example.com/two', [{ scope: kind, kind: 'changed', sectionIndex: 0, role: 'default', ...NEW_ADDRESS }]],
       ['does not list', 'https://example.com/one', []],
     ] as const) {
       // @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
@@ -186,7 +191,7 @@ describe('an unchanged header or footer whose reference a save renumbered (#1666
       const { listed } = await compared(
         await build([{ text: 'Body.', stories: [linked('https://example.com/one')] }], FIRST_SAVE),
         await build([{ text: 'Body.', stories: [linked('https://example.com/two'), { kind, role: 'first', text: 'Cover' }] }], LATER_SAVE));
-      expect(listed).toContainEqual({ scope: kind, kind: 'changed', sectionIndex: 0, role: 'default' });
+      expect(listed).toContainEqual({ scope: kind, kind: 'changed', sectionIndex: 0, role: 'default', ...NEW_ADDRESS });
     });
 
     for (const [name, before, after] of [
