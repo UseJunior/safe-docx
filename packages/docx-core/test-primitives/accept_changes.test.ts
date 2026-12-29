@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { acceptChanges } from '../src/primitives/accept_changes.js';
+import { getParagraphText } from '../src/primitives/text.js';
 import { parseXml, serializeXml } from '../src/primitives/xml.js';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -174,4 +175,62 @@ describe('Traceability: Accept Tracked Changes', () => {
       expect(result.xml.includes('Still here')).toBe(true);
     },
   );
+
+  // The run on each side of a revision is ordinary text, so accepting the revision must keep it.
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.22
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.25
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+  test.each([
+    {
+      revision: 'an insertion',
+      revised: [
+        '<w:ins w:id="1" w:author="Author"><w:r><w:t xml:space="preserve">new </w:t></w:r></w:ins>',
+      ],
+      text: ['before new after'],
+    },
+    {
+      revision: 'a deletion',
+      revised: [
+        '<w:del w:id="1" w:author="Author"><w:r><w:delText xml:space="preserve">old </w:delText></w:r></w:del>',
+      ],
+      text: ['before after'],
+    },
+    {
+      revision: 'a property change',
+      revised: [
+        '<w:r><w:rPr><w:b/><w:rPrChange w:id="1" w:author="Author"><w:rPr/></w:rPrChange></w:rPr><w:t xml:space="preserve">bold </w:t></w:r>',
+      ],
+      text: ['before bold after'],
+    },
+    {
+      revision: 'a paired move (source paragraph, then destination)',
+      // The ordinary runs are inside the ranges, so each one touches the move wrapper.
+      ranges: [
+        ['<w:moveFromRangeStart w:id="1" w:author="Author" w:date="2024-01-01T00:00:00Z" w:name="move1"/>', '<w:moveFromRangeEnd w:id="1"/>'],
+        ['<w:moveToRangeStart w:id="3" w:author="Author" w:date="2024-01-01T00:00:00Z" w:name="move1"/>', '<w:moveToRangeEnd w:id="3"/>'],
+      ],
+      revised: [
+        '<w:moveFrom w:id="2" w:author="Author"><w:r><w:t xml:space="preserve">moved </w:t></w:r></w:moveFrom>',
+        '<w:moveTo w:id="4" w:author="Author"><w:r><w:t xml:space="preserve">moved </w:t></w:r></w:moveTo>',
+      ],
+      text: ['before after', 'before moved after'],
+    },
+  ])('accepting $revision keeps the runs before and after it', ({ revised, ranges, text }) => {
+    const body = revised
+      .map((xml, i) => {
+        const [start, end] = ranges?.[i] ?? ['', ''];
+        return `<w:p>${start}<w:r><w:t xml:space="preserve">before </w:t></w:r>${xml}<w:r><w:t>after</w:t></w:r>${end}</w:p>`;
+      })
+      .join('');
+    const doc = parseXml(wrapBodyXml(body));
+
+    acceptChanges(doc);
+
+    expect(Array.from(doc.getElementsByTagNameNS(W_NS, 'p')).map(getParagraphText)).toEqual(text);
+    const names = Array.from(doc.getElementsByTagNameNS(W_NS, '*')).map((el) => el.localName!);
+    // `move` also covers the four range markers of a paired move.
+    expect(names.filter((name) => name.startsWith('move') || ['ins', 'del', 'delText', 'rPrChange'].includes(name))).toEqual([]);
+  });
 });

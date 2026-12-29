@@ -4,7 +4,7 @@ SafeDocX (`@usejunior/safe-docx`) is a local MCP server for AI-powered DOCX edit
 
 **Install:** Follow [`docs/installation.md`](../../docs/installation.md), then use the installed executable's absolute path as the server command.
 **Transport:** stdio
-**Runtime:** Node.js >= 18
+**Runtime:** Node.js 20.16 or later (on Node 22, 22.3 or later)
 
 ## Claude Desktop
 
