@@ -102,6 +102,9 @@ function hexIdAllocator(sources: readonly string[]): () => string {
   };
 }
 
+/** Told when a revision was split: what follows the reference has the id `restId`. */
+type RevisionSplitListener = (type: 'ins' | 'del', id: string, restId: string) => void;
+
 /** The first child element with this name. */
 const childOf = (element: Element, localName: string): Element | undefined =>
   Array.from(element.childNodes).find((node): node is Element => node.nodeType === 1 && (node as Element).localName === localName);
@@ -130,7 +133,12 @@ function splitAfter(node: Element, parent: Element): Element | undefined {
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
  * @see https://github.com/UseJunior/safe-docx/issues/2112
  */
-function joinReference(marks: CommentMarks, isOwn: (revision: Element) => boolean, allocateRevisionId: () => string): boolean {
+function joinReference(
+  marks: CommentMarks,
+  isOwn: (revision: Element) => boolean,
+  allocateRevisionId: () => string,
+  onSplit: RevisionSplitListener,
+): boolean {
   if (marks.reference.length !== 2 || marks.start.length > 1 || marks.end.length > 1) return false;
   const deleted = marks.reference.find((reference) => closest(reference, W, 'del'));
   const inserted = marks.reference.find((reference) => reference !== deleted && closest(reference, W, 'ins'));
@@ -192,7 +200,9 @@ function joinReference(marks: CommentMarks, isOwn: (revision: Element) => boolea
     // The result can name a revision by its id, so what is left of it keeps that.
     const rest = rests.get(revision);
     if (rest) setId(rest, idOf(revision));
+    rests.delete(revision);
   }
+  for (const [revision, rest] of rests) onSplit(revision.localName as 'ins' | 'del', idOf(revision), idOf(rest));
   marks.reference = [wordElements(joined, 'commentReference')[0]!];
   return true;
 }
@@ -217,7 +227,11 @@ function joinReference(marks: CommentMarks, isOwn: (revision: Element) => boolea
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.4.2
  * @see https://github.com/UseJunior/safe-docx/issues/2049
  */
-export async function separateRepeatedComments(document: Buffer, isOwn: (revision: Element) => boolean): Promise<Buffer> {
+export async function separateRepeatedComments(
+  document: Buffer,
+  isOwn: (revision: Element) => boolean,
+  onSplit: RevisionSplitListener = () => {},
+): Promise<Buffer> {
   // A package names its parts in plain bytes, so most documents need no unpacking.
   if (!new TextDecoder('latin1').decode(document).includes(COMMENTS_PART)) return document;
   const archive = await DocxArchive.load(document);
@@ -241,7 +255,7 @@ export async function separateRepeatedComments(document: Buffer, isOwn: (revisio
   for (const story of stories) {
     for (const [id, marks] of story.marks) {
       // The other reference can be in another story.
-      if (references.get(id)!.length !== 2 || !joinReference(marks, isOwn, () => String(++lastRevisionId))) continue;
+      if (references.get(id)!.length !== 2 || !joinReference(marks, isOwn, () => String(++lastRevisionId), onSplit)) continue;
       references.set(id, marks.reference);
       story.changed = true;
     }

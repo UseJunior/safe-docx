@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'vitest';
-import { DocxArchive, DocxDocument, OOXML, parseXml } from '@usejunior/docx-core';
+import { addTrackedRangeComments, DocxArchive, DocxDocument, OOXML, parseXml } from '@usejunior/docx-core';
 import { buildDocxWithAncillaryParts } from '@usejunior/docx-core/testing';
 import { compareDocuments } from '../index.js';
+import { compareWithRevisionAttribution } from '../markdoc.js';
 import { formatUnrepresentedChangeWarnings } from '../unrepresented-change-warnings.js';
 
 const run = (text: string) => `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`;
@@ -273,5 +274,35 @@ describe('a first comment whose reference was only rewritten in place (#2112)', 
     expect(chars).toEqual(Array(chars.length / 3).fill(['begin', 'separate', 'end']).flat());
     expect((await threads(document, 'rejectChanges')).text).toBe('Bodyold link rest old|Last');
     expect((await threads(document, 'acceptChanges')).text).toBe('Bodynew link rest new|Last');
+  }, 30_000);
+
+  /** The result names the first and the last revision of an edit, and the reason for the edit is a comment on them. */
+  test.each([['in the middle of', ' gone', ' new'], ['before', '', '']])('an attributed edit is named whole with the reference %s it', async (_name, gone, added) => {
+    const [before, after] = [rootReference(style, gone, ' lost'), rootReference('', added, ' here')];
+    const anchored = await DocxDocument.load(await build(marked(before, false) + LAST, [root]));
+    anchored.insertParagraphBookmarks('attribution');
+    const [paragraphId] = anchored.buildDocumentView().nodes.map(({ id }) => id);
+    const original = (await anchored.toBuffer({ cleanBookmarks: false })).buffer;
+    const archive = await DocxArchive.load(original);
+    const source = await archive.getDocumentXml();
+    expect(source).toContain(before);
+    archive.setFile('word/document.xml', source.replace(before, after));
+    const { document, revisionAttributions } = await compareWithRevisionAttribution(original, await archive.save(), {
+      author: 'Ann', date: DATE, revisionAttributionRanges: [{
+        operationId: 'edit', side: 'revised', startParagraphId: paragraphId!, start: 'Body'.length, endParagraphId: paragraphId!, end: `Body${added} here`.length,
+      }],
+    });
+    const commented = await addTrackedRangeComments(document, revisionAttributions.map((attribution) => (
+      { ...attribution, text: 'Reason', author: 'Ann', initials: 'A', date: DATE.toISOString() })));
+    const xml = parseXml(await (await DocxArchive.load(commented)).getDocumentXml());
+    const reason = Array.from(xml.getElementsByTagName('w:commentRangeStart')).map((mark) => mark.getAttribute('w:id')).find((id) => id !== '1');
+    let covered = '';
+    let isInside = false;
+    for (const element of Array.from(xml.getElementsByTagName('*'))) {
+      if (element.localName === 'commentRangeStart' && element.getAttribute('w:id') === reason) isInside = true;
+      if (element.localName === 'commentRangeEnd' && element.getAttribute('w:id') === reason) isInside = false;
+      if (isInside && element.localName === 't') covered += element.textContent;
+    }
+    expect(covered).toBe(`${added} here`);
   }, 30_000);
 });
