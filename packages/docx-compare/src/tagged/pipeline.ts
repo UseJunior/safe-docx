@@ -2964,11 +2964,12 @@ async function compareAlignedDocuments(
     compared = await compare(original, revised);
   }
   const { diagnostics } = compared;
+  const isOwn = comparisonRevisionPredicate(options.author ?? 'Comparison', date);
   const kept = await keepThreadsOfDeletedReplies(
     original,
     revised,
-    await separateRepeatedComments(compared.result.document),
-    comparisonRevisionPredicate(options.author ?? 'Comparison', date),
+    await separateRepeatedComments(compared.result.document, isOwn),
+    isOwn,
   );
   const result = {
     ...compared.result,

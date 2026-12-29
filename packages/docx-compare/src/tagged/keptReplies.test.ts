@@ -212,3 +212,52 @@ describe('deleted and changed replies to a comment that stays (#2109)', () => {
     expect(await deletedMarks(document, author)).toEqual(['2']);
   }, 30_000);
 });
+
+const style = '<w:rPr><w:rStyle w:val="CommentReference"/></w:rPr>';
+/** The reference of the first comment in a run with a format and text of its own. */
+const rootReference = (format = '', before = '', after = '') => {
+  const text = (content: string) => (content ? `<w:t xml:space="preserve">${content}</w:t>` : '');
+  return `<w:r>${format}${text(before)}<w:commentReference w:id="1"/>${text(after)}</w:r>`;
+};
+const marked = (first: string, withReply: boolean, tail = '') => paragraph(
+  `<w:commentRangeStart w:id="1"/>${withReply ? '<w:commentRangeStart w:id="2"/>' : ''}${run('Body')}<w:commentRangeEnd w:id="1"/>${first}`
+  + (withReply ? `<w:commentRangeEnd w:id="2"/>${reference(2)}` : '') + tail);
+
+/**
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.31
+ */
+describe('a first comment whose reference was only rewritten in place (#2112)', () => {
+  test.each<[string, string, string, string, string]>([
+    ['has another format', rootReference(style), rootReference(), 'Body', 'Body'],
+    ['shared a run with deleted text', rootReference('', ' gone'), rootReference(), 'Body gone', 'Body'],
+    ['now shares a run with new text', rootReference(), rootReference('', ' new'), 'Body', 'Body new'],
+    ['stands between texts that changed', rootReference('', ' gone', ' lost'), rootReference(style, ' new', ' here'), 'Body gone lost', 'Body new here'],
+  ])('%s: the thread is not copied, and both results have its reply', async (_name, before, after, rejected, accepted) => {
+    for (const replyStays of [true, false]) {
+      const { document, unrepresentedChanges } = await compare(
+        await build(marked(before, true) + LAST, [root, old]), await build(marked(after, replyStays) + LAST, replyStays ? [root, old] : [root]));
+      expect(unrepresentedChanges?.map(({ comment }) => comment?.text) ?? []).toEqual(replyStays ? [] : ['Old']);
+      expect(await deletedMarks(document)).toEqual([]);
+      expect((await marks(document)).filter((mark) => mark.startsWith('r/'))).toEqual(['r/commentReference 1', 'r/commentReference 2']);
+      expect(await threads(document, 'rejectChanges')).toEqual({ text: `${rejected}|Last`, comments: ['Root', ['Old']] });
+      expect(await threads(document, 'acceptChanges')).toEqual({ text: `${accepted}|Last`, comments: ['Root', ['Old']] });
+      const xml = parseXml(await (await DocxArchive.load(document)).getDocumentXml());
+      const revisionIds = ['w:ins', 'w:del', 'w:rPrChange'].flatMap((name) => Array.from(xml.getElementsByTagName(name)).map((node) => node.getAttribute('w:id')));
+      expect(new Set(revisionIds).size).toBe(revisionIds.length);
+    }
+  }, 30_000);
+
+  test('Reject All gives the reference its old format back', async () => {
+    const { document } = await compare(await build(marked(rootReference(style, ' gone'), true) + LAST, [root, old]), await build(marked(rootReference(), true) + LAST, [root, old]));
+    const styles = async (resolve: 'acceptChanges' | 'rejectChanges') => {
+      const copy = await DocxDocument.load(document);
+      await copy[resolve]();
+      const xml = parseXml(await (await DocxArchive.load((await copy.toBuffer({ cleanBookmarks: true })).buffer)).getDocumentXml());
+      const [mark] = Array.from(xml.getElementsByTagName('w:commentReference'));
+      return Array.from((mark!.parentNode as Element).getElementsByTagName('w:rStyle')).map((node) => node.getAttribute('w:val'));
+    };
+    expect(await styles('rejectChanges')).toEqual(['CommentReference']);
+    expect(await styles('acceptChanges')).toEqual([]);
+  }, 30_000);
+});
