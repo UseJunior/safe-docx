@@ -56,18 +56,36 @@ function rangeKindOf(el: Element, suffix: 'Start' | 'End'): RangeKind | null {
   return null;
 }
 
-/** Walk `root` in document order and pair every range with what it encloses. */
+/**
+ * Walk `root` in document order and pair every range with what it encloses.
+ *
+ * The walk uses an explicit stack so a deeply nested document cannot overflow
+ * the call stack. A function on the stack runs when the walk leaves the
+ * element that pushed it.
+ */
 function collectRanges(root: Element): RangeRecord[] {
   const records = new Map<OpenRange, RangeRecord>();
   const open: OpenRange[] = [];
+  const stack: Array<Element | (() => void)> = [root];
+  const pushChildren = (el: Element): void => {
+    for (let child = el.lastChild; child; child = child.previousSibling) {
+      if (child.nodeType === 1) stack.push(child as Element);
+    }
+  };
 
-  const visit = (el: Element): void => {
+  while (stack.length > 0) {
+    const task = stack.pop()!;
+    if (typeof task === 'function') {
+      task();
+      continue;
+    }
+    const el = task;
     const startKind = rangeKindOf(el, 'Start');
     if (startKind) {
       const range: OpenRange = { kind: startKind, id: el.getAttributeNS(W_NS, 'id') ?? '', start: el };
       open.push(range);
       records.set(range, { kind: startKind, start: el, end: null, enclosed: [], partial: false });
-      return;
+      continue;
     }
     const endKind = rangeKindOf(el, 'End');
     if (endKind) {
@@ -80,38 +98,38 @@ function collectRanges(root: Element): RangeRecord[] {
           break;
         }
       }
-      return;
+      continue;
     }
 
     if (el.namespaceURI === W_NS && el.localName === 'txbxContent') {
       // A text box is its own story: an enclosing range does not reach into it,
       // and a range inside it does not leak out.
       const outer = open.splice(0, open.length);
-      for (let child = el.firstChild; child; child = child.nextSibling) {
-        if (child.nodeType === 1) visit(child as Element);
-      }
-      open.length = 0;
-      appendAll(open, outer);
-      return;
+      stack.push(() => {
+        open.length = 0;
+        appendAll(open, outer);
+      });
+      pushChildren(el);
+      continue;
     }
 
     const isContainer = el.namespaceURI === W_NS && CONTAINER_LOCALS.has(el.localName ?? '');
-    const span: ContainerSpan | null = isContainer ? { el, openAtStart: new Set(open) } : null;
-    for (let child = el.firstChild; child; child = child.nextSibling) {
-      if (child.nodeType === 1) visit(child as Element);
+    if (isContainer) {
+      const span: ContainerSpan = { el, openAtStart: new Set(open) };
+      stack.push(() => {
+        const openAtEnd = new Set(open);
+        for (const range of span.openAtStart) {
+          if (openAtEnd.has(range)) records.get(range)!.enclosed.push(span.el);
+          else records.get(range)!.partial = true; // start tag inside, end tag outside
+        }
+        for (const range of openAtEnd) {
+          if (!span.openAtStart.has(range)) records.get(range)!.partial = true; // end tag inside only
+        }
+      });
     }
-    if (!span) return;
-    const openAtEnd = new Set(open);
-    for (const range of span.openAtStart) {
-      if (openAtEnd.has(range)) records.get(range)!.enclosed.push(el);
-      else records.get(range)!.partial = true; // start tag inside, end tag outside
-    }
-    for (const range of openAtEnd) {
-      if (!span.openAtStart.has(range)) records.get(range)!.partial = true; // end tag inside only
-    }
-  };
+    pushChildren(el);
+  }
 
-  visit(root);
   return [...records.values()];
 }
 

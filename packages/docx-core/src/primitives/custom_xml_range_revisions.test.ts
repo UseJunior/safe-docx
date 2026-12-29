@@ -2,6 +2,8 @@ import { describe, expect, test } from 'vitest';
 import { parseXml } from './xml.js';
 import { acceptChanges } from './accept_changes.js';
 import { rejectChanges } from './reject_changes.js';
+import { DocxDocument } from './document.js';
+import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 
 // #1485: Accept All / Reject All resolve custom XML markup revision ranges
 // around block w:customXml and w:sdt containers.
@@ -147,4 +149,20 @@ describe('custom XML markup revision ranges (#1485)', () => {
       expect(count(doc, 'customXml') + count(doc, 'sdt')).toBe(2);
     }
   });
+
+  // #1914: Accept All and Reject All walk the whole story, so a deeply nested
+  // drawing must not overflow the call stack.
+  test('accept and reject complete on a deeply nested drawing', async () => {
+    const depth = 100_000;
+    const bodyXml = `<w:p><w:r><w:pict>${'<v:group>'.repeat(depth)}${'</v:group>'.repeat(depth)}</w:pict></w:r></w:p>`;
+    const buf = await buildDocxFromBodyXml(bodyXml, [], { namespaces: { v: 'urn:schemas-microsoft-com:vml' } });
+    const accepted = await (await DocxDocument.load(buf)).acceptChanges();
+    expect(accepted.insertionsAccepted).toBe(0);
+    expect(accepted.deletionsAccepted).toBe(0);
+    expect(accepted.movesResolved).toBe(0);
+    const rejected = await (await DocxDocument.load(buf)).rejectChanges();
+    expect(rejected.insertionsRemoved).toBe(0);
+    expect(rejected.deletionsRestored).toBe(0);
+    expect(rejected.movesReverted).toBe(0);
+  }, 60_000);
 });
