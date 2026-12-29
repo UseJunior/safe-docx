@@ -17,6 +17,41 @@
   content is tracked as a move. Delete code that names them. To turn move
   tracking off, pass `detectMoves: false` to `compareDocuments`. Comparison
   results do not change. (#2118)
+- `@usejunior/docx-core` exports `applyCheckedEdit`. It makes an edit on a
+  copy of the document as tracked changes, checks that Reject All gives
+  the document as it was and Accept All gives the same edit made without
+  tracking, and returns the copy. A failed check throws
+  `RevisionFidelityViolation`. `DocxDocument.replaceText` and
+  `replaceTextAtRange` take a revision context, so a body edit can be
+  tracked. (#1956)
+- `batch_edit` applies a batch as one change to the document. An edit from
+  another call can no longer land between its steps. (#1956)
+- The check on a tracked edit reads bookmarks and comments. An edit is
+  refused with `REVISION_FIDELITY_VIOLATION` when Reject All would not put
+  one back in its paragraph, or when Accept All would lose or move one that
+  the same edit without tracking keeps. `assertRevisionFidelity` does this
+  by default; `checkAnchors: false` turns it off. `untrackedCommentMarks:
+  true`, for a comment deletion, leaves comment marks out of the Reject All
+  comparison. (#1961)
+- `docx-markdoc compile` writes each edit as tracked changes itself. It no
+  longer compares the whole source with the whole result, except for a new
+  table column. A redline can look different:
+  - a replaced phrase is one deletion and one insertion more often, and an
+    unchanged tab or space next to a change stays;
+  - new table rows stand where the file puts them, also next to a deleted row;
+  - deleting a paragraph that Word needs, such as the only one in a header or
+    the one after the last table, empties it. Before, compile stopped with an
+    error that did not say why (#2069);
+  - deleting one of two table rows with the same text deletes the right one
+    when they hold content controls. Before, compile refused.
+- `@usejunior/docx-core`: `DocxDocument.deleteParagraph` deletes a paragraph,
+  tracked or not. `formatTextAtRange`, `formatStoryTextAtRange` and
+  `deleteStoryParagraph` take a revision context. With `partFormatting: 'new'`,
+  replacement text carries no record of a formatting change. Deleting a header or
+  footer paragraph keeps a bookmark that goes on outside it. (#1957)
+- Accept All removes a bookmark with the deleted paragraph that holds it, also
+  when a comment or permission range marks the paragraph. Before, an empty
+  bookmark stayed behind in the next paragraph. (#1957)
 
 ## 0.31.0
 
@@ -56,9 +91,8 @@ tools, you have nothing to change.
   `google-docs-core` had no `exports` and allowed every file. No name left
   the root of the last four, so import from there. For `docx-core`, the
   page says where each name is now, or that it is gone. (#1997, #2016)
-- **Breaking change** — the root of `@usejunior/docx-core` exports 441
-  names instead of 834: 396 were removed and three added. 30 of the
-  removed names are in
+- **Breaking change** — the root of `@usejunior/docx-core` exports 438
+  names instead of 834. 30 of the 396 removed names are in
   `@usejunior/docx-core/revisions`: change only the import path. Most
   functions that edited a parsed XML `Document`, such as `addComment` and
   `acceptChanges`, are methods of a loaded `DocxDocument`. Most
@@ -227,22 +261,6 @@ tools, you have nothing to change.
   with `REVISION_FIDELITY_VIOLATION`, wherever it was. (#2062)
 - An edit next to an emoji in the same paragraph works. Before, it was
   refused with `REPLACE_POSTCONDITION_FAILED`. (#2000)
-- `@usejunior/docx-core` exports `applyCheckedEdit`. It makes an edit on a
-  copy of the document as tracked changes, checks that Reject All gives
-  the document as it was and Accept All gives the same edit made without
-  tracking, and returns the copy. A failed check throws
-  `RevisionFidelityViolation`. `DocxDocument.replaceText` and
-  `replaceTextAtRange` take a revision context, so a body edit can be
-  tracked. (#1956)
-- `batch_edit` applies a batch as one change to the document. An edit from
-  another call can no longer land between its steps. (#1956)
-- The check on a tracked edit reads bookmarks and comments. An edit is
-  refused with `REVISION_FIDELITY_VIOLATION` when Reject All would not put
-  one back in its paragraph, or when Accept All would lose or move one that
-  the same edit without tracking keeps. `assertRevisionFidelity` does this
-  by default; `checkAnchors: false` turns it off. `untrackedCommentMarks:
-  true`, for a comment deletion, leaves comment marks out of the Reject All
-  comparison. (#1961)
 - A comment or footnote on a content control that holds only text no longer
   makes Word report the file as unreadable. This applies to plain-text,
   date, combo box, drop-down list and data-bound controls. The comment or
@@ -348,33 +366,6 @@ tools, you have nothing to change.
   refused, because its redline was wrong: next to such a control, a control
   that holds only a table loses the table. Rejecting all changes left an extra
   empty line there (#2075). (#1971)
-- `docx-markdoc compile` writes each edit as tracked changes itself. It no
-  longer compares the whole source with the whole result, except for a new
-  table column. A redline can look different:
-  - a replaced phrase is one deletion and one insertion more often, and an
-    unchanged tab or space next to a change stays;
-  - new table rows stand where the file puts them, also next to a deleted row;
-  - deleting a paragraph that Word needs, such as the only one in a header or
-    the one after the last table, empties it. Before, compile stopped with an
-    error that did not say why (#2069);
-  - deleting one of two table rows with the same text deletes the right one
-    when they hold content controls. Before, compile refused.
-
-  Compile now also refuses to delete a paragraph inside a content control that
-  Word fills from stored data, as it already refused to replace text there. It
-  also checks that equations, notes, pictures, fields and bookmarks survive
-  Accept All and Reject All, not only text and formatting.
-
-  `--max-paragraphs` and `DOCUMENT_TOO_LARGE` now apply only with a new table
-  column. (#1957)
-- `@usejunior/docx-core`: `DocxDocument.deleteParagraph` deletes a paragraph,
-  tracked or not. `formatTextAtRange`, `formatStoryTextAtRange` and
-  `deleteStoryParagraph` take a revision context. With `partFormatting: 'new'`,
-  replacement text carries no record of a formatting change. Deleting a header or
-  footer paragraph keeps a bookmark that goes on outside it. (#1957)
-- Accept All removes a bookmark with the deleted paragraph that holds it, also
-  when a comment or permission range marks the paragraph. Before, an empty
-  bookmark stayed behind in the next paragraph. (#1957)
 
 ## 0.30.0
 
