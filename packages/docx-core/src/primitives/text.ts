@@ -398,16 +398,16 @@ function runEndsWithZeroLengthContent(run: Element): boolean {
  * too (issue #1083), whereas a note is anchored only by its reference, and a
  * caller replacing the text around it has covered it.
  *
- * A no-break or optional hyphen, an alignment tab, a page number and a date
- * part are printed, but have no character in the paragraph text. They go with
- * the text around them (issue #2064).
+ * A no-break or optional hyphen, a carriage return, an alignment tab, a page
+ * number and a date part show on the page, but have no character in the
+ * paragraph text. They go with the text around them (issue #2064).
  */
 const DELETABLE_ZERO_LENGTH_LOCALS: ReadonlySet<string> = new Set([
   W.fldChar,
   W.instrText,
   W.footnoteReference,
   W.endnoteReference,
-  'noBreakHyphen', 'softHyphen', 'ptab', 'pgNum',
+  'noBreakHyphen', 'softHyphen', 'cr', 'ptab', 'pgNum',
   'dayShort', 'monthShort', 'yearShort', 'dayLong', 'monthLong', 'yearLong',
 ]);
 
