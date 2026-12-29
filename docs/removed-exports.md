@@ -438,7 +438,7 @@ No current function takes or returns these. To compare documents, use `compareDo
 
 | Removed | Use instead |
 |---|---|
-| `WmlComparerSettings` (type), `DEFAULT_COMPARER_SETTINGS` | `CompareOptions` from `@usejunior/docx-compare`, with other fields. The old default values for moves and formatting are still in `DEFAULT_MOVE_DETECTION_SETTINGS` and `DEFAULT_FORMAT_DETECTION_SETTINGS`. |
+| `WmlComparerSettings` (type), `DEFAULT_COMPARER_SETTINGS` | `CompareOptions` from `@usejunior/docx-compare`, with other fields. The defaults that turn move and formatting tracking on are still in `DEFAULT_MOVE_DETECTION_SETTINGS` and `DEFAULT_FORMAT_DETECTION_SETTINGS`. |
 | `ComparisonStats` (type) | `CompareStats` from `@usejunior/docx-compare`, with other fields. |
 | `WmlComparerRevision` (type), `WmlComparerRevisionType`, `FormatChangeDetails` (type), `AlignmentResult` (type), `DiffOp` (type), `RunDiffResult` (type), `Revision` (type), `RunInfo` (type), `RunProperties` (type), `ParagraphInfo` (type), `NumberingInfo` (type), `FieldInfo` (type), `OpcPart` (type) | No replacement. |
 
