@@ -650,7 +650,7 @@ export function checkFormattingConvention(
 
 /**
  * The construct keys present in `text`, for callers that must attribute a
- * warning back to the step that produced it (batch_edit preflights the whole
+ * warning back to the step that produced it (batch_edit checks the whole
  * sequence at once, so the step is not otherwise recoverable).
  */
 export function insertedConstructKeys(text: string): Map<ConventionConstruct, Set<string>> {

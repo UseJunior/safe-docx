@@ -666,7 +666,7 @@ describe('AI revision validation guard', () => {
     assertFailure(result, 'AI_REVISION_VALIDATION_FAILED');
   });
 
-  test('every tool that obtains an AI revision context preflights AI revision mutations', async () => {
+  test('every tool that obtains an AI revision context applies its edit through the check', async () => {
     const toolsDir = path.dirname(new URL(import.meta.url).pathname);
     const entries = await fs.readdir(toolsDir);
     const offenders: string[] = [];
@@ -675,7 +675,7 @@ describe('AI revision validation guard', () => {
       if (!entry.endsWith('.ts') || entry.endsWith('.test.ts') || entry === 'ai_revision_guard.ts') continue;
       const source = await fs.readFile(path.join(toolsDir, entry), 'utf8');
       if (!source.includes('getRevisionContextForSession')) continue;
-      if (!source.includes('preflightAiRevisionMutation')) offenders.push(entry);
+      if (!source.includes('applySessionEdit(')) offenders.push(entry);
     }
 
     expect(offenders).toEqual([]);

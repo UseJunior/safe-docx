@@ -4,7 +4,7 @@ import { resolveSessionForTool, mergeSessionResolutionMetadata } from './session
 import { ok, err, type ToolResponse } from './types.js';
 import type { DocxDocument } from '@usejunior/docx-core';
 import type { RevisionContext } from '@usejunior/docx-core/revisions';
-import { preflightAiRevisionMutation } from './ai_revision_guard.js';
+import { applySessionEdit } from './ai_revision_guard.js';
 import { commentTouchedContext, deleteCommentNonRevisionParts, partFileNames } from './touched_parts.js';
 
 // A comment deletion is never a tracked change: the comment goes from the side
@@ -35,12 +35,10 @@ export async function deleteComment(
       const mutate = (doc: DocxDocument, activeCtx: RevisionContext | undefined) =>
         doc.deleteComment({ commentId: params.comment_id! }, activeCtx);
 
-      const revisionPreflight = await preflightAiRevisionMutation(session, ctx, async (doc, activeCtx) => {
-        await mutate(doc, activeCtx);
-      }, commentTouchedContext);
-      if (revisionPreflight.blocked) return revisionPreflight.blocked;
+      const checked = await applySessionEdit(session, ctx, mutate, commentTouchedContext);
+      if (checked.blocked) return checked.blocked;
 
-      const { partsWithMarks } = await mutate(session.doc, ctx);
+      const { partsWithMarks } = checked.result;
       const paths = session.doc.getPartPaths();
 
       manager.markEdited(session);

@@ -2,19 +2,18 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { handleCallTool } from '../server.js';
 import { SessionManager } from '../session/manager.js';
 import { assertSuccess, openSession, registerCleanup } from '../testing/session-test-utils.js';
-import { preflightAiRevisionMutation } from './ai_revision_guard.js';
+import { applySessionEdit } from './ai_revision_guard.js';
 import { batchEdit } from './batch_edit.js';
 
 // Counts calls; the real check still runs.
 vi.mock('./ai_revision_guard.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./ai_revision_guard.js')>();
-  return { ...actual, preflightAiRevisionMutation: vi.fn(actual.preflightAiRevisionMutation) };
+  return { ...actual, applySessionEdit: vi.fn(actual.applySessionEdit) };
 });
 
 /**
- * batch_edit checks a whole batch once, so it tells replace_text and
- * insert_paragraph not to check each step. That instruction is internal: an MCP
- * tool call must not be able to give it (issue #1955).
+ * No argument of an MCP tool call switches the check on a tracked edit off
+ * (issue #1955), and batch_edit checks a whole batch once.
  */
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -36,11 +35,11 @@ function open(body: string) {
   return openSession([], { mgr: new SessionManager({ defaultAiAuthor: AI }), xml: documentXml(body) });
 }
 
-describe('internal preflight option', () => {
+describe('the check on a tracked edit', () => {
   registerCleanup();
-  beforeEach(() => { vi.mocked(preflightAiRevisionMutation).mockClear(); });
+  beforeEach(() => { vi.mocked(applySessionEdit).mockClear(); });
 
-  // Both spellings: the parameter this replaced, and the internal option's name.
+  // The parameter and the internal option that once did.
   const smuggled = { skip_ai_revision_preflight: true, checkedByBatch: true };
 
   test.each([
@@ -86,6 +85,6 @@ describe('internal preflight option', () => {
       ],
     }));
 
-    expect(preflightAiRevisionMutation).toHaveBeenCalledTimes(1);
+    expect(applySessionEdit).toHaveBeenCalledTimes(1);
   });
 });

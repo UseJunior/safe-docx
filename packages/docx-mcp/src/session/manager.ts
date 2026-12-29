@@ -1,4 +1,3 @@
-import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomInt } from 'node:crypto';
 import path from 'node:path';
 import os from 'node:os';
@@ -263,28 +262,6 @@ export class SessionClosedDuringOpenError extends Error {
 
 export class SessionManager {
   private mutationQueues = new WeakMap<Session, Promise<void>>();
-  /** Sessions held by the current async call chain (see `holdSession`). */
-  private heldSessions = new AsyncLocalStorage<ReadonlyArray<{ session: Session; active: boolean }>>();
-
-  /**
-   * Run `execute` with exclusive use of the session: mutations from other
-   * callers queue until it finishes, while mutations made from inside
-   * `execute` (its own async call chain) run without waiting. Lets a tool
-   * judge the document and then apply several mutations to exactly the
-   * document it judged (#1549).
-   */
-  async holdSession<T>(session: Session, execute: () => Promise<T>): Promise<T> {
-    return this.serializeMutation(session, async () => {
-      // Async work started inside the hold keeps this context after it ends,
-      // so the bypass lasts only while the hold is active.
-      const hold = { session, active: true };
-      try {
-        return await this.heldSessions.run([...(this.heldSessions.getStore() ?? []), hold], execute);
-      } finally {
-        hold.active = false;
-      }
-    });
-  }
 
   /**
    * Serialize local mutations on unpublished candidates. No await separates
@@ -294,6 +271,8 @@ export class SessionManager {
   async mutateSession<S extends DocxSession | OdfSession>(
     active: S,
     execute: (candidate: S) => Promise<ToolResponse>,
+    /** How many edits the mutation made, read after it ran. A batch counts one for each step that changed something. */
+    editsMade: () => number = () => 1,
   ): Promise<ToolResponse> {
     return this.serializeMutation(active, async () => {
       if (!this.isActiveSession(active)) return err('SESSION_CLOSED', 'Session was closed or replaced during mutation.');
@@ -326,8 +305,8 @@ export class SessionManager {
           if (candidate.revisionIdState) active.revisionIdState = allocator.readyState;
         }
         active.doc = candidate.doc;
-        active.editCount += 1;
-        active.editRevision += 1;
+        active.editCount += editsMade();
+        active.editRevision += editsMade();
         if (isDocxSession(active) && isDocxSession(candidate)) {
           active.nonRevisionManifest = candidate.nonRevisionManifest;
           active.selectiveRevisionPolicy = candidate.selectiveRevisionPolicy;
@@ -361,8 +340,6 @@ export class SessionManager {
   }
 
   private async serializeMutation<T>(session: Session, execute: () => Promise<T>): Promise<T> {
-    // Already serialized by an enclosing holdSession on this call chain.
-    if (this.heldSessions.getStore()?.some(h => h.active && h.session === session)) return execute();
     const preceding = this.mutationQueues.get(session) ?? Promise.resolve();
     let release!: () => void;
     const tail = new Promise<void>(resolve => { release = resolve; });

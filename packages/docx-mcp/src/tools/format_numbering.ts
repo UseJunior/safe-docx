@@ -4,7 +4,7 @@ import {
 } from '@usejunior/docx-core';
 import { errorMessage } from '../error_utils.js';
 import { getRevisionContextForSession, type SessionManager } from '../session/manager.js';
-import { preflightAiRevisionMutation } from './ai_revision_guard.js';
+import { applySessionEdit } from './ai_revision_guard.js';
 import { mergeSessionResolutionMetadata, resolveSessionForTool } from './session_resolution.js';
 import { err, ok, type ToolResponse } from './types.js';
 
@@ -162,8 +162,7 @@ export async function formatNumbering(
         };
       }
 
-      // Resolve the target before allocating revision metadata, and validate the
-      // requested numbering through the same primitive used for the live edit.
+      // Resolve the target before allocating revision metadata.
       if (!session.doc.getParagraphElementById(targetParagraphId)) {
         return err(
           'PARAGRAPH_NOT_FOUND',
@@ -172,23 +171,13 @@ export async function formatNumbering(
         );
       }
       const ctx = await getRevisionContextForSession(session);
-      const revisionPreflight = await preflightAiRevisionMutation(
-        session,
-        ctx,
-        (previewDoc, previewCtx) => {
-          previewDoc.setDirectParagraphNumbering(
-            { paragraphId: targetParagraphId, numbering: operation.numbering },
-            previewCtx,
-          );
-        },
-      );
-      if (revisionPreflight.blocked) return revisionPreflight.blocked;
-
       const paragraphCountBefore = session.doc.getParagraphs().length;
-      const result = session.doc.setDirectParagraphNumbering(
+      const checked = await applySessionEdit(session, ctx, (doc, activeCtx) => doc.setDirectParagraphNumbering(
         { paragraphId: targetParagraphId, numbering: operation.numbering },
-        ctx,
-      );
+        activeCtx,
+      ));
+      if (checked.blocked) return checked.blocked;
+      const { result } = checked;
       const paragraphCountAfter = session.doc.getParagraphs().length;
       if (paragraphCountBefore !== paragraphCountAfter) {
         return err(

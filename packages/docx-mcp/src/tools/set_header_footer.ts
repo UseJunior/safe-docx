@@ -9,7 +9,7 @@ import { errorMessage } from '../error_utils.js';
 import { getRevisionContextForSession, type SessionManager } from '../session/manager.js';
 import { mergeSessionResolutionMetadata, resolveSessionForTool } from './session_resolution.js';
 import { err, ok, type ToolResponse } from './types.js';
-import { preflightAiRevisionMutation } from './ai_revision_guard.js';
+import { applySessionEdit } from './ai_revision_guard.js';
 
 export type SetHeaderFooterParams = {
   file_path?: string;
@@ -111,11 +111,11 @@ export async function setHeaderFooterTool(
     return await manager.mutateSession(session, async (session) => {
       const ctx = await getRevisionContextForSession(session);
       const mutation = { kind, sectionIndex, type, source };
-      const preflight = await preflightAiRevisionMutation(session, ctx, async (previewDoc, previewCtx) => {
-        await previewDoc.setHeaderFooter(mutation, previewCtx);
-      }, undefined, { untrackedStoryBindings: true });
-      if (preflight.blocked) return preflight.blocked;
-      const result = await session.doc.setHeaderFooter(mutation, ctx);
+      const checked = await applySessionEdit(
+        session, ctx, (doc, activeCtx) => doc.setHeaderFooter(mutation, activeCtx), undefined, { untrackedStoryBindings: true },
+      );
+      if (checked.blocked) return checked.blocked;
+      const { result } = checked;
       if (result.changed || result.partsCreated.length > 0) {
         manager.markEdited(session);
       }
@@ -138,7 +138,7 @@ export async function setHeaderFooterTool(
         });
       }
       manager.touch(session);
-      const warnings: string[] = [...preflight.warnings];
+      const warnings: string[] = [...checked.warnings];
       if (type === 'even' && !result.evenAndOddHeaders) {
         warnings.push(`The even-page header/footer is shown only when w:evenAndOddHeaders is on in ${session.doc.getPartPaths().settings}, and it is off in this document; Word and LibreOffice show the default one on every page.`);
       }

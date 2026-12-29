@@ -32,6 +32,15 @@
   Still affected: a comment inside a link or another field that was
   replaced, and one whose reference moved within its paragraph (#2133).
   (#2112)
+- `@usejunior/docx-core` exports `applyCheckedEdit`. It makes an edit on a
+  copy of the document as tracked changes, checks that Reject All gives
+  the document as it was and Accept All gives the same edit made without
+  tracking, and returns the copy. A failed check throws
+  `RevisionFidelityViolation`. `DocxDocument.replaceText` and
+  `replaceTextAtRange` take a revision context, so a body edit can be
+  tracked. (#1956)
+- `batch_edit` applies a batch as one change to the document. An edit from
+  another call can no longer land between its steps. (#1956)
 
 ## 0.31.0
 

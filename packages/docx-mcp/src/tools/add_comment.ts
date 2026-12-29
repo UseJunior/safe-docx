@@ -4,7 +4,7 @@ import { resolveSessionForTool, mergeSessionResolutionMetadata } from './session
 import { ok, err, type ToolResponse } from './types.js';
 import { DocxDocument, findUniqueSubstringMatch, SafeDocxError } from '@usejunior/docx-core';
 import type { RevisionContext } from '@usejunior/docx-core/revisions';
-import { preflightAiRevisionMutation } from './ai_revision_guard.js';
+import { applySessionEdit } from './ai_revision_guard.js';
 import { commentTouchedContext, partFileNames, replyCommentNonRevisionParts, rootCommentNonRevisionParts } from './touched_parts.js';
 
 // Part lists come from the document's resolved part names (#1704), read
@@ -54,15 +54,10 @@ export async function addComment(
           initials: params.initials,
         }, activeCtx);
 
-        const revisionPreflight = await preflightAiRevisionMutation(
-          session,
-          ctx,
-          async (doc, activeCtx) => { await mutate(doc, activeCtx); },
-          commentTouchedContext,
-        );
-        if (revisionPreflight.blocked) return revisionPreflight.blocked;
+        const checked = await applySessionEdit(session, ctx, mutate, commentTouchedContext);
+        if (checked.blocked) return checked.blocked;
 
-        const result = await mutate(session.doc, ctx);
+        const { result } = checked;
         manager.markEdited(session);
         // The reply's body reference is tracked as w:ins when tracking is on.
         // Its text, author and thread link are side-part metadata (#122).
@@ -73,7 +68,7 @@ export async function addComment(
             ? 'The w:commentReference run that Word needs for the reply is tracked separately as a w:ins revision.'
             : `The w:commentReference run that Word needs for the reply was written to ${documentPart} without tracking.`;
         const warnings = [
-          ...revisionPreflight.warnings,
+          ...checked.warnings,
           ...(result.withoutReference
             ? ['Word will not show this reply. The comment it answers has no reference in the main text, for example because it is in a footnote.']
             : []),
@@ -151,17 +146,12 @@ export async function addComment(
         initials: params.initials,
       }, activeCtx);
 
-      const revisionPreflight = await preflightAiRevisionMutation(
-        session,
-        ctx,
-        async (doc, activeCtx) => { await mutate(doc, activeCtx); },
-        commentTouchedContext,
-      );
-      if (revisionPreflight.blocked) return revisionPreflight.blocked;
+      const checked = await applySessionEdit(session, ctx, mutate, commentTouchedContext);
+      if (checked.blocked) return checked.blocked;
 
-      const result = await mutate(session.doc, ctx);
+      const { result } = checked;
       const warnings = [
-        ...revisionPreflight.warnings,
+        ...checked.warnings,
         ...(result.widenedToContentControl
           ? ['The comment covers the whole content control, not only the requested text. The control holds only text, and Word accepts a comment only around it.']
           : []),

@@ -8,7 +8,7 @@ import {
   getRevisionContextForSession,
   type SessionManager,
 } from '../session/manager.js';
-import { preflightAiRevisionMutation } from './ai_revision_guard.js';
+import { applySessionEdit } from './ai_revision_guard.js';
 import {
   parseSectionMargins,
   parseSectionPageSize,
@@ -197,16 +197,9 @@ export async function insertSectionBreakTool(
         newSection: newSection.value,
       };
 
-      const revisionPreflight = await preflightAiRevisionMutation(
-        session,
-        ctx,
-        (previewDoc, previewCtx) => {
-          previewDoc.insertSectionBreak(mutation, previewCtx);
-        },
-      );
-      if (revisionPreflight.blocked) return revisionPreflight.blocked;
-
-      const result = session.doc.insertSectionBreak(mutation, ctx);
+      const checked = await applySessionEdit(session, ctx, (doc, activeCtx) => doc.insertSectionBreak(mutation, activeCtx));
+      if (checked.blocked) return checked.blocked;
+      const { result } = checked;
       const sectionsAfter = session.doc.getSections();
       const paragraphCountAfter = session.doc.getParagraphs().length;
       if (
