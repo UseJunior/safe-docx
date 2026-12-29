@@ -331,6 +331,11 @@ tools, you have nothing to change.
 - Accept All removes a bookmark with the deleted paragraph that holds it, also
   when a comment or permission range marks the paragraph. Before, an empty
   bookmark stayed behind in the next paragraph. (#1957)
+- `@usejunior/safe-docx/edit` is a new entry for editing a document from code
+  with tracked changes. It exports `DocxDocument`, `applyCheckedEdit`, which
+  makes an edit and checks that Reject All and Accept All read back correctly,
+  and what they need. You no longer have to install `@usejunior/docx-core`
+  for this. (#1982)
 
 ## 0.30.0
 

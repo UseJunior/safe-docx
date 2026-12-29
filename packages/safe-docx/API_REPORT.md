@@ -14,9 +14,12 @@ package.json "exports", as written:
 - `./compare` [types] → `./compare.d.ts`
 - `./compare` [import] → `./compare.js`
 - `./compare` [default] → `./compare.js`
+- `./edit` [types] → `./edit.d.ts`
+- `./edit` [import] → `./edit.js`
+- `./edit` [default] → `./edit.js`
 - `./package.json` → `./package.json`
 
-Entries, from package.json "exports": `.`, `./compare`.
+Entries, from package.json "exports": `.`, `./compare`, `./edit`.
 
 Wildcard exports: none.
 
@@ -377,4 +380,237 @@ story: "body"
 
 ```ts
 (error: unknown): { code: string; family: ComparisonErrorFamily; } | undefined
+```
+
+# Subpath `./edit`
+
+Exports: 18
+
+## `CheckedEdit` (interface)
+
+```ts
+doc: DocxDocument
+result: T
+```
+
+## `DocumentEdit` (type)
+
+```ts
+(doc: DocxDocument, ctx: RevisionContext | undefined) => T | Promise<T>
+```
+
+## `DocxDocument` (class)
+
+```ts
+constructor(): DocxDocument
+absorbTableCell(params: AbsorbTableCellParams, ctx?: RevisionContext | undefined): AbsorbTableCellResult
+acceptAIEdits(selector: AiEditSelector): Promise<{ result: AcceptChangesResult; selectedIds: Array<string>; }>
+acceptChanges(): Promise<AcceptChangesResult>
+addComment(params: { paragraphId: string; start?: number | undefined; end?: number | undefined; author: string; text: string; initials?: string | undefined; body?: Array<CommentBodyParagraph> | undefined; date?: string | null | undefined; }, ctx?: RevisionContext | undefined): Promise<AddCommentResult>
+addCommentReply(params: { parentCommentId: number; author: string; text: string; initials?: string | undefined; body?: Array<CommentBodyParagraph> | undefined; date?: string | null | undefined; }, ctx?: RevisionContext | undefined): Promise<AddCommentReplyResult>
+addFootnote(params: { paragraphId: string; afterText?: string | undefined; visibleOffset?: number | undefined; text: string; presentation?: FootnoteNotePresentation | undefined; }, ctx?: RevisionContext | undefined): Promise<AddFootnoteResult>
+buildDocumentView(opts?: { includeSemanticTags?: boolean | undefined; showFormatting?: boolean | undefined; formattingMode?: FormattingMode | undefined; } | undefined): { nodes: Array<DocumentViewNode>; styles: DocumentStyles; }
+buildParagraphBookmarkIndex(): ReadonlyMap<string, Element>
+convertCommentsToFootnotes(options?: ConvertCommentsToFootnotesOptions | undefined): Promise<ConvertCommentsToFootnotesReport>
+deleteComment(params: { commentId: number; }, ctx?: RevisionContext | undefined): Promise<{ partsWithMarks: Array<string>; }>
+deleteFootnote(params: { noteId: number; }, ctx?: RevisionContext | undefined): Promise<void>
+deleteParagraph(params: { targetParagraphId: string; }, ctx?: RevisionContext | undefined): "removed" | "emptied"
+deleteStoryParagraph(partPath: string, paragraphId: string, ctx?: RevisionContext | undefined): Promise<void>
+deleteTableColumn(params: DeleteTableColumnParams, ctx?: RevisionContext | undefined): DeleteTableColumnResult
+deleteTableRow(params: DeleteTableRowParams, ctx?: RevisionContext | undefined): DeleteTableRowResult
+extractTables(options?: ExtractTablesOptions | undefined): ExtractTablesResult
+findStoryPartForParagraph(bookmarkId: string): Promise<string | null>
+fork(): DocxDocument
+formatStoryTextAtRange(params: { partPath: string; targetParagraphId: string; start: number; end: number; format: TextRangeRunFormat; }, ctx?: RevisionContext | undefined): Promise<void>
+formatTextAtRange(params: { targetParagraphId: string; start: number; end: number; format: TextRangeRunFormat; }, ctx?: RevisionContext | undefined): void
+getComment(commentId: number): Promise<Comment | null>
+getComments(): Promise<Array<Comment>>
+getCommentsXmlClone(): Promise<Document | null>
+getDirectParagraphNumbering(paragraphId: string): DirectParagraphNumbering | null
+getDocumentProperties(): Promise<DocumentProperties>
+getDocumentXmlClone(): Document
+getFootnote(noteId: number): Promise<Footnote | null>
+getFootnotes(): Promise<Array<Footnote>>
+getFootnotesXmlClone(): Promise<Document | null>
+getHeaderFooterSections(): Promise<{ sections: Array<SectionHeaderFooters>; evenAndOddHeaders: boolean; }>
+getMutationSnapshot(): Promise<Buffer<ArrayBufferLike>>
+getMutationVersion(): number
+getNumberingModel(): NumberingModel | null
+getParagraphElementById(bookmarkId: string): Element | null
+getParagraphTextById(bookmarkId: string): string | null
+getParagraphs(): Array<Element>
+getPartPaths(): DocxPartPaths
+getPartRelationshipsXmlClone(sourcePartPath: string): Promise<Document | null>
+getRevisionDefinitionPartClones(): { styles: { part: string; doc: Document; } | null; numbering: { part: string; doc: Document; } | null; }
+getRevisionFidelityParts(): Promise<Readonly<Record<string, string>>>
+getRevisionSeedDocuments(): Promise<Array<Document>>
+getRevisionStoryClones(): Promise<Array<{ part: string; doc: Document; }>>
+getSections(): Array<DocumentSection>
+getSelectedHeaderFooterPartPaths(): Promise<Array<string>>
+getStoryParagraphById(partPath: string, bookmarkId: string): Promise<ParagraphRef | null>
+getStoryParagraphTextById(partPath: string, bookmarkId: string): Promise<string | null>
+getStoryParagraphs(partPath: string): Promise<Array<{ id: string | null; text: string; }>>
+getStylesModel(): StylesModel
+insertParagraph(params: { positionalAnchorNodeId: string; relativePosition: "BEFORE" | "AFTER"; newText: string; newParagraphId?: string | undefined; styleSourceId?: string | undefined; runStyleSourceText?: string | undefined; }, ctx?: RevisionContext | undefined): { newParagraphId: string; newParagraphIds: Array<string>; styleSourceFallback?: boolean | undefined; }
+insertParagraphBookmarks(attachmentId: string): { paragraphCount: number; }
+insertSectionBreak(mutation: InsertSectionBreakMutation, ctx?: RevisionContext | undefined): InsertSectionBreakResult
+insertStoryParagraph(params: { partPath: string; positionalAnchorNodeId: string; relativePosition: "BEFORE" | "AFTER"; newText: string; styleSourceId?: string | undefined; runStyleSourceText?: string | undefined; }, ctx?: RevisionContext | undefined): Promise<{ newParagraphId: string; newParagraphIds: Array<string>; styleSourceFallback?: boolean | undefined; }>
+insertStoryParagraphBookmarks(partPath: string, attachmentId: string): Promise<{ paragraphCount: number; }>
+insertTableColumn(params: InsertTableColumnParams, ctx?: RevisionContext | undefined): InsertTableColumnResult
+insertTableRow(params: InsertTableRowParams, ctx?: RevisionContext | undefined): InsertTableRowResult
+isParagraphNumbered(p: Element): boolean
+markMutated(): void
+mergeRunsOnly(opts?: MergeRunsOptions | undefined): MergeRunsResult
+normalize(): NormalizationResult
+readParagraphs(opts?: { nodeIds?: Array<string> | undefined; offset?: number | undefined; limit?: number | undefined; } | undefined): { paragraphs: Array<ParagraphRef>; totalParagraphs: number; }
+rejectAIEdits(selector: AiEditSelector): Promise<{ result: RejectChangesResult; selectedIds: Array<string>; }>
+rejectChanges(): Promise<RejectChangesResult>
+removeJuniorBookmarks(): number
+replaceStoryText(params: { partPath: string; targetParagraphId: string; findText: string; replaceText: string | Array<ReplacementPart>; }): Promise<void>
+replaceStoryTextAtRange(params: Pick<ReplacementControls, "partFormatting"> & { partPath: string; targetParagraphId: string; start: number; end: number; replaceText: string | Array<ReplacementPart>; }, ctx?: RevisionContext | undefined): Promise<void>
+replaceText(params: ReplacementControls & { targetParagraphId: string; findText: string; replaceText: string | Array<ReplacementPart>; }, ctx?: RevisionContext | undefined): void
+replaceTextAtRange(params: ReplacementControls & { targetParagraphId: string; start: number; end: number; replaceText: string | Array<ReplacementPart>; }, ctx?: RevisionContext | undefined): void
+setDirectParagraphNumbering(mutation: ParagraphNumberingMutation, ctx?: RevisionContext | undefined): ParagraphNumberingMutationResult
+setDocumentProperties(mutation: DocumentPropertiesMutation): Promise<DocumentPropertiesMutationResult>
+setHeaderFooter(mutation: SetHeaderFooterMutation, ctx?: RevisionContext | undefined): Promise<SetHeaderFooterResult>
+setParagraphProperties(mutation: ParagraphPropertiesMutation, ctx?: RevisionContext | undefined): ParagraphPropertiesMutationResult
+setParagraphSpacing(mutation: ParagraphSpacingMutation, ctx?: RevisionContext | undefined): ParagraphSpacingMutationResult
+setSectionPageNumberStart(mutation: SectionPageNumberMutation, ctx?: RevisionContext | undefined): SectionPageNumberMutationResult
+setTableCellPadding(mutation: TableCellPaddingMutation, ctx?: RevisionContext | undefined): TableCellPaddingMutationResult
+setTableRowHeight(mutation: TableRowHeightMutation, ctx?: RevisionContext | undefined): TableRowHeightMutationResult
+splitTableCell(params: SplitTableCellParams, ctx?: RevisionContext | undefined): SplitTableCellResult
+toAcceptedBuffer(selector: AiEditSelector, opts?: { cleanBookmarks?: boolean | undefined; } | undefined): Promise<{ buffer: Buffer<ArrayBufferLike>; bookmarksRemoved: number; blocksRestored: number; }>
+toBuffer(opts?: { cleanBookmarks?: boolean | undefined; minimalReserialization?: boolean | undefined; preserveOriginalBookmarks?: boolean | undefined; fileDate?: Date | undefined; cleanStoryBookmarks?: boolean | undefined; } | undefined): Promise<{ buffer: Buffer<ArrayBufferLike>; bookmarksRemoved: number; blocksRestored: number; }>
+toHtml(opts?: SerializeHtmlOptions | undefined): Promise<string>
+toMarkdown(opts?: SerializeMarkdownOptions | undefined): Promise<string>
+toPlainText(opts?: SerializePlainTextOptions | undefined): Promise<string>
+updateCommentBody(params: { commentId: number; text: string; body?: Array<CommentBodyParagraph> | undefined; }): Promise<void>
+updateFootnoteText(params: { noteId: number; newText: string; }, ctx?: RevisionContext | undefined): Promise<void>
+updateSectionProperties(mutation: SectionPropertiesMutation, ctx?: RevisionContext | undefined): SectionPropertiesMutationResult
+validate(): ValidateDocumentResult
+validateAiRevisions(aiAuthor: string, touched?: AiRevisionValidationTouchedContext | undefined): Promise<ValidateAiRevisionsResult>
+validateStoryParagraphTableCell(partPath: string, bookmarkId: string): Promise<StoryParagraphTableContext>
+static load(buffer: Uint8Array<ArrayBufferLike>): Promise<DocxDocument>
+```
+
+## `ParagraphRef` (type)
+
+```ts
+{ id: string; text: string; }
+```
+
+## `ReplacementControls` (type)
+
+```ts
+{ formattingMode?: "inherit" | "explicit"; preserveReferences?: boolean; partFormatting?: "changed" | "new"; }
+```
+
+## `ReplacementPart` (type)
+
+```ts
+{ text: string; templateRun?: Element | null; addRunProps?: AddRunProps; clearHighlight?: boolean; preserveXmlSpace?: boolean; }
+```
+
+## `RevisionContext` (interface)
+
+```ts
+author: string
+date?: string | undefined
+idState: RevisionIdState
+```
+
+## `RevisionContextOptions` (interface)
+
+```ts
+author: string
+date?: string | Date | null | undefined
+idState?: RevisionIdState | undefined
+```
+
+## `RevisionFidelityFailure` (interface)
+
+```ts
+actual: unknown
+expected: unknown
+location: string
+part: string
+side: RevisionFidelitySide
+```
+
+## `RevisionFidelityOptions` (interface)
+
+```ts
+checkAnchors?: boolean | undefined
+checkFormatting?: boolean | undefined
+enabled?: boolean | undefined
+normalizeText?: ((text: string) => string) | undefined
+normalizeXml?: ((xml: string, side: RevisionFidelitySide) => string) | undefined
+project?: ((xml: string, side: RevisionFidelitySide) => string) | undefined
+resolveStoryBindings?: ((projectedMain: string, parts: RevisionFidelityParts) => readonly StoryBinding[]) | undefined
+storyPaths?: ReadonlyArray<string> | undefined
+untrackedCommentMarks?: boolean | undefined
+```
+
+## `RevisionFidelitySide` (type)
+
+```ts
+"reject" | "accept"
+```
+
+## `RevisionFidelityViolation` (class)
+
+```ts
+extends Error
+constructor(failures: Array<RevisionFidelityFailure>): RevisionFidelityViolation
+cause?: unknown
+readonly code: "REVISION_FIDELITY_VIOLATION"
+readonly failures: Array<RevisionFidelityFailure>
+message: string
+name: string
+stack?: string | undefined
+```
+
+## `RevisionIdState` (interface)
+
+```ts
+nextId: number
+reserved?: Set<string> | undefined
+```
+
+## `SafeDocxError` (class)
+
+```ts
+extends Error
+constructor(code: SafeDocxErrorCode, message: string, hint?: string | undefined, detail?: unknown): SafeDocxError
+cause?: unknown
+readonly code: SafeDocxErrorCode
+readonly detail?: unknown
+readonly hint?: string | undefined
+message: string
+name: string
+stack?: string | undefined
+```
+
+## `SafeDocxErrorCode` (type)
+
+```ts
+"FILE_NOT_FOUND" | "INVALID_FILE_TYPE" | "FILE_READ_ERROR" | "INVALID_ARGUMENT" | "PERMISSION_DENIED" | "SESSION_NOT_FOUND" | "SESSION_EXPIRED" | "INVALID_SESSION_ID" | "UNSUPPORTED_EDIT" | "UNSAFE_CONTAINER_BOUNDARY" | "REFERENCE_IN_REPLACEMENT_RANGE" | "DATA_BOUND_CONTENT_CONTROL" | "UNSUPPORTED_CONFORMANCE_CLASS" | "REPLACE_POSTCONDITION_FAILED" | "EMPTY_NUMBERED_PARAGRAPH" | "EDIT_FAILED" | "SAVE_ERROR"
+```
+
+## `applyCheckedEdit` (function)
+
+```ts
+<T>(doc: DocxDocument, ctx: RevisionContext, edit: DocumentEdit<T>, options?: Pick<RevisionFidelityOptions, "enabled" | "storyPaths" | "untrackedCommentMarks"> | undefined): Promise<CheckedEdit<T>>
+```
+
+## `createRevisionContext` (function)
+
+```ts
+(options: RevisionContextOptions): RevisionContext
+```
+
+## `inferStartingRevisionIdState` (function)
+
+```ts
+(...docs: Array<Document>): RevisionIdState
 ```

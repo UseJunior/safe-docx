@@ -43,7 +43,7 @@ Package ownership:
 | `docx-compare` | DOCX comparison and redline construction |
 | `odf-core` | ODF editing and tracked changes |
 | `google-docs-core` | Google Docs reads, writes, and anchors |
-| `safe-docx` | Stable end-user executable name, and the comparison entry `@usejunior/safe-docx/compare` |
+| `safe-docx` | Stable end-user executable name, and the library entries `@usejunior/safe-docx/compare` and `@usejunior/safe-docx/edit` |
 
 ## Domain Boundaries
 
@@ -63,7 +63,7 @@ Packages depend on each other in one direction. `docx-core` is at the bottom and
 | `docx-compare`, `odf-core` | `docx-core` |
 | `docx-markdoc` | `docx-core`, `docx-compare` |
 | `docx-mcp` | `docx-core`, `docx-compare`, `odf-core`, `google-docs-core` |
-| `safe-docx` | `docx-compare`, `docx-mcp` |
+| `safe-docx` | `docx-compare`, `docx-core`, `docx-mcp` |
 | `safe-docx-mcpb` | `safe-docx` |
 
 The table is written once, as data, in `scripts/dependency-direction.json`. A relative path that leaves a package and lands in another one (`../../docx-core/src/...`) is never allowed, whatever the direction, because it bypasses the package's public entry. Top-level `scripts/` may import any package by name, but not by such a relative path.

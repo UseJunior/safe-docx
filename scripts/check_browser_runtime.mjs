@@ -115,16 +115,23 @@ const result = await browserBuild(`import * as core from '@usejunior/docx-core';
     import { importRelationshipTarget } from './packages/docx-compare/dist/tagged/relationshipIdCollision.js';
     import { toBase64 } from './packages/docx-core/dist/runtime/bytes.js';
     globalThis.runtime = { core, compare, importRelationshipTarget, toBase64 };`);
-// The entry for callers who install only @usejunior/safe-docx, bundled on its own.
+// The entries for callers who install only @usejunior/safe-docx, bundled on their own.
 const safeDocxResult = await browserBuild(`
     import * as safeDocxCompare from '@usejunior/safe-docx/compare';
     globalThis.safeDocxCompare = safeDocxCompare;`);
+const safeDocxEditResult = await browserBuild(`
+    import * as safeDocxEdit from '@usejunior/safe-docx/edit';
+    globalThis.safeDocxEdit = safeDocxEdit;`);
+const safeDocxEditInputs = Object.keys(safeDocxEditResult.metafile.inputs);
+assert.ok(safeDocxEditInputs.includes('packages/safe-docx/edit.js'), 'safe-docx/edit is in its own bundle');
+assert.deepEqual(safeDocxEditInputs.filter(path => /packages\/docx-(mcp|compare)\/|@modelcontextprotocol/.test(path)), [],
+  '@usejunior/safe-docx/edit must load neither the MCP server nor comparison');
 const safeDocxInputs = Object.keys(safeDocxResult.metafile.inputs);
 assert.ok(safeDocxInputs.includes('packages/safe-docx/compare.js'), 'safe-docx/compare is in its own bundle');
 assert.deepEqual(safeDocxInputs.filter(path => /packages\/docx-mcp\/|@modelcontextprotocol/.test(path)), [],
   '@usejunior/safe-docx/compare must not load the MCP server');
 const browserErrors = [];
-const context = createContext({ TextEncoder, TextDecoder, Uint8Array, ArrayBuffer, DataView, setTimeout, clearTimeout,
+const context = createContext({ TextEncoder, TextDecoder, Uint8Array, ArrayBuffer, DataView, setTimeout, clearTimeout, structuredClone,
   console: { ...console, error: (...args) => browserErrors.push(args.map(String).join(' ')) } });
 const pairPaths = ['tests/test_documents/text-box/source.docx', 'tests/test_documents/text-box/revised.docx'];
 const pair = await Promise.all(pairPaths.map(path => readFile(path)));
@@ -142,6 +149,7 @@ context.self = context;
 context.window = context;
 runInContext(result.outputFiles[0].text, context);
 runInContext(safeDocxResult.outputFiles[0].text, context);
+runInContext(safeDocxEditResult.outputFiles[0].text, context);
 await runInContext(`(async () => {
   if (typeof Buffer !== 'undefined' || typeof process !== 'undefined' || typeof require !== 'undefined') throw Error('Node global leaked');
   const {core, compare} = runtime;
@@ -176,6 +184,16 @@ await runInContext(`(async () => {
   try { await safeDocxCompare.compareDocuments(new Uint8Array(4), differentialPair[1]); } catch (error) { refusal = error; }
   if (!(refusal instanceof safeDocxCompare.ComparisonError) || safeDocxCompare.comparisonErrorInfo(refusal)?.code !== 'INPUT_NOT_ZIP') throw Error('safe-docx/compare refusal is not classified');
   console.log('PASS: @usejunior/safe-docx/compare, bundled alone without docx-mcp, gives the same redline.');
+  const toEdit = await safeDocxEdit.DocxDocument.load(original);
+  toEdit.insertParagraphBookmarks('browser');
+  const targetParagraphId = toEdit.readParagraphs().paragraphs[0].id;
+  const tracking = safeDocxEdit.createRevisionContext({author:'Browser', date:null,
+    idState: safeDocxEdit.inferStartingRevisionIdState(...await toEdit.getRevisionSeedDocuments())});
+  const {doc: trackedDoc} = await safeDocxEdit.applyCheckedEdit(toEdit, tracking, (copy, revisions) =>
+    copy.replaceText({targetParagraphId, findText:'Original', replaceText:'Revised'}, revisions));
+  const trackedXml = await (await core.DocxArchive.load((await trackedDoc.toBuffer()).buffer)).getDocumentXml();
+  if (!/<w:del .*>Original<\\/w:delText>.*<w:ins .*>Revised<\\/w:t>/s.test(trackedXml)) throw Error('safe-docx/edit wrote no tracked change: ' + trackedXml);
+  console.log('PASS: @usejunior/safe-docx/edit, bundled alone, makes a tracked, checked edit.');
   // Exercise binary relationship imports and auxiliary XML decoding with a real image-bearing DOCX.
   const mediaArchive = await core.DocxArchive.load(imageFixture);
   const mediaPath = mediaArchive.listFiles().find(path => path.startsWith('word/media/') && !path.endsWith('/'));
