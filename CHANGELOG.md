@@ -26,6 +26,12 @@
   paragraph works with tracking on; before, it could be refused with
   `REVISION_FIDELITY_VIOLATION`. Comparison no longer warns about this
   formatting. (#2058)
+- After Reject All, a redline keeps the reply to a comment whose reference
+  only changed its format, or shared a run with deleted text. SafeDocx lost
+  the reply, and Word showed the first comment twice. Accept All was right.
+  Still affected: a comment inside a link or another field that was
+  replaced, and one whose reference moved within its paragraph (#2133).
+  (#2112)
 
 ## 0.31.0
 
