@@ -306,6 +306,25 @@ describe('editing beside inline content controls', () => {
   );
 
   // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.31
+  test(
+    'a new table column leaves the controls of the other paragraphs byte for byte',
+    async () => {
+      // Only a new column still goes through comparison, which drops the empty w:t; compile puts the source control back.
+      const imported = await importDocxToMarkdoc(await buildDocxFromBodyXml('<w:p>' + inlineControl('Acme', '5858585')
+        + inlineControl('', '5959595', 'Middle', 'middle') + run(' signs.') + '</w:p>'
+        + '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2400"/></w:tblGrid><w:tr><w:tc><w:p>' + run('Fee') + '</w:p></w:tc></w:tr></w:tbl>'
+        + '<w:p>' + run('End.') + '</w:p>'));
+      const result = await compileMarkdoc(imported.anchoredSource, `${imported.markdoc}\n{% insert-table-column anchor="${paragraphBlock(imported.markdoc, 'Fee').id}" width-twips=1200 edit="add-column" %}\n{% column-cell text="One" /%}\n{% /insert-table-column %}\n`);
+      expect(result.certificate.passed).toBe(true);
+      const controls = await inlineControls(imported.anchoredSource);
+      expect(controls).toHaveLength(2);
+      expect(await inlineControls(result.clean)).toEqual(controls);
+      expect(await inlineControls(result.tracked)).toEqual(controls);
+    },
+    TIMEOUT_MS,
+  );
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.31
   // @conformance ECMA-376 edition 5, Part 1 § 17.5.2.38
   test(
     'Scenario: a paragraph inserted beside a paragraph with an inline control takes formatting from text outside the control',
