@@ -146,10 +146,14 @@ function joinReference(marks: CommentMarks, isOwn: (revision: Element) => boolea
   const [first, last] = [siblings.indexOf(deletion), siblings.indexOf(insertion)].sort((a, b) => a - b) as [number, number];
   const region = siblings.slice(first, last + 1);
   if (!region.every((node) => node.namespaceURI === W && ['del', 'ins'].includes(node.localName!) && isOwn(node))) return false;
+  // Halves of a deleted and an inserted field must not stand between each other.
+  if (region.some((node) => wordElements(node, 'fldChar').length > 0)) return false;
 
   const parent = deletion.parentNode!;
   const after = new Set<Element>();
-  for (const [reference, referenceRun, revision] of [[deleted, deletedRun, deletion], [inserted, insertedRun, insertion]] as const) {
+  const rests = new Map<Element, Element>();
+  const sides = [[deleted, deletedRun, deletion], [inserted, insertedRun, insertion]] as const;
+  for (const [reference, referenceRun, revision] of sides) {
     for (const node of region.slice(region.indexOf(revision) + 1)) if (node.localName === revision.localName) after.add(node);
     splitAfter(reference, referenceRun);
     const rest = splitAfter(referenceRun, revision);
@@ -157,6 +161,7 @@ function joinReference(marks: CommentMarks, isOwn: (revision: Element) => boolea
     setId(rest, allocateRevisionId());
     region.splice(region.indexOf(revision) + 1, 0, rest);
     after.add(rest);
+    rests.set(revision, rest);
   }
   const place = region[region.length - 1]!.nextSibling;
   const joined = insertedRun.cloneNode(false) as Element;
@@ -167,7 +172,10 @@ function joinReference(marks: CommentMarks, isOwn: (revision: Element) => boolea
     const document = deleted.ownerDocument!;
     const format = childOf(joined, 'rPr') ?? joined.appendChild(document.createElementNS(W, 'w:rPr'));
     const change = format.appendChild(document.createElementNS(W, 'w:rPrChange'));
-    for (const { name, value } of Array.from(deletion.attributes)) change.setAttributeNS(W, name, value);
+    for (const name of ['author', 'date']) {
+      const value = attribute(deletion, name)?.value;
+      if (value !== undefined) change.setAttributeNS(W, `w:${name}`, value);
+    }
     setId(change, allocateRevisionId());
     change.appendChild(oldFormat?.cloneNode(true) ?? document.createElementNS(W, 'w:rPr'));
   }
@@ -175,11 +183,15 @@ function joinReference(marks: CommentMarks, isOwn: (revision: Element) => boolea
   for (const node of [...region.filter((entry) => !after.has(entry)), joined, ...region.filter((entry) => after.has(entry))]) {
     parent.insertBefore(node, place);
   }
-  for (const [reference, referenceRun, revision] of [[deleted, deletedRun, deletion], [inserted, insertedRun, insertion]] as const) {
+  for (const [reference, referenceRun, revision] of sides) {
     referenceRun.removeChild(reference);
     if (Array.from(referenceRun.childNodes).some((node) => node.nodeType === 1 && (node as Element).localName !== 'rPr')) continue;
     revision.removeChild(referenceRun);
-    if (!Array.from(revision.childNodes).some((node) => node.nodeType === 1)) parent.removeChild(revision);
+    if (Array.from(revision.childNodes).some((node) => node.nodeType === 1)) continue;
+    parent.removeChild(revision);
+    // The result can name a revision by its id, so what is left of it keeps that.
+    const rest = rests.get(revision);
+    if (rest) setId(rest, idOf(revision));
   }
   marks.reference = [wordElements(joined, 'commentReference')[0]!];
   return true;
@@ -228,6 +240,7 @@ export async function separateRepeatedComments(document: Buffer, isOwn: (revisio
   let lastRevisionId = usedRevisionIds.reduce((highest, id) => (id > highest ? id : highest), 0);
   for (const story of stories) {
     for (const [id, marks] of story.marks) {
+      // The other reference can be in another story.
       if (references.get(id)!.length !== 2 || !joinReference(marks, isOwn, () => String(++lastRevisionId))) continue;
       references.set(id, marks.reference);
       story.changed = true;

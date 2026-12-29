@@ -260,4 +260,18 @@ describe('a first comment whose reference was only rewritten in place (#2112)', 
     expect(await styles('rejectChanges')).toEqual(['CommentReference']);
     expect(await styles('acceptChanges')).toEqual([]);
   }, 30_000);
+
+  test('a deleted and an inserted field around the reference each stay whole', async () => {
+    const char = (type: string) => `<w:r><w:fldChar w:fldCharType="${type}"/></w:r>`;
+    const field = (target: string, first: string) =>
+      `${char('begin')}<w:r><w:instrText xml:space="preserve"> HYPERLINK "https://example.com/${target}" </w:instrText></w:r>${char('separate')}${first}${char('end')}`;
+    const { document } = await compare(
+      await build(marked(field('a', rootReference(style, 'old link', ' rest old')), true) + LAST, [root, old]),
+      await build(marked(field('b', rootReference('', 'new link', ' rest new')), true) + LAST, [root, old]));
+    const xml = parseXml(await (await DocxArchive.load(document)).getDocumentXml());
+    const chars = Array.from(xml.getElementsByTagName('w:fldChar')).map((node) => node.getAttribute('w:fldCharType'));
+    expect(chars).toEqual(Array(chars.length / 3).fill(['begin', 'separate', 'end']).flat());
+    expect((await threads(document, 'rejectChanges')).text).toBe('Bodyold link rest old|Last');
+    expect((await threads(document, 'acceptChanges')).text).toBe('Bodynew link rest new|Last');
+  }, 30_000);
 });
