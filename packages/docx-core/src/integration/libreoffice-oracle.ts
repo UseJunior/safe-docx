@@ -23,36 +23,79 @@
  * Vitest workers and sibling processes never start concurrent headless LibreOffice instances of
  * the same binary (issue #1037).
  */
-import { execFile } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { promisify } from 'node:util';
 import { createZipBuffer, readZipText } from '../primitives/zip.js';
 import { parseXml } from '../primitives/xml.js';
 import { withSofficeLock } from './soffice-lock.js';
 
-const execFileAsync = promisify(execFile);
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Run soffice, capturing stdout/stderr; never throws (the macro terminates the desktop, so a
- *  nonzero exit is expected). */
-async function runSoffice(
-  soffice: string,
-  args: string[],
-  timeout: number,
-): Promise<{ stdout: string; stderr: string }> {
+/** Stop a process and everything it started. */
+function stopProcessTree(root: number): void {
+  const tree = [root];
   try {
-    const r = await execFileAsync(soffice, args, { timeout, killSignal: 'SIGKILL', maxBuffer: 8 * 1024 * 1024 });
-    return { stdout: String(r.stdout ?? ''), stderr: String(r.stderr ?? '') };
-  } catch (err) {
-    const e = err as { stdout?: unknown; stderr?: unknown; message?: string };
-    return { stdout: String(e.stdout ?? ''), stderr: String(e.stderr ?? e.message ?? '') };
+    const rows = execFileSync('ps', ['-A', '-o', 'pid=,ppid='], { encoding: 'utf8', timeout: 2_000, killSignal: 'SIGKILL' })
+      .trim().split('\n').map((row) => row.trim().split(/\s+/).map(Number));
+    // Children are appended while the list is walked, so their own children are found too.
+    for (const parent of tree) for (const [pid, ppid] of rows) if (ppid === parent) tree.push(pid!);
+  } catch { /* no process list, or it took too long: stop the root alone */ }
+  for (const pid of tree) {
+    try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ }
   }
+}
+
+/**
+ * Run LibreOffice once and say how it ended, how long it took and what it printed. Never rejects.
+ *
+ * On Linux `soffice` is a launcher and the work happens in a child process, `soffice.bin`. Stopping
+ * only the launcher leaves that child running with the profile open, and it then swallows every
+ * later launch with the same profile (issue #2123). So reaching the limit stops the child too.
+ */
+export function runSoffice(soffice: string, args: string[], timeoutMs: number): Promise<string> {
+  const started = Date.now();
+  return new Promise<string>((resolve) => {
+    let stdout = '';
+    let stderr = '';
+    let limitReached = false;
+    let timer: NodeJS.Timeout | undefined;
+    const finish = (ending: string): void => {
+      clearTimeout(timer);
+      const seconds = ((Date.now() - started) / 1000).toFixed(1);
+      resolve(`${ending} after ${seconds} s: ${(stderr || stdout || '(no output)').trim()}`);
+    };
+    const limitEnding = `stopped at the ${timeoutMs / 1000} s limit`;
+    try {
+      const child = spawn(soffice, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+      child.stdout.on('data', (chunk) => { stdout += String(chunk); });
+      child.stderr.on('data', (chunk) => { stderr += String(chunk); });
+      child.on('error', (error) => finish(`did not start (${error.message})`));
+      child.on('close', (code, signal) => finish(
+        limitReached ? limitEnding : signal ? `signal ${signal}` : `exit code ${code}`,
+      ));
+      timer = setTimeout(() => {
+        limitReached = true;
+        // Once the launcher has exited, its process id may belong to an unrelated process.
+        const launcherRunning = child.exitCode === null && child.signalCode === null;
+        if (child.pid !== undefined && launcherRunning) stopProcessTree(child.pid);
+        // 'close' waits for every holder of the output pipes; do not let a stray one extend the limit.
+        timer = setTimeout(() => {
+          child.stdout.destroy();
+          child.stderr.destroy();
+          finish(limitEnding);
+        }, 2_000);
+      }, timeoutMs);
+    } catch (error) {
+      // Some launch failures, such as a path through a file, are thrown rather than emitted.
+      finish(`did not start (${error instanceof Error ? error.message : String(error)})`);
+    }
+  });
 }
 
 /**
@@ -384,13 +427,17 @@ export async function runLibreOfficeOracle(
     // is re-entrant within an async context).
     await withSofficeLock(soffice, async () => {
       // (1) INIT the profile: a throwaway convert makes soffice populate user/basic/Standard
-      // (which would otherwise clobber a pre-placed Module1.xba on first real launch).
+      // (which would otherwise clobber a pre-placed Module1.xba on first real launch). It reads a
+      // plain text file, not a job's document, so a document LibreOffice cannot finish is reported
+      // against the macro launch that opened it.
+      const initInput = path.join(work, 'init.txt');
+      writeFileSync(initInput, 'init');
       const init = await runSoffice(
         soffice,
-        [...baseArgs, '--convert-to', 'txt', '--outdir', path.join(work, 'init'), path.join(inDir, 'job0.docx')],
+        [...baseArgs, '--convert-to', 'txt', '--outdir', path.join(work, 'init'), initInput],
         20_000,
       );
-      diag.push(`[init] ${(init.stderr || init.stdout || '(no output)').trim()}`);
+      diag.push(`[init] ${init}`);
 
       // (2) Overwrite the Basic library with our macro.
       mkdirSync(basicDir, { recursive: true });
@@ -404,7 +451,7 @@ export async function runLibreOfficeOracle(
       for (let attempt = 1; attempt <= 2 && !existsSync(marker); attempt++) {
         await settleProfile(profile);
         const run = await runSoffice(soffice, [...baseArgs, 'macro:///Standard.Module1.RunOracle'], 45_000);
-        diag.push(`[macro attempt ${attempt}] ${(run.stderr || run.stdout || '(no output)').trim()}`);
+        diag.push(`[macro attempt ${attempt}] ${run}`);
         if (!existsSync(marker)) await sleep(400);
       }
     });
