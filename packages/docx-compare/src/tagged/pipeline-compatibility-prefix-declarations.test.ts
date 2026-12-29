@@ -406,8 +406,14 @@ describe('remembering and declaring the prefixes of a copy (#1994)', () => {
     expect(choice.hasAttributeNS(XMLNS_NS, 'x')).toBe(false);
   });
 
-  test('the xml prefix is never declared', () => {
-    const choice = placed(paragraphOf(SOURCE.replace('Requires="x"', 'Requires="x xml"')), rootBinding());
+  test('the xml prefix is never declared, even when the source declares it', () => {
+    // A DOM lookup finds the xml prefix only when a document declares it,
+    // so the source declares it: the copy must still not repeat it.
+    const source = SOURCE
+      .replace('Requires="x"', 'Requires="x xml"')
+      .replace(' xmlns:x=', ' xmlns:xml="http://www.w3.org/XML/1998/namespace" xmlns:x=');
+    expect(paragraphOf(source).lookupNamespaceURI('xml')).toBe('http://www.w3.org/XML/1998/namespace');
+    const choice = placed(paragraphOf(source), rootBinding());
 
     expect(choice.getAttributeNS(XMLNS_NS, 'x')).toBe(EXTENSION);
     expect(choice.hasAttributeNS(XMLNS_NS, 'xml')).toBe(false);
