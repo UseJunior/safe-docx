@@ -85,6 +85,7 @@ jobs:
           restore-keys: real-comparison-corpus-
 
       - name: Materialize SHA-256-verified comparison corpus
+        id: setup
         run: node scripts/prepare_real_comparison_corpus.mjs "$RUNNER_TEMP/open-agreements-cache"
 
       # The platform suite is a private repository; without the token the
@@ -101,24 +102,32 @@ jobs:
         env:
           DOCX_PLATFORM_TESTS_TOKEN: ${{ secrets.DOCX_PLATFORM_TESTS_TOKEN }}
 
+      # From here on each step runs even if an earlier check failed, so that one
+      # failure does not hide the rest; any failure still fails the job. They
+      # need the setup above, so they are skipped when that failed.
       - name: Reader suites (LibreOffice required)
         env:
           SAFE_DOCX_REAL_CORPUS_DIR: ${{ runner.temp }}/open-agreements-cache
         run: npm run test:run -w @usejunior/docx-compare
 
       - name: Core reader and cross-implementation tests
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: npm run test:run -w @usejunior/docx-core
 
       - name: Markdoc reader tests
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: npm run test:run -w @usejunior/docx-markdoc
 
       - name: ODF reader tests
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: npm run test:run -w @usejunior/odf-core
 
       - name: Release renderer tests
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: npm run test:run -w @usejunior/docx-render-verifier
 
       - name: Real corpus with LibreOffice Accept/Reject
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         env:
           SAFE_DOCX_REAL_CORPUS_DIR: ${{ runner.temp }}/open-agreements-cache
           SAFE_DOCX_REAL_CORPUS_REQUIRED: "1"
@@ -131,6 +140,7 @@ jobs:
       # A fresh seed each run; the seed is printed so a failure reproduces
       # locally with SAFE_DOCX_FUZZ_SEED=<seed> SAFE_DOCX_FUZZ_RUNS=<runs>.
       - name: Large structural fuzz
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         working-directory: packages/docx-compare
         env:
           SAFE_DOCX_FUZZ_RUNS: ${{ github.event.inputs.fuzz_runs || '2000' }}
