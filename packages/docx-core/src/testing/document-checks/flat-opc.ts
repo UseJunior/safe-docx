@@ -153,7 +153,9 @@ export async function flatOpcToZip(data: Uint8Array): Promise<Uint8Array> {
   const contentTypes = `${XML_DECLARATION}<Types xmlns="${CT_NS}">${defaults}${overrides.join('')}</Types>`;
 
   const zip = new JSZip();
-  zip.file('[Content_Types].xml', contentTypes, { date: FIXED_DATE });
-  for (const member of members) zip.file(member.name, member.bytes, { date: FIXED_DATE });
+  // JSZip would date the folder entries it adds itself with the current time.
+  const options = { date: FIXED_DATE, createFolders: false };
+  zip.file('[Content_Types].xml', contentTypes, options);
+  for (const member of members) zip.file(member.name, member.bytes, options);
   return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
 }

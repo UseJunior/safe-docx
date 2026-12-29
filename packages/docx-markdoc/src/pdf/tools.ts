@@ -1,11 +1,7 @@
-import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { promisify } from 'node:util';
+import { runWithLimit, type PdfToolResult } from './run-with-limit.js';
 
-const execFileAsync = promisify(execFile);
-
-/** `signal` is set when the process was killed by a signal (for example the timeout's SIGKILL). */
-export type PdfToolResult = { code: number; stdout: string; stderr: string; signal?: string };
+export type { PdfToolResult };
 
 /** The two external tools a plain PDF render needs, injectable for tests. */
 export type PdfRenderTools = {
@@ -16,7 +12,7 @@ export type PdfRenderTools = {
 /**
  * Locate LibreOffice and pdftotext in their usual install paths
  * (`SAFE_DOCX_SOFFICE_BIN` overrides soffice) and run them with a 60-second
- * SIGKILL timeout and a 16 MiB output buffer.
+ * time limit and a 16 MiB output buffer.
  */
 export function defaultPdfRenderTools(): PdfRenderTools {
   const candidates: Record<'soffice' | 'pdftotext', string[]> = {
@@ -27,22 +23,7 @@ export function defaultPdfRenderTools(): PdfRenderTools {
     resolve(name) {
       return candidates[name].find((candidate) => candidate.length > 0 && existsSync(candidate)) ?? null;
     },
-    async run(command, args) {
-      try {
-        const result = await execFileAsync(command, args, { timeout: 60_000, killSignal: 'SIGKILL', maxBuffer: 16 * 1024 * 1024 });
-        return { code: 0, stdout: String(result.stdout ?? ''), stderr: String(result.stderr ?? '') };
-      } catch (error) {
-        const failure = error as { code?: number; signal?: string | null; stdout?: unknown; stderr?: unknown; message?: string };
-        return {
-          code: typeof failure.code === 'number' ? failure.code : 1,
-          stdout: String(failure.stdout ?? ''),
-          // Only a spawn failure (ENOENT, EACCES: no exit code, no signal) falls back to Node's message; an exit or
-          // signal failure's message is "Command failed: <full command line>", which would hide the real output.
-          stderr: String(failure.stderr || (typeof failure.code !== 'number' && !failure.signal ? failure.message ?? '' : '')),
-          ...(failure.signal ? { signal: failure.signal } : {}),
-        };
-      }
-    },
+    run: (command, args) => runWithLimit(command, args),
   };
 }
 
