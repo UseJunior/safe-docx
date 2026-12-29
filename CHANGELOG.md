@@ -57,30 +57,6 @@
   makes an edit and checks that Reject All and Accept All read back correctly,
   and what they need. You no longer have to install `@usejunior/docx-core`
   for this. (#1982)
-- `docx-markdoc compile` writes each edit as tracked changes itself. It no
-  longer compares the whole source with the whole result, except for a new
-  table column. A redline can look different:
-  - a replaced phrase is one deletion and one insertion more often, and an
-    unchanged tab or space next to a change stays;
-  - new table rows stand where the file puts them, also next to a deleted row;
-  - deleting a paragraph that Word needs, such as the only one in a header or
-    the one after the last table, empties it. Before, compile stopped with an
-    error that did not say why (#2069);
-  - deleting one of two table rows with the same text deletes the right one
-    when they hold content controls. Before, compile refused.
-- `@usejunior/docx-core`: `DocxDocument.deleteParagraph` deletes a paragraph,
-  tracked or not. `formatTextAtRange`, `formatStoryTextAtRange` and
-  `deleteStoryParagraph` take a revision context. With `partFormatting: 'new'`,
-  replacement text carries no record of a formatting change. Deleting a header or
-  footer paragraph keeps a bookmark that goes on outside it. (#1957)
-- Accept All removes a bookmark with the deleted paragraph that holds it, also
-  when a comment or permission range marks the paragraph. Before, an empty
-  bookmark stayed behind in the next paragraph. (#1957)
-- `@usejunior/safe-docx/edit` is a new entry for editing a document from code
-  with tracked changes. It exports `DocxDocument`, `applyCheckedEdit`, which
-  makes an edit and checks that Reject All and Accept All read back correctly,
-  and what they need. You no longer have to install `@usejunior/docx-core`
-  for this. (#1982)
 - `replaceText`, `replaceTextAtRange`, `formatTextAtRange`, `insertParagraph`
   and `deleteParagraph` in `@usejunior/docx-core` take a `part`: the body, a
   header or footer, or a footnote. Text in a footnote can now be replaced,
