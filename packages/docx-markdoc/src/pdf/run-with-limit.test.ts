@@ -3,7 +3,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { runWithLimit } from './tools.js';
+import { runWithLimit } from './run-with-limit.js';
 
 /** Long enough for a stand-in program to install its signal handler on a busy machine. */
 const LIMIT_MS = 3_000;
@@ -48,9 +48,9 @@ describe('runWithLimit', () => {
 
   test('does not claim to have stopped a launcher that had already exited', async () => {
     const pidFile = path.join(dir, 'stray.pid');
-    const verdict = await runWithLimit(stub(`sleep 60 & echo $! > "${pidFile}"`), [], LIMIT_MS, 20_000);
+    const verdict = await runWithLimit(stub(`echo warning >&2; sleep 60 & echo $! > "${pidFile}"`), [], LIMIT_MS, 20_000);
     process.kill(Number(readFileSync(pidFile, 'utf8')), 'SIGKILL');
-    expect(verdict).toEqual({ code: 1, stdout: '', stderr: 'output still open after 3 seconds' });
+    expect(verdict).toEqual({ code: 1, stdout: '', stderr: 'warning\noutput still open after 3 seconds\n' });
   }, 50_000);
 
   test('reports normal endings as before', async () => {
