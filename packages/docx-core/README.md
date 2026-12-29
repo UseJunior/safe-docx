@@ -65,6 +65,19 @@ Versions are not counts of tool calls or transactional commit IDs: an operation
 can advance the version more than once, and a failed operation can conservatively
 invalidate a view. Compare versions only within the same loaded document.
 
+## Editing a header, footer or footnote
+
+`replaceText`, `replaceTextAtRange`, `formatTextAtRange`, `insertParagraph` and `deleteParagraph` edit the body unless `part` names another part. Each is written as a tracked change when a revision context is given.
+
+```ts
+const header = { kind: 'headerFooter', partPath: 'word/header1.xml' } as const;
+await document.insertParagraphBookmarks('session', header); // gives each paragraph an id
+const [title] = await document.getPartParagraphs(header);
+await document.replaceText({ part: header, targetParagraphId: title!.id!, findText: 'Draft', replaceText: 'Final' }, tracking);
+```
+
+`await` an edit that names a part: the part is read first, and the edit is done when the promise resolves. An edit of the body is done on return. `getSelectedHeaderFooterPartPaths()` lists the headers and footers in use. For a footnote, use `{ kind: 'footnote', noteId }`. An edit that would remove a footnote's number, or move it off the note's first line, is refused; `deleteFootnote` deletes the note. In a header, footer or footnote, so is an edit in a table cell that continues a vertical merge, because Word does not show that cell.
+
 ## Bounded table-row editing
 
 `DocxDocument.insertTableRow(...)` and `deleteTableRow(...)` edit existing body-level tables in clean or tracked mode. By default they accept only rectangular, unmerged tables with direct rows and cells; the experimental `mergeAware: true` option also admits validated horizontal `gridSpan` rows. Vertical merges, row offsets, nested tables, wrapped topology, table-property exceptions, and topology revisions still fail with a typed `SafeDocxError.detail`. Insertions return fresh paragraph anchors for chaining, and accept/reject resolve the emitted row revisions in body and supported side-story parts. For tracked edits, callers must seed `RevisionContext.idState` above existing package revision IDs; the MCP session layer performs that scan automatically.

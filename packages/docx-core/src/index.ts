@@ -122,11 +122,19 @@ export {
 } from './primitives/custom_xml_range_revisions.js';
 export {
   DocxDocument,
+  type BodyPart,
   type ConvertCommentsToFootnotesOptions,
   type ConvertCommentsToFootnotesReport,
   type ConvertedCommentFootnote,
+  type DocumentPart,
+  type FormatTextAtRangeParams,
+  type InsertParagraphParams,
+  type InsertParagraphResult,
   type NormalizationResult,
   type ParagraphRef,
+  type ReplaceTextAtRangeParams,
+  type ReplaceTextParams,
+  type StoredPart,
   type StoryParagraphTableContext,
 } from './primitives/document.js';
 export {

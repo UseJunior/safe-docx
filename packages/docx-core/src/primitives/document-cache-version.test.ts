@@ -112,44 +112,6 @@ describe('document mutation versions', () => {
     }
   }
 
-  test('temporary reads isolate their view and restore the body cache on success and failure', async () => {
-    const doc = await DocxDocument.load(await buildDocxFromBodyXml(paragraphWithText('body')));
-    doc.insertParagraphBookmarks('body');
-    const storyDoc = await DocxDocument.load(await buildDocxFromBodyXml(paragraphWithText('story')));
-    storyDoc.insertParagraphBookmarks('story');
-    const story = storyDoc.getDocumentXmlClone();
-    const first = doc.buildDocumentView();
-    const before = doc.getMutationVersion();
-    // Exercise the synchronous seam with a read callback, including its finally path.
-    for (const fails of [false, true]) {
-      const read = (): void => doc['withTemporaryDocumentXml'](story, () => {
-        expect(doc.buildDocumentView().nodes[0]!.clean_text).toBe('story');
-        expect(doc.getMutationVersion()).toBe(before);
-        if (fails) throw new Error('injected read failure');
-      });
-      if (fails) expect(read).toThrow('injected read failure');
-      else read();
-      expect(doc.buildDocumentView().nodes).toBe(first.nodes);
-      expect(doc.getMutationVersion()).toBe(before);
-    }
-  });
-
-  test('temporary mutation followed by failure never decreases observable history', async () => {
-    const doc = await DocxDocument.load(await buildDocxFromBodyXml(paragraphWithText('body')));
-    doc.insertParagraphBookmarks('body');
-    const first = doc.buildDocumentView();
-    let observed = doc.getMutationVersion();
-    expect(() => doc['withTemporaryDocumentXml'](doc.getDocumentXmlClone(), () => {
-      doc.markMutated();
-      observed = doc.getMutationVersion();
-      doc.buildDocumentView();
-      throw new Error('injected mutation failure');
-    })).toThrow('injected mutation failure');
-    expect(doc.getMutationVersion()).toBe(observed);
-    expect(doc.buildDocumentView().nodes).not.toBe(first.nodes);
-    expect(doc.buildDocumentView().nodes[0]!.clean_text).toBe('body');
-  });
-
   test('selected story writes advance history and reads preserve the body cache', async () => {
     const partPath = 'word/header1.xml';
     const doc = await DocxDocument.load(await buildDocxWithAncillaryParts({
@@ -185,6 +147,12 @@ describe('document mutation versions', () => {
       expect(doc.buildDocumentView().nodes[0]!.clean_text).toBe('body');
     }
     const saved = (await doc.toBuffer()).buffer;
+    const first = doc.buildDocumentView();
+    before = doc.getMutationVersion();
+    await expect(doc.replaceStoryText({ partPath, targetParagraphId: id, findText: 'absent', replaceText: 'x' })).rejects.toThrow(/not found/);
+    expect(doc.getMutationVersion()).toBe(before);
+    expect(doc.buildDocumentView().nodes).toBe(first.nodes);
+    expect(await readZipText((await doc.toBuffer()).buffer, partPath)).toBe(await readZipText(saved, partPath));
     expect(await readZipText(saved, partPath)).toContain('inserted');
     expect(await readZipText(saved, partPath)).not.toContain('ranged');
   });

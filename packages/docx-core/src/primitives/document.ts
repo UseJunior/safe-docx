@@ -19,6 +19,7 @@ import {
   type SetHeaderFooterResult,
 } from './header_footer.js';
 import { maybeCaptureEmittedDocumentXml } from './schema-corpus-capture.js';
+import { SafeDocxError } from './errors.js';
 import { OOXML, W } from './namespaces.js';
 import { assertTransitionalWordprocessingML } from './conformance.js';
 import { createWmlElement, isW, getDirectChildrenByName } from './dom-helpers.js';
@@ -30,10 +31,10 @@ import {
   getParagraphBookmarkId,
   getW14ParaId,
   insertSingleParagraphBookmark,
+  isSessionBookmarkName,
   type BookmarkReservation,
 } from './bookmarks.js';
 import { assertOutsideDataBoundControl } from './bound_content_control.js';
-import { canSafelyRemoveEmptyParagraph } from './paragraph_structure.js';
 import { assertParagraphAcceptsReference } from './text_only_control.js';
 import { deleteWholeParagraph, formatParagraphTextRange, getParagraphRuns, getParagraphText, replaceParagraphTextRange, type ReplacementControls, type ReplacementPart, type TextRangeRunFormat } from './text.js';
 import {
@@ -170,6 +171,8 @@ import {
   addFootnote as addFootnoteImpl,
   updateFootnoteText as updateFootnoteTextImpl,
   deleteFootnote as deleteFootnoteImpl,
+  findFootnoteById,
+  isReservedFootnote,
   type Footnote,
   type AddFootnoteResult,
   type FootnoteNotePresentation,
@@ -398,40 +401,6 @@ function storyParagraphTableContext(paragraph: Element): StoryParagraphTableCont
   };
 }
 
-function assertStoryParagraphMutationSafe(
-  paragraph: Element,
-  operation: 'replace' | 'insert' | 'delete',
-  styleSource?: Element,
-): void {
-  const parent = paragraph.parentElement;
-  const root = paragraph.ownerDocument.documentElement;
-  const cell = nearestWordAncestor(paragraph, W.tc);
-  if (parent !== root && parent !== cell) {
-    throw new Error('Story paragraph must be a direct child of the story root or table cell');
-  }
-  const context = storyParagraphTableContext(paragraph);
-  if (context.verticalMergeContinuation) {
-    throw new Error('Story paragraph mutation in a vertical-merge continuation cell is unsupported');
-  }
-  const table = cell ? nearestWordAncestor(cell, W.tbl) : null;
-  if (table && nearestWordAncestor(table, W.tc)) {
-    throw new Error('Story paragraph mutation inside a nested table is unsupported');
-  }
-  if (operation === 'insert' && styleSource) {
-    const styleCell = nearestWordAncestor(styleSource, W.tc);
-    if (styleCell !== cell) throw new Error('Story paragraph style source must be in the anchor table cell');
-  }
-  if (operation !== 'delete' || !cell) return;
-
-  const remainingBlocks = Array.from(cell.childNodes).filter((child): child is Element =>
-    child.nodeType === 1
-    && child !== paragraph
-    && ['p', 'tbl', 'sdt', 'customXml', 'altChunk'].includes((child as Element).localName));
-  if (remainingBlocks.at(-1)?.localName !== W.p) {
-    throw new Error('Story paragraph deletion would leave a table cell without a trailing paragraph');
-  }
-}
-
 function collectNamedBookmarkIds(doc: Document): Set<string> {
   const ids = new Set<string>();
   const starts = doc.getElementsByTagNameNS(OOXML.W_NS, W.bookmarkStart);
@@ -442,6 +411,70 @@ function collectNamedBookmarkIds(doc: Document): Set<string> {
     if (name && id) ids.add(id);
   }
   return ids;
+}
+
+/** The document body, which an edit addresses when it names no part. */
+export type BodyPart = { kind: 'body' };
+/** One header or footer, by package path, or one footnote, by its id. */
+export type StoredPart = { kind: 'headerFooter'; partPath: string } | { kind: 'footnote'; noteId: number };
+/** The part of the document that an edit addresses (#1960). */
+export type DocumentPart = BodyPart | StoredPart;
+
+/** The parsed XML of an addressed part. `note` limits the edit to one footnote. */
+type PartScope = { doc: Document; name: string | null; note: Element | null };
+
+export type ReplaceTextParams = ReplacementControls & { targetParagraphId: string; findText: string; replaceText: string | ReplacementPart[] };
+export type ReplaceTextAtRangeParams = ReplacementControls & { targetParagraphId: string; start: number; end: number; replaceText: string | ReplacementPart[] };
+export type FormatTextAtRangeParams = { targetParagraphId: string; start: number; end: number; format: TextRangeRunFormat };
+export type InsertParagraphParams = {
+  positionalAnchorNodeId: string;
+  relativePosition: 'BEFORE' | 'AFTER';
+  newText: string;
+  newParagraphId?: string;
+  styleSourceId?: string;
+  /** Unique visible text in the formatting source whose run properties are cloned. */
+  runStyleSourceText?: string;
+};
+export type InsertParagraphResult = { newParagraphId: string; newParagraphIds: string[]; styleSourceFallback?: boolean };
+
+function findInScope(scope: PartScope, paragraphId: string): Element | null {
+  const paragraph = findParagraphByBookmarkId(scope.doc, paragraphId);
+  if (!scope.note) return paragraph;
+  let node: Node | null = paragraph;
+  while (node && node !== scope.note) node = node.parentNode;
+  return node ? paragraph : null;
+}
+
+function requireInScope(scope: PartScope, paragraphId: string, what = 'Paragraph'): Element {
+  const paragraph = findInScope(scope, paragraphId);
+  if (!paragraph) throw new Error(`${what} not found${scope.name ? ` in ${scope.name}` : ''}: ${paragraphId}`);
+  if (scope.name) assertCellIsShown(paragraph);
+  return paragraph;
+}
+
+const noteMarks = (element: Element): number => element.getElementsByTagNameNS(OOXML.W_NS, 'footnoteRef').length;
+const holdsNoteMark = (element: Element): boolean => noteMarks(element) > 0;
+
+/** Word shows nothing of a cell that continues a vertical merge, so an edit there would go unseen. */
+function assertCellIsShown(paragraph: Element): void {
+  for (let node: Element | null = paragraph; node; node = nearestWordAncestor(node, W.tc)) {
+    if (storyParagraphTableContext(node).verticalMergeContinuation) {
+      throw new SafeDocxError('UNSUPPORTED_EDIT', 'The paragraph is in a table cell that continues a vertical merge, which Word does not show.',
+        'Edit the first cell of the merge instead.');
+    }
+  }
+}
+
+/** Remove the id that SafeDocx gave a paragraph, once the paragraph is gone. */
+function removeSessionBookmark(doc: Document, name: string): void {
+  if (!isSessionBookmarkName(name)) return;
+  const attribute = (element: Element, local: string) =>
+    element.getAttributeNS(OOXML.W_NS, local) ?? element.getAttribute(`w:${local}`);
+  const start = Array.from(doc.getElementsByTagNameNS(OOXML.W_NS, W.bookmarkStart)).find((item) => attribute(item, 'name') === name);
+  if (!start) return;
+  const end = Array.from(doc.getElementsByTagNameNS(OOXML.W_NS, W.bookmarkEnd)).find((item) => attribute(item, 'id') === attribute(start, 'id'));
+  start.parentNode?.removeChild(start);
+  end?.parentNode?.removeChild(end);
 }
 
 export class DocxDocument {
@@ -488,6 +521,7 @@ export class DocxDocument {
    * bytes of a part no edit changed.
    */
   private storyOriginalTexts = new Map<string, string>();
+  private lastPartEdit: Promise<unknown> = Promise.resolve();
   /** Header/footer relationships setHeaderFooter created in this session. */
   private createdHeaderFooterRelationshipIds = new Set<string>();
 
@@ -741,26 +775,55 @@ export class DocxDocument {
     return parseXml(xml);
   }
 
-  private withTemporaryDocumentXml<T>(
-    story: Document,
-    mutation: () => T,
-    bookmarkReservation?: BookmarkReservation,
-  ): T {
-    const bodyDocument = this.documentXml;
-    const viewCache = this.documentViewCache;
-    const previousReservation = this.paragraphBookmarkReservation;
-    this.documentXml = story;
-    // A body view must never be served while traversing a different DOM.
-    this.documentViewCache = null;
-    this.paragraphBookmarkReservation = bookmarkReservation;
-    try {
-      return mutation();
-    } finally {
-      this.documentXml = bodyDocument;
-      // Restore body-only state, never the document-wide mutation history.
-      this.documentViewCache = viewCache?.version === this.mutationVersion ? viewCache : null;
-      this.paragraphBookmarkReservation = previousReservation;
+  private async storedPart(part: StoredPart): Promise<PartScope & { partPath: string }> {
+    if (part.kind === 'headerFooter') {
+      return { doc: await this.selectedStoryDocument(part.partPath), name: part.partPath, note: null, partPath: part.partPath };
     }
+    if (part.kind !== 'footnote') throw new SafeDocxError('INVALID_ARGUMENT', `Unknown document part: ${JSON.stringify(part)}`);
+    const partPath = this.partPaths.footnotes;
+    const xml = await this.zip.readTextOrNull(partPath);
+    const doc = xml ? parseXml(xml) : null;
+    const note = doc ? findFootnoteById(doc, part.noteId) : null;
+    if (!doc || !note) throw new Error(`Footnote ID ${part.noteId} not found`);
+    if (isReservedFootnote(note)) throw new Error(`Cannot edit reserved footnote ID ${part.noteId}`);
+    return { doc, name: `footnote ${part.noteId}`, note, partPath };
+  }
+
+  /** Each edit reads its part, changes it and writes it, so one waits for the edit before it. */
+  private inPartOrder<T>(edit: () => Promise<T>): Promise<T> {
+    const result = this.lastPartEdit.then(edit);
+    this.lastPartEdit = result.catch(() => undefined);
+    return result;
+  }
+
+  private writeStoredPart(partPath: string, doc: Document): void {
+    this.zip.writeText(partPath, serializeXml(doc));
+    if (partPath === this.partPaths.footnotes) this.footnotesXml = doc;
+    this.markMutated();
+  }
+
+  /**
+   * Run one edit on the part that its address names. The body is parsed already,
+   * so its edit is done on return. Another part is read first: the edit is done
+   * when the promise resolves, and a failed edit leaves the part as it was.
+   */
+  private editPart<T>(part: DocumentPart | undefined, edit: (scope: PartScope) => T): T | Promise<T> {
+    if (part && part.kind !== 'body') {
+      return this.inPartOrder(async () => {
+        const scope = await this.storedPart(part);
+        const marks = scope.note ? noteMarks(scope.note) : 0;
+        const result = edit(scope);
+        if (scope.note && noteMarks(scope.note) < marks) {
+          throw new SafeDocxError('UNSUPPORTED_EDIT', `The edit would remove the number of ${scope.name}, which has to stay.`,
+            'Edit the text before the number and the text after it separately.');
+        }
+        this.writeStoredPart(scope.partPath, scope.doc);
+        return result;
+      });
+    }
+    const result = edit({ doc: this.documentXml, name: null, note: null });
+    this.markMutated();
+    return result;
   }
 
   async getStoryParagraphTextById(partPath: string, bookmarkId: string): Promise<string | null> {
@@ -778,18 +841,7 @@ export class DocxDocument {
     partPath: string,
     attachmentId: string,
   ): Promise<{ paragraphCount: number }> {
-    const story = await this.selectedStoryDocument(partPath);
-    const reservation = this.paragraphBookmarkReservation;
-    const result = insertParagraphBookmarks(story, attachmentId, reservation);
-    if (result.indexedParagraphs > 0) {
-      if (!this.storyOriginalTexts.has(partPath)) {
-        const original = await this.zip.readTextOrNull(partPath);
-        if (original !== null) this.storyOriginalTexts.set(partPath, original);
-      }
-      this.zip.writeText(partPath, serializeXml(story));
-      this.markMutated();
-    }
-    return { paragraphCount: result.indexedParagraphs };
+    return this.insertParagraphBookmarks(attachmentId, { kind: 'headerFooter', partPath });
   }
 
   async validateStoryParagraphTableCell(
@@ -802,133 +854,29 @@ export class DocxDocument {
     return storyParagraphTableContext(paragraph);
   }
 
-  /** Replace a range of header or footer text; tracked when a revision context is given. */
-  async replaceStoryTextAtRange(params: Pick<ReplacementControls, 'partFormatting'> & {
-    partPath: string;
-    targetParagraphId: string;
-    start: number;
-    end: number;
-    replaceText: string | ReplacementPart[];
-  }, ctx?: RevisionContext): Promise<void> {
-    const story = await this.selectedStoryDocument(params.partPath);
-    const paragraph = findParagraphByBookmarkId(story, params.targetParagraphId);
-    if (!paragraph) throw new Error(`Paragraph not found in ${params.partPath}: ${params.targetParagraphId}`);
-    assertStoryParagraphMutationSafe(paragraph, 'replace');
-    // With a revision context the range is written as w:del/w:ins in the
-    // story part (#1051); without one it is an intended-clean edit.
-    replaceParagraphTextRange(paragraph, params.start, params.end, params.replaceText, ctx, { partFormatting: params.partFormatting });
-    this.zip.writeText(params.partPath, serializeXml(story));
-    this.markMutated();
+  /** {@link replaceTextAtRange} for a header or footer. */
+  async replaceStoryTextAtRange({ partPath, ...params }: ReplaceTextAtRangeParams & { partPath: string }, ctx?: RevisionContext): Promise<void> {
+    await this.replaceTextAtRange({ ...params, part: { kind: 'headerFooter', partPath } }, ctx);
   }
 
-  /** Mutate intended-clean story text; comparison is responsible for tracked output. */
-  async replaceStoryText(params: {
-    partPath: string;
-    targetParagraphId: string;
-    findText: string;
-    replaceText: string | ReplacementPart[];
-  }): Promise<void> {
-    const story = await this.selectedStoryDocument(params.partPath);
-    const paragraph = findParagraphByBookmarkId(story, params.targetParagraphId);
-    if (!paragraph) throw new Error(`Paragraph not found in ${params.partPath}: ${params.targetParagraphId}`);
-    assertStoryParagraphMutationSafe(paragraph, 'replace');
-    const match = findUniqueSubstringMatch(getParagraphText(paragraph), params.findText);
-    if (match.status === 'not_found') {
-      throw new Error(`Text not found in paragraph ${params.targetParagraphId}`);
-    }
-    if (match.status === 'multiple') {
-      throw new Error(
-        `Multiple matches (${match.matchCount}) found in paragraph ${params.targetParagraphId} using ${match.mode} matching`,
-      );
-    }
-    replaceParagraphTextRange(paragraph, match.start, match.end, params.replaceText);
-    this.zip.writeText(params.partPath, serializeXml(story));
-    this.markMutated();
+  /** {@link replaceText} for a header or footer. */
+  async replaceStoryText({ partPath, ...params }: ReplaceTextParams & { partPath: string }, ctx?: RevisionContext): Promise<void> {
+    await this.replaceText({ ...params, part: { kind: 'headerFooter', partPath } }, ctx);
   }
 
-  /**
-   * Apply a bounded run-format edit in one selected physical story paragraph.
-   *
-   * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.28
-   * @see #1034
-   */
-  async formatStoryTextAtRange(params: {
-    partPath: string;
-    targetParagraphId: string;
-    start: number;
-    end: number;
-    format: TextRangeRunFormat;
-  }, ctx?: RevisionContext): Promise<void> {
-    const story = await this.selectedStoryDocument(params.partPath);
-    const paragraph = findParagraphByBookmarkId(story, params.targetParagraphId);
-    if (!paragraph) throw new Error(`Paragraph not found in ${params.partPath}: ${params.targetParagraphId}`);
-    assertStoryParagraphMutationSafe(paragraph, 'replace');
-    formatParagraphTextRange(paragraph, params.start, params.end, params.format, ctx);
-    this.zip.writeText(params.partPath, serializeXml(story));
-    this.markMutated();
+  /** {@link formatTextAtRange} for a header or footer. */
+  async formatStoryTextAtRange({ partPath, ...params }: FormatTextAtRangeParams & { partPath: string }, ctx?: RevisionContext): Promise<void> {
+    await this.formatTextAtRange({ ...params, part: { kind: 'headerFooter', partPath } }, ctx);
   }
 
-  async insertStoryParagraph(params: {
-    partPath: string;
-    positionalAnchorNodeId: string;
-    relativePosition: 'BEFORE' | 'AFTER';
-    newText: string;
-    styleSourceId?: string;
-    runStyleSourceText?: string;
-  }, ctx?: RevisionContext): Promise<{ newParagraphId: string; newParagraphIds: string[]; styleSourceFallback?: boolean }> {
-    const story = await this.selectedStoryDocument(params.partPath);
-    const anchor = findParagraphByBookmarkId(story, params.positionalAnchorNodeId);
-    if (!anchor) throw new Error(`Anchor paragraph not found in ${params.partPath}: ${params.positionalAnchorNodeId}`);
-    const styleSource = params.styleSourceId
-      ? findParagraphByBookmarkId(story, params.styleSourceId)
-      : anchor;
-    if (params.styleSourceId && !styleSource) {
-      throw new Error(`Style source paragraph not found in ${params.partPath}: ${params.styleSourceId}`);
-    }
-    assertStoryParagraphMutationSafe(anchor, 'insert', styleSource ?? undefined);
-    const bookmarkReservation = this.paragraphBookmarkReservation;
-    const result = this.withTemporaryDocumentXml(story, () => this.insertParagraph({
-      positionalAnchorNodeId: params.positionalAnchorNodeId,
-      relativePosition: params.relativePosition,
-      newText: params.newText,
-      styleSourceId: params.styleSourceId,
-      runStyleSourceText: params.runStyleSourceText,
-    }, ctx), bookmarkReservation);
-    this.zip.writeText(params.partPath, serializeXml(story));
-    return result;
+  /** {@link insertParagraph} for a header or footer. */
+  async insertStoryParagraph({ partPath, ...params }: InsertParagraphParams & { partPath: string }, ctx?: RevisionContext): Promise<InsertParagraphResult> {
+    return this.insertParagraph({ ...params, part: { kind: 'headerFooter', partPath } }, ctx);
   }
 
-  /**
-   * Delete a paragraph of a header or footer; tracked when a revision context
-   * is given. A paragraph that has to stay is emptied instead.
-   */
-  async deleteStoryParagraph(partPath: string, paragraphId: string, ctx?: RevisionContext): Promise<void> {
-    const story = await this.selectedStoryDocument(partPath);
-    const paragraph = findParagraphByBookmarkId(story, paragraphId);
-    if (!paragraph) throw new Error(`Paragraph not found in ${partPath}: ${paragraphId}`);
-    assertStoryParagraphMutationSafe(paragraph, 'delete');
-    if (ctx || !canSafelyRemoveEmptyParagraph(paragraph)) {
-      deleteWholeParagraph(paragraph, ctx);
-      this.zip.writeText(partPath, serializeXml(story));
-      this.markMutated();
-      return;
-    }
-    const bookmarkStart = Array.from(story.getElementsByTagNameNS(OOXML.W_NS, W.bookmarkStart))
-      .find((start) => (
-        start.getAttributeNS(OOXML.W_NS, 'name') ?? start.getAttribute('w:name')
-      ) === paragraphId);
-    const bookmarkNumericId = bookmarkStart?.getAttributeNS(OOXML.W_NS, 'id')
-      ?? bookmarkStart?.getAttribute('w:id');
-    const bookmarkEnd = bookmarkNumericId
-      ? Array.from(story.getElementsByTagNameNS(OOXML.W_NS, W.bookmarkEnd)).find((end) => (
-        end.getAttributeNS(OOXML.W_NS, 'id') ?? end.getAttribute('w:id')
-      ) === bookmarkNumericId)
-      : undefined;
-    deleteWholeParagraph(paragraph);
-    bookmarkStart?.parentNode?.removeChild(bookmarkStart);
-    bookmarkEnd?.parentNode?.removeChild(bookmarkEnd);
-    this.zip.writeText(partPath, serializeXml(story));
-    this.markMutated();
+  /** {@link deleteParagraph} for a header or footer. */
+  async deleteStoryParagraph(partPath: string, paragraphId: string, ctx?: RevisionContext): Promise<'removed' | 'emptied'> {
+    return this.deleteParagraph({ targetParagraphId: paragraphId, part: { kind: 'headerFooter', partPath } }, ctx);
   }
 
   insertTableRow(params: InsertTableRowParams, ctx?: RevisionContext): InsertTableRowResult {
@@ -976,7 +924,12 @@ export class DocxDocument {
     return result;
   }
 
-  insertParagraphBookmarks(attachmentId: string): { paragraphCount: number } {
+  /** Give every paragraph of a part an id. For a footnote, that is every footnote in the document. */
+  insertParagraphBookmarks(attachmentId: string, part: StoredPart): Promise<{ paragraphCount: number }>;
+  insertParagraphBookmarks(attachmentId: string, part: DocumentPart): { paragraphCount: number } | Promise<{ paragraphCount: number }>;
+  insertParagraphBookmarks(attachmentId: string, part?: BodyPart): { paragraphCount: number };
+  insertParagraphBookmarks(attachmentId: string, part?: DocumentPart): { paragraphCount: number } | Promise<{ paragraphCount: number }> {
+    if (part && part.kind !== 'body') return this.inPartOrder(() => this.insertStoredPartBookmarks(attachmentId, part));
     const res = insertParagraphBookmarks(
       this.documentXml,
       attachmentId,
@@ -984,6 +937,26 @@ export class DocxDocument {
     );
     if (res.indexedParagraphs > 0) this.markMutated();
     return { paragraphCount: res.indexedParagraphs };
+  }
+
+  private async insertStoredPartBookmarks(attachmentId: string, part: StoredPart): Promise<{ paragraphCount: number }> {
+    const { doc, partPath } = await this.storedPart(part);
+    const original = await this.zip.readText(partPath);
+    const { indexedParagraphs } = insertParagraphBookmarks(doc, attachmentId, this.paragraphBookmarkReservation);
+    if (indexedParagraphs > 0) {
+      if (!this.storyOriginalTexts.has(partPath)) this.storyOriginalTexts.set(partPath, original);
+      this.writeStoredPart(partPath, doc);
+    }
+    return { paragraphCount: indexedParagraphs };
+  }
+
+  /** Paragraphs of a header, footer or footnote in document order, with their ids once they have them. */
+  async getPartParagraphs(part: StoredPart): Promise<Array<{ id: string | null; text: string }>> {
+    const { doc, note } = await this.storedPart(part);
+    return Array.from((note ?? doc).getElementsByTagNameNS(OOXML.W_NS, W.p)).map((p) => ({
+      id: getParagraphBookmarkId(p),
+      text: getParagraphText(p),
+    }));
   }
 
   /**
@@ -1411,28 +1384,38 @@ export class DocxDocument {
     return { nodes, styles };
   }
 
-  /** Replace text found once in a paragraph; tracked when a revision context is given. */
-  replaceText(params: ReplacementControls & { targetParagraphId: string; findText: string; replaceText: string | ReplacementPart[] }, ctx?: RevisionContext): void {
+  /**
+   * Replace text found once in a paragraph; tracked when a revision context is given.
+   * `part` names a header, footer or footnote; the edit is then done when the
+   * returned promise resolves.
+   */
+  replaceText(params: ReplaceTextParams & { part: StoredPart }, ctx?: RevisionContext): Promise<void>;
+  replaceText(params: ReplaceTextParams & { part: DocumentPart }, ctx?: RevisionContext): void | Promise<void>;
+  replaceText(params: ReplaceTextParams & { part?: BodyPart }, ctx?: RevisionContext): void;
+  replaceText(params: ReplaceTextParams & { part?: DocumentPart }, ctx?: RevisionContext): void | Promise<void> {
     const { targetParagraphId, findText, replaceText } = params;
-    const p = findParagraphByBookmarkId(this.documentXml, targetParagraphId);
-    if (!p) throw new Error(`Paragraph not found: ${targetParagraphId}`);
-    const full = getParagraphText(p);
-    const match = findUniqueSubstringMatch(full, findText);
-    if (match.status === 'not_found') {
-      throw new Error(`Text not found in paragraph ${targetParagraphId}`);
-    }
-    if (match.status === 'multiple') {
-      throw new Error(
-        `Multiple matches (${match.matchCount}) found in paragraph ${targetParagraphId} using ${match.mode} matching`,
-      );
-    }
-    replaceParagraphTextRange(p, match.start, match.end, replaceText, ctx, {
-      formattingMode: params.formattingMode,
-      preserveReferences: params.preserveReferences,
-      partFormatting: params.partFormatting,
+    return this.editPart(params.part, (scope) => {
+      const p = requireInScope(scope, targetParagraphId);
+      const match = findUniqueSubstringMatch(getParagraphText(p), findText);
+      if (match.status === 'not_found') {
+        throw new Error(`Text not found in paragraph ${targetParagraphId}`);
+      }
+      if (match.status === 'multiple') {
+        throw new Error(
+          `Multiple matches (${match.matchCount}) found in paragraph ${targetParagraphId} using ${match.mode} matching`,
+        );
+      }
+      this.replaceRange(p, match.start, match.end, replaceText, params, ctx);
+    });
+  }
+
+  private replaceRange(p: Element, start: number, end: number, replaceText: string | ReplacementPart[], controls: ReplacementControls, ctx?: RevisionContext): void {
+    replaceParagraphTextRange(p, start, end, replaceText, ctx, {
+      formattingMode: controls.formattingMode,
+      preserveReferences: controls.preserveReferences,
+      partFormatting: controls.partFormatting,
       paragraphIsNumbered: this.isParagraphNumbered(p),
     });
-    this.markMutated();
   }
 
   /**
@@ -1449,59 +1432,80 @@ export class DocxDocument {
    * Replace text at a known character range without re-searching.
    * Used by the range-trimming approach where the caller has already located the match.
    * With a revision context the range is written as `w:del` and `w:ins`.
+   * `part` names a header, footer or footnote; the edit is then done when the
+   * returned promise resolves.
    */
-  replaceTextAtRange(params: ReplacementControls & { targetParagraphId: string; start: number; end: number; replaceText: string | ReplacementPart[] }, ctx?: RevisionContext): void {
-    const { targetParagraphId, start, end, replaceText } = params;
-    const p = findParagraphByBookmarkId(this.documentXml, targetParagraphId);
-    if (!p) throw new Error(`Paragraph not found: ${targetParagraphId}`);
-    replaceParagraphTextRange(p, start, end, replaceText, ctx, {
-      formattingMode: params.formattingMode,
-      preserveReferences: params.preserveReferences,
-      partFormatting: params.partFormatting,
-      paragraphIsNumbered: this.isParagraphNumbered(p),
+  replaceTextAtRange(params: ReplaceTextAtRangeParams & { part: StoredPart }, ctx?: RevisionContext): Promise<void>;
+  replaceTextAtRange(params: ReplaceTextAtRangeParams & { part: DocumentPart }, ctx?: RevisionContext): void | Promise<void>;
+  replaceTextAtRange(params: ReplaceTextAtRangeParams & { part?: BodyPart }, ctx?: RevisionContext): void;
+  replaceTextAtRange(params: ReplaceTextAtRangeParams & { part?: DocumentPart }, ctx?: RevisionContext): void | Promise<void> {
+    return this.editPart(params.part, (scope) => {
+      this.replaceRange(requireInScope(scope, params.targetParagraphId), params.start, params.end, params.replaceText, params, ctx);
     });
-    this.markMutated();
   }
 
-  /** Change underline or highlight over a range; tracked when a revision context is given. */
-  formatTextAtRange(params: { targetParagraphId: string; start: number; end: number; format: TextRangeRunFormat }, ctx?: RevisionContext): void {
-    const paragraph = findParagraphByBookmarkId(this.documentXml, params.targetParagraphId);
-    if (!paragraph) throw new Error(`Paragraph not found: ${params.targetParagraphId}`);
-    formatParagraphTextRange(paragraph, params.start, params.end, params.format, ctx);
-    this.markMutated();
+  /**
+   * Change underline or highlight over a range; tracked when a revision context is given.
+   * `part` names a header, footer or footnote; the edit is then done when the
+   * returned promise resolves.
+   */
+  formatTextAtRange(params: FormatTextAtRangeParams & { part: StoredPart }, ctx?: RevisionContext): Promise<void>;
+  formatTextAtRange(params: FormatTextAtRangeParams & { part: DocumentPart }, ctx?: RevisionContext): void | Promise<void>;
+  formatTextAtRange(params: FormatTextAtRangeParams & { part?: BodyPart }, ctx?: RevisionContext): void;
+  formatTextAtRange(params: FormatTextAtRangeParams & { part?: DocumentPart }, ctx?: RevisionContext): void | Promise<void> {
+    return this.editPart(params.part, (scope) => {
+      formatParagraphTextRange(requireInScope(scope, params.targetParagraphId), params.start, params.end, params.format, ctx);
+    });
   }
 
   /**
    * Delete a paragraph and everything in it; tracked when a revision context is
    * given. A paragraph that has to stay is emptied instead, as the result says.
+   * `part` names a header, footer or footnote; the edit is then done when the
+   * returned promise resolves.
    */
-  deleteParagraph(params: { targetParagraphId: string }, ctx?: RevisionContext): 'removed' | 'emptied' {
-    const paragraph = findParagraphByBookmarkId(this.documentXml, params.targetParagraphId);
-    if (!paragraph) throw new Error(`Paragraph not found: ${params.targetParagraphId}`);
-    const outcome = deleteWholeParagraph(paragraph, ctx);
-    this.markMutated();
-    return outcome;
+  deleteParagraph(params: { targetParagraphId: string } & { part: StoredPart }, ctx?: RevisionContext): Promise<'removed' | 'emptied'>;
+  deleteParagraph(params: { targetParagraphId: string } & { part: DocumentPart }, ctx?: RevisionContext): 'removed' | 'emptied' | Promise<'removed' | 'emptied'>;
+  deleteParagraph(params: { targetParagraphId: string } & { part?: BodyPart }, ctx?: RevisionContext): 'removed' | 'emptied';
+  deleteParagraph(params: { targetParagraphId: string } & { part?: DocumentPart }, ctx?: RevisionContext): 'removed' | 'emptied' | Promise<'removed' | 'emptied'> {
+    return this.editPart(params.part, (scope) => {
+      const paragraph = requireInScope(scope, params.targetParagraphId);
+      if (scope.note && holdsNoteMark(paragraph)) {
+        throw new SafeDocxError('UNSUPPORTED_EDIT', `The paragraph holds the number of ${scope.name}, which has to stay.`,
+          'Use deleteFootnote to delete the note, or replaceText to change its text.');
+      }
+      const outcome = deleteWholeParagraph(paragraph, ctx);
+      if (!ctx && outcome === 'removed') removeSessionBookmark(scope.doc, params.targetParagraphId);
+      return outcome;
+    });
   }
 
-  insertParagraph(params: {
-    positionalAnchorNodeId: string;
-    relativePosition: 'BEFORE' | 'AFTER';
-    newText: string;
-    newParagraphId?: string;
-    styleSourceId?: string;
-    /** Unique visible text in the formatting source whose run properties are cloned. */
-    runStyleSourceText?: string;
-  }, ctx?: RevisionContext): { newParagraphId: string; newParagraphIds: string[]; styleSourceFallback?: boolean } {
-    const { positionalAnchorNodeId, relativePosition, newText, newParagraphId: _newParagraphId, styleSourceId, runStyleSourceText } = params;
-    const anchor = findParagraphByBookmarkId(this.documentXml, positionalAnchorNodeId);
-    if (!anchor) throw new Error(`Anchor paragraph not found: ${positionalAnchorNodeId}`);
-    const anchorP = anchor;
+  /**
+   * Insert one paragraph for each block of `newText` before or after another;
+   * tracked when a revision context is given.
+   * `part` names a header, footer or footnote; the edit is then done when the
+   * returned promise resolves.
+   */
+  insertParagraph(params: InsertParagraphParams & { part: StoredPart }, ctx?: RevisionContext): Promise<InsertParagraphResult>;
+  insertParagraph(params: InsertParagraphParams & { part: DocumentPart }, ctx?: RevisionContext): InsertParagraphResult | Promise<InsertParagraphResult>;
+  insertParagraph(params: InsertParagraphParams & { part?: BodyPart }, ctx?: RevisionContext): InsertParagraphResult;
+  insertParagraph(params: InsertParagraphParams & { part?: DocumentPart }, ctx?: RevisionContext): InsertParagraphResult | Promise<InsertParagraphResult> {
+    return this.editPart(params.part, (scope) => this.insertParagraphInScope(scope, params, ctx));
+  }
+
+  private insertParagraphInScope(scope: PartScope, params: InsertParagraphParams, ctx?: RevisionContext): InsertParagraphResult {
+    const { positionalAnchorNodeId, relativePosition, newText, styleSourceId, runStyleSourceText } = params;
+    const anchorP = requireInScope(scope, positionalAnchorNodeId, 'Anchor paragraph');
+    if (scope.note && relativePosition === 'BEFORE' && holdsNoteMark(anchorP)) {
+      throw new SafeDocxError('UNSUPPORTED_EDIT', `A paragraph above the number of ${scope.name} would move the number off the note's first line.`,
+        'Insert after the paragraph instead.');
+    }
 
     // Resolve style source paragraph (if provided).
     let styleSourceP: Element | null = null;
     let styleSourceFallback = false;
     if (styleSourceId) {
-      styleSourceP = findParagraphByBookmarkId(this.documentXml, styleSourceId);
+      styleSourceP = findInScope(scope, styleSourceId);
       if (!styleSourceP) {
         styleSourceFallback = true;
         // Fall back to anchor
@@ -1509,7 +1513,7 @@ export class DocxDocument {
     }
     const formattingSource = styleSourceP ?? anchorP;
 
-    const doc = this.documentXml;
+    const doc = scope.doc;
     const parent = anchorP.parentNode;
     if (!parent) throw new Error('Anchor paragraph has no parent');
     assertOutsideDataBoundControl(parent);
@@ -1754,7 +1758,8 @@ export class DocxDocument {
     }
     if (!templateRun) {
       const allRuns = Array.from(formattingSource.getElementsByTagNameNS(OOXML.W_NS, W.r));
-      templateRun = allRuns[0] ?? doc.createElementNS(OOXML.W_NS, 'w:r');
+      // The run of a footnote's number is raised; text in it would be too.
+      templateRun = allRuns.find((run) => !holdsNoteMark(run)) ?? doc.createElementNS(OOXML.W_NS, 'w:r');
     }
 
     const paragraphsToInsert = newText.replace(/\r\n/g, '\n').split(/\n{2,}/);
@@ -1789,8 +1794,7 @@ export class DocxDocument {
       insertedIds.push(id);
     }
 
-    this.markMutated();
-    const result: { newParagraphId: string; newParagraphIds: string[]; styleSourceFallback?: boolean } = {
+    const result: InsertParagraphResult = {
       newParagraphId: insertedIds[0]!,
       newParagraphIds: insertedIds,
     };
@@ -1871,11 +1875,7 @@ export class DocxDocument {
 
   /** Paragraphs of a selected header/footer part in document order, with their `_bk_*` ids. */
   async getStoryParagraphs(partPath: string): Promise<Array<{ id: string | null; text: string }>> {
-    const story = await this.selectedStoryDocument(partPath);
-    return Array.from(story.getElementsByTagNameNS(OOXML.W_NS, W.p)).map((p) => ({
-      id: getParagraphBookmarkId(p),
-      text: getParagraphText(p),
-    }));
+    return this.getPartParagraphs({ kind: 'headerFooter', partPath });
   }
 
   /** The selected header/footer part holding paragraph `bookmarkId`, or null. */

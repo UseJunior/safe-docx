@@ -14,9 +14,16 @@ export {
 } from '@usejunior/docx-core';
 
 export type {
+  BodyPart,
   CheckedEdit,
   DocumentEdit,
+  DocumentPart,
+  FormatTextAtRangeParams,
+  InsertParagraphParams,
+  InsertParagraphResult,
   ParagraphRef,
+  ReplaceTextAtRangeParams,
+  ReplaceTextParams,
   ReplacementControls,
   ReplacementPart,
   RevisionContext,
@@ -26,4 +33,5 @@ export type {
   RevisionFidelitySide,
   RevisionIdState,
   SafeDocxErrorCode,
+  StoredPart,
 } from '@usejunior/docx-core';

@@ -415,6 +415,27 @@ describe('Header and footer tools', () => {
     expect(before.part_name).toBe('word/footer1.xml');
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test('edits a footer paragraph inside a nested table with tracked changes (#1684)', async () => {
+    const { xml, extraFiles } = packageParts(para('Body.') + '<w:sectPr><w:footerReference w:type="default" r:id="rIdF1"/></w:sectPr>', ['x']);
+    const table = (cell: string) => `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2400"/></w:tblGrid><w:tr><w:tc><w:tcPr/>${cell}</w:tc></w:tr></w:tbl>`;
+    extraFiles['word/footer1.xml'] = `<w:ftr xmlns:w="${W_NS}">${table(`${table(para('Legend A'))}<w:p/>`)}<w:p/></w:ftr>`;
+    const opened = await openSession([], { mgr: createTestSessionManager({ defaultAiAuthor: 'SafeDocX AI' }), xml, extraFiles });
+    const read = await call(opened.mgr, 'get_headers_footers', { file_path: opened.inputPath });
+    const id = read.sections[0].footers[0].paragraphs.find((p: Json) => p.text === 'Legend A').id;
+    assertSuccess(await call(opened.mgr, 'replace_text', { file_path: opened.inputPath, target_paragraph_id: id, old_string: 'Legend A', new_string: 'Legend B', instruction: 'x' }) as any, 'replace_text');
+    assertSuccess(await call(opened.mgr, 'insert_paragraph', { file_path: opened.inputPath, positional_anchor_node_id: id, new_string: 'Added', instruction: 'x' }) as any, 'insert_paragraph');
+    const { buffer } = await saveAs(opened.mgr, opened.inputPath, 'tracked');
+    const read2 = async (resolve: 'acceptChanges' | 'rejectChanges') => {
+      const doc = await DocxDocument.load(buffer);
+      await doc[resolve]();
+      return (await doc.getStoryParagraphs('word/footer1.xml')).map((p) => p.text);
+    };
+    expect(await read2('rejectChanges')).toEqual(['Legend A', '', '']);
+    expect(await read2('acceptChanges')).toEqual(['Legend B', 'Added', '', '']);
+  });
+
   // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
   // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   test('refuses invalid requests before touching the session', async () => {
