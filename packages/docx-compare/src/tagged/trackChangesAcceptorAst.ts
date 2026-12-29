@@ -17,8 +17,6 @@ import {
   childElements,
   getLeafText,
   projectSymbolRun,
-  retainLeadingParagraphFormatting,
-  isEmptyParagraphFormattingRun,
   acceptedSectionBreakRemovalContainer,
   carryHeaderFooterRefsFromRemovedBoundary,
   NODE_TYPE,
@@ -314,10 +312,9 @@ export function followingBlockKind(p: Element): 'paragraph' | 'table' | 'content
 }
 
 /** True iff the paragraph still holds content beyond w:pPr and bare annotation markers. */
-function paragraphHasContent(p: Element, forFormatting = false): boolean {
+function paragraphHasContent(p: Element): boolean {
   return childElements(p).some(
-    (c) => c.tagName !== 'w:pPr' && !RANGE_MARKUP_BLOCK_SIBLING_TAGS.has(c.tagName) &&
-      !(forFormatting && isEmptyParagraphFormattingRun(c))
+    (c) => c.tagName !== 'w:pPr' && !RANGE_MARKUP_BLOCK_SIBLING_TAGS.has(c.tagName)
   );
 }
 
@@ -348,10 +345,9 @@ function canSafelyRemoveEmptyParagraph(p: Element): boolean {
 /**
  * Resolve a paragraph whose paragraph MARK revision was applied (deleted mark
  * accepted, or inserted mark rejected): the paragraph break disappears, so the
- * paragraph's remaining content merges into the FOLLOWING paragraph. The
- * base formatting follows the surviving leading content when present, as in
- * LibreOffice. When none survives, the following paragraph keeps its own,
- * empty or not, as in Word 16.118.
+ * paragraph's remaining content merges into the FOLLOWING paragraph. The mark
+ * that survives is that paragraph's, so its formatting stays, as in Word
+ * (#2059).
  *
  * The revision targets only the mark, never the paragraph's contents, so the
  * contents must not be dropped wholesale (they are removed only via their own
@@ -378,9 +374,6 @@ function resolveParagraphMarkRevision(p: Element): void {
     return;
   }
 
-  if (paragraphHasContent(p, true)) {
-    retainLeadingParagraphFormatting(p, target);
-  }
   // The merged content precedes the target's own content in document order.
   let insertIndex = paragraphContentStartIndex(target);
   for (const child of childElements(p)) {

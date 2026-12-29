@@ -995,7 +995,7 @@ describe('Paragraph-mark revisions merge into the following paragraph (#431)', (
   });
 
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
-  test('the merged paragraph keeps the surviving leading content\'s formatting', async () => {
+  test('the merged paragraph keeps the following paragraph\'s formatting (#2059)', async () => {
     let out: { ast: string; primitive: string };
     {
       out = acceptBoth(
@@ -1007,8 +1007,8 @@ describe('Paragraph-mark revisions merge into the following paragraph (#431)', (
       for (const xml of [out.ast, out.primitive]) {
         expect(countParagraphs(xml)).toBe(1);
         expect(extractText(xml)).toBe('headtail');
-        expect(xml).not.toContain('Quote');
-        expect(xml).toContain('center');
+        expect(xml).toContain('Quote');
+        expect(xml).not.toContain('center');
       }
     }
   });
@@ -1106,7 +1106,7 @@ describe('Paragraph-mark revisions merge into the following paragraph (#431)', (
   });
 
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
-  test('on reject the merged paragraph keeps the surviving leading content\'s formatting', async () => {
+  test('on reject the merged paragraph keeps the following paragraph\'s formatting (#2059)', async () => {
     let out: { ast: string; primitive: string };
     {
       out = rejectBoth(
@@ -1118,8 +1118,8 @@ describe('Paragraph-mark revisions merge into the following paragraph (#431)', (
       for (const xml of [out.ast, out.primitive]) {
         expect(countParagraphs(xml)).toBe(1);
         expect(extractText(xml)).toBe('headtail');
-        expect(xml).not.toContain('Quote');
-        expect(xml).toContain('center');
+        expect(xml).toContain('Quote');
+        expect(xml).not.toContain('center');
       }
     }
   });

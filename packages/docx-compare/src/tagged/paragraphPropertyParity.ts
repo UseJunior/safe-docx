@@ -24,7 +24,7 @@
  * @see https://github.com/UseJunior/safe-docx/issues/1493
  */
 
-import { childElements, findAllByTagName, resolveCustomXmlRangeRevisions } from '@usejunior/docx-core';
+import { childElements, findAllByTagName } from '@usejunior/docx-core';
 import { REVISION_WRAPPER_ELEMENT_NAME_SET } from '@usejunior/docx-core/revisions';
 import { isRsidAttribute, isWordSaveMarker } from './wordSaveMarkers.js';
 import { parseDocumentXml, serializeToXml } from './xmlToWmlElement.js';
@@ -32,7 +32,6 @@ import {
   acceptAllChanges,
   findFollowingSiblingParagraph,
   followingBlockKind,
-  paragraphMarkSnapshotHasInsertion,
   rejectAllChanges,
 } from './trackChangesAcceptorAst.js';
 
@@ -85,7 +84,7 @@ export function paragraphMarkSignature(paragraph: Element): string {
     ? childElements(properties as never)
       .map((child) => child as unknown as Element)
       .filter((child) => !(child.namespaceURI === W_NS &&
-        (MARK_REVISION_MARKERS.has(child.localName) || child.localName === 'rPrChange')))
+        (REVISION_WRAPPER_ELEMENT_NAME_SET.has(child.localName) || child.localName === 'rPrChange')))
       .map(canonicalElement)
       .sort()
       .join('')
@@ -146,154 +145,6 @@ function directChild(element: Element, localName: string): Element | undefined {
     .find((child) => child.namespaceURI === W_NS && child.localName === localName);
 }
 
-/** How far {@link stampSurvivingMarkProperties} carries the surviving mark's properties. */
-export interface SurvivingMarkStampOptions {
-  /**
-   * Also give each removed mark the surviving mark's run properties
-   * (`w:pPr/w:rPr`), keeping the removed mark's own revision markers.
-   */
-  readonly markRunProperties?: boolean;
-  /**
-   * Keep each removed mark's own `w:sectPr` instead of replacing it with the
-   * survivor's, so the section boundary still leaves with the removed mark.
-   */
-  readonly keepSectionBoundaries?: boolean;
-}
-
-const MARK_REVISION_MARKERS = REVISION_WRAPPER_ELEMENT_NAME_SET;
-
-/**
- * Give a removed paragraph mark the run properties of the mark that survives
- * its merge. Its own revision markers stay first (`CT_ParaRPr` puts them
- * before the glyph properties), and so does a `w:rPrChange` snapshot that
- * records the mark as inserted, since that snapshot is what removes the mark
- * under Reject All; otherwise the survivor's own `w:rPrChange` comes along,
- * so each projection resolves the copy the way it resolves the survivor.
- */
-function stampSurvivingMarkRunProperties(
-  paragraph: Element,
-  markProperties: Element,
-  successorMarkProperties: Element | undefined,
-): void {
-  const own = childElements(markProperties as never) as unknown as Element[];
-  const isW = (child: Element, localName: string): boolean =>
-    child.namespaceURI === W_NS && child.localName === localName;
-  const markers = own.filter((child) => child.namespaceURI === W_NS && MARK_REVISION_MARKERS.has(child.localName));
-  const drivingChange = paragraphMarkSnapshotHasInsertion(paragraph)
-    ? own.find((child) => isW(child, 'rPrChange'))
-    : undefined;
-  const survivor = successorMarkProperties
-    ? childElements(successorMarkProperties as never) as unknown as Element[]
-    : [];
-  const glyphs = survivor.filter((child) =>
-    !(child.namespaceURI === W_NS && (MARK_REVISION_MARKERS.has(child.localName) || child.localName === 'rPrChange')));
-  const survivorChange = survivor.find((child) => isW(child, 'rPrChange'));
-  const change = drivingChange ?? survivorChange;
-  while (markProperties.firstChild) markProperties.removeChild(markProperties.firstChild);
-  for (const child of markers) markProperties.appendChild(child);
-  for (const child of glyphs) markProperties.appendChild(child.cloneNode(true));
-  if (drivingChange) {
-    // Reject All restores this snapshot before it merges the paragraph, so
-    // the snapshot must already show the survivor as Reject All shows it:
-    // the survivor's own pending snapshot, or else its live properties.
-    const snapshot = directChild(drivingChange, 'rPr');
-    const survivorSnapshot = survivorChange && directChild(survivorChange, 'rPr');
-    const rejectedGlyphs = survivorChange
-      ? (survivorSnapshot ? childElements(survivorSnapshot as never) as unknown as Element[] : [])
-        .filter((child) => !(child.namespaceURI === W_NS && MARK_REVISION_MARKERS.has(child.localName)))
-      : glyphs;
-    if (snapshot) {
-      for (const child of Array.from(snapshot.childNodes)) {
-        const keep = child.nodeType === 1 && (child as Element).namespaceURI === W_NS &&
-          MARK_REVISION_MARKERS.has((child as Element).localName);
-        if (!keep) snapshot.removeChild(child);
-      }
-      for (const child of rejectedGlyphs) snapshot.appendChild(child.cloneNode(true));
-    }
-  }
-  if (change) markProperties.appendChild(change === drivingChange ? change : change.cloneNode(true));
-}
-
-/**
- * Give every paragraph whose mark `projection` removes the properties of the
- * mark that survives the merge: the next sibling paragraph's (after its own
- * stamping, so chains of removed marks resolve to the last survivor). Only
- * `w:pPr` children other than `w:rPr` are replaced, so the mark revision that
- * drives the merge stays in place.
- *
- * The tagged acceptor keeps the first paragraph's properties when it merges,
- * as LibreOffice does; the spec text and Aspose.Words keep the
- * surviving mark's. Measuring on a stamped copy makes the parity check hold
- * only when both readings agree, which is the only redline that is safe to
- * publish (#1493).
- *
- * With {@link SurvivingMarkStampOptions.markRunProperties}, the removed mark
- * also takes the surviving mark's run properties, and with
- * {@link SurvivingMarkStampOptions.keepSectionBoundaries} it keeps its own
- * `w:sectPr`; formatting fidelity measures this whole surviving-mark reading
- * (#1664).
- *
- * Returns whether any paragraph was stamped.
- */
-export function stampSurvivingMarkProperties(
-  root: Element,
-  projection: 'accept' | 'reject',
-  options: SurvivingMarkStampOptions = {},
-): boolean {
-  const removed = MARK_REMOVED_BY[projection];
-  let stamped = false;
-  const paragraphs = Array.from(root.getElementsByTagNameNS(W_NS, 'p')).reverse();
-  const successorsBeforeUnwrapping = new Map(paragraphs.map((paragraph) => [paragraph, findFollowingSiblingParagraph(paragraph)]));
-  // The projection unwraps a removed content control before it merges marks, so
-  // the control's last paragraph merges into the paragraph after the control.
-  // Unwrap here too, or that merge is missed.
-  resolveCustomXmlRangeRevisions(root, projection, false);
-  // Paragraphs whose merges end at a table or the end of the story, so that no
-  // mark after them is known to survive.
-  const withoutSurvivor = new Set<Element>();
-  for (const paragraph of paragraphs) {
-    const pPr = directChild(paragraph, 'pPr');
-    const markProperties = pPr && directChild(pPr, 'rPr');
-    if (!pPr || !markProperties) continue;
-    const resolvesAway = (childElements(markProperties as never) as unknown as Element[])
-      .some((child) => child.namespaceURI === W_NS && removed.has(child.localName)) ||
-      // Reject All also removes a mark whose w:rPrChange snapshot records it as inserted.
-      (projection === 'reject' && paragraphMarkSnapshotHasInsertion(paragraph));
-    if (!resolvesAway) continue;
-    // The acceptor's own merge-target lookup, which skips block-level range
-    // markers between the paragraphs.
-    let successor = findFollowingSiblingParagraph(paragraph);
-    if (!successor || withoutSurvivor.has(successor)) {
-      // Carry properties no further than the control the paragraph was in. The
-      // table may be removed as well, and the merge then ends at a paragraph
-      // with other properties than the control's last one.
-      withoutSurvivor.add(paragraph);
-      successor = successorsBeforeUnwrapping.get(paragraph);
-    }
-    if (!successor) continue;
-    const successorProperties = directChild(successor, 'pPr');
-    const isW = (child: ChildNode, ...localNames: string[]): boolean =>
-      child.nodeType === 1 && (child as Element).namespaceURI === W_NS &&
-      localNames.includes((child as Element).localName);
-    const kept = (child: ChildNode): boolean =>
-      child === markProperties || (!!options.keepSectionBoundaries && isW(child, 'sectPr'));
-    for (const child of Array.from(pPr.childNodes)) {
-      if (!kept(child)) pPr.removeChild(child);
-    }
-    if (successorProperties) {
-      for (const child of Array.from(successorProperties.childNodes)) {
-        if (isW(child, 'rPr') || (options.keepSectionBoundaries && isW(child, 'sectPr'))) continue;
-        pPr.insertBefore(child.cloneNode(true), markProperties);
-      }
-    }
-    if (options.markRunProperties) {
-      stampSurvivingMarkRunProperties(paragraph, markProperties, successorProperties && directChild(successorProperties, 'rPr'));
-    }
-    stamped = true;
-  }
-  return stamped;
-}
-
 /**
  * Paragraph-mark revisions whose resolution removes the mark in each projection.
  * Accept All removes a deleted or moved-from mark; Reject All removes an
@@ -346,7 +197,7 @@ const TERMINAL_RESIDUE_ATTRIBUTE = 'sdxResidue:candidate';
 
 /**
  * Whether `paragraph` is the paragraph that carried the final paragraph mark
- * `projectWithSurvivingMarkProperties` was asked to track
+ * `projectWithMarkers` was asked to track
  * (`markTerminalResidue`), so it is that mark's residue and not some other
  * paragraph the projection left last.
  */
@@ -357,7 +208,7 @@ export function isMarkedTerminalResidue(paragraph: Element): boolean {
 const FINAL_MARK_MERGE_ATTRIBUTE = 'sdxResidue:finalMarkMerge';
 
 /**
- * Whether `paragraph` was tagged by `projectWithSurvivingMarkProperties`
+ * Whether `paragraph` was tagged by `projectWithMarkers`
  * (`markFinalMarkMerges`) as part of a merge into its story's last paragraph
  * mark: a paragraph whose mark the projection removes, followed by the
  * story's last paragraph, whose own mark stays and whose whole content the
@@ -426,18 +277,15 @@ function markFinalMarkMerges(root: Element, projection: 'accept' | 'reject'): bo
 }
 
 /**
- * `project(xml)` read the way Word, Aspose.Words and the spec resolve a merge:
- * where the projection removes a paragraph mark, the merged paragraph takes
- * the properties of the mark that survives, its run properties included
- * (ECMA-376 Part 1 § 17.13.5.15; Word 16.114 in
- * `scripts/oracle/word/evidence/issue-873-word-16.114.json`). The acceptor
- * itself keeps the leading paragraph's properties when some of its content
- * survives, as LibreOffice does, so every removed mark is first given its
- * survivor's properties, which makes the acceptor's choice immaterial (#1664).
+ * `project(xml)`, with markers for the callers that ask for them. Where the
+ * projection removes a paragraph mark, the merged paragraph has the properties
+ * of the mark that survives, its run properties included, as in Word and
+ * Aspose.Words (Word 16.114 in
+ * `scripts/oracle/word/evidence/issue-873-word-16.114.json`; #1664, #2059).
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
  */
-export function projectWithSurvivingMarkProperties(
+export function projectWithMarkers(
   xml: string,
   projection: 'accept' | 'reject',
   options: {
@@ -464,9 +312,6 @@ export function projectWithSurvivingMarkProperties(
     }
   }
   if (options.markFinalMarkMerges && markFinalMarkMerges(root, projection)) changed = true;
-  if (stampSurvivingMarkProperties(root, projection, { markRunProperties: true, keepSectionBoundaries: true })) {
-    changed = true;
-  }
   if (options.markTerminalResidue) {
     const last = finalBodyParagraph(root as never) as unknown as Element | undefined;
     if (last) {
@@ -484,7 +329,7 @@ export function projectWithSurvivingMarkProperties(
  */
 export function finalMarkParagraphStays(candidateXml: string, projection: 'accept' | 'reject'): boolean {
   if (!finalParagraphMarkResolvesAway(candidateXml, projection)) return false;
-  const projected = parseDocumentXml(projectWithSurvivingMarkProperties(candidateXml, projection, { markTerminalResidue: true }));
+  const projected = parseDocumentXml(projectWithMarkers(candidateXml, projection, { markTerminalResidue: true }));
   const last = finalBodyParagraph(projected as never);
   return !!last && isMarkedTerminalResidue(last as never);
 }

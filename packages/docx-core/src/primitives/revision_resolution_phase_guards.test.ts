@@ -69,7 +69,8 @@ for (const mode of ['accept', 'reject'] as const) {
       const paragraphs = elements(doc, 'p');
       expect(paragraphs).toHaveLength(1);
       expect(getParagraphText(paragraphs[0]!)).toBe('AB1CD');
-      expect(elements(doc, 'jc')[0]!.getAttributeNS(W, 'val')).toBe(mode === 'accept' ? 'right' : 'left');
+      // The last paragraph has no alignment of its own, and the joined one takes its formatting (#2059).
+      expect(elements(doc, 'jc')).toHaveLength(0);
       expect(elements(doc, 'fldChar').map(el => el.getAttributeNS(W, 'fldCharType'))).toEqual(['begin', 'separate', 'end']);
       for (const node of content) expect(node.parentNode).not.toBeNull();
       const objectOrder = Array.from(paragraphs[0]!.getElementsByTagNameNS(W, '*'))

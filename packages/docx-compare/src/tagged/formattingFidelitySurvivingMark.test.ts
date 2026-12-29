@@ -21,7 +21,7 @@ import { describe, expect, test } from 'vitest';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import { compareDocumentsAtomizer } from './pipeline.js';
 import { compareSourceProjectedFormattingFidelity, type ProjectedFormattingFidelity } from './formattingFidelity.js';
-import { projectWithSurvivingMarkProperties, TERMINAL_RESIDUE_NAMESPACE } from './paragraphPropertyParity.js';
+import { projectWithMarkers, TERMINAL_RESIDUE_NAMESPACE } from './paragraphPropertyParity.js';
 import { parseDocumentXml } from './xmlToWmlElement.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -64,7 +64,7 @@ describe('formatting fidelity reads paragraph merges with the surviving mark (#1
         });
       expect(measured!.fidelity.reject.score).toBe(1);
       expect(measured!.fidelity.accept.score).toBe(1);
-      expect(emptyParagraphFormatting(projectWithSurvivingMarkProperties(measured!.candidateXml, 'reject')))
+      expect(emptyParagraphFormatting(projectWithMarkers(measured!.candidateXml, 'reject')))
         .toEqual({ alignment: 'center', markSize: '16' });
     },
   );
@@ -384,16 +384,16 @@ describe('formatting fidelity at the story\'s last paragraph mark', () => {
       expect(markRevisionNames(results.contentControl!.candidateXml)).toEqual([['del'], ['rPrChange']]);
       expect(results.contentControl!.fidelity.accept.score).toBe(1);
       expect(results.contentControl!.fidelity.reject.score).toBe(1);
-      expect(bodyMarks(projectWithSurvivingMarkProperties(results.contentControl!.candidateXml, 'accept')))
+      expect(bodyMarks(projectWithMarkers(results.contentControl!.candidateXml, 'accept')))
         .toEqual([['HEADING', ['b', 'i', 'sz']]]);
-      expect(bodyMarks(projectWithSurvivingMarkProperties(results.contentControl!.candidateXml, 'reject')))
+      expect(bodyMarks(projectWithMarkers(results.contentControl!.candidateXml, 'reject')))
         .toEqual([['HEADING', ['b', 'i', 'sz']], ['BODYGONE', ['i']]]);
       expect(markRevisionNames(results.customXml!.candidateXml)).toEqual([[], ['del']]);
       expect(results.customXml!.fidelity.accept.score).toBe(1);
       expect(results.customXml!.fidelity.reject.score).toBe(1);
-      expect(bodyMarks(projectWithSurvivingMarkProperties(results.customXml!.candidateXml, 'accept')))
+      expect(bodyMarks(projectWithMarkers(results.customXml!.candidateXml, 'accept')))
         .toEqual([['HEADING', ['b', 'i', 'sz']]]);
-      expect(bodyMarks(projectWithSurvivingMarkProperties(results.customXml!.candidateXml, 'reject')))
+      expect(bodyMarks(projectWithMarkers(results.customXml!.candidateXml, 'reject')))
         .toEqual([['HEADING', ['b', 'i', 'sz']], ['BODYGONE', ['i']]]);
     },
   );

@@ -26,7 +26,7 @@ Wildcard exports: none.
 
 Not published, so not itemised here: `./testing` (test support for this repository; left out of the tarball).
 
-Exports: 449
+Exports: 447
 
 ## `A_NS` (value)
 
@@ -2765,12 +2765,6 @@ Date
 (paragraph: Element, styles: StylesModel, numbering: NumberingModel | null): boolean
 ```
 
-## `isEmptyParagraphFormattingRun` (function)
-
-```ts
-(element: Element): boolean
-```
-
 ## `isParagraphMarkTrackedDeleted` (function)
 
 ```ts
@@ -2973,12 +2967,6 @@ Date
 
 ```ts
 (root: Element, mode: "accept" | "reject", filter?: (element: Element) => boolean): { insertions: number; deletions: number; merges: number; }
-```
-
-## `retainLeadingParagraphFormatting` (function)
-
-```ts
-(leading: Element, following: Element): void
 ```
 
 ## `runContentVisibleLength` (function)

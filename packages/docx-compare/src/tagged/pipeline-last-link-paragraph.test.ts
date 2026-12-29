@@ -17,7 +17,7 @@ import { DocxArchive, OOXML, parseXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '@usejunior/docx-core/testing';
 import { describe, expect, test } from 'vitest';
 import { compareDocumentsAtomizer, evaluateSafetyChecks, TaggedPublicationSafetyError } from './pipeline.js';
-import { isMarkedFinalMarkMerge, projectWithSurvivingMarkProperties } from './paragraphPropertyParity.js';
+import { isMarkedFinalMarkMerge, projectWithMarkers } from './paragraphPropertyParity.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 
 const run = (text: string) => `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`;
@@ -148,7 +148,7 @@ describe('the check on the formatting of the last paragraph mark', () => {
     test(`${merges ? 'allows' : 'does not allow'} it for ${name}`, async () => {
       const last = `<w:p><w:hyperlink w:anchor="top">${content}</w:hyperlink></w:p>`;
       const xml = await documentXml(plain('One', MARK('<w:del w:id="902" w:author="A" w:date="2026-01-01T00:00:00Z"/>')) + last);
-      const projected = parseXml(projectWithSurvivingMarkProperties(xml, 'accept', { markFinalMarkMerges: true }));
+      const projected = parseXml(projectWithMarkers(xml, 'accept', { markFinalMarkMerges: true }));
       expect(Array.from(projected.getElementsByTagNameNS(OOXML.W_NS, 'p')).some(isMarkedFinalMarkMerge)).toBe(merges);
     });
   }

@@ -32,7 +32,6 @@ import {
   compareTexts,
   rejectAllChanges,
 } from './trackChangesAcceptorAst.js';
-import { projectWithSurvivingMarkProperties } from './paragraphPropertyParity.js';
 import { extractRoundTripComparisonText } from '../fieldComparisonSemantics.js';
 import { parseDocumentXml } from './xmlToWmlElement.js';
 import {
@@ -6431,8 +6430,8 @@ export function assertAssembledBodyRoundTrip(
   const pairs: Array<[expected: string, actual: string]> = [
     // A contents entry's page number is read as its live field, by the entry's
     // paragraph style: after a merge, the surviving mark's, as in Word (#1664).
-    [projectWithSurvivingMarkProperties(revisedDocumentXml, 'accept'), projectWithSurvivingMarkProperties(comparedDocumentXml, 'accept')],
-    [projectWithSurvivingMarkProperties(originalDocumentXml, 'reject'), projectWithSurvivingMarkProperties(comparedDocumentXml, 'reject')],
+    [acceptAllChanges(revisedDocumentXml), acceptAllChanges(comparedDocumentXml)],
+    [rejectAllChanges(originalDocumentXml), rejectAllChanges(comparedDocumentXml)],
   ];
   const failed = pairs.filter(([expected, actual]) => !compareTexts(
     extractRoundTripComparisonText(expected),
