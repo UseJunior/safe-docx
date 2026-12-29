@@ -2,6 +2,47 @@
 
 ## Unreleased
 
+- **Breaking change** — `@usejunior/safe-docx`, `@usejunior/docx-mcp`,
+  `@usejunior/docx-markdoc` and the desktop bundle now require Node.js 20.16
+  or later. They declared Node 18 or 20.0, but the comparison code they use
+  already required 20.16. If you use an older version, upgrade Node first.
+  Avoid Node 21, and Node 22 before 22.3: comparison runs there, but its time
+  budget and its limit on XML nesting depth do not work. (#2117, #2125)
+- **Breaking change** — `MoveDetectionSettings` and
+  `DEFAULT_MOVE_DETECTION_SETTINGS` in `@usejunior/docx-core` no longer have
+  `moveSimilarityThreshold`, `moveMinimumWordCount` and
+  `caseInsensitiveMove`, and `ComparisonDegradationKind` in
+  `@usejunior/docx-compare` and `@usejunior/safe-docx/compare` no longer has
+  `fuzzyMoveCandidatesCapped`. They had no effect, because only unchanged
+  content is tracked as a move. Delete code that names them. To turn move
+  tracking off, pass `detectMoves: false` to `compareDocuments`. Comparison
+  results do not change. (#2118)
+
+## 0.31.0
+
+**Upgrade if you delete comments, add replies to comments, or compare a
+commented draft with a clean version.** 0.30.0 can write files that Microsoft
+Word calls unreadable, and Word does not show the replies that 0.30.0 adds.
+
+- **To repair a document damaged by a comment deletion:** work on a copy, open
+  it in SafeDocx, use `accept_ai_edits` with the author who deleted the
+  comment, and save it. The author is `SafeDocX` unless you set
+  `SAFE_DOCX_AI_AUTHOR`. This also accepts that author's other tracked
+  changes. Do not reject instead: that undoes them. (#2085)
+- **To repair a redline that Word cannot open:** compare the two documents
+  again with 0.31.0. (#2111)
+- **In a redline from `compare`, Accept All now keeps a reply that was
+  deleted**, because Word would remove the whole thread with it. The reply is
+  listed in `unrepresentedChanges`; delete it by hand. (#2109)
+- **Accept or reject all changes in Word or in SafeDocx, not in LibreOffice.**
+  LibreOffice reads some redlines wrongly. Its Accept All can delete contract
+  text beside a changed comment (about a fifth of the body in one agreement)
+  or keep deleted text, and its Reject All can drop text. The redline itself
+  is right, and most of these faults are in 0.30.0 too. (#2116)
+- **452 names were removed from the main entries of the code packages:** 400
+  from `@usejunior/docx-core`, of which 30 only moved to
+  `@usejunior/docx-core/revisions`, and 52 from `@usejunior/docx-compare`.
+
 If an import fails after you upgrade from 0.30.0, search for the name in
 [Names and import paths removed since 0.30.0](docs/removed-exports.md). It
 lists every name that left a published entry, with what to use instead or
@@ -267,6 +308,9 @@ tools, you have nothing to change.
   as inserted. Before, the new address stayed after Reject All, and nothing
   said so. A link that only got a new id on save no longer makes a comment
   appear twice. (#2088)
+- **Breaking change (TypeScript)** — `UnrepresentedChange.scope` in
+  `@usejunior/docx-compare` has a third new value, `comment`, described in the
+  next entry. (#2109)
 - `compare`: when only a reply to a comment was deleted, Accept All in Word
   removed the whole thread, with comments that nobody deleted. The redline now
   keeps such a reply and lists it in `unrepresentedChanges` with the new scope
