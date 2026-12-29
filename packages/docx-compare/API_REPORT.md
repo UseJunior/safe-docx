@@ -162,7 +162,7 @@ story: string
 ## `ComparisonDegradationKind` (type)
 
 ```ts
-"runAnchorAlignmentCapped" | "paragraphJoinGapCapped" | "paragraphJoinBudgetExhausted" | "noteDefinitionFallback" | "storyPartLeftUncompared" | "tableGuardRetried" | "noteLifecycleRerun" | "numberingPartUnreadable" | "alignmentCellCapExceeded" | "alignmentPreferenceCapped" | "statisticsAlignmentCapped" | "fuzzyMoveCandidatesCapped"
+"runAnchorAlignmentCapped" | "paragraphJoinGapCapped" | "paragraphJoinBudgetExhausted" | "noteDefinitionFallback" | "storyPartLeftUncompared" | "tableGuardRetried" | "noteLifecycleRerun" | "numberingPartUnreadable" | "alignmentCellCapExceeded" | "alignmentPreferenceCapped" | "statisticsAlignmentCapped"
 ```
 
 ## `ComparisonDiagnostics` (interface)

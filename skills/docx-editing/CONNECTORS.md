@@ -6,7 +6,7 @@ How to connect the Safe-DOCX MCP server to your AI editor or desktop client.
 
 | Binary | Minimum version | Notes |
 |--------|-----------------|-------|
-| `node` | 18.0.0 | Authoritative from `package.json` engines field |
+| `node` | 20.16.0 | On Node 22, 22.3.0 or later. Authoritative from `packages/safe-docx/package.json` engines field |
 | `npm` / `npx` | Bundled with Node.js | Only needed for the `npx` connector path |
 
 ## Summary
