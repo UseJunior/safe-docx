@@ -272,8 +272,8 @@ describe('a first comment whose reference was only rewritten in place (#2112)', 
     const xml = parseXml(await (await DocxArchive.load(document)).getDocumentXml());
     const chars = Array.from(xml.getElementsByTagName('w:fldChar')).map((node) => node.getAttribute('w:fldCharType'));
     expect(chars).toEqual(Array(chars.length / 3).fill(['begin', 'separate', 'end']).flat());
-    expect((await threads(document, 'rejectChanges')).text).toBe('Bodyold link rest old|Last');
-    expect((await threads(document, 'acceptChanges')).text).toBe('Bodynew link rest new|Last');
+    expect((await threads(document, 'rejectChanges')).text).toBe('Body HYPERLINK "https://example.com/a" old link rest old|Last');
+    expect((await threads(document, 'acceptChanges')).text).toBe('Body HYPERLINK "https://example.com/b" new link rest new|Last');
   }, 30_000);
 
   /** The result names the first and the last revision of an edit, and the reason for the edit is a comment on them. */
