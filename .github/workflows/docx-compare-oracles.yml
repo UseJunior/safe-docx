@@ -85,7 +85,6 @@ jobs:
           restore-keys: real-comparison-corpus-
 
       - name: Materialize SHA-256-verified comparison corpus
-        id: setup
         run: node scripts/prepare_real_comparison_corpus.mjs "$RUNNER_TEMP/open-agreements-cache"
 
       # The platform suite is a private repository; without the token the
@@ -102,9 +101,13 @@ jobs:
         env:
           DOCX_PLATFORM_TESTS_TOKEN: ${{ secrets.DOCX_PLATFORM_TESTS_TOKEN }}
 
-      # From here on each step runs even if an earlier check failed, so that one
-      # failure does not hide the rest; any failure still fails the job. They
-      # need the setup above, so they are skipped when that failed.
+      # Reached only when no step above failed. Each check below runs whenever
+      # this step did, even if an earlier check failed, so that one failure does
+      # not hide the rest; any failure still fails the job.
+      - name: Setup finished
+        id: setup
+        run: echo "Setup finished"
+
       - name: Reader suites (LibreOffice required)
         env:
           SAFE_DOCX_REAL_CORPUS_DIR: ${{ runner.temp }}/open-agreements-cache
