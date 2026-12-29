@@ -557,8 +557,7 @@ async function executeSteps(
         preserve_references: step.fields.preserve_references as boolean | undefined,
         // The batch applies the policy to its end state (see the tracker).
         on_empty_numbered_paragraph: 'ignore',
-        skip_ai_revision_preflight: true,
-      }, ctx);
+      }, ctx, { checkedByBatch: true });
       if (result.success) tracker.after(session.doc, paragraphId, step.step_id, before);
     } else {
       result = await insertParagraph(manager, {
@@ -568,8 +567,7 @@ async function executeSteps(
         instruction: step.fields.instruction as string,
         position: step.fields.position as string | undefined,
         style_source_id: step.fields.style_source_id as string | undefined,
-        skip_ai_revision_preflight: true,
-      }, ctx);
+      }, ctx, { checkedByBatch: true });
     }
 
     if (!result.success) {

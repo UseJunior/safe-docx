@@ -21,6 +21,11 @@
   creates a PDF, the standard `soffice` launcher is now asked to stop its
   working process at the 60-second limit. That process used to stay behind,
   using a processor core. (#2130)
+- Reject All of an inserted paragraph no longer changes the formatting of
+  an empty paragraph after it, as in Word. `insert_paragraph` before such a
+  paragraph works with tracking on; before, it could be refused with
+  `REVISION_FIDELITY_VIOLATION`. Comparison no longer warns about this
+  formatting. (#2058)
 
 ## 0.31.0
 
