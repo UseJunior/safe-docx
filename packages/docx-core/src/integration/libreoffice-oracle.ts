@@ -41,17 +41,24 @@ const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
 
 /** Run soffice, capturing stdout/stderr; never throws (the macro terminates the desktop, so a
  *  nonzero exit is expected). */
+/** Run LibreOffice once and say how it ended, how long it took and what it printed. Never throws. */
 async function runSoffice(
   soffice: string,
   args: string[],
   timeout: number,
-): Promise<{ stdout: string; stderr: string }> {
+): Promise<string> {
+  const started = Date.now();
+  const report = (ending: string, stdout: unknown, stderr: unknown) =>
+    `${ending} after ${((Date.now() - started) / 1000).toFixed(1)} s: ${String(stderr || stdout || '(no output)').trim()}`;
   try {
     const r = await execFileAsync(soffice, args, { timeout, killSignal: 'SIGKILL', maxBuffer: 8 * 1024 * 1024 });
-    return { stdout: String(r.stdout ?? ''), stderr: String(r.stderr ?? '') };
+    return report('exit code 0', r.stdout, r.stderr);
   } catch (err) {
-    const e = err as { stdout?: unknown; stderr?: unknown; message?: string };
-    return { stdout: String(e.stdout ?? ''), stderr: String(e.stderr ?? e.message ?? '') };
+    const e = err as { stdout?: unknown; stderr?: unknown; code?: unknown; signal?: string | null; killed?: boolean };
+    const ending = e.killed && Date.now() - started >= timeout
+      ? `stopped at the ${timeout / 1000} s limit`
+      : e.signal ? `signal ${e.signal}` : `exit code ${String(e.code)}`;
+    return report(ending, e.stdout, e.stderr);
   }
 }
 
@@ -390,7 +397,7 @@ export async function runLibreOfficeOracle(
         [...baseArgs, '--convert-to', 'txt', '--outdir', path.join(work, 'init'), path.join(inDir, 'job0.docx')],
         20_000,
       );
-      diag.push(`[init] ${(init.stderr || init.stdout || '(no output)').trim()}`);
+      diag.push(`[init] ${init}`);
 
       // (2) Overwrite the Basic library with our macro.
       mkdirSync(basicDir, { recursive: true });
@@ -404,7 +411,7 @@ export async function runLibreOfficeOracle(
       for (let attempt = 1; attempt <= 2 && !existsSync(marker); attempt++) {
         await settleProfile(profile);
         const run = await runSoffice(soffice, [...baseArgs, 'macro:///Standard.Module1.RunOracle'], 45_000);
-        diag.push(`[macro attempt ${attempt}] ${(run.stderr || run.stdout || '(no output)').trim()}`);
+        diag.push(`[macro attempt ${attempt}] ${run}`);
         if (!existsSync(marker)) await sleep(400);
       }
     });
