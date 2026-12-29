@@ -2454,8 +2454,8 @@ async function validateStoriesAgainstSource(
     // disposable document before the intended-clean package is ever built.
     try {
       if (isInsertOperation(operation)) {
-        await trial.insertStoryParagraph({
-          partPath: story.partPath,
+        await trial.insertParagraph({
+          part: { kind: 'headerFooter', partPath: story.partPath },
           positionalAnchorNodeId: operation.anchorId,
           relativePosition: operation.kind === 'insert-before' ? 'BEFORE' : 'AFTER',
           newText: operation.revisedText,
@@ -2466,7 +2466,7 @@ async function validateStoriesAgainstSource(
         const sourceParagraph = findParagraphByBookmarkId(storyDom, operation.id);
         if (!sourceParagraph) throw new Error('story source paragraph disappeared');
         assertStoryParagraphDeletionPreservesProtectedContent(sourceParagraph, operation.operationId);
-        await trial.deleteStoryParagraph(story.partPath, operation.id);
+        await trial.deleteParagraph({ part: { kind: 'headerFooter', partPath: story.partPath }, targetParagraphId: operation.id });
       } else {
         const original = await trial.getStoryParagraphTextById(story.partPath, operation.id);
         if (original === null) throw new Error('story anchor disappeared');
@@ -2487,8 +2487,8 @@ async function validateStoriesAgainstSource(
           start: span.sourceStart, end: span.sourceEnd,
         })));
         for (const hunk of [...hunks].reverse()) {
-          await trial.replaceStoryTextAtRange({
-            partPath: story.partPath,
+          await trial.replaceTextAtRange({
+            part: { kind: 'headerFooter', partPath: story.partPath },
             targetParagraphId: operation.id,
             start: hunk.start,
             end: hunk.end,
@@ -2496,8 +2496,8 @@ async function validateStoriesAgainstSource(
           });
         }
         for (const span of [...retained].reverse()) {
-          await trial.formatStoryTextAtRange({
-            partPath: story.partPath,
+          await trial.formatTextAtRange({
+            part: { kind: 'headerFooter', partPath: story.partPath },
             targetParagraphId: operation.id,
             start: span.start,
             end: span.end,
@@ -2599,8 +2599,8 @@ async function applyOperations(
             revisedStart: 0, revisedEnd: operation.revisedText.length,
           }], operation.runFormatSpans ?? []);
         }
-        const inserted = await document.insertStoryParagraph({
-          partPath: story.partPath,
+        const inserted = await document.insertParagraph({
+          part: { kind: 'headerFooter', partPath: story.partPath },
           positionalAnchorNodeId: operation.anchorId,
           relativePosition: operation.kind === 'insert-before' ? 'BEFORE' : 'AFTER',
           newText: operation.revisedText,
@@ -2608,8 +2608,8 @@ async function applyOperations(
           runStyleSourceText: operation.formatSource,
         }, ctx);
         if (templateRun && (operation.runFormat || operation.runFormatSpans?.length)) {
-          await document.replaceStoryTextAtRange({
-            partPath: story.partPath,
+          await document.replaceTextAtRange({
+            part: { kind: 'headerFooter', partPath: story.partPath },
             targetParagraphId: inserted.newParagraphId,
             start: 0,
             end: operation.revisedText.length,
@@ -2623,7 +2623,7 @@ async function applyOperations(
         const sourceParagraph = findParagraphByBookmarkId(storyDom, operation.id);
         if (!sourceParagraph) throw new DocxMarkdocError('STORY_ANCHOR_MISMATCH', `Story paragraph ${operation.id} is missing.`);
         assertStoryParagraphDeletionPreservesProtectedContent(sourceParagraph, operation.operationId);
-        await document.deleteStoryParagraph(story.partPath, operation.id, ctx);
+        await document.deleteParagraph({ part: { kind: 'headerFooter', partPath: story.partPath }, targetParagraphId: operation.id }, ctx);
       } else {
         const sourceParagraph = findParagraphByBookmarkId(storyDom, operation.id);
         if (!sourceParagraph) throw new DocxMarkdocError('STORY_ANCHOR_MISMATCH', `Story paragraph ${operation.id} is missing.`);
@@ -2640,8 +2640,8 @@ async function applyOperations(
             sourceSpans, hunk, original, operation.id,
             operation.kind === 'replace-source' ? operation.formatSource : undefined,
           );
-          await document.replaceStoryTextAtRange({
-            partPath: story.partPath,
+          await document.replaceTextAtRange({
+            part: { kind: 'headerFooter', partPath: story.partPath },
             targetParagraphId: operation.id,
             start: hunk.start,
             end: hunk.end,
@@ -2652,8 +2652,8 @@ async function applyOperations(
           }, ctx);
         }
         for (const span of [...storyRetained].reverse()) {
-          await document.formatStoryTextAtRange({
-            partPath: story.partPath,
+          await document.formatTextAtRange({
+            part: { kind: 'headerFooter', partPath: story.partPath },
             targetParagraphId: operation.id,
             start: span.start,
             end: span.end,

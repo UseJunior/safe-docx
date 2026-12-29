@@ -384,7 +384,13 @@ story: "body"
 
 # Subpath `./edit`
 
-Exports: 18
+Exports: 26
+
+## `BodyPart` (type)
+
+```ts
+{ kind: "body"; }
+```
 
 ## `CheckedEdit` (interface)
 
@@ -397,6 +403,12 @@ result: T
 
 ```ts
 (doc: DocxDocument, ctx: RevisionContext | undefined) => T | Promise<T>
+```
+
+## `DocumentPart` (type)
+
+```ts
+StoredPart | BodyPart
 ```
 
 ## `DocxDocument` (class)
@@ -414,15 +426,19 @@ buildParagraphBookmarkIndex(): ReadonlyMap<string, Element>
 convertCommentsToFootnotes(options?: ConvertCommentsToFootnotesOptions | undefined): Promise<ConvertCommentsToFootnotesReport>
 deleteComment(params: { commentId: number; }, ctx?: RevisionContext | undefined): Promise<{ partsWithMarks: Array<string>; }>
 deleteFootnote(params: { noteId: number; }, ctx?: RevisionContext | undefined): Promise<void>
-deleteParagraph(params: { targetParagraphId: string; }, ctx?: RevisionContext | undefined): "removed" | "emptied"
-deleteStoryParagraph(partPath: string, paragraphId: string, ctx?: RevisionContext | undefined): Promise<void>
+deleteParagraph(params: { targetParagraphId: string; } & { part: StoredPart; }, ctx?: RevisionContext | undefined): Promise<"removed" | "emptied">
+deleteParagraph(params: { targetParagraphId: string; } & { part: DocumentPart; }, ctx?: RevisionContext | undefined): "removed" | "emptied" | Promise<"removed" | "emptied">
+deleteParagraph(params: { targetParagraphId: string; } & { part?: BodyPart | undefined; }, ctx?: RevisionContext | undefined): "removed" | "emptied"
+deleteStoryParagraph(partPath: string, paragraphId: string, ctx?: RevisionContext | undefined): Promise<"removed" | "emptied">
 deleteTableColumn(params: DeleteTableColumnParams, ctx?: RevisionContext | undefined): DeleteTableColumnResult
 deleteTableRow(params: DeleteTableRowParams, ctx?: RevisionContext | undefined): DeleteTableRowResult
 extractTables(options?: ExtractTablesOptions | undefined): ExtractTablesResult
 findStoryPartForParagraph(bookmarkId: string): Promise<string | null>
 fork(): DocxDocument
-formatStoryTextAtRange(params: { partPath: string; targetParagraphId: string; start: number; end: number; format: TextRangeRunFormat; }, ctx?: RevisionContext | undefined): Promise<void>
-formatTextAtRange(params: { targetParagraphId: string; start: number; end: number; format: TextRangeRunFormat; }, ctx?: RevisionContext | undefined): void
+formatStoryTextAtRange({ partPath, ...params }: FormatTextAtRangeParams & { partPath: string; }, ctx?: RevisionContext | undefined): Promise<void>
+formatTextAtRange(params: FormatTextAtRangeParams & { part: StoredPart; }, ctx?: RevisionContext | undefined): Promise<void>
+formatTextAtRange(params: FormatTextAtRangeParams & { part: DocumentPart; }, ctx?: RevisionContext | undefined): void | Promise<void>
+formatTextAtRange(params: FormatTextAtRangeParams & { part?: BodyPart | undefined; }, ctx?: RevisionContext | undefined): void
 getComment(commentId: number): Promise<Comment | null>
 getComments(): Promise<Array<Comment>>
 getCommentsXmlClone(): Promise<Document | null>
@@ -439,6 +455,7 @@ getNumberingModel(): NumberingModel | null
 getParagraphElementById(bookmarkId: string): Element | null
 getParagraphTextById(bookmarkId: string): string | null
 getParagraphs(): Array<Element>
+getPartParagraphs(part: StoredPart): Promise<Array<{ id: string | null; text: string; }>>
 getPartPaths(): DocxPartPaths
 getPartRelationshipsXmlClone(sourcePartPath: string): Promise<Document | null>
 getRevisionDefinitionPartClones(): { styles: { part: string; doc: Document; } | null; numbering: { part: string; doc: Document; } | null; }
@@ -451,10 +468,14 @@ getStoryParagraphById(partPath: string, bookmarkId: string): Promise<ParagraphRe
 getStoryParagraphTextById(partPath: string, bookmarkId: string): Promise<string | null>
 getStoryParagraphs(partPath: string): Promise<Array<{ id: string | null; text: string; }>>
 getStylesModel(): StylesModel
-insertParagraph(params: { positionalAnchorNodeId: string; relativePosition: "BEFORE" | "AFTER"; newText: string; newParagraphId?: string | undefined; styleSourceId?: string | undefined; runStyleSourceText?: string | undefined; }, ctx?: RevisionContext | undefined): { newParagraphId: string; newParagraphIds: Array<string>; styleSourceFallback?: boolean | undefined; }
-insertParagraphBookmarks(attachmentId: string): { paragraphCount: number; }
+insertParagraph(params: InsertParagraphParams & { part: StoredPart; }, ctx?: RevisionContext | undefined): Promise<InsertParagraphResult>
+insertParagraph(params: InsertParagraphParams & { part: DocumentPart; }, ctx?: RevisionContext | undefined): InsertParagraphResult | Promise<InsertParagraphResult>
+insertParagraph(params: InsertParagraphParams & { part?: BodyPart | undefined; }, ctx?: RevisionContext | undefined): InsertParagraphResult
+insertParagraphBookmarks(attachmentId: string, part: StoredPart): Promise<{ paragraphCount: number; }>
+insertParagraphBookmarks(attachmentId: string, part: DocumentPart): { paragraphCount: number; } | Promise<{ paragraphCount: number; }>
+insertParagraphBookmarks(attachmentId: string, part?: BodyPart | undefined): { paragraphCount: number; }
 insertSectionBreak(mutation: InsertSectionBreakMutation, ctx?: RevisionContext | undefined): InsertSectionBreakResult
-insertStoryParagraph(params: { partPath: string; positionalAnchorNodeId: string; relativePosition: "BEFORE" | "AFTER"; newText: string; styleSourceId?: string | undefined; runStyleSourceText?: string | undefined; }, ctx?: RevisionContext | undefined): Promise<{ newParagraphId: string; newParagraphIds: Array<string>; styleSourceFallback?: boolean | undefined; }>
+insertStoryParagraph({ partPath, ...params }: InsertParagraphParams & { partPath: string; }, ctx?: RevisionContext | undefined): Promise<InsertParagraphResult>
 insertStoryParagraphBookmarks(partPath: string, attachmentId: string): Promise<{ paragraphCount: number; }>
 insertTableColumn(params: InsertTableColumnParams, ctx?: RevisionContext | undefined): InsertTableColumnResult
 insertTableRow(params: InsertTableRowParams, ctx?: RevisionContext | undefined): InsertTableRowResult
@@ -466,10 +487,14 @@ readParagraphs(opts?: { nodeIds?: Array<string> | undefined; offset?: number | u
 rejectAIEdits(selector: AiEditSelector): Promise<{ result: RejectChangesResult; selectedIds: Array<string>; }>
 rejectChanges(): Promise<RejectChangesResult>
 removeJuniorBookmarks(): number
-replaceStoryText(params: { partPath: string; targetParagraphId: string; findText: string; replaceText: string | Array<ReplacementPart>; }): Promise<void>
-replaceStoryTextAtRange(params: Pick<ReplacementControls, "partFormatting"> & { partPath: string; targetParagraphId: string; start: number; end: number; replaceText: string | Array<ReplacementPart>; }, ctx?: RevisionContext | undefined): Promise<void>
-replaceText(params: ReplacementControls & { targetParagraphId: string; findText: string; replaceText: string | Array<ReplacementPart>; }, ctx?: RevisionContext | undefined): void
-replaceTextAtRange(params: ReplacementControls & { targetParagraphId: string; start: number; end: number; replaceText: string | Array<ReplacementPart>; }, ctx?: RevisionContext | undefined): void
+replaceStoryText({ partPath, ...params }: ReplacementControls & { targetParagraphId: string; findText: string; replaceText: string | Array<ReplacementPart>; } & { partPath: string; }, ctx?: RevisionContext | undefined): Promise<void>
+replaceStoryTextAtRange({ partPath, ...params }: ReplacementControls & { targetParagraphId: string; start: number; end: number; replaceText: string | Array<ReplacementPart>; } & { partPath: string; }, ctx?: RevisionContext | undefined): Promise<void>
+replaceText(params: ReplacementControls & { targetParagraphId: string; findText: string; replaceText: string | Array<ReplacementPart>; } & { part: StoredPart; }, ctx?: RevisionContext | undefined): Promise<void>
+replaceText(params: ReplacementControls & { targetParagraphId: string; findText: string; replaceText: string | Array<ReplacementPart>; } & { part: DocumentPart; }, ctx?: RevisionContext | undefined): void | Promise<void>
+replaceText(params: ReplacementControls & { targetParagraphId: string; findText: string; replaceText: string | Array<ReplacementPart>; } & { part?: BodyPart | undefined; }, ctx?: RevisionContext | undefined): void
+replaceTextAtRange(params: ReplacementControls & { targetParagraphId: string; start: number; end: number; replaceText: string | Array<ReplacementPart>; } & { part: StoredPart; }, ctx?: RevisionContext | undefined): Promise<void>
+replaceTextAtRange(params: ReplacementControls & { targetParagraphId: string; start: number; end: number; replaceText: string | Array<ReplacementPart>; } & { part: DocumentPart; }, ctx?: RevisionContext | undefined): void | Promise<void>
+replaceTextAtRange(params: ReplacementControls & { targetParagraphId: string; start: number; end: number; replaceText: string | Array<ReplacementPart>; } & { part?: BodyPart | undefined; }, ctx?: RevisionContext | undefined): void
 setDirectParagraphNumbering(mutation: ParagraphNumberingMutation, ctx?: RevisionContext | undefined): ParagraphNumberingMutationResult
 setDocumentProperties(mutation: DocumentPropertiesMutation): Promise<DocumentPropertiesMutationResult>
 setHeaderFooter(mutation: SetHeaderFooterMutation, ctx?: RevisionContext | undefined): Promise<SetHeaderFooterResult>
@@ -493,10 +518,40 @@ validateStoryParagraphTableCell(partPath: string, bookmarkId: string): Promise<S
 static load(buffer: Uint8Array<ArrayBufferLike>): Promise<DocxDocument>
 ```
 
+## `FormatTextAtRangeParams` (type)
+
+```ts
+{ targetParagraphId: string; start: number; end: number; format: TextRangeRunFormat; }
+```
+
+## `InsertParagraphParams` (type)
+
+```ts
+{ positionalAnchorNodeId: string; relativePosition: "BEFORE" | "AFTER"; newText: string; newParagraphId?: string; styleSourceId?: string; runStyleSourceText?: string; }
+```
+
+## `InsertParagraphResult` (type)
+
+```ts
+{ newParagraphId: string; newParagraphIds: string[]; styleSourceFallback?: boolean; }
+```
+
 ## `ParagraphRef` (type)
 
 ```ts
 { id: string; text: string; }
+```
+
+## `ReplaceTextAtRangeParams` (type)
+
+```ts
+ReplacementControls & { targetParagraphId: string; start: number; end: number; replaceText: string | ReplacementPart[]; }
+```
+
+## `ReplaceTextParams` (type)
+
+```ts
+ReplacementControls & { targetParagraphId: string; findText: string; replaceText: string | ReplacementPart[]; }
 ```
 
 ## `ReplacementControls` (type)
@@ -595,6 +650,12 @@ stack?: string | undefined
 
 ```ts
 "FILE_NOT_FOUND" | "INVALID_FILE_TYPE" | "FILE_READ_ERROR" | "INVALID_ARGUMENT" | "PERMISSION_DENIED" | "SESSION_NOT_FOUND" | "SESSION_EXPIRED" | "INVALID_SESSION_ID" | "UNSUPPORTED_EDIT" | "UNSAFE_CONTAINER_BOUNDARY" | "REFERENCE_IN_REPLACEMENT_RANGE" | "DATA_BOUND_CONTENT_CONTROL" | "UNSUPPORTED_CONFORMANCE_CLASS" | "REPLACE_POSTCONDITION_FAILED" | "EMPTY_NUMBERED_PARAGRAPH" | "EDIT_FAILED" | "SAVE_ERROR"
+```
+
+## `StoredPart` (type)
+
+```ts
+{ kind: "headerFooter"; partPath: string; } | { kind: "footnote"; noteId: number; }
 ```
 
 ## `applyCheckedEdit` (function)

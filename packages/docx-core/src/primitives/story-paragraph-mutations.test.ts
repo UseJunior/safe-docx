@@ -187,17 +187,18 @@ describe('relationship-selected story paragraph primitives', () => {
   // @conformance ECMA-376 edition 5, Part 1 § 17.4.66
   // @conformance ECMA-376 edition 5, Part 1 § 17.4.84
   test(
-    'rejects deletion of the final direct table-cell paragraph before mutation',
+    'empties the last paragraph of a table cell, which the cell needs, instead of deleting it',
     async () => {
       const document = await DocxDocument.load(await fixture());
       await document.insertStoryParagraphBookmarks('word/header1.xml', 'header');
       const anchored = (await document.toBuffer({ cleanBookmarks: false })).buffer;
       const ids = paragraphIds(await readZipText(anchored, 'word/header1.xml'));
       await document.deleteStoryParagraph('word/header1.xml', ids[1]!);
-      await expect(document.deleteStoryParagraph('word/header1.xml', ids[2]!))
-        .rejects.toThrow(/without a trailing paragraph/);
+      expect(await document.deleteStoryParagraph('word/header1.xml', ids[2]!)).toBe('emptied');
       const header = await readZipText((await document.toBuffer({ cleanBookmarks: false })).buffer, 'word/header1.xml');
-      expect(header).toContain('Cell tail');
+      expect(header).not.toContain('Cell tail');
+      const cell = parseXml(header!).getElementsByTagNameNS(W_NS, W.tc)[0]!;
+      expect(cell.getElementsByTagNameNS(W_NS, W.p)).toHaveLength(1);
     },
   );
 
@@ -205,7 +206,7 @@ describe('relationship-selected story paragraph primitives', () => {
   // @conformance ECMA-376 edition 5, Part 1 § 17.4.66
   // @conformance ECMA-376 edition 5, Part 1 § 17.4.84
   test(
-    'rejects nested-table edits and keeps a bookmark that goes on after a deleted paragraph',
+    'edits a nested-table paragraph (#1684) and keeps a bookmark that goes on after a deleted paragraph',
     async () => {
       const nested =
         '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2400"/></w:tblGrid>'
@@ -216,12 +217,13 @@ describe('relationship-selected story paragraph primitives', () => {
       await nestedDocument.insertStoryParagraphBookmarks('word/header1.xml', 'header');
       const nestedBuffer = (await nestedDocument.toBuffer({ cleanBookmarks: false })).buffer;
       const nestedIds = paragraphIds(await readZipText(nestedBuffer, 'word/header1.xml'));
-      await expect(nestedDocument.replaceStoryText({
+      await nestedDocument.replaceStoryText({
         partPath: 'word/header1.xml',
         targetParagraphId: nestedIds[0]!,
         findText: 'Nested',
         replaceText: 'Changed',
-      })).rejects.toThrow(/nested table/);
+      });
+      expect(await nestedDocument.getStoryParagraphTextById('word/header1.xml', nestedIds[0]!)).toBe('Changed');
 
       const ranged =
         '<w:p><w:bookmarkStart w:id="77" w:name="foreign-range"/><w:r><w:t>Delete me</w:t></w:r></w:p>'

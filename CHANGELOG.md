@@ -72,6 +72,18 @@
   makes an edit and checks that Reject All and Accept All read back correctly,
   and what they need. You no longer have to install `@usejunior/docx-core`
   for this. (#1982)
+- `replaceText`, `replaceTextAtRange`, `formatTextAtRange`, `insertParagraph`
+  and `deleteParagraph` in `@usejunior/docx-core` take a `part`: the body, a
+  header or footer, or a footnote. Text in a footnote can now be replaced,
+  formatted, inserted and deleted by paragraph. `replaceStoryText` and the
+  other header and footer methods still work and call these. (#1960)
+- Header and footer edits follow the rules of body edits. A paragraph in a
+  nested table (#1684), a content control or a text box can be edited.
+  Deleting the last paragraph of a table cell empties it instead of failing.
+  An insertion can take its style from another table cell, and one whose style
+  source is missing uses the anchor's style and says so.
+  `deleteStoryParagraph` returns whether it removed or emptied the paragraph.
+  A cell that continues a vertical merge is still refused. (#1960)
 
 ## 0.31.0
 

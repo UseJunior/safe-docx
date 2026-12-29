@@ -932,7 +932,7 @@ export async function deleteFootnote(
 
 // ── Helpers ─────────────────────────────────────────────────────────────
 
-function findFootnoteById(footnotesDoc: Document, noteId: number): Element | null {
+export function findFootnoteById(footnotesDoc: Document, noteId: number): Element | null {
   const fnEls = footnotesDoc.getElementsByTagNameNS(OOXML.W_NS, W.footnote);
   for (let i = 0; i < fnEls.length; i++) {
     const el = fnEls.item(i) as Element;

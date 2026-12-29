@@ -75,7 +75,7 @@ export async function replaceHeaderFooterText(
   const end = match.end - suffix;
   const insert = newStr.slice(prefix, newStr.length - suffix);
   if (start < end || insert.length > 0) {
-    await doc.replaceStoryTextAtRange({ partPath, targetParagraphId: pid, start, end, replaceText: insert }, ctx);
+    await doc.replaceTextAtRange({ part: { kind: 'headerFooter', partPath }, targetParagraphId: pid, start, end, replaceText: insert }, ctx);
   }
   const expected = before.slice(0, match.start) + newStr + before.slice(match.end);
   const after = (await doc.getStoryParagraphTextById(partPath, pid)) ?? '';
@@ -102,8 +102,8 @@ export async function insertHeaderFooterParagraph(
     return unsupported(`Markup tags in new_string are not supported for header/footer anchor ${params.positional_anchor_node_id}.`);
   }
   const text = params.new_string.replace(/\r\n/g, '\n');
-  const res = await doc.insertStoryParagraph({
-    partPath,
+  const res = await doc.insertParagraph({
+    part: { kind: 'headerFooter', partPath },
     positionalAnchorNodeId: params.positional_anchor_node_id,
     relativePosition: position,
     newText: text,
