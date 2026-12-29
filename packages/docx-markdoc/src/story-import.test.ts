@@ -1,6 +1,6 @@
 import JSZip from 'jszip';
 import { describe, expect, test } from 'vitest';
-import { OOXML, parseXml } from '@usejunior/docx-core';
+import { DocxDocument, OOXML, parseXml } from '@usejunior/docx-core';
 import {
   COMPLETE_PAGE_FIELD,
   buildDocxFromBodyXml,
@@ -181,7 +181,7 @@ describe('selected header/footer Markdoc import', () => {
     expect(last.textContent).toBe('');
   });
 
-  test('[SDX-MDOC-124] cumulative cell deletions fail with a typed preflight diagnostic', async () => {
+  test('[SDX-MDOC-124] deleting every paragraph of a header cell leaves the empty one that the cell needs', async () => {
     const imported = await importDocxToMarkdoc(await singleHeader(
       '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2400"/></w:tblGrid><w:tr><w:tc><w:tcPr/>'
       + '<w:p><w:r><w:t>First</w:t></w:r></w:p><w:p><w:r><w:t>Last</w:t></w:r></w:p>'
@@ -195,8 +195,16 @@ describe('selected header/footer Markdoc import', () => {
         '{% before %}', paragraph.originalText, '{% /before %}', '{% after %}', '{% /after %}', '{% /change %}'].join('\n');
       markdoc = markdoc.replace(block, deletion);
     }
-    await expect(compileMarkdoc(imported.anchoredSource, markdoc))
-      .rejects.toMatchObject({ code: 'UNSUPPORTED_STORY_EDIT' });
+    const result = await compileMarkdoc(imported.anchoredSource, markdoc);
+    expect(result.certificate.passed).toBe(true);
+    const cellTexts = async (buffer: Buffer, resolve?: 'acceptChanges' | 'rejectChanges') => {
+      const document = await DocxDocument.load(buffer);
+      if (resolve) await document[resolve]();
+      return (await document.getStoryParagraphs('word/header1.xml')).map((paragraph) => paragraph.text);
+    };
+    expect(await cellTexts(result.clean)).toEqual(['']);
+    expect(await cellTexts(result.tracked, 'acceptChanges')).toEqual(['']);
+    expect(await cellTexts(result.tracked, 'rejectChanges')).toEqual(['First', 'Last']);
   });
 
   test('[SDX-MDOC-127] deleting the paragraph after the last table of a header empties it', async () => {
