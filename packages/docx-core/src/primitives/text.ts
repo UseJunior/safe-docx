@@ -9,7 +9,7 @@ import {
 } from '../revisions/emit.js';
 import { bookmarkMarkersById, rescueBookmarksFromUnmergedEmptyParagraph } from './bookmark_rescue.js';
 import { buildParagraphIndex } from './paragraph-index.js';
-import { hyperlinksWithContent, removeEmptiedHyperlinks } from './emptied_hyperlinks.js';
+import { containersWithContent, removeEmptiedContainers } from './emptied_hyperlinks.js';
 import { RANGE_MARKUP_BLOCK_SIBLING_LOCALS, findFollowingSiblingParagraph, canSafelyRemoveEmptyParagraph } from './paragraph_structure.js';
 import { runContentVisibleLength } from './run_content_visible_text.js';
 import { SYM_LOCAL_NAME } from './symbol_run_content.js';
@@ -1050,10 +1050,10 @@ export function deleteWholeParagraph(p: Element, ctx?: RevisionContext): 'remove
     p.parentNode?.removeChild(p);
     return 'removed';
   }
-  const links = hyperlinksWithContent(p);
+  const containers = containersWithContent(p);
   if (ctx) trackParagraphContentDeletion(p, ctx);
   else for (const unit of paragraphContentUnits(p)) unit.parentNode!.removeChild(unit);
-  removeEmptiedHyperlinks(links);
+  removeEmptiedContainers(containers);
   if (ctx && !stays) addParagraphMarkDeletion(p, ctx);
   return stays ? 'emptied' : 'removed';
 }
@@ -1580,7 +1580,7 @@ export function replaceParagraphTextRange(
     if (needsEndSplit) rangeEndRunEl = splitEnd(rangeEndRunEl);
   }
 
-  const links = hyperlinksWithContent(p);
+  const containers = containersWithContent(p);
   const parent = rangeStartRunEl.parentNode;
   if (!parent) throw new Error('Run has no parent');
   if (rangeEndRunEl.parentNode !== parent) {
@@ -1780,8 +1780,8 @@ export function replaceParagraphTextRange(
   }
 
   cleanupEmptyRuns(parent);
-  // Accepting a tracked edit removes a link that it emptied, so this does too.
-  removeEmptiedHyperlinks(links);
+  // Accepting a tracked edit removes a link or another author's insertion that it emptied, so this does too.
+  removeEmptiedContainers(containers);
 
   // Untracked counterpart of the paragraph-mark deletion above: with no
   // revision for a clean save to resolve, the emptied paragraph is removed

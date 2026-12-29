@@ -84,6 +84,10 @@
   source is missing uses the anchor's style and says so.
   `deleteStoryParagraph` returns whether it removed or emptied the paragraph.
   A cell that continues a vertical merge is still refused. (#1960)
+- Emptying a paragraph that another author inserted removes the paragraph, with
+  tracking on or off, as Word does. With tracking on, `replace_text` used to
+  refuse it. An insertion that an edit, or accepting or rejecting one author's
+  changes, leaves without content is removed. (#2066)
 
 ## 0.31.0
 
