@@ -39,6 +39,13 @@ import { withSofficeLock } from './soffice-lock.js';
 
 const execFileAsync = promisify(execFile);
 
+/**
+ * How a program that reaches its time limit is stopped. On Linux `soffice` is a launcher for
+ * `soffice.bin`. It stops that child when it receives SIGTERM, but SIGKILL would end the launcher
+ * alone and leave the child running (issue #2123).
+ */
+const TIMEOUT_SIGNAL = process.platform === 'linux' ? 'SIGTERM' : 'SIGKILL';
+
 export type ConvertDiagnostics = {
   /** Process exit code, or null when the run was terminated by a signal. */
   readonly exitCode: number | null;
@@ -120,7 +127,7 @@ async function runConvert(
     // converter failure.
     const diagnostics = await withSofficeLock(soffice, async (): Promise<ConvertDiagnostics> => {
       try {
-        const r = await execFileAsync(soffice, args, { timeout: 45_000, killSignal: 'SIGKILL', maxBuffer: 8 * 1024 * 1024 });
+        const r = await execFileAsync(soffice, args, { timeout: 45_000, killSignal: TIMEOUT_SIGNAL, maxBuffer: 8 * 1024 * 1024 });
         return {
           exitCode: 0,
           signal: null,
@@ -133,6 +140,7 @@ async function runConvert(
           message?: string;
           code?: unknown;
           signal?: unknown;
+          killed?: unknown;
         };
         return {
           // execFile surfaces a signal death with no numeric code, and a
@@ -140,7 +148,7 @@ async function runConvert(
           // status, so both land as null and the signal/status check below
           // still rejects because exitCode !== 0.
           exitCode: typeof e.code === 'number' ? e.code : null,
-          signal: typeof e.signal === 'string' ? e.signal : null,
+          signal: typeof e.signal === 'string' ? e.signal : e.killed === true ? TIMEOUT_SIGNAL : null,
           output: String(e.stderr ?? e.stdout ?? e.message ?? ''),
         };
       }

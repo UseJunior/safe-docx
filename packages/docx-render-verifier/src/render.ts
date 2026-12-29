@@ -11,6 +11,13 @@ import { DOMParser, type Element as XmlElement } from '@xmldom/xmldom';
 import type { AdjacentRevisionBoundary, PaginationProfile, PixelMeasurement, RenderRequest, RendererTools, RenderVerdict, TextBindingEvidence, ToolResult } from './types.js';
 
 const execFileAsync = promisify(execFile);
+
+/**
+ * How a program that reaches its time limit is stopped. On Linux `soffice` is a launcher for
+ * `soffice.bin`. It stops that child when it receives SIGTERM, but SIGKILL would end the launcher
+ * alone and leave the child running (issue #2123).
+ */
+const TIMEOUT_SIGNAL = process.platform === 'linux' ? 'SIGTERM' : 'SIGKILL';
 const BLUE = [0, 0, 255] as const;
 const RED = [255, 0, 0] as const;
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -222,17 +229,18 @@ export function defaultRendererTools(): RendererTools {
     resolve(name) { return candidates[name].find((candidate) => candidate.length > 0 && existsSync(candidate)) ?? null; },
     async run(command, args, cwd) {
       try {
-        const result = await execFileAsync(command, args, { cwd, timeout: 60_000, killSignal: 'SIGKILL', maxBuffer: 16 * 1024 * 1024 });
+        const result = await execFileAsync(command, args, { cwd, timeout: 60_000, killSignal: TIMEOUT_SIGNAL, maxBuffer: 16 * 1024 * 1024 });
         return { code: 0, stdout: String(result.stdout ?? ''), stderr: String(result.stderr ?? '') };
       } catch (error) {
-        const failure = error as { code?: number; signal?: string | null; stdout?: unknown; stderr?: unknown; message?: string };
+        const failure = error as { code?: number; signal?: string | null; killed?: boolean; stdout?: unknown; stderr?: unknown; message?: string };
         return {
           code: typeof failure.code === 'number' ? failure.code : 1,
           stdout: String(failure.stdout ?? ''),
           // Only a spawn failure (ENOENT, EACCES: no exit code, no signal) falls back to Node's message; an exit or
           // signal failure's message is "Command failed: <full command line>", which would hide the real output.
           stderr: String(failure.stderr || (typeof failure.code !== 'number' && !failure.signal ? failure.message ?? '' : '')),
-          ...(failure.signal ? { signal: failure.signal } : {}),
+          // The launcher exits with a code after SIGTERM, so `killed` is what says the limit was reached.
+          ...(failure.signal || failure.killed ? { signal: failure.signal ?? TIMEOUT_SIGNAL } : {}),
         };
       }
     },
