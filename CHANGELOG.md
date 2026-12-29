@@ -41,6 +41,13 @@
   tracked. (#1956)
 - `batch_edit` applies a batch as one change to the document. An edit from
   another call can no longer land between its steps. (#1956)
+- The check on a tracked edit reads bookmarks and comments. An edit is
+  refused with `REVISION_FIDELITY_VIOLATION` when Reject All would not put
+  one back in its paragraph, or when Accept All would lose or move one that
+  the same edit without tracking keeps. `assertRevisionFidelity` does this
+  by default; `checkAnchors: false` turns it off. `untrackedCommentMarks:
+  true`, for a comment deletion, leaves comment marks out of the Reject All
+  comparison. (#1961)
 
 ## 0.31.0
 

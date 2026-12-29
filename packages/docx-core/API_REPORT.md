@@ -1478,6 +1478,7 @@ side: RevisionFidelitySide
 ## `RevisionFidelityOptions` (interface)
 
 ```ts
+checkAnchors?: boolean | undefined
 checkFormatting?: boolean | undefined
 enabled?: boolean | undefined
 normalizeText?: ((text: string) => string) | undefined
@@ -1485,6 +1486,7 @@ normalizeXml?: ((xml: string, side: RevisionFidelitySide) => string) | undefined
 project?: ((xml: string, side: RevisionFidelitySide) => string) | undefined
 resolveStoryBindings?: ((projectedMain: string, parts: RevisionFidelityParts) => readonly StoryBinding[]) | undefined
 storyPaths?: ReadonlyArray<string> | undefined
+untrackedCommentMarks?: boolean | undefined
 ```
 
 ## `RevisionFidelityParts` (type)
@@ -2290,7 +2292,7 @@ Date
 ## `applyCheckedEdit` (function)
 
 ```ts
-<T>(doc: DocxDocument, ctx: RevisionContext, edit: DocumentEdit<T>, options?: Pick<RevisionFidelityOptions, "enabled" | "storyPaths">): Promise<CheckedEdit<T>>
+<T>(doc: DocxDocument, ctx: RevisionContext, edit: DocumentEdit<T>, options?: Pick<RevisionFidelityOptions, "enabled" | "storyPaths" | "untrackedCommentMarks">): Promise<CheckedEdit<T>>
 ```
 
 ## `applyDocumentQuoteStyle` (function)

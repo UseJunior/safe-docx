@@ -35,7 +35,7 @@ export async function deleteComment(
       const mutate = (doc: DocxDocument, activeCtx: RevisionContext | undefined) =>
         doc.deleteComment({ commentId: params.comment_id! }, activeCtx);
 
-      const checked = await applySessionEdit(session, ctx, mutate, commentTouchedContext);
+      const checked = await applySessionEdit(session, ctx, mutate, commentTouchedContext, { untrackedCommentMarks: true });
       if (checked.blocked) return checked.blocked;
 
       const { partsWithMarks } = checked.result;

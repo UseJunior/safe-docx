@@ -131,6 +131,10 @@ Mismatches throw `RevisionFidelityViolation` with code
 location. Checks cover text, paragraph/table structure, declared run/paragraph
 formatting, selected stories, field boundaries and instructions, hyperlinks,
 inline controls, equations, referenced notes, and drawing and object payloads.
+They also cover which bookmarks start in each paragraph and which comments are
+anchored there (`checkAnchors: false` turns this off). They do not read where a
+bookmark ends, a move within one paragraph, the range of a comment that no
+reference names, or the `_bk_*` and `edit-*` bookmarks a session writes for itself.
 A cyclic relationship graph reachable from an embedded asset causes the guard
 to refuse with a projection diagnostic. The comparison adapter retains its
 existing effective-formatting and field checks.

@@ -7,6 +7,7 @@ import { posix } from '../runtime/posix.js';
 import { normalizeOpcRelationshipTarget } from './opc-target.js';
 import { DocxArchive } from '../shared/docx/DocxArchive.js';
 import { compareCodeUnits } from './code_unit_order.js';
+import { isSessionBookmarkName } from './bookmarks.js';
 import { resolveDocxPartPaths, resolveDocxPartPathsSync } from './part-paths.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -39,6 +40,18 @@ export interface RevisionFidelityOptions {
   normalizeXml?: (xml: string, side: RevisionFidelitySide) => string;
   /** Compare already checks effective formatting independently. Default true. */
   checkFormatting?: boolean;
+  /**
+   * Compare the bookmarks and comments anchored in each paragraph. Default true.
+   * Comparison turns it off: it renames bookmarks and copies comments by design.
+   */
+  checkAnchors?: boolean;
+  /**
+   * Leave every comment's marks out of the Reject All comparison, for a comment
+   * deletion: it is never tracked, so Reject All does not bring them back. The
+   * marks of the comments that stay are left out too. Accept All must still
+   * have the marks that the plain copy has.
+   */
+  untrackedCommentMarks?: boolean;
   normalizeText?: (text: string) => string;
   /** Fixed existing stories for edits whose separately reported package lifecycle is untracked. */
   storyPaths?: readonly string[];
@@ -111,8 +124,37 @@ function snapshot(parts: RevisionFidelityParts, side: RevisionFidelitySide, opti
   const emptyStory = (value: unknown[]): unknown[] => {
     const p = value[0];
     return value.length === 1 && Array.isArray(p) && p[0] === 'p' && Array.isArray(p[1]) && p[1].length === 0 &&
-      p[2] == null && (p.length < 4 || (Array.isArray(p[3]) && p[3].length === 0)) ? [] : value;
+      p[2] == null && (p.length < 4 || (p.length === 4 && Array.isArray(p[3]) && p[3].length === 0)) ? [] : value;
   };
+  const checkAnchors = options.checkAnchors !== false;
+  const referencedComments = new Map<Document, Set<string | null>>();
+  /**
+   * What a marker anchors, or undefined for one that has no effect in Word or belongs to the session.
+   * @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+   * @conformance ECMA-376 edition 5, Part 1 § 17.13.4.4
+   * @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
+   */
+  const anchorOf = (el: Element): string | undefined => {
+    if (!checkAnchors || el.namespaceURI !== W) return undefined;
+    if (el.localName === 'bookmarkStart') {
+      const name = el.getAttributeNS(W, 'name') ?? '';
+      return isSessionBookmarkName(name) ? undefined : `bookmark:${name}`;
+    }
+    if (!['commentRangeStart', 'commentRangeEnd', 'commentReference'].includes(el.localName)) return undefined;
+    if (options.untrackedCommentMarks && side === 'reject') return undefined;
+    const doc = el.ownerDocument!;
+    let referenced = referencedComments.get(doc);
+    if (!referenced) {
+      referenced = new Set(Array.from(doc.getElementsByTagNameNS(W, 'commentReference')).map(ref => ref.getAttributeNS(W, 'id')));
+      referencedComments.set(doc, referenced);
+    }
+    // Word shows no comment for a range that no reference names, such as the
+    // range a rejected comment leaves behind.
+    const id = el.getAttributeNS(W, 'id');
+    return referenced.has(id) ? `${el.localName}:${id}` : undefined;
+  };
+  // A marker between paragraphs belongs to the paragraph after it.
+  let pendingAnchors: string[] = [];
   const noteStack = new Set<string>();
   const noteCache = new Map<string, string>();
   const usedNoteKinds = new Set<string>();
@@ -188,12 +230,18 @@ function snapshot(parts: RevisionFidelityParts, side: RevisionFidelitySide, opti
   };
   const blocks = (root: Node, owner = partPaths.document): unknown[] => children(root).flatMap(el => {
     if (el.namespaceURI !== W) return blocks(el, owner);
+    const blockAnchor = anchorOf(el);
+    if (blockAnchor) { pendingAnchors.push(blockAnchor); return []; }
     if (el.localName === 'p') {
+      const anchors = pendingAnchors;
+      pendingAnchors = [];
       const tokens: unknown[] = [];
       const spans: Array<{ text: string; format: string }> = [];
       const inline = (node: Node, runFormat = 'null'): void => {
         for (const child of children(node)) {
           if (child.namespaceURI === W && ['pPr', 'rPr'].includes(child.localName)) continue;
+          const anchor = anchorOf(child);
+          if (anchor) { anchors.push(anchor); continue; }
           if (child.namespaceURI === W && child.localName === 'r') {
             inline(child, format ? JSON.stringify(property(elements(child).find(e => e.namespaceURI === W && e.localName === 'rPr'))) : 'null');
           } else if (child.namespaceURI === W && ['t', 'tab', 'br', 'cr', 'noBreakHyphen', 'softHyphen', 'sym'].includes(child.localName)) {
@@ -237,11 +285,11 @@ function snapshot(parts: RevisionFidelityParts, side: RevisionFidelitySide, opti
             const definition = note && Array.from(note.getElementsByTagNameNS(W, kind)).find(n => id !== undefined && noteId(n.getAttributeNS(W,'id')) === id);
             if (!definition || noteStack.has(key)) tokens.push([kind, 'missing-or-cyclic']);
             else {
-              if (!noteCache.has(key)) { noteStack.add(key); noteCache.set(key, hash(JSON.stringify(blocks(definition, notePart(kind))))); noteStack.delete(key); }
+              if (!noteCache.has(key)) { noteStack.add(key); noteCache.set(key, hash(JSON.stringify(storyBlocks(definition, notePart(kind))))); noteStack.delete(key); }
               tokens.push([kind, noteCache.get(key)]);
             }
           } else if (child.namespaceURI === W && ['drawing','pict','object'].includes(child.localName)) {
-            const boxes = descendants(child).filter(node => node.namespaceURI === W && node.localName === 'txbxContent').map(box => blocks(box, owner));
+            const boxes = descendants(child).filter(node => node.namespaceURI === W && node.localName === 'txbxContent').map(box => storyBlocks(box, owner));
             tokens.push([child.localName, assetsOf(child, owner), boxes]);
           } else inline(child, runFormat);
         }
@@ -254,7 +302,8 @@ function snapshot(parts: RevisionFidelityParts, side: RevisionFidelitySide, opti
         else merged.push(token);
       }
       return [[ 'p', merged.map(t => typeof t === 'string' ? cleanText(t) : t),
-        ...(format ? [property(elements(el).find(e => e.namespaceURI === W && e.localName === 'pPr')), spans.map(s => [cleanText(s.text), s.format])] : []) ]];
+        ...(format ? [property(elements(el).find(e => e.namespaceURI === W && e.localName === 'pPr')), spans.map(s => [cleanText(s.text), s.format])] : []),
+        ...(anchors.length ? [anchors.sort(compareCodeUnits)] : []) ]];
     }
     if (['altChunk','subDoc'].includes(el.localName)) return [[el.localName, assetsOf(el,owner)]];
     if (['sdt','customXml'].includes(el.localName)) {
@@ -276,25 +325,34 @@ function snapshot(parts: RevisionFidelityParts, side: RevisionFidelitySide, opti
     if (el.localName.endsWith('Pr') || el.localName === 'tblGrid') return [];
     return blocks(el, owner);
   });
+  /** The blocks of a story, note or text box, with any anchors after its last paragraph. */
+  const storyBlocks = (root: Node, owner?: string): unknown[] => {
+    const outer = pendingAnchors;
+    pendingAnchors = [];
+    const content = blocks(root, owner);
+    if (pendingAnchors.length) content.push(['anchors-after-last-paragraph', pendingAnchors.sort(compareCodeUnits)]);
+    pendingAnchors = outer;
+    return content;
+  };
   const main = read(partPaths.document);
   // Two missing main documents would otherwise compare equal and pass.
   if (!main) throw new ProjectionError(partPaths.document, 'missing main document');
   const body = main.getElementsByTagNameNS(W,'body').item(0) ?? main.documentElement;
-  const result: Record<string, unknown> = { 'word/document.xml': emptyStory(blocks(body)) };
+  const result: Record<string, unknown> = { 'word/document.xml': emptyStory(storyBlocks(body)) };
   const finish = (): Record<string, unknown> => {
     for (const kind of usedNoteKinds) {
       const path = notePart(kind), notes = read(path);
       if (!notes) continue;
       for (const note of Array.from(notes.getElementsByTagNameNS(W,kind))) {
         const type = note.getAttributeNS(W,'type');
-        if (['separator','continuationSeparator','continuationNotice'].includes(type ?? '')) result[`word/${kind}s.xml#${type}`] = blocks(note,path);
+        if (['separator','continuationSeparator','continuationNotice'].includes(type ?? '')) result[`word/${kind}s.xml#${type}`] = storyBlocks(note,path);
       }
     }
     return result;
   };
   if (format) result['word/document.xml#section-properties'] = Array.from(main.getElementsByTagNameNS(W,'sectPr')).map(property);
   if (options.storyPaths) {
-    for (const path of options.storyPaths) { const story = read(path); result[path] = story ? emptyStory(blocks(story.documentElement,path)) : ['missing-story']; }
+    for (const path of options.storyPaths) { const story = read(path); result[path] = story ? emptyStory(storyBlocks(story.documentElement,path)) : ['missing-story']; }
     return finish();
   }
   const mainXml = serializeXml(main);
@@ -306,7 +364,7 @@ function snapshot(parts: RevisionFidelityParts, side: RevisionFidelitySide, opti
     let content = stories.get(path);
     if (!content) {
       const story = read(path);
-      content = story ? emptyStory(blocks(story.documentElement, path)) : ['missing-story'];
+      content = story ? emptyStory(storyBlocks(story.documentElement, path)) : ['missing-story'];
       stories.set(path, content);
     }
     // Comparison may express deletion by leaving a bound, empty story.

@@ -46,6 +46,7 @@ export async function assertComparisonRevisionFidelity(
     },
     normalizeText:normalizeLayoutPreservingText,
     checkFormatting: false,
+    checkAnchors: false,
     resolveStoryBindings: (documentXml, parts) => resolveEffectiveStoryBindings({
       documentXml,
       relationshipsXml: parts['word/_rels/document.xml.rels'],
