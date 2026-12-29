@@ -1,15 +1,14 @@
 /**
- * Outcome vocabulary for the document checks (round trip, accept all,
- * reject all). See README.md in this folder.
+ * Outcome vocabulary for the document checks (see CHECK_NAMES). See README.md in this folder.
  *
  * Only `status`, `reason`, `code` and `errorName` are stable: they are stored
  * and compared across runs. `detail` and `message` are for people and are
  * left out of the stable projection.
  */
 
-export type CheckName = 'roundTrip' | 'acceptAll' | 'rejectAll';
+export type CheckName = 'roundTrip' | 'acceptAll' | 'rejectAll' | 'sessionRoundTrip' | 'sessionEdit';
 
-export const CHECK_NAMES: readonly CheckName[] = ['roundTrip', 'acceptAll', 'rejectAll'];
+export const CHECK_NAMES: readonly CheckName[] = ['roundTrip', 'acceptAll', 'rejectAll', 'sessionRoundTrip', 'sessionEdit'];
 
 export type RoundTripFailReason =
   | 'parts-added'
@@ -27,7 +26,10 @@ export type RevisionFailReason =
   | 'empty-table-remains'
   | 'revision-markup-remains';
 
-export type FailReason = RoundTripFailReason | RevisionFailReason;
+/** The session edit check also uses the round-trip and revision reasons. */
+export type SessionFailReason = 'edited-block-differs';
+
+export type FailReason = RoundTripFailReason | RevisionFailReason | SessionFailReason;
 
 export type CheckOutcome =
   | { status: 'pass' }
@@ -37,11 +39,19 @@ export type CheckOutcome =
   | { status: 'not-applicable'; reason: string }
   | { status: 'timeout' };
 
+/**
+ * `not-applicable` reason of the session edit check when the document body
+ * holds no word to edit. The harness confirms it from the source alone, so a
+ * product that stops seeing a document's words gives `no-editable-paragraph`
+ * instead, and the baseline does not record this one.
+ */
+export const NO_TEXT = 'no-text';
+
 export type CheckStatus = CheckOutcome['status'];
 
 export const CHECK_STATUSES: readonly CheckStatus[] = ['pass', 'fail', 'refused', 'error', 'not-applicable', 'timeout'];
 
-/** One document's results for all three checks. */
+/** One document's results for every check. */
 export interface DocumentCheckRecord {
   sha256: string;
   checks: Record<CheckName, CheckOutcome>;
@@ -106,4 +116,9 @@ export function outcomeFromThrow(error: unknown): CheckOutcome {
     return { status: 'error', errorName: ctorName || 'Error', ...(message ? { message } : {}) };
   }
   return { status: 'error', errorName: typeof error, message: shortText(String(error)) };
+}
+
+/** A record with the same outcome for every check, for a document that could not be checked. */
+export function sameOutcomeRecord(sha256: string, outcome: CheckOutcome): DocumentCheckRecord {
+  return { sha256, checks: Object.fromEntries(CHECK_NAMES.map((name) => [name, outcome])) as Record<CheckName, CheckOutcome> };
 }
