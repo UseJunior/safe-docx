@@ -455,7 +455,8 @@ function requireInScope(scope: PartScope, paragraphId: string, what = 'Paragraph
 /** The footnote numbers in an element that Accept All keeps. */
 const noteMarks = (element: Element): number => Array.from(element.getElementsByTagNameNS(OOXML.W_NS, 'footnoteRef'))
   .filter((mark) => !nearestWordAncestor(mark, 'del') && !nearestWordAncestor(mark, 'moveFrom')).length;
-const holdsNoteMark = (element: Element): boolean => noteMarks(element) > 0;
+/** Whether an element holds a footnote number, also one that a tracked deletion holds and Reject All restores. */
+const holdsNoteMark = (element: Element): boolean => element.getElementsByTagNameNS(OOXML.W_NS, 'footnoteRef').length > 0;
 
 /** Word shows nothing of a cell that continues a vertical merge, so an edit there would go unseen. */
 function assertCellIsShown(paragraph: Element): void {

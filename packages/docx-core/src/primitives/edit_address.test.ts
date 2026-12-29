@@ -170,6 +170,13 @@ describe('one address for edits in the body, a header and a footnote', () => {
     const [sharedLine] = await shared.getPartParagraphs(note);
     await expect(shared.replaceTextAtRange({ part: note, targetParagraphId: sharedLine!.id!, start: 0, end: 5, replaceText: 'Z' }, createRevisionContext({ author: 'Reviewer' })))
       .rejects.toMatchObject({ code: 'UNSUPPORTED_EDIT' });
+    // Another author deleted the number: Reject All has to be able to restore it, on the first line.
+    const deleted = await DocxDocument.load(await notesOnly(`<w:p><w:del w:id="9" w:author="Other">${mark}</w:del><w:r><w:t>Live.</w:t></w:r></w:p>${paragraphWithText('Two.')}`));
+    await deleted.insertParagraphBookmarks('test', note);
+    const deletedLine = (await deleted.getPartParagraphs(note))[0]!.id!;
+    await expect(deleted.deleteParagraph({ part: note, targetParagraphId: deletedLine })).rejects.toMatchObject({ code: 'UNSUPPORTED_EDIT' });
+    await expect(deleted.insertParagraph({ part: note, positionalAnchorNodeId: deletedLine, relativePosition: 'BEFORE', newText: 'Above' })).rejects.toMatchObject({ code: 'UNSUPPORTED_EDIT' });
+    await deleted.replaceText({ part: note, targetParagraphId: deletedLine, findText: 'Live', replaceText: 'Changed' });
     await mid.replaceText({ part: note, targetParagraphId: line!.id!, findText: 'the note', replaceText: 'this' });
     expect((await mid.getPartParagraphs(note))[0]!.text).toBe('See  this.');
   });
