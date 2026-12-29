@@ -41,11 +41,11 @@ const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
 function stopProcessTree(root: number): void {
   const tree = [root];
   try {
-    const rows = execFileSync('ps', ['-A', '-o', 'pid=,ppid='], { encoding: 'utf8' })
+    const rows = execFileSync('ps', ['-A', '-o', 'pid=,ppid='], { encoding: 'utf8', timeout: 2_000, killSignal: 'SIGKILL' })
       .trim().split('\n').map((row) => row.trim().split(/\s+/).map(Number));
     // Children are appended while the list is walked, so their own children are found too.
     for (const parent of tree) for (const [pid, ppid] of rows) if (ppid === parent) tree.push(pid!);
-  } catch { /* no process list: stop the root alone */ }
+  } catch { /* no process list, or it took too long: stop the root alone */ }
   for (const pid of tree) {
     try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ }
   }

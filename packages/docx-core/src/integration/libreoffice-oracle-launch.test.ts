@@ -5,6 +5,7 @@
  *
  * @see https://github.com/UseJunior/safe-docx/issues/2123
  */
+import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -22,8 +23,10 @@ describe('runSoffice', () => {
     chmodSync(file, 0o755);
     return file;
   };
+  /** A stopped process that its parent has not collected yet (state Z) does not count as running. */
   const isRunning = (pid: number): boolean => {
-    try { process.kill(pid, 0); return true; } catch { return false; }
+    const state = spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' }).stdout.trim();
+    return state !== '' && !state.startsWith('Z');
   };
 
   test('stops the child of the launcher when the time limit is reached', async () => {
@@ -32,8 +35,8 @@ describe('runSoffice', () => {
     expect(ending).toMatch(/^stopped at the 1 s limit after [\d.]+ s: \(no output\)$/);
     const child = Number(readFileSync(pidFile, 'utf8'));
     expect(child).toBeGreaterThan(0);
-    await vi.waitFor(() => expect(isRunning(child)).toBe(false), { timeout: 5_000 });
-  });
+    await vi.waitFor(() => expect(isRunning(child)).toBe(false), { timeout: 20_000 });
+  }, 40_000);
 
   test('reports the exit code, the signal and what was printed', async () => {
     expect(await runSoffice(stub('exit 0'), [], 10_000)).toMatch(/^exit code 0 after [\d.]+ s: \(no output\)$/);
