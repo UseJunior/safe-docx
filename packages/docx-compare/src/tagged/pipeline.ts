@@ -2964,15 +2964,22 @@ async function compareAlignedDocuments(
     compared = await compare(original, revised);
   }
   const { diagnostics } = compared;
+  const isOwn = comparisonRevisionPredicate(options.author ?? 'Comparison', date);
+  let { revisionAttributions } = compared.result;
   const kept = await keepThreadsOfDeletedReplies(
     original,
     revised,
-    await separateRepeatedComments(compared.result.document),
-    comparisonRevisionPredicate(options.author ?? 'Comparison', date),
+    await separateRepeatedComments(compared.result.document, isOwn, (type, id, restId) => {
+      revisionAttributions = revisionAttributions?.map((attribution) =>
+        attribution.endRevision.type === type && attribution.endRevision.id === id
+          ? { ...attribution, endRevision: { type, id: restId } } : attribution);
+    }),
+    isOwn,
   );
   const result = {
     ...compared.result,
     document: kept.document,
+    ...(revisionAttributions && { revisionAttributions }),
     ...(kept.changes.length > 0 && { unrepresentedChanges: [...(compared.result.unrepresentedChanges ?? []), ...kept.changes] }),
   };
   return diagnostics ? { ...result, diagnostics } : result;

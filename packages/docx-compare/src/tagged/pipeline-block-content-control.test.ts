@@ -1071,7 +1071,11 @@ reader('LibreOffice resolves a whole inserted or deleted block container', () =>
     }
     const states: string[] = [];
     for (let start = 0; start < jobs.length; start += 4) {
-      states.push(...await runLibreOfficeOracle(jobs.slice(start, start + 4)));
+      try {
+        states.push(...await runLibreOfficeOracle(jobs.slice(start, start + 4)));
+      } catch (error) {
+        throw new Error(`LibreOffice failed on "${labels[start / 4]}" (batch ${start / 4 + 1} of ${labels.length})`, { cause: error });
+      }
     }
     const report: string[] = [];
     const checks: Array<[string, string, string]> = [];
