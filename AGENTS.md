@@ -32,6 +32,7 @@ Follow all conventions in [CONTRIBUTING.md](CONTRIBUTING.md). The rules below ar
 - Keep PRs small and focused — one concern per PR.
 - NEVER force push after a review has started.
 - Include screenshots for any visual changes.
+- The `LLM gate (advisory)` check costs money per run, so it runs once, when the PR opens (or when a draft is marked ready), and not on later pushes. It is not required and never blocks a merge. Read its comment after opening. If later pushes change the substance of the PR, run it again on the current head: `gh pr edit <N> --remove-label llm-gate/rerun; gh pr edit <N> --add-label llm-gate/rerun`, or `gh workflow run llm-gate-dispatch.yml -f pr_number=<N>`. Do not re-run it for small fixes. Run it once by hand if no gate comment appears after opening (for example the PR opened with merge conflicts, or was reopened), or if the comment says the gate did not complete because the head changed. The label does nothing on a draft PR; the `gh workflow run` form does.
 
 ### Pre-submit
 - All CI checks must pass locally before pushing: `npm run build && npm run lint:workspaces && npm run test:full && npm run check:conformance-evidence`
