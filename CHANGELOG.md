@@ -102,6 +102,9 @@
   the new paragraph used to carry another author's deletion, move, insertion or
   formatting change, so Accept All could treat it as deleted. With tracking on,
   an insert beside a deleted or moved paragraph was refused. (#2065)
+- A tracked `insert_paragraph` beside a paragraph whose mark holds an empty
+  `w:rPr` works. It used to be refused with `REVISION_FIDELITY_VIOLATION`.
+  (#2063)
 
 ## 0.31.0
 
