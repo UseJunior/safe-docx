@@ -230,6 +230,11 @@
       "name": "llm-gate/override",
       "color": "ededed",
       "description": "Maintainer override for the LLM quality gate"
+    },
+    {
+      "name": "llm-gate/rerun",
+      "color": "ededed",
+      "description": "Add to run the LLM quality gate again on the current head"
     }
   ],
   "retired": [
