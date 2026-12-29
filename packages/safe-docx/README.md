@@ -96,6 +96,40 @@ try {
 
 The entry also exports `ComparisonError`, `DocumentTooLargeError` and the types of the options and the result. Options, limits and error handling are described in the [`@usejunior/docx-compare` README](https://github.com/UseJunior/safe-docx/blob/main/packages/docx-compare/README.md).
 
+## Edit Documents From Code
+
+`@usejunior/safe-docx/edit` edits a DOCX file with tracked changes without starting the server. It is an ES module.
+
+```js
+import { readFile, writeFile } from 'node:fs/promises';
+import {
+  DocxDocument, applyCheckedEdit, createRevisionContext, inferStartingRevisionIdState,
+} from '@usejunior/safe-docx/edit';
+
+const document = await DocxDocument.load(await readFile('contract.docx'));
+document.insertParagraphBookmarks('contract'); // gives each paragraph an id; without one, readParagraphs() skips it
+
+const { paragraphs } = document.readParagraphs();
+const target = paragraphs.find(({ text }) => text.includes('30 days'));
+if (!target) throw new Error('No paragraph mentions 30 days');
+
+const tracking = createRevisionContext({
+  author: 'Reviewer',
+  // Numbers the new changes after those the document already holds.
+  idState: inferStartingRevisionIdState(...await document.getRevisionSeedDocuments()),
+});
+const { doc } = await applyCheckedEdit(document, tracking, (copy, revisions) => {
+  copy.replaceText({ targetParagraphId: target.id, findText: '30 days', replaceText: '45 days' }, revisions);
+});
+
+const { buffer } = await doc.toBuffer({ cleanBookmarks: true }); // leaves the ids out of the file
+await writeFile('contract-edited.docx', buffer);
+```
+
+`applyCheckedEdit` makes the edit on a copy and checks it: rejecting all changes must give the document as it was, and accepting them must give the same edit made without tracking. If not, it throws `RevisionFidelityViolation`. It returns the edited copy as `doc`; `document` does not change. To make several edits, pass the returned `doc` to the next call with the same `tracking`, or make them all in one function.
+
+The function runs twice, once with `revisions` and once with `undefined`, so pass `revisions` on to every edit and change nothing outside the copy. Calling an edit such as `replaceText` directly, without `applyCheckedEdit`, runs no check, and without `revisions` it is not tracked. `findText` must occur exactly once in the paragraph: text that is missing or repeated, or an unknown paragraph id, throws a plain `Error`. An edit that SafeDocx cannot make safely throws, often a `SafeDocxError` with a `code`. Paragraph ids belong to the open document: after you save and load a file, read them again.
+
 ## Not Optimized For
 
 Safe Docx is not a visual editor or layout engine. It does not provide browser rendering, real-time collaboration, or pixel-level pagination guarantees. `.dotx` templates must be converted to `.docx` before use.

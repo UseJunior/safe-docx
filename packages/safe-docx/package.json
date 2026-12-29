@@ -17,6 +17,11 @@
       "import": "./compare.js",
       "default": "./compare.js"
     },
+    "./edit": {
+      "types": "./edit.d.ts",
+      "import": "./edit.js",
+      "default": "./edit.js"
+    },
     "./package.json": "./package.json"
   },
   "scripts": {
@@ -35,6 +40,7 @@
   },
   "dependencies": {
     "@usejunior/docx-compare": "^0.31.0",
+    "@usejunior/docx-core": "^0.31.0",
     "@usejunior/docx-mcp": "^0.31.0"
   },
   "engines": {
@@ -53,6 +59,8 @@
     "index.d.ts",
     "compare.js",
     "compare.d.ts",
+    "edit.js",
+    "edit.d.ts",
     "README.md",
     "server.json",
     "NOTICE"

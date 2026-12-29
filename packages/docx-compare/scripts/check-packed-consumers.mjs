@@ -6,7 +6,7 @@
  * missing from `files`, an export-map path that does not exist, declarations
  * that need types the consumer lacks. This packs every published package
  * (PUBLISH_DIRS in scripts/check-release-isolation.mjs) as npm would publish
- * it, installs the tarballs into fresh projects, and checks eight things.
+ * it, installs the tarballs into fresh projects, and checks nine things.
  * The first four install only docx-core and docx-compare:
  *
  *   1. Node, TypeScript, `@types/node`, `skipLibCheck: false`: imports the
@@ -31,7 +31,10 @@
  *      compares, and throws errors that are instances of docx-compare's own
  *      `ComparisonError`. docx-compare can only come from safe-docx's own
  *      dependency there. check:api-report covers its names.
- *   8. No tarball holds a TypeScript build cache, a `.map` file, or a file
+ *   8. `@usejunior/safe-docx/edit` in the same kind of project: the example in
+ *      the safe-docx README type-checks, runs, and its result reads back
+ *      through Accept All and Reject All.
+ *   9. No tarball holds a TypeScript build cache, a `.map` file, or a file
  *      that ends with a sourceMappingURL comment (buildLeftovers).
  *
  * Needs the workspace built (`npm run build`) and network access for the
@@ -60,6 +63,11 @@ const typeRoots = join(repoRoot, 'node_modules', '@types');
 const work = mkdtempSync(join(tmpdir(), 'docx-compare-packed-'));
 const results = [];
 const letter = (party) => buildDocxFromParts({ bodyXml: `<w:p><w:r><w:t>The buyer is ${party}.</w:t></w:r></w:p>` });
+// Another author's change with the first id that an unseeded edit would take.
+const reviewed = await buildDocxFromParts({
+  bodyXml: '<w:p><w:r><w:t>Pay in 30 days.</w:t></w:r></w:p>'
+    + '<w:p><w:r><w:t>Kept.</w:t></w:r><w:ins w:id="1" w:author="Other"><w:r><w:t> Theirs.</w:t></w:r></w:ins></w:p>',
+});
 const inputs = { 'original.docx': await letter('Alpha'), 'revised.docx': await letter('Beta') };
 // Seconds to wait before retrying an npm install that failed on the network or
 // the registry, for the whole run: a blip is retried, an outage costs one
@@ -207,20 +215,33 @@ try {
     return `${entries.length} entries of ${packages.length} packages${wildcards.length ? `; not imported: ${wildcards.join(', ')}` : ''}`;
   });
 
-  check('@usejunior/safe-docx/compare without docx-mcp (types, run)', () => {
+  /** A project that installs only safe-docx, with docx-mcp left out, type-checks and runs main.ts. */
+  const safeDocxAlone = (name, mainSource, files = {}) => {
     const emptyMcp = join(work, 'empty-docx-mcp');
-    mkdirSync(emptyMcp);
+    mkdirSync(emptyMcp, { recursive: true });
     writeFileSync(join(emptyMcp, 'package.json'), JSON.stringify({ name: '@usejunior/docx-mcp', version: '0.0.0' }));
-    const dir = project('safe-docx-compare', [tarballOf.get('@usejunior/safe-docx')], {
+    const dir = project(name, [tarballOf.get('@usejunior/safe-docx')], {
       overrides: {
         '@usejunior/docx-mcp': `file:${emptyMcp}`,
-        ...Object.fromEntries(['@usejunior/docx-core', '@usejunior/docx-compare'].map((name) => [name, `file:${tarballOf.get(name)}`])),
+        ...Object.fromEntries(['@usejunior/docx-core', '@usejunior/docx-compare'].map((dependency) => [dependency, `file:${tarballOf.get(dependency)}`])),
       },
     });
     // The empty package only satisfies the install; without it, any import of docx-mcp fails.
     rmSync(join(dir, 'node_modules', '@usejunior', 'docx-mcp'), { recursive: true });
     writeInputs(dir);
-    writeFileSync(join(dir, 'main.ts'), [
+    for (const [file, bytes] of Object.entries(files)) writeFileSync(join(dir, file), bytes);
+    writeFileSync(join(dir, 'main.ts'), mainSource);
+    writeTsconfig(dir, {
+      target: 'ES2022', module: 'NodeNext', moduleResolution: 'NodeNext', strict: true,
+      typeRoots: [typeRoots], types: ['node'], skipLibCheck: false,
+    }, ['main.ts']);
+    run(process.execPath, [tsc, '-p', '.'], dir);
+    run(process.execPath, ['main.js'], dir);
+    return dir;
+  };
+
+  check('@usejunior/safe-docx/compare without docx-mcp (types, run)', () => {
+    safeDocxAlone('safe-docx-compare', [
       "import { readFileSync } from 'node:fs';",
       "import { ComparisonError as InnerError } from '@usejunior/docx-compare';",
       "import { ComparisonError, compareDocuments, comparisonErrorInfo, type CompareResult } from '@usejunior/safe-docx/compare';",
@@ -231,12 +252,31 @@ try {
       "if (stats.insertions !== 1 || comparisonErrorInfo(caught)?.code !== 'INPUT_NOT_ZIP') throw new Error('unexpected result');",
       "if (!(caught instanceof ComparisonError && caught instanceof InnerError)) throw new Error('ComparisonError is not one class');",
     ].join('\n'));
-    writeTsconfig(dir, {
-      target: 'ES2022', module: 'NodeNext', moduleResolution: 'NodeNext', strict: true,
-      typeRoots: [typeRoots], types: ['node'], skipLibCheck: false,
-    }, ['main.ts']);
-    run(process.execPath, [tsc, '-p', '.'], dir);
-    run(process.execPath, ['main.js'], dir);
+    return 'ok';
+  });
+
+  check('@usejunior/safe-docx/edit without docx-mcp (types, run the README example)', () => {
+    const readme = readFileSync(join(repoRoot, 'packages', 'safe-docx', 'README.md'), 'utf8');
+    const example = /```js\n((?:(?!```)[\s\S])*from '@usejunior\/safe-docx\/edit';[\s\S]*?)```/u.exec(readme)?.[1];
+    if (!example) throw new Error('the safe-docx README has no example that imports @usejunior/safe-docx/edit');
+    safeDocxAlone('safe-docx-edit', `${example}
+import type { CheckedEdit, RevisionContext } from '@usejunior/safe-docx/edit';
+const typed: [CheckedEdit<void>['doc'], RevisionContext] = [doc, tracking];
+const edited = await DocxDocument.load(await readFile('contract-edited.docx'));
+const texts = async (view: 'acceptChanges' | 'rejectChanges') => {
+  const copy = edited.fork();
+  await copy[view]();
+  copy.insertParagraphBookmarks('check');
+  return copy.readParagraphs().paragraphs.map(({ text }) => text).join('|');
+};
+const xml = (await edited.getRevisionStoryClones())[0]!.doc;
+const all = (name: string) => Array.from(xml.getElementsByTagName(name));
+const ids = [...all('w:ins'), ...all('w:del')].map((change) => change.getAttribute('w:id'));
+if (typed.length !== 2 || ids.length !== 3 || new Set(ids).size !== 3) throw new Error('change ids: ' + ids.join());
+if (all('w:bookmarkStart').length !== 0) throw new Error('paragraph ids were saved');
+const result = [await texts('rejectChanges'), await texts('acceptChanges')].join(' -> ');
+if (result !== 'Pay in 30 days.|Kept. -> Pay in 45 days.|Kept. Theirs.') throw new Error('unexpected result: ' + result);
+`, { 'contract.docx': reviewed });
     return 'ok';
   });
 

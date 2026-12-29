@@ -23,7 +23,7 @@ ODT and Google Docs are alternative document sources for supported operations. T
 
 | Package | Responsibility |
 |---|---|
-| `@usejunior/safe-docx` | Installed `safe-docx` command, and comparison from code as `@usejunior/safe-docx/compare` |
+| `@usejunior/safe-docx` | Installed `safe-docx` command, and comparison and editing from code as `@usejunior/safe-docx/compare` and `@usejunior/safe-docx/edit` |
 | `@usejunior/docx-mcp` | MCP server, CLI commands, sessions, tool schemas, and filesystem policy |
 | `@usejunior/docx-core` | DOCX parsing, editing primitives, revisions, and document generation |
 | `@usejunior/docx-compare` | Comparison of original and revised DOCX files |
