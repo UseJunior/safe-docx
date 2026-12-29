@@ -17,6 +17,15 @@
   content is tracked as a move. Delete code that names them. To turn move
   tracking off, pass `detectMoves: false` to `compareDocuments`. Comparison
   results do not change. (#2118)
+- `@usejunior/docx-core` exports `applyCheckedEdit`. It makes an edit on a
+  copy of the document as tracked changes, checks that Reject All gives
+  the document as it was and Accept All gives the same edit made without
+  tracking, and returns the copy. A failed check throws
+  `RevisionFidelityViolation`. `DocxDocument.replaceText` and
+  `replaceTextAtRange` take a revision context, so a body edit can be
+  tracked. (#1956)
+- `batch_edit` applies a batch as one change to the document. An edit from
+  another call can no longer land between its steps. (#1956)
 
 ## 0.31.0
 
@@ -56,9 +65,8 @@ tools, you have nothing to change.
   `google-docs-core` had no `exports` and allowed every file. No name left
   the root of the last four, so import from there. For `docx-core`, the
   page says where each name is now, or that it is gone. (#1997, #2016)
-- **Breaking change** — the root of `@usejunior/docx-core` exports 441
-  names instead of 834: 396 were removed and three added. 30 of the
-  removed names are in
+- **Breaking change** — the root of `@usejunior/docx-core` exports 438
+  names instead of 834. 30 of the 396 removed names are in
   `@usejunior/docx-core/revisions`: change only the import path. Most
   functions that edited a parsed XML `Document`, such as `addComment` and
   `acceptChanges`, are methods of a loaded `DocxDocument`. Most
@@ -227,15 +235,6 @@ tools, you have nothing to change.
   with `REVISION_FIDELITY_VIOLATION`, wherever it was. (#2062)
 - An edit next to an emoji in the same paragraph works. Before, it was
   refused with `REPLACE_POSTCONDITION_FAILED`. (#2000)
-- `@usejunior/docx-core` exports `applyCheckedEdit`. It makes an edit on a
-  copy of the document as tracked changes, checks that Reject All gives
-  the document as it was and Accept All gives the same edit made without
-  tracking, and returns the copy. A failed check throws
-  `RevisionFidelityViolation`. `DocxDocument.replaceText` and
-  `replaceTextAtRange` take a revision context, so a body edit can be
-  tracked. (#1956)
-- `batch_edit` applies a batch as one change to the document. An edit from
-  another call can no longer land between its steps. (#1956)
 - A comment or footnote on a content control that holds only text no longer
   makes Word report the file as unreadable. This applies to plain-text,
   date, combo box, drop-down list and data-bound controls. The comment or
