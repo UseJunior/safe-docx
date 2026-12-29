@@ -126,7 +126,8 @@ async function runConvert(
     // lock wraps the whole launch so a lock timeout surfaces as its own error, never as a
     // converter failure.
     const diagnostics = await withSofficeLock(soffice, async (): Promise<ConvertDiagnostics> => {
-      const running = execFileAsync(soffice, args, { maxBuffer: 8 * 1024 * 1024 });
+      // `killSignal` is for output above `maxBuffer`; `stopAtLimit` handles the time limit.
+      const running = execFileAsync(soffice, args, { killSignal: 'SIGKILL', maxBuffer: 8 * 1024 * 1024 });
       const limit = stopAtLimit(running.child, CONVERT_LIMIT_MS);
       try {
         const r = await running;
