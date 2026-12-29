@@ -29,8 +29,9 @@
 - After Reject All, a redline keeps the reply to a comment whose reference
   only changed its format, or shared a run with deleted text. SafeDocx lost
   the reply, and Word showed the first comment twice. Accept All was right.
-  A comment inside a link or another field that was replaced is still
-  affected. (#2112)
+  Still affected: a comment inside a link or another field that was
+  replaced, and one whose reference moved within its paragraph (#2133).
+  (#2112)
 
 ## 0.31.0
 
