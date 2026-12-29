@@ -2,9 +2,17 @@
 
 Brownfield DOCX authoring as readable clean document states over a hash-pinned
 Word source. The redline is deterministic derived output, not canonical input.
-This package is an experimental compiler and conversion surface; its Markdoc
-syntax and transient comparison-attribution machinery are intentionally kept
-out of the general-purpose `@usejunior/docx-core` package.
+This package's Markdoc syntax and transient comparison-attribution machinery
+are intentionally kept out of the general-purpose `@usejunior/docx-core`
+package.
+
+The package is pre-1.0, so a 0.x release can make a breaking change to the
+Markdoc syntax, the CLI or the API; the
+[changelog](https://github.com/UseJunior/safe-docx/blob/main/CHANGELOG.md)
+lists it as breaking. A release can also refuse an input that an earlier
+release accepted. How `compile` groups a change into insertions and deletions
+in the redline can differ between releases; the Reject All and Accept All
+checks described below apply to whichever grouping it writes.
 
 Install it from npm and inspect the complete CLI surface with:
 
