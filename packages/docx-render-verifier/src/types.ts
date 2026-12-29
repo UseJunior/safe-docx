@@ -1,6 +1,6 @@
 export type Verdict = 'pass' | 'fail' | 'not_run';
 
-/** `signal` is set when the process was killed by a signal (for example the time limit). */
+/** `signal` is set when the process was killed by a signal (for example the timeout's SIGKILL). */
 export type ToolResult = { code: number; stdout: string; stderr: string; signal?: string };
 
 export type RendererTools = {

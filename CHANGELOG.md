@@ -18,8 +18,8 @@
   tracking off, pass `detectMoves: false` to `compareDocuments`. Comparison
   results do not change. (#2118)
 - **Fix (Linux)** — when LibreOffice hangs while `@usejunior/docx-markdoc`
-  creates a PDF, all of it is now stopped at the 60-second limit. Before, one
-  LibreOffice process kept running and used a processor core. (#2123)
+  creates a PDF, its working process no longer stays behind after the
+  60-second limit, using a processor core. (#2130)
 
 ## 0.31.0
 
