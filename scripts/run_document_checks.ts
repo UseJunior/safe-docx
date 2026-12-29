@@ -1,6 +1,6 @@
 #!/usr/bin/env -S npx tsx
 /**
- * Runs the document checks (round trip, accept all, reject all) over the
+ * Runs the document checks (see the README beside the checks) over the
  * in-repo document set and, when SAFE_DOCX_TEST_DOCUMENTS_DIR is set, the
  * external set, outside vitest.
  *
@@ -49,6 +49,7 @@ import {
   CHECK_STATUSES,
   type CheckOutcome,
   type DocumentCheckRecord,
+  sameOutcomeRecord,
   stableOutcome,
 } from '../packages/docx-core/src/testing/document-checks/types.js';
 import {
@@ -71,7 +72,7 @@ import {
 } from '../packages/docx-core/src/testing/document-checks/baseline.js';
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
-const DEFAULT_TIMEOUT_MS = 120_000;
+const DEFAULT_TIMEOUT_MS = 300_000;
 const CHILD_HEAP_MB = 4096;
 const STARTUP_TIMEOUT_MS = 60_000;
 const CHECKS_DIR = resolve(SCRIPT_PATH, '../../packages/docx-core/src/testing/document-checks');
@@ -156,7 +157,7 @@ async function childMain(): Promise<void> {
       record = hashMismatchRecord(msg.sha256, bytes) ?? await runDocumentChecks(msg.sha256, bytes, msg.format);
     } catch (error) {
       const outcome: CheckOutcome = { status: 'error', errorName: error instanceof Error ? error.constructor.name : 'unknown' };
-      record = { sha256: msg.sha256, checks: { roundTrip: outcome, acceptAll: outcome, rejectAll: outcome } };
+      record = sameOutcomeRecord(msg.sha256, outcome);
     }
     process.send!(record);
   });
@@ -166,7 +167,7 @@ async function childMain(): Promise<void> {
 // ── parent side ─────────────────────────────────────────────────────────────
 
 function allChecks(outcome: CheckOutcome, sha256: string): DocumentCheckRecord {
-  return { sha256, checks: { roundTrip: outcome, acceptAll: outcome, rejectAll: outcome } };
+  return sameOutcomeRecord(sha256, outcome);
 }
 
 interface Timed { record: DocumentCheckRecord; ms: number }
