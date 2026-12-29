@@ -65,6 +65,10 @@ const footerEntries = (result: Awaited<ReturnType<typeof compareDocuments>>) =>
   (result.unrepresentedChanges ?? []).filter((change) => change.scope === 'footer');
 
 describe('header and footer wording (#2124)', () => {
+  /** A footer in a block content control with another tag: no revision records that, so it stays untracked. */
+  const control = (tag: string, contents: string): string =>
+    `<w:sdt><w:sdtPr><w:tag w:val="${tag}"/></w:sdtPr><w:sdtContent>${paragraph(contents)}</w:sdtContent></w:sdt>`;
+
   // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
   test.each([
@@ -124,9 +128,15 @@ describe('header and footer wording (#2124)', () => {
       .rejects.toMatchObject({ code: 'REVISION_FIDELITY_VIOLATION' });
   });
 
-  /** A footer in a block content control with another tag: no revision records that, so it stays untracked. */
-  const control = (tag: string, contents: string): string =>
-    `<w:sdt><w:sdtPr><w:tag w:val="${tag}"/></w:sdtPr><w:sdtContent>${paragraph(contents)}</w:sdtContent></w:sdt>`;
+  test('names no link when the words of the links themselves were divided another way', async () => {
+    const pair = (first: string, second: string) => paragraph(link('rId1', first) + link('rId2', second));
+    const result = await compareDocuments(
+      await withFooter(control('a', '') + pair('A', 'BC'), { rId1: 'https://example.com/1', rId2: 'https://example.com/2' }),
+      await withFooter(control('b', '') + pair('AB', 'C'), { rId1: 'https://example.com/3', rId2: 'https://example.com/4' }),
+      { author: 'Test' });
+    expect(footerEntries(result)).toHaveLength(1);
+    expect(footerEntries(result)[0]!.linkAddresses).toBeUndefined();
+  });
 
   // @conformance ECMA-376 edition 5, Part 1 § 17.3.3.18
   test.each([
@@ -135,6 +145,10 @@ describe('header and footer wording (#2124)', () => {
     'May', 'June'],
     ['a non-breaking hyphen', (hyphen: string) =>
       `<w:r><w:t>non</w:t>${hyphen ? '<w:noBreakHyphen/>' : ''}<w:t>payment</w:t></w:r>`, '\u2011', ''],
+    ['a WordArt watermark', (words: string) =>
+      `<w:r><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml" id="s1" style="width:200pt;height:50pt"><v:textpath on="t" string="${words}"/></v:shape></w:pict></w:r>`,
+    'DRAFT', 'FINAL'],
+    ['a tab at the end', (tab: string) => `${run('May')}${tab ? '<w:r><w:tab/></w:r>' : ''}`, '\t', ''],
   ])('gives the words of an untracked footer that differ in %s', async (_name, contents, before, after) => {
     const result = await compareDocuments(
       await withFooter(control('a', contents(before))), await withFooter(control('b', contents(after))), { author: 'Test' });

@@ -36,6 +36,7 @@ const OTHER_TEXT_NAMESPACES = [
   'http://schemas.openxmlformats.org/officeDocument/2006/math',
   'http://schemas.openxmlformats.org/drawingml/2006/main',
 ];
+const VML_NS = 'urn:schemas-microsoft-com:vml';
 const MC_NS = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
 
 interface StoryLink {
@@ -98,14 +99,20 @@ async function storyView(archive: DocxArchive, project: (xml: string) => string)
       .flatMap((element) => Array.from(element.attributes))
       .filter((attribute) => attribute.namespaceURI === R_NS)
       .map((attribute) => attribute.value));
+    const showAsText = (element: Element, value: string): void => {
+      const readable = document.createElementNS(W_NS, 'w:t');
+      readable.appendChild(document.createTextNode(value));
+      element.parentNode!.replaceChild(readable, element);
+    };
     for (const namespace of OTHER_TEXT_NAMESPACES) {
-      for (const text of Array.from(document.getElementsByTagNameNS(namespace, 't'))) {
-        const readable = document.createElementNS(W_NS, 'w:t');
-        readable.appendChild(document.createTextNode(text.textContent ?? ''));
-        text.parentNode!.replaceChild(readable, text);
-      }
+      for (const text of Array.from(document.getElementsByTagNameNS(namespace, 't'))) showAsText(text, text.textContent ?? '');
     }
-    const text = extractRoundTripComparisonText(new XMLSerializer().serializeToString(document), { layoutCharacters: true }).trim();
+    // WordArt, such as a watermark, keeps its words in an attribute.
+    for (const art of Array.from(document.getElementsByTagNameNS(VML_NS, 'textpath'))) {
+      showAsText(art, art.getAttribute('string') ?? '');
+    }
+    const text = extractRoundTripComparisonText(new XMLSerializer().serializeToString(document), { layoutCharacters: true })
+      .replace(/^\n+|\n+$/gu, '');
     return { text, links, usedElsewhere };
   };
   return {
@@ -157,8 +164,9 @@ export async function describeUntrackedStoryWording(
             output.words(outputPath),
           ]);
           const textDiffers = expected.text !== actual.text;
-          const sameLinkCount = expected.links.length === actual.links.length;
-          const linkAddresses = !textDiffers && sameLinkCount
+          const sameLinks = expected.links.length === actual.links.length &&
+            expected.links.every((link, index) => link.text === actual.links[index]!.text);
+          const linkAddresses = !textDiffers && sameLinks
             ? expected.links.flatMap((link, index) => {
               const shown = actual.links[index]!;
               if (link.address === shown.address) return [];
