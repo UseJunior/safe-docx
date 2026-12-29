@@ -783,7 +783,7 @@ function projectAccepted(documentXml: string): string {
   // (<w:pPr><w:rPr><w:del .../></w:rPr>) — the paragraph BREAK itself was deleted, so accepting
   // the deletion merges the paragraph's surviving content into the following paragraph
   // (resolveParagraphMarkRevision). The contents are deleted only via their own run-level
-  // w:del wrappers. This is the Word/LibreOffice-faithful, purely mark-based rule (the
+  // w:del wrappers. As in Word and LibreOffice, the rule is purely mark-based (the
   // accept-side mirror of rejectAllChanges).
   //
   // We deliberately do NOT touch a paragraph based only on content (for example, when all runs
@@ -925,8 +925,8 @@ function projectRejected(documentXml: string): string {
   // insertion (<w:pPr><w:rPr><w:ins .../></w:rPr>) — i.e. the paragraph break itself
   // was inserted, so rejecting the insertion merges the paragraph's surviving content
   // into the following paragraph (resolveParagraphMarkRevision). The contents
-  // disappear only via their own run-level w:ins wrappers. This is the
-  // Word/LibreOffice-faithful, purely mark-based rule.
+  // disappear only via their own run-level w:ins wrappers. As in Word
+  // and LibreOffice, the rule is purely mark-based.
   //
   // We deliberately do NOT touch a paragraph based on content (e.g. "all runs are inside
   // w:ins"). A run-level insertion under an UNTRACKED paragraph mark means text was
@@ -1050,10 +1050,8 @@ function projectRejected(documentXml: string): string {
   // a paragraph with nothing else is resolved as an empty one (#2074).
   removeEmptyHyperlinks(root);
 
-  // Resolve property history on each original paragraph BEFORE choosing the
-  // merged paragraph's formatting, matching the core rejectChanges phases.
-  // Otherwise a following paragraph's old snapshot can overwrite the chosen
-  // leading format after the merge. Process in document order so consecutive
+  // Resolve property history on each original paragraph BEFORE merging,
+  // matching the core rejectChanges phases. Process in document order so consecutive
   // inserted paragraph breaks still cascade into the first surviving one.
   for (const p of markInsertedParagraphs) {
     resolveParagraphMarkRevision(p);

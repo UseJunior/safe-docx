@@ -1014,6 +1014,29 @@ describe('Paragraph-mark revisions merge into the following paragraph (#431)', (
   });
 
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  test('text that joins across a deleted table or an unwrapped control takes the following paragraph\'s formatting (#2059)', () => {
+    const del = (id: number) => `<w:del w:id="${id}" w:author="T" w:date="2024-01-01T00:00:00Z"/>`;
+    const marked = (id: number, jc: string, runs: string) =>
+      `<w:p><w:pPr><w:jc w:val="${jc}"/><w:rPr>${del(id)}</w:rPr></w:pPr>${runs}</w:p>`;
+    const run = (value: string) => `<w:r><w:t>${value}</w:t></w:r>`;
+    const last = `<w:p><w:pPr><w:jc w:val="center"/></w:pPr>${run('tail')}</w:p>`;
+    const table = `<w:tbl><w:tr><w:trPr>${del(3)}</w:trPr><w:tc>` +
+      marked(4, 'both', `<w:del w:id="5" w:author="T" w:date="2024-01-01T00:00:00Z"><w:r><w:delText>cell</w:delText></w:r></w:del>`) +
+      '</w:tc></w:tr></w:tbl>';
+    const control = '<w:customXmlDelRangeStart w:id="6" w:author="T" w:date="2024-01-01T00:00:00Z"/>' +
+      `<w:sdt><w:sdtContent>${marked(7, 'left', run('inner '))}</w:sdtContent></w:sdt><w:customXmlDelRangeEnd w:id="6"/>`;
+    for (const [between, expected] of [[table, 'head tail'], [control, 'head inner tail']] as const) {
+      const out = acceptBoth(marked(2, 'right', run('head ')) + between + last);
+      for (const xml of [out.ast, out.primitive]) {
+        expect(countParagraphs(xml)).toBe(1);
+        expect(extractText(xml)).toBe(expected);
+        expect(xml).toContain('<w:jc w:val="center"/>');
+        for (const removed of ['right', 'left', 'both']) expect(xml).not.toContain(`w:val="${removed}"`);
+      }
+    }
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test('consecutive mark-deleted paragraphs cascade into the first surviving paragraph', async () => {
     let out: { ast: string; primitive: string };
     {

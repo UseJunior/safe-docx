@@ -5,11 +5,10 @@
  * When a projection removes a paragraph mark, the paragraph's content joins
  * the following paragraph and takes the surviving mark's properties: the spec,
  * Aspose.Words and Word (`scripts/oracle/word/evidence/issue-873-word-16.114.json`)
- * agree, and the paragraph-property check (#1493) already reads merges that
- * way. The tagged acceptor keeps the leading paragraph's properties, as
- * LibreOffice does, and the fidelity check used to measure with it, refusing a
+ * agree, and so does the tagged acceptor (#2059). It used to keep the leading
+ * paragraph's properties, as LibreOffice does, and the fidelity check refused a
  * redline whose rejected inserted paragraph ran into an empty original
- * paragraph. These cases pin the new reading, the terminal-residue excuse it
+ * paragraph. These cases pin the reading, the terminal-residue excuse it
  * shares with the topology check (#1027), and a real divergence that must
  * still fail.
  *

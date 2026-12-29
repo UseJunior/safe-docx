@@ -1603,9 +1603,9 @@ function normalizeWholeParagraphRevisionBoundaries(
     if (carriesSection(paragraph) || carriesSection(predecessor)) return;
     // Accept All merges the predecessor into the deleted container (Reject
     // All, for an inserted one), and readers disagree on whose properties the
-    // merged paragraph keeps: LibreOffice and the tagged acceptor keep the
-    // predecessor's, ECMA-376 § 17.13.5.15 and Aspose.Words the surviving
-    // mark's (#1493). With equal properties the choice cannot matter. With
+    // merged paragraph keeps: LibreOffice keeps the predecessor's,
+    // ECMA-376 § 17.13.5.15, Word, Aspose.Words and the tagged acceptor the
+    // surviving mark's (#1493, #2059). With equal properties the choice cannot matter. With
     // different ones, a container followed by another paragraph keeps its own
     // mark; one followed by a table, another non-paragraph block or the end
     // of its story, where

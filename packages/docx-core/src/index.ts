@@ -322,8 +322,6 @@ export {
   type ResolvedParagraphNumbering,
 } from './primitives/paragraph_list_numbering.js';
 export {
-} from './primitives/paragraph_merge_formatting.js';
-export {
   ParagraphNumberingMutationError,
   type DirectParagraphNumbering,
   type ParagraphNumberingMutation,
