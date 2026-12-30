@@ -16,6 +16,9 @@ import { alignKeyedSequences } from '../textAlignment.js';
 
 const RECORD_PATH = fileURLToPath(new URL('../integration/authored-pairs-reader-differences.json', import.meta.url));
 export const UPDATE_READER_DIFFERENCES = process.env.SAFE_DOCX_UPDATE_READER_DIFFERENCES === '1';
+if (UPDATE_READER_DIFFERENCES && process.env.CI) {
+  throw new Error('SAFE_DOCX_UPDATE_READER_DIFFERENCES records instead of checking, so it is refused in CI');
+}
 
 /** Whose fault a difference is. `not traced` says that nobody knows yet. */
 export const READER_DIFFERENCE_CAUSES = ['LibreOffice', 'SafeDocx', 'not traced'] as const;
@@ -32,13 +35,18 @@ export interface PairReaderDifferences {
 const LONGEST_TEXT = 160;
 const CONTEXT = 24;
 
-/** Quoted, with invisible characters spelled out, and shortened to a hash of the whole where it is long. */
+/**
+ * Quoted as JSON, with invisible characters escaped too. A long text is cut
+ * short and named by its length and hash outside the quotes, so that no two
+ * texts look the same here.
+ */
 function quote(text: string): string {
-  const shown = text.length <= LONGEST_TEXT
-    ? text
-    : `${text.slice(0, LONGEST_TEXT / 2)}… (${text.length} characters, sha256 ${createHash('sha256').update(text).digest('hex').slice(0, 12)})`;
-  return JSON.stringify(shown).replace(/[\p{Cf}\u00a0]/gu, (character) =>
-    `<U+${character.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}>`);
+  const quoted = (part: string): string => JSON.stringify(part).replace(/[\p{Cf}\u00a0]/gu, (character) =>
+    Array.from({ length: character.length }, (_, index) =>
+      `\\u${character.charCodeAt(index).toString(16).padStart(4, '0')}`).join(''));
+  if (text.length <= LONGEST_TEXT) return quoted(text);
+  const hash = createHash('sha256').update(text).digest('hex').slice(0, 12);
+  return `${quoted(text.slice(0, LONGEST_TEXT / 2))}… (${text.length} characters, sha256 ${hash})`;
 }
 
 /** One paragraph read as another: where they part, and both texts from there to where they meet again. */
@@ -93,10 +101,16 @@ export function readerDifferencesVerdict(recorded: readonly string[], found: rea
   };
   const added = without(found, recorded);
   const gone = without(recorded, found);
-  if (!added.length && !gone.length) return undefined;
-  const verdict = added.length
-    ? 'LibreOffice reads the redline differently in new or changed places'
-    : 'LibreOffice now reads the redline better: update the record';
+  if (!added.length && !gone.length) {
+    return found.every((entry, index) => entry === recorded[index])
+      ? undefined
+      : ['LibreOffice reads the recorded differences in another order', ...found.map((entry) => `  now:  ${entry}`)].join('\n');
+  }
+  const verdict = !added.length
+    ? 'LibreOffice now reads the redline better: update the record'
+    : gone.length
+      ? 'LibreOffice reads the redline differently in new or changed places; if that is an improvement, update the record'
+      : 'LibreOffice reads the redline differently in new places';
   return [verdict, ...added.map((entry) => `  new:  ${entry}`), ...gone.map((entry) => `  gone: ${entry}`)].join('\n');
 }
 
