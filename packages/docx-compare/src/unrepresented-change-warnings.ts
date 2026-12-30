@@ -21,7 +21,7 @@ function describeScope(change: UnrepresentedChange): string {
     const story = control?.story !== undefined
       ? ` in ${control.story} ${control.noteId ?? ''} (${control.partPath ?? `word/${control.story}s.xml`})`.replace('  ', ' ')
       : '';
-    return `properties (w:${element}) of ${ordinal}${identity.length > 0 ? ` (${identity.join(', ')})` : ''}${story}`;
+    return `properties (w:${element}${control?.properties?.length ? `: ${control.properties.join(', ')}` : ''}) of ${ordinal}${identity.length > 0 ? ` (${identity.join(', ')})` : ''}${story}`;
   }
   if (change.scope === 'picture') {
     const picture = change.picture;
@@ -201,7 +201,10 @@ export function formatUnrepresentedChangeWarnings(
       : change.scope === 'numbering'
         ? 'the redline carries the revised list definition for it, which Reject All keeps. Review that part manually.'
       : change.scope === 'style'
-        ? 'the redline carries the revised styles for it, which Reject All keeps. Review that part manually.'
+        ? change.kind === 'removed'
+          ? 'the redline defines it only if deleted text, earlier formatting or another such style needs it, and then ' +
+            'Accept All keeps the definition. Review that part manually.'
+          : 'the redline carries the revised styles for it, which Reject All keeps. Review that part manually.'
       : change.scope === 'table'
         ? `no revision can mark a table without rows, so the redline leaves it out and ` +
           `${change.kind === 'added' ? 'Accept All' : 'Reject All'} lacks it. It holds no text. Review that part manually.`

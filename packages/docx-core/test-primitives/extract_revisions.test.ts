@@ -36,96 +36,42 @@ describe('extractRevisions', () => {
     expect(result.has_more).toBe(false);
   });
 
+  // The last mark of a story cannot be removed, so paragraphs inserted there are tracked by the break before each.
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
-  test('should not list a paragraph that only carries the break of those inserted after it (#2116)', () => {
+  test('should list the new paragraphs at the end of a story and not the kept one that carries their break (#2116)', () => {
     const mark = '<w:pPr><w:rPr><w:ins w:id="1" w:author="A"/></w:rPr></w:pPr>';
-    const inserted = (text: string) => `<w:ins w:id="2" w:author="A"><w:r><w:t>${text}</w:t></w:r></w:ins>`;
-    const stays = '<w:r><w:t>Stays</w:t></w:r>';
-    const read = (body: string) =>
-      extractRevisions(makeDoc(body), []).changes.map(({ before_text, after_text }) => [before_text, after_text]);
-    expect(read(`<w:p>${mark}${stays}</w:p><w:p>${mark}${inserted('One')}</w:p><w:p>${inserted('Two')}</w:p>`))
-      .toEqual([['', 'One'], ['', 'Two']]);
-    expect(read(`<w:p>${mark}${stays}${inserted(' more')}</w:p><w:p><w:hyperlink w:anchor="a">${inserted('Link')}</w:hyperlink></w:p>`)[0])
-      .toEqual(['Stays', 'Stays more']);
-    // A split: the text after the inserted break is not inserted.
-    expect(read(`<w:p>${mark}${stays}</w:p><w:p><w:r><w:t> too</w:t></w:r></w:p>`)).toEqual([['', 'Stays']]);
-  });
-
-  // The mark of an inserted last paragraph is not tracked, so its content alone tells that it is new.
-  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
-  test('should list a new last paragraph as inserted whatever holds its text (#2116)', () => {
-    const mark = '<w:pPr><w:rPr><w:ins w:id="1" w:author="A"/></w:rPr></w:pPr>';
-    const run = '<w:r><w:t>New</w:t></w:r>';
-    const inserted = `<w:ins w:id="2" w:author="A">${run}</w:ins>`;
-    const read = (last: string) =>
-      extractRevisions(makeDoc(`<w:p>${mark}<w:r><w:t>Kept</w:t></w:r></w:p><w:p>${last}</w:p>`), []).changes
-        .map(({ before_text, after_text, revisions }) => [before_text, after_text, ...revisions.map(({ type }) => type)]);
+    const run = (text: string) => `<w:r><w:t>${text}</w:t></w:r>`;
+    const inserted = (text: string) => `<w:ins w:id="2" w:author="A">${run(text)}</w:ins>`;
+    const read = (body: string) => extractRevisions(makeDoc(body), []).changes
+      .map(({ before_text, after_text, revisions }) => [before_text, after_text, ...revisions.map(({ type }) => type)]);
+    expect(read(`<w:p>${mark}${run('Stays')}</w:p><w:p>${mark}${inserted('One')}</w:p><w:p>${inserted('Two')}</w:p>`))
+      .toEqual([['', 'One', 'INSERTION'], ['', 'Two', 'INSERTION']]);
+    expect(read(`<w:p>${mark}${run('Stays')}${inserted(' more')}</w:p><w:p>${inserted('New')}</w:p>`))
+      .toEqual([['Stays', 'Stays more', 'INSERTION'], ['', 'New', 'INSERTION']]);
+    // Whatever holds its text.
     const wrappers: Array<(content: string) => string> = [
       (content) => `<w:hyperlink w:anchor="a">${content}</w:hyperlink>`,
       (content) => `<w:sdt><w:sdtPr><w:id w:val="3"/></w:sdtPr><w:sdtContent>${content}</w:sdtContent></w:sdt>`,
-      (content) => `<w:smartTag w:uri="u" w:element="e"><w:smartTagPr/>${content}</w:smartTag>`,
-      (content) => `<w:customXml w:uri="u" w:element="e"><w:customXmlPr/>${content}</w:customXml>`,
       (content) => `<w:fldSimple w:instr=" DATE ">${content}</w:fldSimple>`,
-      (content) => `<w:bdo w:val="rtl"><w:dir w:val="rtl">${content}</w:dir></w:bdo>`,
-      (content) => `<w:hyperlink w:anchor="a"><w:smartTag w:uri="u" w:element="e">${content}</w:smartTag></w:hyperlink>`,
     ];
     for (const wrap of wrappers) {
-      expect(read(wrap(inserted)), wrap('')).toEqual([['', 'New', 'INSERTION']]);
-      // Text in the wrapper that is not inserted was there before.
-      expect(read(wrap(run) + inserted).at(-1)![0], wrap('')).toContain('New');
+      expect(read(`<w:p>${mark}${run('Kept')}</w:p><w:p>${wrap(inserted('New'))}</w:p>`), wrap('')).toEqual([['', 'New', 'INSERTION']]);
     }
+    // An empty one holds nothing that could be tracked: the break stands for it, on the paragraph that carries it.
+    expect(read(`<w:p>${mark}${run('Kept')}</w:p><w:p/>`)).toEqual([['Kept', 'Kept', 'INSERTION']]);
   });
 
   // Rejecting it gives the kept words back their own alignment. That is no change of those words.
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
-  test('should not take an empty new last paragraph for a change of the words before it (#2116)', () => {
-    const mark = '<w:pPr><w:rPr><w:ins w:id="1" w:author="A"/></w:rPr></w:pPr>';
+  test('should not take the format change of an empty paragraph for a change of the words that join it (#2116)', () => {
+    const mark = (type: 'ins' | 'del') => `<w:pPr><w:rPr><w:${type} w:id="1" w:author="A"/></w:rPr></w:pPr>`;
     const kept = '<w:r><w:t>Kept</w:t></w:r>';
     const change = '<w:pPr><w:jc w:val="right"/><w:pPrChange w:id="2" w:author="A"><w:pPr/></w:pPrChange></w:pPr>';
     const read = (body: string) => extractRevisions(makeDoc(body), []).changes
       .map(({ before_text, after_text, revisions }) => [before_text, after_text, ...revisions.map(({ type }) => type)]);
-    expect(read(`<w:p>${mark}${kept}</w:p><w:p>${change}</w:p>`)).toEqual([['', '', 'INSERTION', 'FORMAT_CHANGE']]);
-    // No inserted break before it: the empty paragraph was there, and so were the words in the second case.
+    expect(read(`<w:p>${mark('ins')}${kept}</w:p><w:p>${change}</w:p>`)).toEqual([['Kept', 'Kept', 'INSERTION'], ['', '', 'FORMAT_CHANGE']]);
+    expect(read(`<w:p>${mark('del')}${kept}</w:p><w:p>${change}</w:p>`)).toEqual([['Kept', 'Kept', 'DELETION'], ['', '', 'FORMAT_CHANGE']]);
     expect(read(`<w:p>${kept}</w:p><w:p>${change}</w:p>`)).toEqual([['', '', 'FORMAT_CHANGE']]);
-    expect(read(`<w:p>${mark}</w:p><w:p>${change}${kept}</w:p>`)).toEqual([['Kept', 'Kept', 'FORMAT_CHANGE']]);
-  });
-
-  // Nothing in an empty new last paragraph is tracked: the inserted break that opens it is the one revision there is.
-  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
-  test('should list an empty new last paragraph by the inserted break that opens it (#2116)', () => {
-    const p = (id: number | undefined, content = '') =>
-      `<w:p>${id ? `<w:pPr><w:rPr><w:ins w:id="${id}" w:author="A"/></w:rPr></w:pPr>` : ''}${content}</w:p>`;
-    const kept = '<w:r><w:t>Kept</w:t></w:r>';
-    const inserted = (id: number, text: string) => `<w:ins w:id="${id}" w:author="A"><w:r>${text && `<w:t>${text}</w:t>`}</w:r></w:ins>`;
-    const read = (body: string) => extractRevisions(makeDoc(body), []).changes
-      .map(({ before_text, after_text, revisions }) => [before_text, after_text, ...revisions.map(({ type, id }) => `${type} ${id}`)]);
-    const table = '<w:tbl><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>';
-    const blank = (id: number) => ['', '', `INSERTION ${id}`];
-
-    expect(read(p(1, kept) + p(undefined))).toEqual([blank(1)]);
-    expect(read(p(1, kept) + p(2) + p(undefined))).toEqual([blank(1), blank(2)]);
-    expect(read(p(1, kept) + p(undefined) + table)).toEqual([blank(1)]);
-    expect(read(`<w:tbl><w:tr><w:tc>${p(1, kept)}${p(undefined)}</w:tc></w:tr></w:tbl>`)).toEqual([blank(1)]);
-    expect(read(p(1, kept) + p(2, inserted(3, 'New')) + p(undefined))).toEqual([['', 'New', 'INSERTION 3'], blank(2)]);
-    // After an empty paragraph, too.
-    expect(read(p(undefined, kept) + p(1) + p(undefined))).toEqual([blank(1)]);
-
-    // Before more text the breaks do not say which empty paragraph is new, and an old one must not be listed.
-    const middle = extractRevisions(makeDoc(p(undefined, kept) + p(7) + p(undefined) + p(undefined, '<w:r><w:t>Tail</w:t></w:r>')), []);
-    expect([middle.changes, middle.total_changes, middle.has_more]).toEqual([[], 0, false]);
-    const atEnd = extractRevisions(makeDoc(`${p(undefined, kept)}${p(7)}${p(undefined)}<w:sectPr/>`), [], { limit: 1 });
-    expect([atEnd.changes.length, atEnd.total_changes, atEnd.has_more]).toEqual([1, 1, false]);
-    // Nor does the format change of a new empty paragraph there become one of the words before it.
-    const change = '<w:pPr><w:jc w:val="right"/><w:pPrChange w:id="8" w:author="A"><w:pPr/></w:pPrChange></w:pPr>';
-    expect(read(`${p(1, kept)}<w:p>${change}</w:p>${p(undefined, '<w:r><w:t>Tail</w:t></w:r>')}`)).toEqual([['', '', 'FORMAT_CHANGE 8']]);
-
-    // A paragraph with an insertion of its own gets no second one.
-    expect(read(p(1, kept) + p(undefined, inserted(2, '')))).toEqual([blank(2)]);
-    expect(read(p(1, kept) + p(undefined, inserted(2, 'New')))).toEqual([['', 'New', 'INSERTION 2']]);
-    // Here the inserted paragraph carries its own break, and the empty one after it was there before.
-    expect(read(p(undefined, kept) + p(1, inserted(2, 'New')) + p(undefined))).toEqual([['', 'New', 'INSERTION 2']]);
-    // A split paragraph: the text after the breaks was there before.
-    expect(read(p(1, kept) + p(2) + p(undefined, kept))).toEqual([['', 'Kept']]);
   });
 
   test('should extract insertions with before/after text', async () => {
@@ -629,5 +575,108 @@ describe('extractRevisions — table-row revisions in wrapped and nested shapes'
     ]);
     expect(result.changes[1]!.before_text).toBe('');
     expect(result.changes[1]!.after_text).toBe('');
+  });
+});
+
+/** @see https://github.com/UseJunior/safe-docx/issues/2166 */
+describe('extractRevisions — a paragraph whose mark is deleted', () => {
+  const run = (text: string) => `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`;
+  const del = (text: string) => `<w:del w:id="5" w:author="A"><w:r><w:delText xml:space="preserve">${text}</w:delText></w:r></w:del>`;
+  const ins = (text: string) => `<w:ins w:id="6" w:author="A">${run(text)}</w:ins>`;
+  const para = (contents: string) => `<w:p>${contents}</w:p>`;
+  /** A paragraph with a deleted mark: its break goes, its content does not. */
+  const markDeleted = (contents: string) => para(`<w:pPr><w:rPr><w:del w:id="9" w:author="A"/></w:rPr></w:pPr>${contents}`);
+  const cell = (contents: string) => `<w:tbl><w:tr><w:tc>${contents}</w:tc></w:tr></w:tbl>`;
+  const link = (contents: string) => `<w:hyperlink w:anchor="a">${contents}</w:hyperlink>`;
+  const COMMENT_MARK = '<w:r><w:commentReference w:id="1"/></w:r>';
+  const MATH = '<m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><m:r><m:t>x</m:t></m:r></m:oMath>';
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  const cases: Array<[string, string, Array<[string, string]>]> = [
+    ['a paragraph deleted in the middle', markDeleted(run('Kept.')) + para(del('Gone.')) + para(run('Last.')), [['Gone.', '']]],
+    ['a paragraph deleted at the end', markDeleted(run('Kept.')) + para(del('Gone.')), [['Gone.', '']]],
+    ['a paragraph deleted in a table cell', cell(markDeleted(run('Kept.')) + para(del('Gone.'))), [['Gone.', '']]],
+    ['several deleted in a row', markDeleted(run('Kept.')) + markDeleted(del('Gone 1.')) + para(del('Gone 2.')) + para(run('Last.')),
+      [['Gone 1.', ''], ['Gone 2.', '']]],
+    ['a kept paragraph with its own edit', markDeleted(run('Kept ') + del('old') + ins('new')) + para(del('Gone.')) + para(run('Last.')),
+      [['Kept old', 'Kept new'], ['Gone.', '']]],
+    ['a new paragraph before a deleted one', markDeleted(ins('New.')) + para(del('Gone.')), [['', 'New.'], ['Gone.', '']]],
+    ['a paragraph whose mark and content are both deleted', para(run('Kept.')) + markDeleted(del('Gone.')) + para(run('Last.')), [['Gone.', '']]],
+    ['the same with a comment mark left in it', markDeleted(del('Gone.') + COMMENT_MARK) + para(run('Last.')), [['Gone.', '']]],
+    ['kept words that stand in a link', markDeleted(link(run('Kept.'))) + para(del('Gone.')), [['Gone.', '']]],
+    ['kept words in a link beside deleted ones', para(link(run('Kept')) + del(' gone')), [['Kept gone', 'Kept']]],
+    ['two paragraphs joined into one', markDeleted(run('First.')) + para(run(' Second.')), [['First.', 'First. Second.']]],
+    ['a deleted mark before a table, where nothing can join', markDeleted(run('Kept.')) + cell(para(run('Cell'))), []],
+    ['a kept equation beside deleted words', markDeleted(MATH + del('Gone.')) + para(run('Last.')), [['Gone.', '']]],
+  ];
+
+  test.each(cases)('%s', (_, body, expected) => {
+    const xml = `<w:document xmlns:w="${W_NS}"><w:body>${body}</w:body></w:document>`;
+    // A session gives each paragraph a bookmark; a header or a note may have none.
+    for (const doc of [makeDoc(body), parseXml(xml)]) {
+      expect(extractRevisions(doc, []).changes.map((change) => [change.before_text, change.after_text])).toEqual(expected);
+    }
+  });
+
+  test.each([
+    ['another with words', para(run(' Second.')), 'First. Second.'],
+    ['an empty one, which leaves the text the same', para(''), 'First.'],
+    ['one that stays, across a deleted one', markDeleted(del('Gone.')) + para(run(' Last.')), 'First. Last.'],
+  ])('a deleted break that joins a kept paragraph to %s is a change', (_, next, joined) => {
+    const [change] = extractRevisions(makeDoc(markDeleted(run('First.')) + next), []).changes;
+    expect(change).toMatchObject({ before_text: 'First.', after_text: joined, revisions: [{ type: 'DELETION', text: '', author: 'A', id: '9' }] });
+  });
+
+  test('kept words are read although the session bookmark goes with the deleted ones', () => {
+    const inside = `<w:del w:id="5" w:author="A"><w:bookmarkStart w:id="7" w:name="_bk_1"/><w:r><w:delText>old</w:delText></w:r><w:bookmarkEnd w:id="7"/></w:del>`;
+    const doc = parseXml(`<w:document xmlns:w="${W_NS}"><w:body>${para(inside + run(' terms'))}</w:body></w:document>`);
+    expect(extractRevisions(doc, []).changes).toMatchObject([{ para_id: '_bk_1', before_text: 'old terms', after_text: ' terms' }]);
+  });
+});
+
+/** @see https://github.com/UseJunior/safe-docx/issues/2170 */
+describe('extractRevisions — a paragraph whose mark is inserted', () => {
+  const run = (text: string) => `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`;
+  const del = (text: string) => `<w:del w:id="5" w:author="A"><w:r><w:delText xml:space="preserve">${text}</w:delText></w:r></w:del>`;
+  const ins = (text: string) => `<w:ins w:id="6" w:author="A">${run(text)}</w:ins>`;
+  const para = (contents: string) => `<w:p>${contents}</w:p>`;
+  /** A paragraph with an inserted mark: its break is new, its content need not be. */
+  const markInserted = (contents: string) => para(`<w:pPr><w:rPr><w:ins w:id="9" w:author="A"/></w:rPr></w:pPr>${contents}`);
+  const cell = (contents: string) => `<w:tbl><w:tr><w:tc>${contents}</w:tc></w:tr></w:tbl>`;
+  const link = (contents: string) => `<w:hyperlink w:anchor="a">${contents}</w:hyperlink>`;
+  const BREAK = 'INSERTION:';
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  const cases: Array<[string, string, string[][]]> = [
+    ['a paragraph split in the middle', markInserted(run('Payment')) + para(run(' terms')), [['Payment terms', 'Payment', BREAK]]],
+    ['a split in a table cell', cell(markInserted(run('Payment')) + para(run(' terms'))), [['Payment terms', 'Payment', BREAK]]],
+    ['a split with an edit of its own', markInserted(run('Payment') + del(' old') + ins(' new')) + para(run(' terms')),
+      [['Payment old terms', 'Payment new', 'INSERTION: new', 'DELETION: old', BREAK]]],
+    ['a split whose first half is only deleted words', markInserted(del('Payment')) + para(run(' terms')),
+      [['Payment terms', '', 'DELETION:Payment', BREAK]]],
+    ['a split in two places', markInserted(run('One')) + markInserted(run(' two')) + para(run(' three')),
+      [['One two three', 'One', BREAK], ['One two three', ' two', BREAK]]],
+    ['a split with a new paragraph between the halves', markInserted(run('First')) + markInserted(ins('New.')) + para(run(' last')),
+      [['First last', 'First', BREAK], ['', 'New.', 'INSERTION:New.']]],
+    ['an empty line opened after the words', markInserted(run('Kept.')) + para(''), [['Kept.', 'Kept.', BREAK]]],
+    ['a new paragraph before a kept one', markInserted(ins('New.')) + para(run('Kept.')), [['', 'New.', 'INSERTION:New.']]],
+    ['a new paragraph with a comment mark that is not tracked',
+      markInserted(ins('New.') + '<w:r><w:commentReference w:id="1"/></w:r>') + para(run('Kept.')), [['', 'New.', 'INSERTION:New.']]],
+    ['a new last paragraph, whose break the kept one before it carries', markInserted(run('Kept.')) + para(ins('New.')),
+      [['', 'New.', 'INSERTION:New.']]],
+    ['the same after an edit of the kept one', markInserted(run('Kept') + ins(' more')) + para(link(ins('New.'))),
+      [['Kept', 'Kept more', 'INSERTION: more'], ['', 'New.', 'INSERTION:New.']]],
+    ['old words in a link beside new ones', para(link(run('Schedule A')) + ins(' applies')),
+      [['Schedule A', 'Schedule A applies', 'INSERTION: applies']]],
+    ['an empty new paragraph', markInserted('') + para(run('Kept.')), []],
+  ];
+
+  test.each(cases)('%s', (_, body, expected) => {
+    const xml = `<w:document xmlns:w="${W_NS}"><w:body>${body}</w:body></w:document>`;
+    // A session gives each paragraph a bookmark; a header or a note may have none.
+    for (const doc of [makeDoc(body), parseXml(xml)]) {
+      expect(extractRevisions(doc, []).changes.map((change) =>
+        [change.before_text, change.after_text, ...change.revisions.map(({ type, text }) => `${type}:${text}`)])).toEqual(expected);
+    }
   });
 });

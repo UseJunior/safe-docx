@@ -24,7 +24,7 @@
 import { OOXML } from './namespaces.js';
 import { acceptChanges } from './accept_changes.js';
 import { rejectChanges } from './reject_changes.js';
-import { RANGE_MARKUP_BLOCK_SIBLING_LOCALS, findFollowingSiblingParagraph } from './paragraph_structure.js';
+import { findFollowingSiblingParagraph } from './paragraph_structure.js';
 import { getParagraphText } from './text.js';
 import { getParagraphBookmarkId, findParagraphByBookmarkId } from './bookmarks.js';
 import type { Comment } from './comments.js';
@@ -33,6 +33,7 @@ import { listStylePropertyChanges } from './style_revisions.js';
 import { listNumberingPropertyChanges } from './numbering_revisions.js';
 
 const W_NS = OOXML.W_NS;
+const MATH_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/math';
 
 // ── Types ───────────────────────────────────────────────────────────
 
@@ -137,7 +138,18 @@ export type ParagraphRevision = {
   story?: RevisionStory;
   /** Present on `scope: 'definition'` records. */
   definition?: DefinitionRevisionTarget;
+  /**
+   * The text when every change is rejected; empty when the paragraph is new.
+   * For the first part of a paragraph that was split, this is the text of the
+   * whole; `revisions` then has an `INSERTION` with an empty text for the break.
+   */
   before_text: string;
+  /**
+   * The text when every change is accepted; empty when nothing of the paragraph
+   * stays. When its break is deleted, its text joins the next paragraph, and
+   * this is the text of the two together; `revisions` then has a
+   * `DELETION` with an empty text for the break.
+   */
   after_text: string;
   revisions: RevisionEntry[];
   comments: RevisionComment[];
@@ -185,120 +197,76 @@ const CONTENT_WRAPPER_TYPES = new Map<string, RevisionType>([
   ['moveTo', 'MOVE_TO'],
 ]);
 
-/** The tracked insertion of the paragraph's mark: w:pPr > w:rPr > w:ins. */
-function insertedMark(p: Element): Element | undefined {
-  return directChildren(p, 'pPr').flatMap((pPr) => directChildren(pPr, 'rPr')).flatMap((rPr) => directChildren(rPr, 'ins'))[0];
+/**
+ * One way to resolve every change, by the wrappers whose content then goes:
+ * deletions and move sources on Accept All, insertions and move destinations
+ * on Reject All.
+ */
+type Resolution = { goes: readonly string[]; breakMark: 'del' | 'ins'; breakType: RevisionType; resolve: (doc: Document) => unknown };
+const ACCEPTED: Resolution = { goes: ['del', 'moveFrom'], breakMark: 'del', breakType: 'DELETION', resolve: acceptChanges };
+const REJECTED: Resolution = { goes: ['ins', 'moveTo'], breakMark: 'ins', breakType: 'INSERTION', resolve: rejectChanges };
+
+/** The revision markers of the paragraph's own mark with one of the given names: w:pPr > w:rPr > w:ins and the like. */
+function markRevisions(p: Element, locals: readonly string[]): Element[] {
+  return directChildren(p, 'pPr').flatMap((pPr) => directChildren(pPr, 'rPr'))
+    .flatMap((rPr) => locals.flatMap((local) => directChildren(rPr, local)));
 }
 
-/** Inline elements that only hold content. Most take no revision of their own, so an inserted one is one whose content is. */
-const INLINE_WRAPPERS = new Set(['hyperlink', 'sdt', 'sdtContent', 'smartTag', 'customXml', 'fldSimple', 'dir', 'bdo']);
-const WRAPPER_PROPERTIES = new Set(['pPr', 'sdtPr', 'sdtEndPr', 'smartTagPr', 'customXmlPr', 'fldData']);
-
-/** The pieces of content in a paragraph, those inside links, content controls and the like included. */
-function contentPieces(owner: Element): Element[] {
-  return Array.from(owner.childNodes).filter((child): child is Element => child.nodeType === 1).flatMap((child) => {
-    if (child.namespaceURI !== W_NS) return [child];
-    if (WRAPPER_PROPERTIES.has(child.localName) || RANGE_MARKUP_BLOCK_SIBLING_LOCALS.has(child.localName)) return [];
-    return INLINE_WRAPPERS.has(child.localName) ? contentPieces(child) : [child];
+/** The runs of a paragraph, text and math, that stay under a resolution, those inside links and the like included. */
+function runsThatStay(p: Element, { goes }: Resolution): Element[] {
+  return [W_NS, MATH_NS].flatMap((namespace) => ownedRevisionElements(p, 'r', namespace)).filter((run) => {
+    for (let cur = run.parentNode; cur && cur !== p; cur = cur.parentNode) {
+      if (goes.some((local) => isW(cur!, local))) return false;
+    }
+    return true;
   });
 }
 
-/** True iff every piece of a paragraph's content is a tracked insertion (`w:ins` / `w:moveTo`); an empty paragraph too. */
-function holdsOnlyInsertedContent(p: Element): boolean {
-  return contentPieces(p).every((piece) => isW(piece, 'ins') || isW(piece, 'moveTo'));
-}
-
-/** The paragraph directly before `p`, bookmark and comment marks between them aside. */
-function precedingParagraph(p: Element): Element | undefined {
-  for (let node = p.previousSibling; node; node = node.previousSibling) {
-    if (node.nodeType !== 1) continue;
-    if (isW(node, 'p')) return node;
-    if (!RANGE_MARKUP_BLOCK_SIBLING_LOCALS.has((node as Element).localName)) return undefined;
-  }
-  return undefined;
+/** The text of the paragraph's own content under a resolution, without what joins it. */
+function ownText(p: Element, resolution: Resolution): string {
+  const doc = p.ownerDocument!.cloneNode(false) as Document;
+  const body = doc.appendChild(doc.createElementNS(W_NS, 'w:document')).appendChild(doc.createElementNS(W_NS, 'w:body'));
+  const copy = body.appendChild(doc.importNode(p, true)) as Element;
+  for (const mark of markRevisions(copy, resolution.goes)) mark.parentNode!.removeChild(mark);
+  resolution.resolve(doc);
+  return getParagraphText(copy);
 }
 
 /**
- * Check if a paragraph is entirely inserted: its mark is, or all its content.
- * Such paragraphs have no "before" state — they didn't exist before the edit.
- */
-function paragraphIsEntirelyInserted(p: Element): boolean {
-  return !!insertedMark(p) || (holdsOnlyInsertedContent(p) && contentPieces(p).length > 0);
-}
-
-/**
- * The new paragraphs after `p`, when `p` was there before and the inserted
- * breaks from its own on open them. The last mark of a story cannot be
- * removed, so paragraphs inserted there are tracked by the break before each,
- * and Reject All leaves the text of `p` in the last of them. That one's
- * `w:pPrChange` gives `p` its own properties back, and is no change of its words.
+ * Check if a paragraph goes entirely under a resolution: something in it does,
+ * and nothing of its content stays. A deleted one has no "after" state, an
+ * inserted one no "before" state.
  *
- * None in a split paragraph, where the text after the break is not inserted,
- * and none after an inserted paragraph that carries its own break.
+ * A deleted or inserted mark alone does not make the paragraph so. The mark is
+ * only the break: without it the content joins the next paragraph and stays. A
+ * redline deletes a paragraph that way too: it deletes the mark of the
+ * paragraph before, which stays, and the text of the one that goes. And where
+ * somebody splits a paragraph, the first half has an inserted mark and old text.
  *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
- * @see https://github.com/UseJunior/safe-docx/issues/2116
+ * @see https://github.com/UseJunior/safe-docx/issues/2166
+ * @see https://github.com/UseJunior/safe-docx/issues/2170
  */
-function paragraphsOpenedByInsertedBreaks(p: Element): Element[] {
-  if (!insertedMark(p)) return [];
-  if (holdsOnlyInsertedContent(p)) {
-    if (contentPieces(p).length > 0) return [];
-    // An empty paragraph after another inserted break is not the first of them.
-    const before = precedingParagraph(p);
-    if (before && insertedMark(before)) return [];
+function goesEntirely(p: Element, resolution: Resolution): boolean {
+  if (runsThatStay(p, resolution).length > 0) {
+    return markRevisions(p, resolution.goes).length > 0 && ownText(p, resolution) === '';
   }
-  const opened: Element[] = [];
-  for (let next = findFollowingSiblingParagraph(p); next; next = findFollowingSiblingParagraph(next)) {
-    if (!holdsOnlyInsertedContent(next)) return [];
-    opened.push(next);
-    if (!insertedMark(next)) return opened;
-  }
-  return [];
+  return resolution.goes.some((local) => ownedRevisionElements(p, local).length > 0);
 }
 
 /**
- * True iff nothing but range marks and section properties follows `p` in its
- * story, cell or content control, or a table comes next. Only there is a new
- * paragraph left with an untracked mark.
+ * The tracked break between two paragraphs that both stay: a deleted one that
+ * joins them, or an inserted one that splits them. `undefined` where the break
+ * goes with a paragraph after it that goes entirely, whose own record says so,
+ * and where no paragraph follows, so nothing can be joined.
  */
-function endsStoryOrPrecedesTable(p: Element): boolean {
-  for (let node = p.nextSibling; node; node = node.nextSibling) {
-    if (node.nodeType !== 1 || isW(node, 'sectPr') || RANGE_MARKUP_BLOCK_SIBLING_LOCALS.has((node as Element).localName)) continue;
-    return isW(node, 'tbl');
-  }
-  return !(p.parentNode && isW(p.parentNode, 'customXml'));
-}
-
-/**
- * Check if a paragraph is entirely deleted (all content is inside w:del).
- * Such paragraphs have no "after" state — they were fully removed.
- */
-function paragraphIsEntirelyDeleted(p: Element): boolean {
-  // Check for paragraph-level deletion marker: w:pPr > w:rPr > w:del
-  for (let i = 0; i < p.childNodes.length; i++) {
-    const child = p.childNodes[i]!;
-    if (!isW(child, 'pPr')) continue;
-    for (let j = 0; j < child.childNodes.length; j++) {
-      if (!isW(child.childNodes[j]!, 'rPr')) continue;
-      for (let k = 0; k < child.childNodes[j]!.childNodes.length; k++) {
-        if (isW(child.childNodes[j]!.childNodes[k]!, 'del')) return true;
-      }
-    }
-  }
-  // Check if all content-bearing children are inside w:del
-  let hasContent = false;
-  for (let i = 0; i < p.childNodes.length; i++) {
-    const child = p.childNodes[i]!;
-    if (child.nodeType !== 1) continue;
-    const el = child as Element;
-    if (el.namespaceURI !== W_NS) continue;
-    const local = el.localName;
-    if (local === 'pPr' || local === 'bookmarkStart' || local === 'bookmarkEnd') continue;
-    if (local === 'del' || local === 'moveFrom') { hasContent = true; continue; }
-    // Any content outside del/moveFrom means not entirely deleted
-    if (local === 'r' || local === 'ins' || local === 'moveTo') return false;
-  }
-  return hasContent;
+function breakBetweenKeptParagraphs(p: Element, resolution: Resolution): Element | undefined {
+  const [mark] = markRevisions(p, [resolution.breakMark]);
+  if (!mark || goesEntirely(p, resolution)) return undefined;
+  let next = findFollowingSiblingParagraph(p);
+  while (next && markRevisions(next, resolution.goes).length > 0 && goesEntirely(next, resolution)) next = findFollowingSiblingParagraph(next);
+  return next && !goesEntirely(next, resolution) ? mark : undefined;
 }
 
 /**
@@ -322,9 +290,9 @@ function isOwnerElement(node: Node): boolean {
  * box's own block content, whose revisions are reported by its own records,
  * never a second time by the enclosing paragraph.
  */
-function ownedRevisionElements(p: Element, localName: string): Element[] {
+function ownedRevisionElements(p: Element, localName: string, namespace: string = W_NS): Element[] {
   const owned: Element[] = [];
-  const all = p.getElementsByTagNameNS(W_NS, localName);
+  const all = p.getElementsByTagNameNS(namespace, localName);
   for (let i = 0; i < all.length; i++) {
     const el = all[i]!;
     let cur: Node | null = el.parentNode;
@@ -627,6 +595,33 @@ function stampOf(el: Element): string {
   return el.getAttributeNS(STAMP_NS, STAMP_LOCAL) || '';
 }
 
+/** Stamp a run that stays in each paragraph whose mark goes, to find the paragraph that its content joins. */
+function stampJoinedRuns(doc: Document): void {
+  let count = 0;
+  for (const p of Array.from(doc.getElementsByTagNameNS(W_NS, 'p'))) {
+    for (const resolution of [ACCEPTED, REJECTED]) {
+      if (markRevisions(p, resolution.goes).length === 0) continue;
+      const run = runsThatStay(p, resolution)[0];
+      if (run && !stampOf(run)) run.setAttributeNS(STAMP_NS, `xr:${STAMP_LOCAL}`, `r${count++}`);
+    }
+  }
+}
+
+/** The paragraph that each stamped run stands in, by the run's stamp. */
+function indexJoinedRuns(doc: Document): Map<string, Element> {
+  const index = new Map<string, Element>();
+  for (const namespace of [W_NS, MATH_NS]) {
+    for (const run of Array.from(doc.getElementsByTagNameNS(namespace, 'r'))) {
+      const stamp = stampOf(run);
+      if (!stamp) continue;
+      let cur = run.parentNode;
+      while (cur && !isW(cur, 'p')) cur = cur.parentNode;
+      if (cur) index.set(stamp, cur as Element);
+    }
+  }
+  return index;
+}
+
 function indexStamps(doc: Document): Map<string, Element> {
   const index = new Map<string, Element>();
   for (const local of STAMPED_LOCALS) {
@@ -701,6 +696,7 @@ export function extractRevisions(
     return { changes: [], total_changes: 0, has_more: false };
   }
   stampElements(source);
+  stampJoinedRuns(source);
 
   // Clone DOM twice and apply accept/reject
   const acceptedDoc = source.cloneNode(true) as Document;
@@ -708,12 +704,14 @@ export function extractRevisions(
   acceptChanges(acceptedDoc);
   rejectChanges(rejectedDoc);
   const acceptedStamps = indexStamps(acceptedDoc);
+  const joinedRuns = { accepted: indexJoinedRuns(acceptedDoc), rejected: indexJoinedRuns(rejectedDoc) };
   const rejectedStamps = indexStamps(rejectedDoc);
   const locate = (which: 'accepted' | 'rejected', key: ParagraphKey): Element | null => {
-    if (key.bookmarkId) {
-      return findParagraphByBookmarkId(which === 'accepted' ? acceptedDoc : rejectedDoc, key.bookmarkId);
-    }
-    return (which === 'accepted' ? acceptedStamps : rejectedStamps).get(key.stamp) ?? null;
+    // A bookmark inside deleted or inserted content can go although the paragraph stays.
+    const marked = key.bookmarkId
+      ? findParagraphByBookmarkId(which === 'accepted' ? acceptedDoc : rejectedDoc, key.bookmarkId)
+      : null;
+    return marked ?? (which === 'accepted' ? acceptedStamps : rejectedStamps).get(key.stamp) ?? null;
   };
   const keyOf = (p: Element): ParagraphKey => ({ bookmarkId: getParagraphBookmarkId(p), stamp: stampOf(p) });
   /** A row or cell's copy in a clone, by its own stamp. */
@@ -787,66 +785,38 @@ export function extractRevisions(
     });
   };
 
-  /**
-   * The paragraphs that an inserted break before them opens, each with that
-   * break where it is the paragraph's own revision: at the end of a story or
-   * before a table. Elsewhere it may belong to an empty paragraph before.
-   */
-  const openingBreaks = new Map<Element, Element | undefined>();
-
   const visitParagraph = (p: Element): void => {
-    // Paragraphs are visited in document order, so before those that they open.
-    const opened = paragraphsOpenedByInsertedBreaks(p);
-    const last = opened.at(-1);
-    const listed = !!last && endsStoryOrPrecedesTable(last);
-    opened.forEach((next, index) => openingBreaks.set(next, listed ? insertedMark(opened[index - 1] ?? p) : undefined));
-    const openingBreak = openingBreaks.get(p);
-    if (!openingBreak && !paragraphHasRevisions(p)) return;
+    if (!paragraphHasRevisions(p)) return;
 
     const key = keyOf(p);
     const paraId = key.bookmarkId;
 
-    // Detect entirely-inserted/deleted paragraphs to avoid stale bookmark lookups.
-    // When rejectChanges() removes an inserted paragraph, it relocates bookmarks
-    // to adjacent paragraphs, which would give the wrong before_text.
-    const isFullyInserted = openingBreaks.has(p) || paragraphIsEntirelyInserted(p);
-    const isFullyDeleted = paragraphIsEntirelyDeleted(p);
-
-    // Look up before_text in rejected clone by bookmark
-    let beforeText: string;
-    // An unchanged paragraph's text stands in the last paragraph opened after it.
-    const joined = holdsOnlyInsertedContent(p) ? undefined : last;
-    if (joined) {
-      const rejectedP = locate('rejected', keyOf(joined));
-      beforeText = rejectedP ? getParagraphText(rejectedP) : '';
-    } else if (isFullyInserted) {
-      beforeText = ''; // Didn't exist before
-    } else {
-      const rejectedP = locate('rejected', key);
-      beforeText = rejectedP ? getParagraphText(rejectedP) : '';
-    }
-
-    // Look up after_text in accepted clone by bookmark
-    let afterText: string;
-    if (isFullyDeleted) {
-      afterText = ''; // Doesn't exist after
-    } else {
-      const acceptedP = locate('accepted', key);
-      afterText = acceptedP ? getParagraphText(acceptedP) : '';
-    }
+    // A paragraph that goes entirely is not looked up: its bookmarks move to a
+    // paragraph beside it, which would give that one's text. Content whose own
+    // mark goes stands in the paragraph that it joins. Where an empty paragraph
+    // stood, there can be text that joined it, which is no text of its own (#2116).
+    const textIn = (which: 'accepted' | 'rejected', resolution: Resolution): string => {
+      const [firstRun] = runsThatStay(p, resolution);
+      if (!firstRun || goesEntirely(p, resolution)) return '';
+      const joinedRun = markRevisions(p, resolution.goes).length > 0 ? firstRun : undefined;
+      const found = joinedRun ? joinedRuns[which].get(stampOf(joinedRun)) : locate(which, key);
+      return found ? getParagraphText(found) : '';
+    };
+    const beforeText = textIn('rejected', REJECTED);
+    const afterText = textIn('accepted', ACCEPTED);
 
     // Collect revision entries
     const revisions = collectRevisionEntries(p);
-    // Nothing in an empty new paragraph may be inserted but the break before it.
-    if (openingBreak && !revisions.some(({ type }) => type === 'INSERTION' || type === 'MOVE_TO')) {
-      revisions.unshift(makeEntry(openingBreak, 'INSERTION', ''));
+    // Two paragraphs can join or part without a change of text, when one is empty.
+    for (const resolution of [REJECTED, ACCEPTED]) {
+      const trackedBreak = breakBetweenKeptParagraphs(p, resolution);
+      if (trackedBreak) revisions.push(makeEntry(trackedBreak, resolution.breakType, ''));
     }
 
-    // Skip structurally-empty paragraphs with only paragraph-level markers
-    // (e.g. empty inserted paragraphs from comparison engines with pPr/rPr/ins only)
-    if (revisions.length === 0 && beforeText === '' && afterText === '') return;
-    // A paragraph that only carries the break of the paragraphs inserted after it
-    if (joined && revisions.length === 0 && beforeText === afterText) return;
+    // Skip paragraphs with only paragraph-level markers that change no text:
+    // an empty inserted one from a comparison engine, or a kept one that
+    // carries the deleted or inserted mark for the paragraph after it.
+    if (revisions.length === 0 && beforeText === afterText) return;
 
     // Associate comments
     const paraComments = paraId ? commentsByParaId.get(paraId) ?? [] : [];

@@ -14,13 +14,9 @@
   directly before a table that stays, where only LibreOffice left the empty
   paragraph. If a table is inserted just before the new last paragraph, or a
   section ends there, the redline is written as before. (#2116)
-- **Fix** — `extractRevisions` and the `extract_revisions` tool no longer list
-  an unchanged paragraph as new text because the break after it was inserted
-  together with the paragraphs that end the document or cell. Word itself writes
-  such a break when somebody types a new last paragraph. A new last paragraph
-  whose text stands in a link, content control, smart tag or field is listed as
-  inserted, and an empty one no longer looks like a change of the words before
-  it: it is listed as one insertion without text. (#2116)
+- **Fix** — `extractRevisions` and the `extract_revisions` tool no longer show a
+  format change of an empty new paragraph as a change of the words before it.
+  (#2116)
 - **Fix** — a redline no longer tracks `_GoBack`, the hidden bookmark that Word
   writes where somebody last typed. If only one document had it, or it stood in
   another place, the redline had a deletion or an insertion without any text,
@@ -49,10 +45,20 @@
   define, and after Reject All tables of contents, links and captions lost their
   formatting. The different id was also tracked as a format change, and
   `unrepresentedChanges` listed the style as removed and added. Styles with the
-  same type and name are now the same style. A style that only the original
-  has is still not defined in the redline and is listed as removed; if the
-  revised document gave its id to another style, it is listed with
-  `_original` after the id. (#2156)
+  same type and name are now the same style. If a style that only the original
+  has shares its id with something else in the revised document, it gets a new
+  id in the redline, such as `Clause_original`. (#2156)
+- **Fix** — a redline defines the styles that its deleted text and its old
+  formatting use, unless the revised document has no styles part. If only the
+  original had a style, the redline named it without defining it, and after
+  Reject All the text lost its formatting and its list numbers. The redline now
+  has a copy of such a style, with the styles it is based on and its list; a
+  bullet that is a picture becomes text. The styles and lists of the revised
+  document do not change. The style is still listed as removed in
+  `unrepresentedChanges`, because Accept All leaves its definition in the
+  document. LibreOffice also reads such redlines better: in a public contract
+  of 1,271 paragraphs it left 41 empty paragraphs too many after Accept All,
+  and now leaves 4. (#2156, #2116)
 - A comparison shows a comment as unchanged when only its number, paragraph
   ids, style ids, relationship ids or division into runs differ. Before, one
   new comment near the top of a draft made every later comment appear as
@@ -63,11 +69,33 @@
   resolved or opened again is now listed in `unrepresentedChanges` (scope
   `comment`, with the new field `resolved`) and in the warnings, because Word
   cannot track that; before, nothing said so. (#2150)
+- **Fix** — `compare_documents`, `--revision-fidelity` and `revisionFidelity`
+  no longer refuse a redline when the list of what it cannot show names every
+  difference. This covers a header or footer whose words the list quotes, the
+  properties of a content control, and a footnote separator that holds no
+  words. Anything the list does not name is still refused, such as a picture
+  in an added footer, a changed field or a changed data binding. For a content
+  control, the new field `contentControl.properties` and the warning say which
+  properties differ. A later section that shows a footer of its own now gets
+  its own entry, also when it reads like an earlier one. (#2160)
 - `insert_paragraph` and `DocxDocument.insertParagraph` no longer copy pending
   changes from the paragraph they take the formatting from. With tracking off,
   the new paragraph used to carry another author's deletion, move, insertion or
   formatting change, so Accept All could treat it as deleted. With tracking on,
   an insert beside a deleted or moved paragraph was refused. (#2065)
+- `extract_revisions` and `extractRevisions` no longer list a paragraph as
+  removed when it stays. A redline that deletes a paragraph can mark the end of
+  the one before it as deleted, and that one was then listed with an empty
+  `after_text`. An unchanged paragraph is now not listed, and one with an edit
+  of its own shows its new text. The same went wrong for kept words in a link
+  beside deleted text. Where two paragraphs are joined, `after_text` is the
+  text of the two together, and `revisions` has a `DELETION` with an empty text
+  for the break. (#2166)
+- `extract_revisions` and `extractRevisions` no longer list the first part of a
+  split paragraph as new text. `before_text` is now the text of the whole
+  paragraph, and `revisions` has an `INSERTION` with an empty text for the new
+  break. Old words in a link beside inserted ones are no longer listed as new
+  either. (#2170)
 - A tracked `insert_paragraph` beside a paragraph whose mark holds an empty
   `w:rPr` works. It used to be refused with `REVISION_FIDELITY_VIOLATION`.
   (#2063)
@@ -80,6 +108,10 @@
   `REVISION_FIDELITY_VIOLATION`. Alignment tabs, page numbers and date parts
   are kept too; for these the edit went through and Reject All lost them.
   (#2064)
+- Emptying a paragraph that also holds a pending deletion keeps the paragraph,
+  with tracking on or off, as Word does. With tracking on, `replace_text` used
+  to refuse it with `REVISION_FIDELITY_VIOLATION`. Rejecting the pending
+  deletion still brings its text back. (#2140)
 
 ## 0.32.0
 

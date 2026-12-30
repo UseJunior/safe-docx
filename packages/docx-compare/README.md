@@ -114,7 +114,12 @@ so Reject All restores them. A style defined in one document only, and a
 changed `w:basedOn`, `w:next` or table-style property, have no revision
 record in WordprocessingML; they are listed with scope `style` and the
 redline keeps the revised styles for them
-([#1593](https://github.com/UseJunior/safe-docx/issues/1593)).
+([#1593](https://github.com/UseJunior/safe-docx/issues/1593)). If deleted text
+or earlier formatting uses a style that only the original defines, the redline
+defines it too, with its list, so that Reject All shows it. Accept All leaves
+that definition in the document. Two cases are not covered: a revised document
+without a styles part, and a bullet that is a picture, which becomes text
+([#2156](https://github.com/UseJunior/safe-docx/issues/2156)).
 
 Document defaults and list definitions: a changed default font, size or
 spacing (`w:docDefaults`) is listed with scope `style` and type
@@ -496,7 +501,10 @@ needed.
 The publication checks always run. `revisionFidelity: true` adds a second,
 independent check of the final bytes: it reads each part of the published
 package and of both inputs and requires Accept All and Reject All of every
-part to match, using docx-core's revision-fidelity checker. A mismatch
+part to match, using docx-core's revision-fidelity checker. A difference
+that `unrepresentedChanges` names in full does not count: the quoted words of
+a header or footer, a link address, the named properties of a content
+control, or a footnote separator without words. Any other mismatch
 throws `REVISION_FIDELITY_VIOLATION` (`ComparisonProofFailure`) with side,
 part and location details. It costs one more read and projection of the
 three packages. The MCP `compare_documents` tool turns it on by default.

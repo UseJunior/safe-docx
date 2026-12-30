@@ -24,8 +24,10 @@ import {
   STORY_ROLES,
   type EffectiveStoryBindings,
 } from './effectiveStoryBindings.js';
+import { differsOnlyInWords, hidingStyles, storyContent, storySlotKey, type StoryContent } from './listedDifferences.js';
 import { readSettingsXml } from './settingsPart.js';
 import { owningRelationshipsPath } from './storyRelationshipIdentity.js';
+import { stylesPartPath } from './styleDefinitionRevisions.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -50,9 +52,10 @@ interface StoryWords {
   links: StoryLink[];
   /** Relationships that something other than a text link uses, such as a clickable picture. */
   usedElsewhere: ReadonlySet<string>;
+  content: StoryContent;
 }
 
-const NO_STORY: StoryWords = { text: '', links: [], usedElsewhere: new Set() };
+const NO_STORY: StoryWords = { text: '', links: [], usedElsewhere: new Set(), content: 'words' };
 
 /** A link in the redline that Reject All leaves at the revised document's address. */
 export interface KeptLinkAddress {
@@ -69,6 +72,8 @@ interface StoryView {
 
 async function storyView(archive: DocxArchive, project: (xml: string) => string): Promise<StoryView> {
   const cache = new Map<string, Promise<StoryWords>>();
+  const stylesPath = await stylesPartPath(archive);
+  const stylesThatHide = hidingStyles(stylesPath === undefined ? null : await archive.getFile(stylesPath));
   const read = async (partPath: string): Promise<StoryWords> => {
     const xml = await archive.getFile(partPath);
     if (xml === null) return NO_STORY;
@@ -99,6 +104,7 @@ async function storyView(archive: DocxArchive, project: (xml: string) => string)
       .flatMap((element) => Array.from(element.attributes))
       .filter((attribute) => attribute.namespaceURI === R_NS)
       .map((attribute) => attribute.value));
+    const content = storyContent(new XMLSerializer().serializeToString(document), stylesThatHide);
     const showAsText = (element: Element, value: string): void => {
       const readable = document.createElementNS(W_NS, 'w:t');
       readable.appendChild(document.createTextNode(value));
@@ -113,7 +119,7 @@ async function storyView(archive: DocxArchive, project: (xml: string) => string)
     }
     const text = extractRoundTripComparisonText(new XMLSerializer().serializeToString(document), { layoutCharacters: true })
       .replace(/^\n+|\n+$/gu, '');
-    return { text, links, usedElsewhere };
+    return { text, links, usedElsewhere, content };
   };
   return {
     bindings: resolveEffectiveStoryBindings({
@@ -136,7 +142,7 @@ export async function describeUntrackedStoryWording(
   revised: DocxArchive,
   redline: DocxArchive,
   listed: readonly UnrepresentedChange[],
-): Promise<{ changes: UnrepresentedChange[]; keptLinkAddresses: KeptLinkAddress[] }> {
+): Promise<{ changes: UnrepresentedChange[]; keptLinkAddresses: KeptLinkAddress[]; namedStorySlots: string[] }> {
   const [originalView, revisedView, rejected, accepted] = await Promise.all([
     storyView(original, rejectAllChanges),
     storyView(revised, acceptAllChanges),
@@ -146,6 +152,10 @@ export async function describeUntrackedStoryWording(
   const changes = [...listed];
   const keptLinkAddresses: KeptLinkAddress[] = [];
   const kept = new Set<string>();
+  // Where Reject All differs from the original in words alone, and the list has them.
+  const namedStorySlots: string[] = [];
+  // The parts each entry was read from, to tell an inherited story from a like one.
+  const readFrom = new Map<UnrepresentedChange, string>();
 
   const sides = [
     { input: originalView, output: rejected, reject: true },
@@ -159,8 +169,10 @@ export async function describeUntrackedStoryWording(
         for (const role of STORY_ROLES) {
           const slot = { sectionOrdinal, kind, role };
           const outputPath = effectiveStorySlot(output.bindings, slot)?.targetPath;
+          const inputPath = effectiveStorySlot(input.bindings, slot)?.targetPath;
+          const parts = JSON.stringify([reject, inputPath, outputPath]);
           const [expected, actual] = await Promise.all([
-            input.words(effectiveStorySlot(input.bindings, slot)?.targetPath),
+            input.words(inputPath),
             output.words(outputPath),
           ]);
           const textDiffers = expected.text !== actual.text;
@@ -197,29 +209,36 @@ export async function describeUntrackedStoryWording(
             ...(textDiffers ? { wording } : {}),
             ...(linkAddresses.length > 0 ? { linkAddresses } : {}),
           };
+          if (reject && wording.revised === actual.text && differsOnlyInWords(expected, actual)) {
+            namedStorySlots.push(storySlotKey(slot));
+          }
           const position = changes.findIndex((change) =>
             change.scope === kind && change.role === role && change.sectionIndex === sectionOrdinal);
           if (position >= 0) {
             // What Reject All loses is named first and is not overwritten.
-            changes[position] = { ...detail, ...changes[position]! };
+            const entry = { ...detail, ...changes[position]! };
+            if (entry.wording === detail.wording) readFrom.set(entry, parts);
+            changes[position] = entry;
             continue;
           }
           // A section that inherits its header shows the one an earlier
           // section's entry has already named.
           const inherited = changes.some((change) =>
-            change.scope === kind && change.role === role && change.sectionIndex < sectionOrdinal &&
+            change.scope === kind && change.role === role && change.sectionIndex < sectionOrdinal && readFrom.get(change) === parts &&
             JSON.stringify([change.wording, change.linkAddresses]) === JSON.stringify([detail.wording, detail.linkAddresses]));
           if (inherited) continue;
-          changes.push({
+          const entry: UnrepresentedChange = {
             scope: kind,
             kind: !textDiffers ? 'changed' : wording.original === '' ? 'added' : wording.revised === '' ? 'removed' : 'changed',
             sectionIndex: sectionOrdinal,
             role,
             ...detail,
-          });
+          };
+          readFrom.set(entry, parts);
+          changes.push(entry);
         }
       }
     }
   }
-  return { changes, keptLinkAddresses };
+  return { changes, keptLinkAddresses, namedStorySlots };
 }

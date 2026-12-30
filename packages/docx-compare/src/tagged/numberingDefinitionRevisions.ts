@@ -26,7 +26,7 @@ const LEVEL_ELEMENT_ORDER = [
 const ABSTRACT_ELEMENT_ORDER = ['styleLink', 'numStyleLink'];
 
 /** Elements of `parent` named `localName`, keyed by `attribute`; a duplicated key maps to null. */
-function keyed(parent: Element, localName: string, attribute: string): Map<string, Element | null> {
+export function keyed(parent: Element, localName: string, attribute: string): Map<string, Element | null> {
   const map = new Map<string, Element | null>();
   for (const child of children(parent)) {
     if (child.namespaceURI !== W || child.localName !== localName) continue;
@@ -47,7 +47,7 @@ function keyed(parent: Element, localName: string, attribute: string): Map<strin
  * its levels are not compared, and an instance that binds it is listed as a
  * changed binding.
  */
-function pairAbstractDefinitions(
+export function pairAbstractDefinitions(
   originalAbstracts: Map<string, Element | null>,
   comparedAbstracts: Map<string, Element | null>,
 ): Map<string, string> {
@@ -94,7 +94,7 @@ function canonicalElement(element: Element | undefined): string {
 }
 
 /** The value of a `w:val` child, or undefined. */
-function childValue(parent: Element, localName: string): string | undefined {
+export function childValue(parent: Element, localName: string): string | undefined {
   const child = wChild(parent, localName);
   return child ? (child.getAttributeNS(W, 'val') ?? '').trim() : undefined;
 }
