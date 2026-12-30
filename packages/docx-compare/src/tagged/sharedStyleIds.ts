@@ -89,14 +89,21 @@ function applyStyleIds(part: Document, changes: ReadonlyMap<string, string>): bo
  * Names are compared as they are written, and aliases are not read. A part
  * that is not XML leaves the original as it is, for the comparison to report.
  *
+ * `archives` are the two documents if they are open already; the first may be
+ * changed.
+ *
  * @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.27
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.29
  * @conformance ECMA-376 edition 5, Part 1 § 17.9.23
  * @see https://github.com/UseJunior/safe-docx/issues/2156
  */
-export async function withRevisedStyleIds(original: Buffer, revised: Buffer): Promise<Buffer> {
-  const [archive, revisedArchive] = await Promise.all([DocxArchive.load(original), DocxArchive.load(revised)]);
+export async function withRevisedStyleIds(
+  original: Buffer,
+  revised: Buffer,
+  archives?: readonly [DocxArchive, DocxArchive],
+): Promise<Buffer> {
+  const [archive, revisedArchive] = archives ?? await Promise.all([DocxArchive.load(original), DocxArchive.load(revised)]);
   const [stylesXml, revisedStylesXml] = await Promise.all([archive.getStylesXml(), revisedArchive.getStylesXml()]);
   if (!stylesXml || !revisedStylesXml || stylesXml === revisedStylesXml) return original;
   try {

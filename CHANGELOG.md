@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Fix** — a redline no longer tracks `_GoBack`, the hidden bookmark that Word
+  writes where somebody last typed. If only one document had it, or it stood in
+  another place, the redline had a deletion or an insertion without any text,
+  and LibreOffice then dropped an empty paragraph on Accept All or Reject All.
+  The redline now leaves this bookmark out. If a field or a link in either
+  document leads to it, it is compared like any other bookmark. (#2116)
 - **Fix** — a redline can be read in LibreOffice where a cross-reference shows
   another number. LibreOffice read "Clause 9.1.3" changed to "Clause 7.1.3" as
   "Clause 9.1.37.1.3", with no tracked change, because the old and the new
