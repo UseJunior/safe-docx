@@ -527,20 +527,20 @@
           },
           {
             "path": "word/footer11.xml",
-            "bytes": 6499,
-            "sha256": "acf1c0b55634ddf5949a62451f215d992a24081212cd054aba425e228bbfa1bf",
+            "bytes": 6708,
+            "sha256": "83415212c7e7d6639da3b260c55996b57c603003a3132eb038080dc949522b25",
             "kind": "xml"
           },
           {
             "path": "word/footer12.xml",
             "bytes": 3541,
-            "sha256": "df3f703fba0a8a0f6aecc3e43506be0b690b95362ccf9052503df4b203a87c5a",
+            "sha256": "612070263fde8a943b12f239bc4e5907b84512f59ff6b40acdbfab884728a5d8",
             "kind": "xml"
           },
           {
             "path": "word/footer2.xml",
             "bytes": 4652,
-            "sha256": "70f835ccd9c2abb001fe1f611c2dc18256658b0af51787ee71ab452e2de634d6",
+            "sha256": "0dc41cdd7d54a1287f61e63166f36182de4f3175f4e45f922dfcaf7e6846ac64",
             "kind": "xml"
           },
           {
@@ -551,38 +551,38 @@
           },
           {
             "path": "word/footer4.xml",
-            "bytes": 4443,
-            "sha256": "2b7d72428936b9b0167e4fac6f4f0851806c073b1f07b6a2b48bc04f7146a25c",
+            "bytes": 4652,
+            "sha256": "3f8d4cd65ad784b02ea249565e6ec319da9785ac42b4b5dfeb81bb06811cb426",
             "kind": "xml"
           },
           {
             "path": "word/footer5.xml",
             "bytes": 3541,
-            "sha256": "82a9e469746f0d96e2a7cd2844d3cae0e0136d7cc4ce070b3c1e73b9fc785665",
+            "sha256": "34f2157e1b567507b9226777585bf5512c466cc1cc9b9177e791decdea373607",
             "kind": "xml"
           },
           {
             "path": "word/footer6.xml",
             "bytes": 4238,
-            "sha256": "155e361a438911238701743039691a9cd65e996f5f46ce3cf0f7606422ec045e",
+            "sha256": "13ff056ebde42ef9c8e5bd7d2a0994c86b33aa133784030926bed536fcd0b7b1",
             "kind": "xml"
           },
           {
             "path": "word/footer7.xml",
             "bytes": 3557,
-            "sha256": "67e27ecb4fcfe35b86d3eb535149c0c1af6133bc44ab468883f80b550967e68e",
+            "sha256": "826468b755f849c6a144f9d139e0244eacf8dfd72a7c941067d768a0a04207f9",
             "kind": "xml"
           },
           {
             "path": "word/footer8.xml",
             "bytes": 3541,
-            "sha256": "a7d87ad8b7a9fd73b579c47945561a0d2036ca48b2aa6beeb1975c375608c291",
+            "sha256": "183690e5fc05c4d182d1e00b2e65eb7a41844fcf1f22f50793221ef3382110cb",
             "kind": "xml"
           },
           {
             "path": "word/footer9.xml",
             "bytes": 7801,
-            "sha256": "673379fdda6adff91db5b4e10e2814e0c5023fec1f2a82bf5453829d4cda9848",
+            "sha256": "b0fc2647a3f3e8d7e96034d8df56cfcdd7ec2e04467e51bdd2dedaa79561e260",
             "kind": "xml"
           },
           {

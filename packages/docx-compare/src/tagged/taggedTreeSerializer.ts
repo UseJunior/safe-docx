@@ -36,6 +36,7 @@ import { isBlockContainer } from './blockContainer.js';
 import { holdsUnbalancedField } from './crossParagraphFields.js';
 import {
   contentPieces,
+  contentString,
   contentTokens,
   holdsOnlySelfContained,
   joinShownText,
@@ -2925,7 +2926,57 @@ function splitCrossParagraphBookmarkCounterparts(
   }
 }
 
-function emitAtomicRetargetedField(
+/**
+ * The fields in which LibreOffice joins a deleted and an inserted result into
+ * one untracked text, page numbers excepted. Word keeps a changed result of
+ * any field inside the field, and page numbers change without an edit, so
+ * PAGE, NUMPAGES and PAGEREF keep Word's form (#854).
+ */
+const REPLACED_WHOLE = /^(?:=|(?:REF|SEQ|DOCPROPERTY|MERGEFIELD)(?=\s|$))/iu;
+
+/**
+ * Whether two field results differ and share no word, as "9.1.3" and "7.1.3"
+ * do. Then the whole field can be replaced: the reader sees the same words
+ * struck and added. LibreOffice needs that form, because it joins a deleted
+ * and an inserted number inside one field into one untracked text. A longer
+ * result that keeps a word is still tracked inside the field, so that no
+ * unchanged word is struck.
+ */
+function resultKeepsNoWord(original: readonly WmlElement[], revised: readonly WmlElement[]): boolean {
+  // Notes, comments and pictures in a result keep their own tracking.
+  const holdsOnlyText = (run: WmlElement): boolean => runContent(run).every(({ namespaceURI, localName }) =>
+    namespaceURI === W_NS && ['t', 'instrText', 'fldChar'].includes(localName));
+  if (![...original, ...revised].every(holdsOnlyText) || contentString(original) === contentString(revised)) return false;
+  const words = (runs: readonly WmlElement[]): string[] => contentTokens(contentPieces(runs))
+    .map(({ value }) => value).filter((value) => /[\p{L}\p{N}]/u.test(value));
+  const before = new Set(words(original));
+  return !words(revised).some((word) => before.has(word));
+}
+
+/** The named operation of each change in `nodes`, or undefined for a change that has none. */
+function operationsOfChanges(nodes: readonly TaggedNode[]): Set<string | undefined> {
+  return new Set(nodes.flatMap((node): Array<string | undefined> => {
+    if (node.tag !== 'both') return node.operationProvenance?.length ? [...node.operationProvenance] : [undefined];
+    return [...(node.propertyDelta ? [undefined] : []), ...operationsOfChanges(node.children)];
+  }));
+}
+
+/**
+ * Emit a changed field as the whole old field deleted and the whole new one
+ * inserted: when its code or field characters changed, or when its result
+ * did and keeps no word (`resultKeepsNoWord`).
+ *
+ * For a changed result alone, the field stays when a run at its edge also
+ * holds text outside it, or when its changes do not all belong to one named
+ * operation or all to none. Only the kinds in `REPLACED_WHOLE` take this form,
+ * and only without a field inside: that one is looked at by itself.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+ * @see https://github.com/UseJunior/safe-docx/issues/2116
+ */
+function emitAtomicChangedField(
   children: readonly TaggedNode[],
   start: number,
   plan: PreservePlan,
@@ -2940,10 +2991,27 @@ function emitAtomicRetargetedField(
   let sawSeparate = false;
   let sawEnd = false;
   let cursor = start;
+  /** Where the result starts on each side: at the run of its separator. */
+  const result = { original: 0, revised: 0 };
+  let dividedOtherwise = false;
+  let holdsField = false;
   while (cursor < children.length) {
     const oldNode = children[cursor]!;
     const paired = oldNode.tag === 'both' ? oldNode : children[cursor + 1];
-    if (oldNode.tag !== 'both' && (oldNode.tag !== 'original' || paired?.tag !== 'revised')) break;
+    if (oldNode.tag !== 'both' && (oldNode.tag !== 'original' || paired?.tag !== 'revised')) {
+      // Code or result text that the other document divides into other runs, or lacks.
+      const run = oldNode.node;
+      const entry = plan.entries.get(oldNode);
+      const content = run.localName === 'r' ? runContent(run) : [];
+      const holdsCode = content.length > 0 && content.every(({ localName }) => localName === WML.INSTR_TEXT.localName);
+      if (cursor === start || !(holdsCode || (sawSeparate && holdsOnlySelfContained(run))) ||
+          (oldNode.tag === 'original' ? entry?.originalStack : entry?.revisedStack)?.length) break;
+      (oldNode.tag === 'original' ? originals : revised).push(run);
+      if (holdsCode) instructions[oldNode.tag].push(run.textContent ?? '');
+      dividedOtherwise = true;
+      cursor++;
+      continue;
+    }
     const oldRun = representative(oldNode, 'original');
     const newRun = representative(paired!, 'revised');
     if (
@@ -2981,8 +3049,11 @@ function emitAtomicRetargetedField(
       if (type === 'begin') {
         depth++;
         sawBegin = true;
+        holdsField ||= depth > 1;
       } else if (type === 'separate' && depth === 1) {
         sawSeparate = true;
+        result.original = originals.length - 1;
+        result.revised = revised.length - 1;
       } else if (type === 'end') {
         depth--;
         if (depth < 0) return undefined;
@@ -2996,10 +3067,23 @@ function emitAtomicRetargetedField(
   const oldInstruction = instructions.original.join('').trim().replace(/\s+/gu, ' ');
   const newInstruction = instructions.revised.join('').trim().replace(/\s+/gu, ' ');
   const controlsDiffer = controls.original.join('|') !== controls.revised.join('|');
-  if (!oldInstruction || !newInstruction || (oldInstruction === newInstruction && !controlsDiffer)) return undefined;
+  if (!oldInstruction || !newInstruction) return undefined;
+  const onlyResultDiffers = oldInstruction === newInstruction && !controlsDiffer;
+  let operation: string | undefined;
+  if (onlyResultDiffers || dividedOtherwise) {
+    if (holdsField || !REPLACED_WHOLE.test(oldInstruction) || !REPLACED_WHOLE.test(newInstruction)) return undefined;
+    const sides = [originals, revised];
+    if (sides.some((runs) => runContent(runs[0]!)[0]?.localName !== WML.FLD_CHAR.localName ||
+        runContent(runs.at(-1)!).at(-1)?.localName !== WML.FLD_CHAR.localName)) return undefined;
+    if (!resultKeepsNoWord(originals.slice(result.original), revised.slice(result.revised))) return undefined;
+    const named = operationsOfChanges(children.slice(start, cursor));
+    if (named.size > 1) return undefined;
+    [operation] = named;
+  }
 
-  const oldWrapper = wrapRevision(cloneElement(originals[0]!), 'del', allocateRevision());
-  const newWrapper = wrapRevision(cloneElement(revised[0]!), 'ins', allocateRevision());
+  const operationIds = operation ? [operation] : [];
+  const oldWrapper = wrapRevision(cloneElement(originals[0]!), 'del', allocateRevision(), operationIds);
+  const newWrapper = wrapRevision(cloneElement(revised[0]!), 'ins', allocateRevision(), operationIds);
   for (const run of originals.slice(1)) oldWrapper.appendChild(cloneElement(run));
   for (const run of revised.slice(1)) newWrapper.appendChild(cloneElement(run));
   convertDeletedText(oldWrapper);
@@ -3240,7 +3324,7 @@ function emitNode(
         index = redivided.end - 1;
         continue;
       }
-      const atomicField = emitAtomicRetargetedField(siblings, index, plan, allocateRevision);
+      const atomicField = emitAtomicChangedField(siblings, index, plan, allocateRevision);
       if (atomicField) {
         appendAll(emitted, atomicField.emitted);
         index = atomicField.end - 1;

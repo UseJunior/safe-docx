@@ -9,24 +9,13 @@
 import { OOXML, parseXml } from '@usejunior/docx-core';
 import { XMLSerializer } from '@xmldom/xmldom';
 import {
-  isTocParagraphStyle,
+  isContentsEntry,
   pagerefComparisonIdentity,
 } from '../fieldComparisonSemantics.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 
 const serializer = new XMLSerializer();
 const CACHE_SENTINEL = '__safe_docx_pageref_cache__';
-
-function paragraphStyleId(paragraph: Element): string | null {
-  const style = Array.from(
-    paragraph.getElementsByTagNameNS(OOXML.W_NS, 'pStyle'),
-  )[0];
-  return (
-    style?.getAttributeNS(OOXML.W_NS, 'val') ??
-    style?.getAttribute('w:val') ??
-    null
-  );
-}
 
 function hasTrackedInsertionOrDeletion(paragraph: Element): boolean {
   return (
@@ -190,7 +179,7 @@ export function suppressVolatileTocPagerefCacheRevisions(
 
   for (const paragraph of paragraphs) {
     if (
-      !isTocParagraphStyle(paragraphStyleId(paragraph)) ||
+      !isContentsEntry(paragraph) ||
       !hasTrackedInsertionOrDeletion(paragraph)
     ) {
       continue;
