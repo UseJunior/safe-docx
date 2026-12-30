@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { parseXml } from './xml.js';
 import { acceptChanges } from './accept_changes.js';
 import { rejectChanges } from './reject_changes.js';
-import { deleteWholeParagraphs } from './text.js';
+import { deleteWholeParagraphs } from './paragraph_deletion.js';
 import { containersWithContent, removeEmptiedContainers } from './emptied_hyperlinks.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';

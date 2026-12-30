@@ -36,7 +36,8 @@ import {
 } from './bookmarks.js';
 import { assertOutsideDataBoundControl } from './bound_content_control.js';
 import { assertParagraphAcceptsReference } from './text_only_control.js';
-import { deleteWholeParagraphs, formatParagraphTextRange, getParagraphRuns, getParagraphText, replaceParagraphTextRange, type ReplacementControls, type ReplacementPart, type TextRangeRunFormat } from './text.js';
+import { deleteWholeParagraphs } from './paragraph_deletion.js';
+import { formatParagraphTextRange, getParagraphRuns, getParagraphText, replaceParagraphTextRange, type ReplacementControls, type ReplacementPart, type TextRangeRunFormat } from './text.js';
 import {
   createRevisionContainer,
   type RevisionContext,
