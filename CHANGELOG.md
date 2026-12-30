@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Fix** — LibreOffice no longer loses a text box on Reject All where the
+  redline replaces it with text. It dropped the deleted box, words included, if
+  inserted text followed it in the paragraph and a paragraph break there was
+  inserted too. The redline now has a deleted text box, or another drawing that
+  is not in line with the text, after the inserted text that directly follows
+  it. Accept All and Reject All give the same content as before. If a bookmark
+  or a comment mark stands between the two, the order stays as it was. (#2116)
 - **Fix** — Reject All no longer leaves an empty paragraph where a redline
   inserts the last paragraph of a document, table cell, header, footer, note or
   text box. Neither Word nor LibreOffice can remove the last paragraph mark
