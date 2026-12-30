@@ -1748,8 +1748,7 @@ function normalizeWholeParagraphRevisionBoundaries(
    * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
    * @see https://github.com/UseJunior/safe-docx/issues/2116
    */
-  const leaveLastBreakUntracked = (last: WmlElement): void => {
-    const atEnd = endsStory(last);
+  const leaveLastBreakUntracked = (last: WmlElement, atEnd: boolean): void => {
     const marker = wholeParagraphMarker(last, 'ins');
     if (!marker) return;
     const run = [last];
@@ -1759,9 +1758,9 @@ function normalizeWholeParagraphRevisionBoundaries(
       if (node.nodeType !== 1) continue;
       const block = node as WmlElement;
       if (isRangeMarkBlock(block as unknown as Element)) {
-        between.unshift(block);
+        between.push(block);
       } else if (block.namespaceURI === W_NS && block.localName === 'p' && wholeParagraphMarker(block, 'ins')) {
-        run.unshift(block);
+        run.push(block);
         between.length = 0;
       } else {
         if (block.namespaceURI === W_NS && block.localName === 'p') before = block;
@@ -1769,6 +1768,8 @@ function normalizeWholeParagraphRevisionBoundaries(
       }
     }
     if (!before) return;
+    run.reverse();
+    between.reverse();
     const first = run[0]!;
     const deletion = wholeParagraphMarker(before, 'del');
     if (!deletion && carriesParagraphMarkRevision(before)) return;
@@ -1836,9 +1837,12 @@ function normalizeWholeParagraphRevisionBoundaries(
     const pairOf = (mark: WmlElement): string =>
       `${mark.localName.replace(/(Start|End)$/u, '')}:${mark.getAttributeNS(W_NS, 'id') ?? ''}`;
     for (const [marks, kind] of [[run.flatMap(rangeMarksIn), 'ins'], [deletion ? rangeMarksIn(before) : [], 'del']] as const) {
-      for (const mark of marks) {
-        if (marks.some((other) => other !== mark && pairOf(other) === pairOf(mark))) reviseRangeMark(mark, kind);
-      }
+      const pairs = marks.map(pairOf);
+      const seen = new Set<string>();
+      const paired = new Set(pairs.filter((pair) => seen.has(pair) || !seen.add(pair)));
+      marks.forEach((mark, index) => {
+        if (paired.has(pairs[index]!)) reviseRangeMark(mark, kind);
+      });
     }
 
     if (!deletion) {
@@ -1864,9 +1868,19 @@ function normalizeWholeParagraphRevisionBoundaries(
   };
 
   const visit = (container: WmlElement): void => {
-    for (const child of childElements(container)) {
-      if (child.namespaceURI === W_NS && child.localName === 'p' && container.localName !== 'customXml' &&
-          ['table', 'end'].includes(followingBlockKind(child as unknown as Element))) leaveLastBreakUntracked(child);
+    if (container.localName !== 'customXml') {
+      // One pass finds the paragraphs directly before a table or the end;
+      // nothing else is looked at.
+      let latest: WmlElement | undefined;
+      for (const child of childElements(container)) {
+        if (child.namespaceURI === W_NS && child.localName === 'p') {
+          latest = child;
+        } else if (child.localName !== 'sectPr' && !isRangeMarkBlock(child as unknown as Element)) {
+          if (latest && child.namespaceURI === W_NS && child.localName === 'tbl') leaveLastBreakUntracked(latest, false);
+          latest = undefined;
+        }
+      }
+      if (latest) leaveLastBreakUntracked(latest, true);
     }
     // Track the immediately preceding sibling paragraph in a single pass.  Any
     // intervening block clears the candidate, so a marker never crosses a table,

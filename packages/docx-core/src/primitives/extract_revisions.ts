@@ -191,36 +191,51 @@ function hasInsertedMark(p: Element): boolean {
     directChildren(pPr, 'rPr').some((rPr) => directChildren(rPr, 'ins').length > 0));
 }
 
+/** Inline elements that only hold content. Most take no revision of their own, so an inserted one is one whose content is. */
+const INLINE_WRAPPERS = new Set(['hyperlink', 'sdt', 'sdtContent', 'smartTag', 'customXml', 'fldSimple', 'dir', 'bdo']);
+const WRAPPER_PROPERTIES = new Set(['pPr', 'sdtPr', 'sdtEndPr', 'smartTagPr', 'customXmlPr', 'fldData']);
+
+/** The pieces of content in a paragraph, those inside links, content controls and the like included. */
+function contentPieces(owner: Element): Element[] {
+  return Array.from(owner.childNodes).filter((child): child is Element => child.nodeType === 1).flatMap((child) => {
+    if (child.namespaceURI !== W_NS) return [child];
+    if (WRAPPER_PROPERTIES.has(child.localName) || RANGE_MARKUP_BLOCK_SIBLING_LOCALS.has(child.localName)) return [];
+    return INLINE_WRAPPERS.has(child.localName) ? contentPieces(child) : [child];
+  });
+}
+
+/** True iff every piece of a paragraph's content is a tracked insertion (`w:ins` / `w:moveTo`); an empty paragraph too. */
+function holdsOnlyInsertedContent(p: Element): boolean {
+  return contentPieces(p).every((piece) => isW(piece, 'ins') || isW(piece, 'moveTo'));
+}
+
+/** The paragraph directly before `p`, bookmark and comment marks between them aside. */
+function precedingParagraph(p: Element): Element | undefined {
+  for (let node = p.previousSibling; node; node = node.previousSibling) {
+    if (node.nodeType !== 1) continue;
+    if (isW(node, 'p')) return node;
+    if (!RANGE_MARKUP_BLOCK_SIBLING_LOCALS.has((node as Element).localName)) return undefined;
+  }
+  return undefined;
+}
+
 /**
- * Check if a paragraph is entirely inserted (all content is inside w:ins).
+ * Check if a paragraph is entirely inserted: its mark is, or all its content.
  * Such paragraphs have no "before" state — they didn't exist before the edit.
+ * An empty one without an inserted mark is new when the break before it is:
+ * so a new last paragraph stands, whose own mark cannot be tracked. Its
+ * `w:pPrChange` gives the words before it their own properties back on Reject
+ * All, and is no change of those words.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+ * @see https://github.com/UseJunior/safe-docx/issues/2116
  */
 function paragraphIsEntirelyInserted(p: Element): boolean {
   if (hasInsertedMark(p)) return true;
-  // Check if all content-bearing children are inside w:ins
-  let hasContent = false;
-  for (let i = 0; i < p.childNodes.length; i++) {
-    const child = p.childNodes[i]!;
-    if (child.nodeType !== 1) continue;
-    const el = child as Element;
-    if (el.namespaceURI !== W_NS) continue;
-    const local = el.localName;
-    if (local === 'pPr' || local === 'bookmarkStart' || local === 'bookmarkEnd') continue;
-    if (local === 'ins' || local === 'moveTo') { hasContent = true; continue; }
-    // Any content outside ins/moveTo means not entirely inserted
-    if (local === 'r' || local === 'del' || local === 'moveFrom') return false;
-  }
-  return hasContent;
-}
-
-/** True iff every content-bearing child of a paragraph or link is a tracked insertion (`w:ins` / `w:moveTo`); an empty one too. */
-function holdsOnlyInsertedContent(owner: Element): boolean {
-  return Array.from(owner.childNodes).every((child) => {
-    if (child.nodeType !== 1 || isW(child, 'pPr') || isW(child, 'ins') || isW(child, 'moveTo')) return true;
-    // A revision cannot hold a hyperlink, so an inserted link is one whose whole content is.
-    if (isW(child, 'hyperlink')) return holdsOnlyInsertedContent(child);
-    return RANGE_MARKUP_BLOCK_SIBLING_LOCALS.has((child as Element).localName ?? '');
-  });
+  if (!holdsOnlyInsertedContent(p)) return false;
+  if (contentPieces(p).length > 0) return true;
+  const before = precedingParagraph(p);
+  return !!before && hasInsertedMark(before);
 }
 
 /**

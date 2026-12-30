@@ -16,7 +16,10 @@
 - **Fix** — `extractRevisions` and the `extract_revisions` tool no longer list
   an unchanged paragraph as new text because the break after it was inserted
   together with the paragraphs that end the document or cell. Word itself writes
-  such a break when somebody types a new last paragraph. (#2116)
+  such a break when somebody types a new last paragraph. A new last paragraph
+  whose text stands in a link, content control, smart tag or field is listed as
+  inserted, and an empty one no longer looks like a change of the words before
+  it. (#2116)
 - **Fix** — a redline no longer tracks `_GoBack`, the hidden bookmark that Word
   writes where somebody last typed. If only one document had it, or it stood in
   another place, the redline had a deletion or an insertion without any text,

@@ -13,13 +13,18 @@
  * @see https://github.com/UseJunior/safe-docx/issues/2116
  */
 
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { DocxArchive, extractRevisions, parseXml } from '@usejunior/docx-core';
 import { acceptChanges, buildDocxFromBodyXml, rejectChanges } from '@usejunior/docx-core/testing';
 import { compareDocuments } from '../index.js';
 import { compareWithRevisionAttribution, type RevisionAttributionRange } from '../markdoc.js';
 import { buildDocxWithDefaultStoryXml, buildDocxWithNoteXml } from '../testing/ooxml-fixtures.js';
 import { acceptAllChanges, followingBlockKind, rejectAllChanges } from './trackChangesAcceptorAst.js';
+
+vi.mock('./trackChangesAcceptorAst.js', async (load) => {
+  const actual = await load<typeof import('./trackChangesAcceptorAst.js')>();
+  return { ...actual, followingBlockKind: vi.fn(actual.followingBlockKind) };
+});
 
 const REVISION = 'w:author="Earlier" w:date="2026-01-01T00:00:00Z"';
 const text = (value: string) => `<w:r><w:t xml:space="preserve">${value}</w:t></w:r>`;
@@ -255,6 +260,40 @@ describe('what else reads the redline', () => {
       parseXml(await redline(kept + p('Gone entirely.'), kept + p('Quite other.') + p('Second.'))), []).changes;
     expect(replaced.map((change) => [change.before_text, change.after_text]))
       .toEqual([['Gone entirely.', 'Quite other.'], ['', 'Second.']]);
+  });
+
+  // Whatever holds the text of a new last paragraph, it is new, and an empty one changes no words.
+  test('lists a new last paragraph as inserted', async () => {
+    const run = text('New link');
+    const field = '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> DATE </w:instrText></w:r>' +
+      `<w:r><w:fldChar w:fldCharType="separate"/></w:r>${run}<w:r><w:fldChar w:fldCharType="end"/></w:r>`;
+    for (const content of [
+      `<w:hyperlink w:anchor="a">${run}</w:hyperlink>`,
+      `<w:sdt><w:sdtPr><w:id w:val="9"/></w:sdtPr><w:sdtContent>${run}</w:sdtContent></w:sdt>`,
+      `<w:smartTag w:uri="u" w:element="e">${run}</w:smartTag>`,
+      `<w:fldSimple w:instr=" DATE ">${run}</w:fldSimple>`,
+      field,
+    ]) {
+      const [original, revised] = await documents(kept, `${kept}<w:p>${content}</w:p>`);
+      const xml = await part((await compare(original!, revised!)).document);
+      expect(marksIn(xml, 'w:body')[0]).toBe('Alpha stays here.:ins');
+      expect(read(rejectAllChanges(asWord(xml))), content).toEqual(read(await part(original!)));
+      expect(extractRevisions(parseXml(xml), []).changes.map((change) => [change.before_text, change.after_text]), content)
+        .toEqual([['', 'New link']]);
+    }
+    const blank = extractRevisions(parseXml(await redline(kept, kept + p('', jc('right')))), []).changes;
+    expect(blank.map((change) => [change.before_text, change.after_text])).toEqual([['', '']]);
+  });
+
+  test('looks for the end of a story once, not at every paragraph', async () => {
+    const calls = async (count: number) => {
+      const body = Array.from({ length: count }, (_, index) => p(`Clause ${index} stays here.`)).join('');
+      const [original, revised] = await documents(body, body.replaceAll('stays', 'now stays'));
+      vi.mocked(followingBlockKind).mockClear();
+      await compare(original!, revised!);
+      return vi.mocked(followingBlockKind).mock.calls.length;
+    };
+    expect(await calls(60)).toBe(await calls(20));
   });
 
   // An operation is found by one range of revisions, and two ranges may not overlap.
