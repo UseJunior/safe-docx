@@ -36,7 +36,8 @@ import {
 } from './bookmarks.js';
 import { assertOutsideDataBoundControl } from './bound_content_control.js';
 import { assertParagraphAcceptsReference } from './text_only_control.js';
-import { deleteWholeParagraph, formatParagraphTextRange, getParagraphRuns, getParagraphText, replaceParagraphTextRange, type ReplacementControls, type ReplacementPart, type TextRangeRunFormat } from './text.js';
+import { deleteWholeParagraphs } from './paragraph_deletion.js';
+import { formatParagraphTextRange, getParagraphRuns, getParagraphText, replaceParagraphTextRange, type ReplacementControls, type ReplacementPart, type TextRangeRunFormat } from './text.js';
 import {
   createRevisionContainer,
   type RevisionContext,
@@ -1452,15 +1453,29 @@ export class DocxDocument {
   deleteParagraph(params: { targetParagraphId: string } & { part: DocumentPart }, ctx?: RevisionContext): 'removed' | 'emptied' | Promise<'removed' | 'emptied'>;
   deleteParagraph(params: { targetParagraphId: string } & { part?: BodyPart }, ctx?: RevisionContext): 'removed' | 'emptied';
   deleteParagraph(params: { targetParagraphId: string } & { part?: DocumentPart }, ctx?: RevisionContext): 'removed' | 'emptied' | Promise<'removed' | 'emptied'> {
+    const outcomes = this.deleteParagraphs({ targetParagraphIds: [params.targetParagraphId], part: params.part }, ctx);
+    return outcomes instanceof Promise ? outcomes.then(([outcome]) => outcome!) : outcomes[0]!;
+  }
+
+  /**
+   * {@link deleteParagraph} for several paragraphs of one part, with one result
+   * for each. Where a bookmark or another range goes depends on everything that
+   * is deleted together, so prefer this to one call for each paragraph.
+   * If one paragraph cannot be deleted, none is.
+   */
+  deleteParagraphs(params: { targetParagraphIds: readonly string[] } & { part: StoredPart }, ctx?: RevisionContext): Promise<Array<'removed' | 'emptied'>>;
+  deleteParagraphs(params: { targetParagraphIds: readonly string[] } & { part?: BodyPart }, ctx?: RevisionContext): Array<'removed' | 'emptied'>;
+  deleteParagraphs(params: { targetParagraphIds: readonly string[] } & { part?: DocumentPart }, ctx?: RevisionContext): Array<'removed' | 'emptied'> | Promise<Array<'removed' | 'emptied'>>;
+  deleteParagraphs(params: { targetParagraphIds: readonly string[] } & { part?: DocumentPart }, ctx?: RevisionContext): Array<'removed' | 'emptied'> | Promise<Array<'removed' | 'emptied'>> {
     return this.editPart(params.part, (scope) => {
-      const paragraph = requireInScope(scope, params.targetParagraphId);
-      if (scope.note && holdsNoteMark(paragraph)) {
+      const paragraphs = params.targetParagraphIds.map((id) => requireInScope(scope, id));
+      if (scope.note && paragraphs.some(holdsNoteMark)) {
         throw new SafeDocxError('UNSUPPORTED_EDIT', `The paragraph holds the number of ${scope.name}, which has to stay.`,
           'Use deleteFootnote to delete the note, or replaceText to change its text.');
       }
-      const outcome = deleteWholeParagraph(paragraph, ctx);
-      if (!ctx && outcome === 'removed') removeSessionBookmark(scope.doc, params.targetParagraphId);
-      return outcome;
+      const outcomes = deleteWholeParagraphs(paragraphs, ctx);
+      if (!ctx) params.targetParagraphIds.forEach((id, i) => { if (outcomes[i] === 'removed') removeSessionBookmark(scope.doc, id); });
+      return outcomes;
     });
   }
 

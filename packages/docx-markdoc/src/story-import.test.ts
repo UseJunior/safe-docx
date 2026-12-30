@@ -207,6 +207,32 @@ describe('selected header/footer Markdoc import', () => {
     expect(await cellTexts(result.tracked, 'rejectChanges')).toEqual(['First', 'Last']);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+  test('deleting every paragraph that a header bookmark covers keeps it empty, as in the body (#2138)', async () => {
+    const imported = await importDocxToMarkdoc(await singleHeader(
+      '<w:p><w:bookmarkStart w:id="900" w:name="span"/><w:r><w:t>One</w:t></w:r></w:p>'
+      + '<w:p><w:r><w:t>Two</w:t></w:r><w:bookmarkEnd w:id="900"/></w:p><w:p><w:r><w:t>Kept</w:t></w:r></w:p>',
+    ));
+    let markdoc = imported.markdoc;
+    for (const paragraph of requireMarkdoc(imported.markdoc).storyScaffold!.slice(0, 2)) {
+      const attributes = `story="${paragraph.story}" id="${paragraph.id}" fingerprint="${paragraph.fingerprint}" style="${paragraph.style}"`;
+      markdoc = markdoc.replace([`{% para ${attributes} %}`, paragraph.originalText, '{% /para %}'].join('\n'), [
+        `{% change ${attributes} edit="delete-${paragraph.originalText}" format="inherit-source-paragraph" %}`,
+        '{% before %}', paragraph.originalText, '{% /before %}', '{% after %}', '{% /after %}', '{% /change %}'].join('\n'));
+    }
+    const result = await compileMarkdoc(imported.anchoredSource, markdoc);
+    expect(result.certificate.passed).toBe(true);
+    const accepted = await DocxDocument.load(result.tracked);
+    await accepted.acceptChanges();
+    for (const buffer of [result.clean, (await accepted.toBuffer({ cleanBookmarks: false })).buffer]) {
+      const header = (await readZipText(buffer, 'word/header1.xml'))!;
+      expect(header.match(/w:name="span"/gu)).toHaveLength(1);
+      expect(header.match(/<w:bookmarkEnd w:id="900"\/>/gu)).toHaveLength(1);
+      expect(header).toContain('Kept');
+      expect(header).not.toContain('One');
+    }
+  });
+
   test('[SDX-MDOC-127] deleting the paragraph after the last table of a header empties it', async () => {
     const imported = await importDocxToMarkdoc(await singleHeader(
       '<w:p><w:r><w:t>Intro</w:t></w:r></w:p>'
