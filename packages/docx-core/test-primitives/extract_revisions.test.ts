@@ -36,6 +36,44 @@ describe('extractRevisions', () => {
     expect(result.has_more).toBe(false);
   });
 
+  // The last mark of a story cannot be removed, so paragraphs inserted there are tracked by the break before each.
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  test('should list the new paragraphs at the end of a story and not the kept one that carries their break (#2116)', () => {
+    const mark = '<w:pPr><w:rPr><w:ins w:id="1" w:author="A"/></w:rPr></w:pPr>';
+    const run = (text: string) => `<w:r><w:t>${text}</w:t></w:r>`;
+    const inserted = (text: string) => `<w:ins w:id="2" w:author="A">${run(text)}</w:ins>`;
+    const read = (body: string) => extractRevisions(makeDoc(body), []).changes
+      .map(({ before_text, after_text, revisions }) => [before_text, after_text, ...revisions.map(({ type }) => type)]);
+    expect(read(`<w:p>${mark}${run('Stays')}</w:p><w:p>${mark}${inserted('One')}</w:p><w:p>${inserted('Two')}</w:p>`))
+      .toEqual([['', 'One', 'INSERTION'], ['', 'Two', 'INSERTION']]);
+    expect(read(`<w:p>${mark}${run('Stays')}${inserted(' more')}</w:p><w:p>${inserted('New')}</w:p>`))
+      .toEqual([['Stays', 'Stays more', 'INSERTION'], ['', 'New', 'INSERTION']]);
+    // Whatever holds its text.
+    const wrappers: Array<(content: string) => string> = [
+      (content) => `<w:hyperlink w:anchor="a">${content}</w:hyperlink>`,
+      (content) => `<w:sdt><w:sdtPr><w:id w:val="3"/></w:sdtPr><w:sdtContent>${content}</w:sdtContent></w:sdt>`,
+      (content) => `<w:fldSimple w:instr=" DATE ">${content}</w:fldSimple>`,
+    ];
+    for (const wrap of wrappers) {
+      expect(read(`<w:p>${mark}${run('Kept')}</w:p><w:p>${wrap(inserted('New'))}</w:p>`), wrap('')).toEqual([['', 'New', 'INSERTION']]);
+    }
+    // An empty one holds nothing that could be tracked: the break stands for it, on the paragraph that carries it.
+    expect(read(`<w:p>${mark}${run('Kept')}</w:p><w:p/>`)).toEqual([['Kept', 'Kept', 'INSERTION']]);
+  });
+
+  // Rejecting it gives the kept words back their own alignment. That is no change of those words.
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+  test('should not take the format change of an empty paragraph for a change of the words that join it (#2116)', () => {
+    const mark = (type: 'ins' | 'del') => `<w:pPr><w:rPr><w:${type} w:id="1" w:author="A"/></w:rPr></w:pPr>`;
+    const kept = '<w:r><w:t>Kept</w:t></w:r>';
+    const change = '<w:pPr><w:jc w:val="right"/><w:pPrChange w:id="2" w:author="A"><w:pPr/></w:pPrChange></w:pPr>';
+    const read = (body: string) => extractRevisions(makeDoc(body), []).changes
+      .map(({ before_text, after_text, revisions }) => [before_text, after_text, ...revisions.map(({ type }) => type)]);
+    expect(read(`<w:p>${mark('ins')}${kept}</w:p><w:p>${change}</w:p>`)).toEqual([['Kept', 'Kept', 'INSERTION'], ['', '', 'FORMAT_CHANGE']]);
+    expect(read(`<w:p>${mark('del')}${kept}</w:p><w:p>${change}</w:p>`)).toEqual([['Kept', 'Kept', 'DELETION'], ['', '', 'FORMAT_CHANGE']]);
+    expect(read(`<w:p>${kept}</w:p><w:p>${change}</w:p>`)).toEqual([['', '', 'FORMAT_CHANGE']]);
+  });
+
   test('should extract insertions with before/after text', async () => {
     let doc: Document;
     let result: ReturnType<typeof extractRevisions>;
