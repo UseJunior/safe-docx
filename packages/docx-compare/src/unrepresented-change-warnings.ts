@@ -140,6 +140,16 @@ function commentWarning(change: UnrepresentedChange): string {
     'Accept All keeps it too. If its text changed, the new reply is tracked as added. Delete the old reply manually.';
 }
 
+/** The unmarked words and link addresses of a header or footer (#2124). */
+function storyWordingWarning(change: UnrepresentedChange): string {
+  const quoted = (text: string): string => (text === '' ? 'no text' : `"${text}"`);
+  return (change.wording
+    ? ` Original text: ${quoted(change.wording.original)}. Revised text: ${quoted(change.wording.revised)}.`
+    : '') +
+    (change.linkAddresses ?? []).map(({ text, original, revised }) =>
+      ` The link ${quoted(text)} led to ${original} and now leads to ${revised}.`).join('');
+}
+
 function isWholeContainer(change: UnrepresentedChange): boolean {
   return change.scope === 'contentControl'
     && (change.contentControl?.element === 'sdt' || change.contentControl?.element === 'customXml');
@@ -189,7 +199,8 @@ export function formatUnrepresentedChangeWarnings(
       : change.scope === 'table'
         ? `no revision can mark a table without rows, so the redline leaves it out and ` +
           `${change.kind === 'added' ? 'Accept All' : 'Reject All'} lacks it. It holds no text. Review that part manually.`
-        : 'the output carries the revised state for it without a revision. Review that part manually.'),
+        : 'the output carries the revised state for it without a revision. Review that part manually.') +
+    storyWordingWarning(change),
   );
 }
 

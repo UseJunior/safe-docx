@@ -26,6 +26,7 @@ import { describe, expect, test } from 'vitest';
 import { DocxArchive, DocxDocument, OOXML, parseXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import { extractRoundTripComparisonText } from '../fieldComparisonSemantics.js';
+import { compareDocuments } from '../index.js';
 import { compareDocumentsAtomizer, type TaggedCompareResult } from './pipeline.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import {
@@ -708,10 +709,10 @@ describe('header/footer edits across section-layout changes (#1390)', () => {
   // @conformance ECMA-376 edition 5, Part 1 § 17.10.6
   // @conformance ECMA-376 edition 5, Part 1 § 17.10.1
   test(
-    'does not redline a footer whose VML picture the revision swaps for another image',
+    'tracks a footer whose VML picture the revision swaps for another image, picture included',
     async () => {
-      // The text redline would restore "Old" on Reject All, but the picture
-      // relationship stays on the revised image, so the footer stays reported.
+      // Reject All has to bring back the image as well as "Old" (#2124). The
+      // check that reads both sides of the finished file follows the picture.
       const [original, revised] = await (async () => {
         const original = await withVmlPictureFooter(
           await packageWith(sectionEnd('One', ref('footer', 'rIdF')) + paragraph('Two'), '', [part('rIdF', 'footer', 'footer1.xml', 'x')]),
@@ -722,10 +723,13 @@ describe('header/footer edits across section-layout changes (#1390)', () => {
         return [original, revised] as const;
       })();
       const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
-      expect(await revisionCounts(result.document, 'word/footer1.xml')).toEqual({ ins: 0, del: 0 });
-      expect(result.unrepresentedChanges).toEqual(expect.arrayContaining([
-        expect.objectContaining({ scope: 'footer', sectionIndex: 0 }),
-      ]));
+      expect(await revisionCounts(result.document, 'word/footer1.xml')).toEqual({ ins: 1, del: 1 });
+      expect(await shownPages(result.document, rejectAllChanges)).toEqual(await shownPages(original));
+      expect(await shownPages(result.document, acceptAllChanges)).toEqual(await shownPages(revised));
+      expect(await shownAfterDocxCore(result.document, 'reject')).toEqual(await shownPages(original));
+      expect(await shownAfterDocxCore(result.document, 'accept')).toEqual(await shownPages(revised));
+      await compareDocuments(original, revised, { ...COMPARE_OPTIONS, revisionFidelity: true });
+      await assertSchema(result.document);
     },
   );
 

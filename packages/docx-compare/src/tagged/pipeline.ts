@@ -58,6 +58,7 @@ import {
 } from './unrepresentedChanges.js';
 import { normalizeExplicitStorySlots, reportSlotChangesAgainstInputs } from './storySlotNormalization.js';
 import { withConventionalPartPaths } from './conventionalPartPaths.js';
+import { describeUntrackedStoryWording, type KeptLinkAddress } from './untrackedStoryWording.js';
 import { alignEvenAndOddHeaders } from './evenAndOddHeadersAlignment.js';
 import { storedEntry } from './storedPartPath.js';
 import { auditPicturePayloads, payloadSwappedRelationshipIds } from './picturePayload.js';
@@ -1280,6 +1281,8 @@ export interface TaggedCompareResult extends CompareResult {
   relationshipOnlySlots?: UnrepresentedChange[];
   /** Exact tagged revision ranges requested through private attribution input. @internal */
   revisionAttributions?: RevisionAttribution[];
+  /** Header/footer links Reject All leaves at the revised address, each listed in `unrepresentedChanges` (#2124). @internal */
+  keptLinkAddresses?: KeptLinkAddress[];
 }
 
 interface BookmarkDiagnostics {
@@ -2206,13 +2209,21 @@ async function compareDocumentsTagged(
     // story keeps the unguarded comparison it used before, unless that
     // wraps a table row or cell in a revision wrapper, which the schema
     // forbids: its part is then refused the same way.
+    const renamedInStory = new Map<string, string>();
     const compareNestedStory = (guardTableTopology: boolean): Promise<TaggedCompareResult> =>
       inDegradationStory(story.partPath, () => compareDocumentsTaggedCore(
         lifecycleEmptySide ?? story.original,
         lifecycleEmptySide ?? story.revised,
-        // The ranges name paragraphs of the body, and this story holds none of
-        // them. The body's own comparison has attributed them already (#1966).
-        { ...options, revisionAttributionRanges: undefined },
+        {
+          ...options,
+          // The ranges name paragraphs of the body, and this story holds none of
+          // them. The body's own comparison has attributed them already (#1966).
+          revisionAttributionRanges: undefined,
+          onOriginalBookmarkRenames: (renames) => {
+            for (const [name, renamed] of renames) renamedInStory.set(renamed, name);
+            options.onOriginalBookmarkRenames?.(renames);
+          },
+        },
         bookmarkNameReservations,
         nextPackageRevisionId,
         guardTableTopology,
@@ -2246,7 +2257,8 @@ async function compareDocumentsTagged(
       story.container === 'ancillaryPart' &&
       story.ancillaryMode !== 'inserted' &&
       story.ancillaryMode !== 'deleted' &&
-      !(await storyComparisonReproducesBothSides(story.original, story.revised, result.document, result.unrepresentedChanges))
+      !(await storyComparisonReproducesBothSides(
+        story.original, story.revised, result.document, result.unrepresentedChanges, renamedInStory))
     ) {
       refuseStoryPart(story, 'the story comparison did not reproduce both sides');
       return;
@@ -2346,7 +2358,16 @@ async function compareDocumentsTagged(
   );
   for (const story of sectionAligned.stories) {
     sectionAlignedStories.add(story);
-    await compareStory(story);
+    try {
+      await compareStory(story);
+    } catch (error) {
+      // This story was compared only on the chance that it can be tracked
+      // (#2124). What the comparison cannot represent leaves the part listed;
+      // it does not stop the rest of the redline.
+      const { family } = comparisonErrorInfo(error) ?? {};
+      if (!story.mayStayListed || (family !== 'UnsupportedContent' && family !== 'ComparisonProofFailure')) throw error;
+      refuseStoryPart(story, 'the story comparison refused the story');
+    }
   }
 
   const assembled = await assembleTextBoxStoryComparison(
@@ -2643,7 +2664,8 @@ async function movedReferenceChanges(
  * Accept All to the revised's, in every story a reader sees. The main story
  * redlines such swaps itself; a header, footer or note story cannot, so a
  * swap there is named in `unrepresentedChanges` rather than carried silently.
- * Then list the headers and footers that refer to a paragraph that moved.
+ * Then list the headers and footers that refer to a paragraph that moved, and
+ * name the words and link addresses each header and footer leaves unmarked.
  *
  * @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
  * @see https://github.com/UseJunior/safe-docx/issues/1430
@@ -2664,7 +2686,13 @@ async function withRedlineAudits(
     ...await auditPicturePayloads(originalArchive, revisedArchive, outputArchive, reported),
     ...await movedReferenceChanges(revisedArchive, outputArchive, renamedBookmarks, reported),
   ];
-  return added.length === 0 ? result : { ...result, unrepresentedChanges: [...reported, ...added] };
+  const { changes, keptLinkAddresses } = await describeUntrackedStoryWording(
+    originalArchive, revisedArchive, outputArchive, [...reported, ...added]);
+  return {
+    ...result,
+    unrepresentedChanges: changes.length > 0 ? changes : undefined,
+    ...(keptLinkAddresses.length > 0 ? { keptLinkAddresses } : {}),
+  };
 }
 
 /** Whether a nested story package's body holds a text box (`w:txbxContent`). */

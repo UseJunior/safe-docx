@@ -340,10 +340,13 @@ describe('ordinary relationship-selected story comparison', () => {
       const result = await compareDocumentsAtomizer(original, revised);
       const output = await selectedHeaderXml(result.document);
 
-      expect(revisionCounts(output)).toEqual({ insertions: 0, deletions: 0 });
-      expect(result.unrepresentedChanges).toEqual(expect.arrayContaining([
-        expect.objectContaining({ scope: 'header', kind: 'changed', sectionIndex: 0, role: 'default' }),
-      ]));
+      const leaves = (xml: string): string[] =>
+        Array.from(parseXml(xml).getElementsByTagName('a:t')).map((leaf) => leaf.textContent ?? '');
+      expect(leaves(acceptAllChanges(output))).toEqual(['']);
+      expect(leaves(rejectAllChanges(output))).toEqual([' ']);
+      expect(extractRoundTripComparisonText(acceptAllChanges(output))).toContain('Tail revised');
+      expect(extractRoundTripComparisonText(rejectAllChanges(output))).toContain('Tail original');
+      expect(result.unrepresentedChanges).toBeUndefined();
     },
   );
 
@@ -476,7 +479,7 @@ describe('ordinary relationship-selected story comparison', () => {
   // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
   // @conformance ECMA-376 edition 5, Part 1 § 17.10.3
   test(
-    'does not claim a whole inserted table as ordinary story text',
+    'tracks a whole table inserted in a header',
     async () => {
       const table = '<w:tbl><w:tr><w:tc><w:p><w:r><w:t>One</w:t></w:r></w:p></w:tc></w:tr></w:tbl>';
       const original = await selectedHeaderFixture({ storyContent: paragraph('Header') });
@@ -484,10 +487,11 @@ describe('ordinary relationship-selected story comparison', () => {
       const result = await compareDocumentsAtomizer(original, revised);
       const output = await selectedHeaderXml(result.document);
 
-      expect(revisionCounts(output)).toEqual({ insertions: 0, deletions: 0 });
-      expect(result.unrepresentedChanges).toEqual(expect.arrayContaining([
-        expect.objectContaining({ scope: 'header', kind: 'changed', sectionIndex: 0, role: 'default' }),
-      ]));
+      const tables = (xml: string): number => parseXml(xml).getElementsByTagName('w:tbl').length;
+      expect(tables(acceptAllChanges(output))).toBe(1);
+      expect(tables(rejectAllChanges(output))).toBe(0);
+      expect(extractRoundTripComparisonText(rejectAllChanges(output))).not.toContain('One');
+      expect(result.unrepresentedChanges).toBeUndefined();
     },
   );
 });

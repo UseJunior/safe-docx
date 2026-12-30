@@ -600,9 +600,7 @@ describe('Pictures and objects whose payload changes under the same markup (#143
   });
 
   for (const [label, footerLeaf, footerEdit] of [
-    ['a VML footer picture swapped alongside a footer text edit', vmlPicture(), true],
     ['a VML footer picture swapped with no other footer edit', vmlPicture(), false],
-    ['a DrawingML footer picture swapped alongside a footer text edit', drawingPicture(), true],
     ['a DrawingML footer picture swapped with no other footer edit', drawingPicture(), false],
     ['a picture swapped in an unchanged footer text box', vmlTextBox(run('Box') + vmlPicture()), true],
   ] as const) {

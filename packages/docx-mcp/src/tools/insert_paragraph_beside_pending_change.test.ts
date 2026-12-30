@@ -59,3 +59,23 @@ describe.each([undefined, 'Editor'])('insert_paragraph beside another author\'s 
     },
   );
 });
+
+/**
+ * An empty `w:rPr` sets nothing. Copied to the new paragraph, it stayed in the
+ * untracked result only, and the tracked insert was refused.
+ * @see https://github.com/UseJunior/safe-docx/issues/2063
+ */
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+test.each(['BEFORE', 'AFTER'] as const)('a tracked insert %s a paragraph whose mark has an empty w:rPr is accepted', async (position) => {
+  const { mgr, inputPath: file_path, paraIds } = await openSession([], {
+    mgr: createTestSessionManager({ defaultAiAuthor: 'Editor' }),
+    xml: `<w:document xmlns:w="${OOXML.W_NS}"><w:body><w:p><w:pPr>${RIGHT}<w:rPr/></w:pPr><w:r><w:t>Beside</w:t></w:r></w:p>`
+      + '<w:p><w:r><w:t>Last</w:t></w:r></w:p><w:sectPr/></w:body></w:document>',
+  });
+  assertSuccess(await insertParagraph(mgr, {
+    file_path, positional_anchor_node_id: paraIds[0]!, position, new_string: 'New', instruction: 'add',
+  }));
+  const { doc } = (await mgr.getSessionByFilePath(file_path)) as DocxSession;
+  expect(doc.readParagraphs().paragraphs.map((paragraph) => paragraph.text))
+    .toEqual(position === 'BEFORE' ? ['New', 'Beside', 'Last'] : ['Beside', 'New', 'Last']);
+});

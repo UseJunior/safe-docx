@@ -194,7 +194,7 @@ describe('a header or footer that refers to a paragraph that moves', () => {
     expect(unrepresentedChanges ?? []).toEqual([]);
   });
 
-  test('lists only the header when a paragraph moves within it and stays untracked', async () => {
+  test('lists the footer that refers to a paragraph whose move the header tracks', async () => {
     const own = `<w:p><w:bookmarkStart w:id="9" w:name="_RefOwn"/>${run('Header title')}<w:bookmarkEnd w:id="9"/></w:p>`;
     const lines = Array.from({ length: 5 }, (_, index) => `<w:p>${run(`Header line ${index} stays the same.`)}</w:p>`).join('');
     const make = (content: string) => storied(OTHERS, [
@@ -203,7 +203,7 @@ describe('a header or footer that refers to a paragraph that moves', () => {
     ], '<w:sectPr><w:headerReference w:type="default" r:id="rId_header1"/><w:footerReference w:type="default" r:id="rId_footer1"/></w:sectPr>');
     const { document, unrepresentedChanges } = await compareDocuments(await make(own + lines), await make(lines + own), { errorDetail: 'full' });
     expect(await (await DocxArchive.load(document)).getFile('word/header1.xml')).toContain('w:name="_RefOwn"');
-    expect((unrepresentedChanges ?? []).map(({ scope }) => scope)).toEqual(['header']);
+    expect((unrepresentedChanges ?? []).map(({ scope }) => scope)).toEqual(['footer']);
   });
 
   test('lists a header once when its text box is listed for its own change', async () => {

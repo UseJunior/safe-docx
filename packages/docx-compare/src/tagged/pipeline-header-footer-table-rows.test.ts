@@ -676,7 +676,8 @@ describe('a header or footer table row holding a field, content control or range
 describe('header and footer table changes the row revisions cannot carry stay listed (#1393, #1467)', { timeout: LOAD_SENSITIVE_TIMEOUT_MS }, () => {
   const controlRow = (alias: string, value: string): string =>
     `<w:tr>${cell(text('Client'))}<w:tc><w:tcPr><w:tcW w:w="4500" w:type="dxa"/></w:tcPr><w:sdt><w:sdtPr><w:alias w:val="${alias}"/></w:sdtPr><w:sdtContent>${paragraph(text(value))}</w:sdtContent></w:sdt></w:tc></w:tr>`;
-  const LISTED_CASES: ReadonlyArray<{ name: string; original: string; revised: string }> = [
+  // `tracked`: compared since #2124, and right on both sides.
+  const LISTED_CASES: ReadonlyArray<{ name: string; original: string; revised: string; tracked?: boolean }> = [
     {
       // docx-core's Reject All does not restore a w:tblPrExChange.
       name: 'table-property exceptions added to a row',
@@ -691,17 +692,20 @@ describe('header and footer table changes the row revisions cannot carry stay li
     {
       // A field instruction change in a paired row is listed, as in a paragraph (SDX-CMP-STORY-06).
       name: 'a kept row whose PAGE field becomes a NUMPAGES field',
+      tracked: true,
       original: story(COMPANY, PAGE_ROW),
       revised: story(COMPANY, row('Page', text('Page ') + COMPLETE_NUMPAGES_FIELD)),
     },
     {
       name: 'a PAGE-field row that gains a NUMPAGES field',
+      tracked: true,
       original: story(COMPANY, PAGE_ROW),
       revised: story(COMPANY, PAGE_OF_ROW),
     },
     {
       // A content control must not land in a paired row's kept cell.
       name: 'a content-control row replacing a plain row',
+      tracked: true,
       original: story(COMPANY, ADDRESS),
       revised: story(COMPANY, `<w:tr>${cell(text('Client'))}<w:tc><w:tcPr><w:tcW w:w="4500" w:type="dxa"/></w:tcPr><w:sdt><w:sdtPr><w:alias w:val="Client"/></w:sdtPr><w:sdtContent>${paragraph(text('Acme'))}</w:sdtContent></w:sdt></w:tc></w:tr>`),
     },
@@ -723,7 +727,7 @@ describe('header and footer table changes the row revisions cannot carry stay li
     // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
     // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
     test(
-      `lists ${listedCase.name} instead of aborting or claiming it`,
+      `${listedCase.tracked ? 'tracks' : 'lists'} ${listedCase.name} instead of aborting or claiming it`,
       async () => {
         const [original, revised] = await Promise.all([
             storyPackage('Body draft', () => listedCase.original),
@@ -731,7 +735,16 @@ describe('header and footer table changes the row revisions cannot carry stay li
               (kind === 'footer' && role === 'default' ? listedCase.revised : listedCase.original)),
           ]);
         const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
-        {
+        if (listedCase.tracked) {
+          expect(result.unrepresentedChanges).toBeUndefined();
+          for (const applier of ['ast', 'core'] as const) {
+            expect(await projectedStories(result.document, 'accept', applier), applier)
+              .toEqual(await projectedStories(revised, 'none', 'ast'));
+            expect(await projectedStories(result.document, 'reject', applier), applier)
+              .toEqual(await projectedStories(original, 'none', 'ast'));
+          }
+          await expectFieldStructure(original, revised, result);
+        } else {
           expect(result.unrepresentedChanges).toEqual([
             expect.objectContaining({ scope: 'footer', kind: 'changed', role: 'default' }),
           ]);

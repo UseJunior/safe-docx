@@ -1,4 +1,10 @@
-import { assertRevisionFidelity, DocxArchive, posix, readRevisionFidelityParts, type RevisionFidelityParts } from '@usejunior/docx-core';
+import {
+  assertRevisionFidelity, DocxArchive, parseXml, posix, readRevisionFidelityParts, RevisionFidelityViolation, serializeXml,
+  type RevisionFidelityFailure, type RevisionFidelityParts,
+} from '@usejunior/docx-core';
+import { owningRelationshipsPath } from './storyRelationshipIdentity.js';
+import { withFieldsInOneForm } from './fieldForms.js';
+import type { KeptLinkAddress } from './untrackedStoryWording.js';
 import { readSettingsXml, settingsXmlFromParts } from './settingsPart.js';
 import { renameBookmarkTargetsInXml, writeBookmarkLinksAsAnchors } from './bookmarkProjectionCompatibility.js';
 import { resolveEffectiveStoryBindings } from './effectiveStoryBindings.js';
@@ -25,6 +31,7 @@ export async function assertComparisonRevisionFidelity(
   intended: Uint8Array,
   output: Uint8Array,
   originalBookmarkNames: ReadonlyMap<string, string>,
+  keptLinkAddresses: readonly KeptLinkAddress[] = [],
 ): Promise<void> {
   const [sourceParts, intendedParts, outputParts] = await Promise.all(
     [source, intended, output].map(async (bytes) => linksByBookmarkName(await readRevisionFidelityParts(bytes))),
@@ -36,13 +43,14 @@ export async function assertComparisonRevisionFidelity(
     ([[sourceParts, source], [intendedParts, intended], [outputParts, output]] as const)
       .map(async ([parts, bytes]) => [parts, await readSettingsXml(await DocxArchive.load(bytes))] as [object, string | null]),
   ));
-  assertRevisionFidelity({source:sourceParts,intended:intendedParts,output:outputParts},{
+  const check = (output: RevisionFidelityParts): void => assertRevisionFidelity({source:sourceParts,intended:intendedParts,output},{
     project:(xml,side) => side === 'accept' ? acceptAllChanges(xml) : rejectAllChanges(xml),
     normalizeXml: (xml, side) => {
       const restored = side === 'reject' && originalBookmarkNames.size > 0
         ? renameBookmarkTargetsInXml(xml, originalBookmarkNames).xml
         : xml;
-      return /PAGEREF/iu.test(restored) ? normalizeVolatilePagerefCachesForComparison(restored) : restored;
+      return withFieldsInOneForm(
+        /PAGEREF/iu.test(restored) ? normalizeVolatilePagerefCachesForComparison(restored) : restored);
     },
     normalizeText:normalizeLayoutPreservingText,
     checkFormatting: false,
@@ -53,4 +61,51 @@ export async function assertComparisonRevisionFidelity(
       settingsXml: settingsByParts.has(parts) ? settingsByParts.get(parts)! : settingsXmlFromParts(parts),
     }).slots.flatMap(slot => slot.targetPath ? [{ ...slot, targetPath: slot.targetPath }] : []),
   });
+  if (keptLinkAddresses.length === 0) {
+    check(outputParts);
+    return;
+  }
+  // Reject All is read with each listed link at the address the original has;
+  // Accept All is read as published.
+  const restoredParts = withOriginalLinkAddresses(outputParts, keptLinkAddresses);
+  settingsByParts.set(restoredParts, settingsByParts.get(outputParts) ?? null);
+  const failures = [
+    ...failuresOf(() => check(restoredParts)).filter(({ side }) => side === 'reject'),
+    ...failuresOf(() => check(outputParts)).filter(({ side }) => side === 'accept'),
+  ];
+  if (failures.length > 0) throw new RevisionFidelityViolation(failures);
+}
+
+function failuresOf(check: () => void): RevisionFidelityFailure[] {
+  try {
+    check();
+    return [];
+  } catch (error) {
+    if (error instanceof RevisionFidelityViolation) return error.failures;
+    throw error;
+  }
+}
+
+/**
+ * The output with each link that `unrepresentedChanges` lists put back to the
+ * original's address (#2124). Nothing else about the link is changed, so its
+ * words and its place are still checked.
+ */
+function withOriginalLinkAddresses(
+  parts: RevisionFidelityParts,
+  keptLinkAddresses: readonly KeptLinkAddress[],
+): RevisionFidelityParts {
+  const restored: Record<string, string> = { ...parts };
+  for (const { partPath, relationshipId, original } of keptLinkAddresses) {
+    const path = owningRelationshipsPath(partPath);
+    if (!restored[path]) continue;
+    const document = parseXml(restored[path]);
+    for (const relationship of Array.from(document.getElementsByTagName('*'))) {
+      if (relationship.localName === 'Relationship' && relationship.getAttribute('Id') === relationshipId) {
+        relationship.setAttribute('Target', original);
+      }
+    }
+    restored[path] = serializeXml(document);
+  }
+  return restored;
 }

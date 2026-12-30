@@ -1,9 +1,12 @@
 /**
  * How two parts' markup-compatibility attributes are compared: by the
  * namespaces their prefixes name, and `mc:Ignorable` by those in use only.
+ * Also how content copied under another root keeps the namespaces that its
+ * markup-compatibility attributes name.
  *
  * @see https://github.com/UseJunior/safe-docx/issues/1977
  * @see https://github.com/UseJunior/safe-docx/issues/1984
+ * @see https://github.com/UseJunior/safe-docx/issues/1994
  */
 
 import { OOXML } from '@usejunior/docx-core';
@@ -31,6 +34,124 @@ export function isPrefixListAttribute(element: Element, attribute: Attr): boolea
 }
 
 const XML_NAMESPACE = 'http://www.w3.org/XML/1998/namespace';
+const XMLNS_NAMESPACE = 'http://www.w3.org/2000/xmlns/';
+
+/** The prefixes that the markup-compatibility lists of `element` name. */
+function namedPrefixes(element: Element): string[] {
+  return Array.from(element.attributes)
+    .filter((attribute) => isPrefixListAttribute(element, attribute))
+    .flatMap((attribute) => prefixListTokens(attribute.value).map((token) => token.split(':')[0]!));
+}
+
+function holdsPrefixList(element: Element): boolean {
+  for (let index = 0; index < element.attributes.length; index++) {
+    if (isPrefixListAttribute(element, element.attributes.item(index)!)) return true;
+  }
+  return false;
+}
+
+/**
+ * The elements holding a markup-compatibility list among `root` and those in
+ * it, in document order. It runs for every copy taken from a part that holds
+ * a list, so it walks the tree without building a list of every element.
+ */
+function listHolders(root: Element): Element[] {
+  const holders: Element[] = [];
+  const visit = (element: Element): void => {
+    if (holdsPrefixList(element)) holders.push(element);
+    for (let child = element.firstChild; child; child = child.nextSibling) {
+      if (child.nodeType === 1) visit(child as Element);
+    }
+  };
+  visit(root);
+  return holders;
+}
+
+/** Per parsed part: whether an element below its root holds a markup-compatibility list. */
+const holdsListBelowRoot = new WeakMap<Node, boolean>();
+
+/**
+ * Whether `element` or an element in it may hold a markup-compatibility list.
+ * For a part that holds none below its root, one look answers every copy
+ * taken from it. The answer is kept only for a parsed part, whose lists do
+ * not change while a story is written from it: a copy under construction
+ * gains content, so it is always searched.
+ */
+function mayHoldPrefixList(element: Element): boolean {
+  let top: Node = element;
+  while (top.parentNode) top = top.parentNode;
+  if (top.nodeType !== 9) return true;
+  let holds = holdsListBelowRoot.get(top);
+  if (holds === undefined) {
+    const root = (top as Document).documentElement;
+    holds = root !== null && listHolders(root).some((holder) => holder !== root);
+    holdsListBelowRoot.set(top, holds);
+  }
+  return holds;
+}
+
+/**
+ * For an element copied out of its part: the namespace of each prefix its
+ * markup-compatibility lists name, as bound where its source stood.
+ */
+const sourceBindings = new WeakMap<Element, Map<string, string>>();
+
+/**
+ * Remember, for `copy` (a copy of `source` and its content), the namespaces
+ * that its markup-compatibility lists name where `source` stands. A copy
+ * leaves the declarations above `source` behind. A serializer declares the
+ * prefixes of element and attribute names where a copy lands, but a list
+ * holds its prefixes in an attribute value, where no serializer looks.
+ * `declareNamedPrefixes` writes the declarations once the copy is in place.
+ * A prefix `source` binds to nothing is not remembered: there is no binding
+ * to carry. The `xml` prefix is always bound (Namespaces in XML §3).
+ *
+ * @see https://github.com/UseJunior/safe-docx/issues/1994
+ */
+export function rememberNamedPrefixes(source: Element, copy: Element): void {
+  if (!mayHoldPrefixList(source)) return;
+  const sources = listHolders(source);
+  if (sources.length === 0) return;
+  const copies = listHolders(copy);
+  // A copy that left a list holder out no longer pairs with its source.
+  if (copies.length !== sources.length) return;
+  sources.forEach((from, index) => {
+    // `source` may itself be a copy: its remembered bindings come along.
+    const remembered = sourceBindings.get(from);
+    const bindings = new Map<string, string>();
+    for (const prefix of namedPrefixes(from)) {
+      if (prefix === 'xml') continue;
+      const namespace = remembered?.get(prefix) ?? from.lookupNamespaceURI(prefix);
+      if (namespace) bindings.set(prefix, namespace);
+    }
+    if (bindings.size > 0) sourceBindings.set(copies[index]!, bindings);
+  });
+}
+
+/**
+ * Declare, on each copy in `root` that `rememberNamedPrefixes` recorded, the
+ * prefixes its markup-compatibility lists name, wherever `root` binds one
+ * to nothing or to another namespace than the copy's source did. A prefix
+ * `root` already binds alike gets no declaration, so content copied between
+ * parts that agree is written as it was.
+ *
+ * Every prefix in such a list must be bound to an in-scope namespace:
+ * `mc:Ignorable` (Part 3 §7.2), `mc:ProcessContent` (§7.3) and
+ * `mc:MustUnderstand` (§7.4). The `Requires` of an `mc:Choice` follows the
+ * rules of `mc:MustUnderstand` (§7.6, note). Word reports a part whose
+ * `Requires` names an unbound prefix as unreadable.
+ *
+ * @see https://github.com/UseJunior/safe-docx/issues/1994
+ */
+export function declareNamedPrefixes(root: Element): void {
+  for (const element of elementsOf(root)) {
+    for (const [prefix, namespace] of sourceBindings.get(element) ?? []) {
+      if (element.lookupNamespaceURI(prefix) !== namespace) {
+        element.setAttributeNS(XMLNS_NAMESPACE, `xmlns:${prefix}`, namespace);
+      }
+    }
+  }
+}
 
 /** The elements whose own `xml:space` a note signature reads (`readingSignature`). */
 const TEXT_ELEMENTS = new Set(['t', 'delText', 'instrText', 'delInstrText']);

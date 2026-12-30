@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Fix** — a redline no longer misses a wording change in a header or footer
+  because something else there differs too, such as a picture's internal
+  number, how a field is stored or a link's address. The redline showed only
+  the new text, and Reject All did not bring back the old one. 0.30.0 and
+  0.31.0 have this problem. Where the words still cannot be tracked, the
+  `header` or `footer` entry in `unrepresentedChanges` now gives both texts in
+  `wording`, and the warning quotes them. If only a link's address changed,
+  `linkAddresses` gives both addresses, and `compare_documents` and
+  `revisionFidelity` no longer refuse the redline for it. (#2124)
 - **Breaking change** — `@usejunior/safe-docx`, `@usejunior/docx-mcp`,
   `@usejunior/docx-markdoc` and the desktop bundle now require Node.js 20.16
   or later. They declared Node 18 or 20.0, but the comparison code they use
@@ -102,6 +111,9 @@
   the new paragraph used to carry another author's deletion, move, insertion or
   formatting change, so Accept All could treat it as deleted. With tracking on,
   an insert beside a deleted or moved paragraph was refused. (#2065)
+- A tracked `insert_paragraph` beside a paragraph whose mark holds an empty
+  `w:rPr` works. It used to be refused with `REVISION_FIDELITY_VIOLATION`.
+  (#2063)
 - A tracked replacement or deletion of text keeps an optional or no-break
   hyphen or a `w:cr` whose formatting differs from the text around it, so
   Reject All can bring it back. `replace_text` used to refuse such an edit with

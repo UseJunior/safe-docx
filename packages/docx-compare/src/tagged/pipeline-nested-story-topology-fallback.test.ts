@@ -110,7 +110,10 @@ describe('a header story whose tables the topology guard refuses (#1393)', () =>
         ]);
       const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
       expect(result.unrepresentedChanges).toEqual([
-        { scope: 'header', kind: 'changed', sectionIndex: 0, role: 'default' },
+        {
+          scope: 'header', kind: 'changed', sectionIndex: 0, role: 'default',
+          wording: { original: expect.stringContaining('Box draft'), revised: expect.stringMatching(/Added[^]*Box final/u) },
+        },
       ]);
       expect(await headerXml(result.document)).toBe(await headerXml(revised));
       expect(await bodyText(result.document, acceptAllChanges)).toBe(await bodyText(revised));
