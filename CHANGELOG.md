@@ -28,10 +28,17 @@
   define, and after Reject All tables of contents, links and captions lost their
   formatting. The different id was also tracked as a format change, and
   `unrepresentedChanges` listed the style as removed and added. Styles with the
-  same type and name are now the same style. A style that only the original
-  has is still not defined in the redline and is listed as removed; if the
-  revised document gave its id to another style, it is listed with
-  `_original` after the id. (#2156)
+  same type and name are now the same style. If a style that only the original
+  has shares its id with something else in the revised document, its id in
+  the redline ends with `_original`. (#2156)
+- **Fix** — a redline defines every style that its deleted text and its old
+  formatting use. If only the original had a style, the redline named it
+  without defining it. After Reject All the text lost its formatting and its
+  list numbers, and LibreOffice left empty paragraphs behind on Accept All.
+  The redline now has a copy of such a style, with the styles it is based on
+  and its list. The styles and lists of the revised document do not change.
+  The style is still listed as removed in `unrepresentedChanges`, because
+  Accept All leaves its definition in the document, unused. (#2156)
 - **Fix** — a redline no longer misses a wording change in a header or footer
   because something else there differs too, such as a picture's internal
   number, how a field is stored or a link's address. The redline showed only

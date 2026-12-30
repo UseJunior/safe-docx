@@ -68,6 +68,7 @@ import {
   DEFAULT_NUMBERING_OPTIONS,
 } from './numberingIntegration.js';
 import { styleDefinitionPass } from './styleDefinitionRevisions.js';
+import { defineOriginalOnlyStyles } from './originalOnlyStyles.js';
 import { checkTimeBudget } from '../timeBudget.js';
 import { listNumberingDefinitionChanges } from './numberingDefinitionRevisions.js';
 export {
@@ -3071,11 +3072,15 @@ async function runTaggedComparison(
     if (deferredStoryFailure && !await acceptedStoryBindingsMatch(normalized.revised, result.document, displacedCopyPartPaths)) {
       throw deferredStoryFailure;
     }
+    const redline = await DocxArchive.load(result.document);
+    // Deleted text and old formatting can use styles that only the original has (#2156).
+    if (await defineOriginalOnlyStyles(evenAndOdd.archives.original, redline, ensureOpcMetadata)) {
+      result.document = await redline.save();
+    }
     const reported = result.unrepresentedChanges && normalized.slots.length > 0
       ? { ...result, unrepresentedChanges: reportSlotChangesAgainstInputs(result.unrepresentedChanges, normalized.slots) }
       : result;
     // No revision is written in these entries, so what differs is listed (#2011).
-    const redline = await DocxArchive.load(result.document);
     const untrackedChanges = [
       ...await noteSeparatorChanges(evenAndOdd.archives.original, redline, {
         detectFormatChanges: options.formatDetection?.detectFormatChanges !== false,
@@ -3374,7 +3379,7 @@ const REL_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
  */
 async function ensureOpcMetadata(
   archive: DocxArchive,
-  descriptor: AuxiliaryPartDescriptor,
+  descriptor: Pick<AuxiliaryPartDescriptor, 'partPath' | 'contentType' | 'relationshipType'>,
 ): Promise<void> {
   // 1. Update [Content_Types].xml
   const ctXml = await archive.getFile('[Content_Types].xml');

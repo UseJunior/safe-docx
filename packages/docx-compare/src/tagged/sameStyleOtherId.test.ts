@@ -7,22 +7,14 @@
 
 import { describe, expect, test } from 'vitest';
 import { DocxArchive, OOXML } from '@usejunior/docx-core';
-import { buildDocxWithAncillaryParts, completeField } from '@usejunior/docx-core/testing';
-import { compareDocuments } from '../index.js';
+import { completeField } from '@usejunior/docx-core/testing';
 import { elements, p, run, textBox, value } from '../testing/commentedDocuments.js';
+import {
+  buildStyled as build, CHANGES, compareStyled as compare, storiesOf, style, styled, styledTable as table, runIn,
+} from '../testing/styledDocuments.js';
 import { withRevisedStyleIds } from './sharedStyleIds.js';
-import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 
-const { W_NS, R_NS } = OOXML;
-
-type StyleType = 'paragraph' | 'character' | 'table' | 'numbering';
-const style = (type: StyleType, id: string, name: string, inner = '') =>
-  `<w:style w:type="${type}" w:styleId="${id}"><w:name w:val="${name}"/>${inner}</w:style>`;
-const styled = (id: string, content: string) => p(`<w:pPr><w:pStyle w:val="${id}"/></w:pPr>${content}`);
-const runIn = (id: string, text: string) => `<w:r><w:rPr><w:rStyle w:val="${id}"/></w:rPr><w:t xml:space="preserve">${text}</w:t></w:r>`;
-const table = (id: string, text: string) =>
-  `<w:tbl><w:tblPr><w:tblStyle w:val="${id}"/><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid><w:gridCol w:w="5000"/></w:tblGrid>`
-  + `<w:tr><w:tc><w:tcPr><w:tcW w:w="5000" w:type="dxa"/></w:tcPr>${p(run(text))}</w:tc></w:tr></w:tbl>`;
+const { W_NS } = OOXML;
 
 /** The ids with which the two documents name the same styles. */
 const FINNISH = { toc: 'Sisluet1', caption: 'Kuvaotsikko', link: 'Hyperlinkki', grid: 'TaulukkoRuudukko', list: 'Luettelo' };
@@ -34,87 +26,6 @@ const stylesOf = (ids: Ids) => style('paragraph', 'Normal', 'Normal')
   + style('character', ids.link, 'Hyperlink', '<w:rPr><w:u w:val="single"/></w:rPr>')
   + style('table', ids.grid, 'Table Grid')
   + style('numbering', ids.list, 'My List', '<w:pPr><w:numPr><w:numId w:val="1"/></w:numPr></w:pPr>');
-
-interface Stories { header?: string; footer?: string; footnotes?: string; endnotes?: string; comments?: string; numbering?: string }
-const ROOTS: Record<keyof Stories, string> = {
-  header: 'hdr', footer: 'ftr', footnotes: 'footnotes', endnotes: 'endnotes', comments: 'comments', numbering: 'numbering',
-};
-
-function build(bodyXml: string, stylesXml: string, stories: Stories = {}): Promise<Buffer> {
-  const parts = [
-    { name: 'styles', xml: `<w:styles xmlns:w="${W_NS}">${stylesXml}</w:styles>` },
-    ...(Object.entries(stories) as Array<[keyof Stories, string]>).map(([name, xml]) =>
-      ({ name, xml: `<w:${ROOTS[name]} xmlns:w="${W_NS}">${xml}</w:${ROOTS[name]}>` })),
-  ];
-  const references = (['header', 'footer'] as const).filter((name) => stories[name] !== undefined)
-    .map((name) => `<w:${name}Reference w:type="default" r:id="rId_${name}"/>`).join('');
-  return buildDocxWithAncillaryParts({
-    bodyXml, sectPrXml: `<w:sectPr>${references}</w:sectPr>`,
-    relationships: parts.map(({ name }) => ({ id: `rId_${name}`, type: `${R_NS}/${name}`, target: `${name}.xml` })),
-    parts: parts.map(({ name, xml }) => ({
-      path: `word/${name}.xml`, xml,
-      contentType: `application/vnd.openxmlformats-officedocument.wordprocessingml.${name}+xml`,
-    })),
-  });
-}
-
-const REFERENCES = ['pStyle', 'rStyle', 'tblStyle'];
-const STORIES = ['document', 'header', 'footer', 'footnotes', 'endnotes', 'comments'].map((name) => `word/${name}.xml`);
-const CHANGES = ['ins', 'del', 'moveFrom', 'moveTo', 'pPrChange', 'rPrChange', 'tblPrChange'];
-
-async function storiesOf(document: Uint8Array): Promise<{ archive: DocxArchive; stories: Map<string, string>; names: Map<string, string> }> {
-  const archive = await DocxArchive.load(document);
-  const stories = new Map<string, string>();
-  for (const path of STORIES) {
-    const xml = await archive.getFile(path);
-    if (xml) stories.set(path, xml);
-  }
-  const names = new Map(elements((await archive.getStylesXml())!, 'style').map((element) =>
-    [value(element, 'styleId')!, value(elements(element.toString(), 'name')[0]!, 'val')!]));
-  return { archive, stories, names };
-}
-
-/** The text of each story with the names of its styles before the words they apply to. */
-function reading(xml: string, names: ReadonlyMap<string, string>): string {
-  let last = '';
-  return elements(xml, 'p', 'r', 't', ...REFERENCES).map((element) => {
-    if (element.localName === 'p') { last = ''; return '\n'; }
-    if (element.localName === 't') return element.textContent;
-    if (element.localName !== 'r') {
-      const name = `<${names.get(value(element, 'val')!) ?? `undefined ${value(element, 'val')}`}>`;
-      if (element.localName !== 'rStyle') return name;
-      const repeated = name === last;
-      last = name;
-      return repeated ? '' : name;
-    }
-    if (!elements(element.toString(), 'rStyle').length) last = '';
-    return '';
-  }).join('');
-}
-
-/**
- * Compare. The redline refers to no style that it does not define, and each
- * projection has the text of its input with the same styles, by name.
- */
-async function compare(original: Buffer, revised: Buffer) {
-  const result = await compareDocuments(original, revised, { author: 'Comparison', revisionFidelity: true });
-  const redline = await storiesOf(result.document);
-  const [before, after] = [await storiesOf(original), await storiesOf(revised)];
-  const undefinedIds = [...redline.stories.values()].flatMap((xml) => elements(xml, ...REFERENCES))
-    .map((element) => value(element, 'val')!).filter((id) => !redline.names.has(id));
-  const project = ({ stories, names }: typeof redline, resolve: (xml: string) => string) =>
-    Object.fromEntries([...stories].filter(([path]) => path !== 'word/comments.xml').map(([path, xml]) => [path, reading(resolve(xml), names)]));
-  return {
-    result,
-    undefinedIds,
-    changes: [...redline.stories].flatMap(([path, xml]) => elements(xml, ...CHANGES).map(({ localName }) => `${path} ${localName}`)),
-    styleChanges: (result.unrepresentedChanges ?? []).filter(({ scope }) => scope === 'style')
-      .map(({ kind, style: found }) => `${kind} ${found!.styleId} ${found!.elements.join(' ')}`),
-    redline,
-    rejected: project(redline, rejectAllChanges), original: project(before, rejectAllChanges),
-    accepted: project(redline, acceptAllChanges), revised: project(after, acceptAllChanges),
-  };
-}
 
 const KEPT = 'The parties agree on the terms below.';
 const contents = (ids: Ids, { isOld }: { isOld: boolean }) => (isOld ? styled(ids.toc, run('Old contents entry')) : '')
@@ -171,8 +82,8 @@ describe('one style with different ids in the two documents', () => {
       await build(styled('a1', run(KEPT)) + styled('a2', run('An old remark.')) + p(run('End.')),
         style('paragraph', 'a1', 'Clause') + style('paragraph', 'a2', 'Remark')),
       await build(styled('a2', run(KEPT)) + p(run('End.')), style('paragraph', 'a2', 'Clause')));
-    // As for any style that the revised document does not have, the redline does not define it.
-    expect(found.undefinedIds).toEqual(['a2_original']);
+    expect(found.undefinedIds).toEqual([]);
+    expect(found.rejected).toEqual(found.original);
     expect(found.styleChanges).toEqual(['removed a2_original w:style']);
     expect(found.changes.filter((change) => change.endsWith('PrChange'))).toEqual([]);
     expect(found.rejected['word/document.xml']).toContain(`<Clause>${KEPT}`);
