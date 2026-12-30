@@ -4,6 +4,7 @@ import { assertOutsideDataBoundControl, isRunDirectlyAfterDataBoundControl } fro
 import {
   buildRPrChangeElement,
   createRevisionContainer,
+  isRevisionContainerFrom,
   prepareElementForDeletion,
   type RevisionContext,
 } from '../revisions/emit.js';
@@ -867,28 +868,27 @@ function isRequiredTableCellParagraph(p: Element): boolean {
  * behavior when a bookmarked heading's entire range is deleted.
  *
  * Under tracked changes the blanked text is still in the paragraph, inside
- * the `w:del` the edit emitted, and accept-all removes it; so with
- * `deletionsAreInert` a `w:del` (or `w:moveFrom`) counts as nothing, and a
- * `w:ins` counts as whatever it wraps. The tracked and clean paths then ask
- * the same question of the same paragraph (issue #1098). A deletion that was
- * pending before the edit, one of `pendingDeletions`, does count as content:
- * the clean path keeps the paragraph for it, and so does Word, so that
- * rejecting it still brings its text back where it was (issue #2140).
+ * the `w:del` the edit emitted, and accept-all removes it; so with `ctx` a
+ * `w:del` (or `w:moveFrom`) built from it counts as nothing, and a `w:ins`
+ * counts as whatever it wraps. The tracked and clean paths then ask the same
+ * question of the same paragraph (issue #1098). A deletion that was pending
+ * before the edit does count as content: the clean path keeps the paragraph
+ * for it, and so does Word, so that rejecting it still brings its text back
+ * where it was (issue #2140).
  */
 function isParagraphInertAfterBlanking(
   p: Element,
-  deletionsAreInert = false,
+  ctx: RevisionContext | undefined,
   bookmarksAreInert = false,
-  pendingDeletions?: ReadonlySet<Element>,
 ): boolean {
   const isInert = (el: Element): boolean => {
     if (isW(el, W.pPr) || isW(el, 'proofErr')) return true;
-    if (deletionsAreInert && (isW(el, W.del) || isW(el, W.moveFrom))) return !pendingDeletions?.has(el);
+    if (ctx && (isW(el, W.del) || isW(el, W.moveFrom))) return isRevisionContainerFrom(el, ctx);
     if (bookmarksAreInert && (isW(el, W.bookmarkStart) || isW(el, W.bookmarkEnd))) return true;
     if (isW(el, W.r)) {
       return Array.from(el.childNodes).every((c) => c.nodeType !== 1 || isW(c as Element, W.rPr));
     }
-    if (isW(el, W.hyperlink) || (deletionsAreInert && isW(el, 'ins'))) {
+    if (isW(el, W.hyperlink) || (ctx && isW(el, 'ins'))) {
       return Array.from(el.childNodes).every((c) => c.nodeType !== 1 || isInert(c as Element));
     }
     return false;
@@ -913,7 +913,7 @@ export function removeEmptyBookmarkedNumberedParagraph(p: Element, ctx: Revision
   if (!paragraphIsNumbered || hasSpanningBookmarks(p) || isRequiredTableCellParagraph(p)) return;
   const pPr = getDirectChild(p, W.pPr);
   if (pPr && getDirectChild(pPr, W.sectPr)) return;
-  if (!isParagraphInertAfterBlanking(p, !!ctx, true)) return;
+  if (!isParagraphInertAfterBlanking(p, ctx, true)) return;
   if (ctx) addParagraphMarkDeletion(p, ctx);
   else removeBlankedParagraph(p, true);
 }
@@ -1076,7 +1076,7 @@ function removeBlankedParagraph(p: Element, bookmarksAreInert = false): void {
   if (!parent) return;
   const pPr = getDirectChild(p, W.pPr);
   if (pPr && getDirectChild(pPr, W.sectPr)) return;
-  if (!isParagraphInertAfterBlanking(p, false, bookmarksAreInert)) return;
+  if (!isParagraphInertAfterBlanking(p, undefined, bookmarksAreInert)) return;
   if (!canSafelyRemoveEmptyParagraph(p)) return;
   if (bookmarksAreInert && hasSpanningBookmarks(p)) return;
   parent.removeChild(p);
@@ -1594,7 +1594,6 @@ export function replaceParagraphTextRange(
   }
 
   const containers = containersWithContent(p);
-  const pendingDeletions = new Set([W.del, W.moveFrom].flatMap((name) => Array.from(p.getElementsByTagNameNS(OOXML.W_NS, name))));
   const parent = rangeStartRunEl.parentNode;
   if (!parent) throw new Error('Run has no parent');
   if (rangeEndRunEl.parentNode !== parent) {
@@ -1781,7 +1780,7 @@ export function replaceParagraphTextRange(
     // removeBlankedParagraph asks (issue #1098).
     if (
       start === 0 && end === fullText.length && replacementRuns.length === 0 && !preservedEmbeddedContent &&
-      isParagraphInertAfterBlanking(p, true, paragraphIsNumbered && !hasSpanningBookmarks(p), pendingDeletions) &&
+      isParagraphInertAfterBlanking(p, ctx, paragraphIsNumbered && !hasSpanningBookmarks(p)) &&
       !isRequiredTableCellParagraph(p) &&
       !(getDirectChild(p, W.pPr) && getDirectChild(getDirectChild(p, W.pPr)!, W.sectPr))
     ) {

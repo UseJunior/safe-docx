@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { OOXML } from '@usejunior/docx-core';
 import { acceptChanges, buildDocxFromBodyXml, rejectChanges } from '@usejunior/docx-core/testing';
 import { SessionManager } from '../session/manager.js';
+import { batchEdit } from './batch_edit.js';
 import { replaceText } from './replace_text.js';
 
 const BY = 'w:author="Other" w:date="2026-01-01T00:00:00Z"';
@@ -47,4 +48,37 @@ describe.each(['Editor', undefined])('replace_text that empties a paragraph besi
     expect(texts(restored)).toEqual(['BEFORE', 'theirs', 'AFTER']);
     await manager.clearAllSessions();
   });
+});
+
+/**
+ * Only a deletion that was there before the edit keeps the paragraph. One that
+ * an earlier step of the same batch made does not; one that an earlier edit
+ * made does, as in Word, where Accept All leaves the paragraph empty.
+ */
+// @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+test.each([
+  ['one batch', ['BEFORE', 'AFTER']],
+  ['two edits', ['BEFORE', '', 'AFTER']],
+] as const)('emptying a paragraph in two steps: %s', async (how, expected) => {
+  const manager = new SessionManager({ defaultAiAuthor: 'Editor' });
+  const file_path = '/virtual/two-steps.docx';
+  const { doc } = await manager.createSession(
+    await buildDocxFromBodyXml(`<w:p>${run('BEFORE')}</w:p><w:p>${run('XX YY')}</w:p><w:p>${run('AFTER')}</w:p>`), 'two-steps.docx', file_path);
+  const { id } = doc.readParagraphs().paragraphs.find(({ text }) => text === 'XX YY')!;
+  const steps = ['XX ', 'YY'].map((old_string) => ({ target_paragraph_id: id, old_string, new_string: '', instruction: 'Empty it' }));
+  if (how === 'one batch') {
+    expect(await batchEdit(manager, {
+      file_path, steps: steps.map((step, index) => ({ step_id: `step-${index}`, operation: 'replace_text', ...step })),
+    })).toMatchObject({ success: true });
+  } else {
+    for (const step of steps) expect(await replaceText(manager, { file_path, ...step })).toMatchObject({ success: true });
+  }
+  const session = await manager.getSessionByFilePath(file_path) as { doc: typeof doc };
+  const accepted = session.doc.getDocumentXmlClone();
+  acceptChanges(accepted);
+  expect(texts(accepted)).toEqual(expected);
+  const rejected = session.doc.getDocumentXmlClone();
+  rejectChanges(rejected);
+  expect(texts(rejected)).toEqual(['BEFORE', 'XX YY', 'AFTER']);
+  await manager.clearAllSessions();
 });

@@ -670,4 +670,19 @@ describe('on_empty_numbered_paragraph (#1047)', () => {
       }
     }
   });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  test.each(['untracked', 'tracked'] as const)('remove_paragraph, %s, keeps an item that holds another author\'s pending deletion (#2140)', async (mode) => {
+    const theirs = '<w:del w:id="90" w:author="Other" w:date="2026-01-01T00:00:00Z"><w:r><w:delText>theirs</w:delText></w:r></w:del>';
+    const s = await openList(item(run('second obligation') + theirs), mode);
+    const result = await replaceText(s.mgr, {
+      file_path: s.inputPath, target_paragraph_id: paragraphId(s.session, 'second obligation'),
+      old_string: 'second obligation', new_string: '', instruction: 'delete item (b)', on_empty_numbered_paragraph: 'remove_paragraph',
+    });
+    assertSuccess(result, 'replace_text');
+    expect(emptyNumberedWarnings(result)).toHaveLength(1);
+    const accepted = s.session.doc.getDocumentXmlClone();
+    acceptChanges(accepted);
+    expect(numberedTexts(accepted)).toEqual(['first obligation', '', 'third obligation']);
+  });
 });
