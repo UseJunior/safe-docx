@@ -1734,7 +1734,8 @@ function normalizeWholeParagraphRevisionBoundaries(
    * No reader can remove the last mark of a story, and LibreOffice cannot
    * remove one before a table: with that mark inserted, Reject All left an
    * empty paragraph. The original's paragraph now ends in `last` on Reject
-   * All and takes its properties, so `last` records those of the original.
+   * All and takes its properties, so `last` records those of the original, its
+   * mark's formatting included.
    *
    * Where a deleted paragraph stands before the inserted ones, its break
    * cannot be both deleted and inserted. Its text goes into the first inserted
@@ -1746,6 +1747,7 @@ function normalizeWholeParagraphRevisionBoundaries(
    *
    * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
    * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
+   * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.30
    * @see https://github.com/UseJunior/safe-docx/issues/2116
    */
   const leaveLastBreakUntracked = (last: WmlElement, atEnd: boolean): void => {
@@ -1814,13 +1816,9 @@ function normalizeWholeParagraphRevisionBoundaries(
       release(marker, textBefore, contentOf(run));
     }
 
-    // Word resolves no change of formatting on a story's last mark, so the
-    // merged paragraph keeps the mark formatting of `last` there, which the
-    // formatting check excuses. It does not excuse a blank `last`, nor a
-    // paragraph that is replaced in place, where the break itself stays.
-    const blank = contentOf([last]).length === 0;
-    const recordMark = paragraphMarkSignature(before) !== paragraphMarkSignature(last) &&
-      (!atEnd || blank || (!!deletion && first === last));
+    // On Reject All the mark of `last` ends the original's paragraph, so it
+    // records that paragraph's mark formatting too.
+    const recordMark = paragraphMarkSignature(before) !== paragraphMarkSignature(last);
     const original = propertiesBefore ?? before.ownerDocument!.createElementNS(W_NS, 'w:pPr') as WmlElement;
     const originalMark = childElements(original).find((child) => child.localName === 'rPr') ??
       before.ownerDocument!.createElementNS(W_NS, 'w:rPr') as WmlElement;

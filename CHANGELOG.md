@@ -7,7 +7,8 @@
   text box. Neither Word nor LibreOffice can remove the last paragraph mark
   there, but the redline tracked that mark as inserted. It now tracks the
   paragraph mark before the inserted text instead, and Reject All gives the
-  original paragraph its own style, numbering, alignment and spacing back. If
+  original paragraph its own style, numbering, alignment and spacing back, and
+  the formatting of its paragraph mark, which text typed after it takes. If
   the new paragraphs replace the last one, the old text is struck in the same
   paragraph as the first new one. The same is done for paragraphs inserted
   directly before a table that stays, where only LibreOffice left the empty

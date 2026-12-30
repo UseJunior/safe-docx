@@ -266,7 +266,8 @@ function markFinalMarkMerges(root: Element, projection: 'accept' | 'reject'): bo
     // one so, and Reject All stays measured there.
     if (projection === 'reject' && !childElements(last).some((child) => isRemoved(child))) continue;
     // The last mark must carry no revision of its own: the comparator leaves
-    // it revision-free, and any other change there stays measured.
+    // it revision-free after a deletion, and any other change there stays
+    // measured, such as the mark formatting recorded for Reject All (#2116).
     if (markRevisions(last).some((child) => isW(child, MARK_REVISIONS_AND_CHANGES))) continue;
     for (const tagged of [paragraph, last]) {
       tagged.setAttributeNS(TERMINAL_RESIDUE_NAMESPACE, FINAL_MARK_MERGE_ATTRIBUTE, '1');

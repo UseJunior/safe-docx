@@ -145,13 +145,25 @@ describe('inserted paragraphs at the end of their story', () => {
     expect(marksIn(await redline(around(before), around(after)), 'w:sdtContent')).toEqual(marks);
   });
 
-  test('record the formatting of a mark only where the original paragraph would lose it unseen', async () => {
+  // Text typed at the end of a paragraph takes the formatting of its mark.
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.30
+  test('give the mark of the original paragraph its own formatting back', async () => {
     const bold = '<w:rPr><w:b/></w:rPr>';
-    for (const after of [kept + p('', bold), p('Quite other.', bold)]) {
-      const xml = await redline(after.includes('Alpha') ? kept : p('Gone entirely.'), after);
+    const italic = '<w:rPr><w:i/></w:rPr>';
+    const lastMark = (xml: string) => read(xml.replaceAll('w:rPr>', 'w:markPr>')).at(-1);
+    for (const [before, after] of [
+      [kept, kept + p('New.', bold)],
+      [p('Alpha stays here.', italic), p('Alpha stays here.', italic) + p('New.') + p('Second.', bold)],
+      [kept, kept + p('', bold)],
+      [p('Gone entirely.'), p('Quite other.', bold)],
+    ] as const) {
+      const xml = await redline(before, after);
       expect(parseXml(xml).getElementsByTagName('w:rPrChange')).toHaveLength(1);
+      const original = lastMark(await part(await buildDocxFromBodyXml(before)));
+      for (const reject of [rejectAllChanges, core(rejectChanges)]) expect(lastMark(reject(asWord(xml)))).toBe(original);
+      for (const accept of [acceptAllChanges, core(acceptChanges)]) expect(lastMark(accept(asWord(xml)))).toContain('<w:b/>');
     }
-    expect(await redline(kept, kept + p('New.', bold))).not.toContain('rPrChange');
+    expect(await redline(p('Alpha stays here.', bold), p('Alpha stays here.', bold) + p('New.', bold))).not.toContain('rPrChange');
   });
 
   test.each([
