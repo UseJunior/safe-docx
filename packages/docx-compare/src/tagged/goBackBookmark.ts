@@ -1,61 +1,91 @@
 import { XMLSerializer } from '@xmldom/xmldom';
 import { type DocxArchive, OOXML, parseXml } from '@usejunior/docx-core';
 import { rethrowIfAborting } from '../errors.js';
+import { relationshipsPartPath } from './picturePayload.js';
 import { revisionStoryPartPaths } from './revisionMarkup.js';
 
 /** The hidden bookmark that Word writes on save where the last edit was, for Shift+F5. */
 export const GO_BACK_BOOKMARK = '_GoBack';
 
 const GO_BACK_START = new RegExp(`<(?:[^\\s<>/:]+:)?bookmarkStart\\s[^<]*?["']${GO_BACK_BOOKMARK}["']`, 'u');
-/** An attribute with the bookmark's name in its value. Word finds a bookmark in any case. */
-const NAMING_ATTRIBUTE = new RegExp(
-  `\\s(?:[^\\s=<>"'/:]+:)?([^\\s=<>"'/:]+)\\s*=\\s*(?:"[^"<]*?|'[^'<]*?)${GO_BACK_BOOKMARK}\\b`, 'giu');
-const FIELD_CODE = /<(?:[^\s<>/:]+:)?(?:instrText|delInstrText)(?:\s[^<>]*)?>([^<]*)</gu;
-const NAME = new RegExp(`${GO_BACK_BOOKMARK}\\b`, 'iu');
 const TRACKED_WRAPPERS = new Set(['ins', 'del', 'moveFrom', 'moveTo']);
 
-/** Whether a field, a link or a linked property leads to the bookmark. */
-function refersToGoBack(xml: string): boolean {
-  for (const [, attribute] of xml.matchAll(NAMING_ATTRIBUTE)) if (attribute !== 'name') return true;
-  // One field code can be in several runs.
-  return NAME.test(Array.from(xml.matchAll(FIELD_CODE), ([, code]) => code).join(''));
-}
+/**
+ * The attributes that can lead to a bookmark: of a link (`w:anchor`,
+ * `w:docLocation`, a VML shape's `href`), a simple field (`w:instr`), a
+ * relationship (`Target`) and a linked document property (`linkTarget`).
+ */
+const LEADING_ATTRIBUTES = new Set(['anchor', 'docLocation', 'href', 'instr', 'Target', 'linkTarget']);
 
-async function anyPartRefersToGoBack(archive: DocxArchive): Promise<boolean> {
-  for (const path of archive.listFiles()) {
-    if (/\.(?:xml|rels)$/iu.test(path) && refersToGoBack(await archive.getFile(path) ?? '')) return true;
+/** Word finds a bookmark in any case. A longer name counts too: in doubt the bookmark stays. */
+const namesGoBack = (value: string): boolean => value.toLowerCase().includes(GO_BACK_BOOKMARK.toLowerCase());
+
+function isInside(node: Node, wrappers: readonly string[]): boolean {
+  for (let parent = node.parentNode; parent; parent = parent.parentNode) {
+    if (wrappers.includes((parent as Element).localName ?? '')) return true;
   }
   return false;
 }
 
-/** The story parts that hold the bookmark. Nothing is parsed for a document without it. */
-async function partsWithGoBack(archive: DocxArchive): Promise<Array<{ path: string; xml: string }>> {
-  const parts: Array<{ path: string; xml: string }> = [];
-  for (const path of archive.listFiles()) {
-    const xml = /\.xml$/iu.test(path) ? await archive.getFile(path) : null;
-    if (xml && GO_BACK_START.test(xml)) parts.push({ path, xml });
+/** Whether a field, a link or a linked property in the part leads to the bookmark. */
+function refersToGoBack(part: Document): boolean {
+  const codes: Element[] = [];
+  for (const element of Array.from(part.getElementsByTagNameNS('*', '*'))) {
+    if (element.localName === 'instrText' || element.localName === 'delInstrText') codes.push(element);
+    if (Array.from(element.attributes).some(({ localName, value }) =>
+      LEADING_ATTRIBUTES.has(localName ?? '') && namesGoBack(value))) return true;
   }
-  if (parts.length === 0) return parts;
+  // One code can be in several runs, and a tracked change can stand between two of them.
+  return [[], ['del', 'moveFrom'], ['ins', 'moveTo']].some((left) =>
+    namesGoBack(codes.filter((code) => !isInside(code, left)).map(({ textContent }) => textContent).join('')));
+}
+
+/** The part, or undefined if it is not XML: the comparison reports that. */
+function parsed(xml: string): Document | undefined {
   try {
-    const stories = new Set(await revisionStoryPartPaths(archive));
-    return parts.filter(({ path }) => stories.has(path));
+    return parseXml(xml);
   } catch (error) {
-    // Relationships that are not XML: the comparison reports them.
+    rethrowIfAborting(error);
+    return undefined;
+  }
+}
+
+/** The paths of the story parts; none if the main relationships are not XML, which the comparison reports. */
+async function storyPaths(archive: DocxArchive): Promise<string[]> {
+  try {
+    return await revisionStoryPartPaths(archive);
+  } catch (error) {
     rethrowIfAborting(error);
     return [];
   }
 }
 
+async function anyPartRefersToGoBack(archive: DocxArchive, stories: readonly string[]): Promise<boolean> {
+  for (const path of [...stories.flatMap((story) => [story, relationshipsPartPath(story)]), 'docProps/custom.xml']) {
+    const part = parsed(await archive.getFile(path) ?? '');
+    if (part && refersToGoBack(part)) return true;
+  }
+  return false;
+}
+
+/** An id as a number, as `007` and `7` are one id. */
+function numericId(mark: Element): number | string {
+  const id = mark.getAttributeNS(OOXML.W_NS, 'id')?.trim() ?? '';
+  return /^[+-]?\d+$/u.test(id) ? Number(id) : id;
+}
+
 /**
  * The start and end marks of the bookmark in one part. An end has only the id
- * of its start, so where another bookmark has that id too, a pair counts only
- * if it is clear which end belongs to it.
+ * of its start. An id that no other bookmark has goes with every mark that
+ * has it, so that no start or end is left alone. Where another bookmark has
+ * it too, only a start directly followed by its end goes, and an incomplete
+ * or unclear pair stays as it is.
  */
 function goBackMarks(part: Document): Element[] {
-  const byId = new Map<string | null, Element[]>();
+  const byId = new Map<number | string, Element[]>();
   for (const mark of Array.from(part.getElementsByTagNameNS(OOXML.W_NS, '*'))) {
     if (mark.localName !== 'bookmarkStart' && mark.localName !== 'bookmarkEnd') continue;
-    const id = mark.getAttributeNS(OOXML.W_NS, 'id');
+    const id = numericId(mark);
     byId.set(id, [...byId.get(id) ?? [], mark]);
   }
   const isGoBack = (mark: Element) => mark.getAttributeNS(OOXML.W_NS, 'name') === GO_BACK_BOOKMARK;
@@ -108,23 +138,27 @@ function removeMarks(marks: readonly Element[]): void {
  * @see https://github.com/UseJunior/safe-docx/issues/2116
  */
 export async function removeGoBackBookmarks(archives: readonly DocxArchive[]): Promise<boolean[]> {
-  const holders = await Promise.all(archives.map(partsWithGoBack));
   const unchanged = archives.map(() => false);
-  if (holders.every((parts) => parts.length === 0)) return unchanged;
-  for (const archive of archives) if (await anyPartRefersToGoBack(archive)) return unchanged;
-  return archives.map((archive, index) => {
+  const documents = await Promise.all(archives.map(async (archive) => {
+    const stories = await storyPaths(archive);
+    const holders: Array<{ path: string; xml: string }> = [];
+    for (const path of stories) {
+      const xml = await archive.getFile(path);
+      if (xml && GO_BACK_START.test(xml)) holders.push({ path, xml });
+    }
+    return { archive, stories, holders };
+  }));
+  if (documents.every(({ holders }) => holders.length === 0)) return unchanged;
+  for (const { archive, stories } of documents) if (await anyPartRefersToGoBack(archive, stories)) return unchanged;
+  return documents.map(({ archive, holders }) => {
     let hasChanged = false;
-    for (const { path, xml } of holders[index]!) {
-      try {
-        const part = parseXml(xml);
-        const marks = goBackMarks(part);
-        if (marks.length === 0) continue;
-        removeMarks(marks);
-        archive.setFile(path, new XMLSerializer().serializeToString(part));
-        hasChanged = true;
-      } catch (error) {
-        rethrowIfAborting(error);
-      }
+    for (const { path, xml } of holders) {
+      const part = parsed(xml);
+      const marks = part ? goBackMarks(part) : [];
+      if (!part || marks.length === 0) continue;
+      removeMarks(marks);
+      archive.setFile(path, new XMLSerializer().serializeToString(part));
+      hasChanged = true;
     }
     return hasChanged;
   });

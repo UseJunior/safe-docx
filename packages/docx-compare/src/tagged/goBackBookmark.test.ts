@@ -13,7 +13,7 @@ import { buildDocxWithAncillaryParts, completeField } from '@usejunior/docx-core
 import { compareDocuments } from '../index.js';
 import { elements, p, run, textBox, value } from '../testing/commentedDocuments.js';
 import { compareForProof, finalPackageProofFailures } from '../testing/finalPackageProof.js';
-import { GO_BACK_BOOKMARK } from './goBackBookmark.js';
+import { GO_BACK_BOOKMARK, removeGoBackBookmarks } from './goBackBookmark.js';
 import { prepareInputs } from './preparedInputs.js';
 
 const { W_NS, R_NS } = OOXML;
@@ -118,6 +118,8 @@ describe("Word's _GoBack bookmark", () => {
     ['a link', `<w:hyperlink w:anchor="${GO_BACK_BOOKMARK}">${run('here')}</w:hyperlink>`, undefined],
     ['a link stored as a relationship', `<w:hyperlink r:id="rId_link" xmlns:r="${R_NS}">${run('here')}</w:hyperlink>`,
       { relationships: [{ id: 'rId_link', type: `${R_NS}/hyperlink`, target: `#${GO_BACK_BOOKMARK}` }] }],
+    ['a link written with a character reference', `<w:hyperlink w:anchor="_GoB&#97;ck">${run('here')}</w:hyperlink>`, undefined],
+    ['a field code before that of another field', completeField(` REF ${GO_BACK_BOOKMARK}`, 'here') + completeField('PAGE', '1'), undefined],
   ])('stays as it is when %s leads to it', async (_name, reference, stories) => {
     const original = await build(FIRST + p(run('See ') + reference) + p(GO_BACK) + LAST, stories);
     const revised = await build(FIRST + p(run('See ') + reference) + EMPTY + LAST, stories);
@@ -128,6 +130,20 @@ describe("Word's _GoBack bookmark", () => {
     expect((await storiesOf(other.original)).join('')).toContain(GO_BACK_BOOKMARK);
     const { result: { document } } = await compareForProof(original, revised, { author: 'Comparison' });
     expect((await storiesOf(document)).join('')).toContain('bookmarkStart');
+  });
+
+  test('stays as it is when a field code with a tracked change in it leads to it', async () => {
+    // Only what is compared: a comparison refuses such a field for a bookmark of any name.
+    const field = completeField(' REF _', 'here').replace('<w:r><w:fldChar w:fldCharType="separate"/>',
+      `${tracked('del', '<w:r><w:delInstrText>Ref1</w:delInstrText></w:r>')}<w:r><w:instrText>GoBack</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/>`);
+    const original = await build(p(field) + p(GO_BACK));
+    expect((await prepareInputs(original, await build(p(field) + EMPTY))).original).toBe(original);
+  });
+
+  test('is left out beside an attribute that only has the same text', async () => {
+    const control = `<w:sdt><w:sdtPr><w:alias w:val="${GO_BACK_BOOKMARK}"/><w:tag w:val="${GO_BACK_BOOKMARK}"/></w:sdtPr><w:sdtContent>${LAST}</w:sdtContent></w:sdt>`;
+    expect(await compare(await build(FIRST + p(GO_BACK) + control), await build(FIRST + EMPTY + control)))
+      .toMatchObject({ changes: [], bookmarks: [], ends: 0 });
   });
 
   test.each(['_Ref1', '_Toc1', '_Hlk1', 'q', '_GoBack2'])('is the only one left out: %s is still compared', async (name) => {
@@ -143,11 +159,32 @@ describe("Word's _GoBack bookmark", () => {
   test.each([
     ['one after the other', start(7) + end(7) + start(7, 'q') + run('Text') + end(7), ['q']],
     ['one inside the other', start(7, 'q') + start(7) + end(7) + run('Text') + end(7), ['q', GO_BACK_BOOKMARK]],
-  ])('keeps the marks of another bookmark with the same id: %s', async (_name, content, expected) => {
+    ['an end before both', end(7) + start(7) + end(7) + start(7, 'q') + run('Text') + end(7), ['q'], 2],
+    ['one of them without an end', start(7) + start(7, 'q') + run('Text') + end(7), [GO_BACK_BOOKMARK, 'q'], 1],
+  ])('keeps the marks of another bookmark with the same id: %s', async (_name, content, expected, ends = expected.length) => {
     const { original } = await prepareInputs(await build(p(content)), await build(p(run('Text'))));
     const [xml] = await storiesOf(original);
     expect(elements(xml!, 'bookmarkStart').map((mark) => value(mark, 'name'))).toEqual(expected);
-    expect(elements(xml!, 'bookmarkEnd')).toHaveLength(expected.length);
+    expect(elements(xml!, 'bookmarkEnd')).toHaveLength(ends);
+  });
+
+  test.each([
+    ['its end has the same number in other digits', start(7).replace('"7"', '"007"') + end(7)],
+    ['its end comes first', end(7) + start(7)],
+    ['it has two starts', start(7) + start(7) + end(7)],
+  ])('leaves no mark alone when %s', async (_name, marks) => {
+    const [xml] = await storiesOf((await prepareInputs(await build(p(marks + run('Text'))), await build(p(run('Text'))))).original);
+    expect(elements(xml!, 'bookmarkStart', 'bookmarkEnd')).toEqual([]);
+  });
+
+  test('is not searched for in parts that cannot be stories', async () => {
+    const archive = await DocxArchive.load(await build(FIRST));
+    archive.setFile('customXml/item1.xml', '<data/>');
+    const read: string[] = [];
+    const getFile = archive.getFile.bind(archive);
+    archive.getFile = (path) => { read.push(path); return getFile(path); };
+    expect(await removeGoBackBookmarks([archive])).toEqual([false]);
+    expect(read.sort()).toEqual(['word/_rels/document.xml.rels', 'word/document.xml']);
   });
 
   test('is found in a header beside a broken part that nothing uses', async () => {
