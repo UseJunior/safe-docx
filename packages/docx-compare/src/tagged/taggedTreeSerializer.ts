@@ -4,6 +4,7 @@ import {
   childElements,
   parseXml,
   WML,
+  WP_NS,
 } from '@usejunior/docx-core';
 import {
   allocateRevisionId,
@@ -2599,6 +2600,46 @@ function insertSectionBoundaryParagraphs(root: WmlElement): void {
 }
 
 /**
+ * Move a deleted anchored drawing, such as a text box, behind the inserted
+ * text that directly follows it.
+ *
+ * LibreOffice drops the drawing on Reject All when inserted text follows it in
+ * the paragraph and a paragraph break there is inserted too, and a text box
+ * takes its words along. Nothing that stays stands between the two, so Accept
+ * All and Reject All give the same content in either order.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+ * @see https://github.com/UseJunior/safe-docx/issues/2116
+ */
+function placeDeletedDrawingsBehindInsertedText(root: WmlElement, comparisonRevisionAttribute: string): void {
+  const isOwn = (node: WmlElement | undefined, kind: 'ins' | 'del'): node is WmlElement =>
+    node?.namespaceURI === W_NS && node.localName === kind && node.hasAttribute(comparisonRevisionAttribute);
+  const holdsOnlyAnchoredDrawings = (deletion: WmlElement): boolean => childElements(deletion).every((run) =>
+    run.localName === 'r' && childElements(run).every((part) =>
+      part.localName === 'rPr' || part.getElementsByTagNameNS(WP_NS, 'anchor').length > 0));
+  const holdsText = (insertion: WmlElement): boolean => childElements(insertion).some((run) =>
+    childElements(run).some((part) => part.namespaceURI === W_NS && part.localName === 't'));
+  const deletions = new Set(Array.from(root.getElementsByTagNameNS(WP_NS, 'anchor')).flatMap((anchor) => {
+    for (let node = anchor.parentNode; node && node !== root; node = node.parentNode) {
+      if (isOwn(node as WmlElement, 'del')) return [node as WmlElement];
+    }
+    return [];
+  }));
+  for (const deletion of deletions) {
+    if (!holdsOnlyAnchoredDrawings(deletion)) continue;
+    const next = (node: WmlElement): WmlElement | undefined => {
+      let sibling = node.nextSibling;
+      while (sibling && sibling.nodeType !== 1) sibling = sibling.nextSibling;
+      return (sibling as WmlElement | null) ?? undefined;
+    };
+    let last: WmlElement | undefined;
+    for (let node = next(deletion); isOwn(node, 'ins') && holdsText(node); node = next(node)) last = node;
+    if (last) last.parentNode!.insertBefore(deletion, last.nextSibling);
+  }
+}
+
+/**
  * Remove comparison-authored content revisions that hold no content: a
  * `w:ins`/`w:del` whose runs carry nothing but `w:rPr` (#1150). Such a run
  * renders nothing and Accept and Reject give the same text with or without
@@ -3926,6 +3967,7 @@ export function serializeTaggedTreeWithMarkers(
       operationProvenanceAttribute,
     });
   }
+  placeDeletedDrawingsBehindInsertedText(emitted, comparisonRevisionAttribute);
   for (const [paragraph, markers] of setAside) placeSetAsideMarkers(paragraph, markers);
   if (!options.retainComparisonRevisionMarkers) {
     for (const element of [emitted, ...Array.from(emitted.getElementsByTagName('*'))]) {
