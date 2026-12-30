@@ -105,7 +105,6 @@ describe.each(['footnote', 'endnote'] as const)('accept/reject remove a %s only 
   const notes = [2, 3, 4, 5, 6, 7]
     .map(id => `<w:${kind} w:id="${id}"><w:p><w:r><w:t>note ${id}</w:t></w:r></w:p></w:${kind}>`).join('');
 
-  // @conformance ECMA-376 edition 5, Part 1 § 17.11.7
   // @conformance ECMA-376 edition 5, Part 1 § 17.11.10
   test.each([
     ['acceptChanges', (doc: DocxDocument) => doc.acceptChanges(), ['2', '4', '6', '7']],
@@ -121,7 +120,6 @@ describe.each(['footnote', 'endnote'] as const)('accept/reject remove a %s only 
     expect(await noteIds(out, kind)).toEqual(['-1', '0', '1', ...kept]);
   });
 
-  // @conformance ECMA-376 edition 5, Part 1 § 17.11.7
   // @conformance ECMA-376 edition 5, Part 1 § 17.11.10
   test.each([
     ['acceptChanges', (doc: DocxDocument) => doc.acceptChanges(), ['2', '3', '4', '6', '7']],
@@ -135,13 +133,40 @@ describe.each(['footnote', 'endnote'] as const)('accept/reject remove a %s only 
     expect(await noteIds(out, kind)).toEqual(['-1', '0', '1', ...kept]);
   });
 
-  test('a selective sweep keeps a note that holds the change of another author', async () => {
-    const zip = await DocxZip.load(await buildPackage(`<w:p><w:r><w:t>Text</w:t></w:r><w:del w:id="10" ${DATE}>${ref(3)}${ref(4)}</w:del></w:p>`));
+  test.each([
+    ['acceptAIEdits', 'del'],
+    ['rejectAIEdits', 'ins'],
+  ] as const)('%s keeps a note that holds the change of another author', async (sweep, change) => {
+    const zip = await DocxZip.load(await buildPackage(`<w:p><w:r><w:t>Text</w:t></w:r><w:${change} w:id="10" ${DATE}>${ref(3)}${ref(4)}</w:${change}></w:p>`));
     const foreign = '<w:ins w:id="20" w:author="B" w:date="2026-01-01T00:00:00Z"><w:r><w:t>by B</w:t></w:r></w:ins>';
     zip.writeText(`word/${kind}s.xml`, notesPart(kind, notes.replace('<w:r><w:t>note 3</w:t></w:r>', foreign)));
     const doc = await DocxDocument.load(await zip.toBuffer());
-    await doc.acceptAIEdits({ author: 'A' });
+    await doc[sweep]({ author: 'A' });
     const out = (await doc.toBuffer({ cleanBookmarks: false })).buffer;
     expect(await noteIds(out, kind)).toEqual(['-1', '0', '1', '2', '3', '5', '6', '7']);
+  });
+
+  test('a note of the other kind with the same id stays', async () => {
+    const other = kind === 'footnote' ? 'endnote' : 'footnote';
+    const zip = await DocxZip.load(await buildPackage(`<w:p><w:r><w:t>Text</w:t></w:r><w:del w:id="10" ${DATE}>${ref(3)}</w:del></w:p>`));
+    zip.writeText(`word/${kind}s.xml`, notesPart(kind, notes));
+    zip.writeText(`word/${other}s.xml`, notesPart(other, notes.replaceAll(`w:${kind}`, `w:${other}`)));
+    const doc = await DocxDocument.load(await zip.toBuffer());
+    await doc.acceptChanges();
+    const out = (await doc.toBuffer({ cleanBookmarks: false })).buffer;
+    expect(await noteIds(out, kind)).toEqual(['-1', '0', '1', '2', '4', '5', '6', '7']);
+    expect(await noteIds(out, other)).toEqual(['-1', '0', '1', '2', '3', '4', '5', '6', '7']);
+  });
+
+  test('the notes part is found through its relationship, not by its usual name', async () => {
+    const zip = await DocxZip.load(await buildPackage(`<w:p><w:r><w:t>Text</w:t></w:r><w:del w:id="10" ${DATE}>${ref(3)}</w:del></w:p>`));
+    zip.writeText('word/notes/moved.xml', notesPart(kind, notes));
+    zip.writeText('word/_rels/document.xml.rels', (await zip.readText('word/_rels/document.xml.rels')).replace(`Target="${kind}s.xml"`, 'Target="notes/moved.xml"'));
+    const doc = await DocxDocument.load(await zip.toBuffer());
+    await doc.acceptChanges();
+    const out = await DocxZip.load((await doc.toBuffer({ cleanBookmarks: false })).buffer);
+    const text = await out.readText('word/notes/moved.xml');
+    expect(text).not.toContain('note 3');
+    expect(text).toContain('note 2');
   });
 });

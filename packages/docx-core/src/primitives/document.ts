@@ -306,7 +306,6 @@ function noteHasForeignRevision(note: Element, selectedIds: Set<string>): boolea
  * referenced from settings `w:footnotePr` and `w:endnotePr`, so they are never
  * orphans.
  *
- * @conformance ECMA-376 edition 5, Part 1 § 17.11.7
  * @conformance ECMA-376 edition 5, Part 1 § 17.11.9
  * @see #1489
  */
