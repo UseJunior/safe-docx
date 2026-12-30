@@ -137,6 +137,17 @@ describe('a picture in a comment or note that only the original has', () => {
     }, 30_000);
   }
 
+  test('comment: is one picture when only its relationship id differs, and two when only its content does (#2150)', async () => {
+    const side = async (id: number, rid: string, fill: number) =>
+      withPicture(await build('comment', [{ id, to: 'a', rid }]), 'comment', rid, fill);
+    for (const id of [1, 3]) {
+      const redline = async (rid: string, fill: number) => pictures('comment',
+        (await compareDocuments(await side(1, 'rId1', 65), await side(id, rid, fill), { author: 'Ann' })).document);
+      expect(Object.values(await redline('rId7', 65))).toEqual([65]);
+      expect(Object.values(await redline('rId1', 66)).sort()).toEqual([65, 66]);
+    }
+  }, 30_000);
+
   test('is stored once for two comments that show it', async () => {
     const original = await withPicture(await withPicture(await build('comment',
       [{ id: 1, to: 'a', rid: 'rId1' }, { id: 2, to: 'b', rid: 'rId2' }]), 'comment', 'rId1', 65), 'comment', 'rId2', 65);

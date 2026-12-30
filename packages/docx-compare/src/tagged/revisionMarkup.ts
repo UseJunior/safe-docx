@@ -196,7 +196,7 @@ function renumberAnnotations(
 
 const XML_DECLARATION = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 
-const MAIN_STORY_PART = 'word/document.xml';
+export const MAIN_STORY_PART = 'word/document.xml';
 const PACKAGE_RELATIONSHIPS_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
 /** The web settings part, the main document's or the glossary's. */
 const WEB_SETTINGS_PART = /\/webSettings\d*\.xml$/iu;

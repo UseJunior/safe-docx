@@ -41,12 +41,9 @@ const KNOWN_READER_DIVERGENCES: Readonly<Record<string, string>> = {
     'Accept All leaves the six paragraphs of a deleted table row (w:trPr/w:del, marks not deleted) as empty paragraphs',
   'bonterms-nda-playbook-2025-02-to-2025-10':
     'Accept All keeps one extra empty paragraph where a cell paragraph with a deleted mark precedes the cell\'s last empty paragraph',
-  // Added 2026-12-07; Word's Accept All matches the revised document on all three, and its Reject All
-  // matches ours except where noted.
-  'seriesseedfi-sha-small-investors-2020-to-2021':
-    'Accept All reads a defined term anchored by a comment into the comment body',
+  // Observed 2026-12-29 on macOS, once the redline kept its unchanged comments (#2150).
   'seriesseedfi-sha-vc-lead-2020-to-2021':
-    'Accept All reads a defined term anchored by a comment into the comment body',
+    'Accept All drops the empty paragraph after "regarding" on the first page',
   // Added 2026-12-23; Word's Accept All matches the revised document.
   'nvca-ira-2020-to-2021':
     'Accept All shows zero-width joiners in an inserted table that neither input nor the redline holds, and keeps one empty paragraph beside the deleted table',
