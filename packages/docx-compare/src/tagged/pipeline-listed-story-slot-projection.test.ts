@@ -428,12 +428,12 @@ async function odtStories(odt: Buffer): Promise<{ header: string; footer: string
 // Explicit opt-in: a requested reader run must fail, never silently skip an
 // unusable LibreOffice.
 const reader = process.env.SAFE_DOCX_LISTED_STORY_SLOT_READER_REQUIRED === '1' ? describe : describe.skip;
-reader('LibreOffice reads a header edit beside a listed footer as documented (#1391)', () => {
+reader('LibreOffice reads a header edit beside a footer whose logo was resized (#1391)', () => {
   // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
   // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
-  test('accepts to the revised header and footer, rejects to the original header and the revised footer', async () => {
+  test('accepts to the revised header and footer, rejects to the original ones', async () => {
     const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
     const original = await storyPackage({ body: BODY_EDIT.original, header: paragraph(run('Draft')), footer: paragraph(logo()) });
     const revised = await storyPackage({
@@ -458,6 +458,6 @@ reader('LibreOffice reads a header edit beside a listed footer as documented (#1
     expect(originalView!.frames).toHaveLength(1);
     expect(originalView!.frames).not.toEqual(revisedView!.frames);
     expect(accepted).toEqual(revisedView);
-    expect(rejected).toEqual({ ...revisedView, header: originalView!.header });
+    expect(rejected).toEqual(originalView);
   }, 600_000);
 });
