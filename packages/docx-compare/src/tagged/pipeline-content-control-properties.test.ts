@@ -151,7 +151,8 @@ describe('content-control property differences (#1095)', () => {
       const warnings = formatUnrepresentedChangeWarnings(result.unrepresentedChanges);
       expect(warnings).toHaveLength(scenario.changes.length);
       for (const [position, { kind, control }] of scenario.changes.entries()) {
-        expect(warnings[position]).toContain(`${kind} properties (w:${control.element}) of content control #1`);
+        const named = 'properties' in control ? `: ${control.properties.join(', ')}` : '';
+        expect(warnings[position]).toContain(`${kind} properties (w:${control.element}${named}) of content control #1`);
         expect(warnings[position]).toContain('has no tracked-change markup');
       }
 
