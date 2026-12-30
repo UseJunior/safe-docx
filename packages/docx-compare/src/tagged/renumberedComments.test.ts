@@ -362,8 +362,10 @@ describe('a comment that was resolved or reopened (#2150)', () => {
         `$1 xmlns:w16du="http://schemas.microsoft.com/office/word/2023/wordml/word16du" w16du:dateUtc="${utc}"`));
       return archive.save();
     };
-    const { unrepresentedChanges } = await compareDocumentsAtomizer(
-      await dated('2026-01-01T05:00:00Z'), await dated('2026-01-02T05:00:00Z'), { author: 'Comparison' });
-    expect(unrepresentedChanges).toEqual([expect.objectContaining({ scope: 'comment', kind: 'removed' })]);
+    // The last one has the same value in `w:date`.
+    for (const original of [await dated('2026-01-01T05:00:00Z'), await side(0, false)]) {
+      const { unrepresentedChanges } = await compareDocumentsAtomizer(original, await dated('2026-01-01T00:00:00Z'), { author: 'Comparison' });
+      expect(unrepresentedChanges).toEqual([expect.objectContaining({ scope: 'comment', kind: 'removed' })]);
+    }
   });
 });
