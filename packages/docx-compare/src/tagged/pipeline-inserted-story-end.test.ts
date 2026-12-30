@@ -139,29 +139,24 @@ const cases: Array<[string, string, string, string[]]> = [
 // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
 // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
 describe('inserted paragraphs at the end of their story', () => {
-  test.each(cases)('leave the last mark of the document untracked: %s', async (_name, before, after, marks) => {
-    const around = (alignment: string, content: string) => p('First.', jc(alignment)) + content;
-    expect(marksIn(await redline(around('left', before), around('right', after)), 'w:body')).toEqual(['First.:', ...marks]);
-  });
+  const properties = (content: string) => /<w:pPr>.*?<\/w:pPr>/u.exec(content.slice(content.lastIndexOf('<w:p>')))?.[0];
+  test.each(cases.filter(([, before, after]) => properties(before) === properties(after)))(
+    'leave the last mark of the document untracked: %s', async (_name, before, after, marks) => {
+      expect(marksIn(await redline(before, after), 'w:body')).toEqual(marks);
+    });
 
   // Word for Mac 16.118.1 leaves the w:pPrChange of the document's last
-  // paragraph behind on Reject All if nothing before it has a tracked format
-  // change, and the original paragraph keeps the new one's style.
-  test('keep the usual form in a document where Word would not give the style back', async () => {
+  // paragraph behind in some documents, and Reject All then shows the
+  // original's last paragraph in the new one's style.
+  test('keep the usual form where the last paragraph of the document would need its properties back', async () => {
     const heading = '<w:pStyle w:val="Heading1"/>';
     const [before, after] = [p('Alpha stays here.', heading), p('Alpha stays here.', heading) + p('New.')];
-    const old = ['Alpha stays here.:', 'New.:ins'];
-    const now = ['Alpha stays here.:ins', 'New.:'];
-    expect(marksIn(await compared(before, after), 'w:body')).toEqual(old);
-    expect(marksIn(await compared(control(before), control(after)), 'w:sdtContent')).toEqual(old);
-    // The same style, or a story that is not the document's last, needs no such record.
-    expect(marksIn(await redline(before, before + p('New.', heading)), 'w:body')).toEqual(now);
-    expect(marksIn(await redline(control(before) + p('After.'), control(after) + p('After.')), 'w:sdtContent')).toEqual(now);
-    // A format change in a table cell or of a run counts, one in a text box does not.
-    const cell = (alignment: string) => table(p('Cell.', jc(alignment)), p('Two.')) + p('Between.');
-    expect(marksIn(await redline(cell('left') + before, cell('right') + after), 'w:body')).toEqual(['Between.:', ...now]);
-    const bold = (properties: string) => `<w:p><w:r>${properties}<w:t>Run text here.</w:t></w:r></w:p>`;
-    expect(marksIn(await redline(bold('') + before, bold('<w:rPr><w:b/></w:rPr>') + after), 'w:body')).toEqual(['Run text here.:', ...now]);
+    const usual = ['Alpha stays here.:', 'New.:ins'];
+    expect(marksIn(await compared(before, after), 'w:body')).toEqual(usual);
+    expect(marksIn(await compared(control(before), control(after)), 'w:sdtContent')).toEqual(usual);
+    // The document does not end with this content control.
+    expect(marksIn(await redline(control(before) + p('After.'), control(after) + p('After.')), 'w:sdtContent'))
+      .toEqual(['Alpha stays here.:ins', 'New.:']);
   });
   test.each(cases)('leave the last mark of a table cell untracked: %s', async (_name, before, after, marks) => {
     const around = (cell: string) => table(cell, p('Beta.')) + p('After.');

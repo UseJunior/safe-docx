@@ -1726,30 +1726,17 @@ function normalizeWholeParagraphRevisionBoundaries(
     return whole ? marker : undefined;
   };
 
-  /** The `w:body` that `block` is the last block of, itself or through the content controls that hold it. */
-  const bodyEndedBy = (block: WmlElement): WmlElement | undefined => {
+  /** Whether `block` ends the document's body, itself or through the content controls that hold it. */
+  const endsBody = (block: WmlElement): boolean => {
     for (let node = block; ;) {
       for (let next = node.nextSibling; next; next = next.nextSibling) {
-        if (next.nodeType === 1 && (next as WmlElement).localName !== 'sectPr' && !isRangeMarkBlock(next as unknown as Element)) return undefined;
+        if (next.nodeType === 1 && (next as WmlElement).localName !== 'sectPr' && !isRangeMarkBlock(next as unknown as Element)) return false;
       }
       const container = node.parentNode as WmlElement | null;
-      if (container?.localName === 'body') return container;
-      if (!container || !['sdtContent', 'sdt', 'customXml'].includes(container.localName)) return undefined;
+      if (container?.localName === 'body') return true;
+      if (!container || !['sdtContent', 'sdt', 'customXml'].includes(container.localName)) return false;
       node = container;
     }
-  };
-
-  /** Whether a paragraph or run of the body has a tracked format change, those in `except` and in text boxes aside. */
-  const hasFormatChange = (body: WmlElement, except: readonly WmlElement[]): boolean => {
-    const counts = (change: Element): boolean => {
-      for (let node = change.parentNode; node && node !== body; node = node.parentNode) {
-        if ((node as Element).localName === 'txbxContent' || except.includes(node as WmlElement)) return false;
-      }
-      return true;
-    };
-    return Array.from(body.getElementsByTagNameNS(W_NS, 'pPrChange')).some(counts) ||
-      Array.from(body.getElementsByTagNameNS(W_NS, 'rPrChange')).some((change) =>
-        (change.parentNode?.parentNode as Element | null)?.localName === 'r' && counts(change));
   };
 
   /**
@@ -1763,12 +1750,12 @@ function normalizeWholeParagraphRevisionBoundaries(
    * All and takes its properties, so `last` records those of the original, its
    * mark's formatting included.
    *
-   * At the end of the document Word leaves such records behind, on Accept All
-   * and Reject All alike: that of the mark's formatting always, and that of
-   * the paragraph's properties unless something before it has a tracked format
-   * change. So the first is not written there, and without the second the
-   * usual form stays: an empty paragraph too many is better than the
-   * original's last paragraph in another style.
+   * At the end of the document Word often leaves such records behind, on
+   * Accept All and Reject All: that of the mark's formatting always, that of
+   * the paragraph's properties in some documents. So the first is not written
+   * there, and where the second would be needed the usual form stays: an empty
+   * paragraph too many is better than the original's last paragraph in
+   * another style.
    *
    * Where a deleted paragraph stands before the inserted ones, its break
    * cannot be both deleted and inserted. Its text goes into the first inserted
@@ -1824,11 +1811,8 @@ function normalizeWholeParagraphRevisionBoundaries(
       if (holdsUnbalancedField(before) || holdsUnbalancedField(last)) return;
       if (!sameProperties && !canTransferMergeProperties(last, before, false)) return;
     }
-    const endedBody = atEnd ? bodyEndedBy(last) : undefined;
-    // A single paragraph that replaces the last one leaves no inserted break to
-    // reject, and the first of several records the replaced one's properties.
-    const recordsEarlier = deletion && (first === last || !sameMergeProperties(before, first));
-    if (endedBody && !sameProperties && !recordsEarlier && !hasFormatChange(endedBody, run)) return;
+    const atBodyEnd = atEnd && endsBody(last);
+    if (atBodyEnd && !sameProperties) return;
     const operationOf = (element: WmlElement): string | null => element.getAttribute(operationProvenanceAttribute) || null;
     const contentOf = (paragraphs: readonly WmlElement[]): WmlElement[] =>
       paragraphs.flatMap((paragraph) => revisionElements(paragraph)
@@ -1856,7 +1840,7 @@ function normalizeWholeParagraphRevisionBoundaries(
 
     // On Reject All the mark of `last` ends the original's paragraph, so it
     // records that paragraph's mark formatting too.
-    const recordMark = !endedBody && paragraphMarkSignature(before) !== paragraphMarkSignature(last);
+    const recordMark = !atBodyEnd && paragraphMarkSignature(before) !== paragraphMarkSignature(last);
     const original = propertiesBefore ?? before.ownerDocument!.createElementNS(W_NS, 'w:pPr') as WmlElement;
     const originalMark = childElements(original).find((child) => child.localName === 'rPr') ??
       before.ownerDocument!.createElementNS(W_NS, 'w:rPr') as WmlElement;

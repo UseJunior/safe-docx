@@ -15,9 +15,9 @@
   directly before a table that stays, where only LibreOffice left the empty
   paragraph. If a table is inserted just before the new last paragraph, or a
   section ends there, the redline is written as before. So is one where the
-  document's new last paragraph has another style or alignment and nothing
-  before it has a tracked format change, because Word then does not give the
-  original paragraph its own style back. (#2116)
+  document's new last paragraph has another style, numbering, alignment or
+  spacing, because Word does not always give the original paragraph its own
+  back there. (#2116)
 - **Fix** — `extractRevisions` and the `extract_revisions` tool no longer show a
   format change of an empty new paragraph as a change of the words before it.
   (#2116)
