@@ -31,15 +31,17 @@
   formatting. The different id was also tracked as a format change, and
   `unrepresentedChanges` listed the style as removed and added. Styles with the
   same type and name are now the same style. If a style that only the original
-  has shares its id with something else in the revised document, its id in
-  the redline ends with `_original`. (#2156)
-- **Fix** — a redline defines every style that its deleted text and its old
-  formatting use. If only the original had a style, the redline named it
-  without defining it, and after Reject All the text lost its formatting and
-  its list numbers. The redline now has a copy of such a style, with the styles it is based on
-  and its list. The styles and lists of the revised document do not change.
-  The style is still listed as removed in `unrepresentedChanges`, because
-  Accept All leaves its definition in the document. (#2156)
+  has shares its id with something else in the revised document, it gets a new
+  id in the redline, such as `Clause_original`. (#2156)
+- **Fix** — a redline defines the styles that its deleted text and its old
+  formatting use, unless the revised document has no styles part. If only the
+  original had a style, the redline named it without defining it, and after
+  Reject All the text lost its formatting and its list numbers. The redline now
+  has a copy of such a style, with the styles it is based on and its list; a
+  bullet that is a picture becomes text. The styles and lists of the revised
+  document do not change. The style is still listed as removed in
+  `unrepresentedChanges`, because Accept All leaves its definition in the
+  document. (#2156)
 - A comparison shows a comment as unchanged when only its number, paragraph
   ids, style ids, relationship ids or division into runs differ. Before, one
   new comment near the top of a draft made every later comment appear as

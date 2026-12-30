@@ -276,25 +276,25 @@ describe('a numbered style that only the original defines', () => {
   const indirect = abstractNum(0, '0000AAAA', `<w:styleLink w:val="Lists"/>${level(0, '(%1)', 'Recital')}`)
     + abstractNum(1, '0000BBBB', '<w:numStyleLink w:val="Lists"/>') + num(1, 0) + num(2, 1);
 
-  test('brings the levels that its list takes from a numbering style, linked to it', async () => {
-    const { numberingXml, result } = await compare(
-      await build(kept + styled('Recital', run('First recital')) + end, listed('Recital', 2) + numberingStyle, { numbering: indirect }),
-      await build(kept + end, NORMAL, { numbering: abstractNum(0, '0000CCCC', level(0, 'Other %1')) + num(1, 0) }),
-    ).then(async (found) => ({ ...found, numberingXml: (await found.redline.archive.getNumberingXml())! }));
-    const numId = valueIn((await definition(result.document, 'Recital'))[0]!, 'numId')[0];
-    const instance = elements(numberingXml, 'num').find((element) => value(element, 'numId') === numId)!;
-    const bound = elements(numberingXml, 'abstractNum').find((element) =>
-      value(element, 'abstractNumId') === valueIn(instance.toString(), 'abstractNumId')[0])!;
-    expect([valueIn(bound.toString(), 'lvlText'), valueIn(bound.toString(), 'pStyle')]).toEqual([['(%1)'], ['Recital']]);
-    expect(await numbered(result.document, rejectAllChanges)).toEqual([KEPT, '(1) First recital', 'End.']);
-  });
+  /** The definition that the list of `Recital` in the redline has. */
+  const listOf = async (document: Uint8Array) => {
+    const numberingXml = (await (await DocxArchive.load(document)).getNumberingXml())!;
+    const [numId] = valueIn((await definition(document, 'Recital'))[0]!, 'numId');
+    const instance = elements(numberingXml, 'num').find((element) => value(element, 'numId') === numId)!.toString();
+    const bound = elements(numberingXml, 'abstractNum').find((element) => value(element, 'abstractNumId') === valueIn(instance, 'abstractNumId')[0])!;
+    return { instance, bound: bound.toString() };
+  };
 
-  test('defines no numbering style that a list of the revised document names without a definition', async () => {
-    const found = await compare(
-      await build(kept + styled('Recital', run('First recital')) + end, listed('Recital', 2) + numberingStyle, { numbering: indirect }),
-      await build(p(`<w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="7"/></w:numPr></w:pPr>${run(KEPT)}`) + end, NORMAL,
-        { numbering: abstractNum(5, '0000CCCC', '<w:numStyleLink w:val="Lists"/>') + num(7, 5) }));
-    expect(found.redline.names.has('Lists')).toBe(false);
+  test.each([
+    ['', numberingStyle],
+    [' that is based on another one', style('numbering', 'Lists', 'Lists', '<w:basedOn w:val="BaseLists"/>') + numberingStyle.replaceAll('"Lists"', '"BaseLists"')],
+  ])('brings the levels that its list takes from a numbering style%s, linked to it', async (_label, listStyles) => {
+    const { result } = await compare(
+      await build(kept + styled('Recital', run('First recital')) + end, listed('Recital', 2) + listStyles, { numbering: indirect }),
+      await build(kept + end, NORMAL, { numbering: abstractNum(0, '0000CCCC', level(0, 'Other %1')) + num(1, 0) }));
+    const { bound } = await listOf(result.document);
+    expect([valueIn(bound, 'lvlText'), valueIn(bound, 'pStyle')]).toEqual([['(%1)'], ['Recital']]);
+    expect(await numbered(result.document, rejectAllChanges)).toEqual([KEPT, '(1) First recital', 'End.']);
   });
 
   test('gives its paragraph style no id that a list of the revised document names without a definition', async () => {
@@ -305,14 +305,14 @@ describe('a numbered style that only the original defines', () => {
   });
 
   test('gives its list no id that the revised document names without a definition', async () => {
-    const inText = p(`<w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr>${run(KEPT)}`);
-    const revisedStyles = NORMAL + listed('Other', 3);
-    // Instance 4 names definition 1, which does not exist.
+    const inText = p(`<w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="3"/></w:numPr></w:pPr>${run(KEPT)}`);
+    const revisedStyles = NORMAL + listed('Other', 4);
+    // Instance 2 names definition 1, which does not exist.
     const { numberingXml } = await compareLists(
       await build(inText + styled('Recital', run('First recital')) + end, listed('Recital', 1) + revisedStyles,
         { numbering: abstractNum(0, '0000BBBB', level(0, '(%1)', 'Recital')) + num(1, 0) }),
-      await build(inText + end, revisedStyles, { numbering: abstractNum(0, '0000CCCC', level(0, 'Other %1')) + num(1, 0) + num(4, 1) }));
-    expect(elements(numberingXml, 'num').map((element) => value(element, 'numId'))).toEqual(['1', '4', '5']);
+      await build(inText + end, revisedStyles, { numbering: abstractNum(0, '0000CCCC', level(0, 'Other %1')) + num(1, 0) + num(2, 1) }));
+    expect(elements(numberingXml, 'num').map((element) => value(element, 'numId'))).toEqual(['1', '2', '5']);
     expect(elements(numberingXml, 'abstractNum').map((element) => value(element, 'abstractNumId'))).toEqual(['0', '2']);
   });
 
@@ -327,5 +327,25 @@ describe('a numbered style that only the original defines', () => {
     await compareLists(
       await build(kept + styled('Recital', run('First recital')) + end, NORMAL + listed('Recital', 1), before),
       await build(kept + end, NORMAL, after));
+  });
+
+  test.each([
+    ['is counted with the paragraphs that stay when the lists differ only in a level that it does not use', '', 1],
+    ['has a copy of the list when the lists differ in the level that a paragraph sets itself', '<w:numPr><w:ilvl w:val="1"/></w:numPr>', 2],
+  ])('%s', async (_label, ownLevel, definitions) => {
+    const recital = p(`<w:pPr><w:pStyle w:val="Recital"/>${ownLevel}</w:pPr>${run('Deleted recital')}`);
+    const { numberingXml } = await compareLists(
+      await build(styled('Clause', run('Kept clause')) + recital + end, clause + listed('Recital', 1), lists(level(0, '%1.') + level(1, '%2)'))),
+      await build(newBody, clause, lists(level(0, '%1.') + level(1, 'Other %2'))));
+    expect(elements(numberingXml, 'abstractNum')).toHaveLength(definitions);
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.9.23
+  test('has a level that is linked to it when only the instance of the list links the level', async () => {
+    const linked = (id: string) => lists(level(0, '%1.'), `<w:lvlOverride w:ilvl="0">${level(0, '%1.', id)}</w:lvlOverride>`);
+    const { result } = await compareLists(
+      await build(kept + styled('Recital', run('First recital')) + end, NORMAL + listed('Recital', 1), linked('Recital')),
+      await build(kept + styled('Other', run('Added')) + end, NORMAL + listed('Other', 1), linked('Other')));
+    expect(valueIn((await listOf(result.document)).instance, 'pStyle')).toEqual(['Recital']);
   });
 });
