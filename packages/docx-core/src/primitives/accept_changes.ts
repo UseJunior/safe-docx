@@ -21,7 +21,7 @@
  * custom WmlElement AST).
  */
 
-import { bookmarkMarkersById, rescueBookmarksFromUnmergedEmptyParagraph } from './bookmark_rescue.js';
+import { PARTNER, isRangeMarker, rangeKey, rangeMarkersByKey, rescueRangesFromUnmergedEmptyParagraph } from './bookmark_rescue.js';
 import { resolveTableCellRevisions } from './table_cell_revisions.js';
 import { OOXML } from './namespaces.js';
 import { containersWithContent, removeEmptiedContainers } from './emptied_hyperlinks.js';
@@ -239,6 +239,13 @@ export function acceptedSectionBreakRemovalContainer(change: Element): Element |
   return sectionProperties;
 }
 
+/** True for the run that ties a comment to the text: it holds no text of its own. */
+function holdsOnlyCommentReference(el: Element): boolean {
+  if (!isW(el, 'r')) return false;
+  const content = Array.from(el.childNodes).filter((child) => child.nodeType === 1 && !isW(child, 'rPr'));
+  return content.length > 0 && content.every((child) => isW(child, 'commentReference'));
+}
+
 /** True iff the paragraph still holds content beyond w:pPr and bare annotation markers. */
 function paragraphHasContent(p: Element): boolean {
   for (let i = 0; i < p.childNodes.length; i++) {
@@ -299,8 +306,14 @@ function resolveParagraphMarkRevision(p: Element): void {
     if (c.nodeType === 1 && isW(c as Element, 'pPr')) continue;
     toMove.push(c);
   }
+  // A range whose other end stands between the two paragraphs stays there: in the target it would start after its end.
+  const between = new Set<string>();
+  for (let node = p.nextSibling; node && node !== target; node = node.nextSibling) {
+    if (isRangeMarker(node)) between.add(`${node.localName}|${rangeKey(node)}`);
+  }
   for (const c of toMove) {
-    target.insertBefore(c, ref);
+    if (isRangeMarker(c) && between.has(`${PARTNER.get(c.localName)}|${rangeKey(c)}`)) parent.insertBefore(c, p);
+    else target.insertBefore(c, ref);
   }
   // The paragraph's own section boundary, if any, leaves with its mark (#1144).
   carryHeaderFooterRefsFromRemovedBoundary(p);
@@ -344,34 +357,37 @@ function identifyParagraphMarkRevisionsPass(
 }
 
 /**
- * Pass 3: Deleted bookmark boundaries
+ * Pass 3: Deleted range boundaries
  * A bookmark endpoint inside a selected deletion can have its paired endpoint
  * live outside that wrapper so the combined redline visibly brackets deleted
  * text. Accepting the deletion must remove that live original-side endpoint
  * as well; otherwise a cross-paragraph range becomes orphaned.
+ * A range of any kind that lies in one deleted paragraph goes with it.
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
  */
-function resolveDeletedBookmarkBoundariesPass(
+function resolveDeletedRangeBoundariesPass(
   root: Element,
   filter: RevisionFilter,
   markDeletedParagraphs: readonly Element[],
 ): void {
-  const deletedBookmarkIds = new Set<string>();
+  const deletedBookmarks = new Set<string>();
   for (const deletion of [...collectByLocalName(root, 'del'), ...collectByLocalName(root, 'moveFrom')].filter(filter)) {
     for (const localName of ['bookmarkStart', 'bookmarkEnd']) {
       for (const boundary of collectByLocalName(deletion, localName)) {
-        const id = boundary.getAttributeNS(W_NS, 'id') ?? boundary.getAttribute('w:id');
-        if (id) deletedBookmarkIds.add(id);
+        const key = rangeKey(boundary);
+        if (key) deletedBookmarks.add(key);
       }
     }
   }
   for (const paragraph of markDeletedParagraphs) {
     const direct = Array.from(paragraph.childNodes)
       .filter((child): child is Element => child.nodeType === 1);
-    // A comment or permission range beside the bookmark is no content either: it does not keep the bookmark.
-    const substantive = direct.filter((child) =>
-      !(child.namespaceURI === W_NS && (child.localName === 'pPr' || RANGE_MARKUP_BLOCK_SIBLING_LOCALS.has(child.localName))));
+    // A comment or permission range beside the bookmark is no content either: it does not keep the bookmark,
+    // as in Word (scripts/oracle/word/evidence/issue-2138-word-16.118.1.json).
+    const liveReferences = direct.filter(holdsOnlyCommentReference);
+    const substantive = direct.filter((child) => !liveReferences.includes(child)
+      && !(child.namespaceURI === W_NS && (child.localName === 'pPr' || RANGE_MARKUP_BLOCK_SIBLING_LOCALS.has(child.localName))));
     if (substantive.length === 0 || !substantive.every((child) =>
       (isW(child, 'del') || isW(child, 'moveFrom')) && filter(child))) {
       continue;
@@ -379,13 +395,19 @@ function resolveDeletedBookmarkBoundariesPass(
     // Harvest only endpoint pairs local to this paragraph (the mirror of
     // Reject's moveTo guard). A boundary whose counterpart lives in a kept
     // paragraph rides the Phase-E merge into the surviving content instead of
-    // being dropped with its live counterpart (#1019).
-    const endIds = new Set(direct.filter((child) => isW(child, 'bookmarkEnd'))
-      .map((child) => child.getAttributeNS(W_NS, 'id') ?? child.getAttribute('w:id')));
-    for (const start of direct.filter((child) => isW(child, 'bookmarkStart'))) {
-      const id = start.getAttributeNS(W_NS, 'id') ?? start.getAttribute('w:id');
-      if (id && endIds.has(id)) deletedBookmarkIds.add(id);
-    }
+    // being dropped with its live counterpart (#1019). A comment whose
+    // reference stays keeps its range.
+    const markers = direct.filter(isRangeMarker);
+    const keptComments = new Set(liveReferences.flatMap((run) => collectByLocalName(run, 'commentReference'))
+      .map((reference) => `commentRange:${reference.getAttributeNS(W_NS, 'id') ?? reference.getAttribute('w:id')}`));
+    // Only the pair itself goes: a damaged file can use its id again for a range in kept text.
+    const local = markers.filter((marker) => {
+      const key = rangeKey(marker);
+      return key && !keptComments.has(key)
+        && markers.some((other) => other.localName === PARTNER.get(marker.localName) && rangeKey(other) === key);
+    });
+    for (const marker of local) paragraph.removeChild(marker);
+    for (const proofing of direct.filter((child) => isW(child, 'proofErr'))) paragraph.removeChild(proofing);
   }
   const isInsideRevision = (marker: Element): boolean => {
     let current: Node | null = marker.parentNode;
@@ -397,15 +419,10 @@ function resolveDeletedBookmarkBoundariesPass(
     }
     return false;
   };
-  if (deletedBookmarkIds.size > 0) {
-    for (const localName of ['bookmarkStart', 'bookmarkEnd']) {
-      for (const marker of collectByLocalName(root, localName)) {
-        const id = marker.getAttributeNS(W_NS, 'id') ?? marker.getAttribute('w:id');
-        if (id && deletedBookmarkIds.has(id) && !isInsideRevision(marker)) {
-          marker.parentNode?.removeChild(marker);
-        }
-      }
-    }
+  if (deletedBookmarks.size === 0) return;
+  for (const [key, markers] of rangeMarkersByKey(root)) {
+    if (!deletedBookmarks.has(key)) continue;
+    for (const marker of markers) if (!isInsideRevision(marker)) marker.parentNode?.removeChild(marker);
   }
 }
 
@@ -526,9 +543,9 @@ function cleanupParagraphMarksAndRevisionsPass(
   // Resolve paragraphs collected in Phase A: merge each into its following
   // paragraph (document order, so consecutive mark-deleted paragraphs cascade
   // forward into the first surviving one).
-  const bookmarksById = markDeletedParagraphs.length === 0 ? new Map<string, Element[]>() : bookmarkMarkersById(root);
+  const markersByKey = markDeletedParagraphs.length === 0 ? new Map<string, Element[]>() : rangeMarkersByKey(root);
   for (const p of markDeletedParagraphs) {
-    if (!paragraphHasContent(p)) rescueBookmarksFromUnmergedEmptyParagraph(root, p, bookmarksById);
+    if (!paragraphHasContent(p)) rescueRangesFromUnmergedEmptyParagraph(root, p, markersByKey);
     resolveParagraphMarkRevision(p);
   }
   for (const p of resolvedMarkProperties) removeEmptyParagraphMarkProperties(p);
@@ -605,7 +622,7 @@ export function acceptChanges(
   const customXml = resolveCustomXmlRangeRevisions(root, 'accept', selective);
   const rowRevisions = resolveTableRowRevisionsPass(root, filter);
   const { markDeletedParagraphs, resolvedMarkProperties } = identifyParagraphMarkRevisionsPass(root, filter);
-  resolveDeletedBookmarkBoundariesPass(root, filter, markDeletedParagraphs);
+  resolveDeletedRangeBoundariesPass(root, filter, markDeletedParagraphs);
   const { deletionsAccepted, moveFromRemoved } = removeDeletionsAndMoveSourcesPass(root, filter, rowRevisions.deletions);
   const { insertionsAccepted, moveToUnwrapped } = unwrapInsertionsAndMoveDestinationsPass(root, filter, rowRevisions.insertions);
   const propertyChangesResolved = resolvePropertyChangesPass(root, filter);

@@ -325,19 +325,15 @@ function paragraphHasRevisions(p: Element): boolean {
 }
 
 /**
- * Extract text content from an element's w:t and w:delText children (recursive through runs).
+ * The text of an element's `w:t` and `w:delText` descendants, in document
+ * order: a pending insertion can hold words that another reviewer deleted.
+ *
+ * @see https://github.com/UseJunior/safe-docx/issues/2171
  */
 function getRevisionText(el: Element): string {
-  const parts: string[] = [];
-  const ts = el.getElementsByTagNameNS(W_NS, 't');
-  for (let i = 0; i < ts.length; i++) {
-    parts.push(ts[i]!.textContent ?? '');
-  }
-  const delTs = el.getElementsByTagNameNS(W_NS, 'delText');
-  for (let i = 0; i < delTs.length; i++) {
-    parts.push(delTs[i]!.textContent ?? '');
-  }
-  return parts.join('');
+  return Array.from(el.getElementsByTagNameNS(W_NS, '*'))
+    .filter(({ localName }) => localName === 't' || localName === 'delText')
+    .map((text) => text.textContent).join('');
 }
 
 function getAttr(el: Element, localName: string): string {

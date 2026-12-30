@@ -6,6 +6,13 @@
   reference goes, as it already did for a footnote. Before, a clean copy with a
   deleted paragraph still had the text of the paragraph's endnotes in its file.
   Word did not show it. (#2173)
+- **Fix** — LibreOffice no longer loses a text box on Reject All where the
+  redline replaces it with text. It dropped the deleted box, words included, if
+  inserted text followed it in the paragraph and a paragraph break there was
+  inserted too. The redline now has a deleted text box, or another drawing that
+  is not in line with the text, after the inserted text that directly follows
+  it. Accept All and Reject All give the same content as before. If a bookmark
+  or a comment mark stands between the two, the order stays as it was. (#2116)
 - **Fix** — Reject All no longer leaves an empty paragraph where a redline
   inserts the last paragraph of a document, table cell, header, footer, note or
   text box. Neither Word nor LibreOffice can remove the last paragraph mark
@@ -105,6 +112,9 @@
   paragraph, and `revisions` has an `INSERTION` with an empty text for the new
   break. Old words in a link beside inserted ones are no longer listed as new
   either. (#2170)
+- `extract_revisions` and `extractRevisions` give the text of an insertion in
+  the right order when somebody else deleted words in it. `A B C` with ` B`
+  deleted was listed as `A C B`. (#2171)
 - A tracked `insert_paragraph` beside a paragraph whose mark holds an empty
   `w:rPr` works. It used to be refused with `REVISION_FIDELITY_VIOLATION`.
   (#2063)
@@ -126,6 +136,16 @@
   a warning. A footnote is removed only with its last reference. (#2002)
 - Accepting or rejecting changes now removes a footnote whose only reference was
   in moved text that goes away, as it does for deleted text. (#1918)
+- `compile` and the new `DocxDocument.deleteParagraphs` delete several paragraphs
+  together, so a bookmark ends up in the same place in the clean copy as after
+  Accept All. `compile` no longer refuses to delete every paragraph that a
+  header or footer bookmark covers, or a paragraph together with a bookmarked
+  one that has to stay. (#2138)
+- Accept All keeps a permission or a comment range whole when the last paragraph
+  that holds one of its ends goes, and removes one that lies in a deleted
+  paragraph. A comment on a deleted paragraph no longer leaves the paragraph's
+  bookmark behind, and a bookmark that ends between two paragraphs no longer
+  comes out with its end before its start. (#2138)
 
 ## 0.32.0
 
