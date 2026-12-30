@@ -1620,6 +1620,19 @@ function normalizeWholeParagraphRevisionBoundaries(
     return { properties, mark };
   };
 
+  /** Whether `block` ends the document's body, itself or through the content controls that hold it. */
+  const endsBody = (block: WmlElement): boolean => {
+    for (let node = block; ;) {
+      for (let next = node.nextSibling; next; next = next.nextSibling) {
+        if (next.nodeType === 1 && (next as WmlElement).localName !== 'sectPr' && !isRangeMarkBlock(next as unknown as Element)) return false;
+      }
+      const container = node.parentNode as WmlElement | null;
+      if (container?.localName === 'body') return true;
+      if (!container || !['sdtContent', 'sdt', 'customXml'].includes(container.localName)) return false;
+      node = container;
+    }
+  };
+
   /**
    * Give the mark of `paragraph` to `predecessor`. `finalRun` holds the deleted
    * paragraphs that end their story, `paragraph` being the last of them.
@@ -1661,6 +1674,8 @@ function normalizeWholeParagraphRevisionBoundaries(
     const sameMark = paragraphMarkSignature(predecessor) === paragraphMarkSignature(paragraph);
     const sameProperties = sameMergeProperties(predecessor, paragraph);
     if ((!sameProperties || !sameMark) && !canTransferMergeProperties(paragraph, predecessor, !!finalRun)) return;
+    // Word does not always resolve that w:pPrChange there, see `leaveLastBreakUntracked`.
+    if (!finalRun && !sameProperties && endsBody(paragraph)) return;
     const transferMark = !sameMark && !endsStory(paragraph);
     if (transferMark && !['table', 'contentControl'].includes(followingBlockKind(paragraph as unknown as Element))) return;
     if (transferMark && (carriesMarkFormatChange(predecessor) || carriesMarkFormatChange(paragraph))) return;
@@ -1724,19 +1739,6 @@ function normalizeWholeParagraphRevisionBoundaries(
     const whole = childElements(paragraph).every((child) =>
       child === properties || RANGE_BOUNDARY_LOCALS.has(child.localName) || isRevised(child, kind));
     return whole ? marker : undefined;
-  };
-
-  /** Whether `block` ends the document's body, itself or through the content controls that hold it. */
-  const endsBody = (block: WmlElement): boolean => {
-    for (let node = block; ;) {
-      for (let next = node.nextSibling; next; next = next.nextSibling) {
-        if (next.nodeType === 1 && (next as WmlElement).localName !== 'sectPr' && !isRangeMarkBlock(next as unknown as Element)) return false;
-      }
-      const container = node.parentNode as WmlElement | null;
-      if (container?.localName === 'body') return true;
-      if (!container || !['sdtContent', 'sdt', 'customXml'].includes(container.localName)) return false;
-      node = container;
-    }
   };
 
   /**

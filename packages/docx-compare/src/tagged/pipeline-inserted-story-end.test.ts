@@ -158,6 +158,15 @@ describe('inserted paragraphs at the end of their story', () => {
     expect(marksIn(await redline(control(before) + p('After.'), control(after) + p('After.')), 'w:sdtContent'))
       .toEqual(['Alpha stays here.:ins', 'New.:']);
   });
+  test('keep the usual form there for text with a footnote too', async () => {
+    const heading = '<w:pStyle w:val="Heading1"/>';
+    const before = p('Alpha stays here.', heading);
+    const { document } = await compare(await buildDocxFromBodyXml(before),
+      await buildDocxWithNoteXml(before + p('New.'), 'footnote', p('Note text here.')));
+    const xml = await part(document);
+    expect(marksIn(xml, 'w:body')).toEqual(['Alpha stays here.:', 'New.:ins']);
+    expect(xml).not.toContain('pPrChange');
+  });
   test.each(cases)('leave the last mark of a table cell untracked: %s', async (_name, before, after, marks) => {
     const around = (cell: string) => table(cell, p('Beta.')) + p('After.');
     expect(marksIn(await redline(around(before), around(after)), 'w:tc')).toEqual(marks);

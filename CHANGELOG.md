@@ -9,7 +9,8 @@
   paragraph mark before the inserted text instead, and Reject All gives the
   original paragraph its own style, numbering, alignment and spacing back.
   Except at the end of the document, where Word ignores it, it also gives back
-  the formatting of the paragraph mark, which text typed after it takes. If
+  the formatting of the paragraph mark, which a list number and text typed
+  after it take. If
   the new paragraphs replace the last one, the old text is struck in the same
   paragraph as the first new one. The same is done for paragraphs inserted
   directly before a table that stays, where only LibreOffice left the empty
