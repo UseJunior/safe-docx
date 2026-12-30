@@ -598,7 +598,7 @@ readParagraphs(opts?: { nodeIds?: Array<string> | undefined; offset?: number | u
 rejectAIEdits(selector: AiEditSelector): Promise<{ result: RejectChangesResult; selectedIds: Array<string>; }>
 rejectChanges(): Promise<RejectChangesResult>
 removeJuniorBookmarks(): number
-removingOrphanedNotes<T>(edit: () => T): T
+removingOrphanedNotes<T>(elements: ReadonlyArray<Element>, edit: () => T): T
 replaceStoryText({ partPath, ...params }: ReplacementControls & { targetParagraphId: string; findText: string; replaceText: string | Array<ReplacementPart>; } & { partPath: string; }, ctx?: RevisionContext | undefined): Promise<void>
 replaceStoryTextAtRange({ partPath, ...params }: ReplacementControls & { targetParagraphId: string; start: number; end: number; replaceText: string | Array<ReplacementPart>; } & { partPath: string; }, ctx?: RevisionContext | undefined): Promise<void>
 replaceText(params: ReplacementControls & { targetParagraphId: string; findText: string; replaceText: string | Array<ReplacementPart>; } & { part: StoredPart; }, ctx?: RevisionContext | undefined): Promise<void>

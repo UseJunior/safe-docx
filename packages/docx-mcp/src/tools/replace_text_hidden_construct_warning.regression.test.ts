@@ -126,7 +126,7 @@ describe('replace_text — a clean range spanning a result-less field or a note 
 
     expect(result.afterText).toBe('Charlie');
     expect(result.warnings).toEqual([
-      'The replaced range spanned a footnote reference (note id 1) not shown in the paragraph text; it was removed with the replaced text. The note is deleted with its last reference.',
+      'The replaced range spanned a footnote reference (note id 1) not shown in the paragraph text; it was removed with the replaced text. The note is deleted too, unless it is cited elsewhere.',
     ]);
     expect(result.savedXml).not.toContain('footnoteReference');
   });
@@ -138,7 +138,7 @@ describe('replace_text — a clean range spanning a result-less field or a note 
 
     expect(result.afterText).toBe('Charlie');
     expect(result.warnings).toEqual([
-      'The replaced range spanned an endnote reference (note id 1) not shown in the paragraph text; it was removed with the replaced text. The note is deleted with its last reference.',
+      'The replaced range spanned an endnote reference (note id 1) not shown in the paragraph text; it was removed with the replaced text. The note is deleted too, unless it is cited elsewhere.',
     ]);
     expect(result.savedXml).not.toContain('endnoteReference');
   });

@@ -25,13 +25,18 @@ async function build(body: string, notes: string): Promise<Buffer> {
 }
 const notesOf = async (buffer: Buffer) => (await DocxZip.load(buffer)).readText(ENDNOTES);
 
+/** The Markdoc with the second paragraph, "Doomed", deleted. */
+function deleteDoomed(markdoc: string): string {
+  const target = requireMarkdoc(markdoc).scaffold[1]!;
+  const block = markdoc.match(/\{% para[^]*?\{% \/para %\}/gu)!.find((text) => text.includes('Doomed'))!;
+  return markdoc.replace(block,
+    `{% delete-source id="${target.id}" fingerprint="${target.fingerprint}" style="${target.style}" format="inherit-source-paragraph" edit="delete" /%}`);
+}
+
 describe('notes in the clean document of compile (#2185)', () => {
   it('holds the notes that Accept All of the tracked document leaves', async () => {
     const imported = await importDocxToMarkdoc(await build(paragraph('First', 1) + paragraph('Doomed', 2) + paragraph('Last'), ALL));
-    const target = requireMarkdoc(imported.markdoc).scaffold[1]!;
-    const block = imported.markdoc.match(/\{% para[^]*?\{% \/para %\}/gu)!.find((text) => text.includes('Doomed'))!;
-    const result = await compileMarkdoc(imported.anchoredSource, imported.markdoc.replace(block,
-      `{% delete-source id="${target.id}" fingerprint="${target.fingerprint}" style="${target.style}" format="inherit-source-paragraph" edit="delete" /%}`));
+    const result = await compileMarkdoc(imported.anchoredSource, deleteDoomed(imported.markdoc));
     expect(result.certificate.deliveryReady).toBe(true);
     const clean = await notesOf(result.clean);
     expect(clean).not.toContain('secret note');
@@ -40,6 +45,28 @@ describe('notes in the clean document of compile (#2185)', () => {
     const accepted = await DocxDocument.load(result.tracked);
     await accepted.acceptChanges();
     expect(await notesOf((await accepted.toBuffer()).buffer)).toBe(clean);
+  });
+
+  it.each([
+    ['a notes part with an unusual name', async (source: Buffer) => {
+      const zip = await DocxZip.load(source);
+      const rels = 'word/_rels/document.xml.rels', types = '[Content_Types].xml';
+      zip.writeText('word/en.xml', await zip.readText(ENDNOTES));
+      zip.writeText(rels, (await zip.readText(rels)).replace('Target="endnotes.xml"', 'Target="en.xml"'));
+      zip.writeText(types, (await zip.readText(types)).replace('/word/endnotes.xml', '/word/en.xml'));
+      return zip.toBuffer();
+    }, 'word/en.xml'],
+    ['a reference whose id is written with a zero', async (source: Buffer) => {
+      const zip = await DocxZip.load(source);
+      zip.writeText('word/document.xml', (await zip.readText('word/document.xml')).replace('endnoteReference w:id="2"', 'endnoteReference w:id="02"'));
+      return zip.toBuffer();
+    }, ENDNOTES],
+  ])('compile removes the note of %s', async (_name, change, part) => {
+    const source = await change(await build(paragraph('First', 1) + paragraph('Doomed', 2), ALL));
+    const imported = await importDocxToMarkdoc(source);
+    const result = await compileMarkdoc(imported.anchoredSource, deleteDoomed(imported.markdoc));
+    expect(result.certificate.deliveryReady).toBe(true);
+    expect(await (await DocxZip.load(result.clean)).readText(part)).not.toContain('secret note');
   });
 
   it.each([

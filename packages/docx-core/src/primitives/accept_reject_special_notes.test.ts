@@ -226,6 +226,16 @@ describe.each(['footnote', 'endnote'] as const)('a direct edit removes a %s with
     expect(await left(doc)).toEqual(['2', '4']);
   });
 
+  test.each([
+    ['deleteTableColumn', (doc: DocxDocument) => { doc.deleteTableColumn({ anchorParagraphId: idOf(doc, 'Row'), columnIndex: 0 }); }, ['2']],
+    ['absorbTableCell', (doc: DocxDocument) => { doc.absorbTableCell({ anchorParagraphId: idOf(doc, 'Row'), absorbSide: 'right' }); }, ['2', '4']],
+  ])('%s removes the notes of the cells it removes', async (_name, edit, kept) => {
+    const row = (text: string, id: number) => `<w:tr>${cell(p(text, ref(id)))}${cell(p('x'))}</w:tr>`;
+    const doc = await open(`<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid>${row('Kept', 4)}${row('Row', 3)}</w:tbl>${p('End')}`);
+    edit(doc);
+    expect(await left(doc)).toEqual(kept);
+  });
+
   test('a fork and its original keep their own notes', async () => {
     const doc = await open();
     const fork = doc.fork();
@@ -234,11 +244,53 @@ describe.each(['footnote', 'endnote'] as const)('a direct edit removes a %s with
     expect(await left(fork)).toEqual(['2', '4']);
   });
 
+  test('a note cited again in the same paragraph stays until both references go', async () => {
+    const doc = await open(`<w:p><w:r><w:t>Alpha</w:t></w:r>${ref(3)}<w:r><w:t> Bravo</w:t></w:r>${ref(3)}<w:r><w:t> Charlie</w:t></w:r></w:p>`);
+    doc.replaceText({ targetParagraphId: idOf(doc, 'Alpha'), findText: 'Alpha Bravo', replaceText: 'X' });
+    expect(await left(doc)).toEqual(['2', '3', '4']);
+    doc.replaceText({ targetParagraphId: idOf(doc, 'X'), findText: 'X Charlie', replaceText: 'Y' });
+    expect(await left(doc)).toEqual(['2', '4']);
+  });
+
   test('a refused edit removes no note', async () => {
     const doc = await open();
     expect(() => doc.deleteParagraphs({ targetParagraphIds: [idOf(doc, 'Doomed'), 'missing'] })).toThrow();
     expect(await left(doc)).toEqual(['2', '3', '4']);
   });
+});
+
+test('a damaged endnotes part refuses the edit and leaves the paragraph (#2185)', async () => {
+  const zip = await DocxZip.load(await buildPackage('<w:p><w:r><w:t>Doomed</w:t></w:r><w:r><w:endnoteReference w:id="2"/></w:r></w:p><w:p><w:r><w:t>Plain</w:t></w:r></w:p><w:p/>'));
+  zip.writeText('word/endnotes.xml', '<w:endnotes');
+  const doc = await DocxDocument.load(await zip.toBuffer());
+  doc.insertParagraphBookmarks('t');
+  const [doomed, plain] = doc.getParagraphs().map((p) => getParagraphBookmarkId(p)!);
+  expect(() => doc.deleteParagraph({ targetParagraphId: doomed! })).toThrow(/endnotes\.xml/);
+  doc.deleteParagraph({ targetParagraphId: plain! });
+  expect(doc.getParagraphs().map((p) => getParagraphText(p))).toEqual(['Doomed', '']);
+});
+
+test('an edit of a footnote that was not awaited does not bring back a removed note (#2185)', async () => {
+  const doc = await DocxDocument.load(await buildDocxFromBodyXml('<w:p><w:r><w:t>Stays</w:t></w:r></w:p><w:p><w:r><w:t>Doomed</w:t></w:r></w:p>'));
+  doc.insertParagraphBookmarks('t');
+  const [stays, doomed] = doc.getParagraphs().map((p) => getParagraphBookmarkId(p)!);
+  const { noteId } = await doc.addFootnote({ paragraphId: stays!, text: 'first words' });
+  await doc.addFootnote({ paragraphId: doomed!, text: 'secret' });
+  const part = { kind: 'footnote', noteId } as const;
+  await doc.insertParagraphBookmarks('t', part);
+  const targetParagraphId = (await doc.getPartParagraphs(part))[0]!.id!;
+  for (const wait of [0, 1, 2, 3, 5]) {
+    const fork = doc.fork();
+    const pending = fork.replaceText({ part, targetParagraphId, findText: 'first', replaceText: 'other' });
+    for (let i = 0; i < wait; i += 1) await Promise.resolve();
+    fork.deleteParagraph({ targetParagraphId: doomed! });
+    await pending;
+    const notes = (await fork.getFootnotes()).map((note) => note.text).join();
+    expect(notes).toContain('other words');
+    expect(notes).not.toContain('secret');
+    const saved = await DocxZip.load((await fork.toBuffer()).buffer);
+    expect(await saved.readText('word/footnotes.xml')).not.toContain('secret');
+  }
 });
 
 test('a footnote added in the session goes with its reference, and getFootnotes no longer returns it (#2185)', async () => {
