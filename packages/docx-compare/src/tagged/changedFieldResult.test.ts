@@ -108,7 +108,6 @@ describe('a field whose result keeps no word is replaced whole', () => {
   test.each([
     ['a clause number', REF, '9.1.3', '7.1.3'],
     ['a clause number that ends in the same bracket', REF, '4(a)', '5(a)'],
-    ['a page number in running text', ' PAGEREF _Ref1 \\h ', '9', '10'],
     ['a sequence number', ' SEQ Table \\* ARABIC ', '2', '3'],
     ['a property', ' DOCPROPERTY Client ', 'Acme', 'Bolt'],
     ['a merge field', ' MERGEFIELD Name ', 'Old Name', 'New Person'],
@@ -249,11 +248,23 @@ describe('a field is not replaced whole', () => {
     expect(shape(xml)).toBe('{TOC \\h|\n[-Terms-][+Notices+] {PAGEREF _Toc1 \\h|[-3-][+10+]}\n}');
   });
 
+  // Word was measured keeping a changed page number inside the field (#854). It changes without an edit.
+  test.each([' PAGEREF _Ref1 \\h ', ' NUMPAGES ', ' PAGE '])('when it is a page number:%s', async (code) => {
+    const { xml } = await compare(clause(completeField(code, '9')), clause(completeField(code, '10')));
+    expect(shape(xml)).toBe(`Clause {${code.trim()}|[-9-][+10+]} applies.`);
+  });
+
+  test.each([' PAGE ', 'PAGE'])('when the result of a cross-reference holds a page number, and only that changes: "%s"', async (code) => {
+    const outer = (number: string) => clause(fieldOver(REF, completeField(code, number)));
+    const { xml } = await compare(outer('9'), outer('10'));
+    expect(shape(xml)).toBe(`Clause {${REF.trim()}|{PAGE|[-9-][+10+]}} applies.`);
+  });
+
   test('but the page number in an ordinary paragraph is compared, also beside a text box with a contents entry', async () => {
-    const outer = (number: string) => p(text('See page ') + completeField(' PAGEREF _Ref1 \\h ', number)
+    const outer = (number: string) => p(`<w:hyperlink w:anchor="_Ref1">${text('See page ') + completeField(' PAGEREF _Ref1 \\h ', number)}</w:hyperlink>`
       + textBox(p(text('Terms'), 'TOC1')).replace(/^<w:p>|<\/w:p>$/gu, ''));
     const { xml } = await compare(outer('9'), outer('10'));
-    expect(shape(xml)).toContain('See page [-{PAGEREF _Ref1 \\h|9}-][+{PAGEREF _Ref1 \\h|10}+]');
+    expect(shape(xml)).toContain('See page {PAGEREF _Ref1 \\h|[-9-][+10+]}');
   });
 
   test('when a bookmark stands in its result', async () => {

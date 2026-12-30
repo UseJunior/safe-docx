@@ -49,6 +49,7 @@ import type { FormattingMode } from './formatting_tags.js';
 import { parseStylesXml, parseThemeXml, type StylesModel } from './styles.js';
 import { parseNumberingXml, type NumberingModel } from './numbering.js';
 import { resolveParagraphNumbering } from './paragraph_list_numbering.js';
+import { removeEmptyParagraphMarkProperties } from './paragraph_merge_formatting.js';
 import {
   getDirectParagraphNumbering,
   setDirectParagraphNumbering,
@@ -1692,6 +1693,12 @@ export class DocxDocument {
       for (const pPrChange of getDirectChildrenByName(pPr, 'pPrChange')) {
         pPr.removeChild(pPrChange);
       }
+      // CT_NumPr can record tracked numbering too.
+      for (const numPr of getDirectChildrenByName(pPr, 'numPr')) {
+        for (const name of ['numberingChange', 'ins']) {
+          for (const change of getDirectChildrenByName(numPr, name)) numPr.removeChild(change);
+        }
+      }
 
       const rPr = getDirectChildrenByName(pPr, W.rPr)[0];
       if (!rPr) return;
@@ -1710,6 +1717,7 @@ export class DocxDocument {
           rPr.removeChild(element);
         }
       }
+      removeEmptyParagraphMarkProperties(paragraph);
     }
 
     function getInsertionRefNode(): Node | null {
@@ -1776,9 +1784,10 @@ export class DocxDocument {
       const newRun = cloneRunFormattingOnly(templateRun);
       appendTextToRun(newRun, paraText);
 
+      // The source's pending changes are its own, whoever made them (#2065).
+      clearRunPropertyRevisionMarkup(newRun);
+      clearParagraphPropertyRevisionMarkup(newP);
       if (ctx) {
-        clearRunPropertyRevisionMarkup(newRun);
-        clearParagraphPropertyRevisionMarkup(newP);
         addParagraphInsertionMarker(newP, ctx);
         const insertion = createRevisionContainer(doc, 'ins', ctx);
         insertion.appendChild(newRun);
