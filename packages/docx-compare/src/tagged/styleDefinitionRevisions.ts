@@ -39,7 +39,7 @@ export async function mainStoryRelatedPartPath(archive: DocxArchive, relationshi
 }
 
 /** The styles part the main story's relationships name, or undefined. */
-async function stylesPartPath(archive: DocxArchive): Promise<string | undefined> {
+export async function stylesPartPath(archive: DocxArchive): Promise<string | undefined> {
   return mainStoryRelatedPartPath(archive, STYLES_RELATIONSHIP_TYPE);
 }
 

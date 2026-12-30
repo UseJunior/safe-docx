@@ -30,7 +30,7 @@ export interface ComparisonLimits {
 }
 
 export interface CompareOptions {
-  /** Fail closed on accept/reject projection mismatch when enabled. Default false. */
+  /** Refuse a redline whose Accept All or Reject All differs from its document in a way `unrepresentedChanges` does not name in full. Default false. */
   revisionFidelity?: boolean;
   /**
    * Input admission limits. Each input is checked once before parsing;
@@ -288,6 +288,8 @@ export interface UnrepresentedContentControlChange {
    * of a removed one) leaves it empty, holding one empty paragraph.
    */
   element: 'sdtPr' | 'sdtEndPr' | 'customXmlPr' | 'sdt' | 'customXml';
+  /** The properties that differ, by qualified name such as `w:rPr` or `w:alias`, when a control's `w:sdtPr` changed (#2160). */
+  properties?: string[];
   /** `w:id`, `w:tag` and `w:alias` from the control's `w:sdtPr` (revised side first), when present. */
   id?: string;
   tag?: string;
