@@ -345,17 +345,14 @@ describe('changes the redline still does not carry stay listed', () => {
     // redline does not reproduce the original there.
     expect(await shownPages(result.document, rejectAllChanges)).not.toEqual(await shownPages(original));
     expect(result.unrepresentedChanges).toEqual([
-      { scope: 'header', kind: 'removed', sectionIndex: 0, role: 'default' },
+      { scope: 'header', kind: 'removed', sectionIndex: 0, role: 'default', wording: { original: 'Header A', revised: '' } },
     ]);
   });
 
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32
   // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
   // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
-  test('a changed footer field stays listed when a represented break deletion shifts the indexes', async () => {
-    // Header/footer stories are redlined only when their field scaffold is
-    // unchanged, so a PAGE -> NUMPAGES footer field keeps the revised footer
-    // live and unredlined (#1432).
+  test('a changed footer field is tracked when a represented break deletion shifts the indexes', async () => {
     const field = (instruction: string): string =>
       `<w:p><w:r><w:t xml:space="preserve">Page </w:t></w:r><w:fldSimple w:instr=" ${instruction} "><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p>`;
     const footer = (instruction: string): Part =>
@@ -373,10 +370,12 @@ describe('changes the redline still does not carry stay listed', () => {
 
     const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
-    expect(result.unrepresentedChanges).toEqual(expect.arrayContaining([
-      expect.objectContaining({ scope: 'footer' }),
-    ]));
-    expect((result.unrepresentedChanges ?? []).filter((change) => change.scope === 'section')).toEqual([]);
+    expect(result.unrepresentedChanges).toBeUndefined();
+    const footerXml = (await (await DocxArchive.load(result.document)).getFile('word/footer1.xml'))!;
+    const instruction = (xml: string): string => Array.from(parseXml(xml).getElementsByTagName('w:instrText'))
+      .map((node) => node.textContent ?? '').join('').trim();
+    expect(instruction(acceptAllChanges(footerXml))).toBe('NUMPAGES');
+    expect(instruction(rejectAllChanges(footerXml))).toBe('PAGE');
   });
 
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.32

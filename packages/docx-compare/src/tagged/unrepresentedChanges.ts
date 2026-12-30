@@ -30,6 +30,7 @@ import {
 import { createResolvedStoryReader, type ResolvedStoryReader } from './storyRelationshipIdentity.js';
 import { PayloadFingerprints, removePictureReferences } from './picturePayload.js';
 import { canonicalNode } from './opaquePassthrough.js';
+import { withFieldsInOneForm } from './fieldForms.js';
 import { rethrowIfAborting } from '../errors.js';
 import { MC_NAMESPACE } from '../markupCompatibility.js';
 import {
@@ -678,7 +679,7 @@ async function packageProjectionView(
           if (xml === null) return ABSENT_STORY;
           const projected = project(xml);
           // An unresolvable reference gets an identity nothing else has.
-          const resolved = (await readStory(source.archive, path, normalizedStoryXml(projected)))?.semantic
+          const resolved = (await readStory(source.archive, path, normalizedStoryXml(withFieldsInOneForm(projected))))?.semantic
             ?? `unresolved:${label}:${path}`;
           return { absent: false, identity: resolved, formatting };
         })();

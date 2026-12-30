@@ -36,14 +36,19 @@ import { parseXml } from '../primitives/xml.js';
 import { readZipText } from '../primitives/zip.js';
 import { resolveSoffice } from './libreoffice-oracle.js';
 import { withSofficeLock } from './soffice-lock.js';
+import { stopAtLimit } from './stop-at-limit.js';
 
 const execFileAsync = promisify(execFile);
+
+const CONVERT_LIMIT_MS = 45_000;
 
 export type ConvertDiagnostics = {
   /** Process exit code, or null when the run was terminated by a signal. */
   readonly exitCode: number | null;
-  /** Terminating signal, when the run was killed (the 45s timeout ⇒ SIGKILL). */
+  /** Terminating signal, when a signal ended the run. */
   readonly signal: string | null;
+  /** The run reached its time limit. It did not finish, whatever its exit code says. */
+  readonly limitReached: boolean;
   /** Captured soffice stderr (falling back to stdout), kept on every path. */
   readonly output: string;
 };
@@ -75,9 +80,11 @@ export class ConvertProbeError extends Error {
 
   constructor(message: string, diagnostics: ConvertDiagnostics) {
     const status =
-      diagnostics.signal !== null
-        ? `killed by ${diagnostics.signal}`
-        : `exit ${diagnostics.exitCode ?? 'unknown'}`;
+      diagnostics.limitReached
+        ? `stopped at the ${CONVERT_LIMIT_MS / 1000} s limit`
+        : diagnostics.signal !== null
+          ? `killed by ${diagnostics.signal}`
+          : `exit ${diagnostics.exitCode ?? 'unknown'}`;
     super(
       `${message}\nsoffice status: ${status}\nsoffice output:\n` +
         `${diagnostics.output.trim() || '(no output)'}`,
@@ -119,11 +126,15 @@ async function runConvert(
     // lock wraps the whole launch so a lock timeout surfaces as its own error, never as a
     // converter failure.
     const diagnostics = await withSofficeLock(soffice, async (): Promise<ConvertDiagnostics> => {
+      // `killSignal` is for output above `maxBuffer`; `stopAtLimit` handles the time limit.
+      const running = execFileAsync(soffice, args, { killSignal: 'SIGKILL', maxBuffer: 8 * 1024 * 1024 });
+      const limit = stopAtLimit(running.child, CONVERT_LIMIT_MS);
       try {
-        const r = await execFileAsync(soffice, args, { timeout: 45_000, killSignal: 'SIGKILL', maxBuffer: 8 * 1024 * 1024 });
+        const r = await running;
         return {
           exitCode: 0,
           signal: null,
+          limitReached: limit.reached(),
           output: String(r.stderr ?? '') || String(r.stdout ?? ''),
         };
       } catch (err) {
@@ -141,8 +152,11 @@ async function runConvert(
           // still rejects because exitCode !== 0.
           exitCode: typeof e.code === 'number' ? e.code : null,
           signal: typeof e.signal === 'string' ? e.signal : null,
+          limitReached: limit.reached(),
           output: String(e.stderr ?? e.stdout ?? e.message ?? ''),
         };
+      } finally {
+        limit.clear();
       }
     });
 
@@ -152,7 +166,7 @@ async function runConvert(
     // this way (observed: exit 0 with "Error: source file could not be
     // loaded" on stderr and no output at all), which is why the file checks
     // below remain and are not replaced by the status check.
-    if (diagnostics.exitCode !== 0 || diagnostics.signal !== null) {
+    if (diagnostics.exitCode !== 0 || diagnostics.signal !== null || diagnostics.limitReached) {
       throw new ConvertProbeError(
         `LibreOffice failed while converting the generated package to ${outExt}.`,
         diagnostics,

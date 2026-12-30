@@ -243,19 +243,17 @@ describe('a listed header/footer slot beside a tracked one (#1391)', { timeout: 
     const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
     expect(trackedText(await partXml(result.document, HEADER))).toEqual({ deleted: 'Draft', inserted: 'Final' });
-    expect(result.unrepresentedChanges).toEqual([
-      { scope: 'footer', kind: 'changed', sectionIndex: 0, role: 'default' },
-    ]);
-    await assertProjections(original, revised, result.document, { represented: [HEADER], listed: [FOOTER] });
+    expect(result.unrepresentedChanges).toBeUndefined();
+    await assertProjections(original, revised, result.document, { represented: [HEADER, FOOTER], listed: [] });
   });
 
   // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
   // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
-  test('tracks a header edit beside a listed footer whose logo was removed, leaving it blank', async () => {
+  test('tracks a header edit beside a footer whose logo was removed, leaving it blank', async () => {
     // The revised footer still has its reference, but its only paragraph
-    // shows nothing, so the listed slot's pages read as blank in the output.
+    // shows nothing, so its pages read as blank after Accept All.
     const original = await storyPackage({ header: paragraph(run('Draft')), footer: paragraph(logo()) });
     const revised = await storyPackage({
         header: paragraph(run('Final')),
@@ -264,10 +262,8 @@ describe('a listed header/footer slot beside a tracked one (#1391)', { timeout: 
     const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
     expect(trackedText(await partXml(result.document, HEADER))).toEqual({ deleted: 'Draft', inserted: 'Final' });
-    expect(result.unrepresentedChanges).toEqual([
-      { scope: 'footer', kind: 'changed', sectionIndex: 0, role: 'default' },
-    ]);
-    await assertProjections(original, revised, result.document, { represented: [HEADER], listed: [FOOTER] });
+    expect(result.unrepresentedChanges).toBeUndefined();
+    await assertProjections(original, revised, result.document, { represented: [HEADER, FOOTER], listed: [] });
   });
 
   // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
@@ -291,16 +287,14 @@ describe('a listed header/footer slot beside a tracked one (#1391)', { timeout: 
   // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
-  test('tracks a header edit beside a footer edit and logo resize carried as listed', async () => {
+  test('tracks a header edit beside a footer edit and logo resize', async () => {
     const original = await storyPackage({ header: paragraph(run('Draft')), footer: paragraph(run('Page') + logo()) });
     const revised = await storyPackage({ header: paragraph(run('Final')), footer: paragraph(run('Folio') + logo('1828800')) });
     const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
     expect(trackedText(await partXml(result.document, HEADER))).toEqual({ deleted: 'Draft', inserted: 'Final' });
-    expect(result.unrepresentedChanges).toEqual([
-      { scope: 'footer', kind: 'changed', sectionIndex: 0, role: 'default' },
-    ]);
-    await assertProjections(original, revised, result.document, { represented: [HEADER], listed: [FOOTER] });
+    expect(result.unrepresentedChanges).toBeUndefined();
+    await assertProjections(original, revised, result.document, { represented: [HEADER, FOOTER], listed: [] });
   });
 
   // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
@@ -313,10 +307,8 @@ describe('a listed header/footer slot beside a tracked one (#1391)', { timeout: 
     const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
     expect(trackedText(await partXml(result.document, FOOTER))).toEqual({ deleted: 'Old', inserted: 'New' });
-    expect(result.unrepresentedChanges).toContainEqual(
-      { scope: 'header', kind: 'changed', sectionIndex: 0, role: 'default' },
-    );
-    await assertProjections(original, revised, result.document, { represented: [FOOTER], listed: [HEADER] });
+    expect(result.unrepresentedChanges).toBeUndefined();
+    await assertProjections(original, revised, result.document, { represented: [HEADER, FOOTER], listed: [] });
   });
 
   // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
@@ -329,16 +321,14 @@ describe('a listed header/footer slot beside a tracked one (#1391)', { timeout: 
     const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
 
     expect(trackedText(await partXml(result.document, FOOTER))).toEqual({ deleted: 'Old', inserted: 'New' });
-    expect(result.unrepresentedChanges).toHaveLength(2);
-    expect(result.unrepresentedChanges).toEqual(expect.arrayContaining([
-      { scope: 'header', kind: 'changed', sectionIndex: 0, role: 'default' },
+    expect(result.unrepresentedChanges).toEqual([
       expect.objectContaining({ scope: 'drawing', drawing: expect.objectContaining({ partPath: FOOTER }) }),
-    ]));
+    ]);
     {
       const output = await partXml(result.document, HEADER);
-      const revisedView = storyView(await partXml(revised, HEADER));
-      expect(storyView(rejectAllChanges(output))).toEqual(revisedView);
-      expect(storyView(await docxCorePart(result.document, 'reject', HEADER))).toEqual(revisedView);
+      const originalView = storyView(await partXml(original, HEADER));
+      expect(storyView(rejectAllChanges(output))).toEqual(originalView);
+      expect(storyView(await docxCorePart(result.document, 'reject', HEADER))).toEqual(originalView);
       await assertSchema(result.document);
     }
   });
@@ -347,16 +337,20 @@ describe('a listed header/footer slot beside a tracked one (#1391)', { timeout: 
 describe('the package projection check excludes only listed, uncompared slots (#1391)', {
   timeout: LOAD_SENSITIVE_TIMEOUT_MS,
 }, () => {
-  const fixture = async () => {
-    const original = await storyPackage({ header: paragraph(run('Draft')), footer: paragraph(logo()) });
-    const revised = await storyPackage({ header: paragraph(run('Final')), footer: paragraph(logo('1828800')) });
-    const { document, unrepresentedChanges } = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
-    return { original, revised, document, changes: unrepresentedChanges ?? [] };
-  };
   const withPart = async (buffer: Buffer, partPath: string, xml: string): Promise<Buffer> => {
     const archive = await DocxArchive.load(buffer);
     archive.setFile(partPath, xml);
     return archive.save();
+  };
+  // Comparison tracks this footer now (#2124), so the revised one is put back
+  // to stand for a footer that was left as it is and listed.
+  const fixture = async () => {
+    const original = await storyPackage({ header: paragraph(run('Draft')), footer: paragraph(logo()) });
+    const revised = await storyPackage({ header: paragraph(run('Final')), footer: paragraph(logo('1828800')) });
+    const { document: tracked } = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
+    const document = await withPart(tracked, FOOTER, await partXml(revised, FOOTER));
+    const changes = [{ scope: 'footer', kind: 'changed', sectionIndex: 0, role: 'default' }] as const;
+    return { original, revised, document, changes };
   };
   const comparedPartPaths = new Set([HEADER]);
 
