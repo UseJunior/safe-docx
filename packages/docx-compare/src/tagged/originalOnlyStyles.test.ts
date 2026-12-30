@@ -348,4 +348,40 @@ describe('a numbered style that only the original defines', () => {
       await build(kept + styled('Other', run('Added')) + end, NORMAL + listed('Other', 1), linked('Other')));
     expect(valueIn((await listOf(result.document)).instance, 'pStyle')).toEqual(['Recital']);
   });
+
+  test('has a copy of the list when the revised list links the level of a style based on it to another style', async () => {
+    const base = listed('Base', 1);
+    const sub = style('paragraph', 'Sub', 'Sub', '<w:basedOn w:val="Base"/><w:pPr><w:numPr><w:ilvl w:val="1"/></w:numPr></w:pPr>');
+    const { result, numberingXml } = await compareLists(
+      await build(kept + styled('Sub', run('Deleted')) + end, NORMAL + base + sub, lists(level(0, '%1.', 'Base') + level(1, '%1.%2', 'Sub'))),
+      await build(kept + end, NORMAL + style('paragraph', 'Other', 'Other'), lists(level(0, '%1.') + level(1, '%1.%2', 'Other'))));
+    expect(valueIn((await definition(result.document, 'Base'))[0]!, 'numId')).toEqual(['2']);
+    expect(valueIn(numberingXml, 'pStyle')).toEqual(['Other', 'Base', 'Sub']);
+  });
+
+  test('is counted with the paragraphs that stay when another paragraph of the style has a list of its own', async () => {
+    const other = abstractNum(1, '0000BBBB', level(0, '%1)') + level(1, '%2)'));
+    const document = (text: string, body: string, styles: string) => build(styled('Clause', run('Kept clause')) + body + end, styles,
+      { numbering: abstractNum(0, '0000AAAA', level(0, '%1.') + level(1, text)) + other + num(1, 0) + num(2, 1) });
+    const own = p(`<w:pPr><w:pStyle w:val="Recital"/><w:numPr><w:ilvl w:val="1"/><w:numId w:val="2"/></w:numPr></w:pPr>${run('Own list')}`);
+    await compareLists(
+      await document('%2)', styled('Recital', run('Deleted recital')) + own, clause + listed('Recital', 1)), await document('Other %2', '', clause));
+  });
+
+  test('is counted with the paragraphs around it when the documents write the same start in two ways', async () => {
+    const around = (inner: string) => styled('Clause', run('Before')) + inner + styled('Clause', run('After')) + end;
+    const original = await build(around(styled('Recital', run('Deleted recital'))), clause + listed('Recital', 1), lists(level(0, '%1.'), restart(5)));
+    const revised = await build(around(''), clause, lists(level(0, '%1.').replace('<w:start w:val="1"/>', '<w:start w:val="5"/>')));
+    const { result } = await compareLists(original, revised);
+    expect(await numbered(result.document, rejectAllChanges)).toEqual(['5. Before', '6. Deleted recital', '7. After', 'End.']);
+  });
+
+  // `computeParagraphListLabels` does not apply a replaced level, so this reads the instance.
+  test('has an instance of its own when only the revised instance replaces the level text', async () => {
+    const { result } = await compareLists(
+      await build(kept + styled('Recital', run('First recital')) + end, NORMAL + listed('Recital', 1), lists(level(0, '%1.'))),
+      await build(kept + end, NORMAL, lists(level(0, '%1.'), `<w:lvlOverride w:ilvl="0">${level(0, '(%1)')}</w:lvlOverride>`)));
+    const { instance, bound } = await listOf(result.document);
+    expect([valueIn(instance, 'lvlText'), valueIn(bound, 'lvlText')]).toEqual([[], ['%1.']]);
+  });
 });

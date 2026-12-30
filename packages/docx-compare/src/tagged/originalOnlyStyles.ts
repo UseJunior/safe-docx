@@ -50,18 +50,18 @@ function* inheritance(styles: ReadonlyMap<string, Element>, style: Element): Gen
 const numberingOf = (styles: ReadonlyMap<string, Element>, style: Element, name: string): string | undefined => [...inheritance(styles, style)]
   .map((base) => wChild(wChild(wChild(base, 'pPr'), 'numPr'), name)).flatMap((found) => (found ? [valueOf(found)] : []))[0];
 
-/** The elements that decide which number a paragraph shows. */
-const NUMBER_ELEMENTS = ['start', 'numFmt', 'lvlRestart', 'isLgl', 'lvlText'];
+/** The elements that decide which number a paragraph shows, with the start. */
+const NUMBER_ELEMENTS = ['numFmt', 'lvlRestart', 'isLgl', 'lvlText'];
 
 /** What a level of `definition` shows in the instance `num`, which can replace the level or its start, and the style it is linked to. */
 function levelIn(num: Element, definition: Element, ilvl: string): { numbers: string; link: string | undefined } {
   const override = keyed(num, 'lvlOverride', 'ilvl').get(ilvl);
   const level = wChild(override, 'lvl') ?? keyed(definition, 'lvl', 'ilvl').get(ilvl);
-  const numbers = level ? NUMBER_ELEMENTS.flatMap((name) => elementsOf(level, name)) : [];
+  const valueIn = (owner: Element | null | undefined, name: string) => (owner ? childValue(owner, name) : undefined);
+  const numbers = (level ? NUMBER_ELEMENTS.flatMap((name) => elementsOf(level, name)) : [])
+    .map((element) => `${element.localName} ${valueOf(element)} ${element.getAttributeNS(W, 'format')}`);
   return {
-    numbers: [...numbers, ...(override ? elementsOf(override, 'startOverride') : [])]
-      .map((element) => `${element.localName} ${valueOf(element)} ${element.getAttributeNS(W, 'format')}`).join('\n'),
-    link: level ? childValue(level, 'pStyle') : undefined,
+    numbers: [valueIn(override, 'startOverride') ?? valueIn(level, 'start'), ...numbers].join('\n'), link: valueIn(level, 'pStyle'),
   };
 }
 
@@ -116,31 +116,30 @@ class NumberingCopies {
 
   /**
    * The `w:numId` in the redline for a list that a style of the original
-   * names; `0`, for no list, when the original does not define it. `styleIds`
-   * are the style and those it is based on.
+   * names; `0`, for no list, when the original does not define it.
    *
    * A list that both documents have, with the same numbers down to the deepest
    * level in use, is used as it is, so that the paragraphs of the style are
-   * counted with the ones that stay. Word shows a style's number only if the level is linked to no other style,
-   * so where the revised list does not allow that, or shows other numbers, the
-   * original's list is copied.
+   * counted with the ones that stay. Word shows a style's number only if the
+   * level is linked to no other style, so where the revised list does not allow
+   * that, or shows other numbers, the original's list is copied.
    */
-  numIdFor(numId: string, ilvl: string, styleIds: readonly string[]): string {
+  numIdFor(numId: string): string {
     const num = this.original.nums.get(numId);
     const definitionId = this.original.definitionOf(num);
     if (!num || definitionId === undefined) return '0';
     const definition = this.original.abstracts.get(definitionId)!;
     const sharedId = this.#shared.get(definitionId);
     const shared = sharedId === undefined ? undefined : this.redline.abstracts.get(sharedId);
-    /** Whether an instance of the revised list shows the style's numbers as in the original. */
-    const fits = (instance: Element): boolean => {
-      if (!shared) return false;
-      const { link } = levelIn(instance, shared, ilvl);
-      const deepest = Math.min(8, Math.max(Number(ilvl), this.deepest.get(definitionId) ?? 0));
-      return (link === levelIn(num, definition, ilvl).link || (link === undefined && !styleIds.some((id) => this.#linked.has(id))))
-        && Array.from({ length: deepest + 1 }, (_, level) => String(level))
-          .every((level) => levelIn(instance, shared, level).numbers === levelIn(num, definition, level).numbers);
-    };
+    const levels = Array.from({ length: Math.min(8, this.deepest.get(definitionId) ?? 0) + 1 }, (_, level) => String(level));
+    /** Whether an instance of the revised list shows the numbers of the original. */
+    const fits = (instance: Element): boolean => shared !== undefined && shared !== null && levels.every((ilvl) => {
+      const [before, after] = [levelIn(num, definition, ilvl), levelIn(instance, shared, ilvl)];
+      if (before.numbers !== after.numbers || before.link === after.link) return before.numbers === after.numbers;
+      const style = this.original.styles.get(`paragraph ${before.link}`);
+      return after.link === undefined
+        && !(style && [...inheritance(this.original.styles, style)].some((base) => this.#linked.has(base.getAttributeNS(W, 'styleId') ?? '')));
+    });
     const kept = this.redline.nums.get(numId);
     if (kept && this.redline.definitionOf(kept) === sharedId && fits(kept)) return numId;
     const target = fits(num) ? sharedId! : this.#copy(`abstractNum ${definitionId}`, definition);
@@ -211,7 +210,10 @@ class NumberingCopies {
  * A copy looks as in the original, except for what it takes from a part or a
  * definition that both documents have and that differs: the document defaults,
  * a style that it is based on, or the theme. A bullet that is a picture shows
- * the text of its level instead. Nothing is copied into a revised document
+ * the text of its level instead. An instance of a list is matched by its
+ * `w:numId` and by the number it starts at, so the count can differ if the
+ * revised document renumbered an instance that starts the list again, or
+ * dropped only that restart. Nothing is copied into a revised document
  * that has no styles part.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
@@ -240,14 +242,18 @@ export async function defineOriginalOnlyStyles(
   const originalNumbering = parseXml(await original.getNumberingXml() ?? `<w:numbering xmlns:w="${W}"/>`).documentElement;
   const numberingRoot = parseXml(numberingXml ?? `<w:numbering xmlns:w="${W}"/>`).documentElement;
   const lists = new Lists(originalNumbering, originalStyles);
+  const numbered = new Map(missing.map((key) => {
+    const [numId = '', ilvl = '0'] = ['numId', 'ilvl'].map((name) => numberingOf(originalStyles, originalStyles.get(key)!, name));
+    return [key, { numId, ilvl, list: lists.definitionOf(lists.nums.get(numId)) }];
+  }));
   const deepest = new Map<string | undefined, number>();
   for (const reference of references) {
-    const key = `paragraph ${valueOf(reference)}`;
-    if (reference.localName !== 'pStyle' || !missing.includes(key)) continue;
-    const [numId, ilvl] = ['numId', 'ilvl'].map((name) => numberingOf(originalStyles, originalStyles.get(key)!, name));
-    const definitionId = lists.definitionOf(lists.nums.get(numId ?? ''));
-    const own = wChild(wChild(reference.parentNode as Element, 'numPr'), 'ilvl');
-    deepest.set(definitionId, Math.max(Number(own ? valueOf(own) : ilvl ?? 0), deepest.get(definitionId) ?? 0));
+    const style = numbered.get(`paragraph ${valueOf(reference)}`);
+    if (!style || reference.localName !== 'pStyle') continue;
+    const [numId, ilvl] = ['numId', 'ilvl'].map((name) => wChild(wChild(reference.parentNode as Element, 'numPr'), name));
+    // A paragraph with another list of its own does not use the list of its style.
+    if (numId && valueOf(numId) !== style.numId) continue;
+    deepest.set(style.list, Math.max(Number(ilvl ? valueOf(ilvl) : style.ilvl), deepest.get(style.list) ?? 0));
   }
   const numbering = new NumberingCopies(lists, new Lists(numberingRoot, styles),
     references.filter(({ localName }) => localName === 'numId').map(valueOf), deepest);
@@ -278,11 +284,8 @@ export async function defineOriginalOnlyStyles(
       // A style that the revised document defines is not linked back.
       if (!define(partner) || !copied.has(styles.get(partner)!)) remove(link);
     }
-    const styleIds = [...inheritance(originalStyles, source)].map((ancestor) => ancestor.getAttributeNS(W, 'styleId') ?? '');
     for (const numId of elementsOf(style, 'numId')) {
-      if (valueOf(numId) === '0') continue;
-      const level = childValue(numId.parentNode as Element, 'ilvl') ?? '0';
-      numId.setAttributeNS(W, 'w:val', numbering.numIdFor(valueOf(numId), level, styleIds));
+      if (valueOf(numId) !== '0') numId.setAttributeNS(W, 'w:val', numbering.numIdFor(valueOf(numId)));
     }
     return true;
   };
