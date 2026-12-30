@@ -6,7 +6,7 @@
 // osascript process it spawned. Word itself is never quit, and only documents under this run's
 // directory are ever closed.
 import { spawn, spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -72,6 +72,8 @@ export async function closeRunDocuments(runDir) {
  */
 export function createWordDriver({ runDir, cacheDir, version, refresh, timeoutSeconds, oracle, log = () => {}, osascript = runOsascript, retryDelayMs = 3000 }) {
   let seq = 0;
+  // The scripts address a document by its file name, so no other open document may have the same one.
+  const runToken = randomUUID().slice(0, 8);
   return async ({ caseId, mode, input }) => {
     const contentHash = await oracle.packageContentHash(input);
     const key = createHash('sha256').update(`${contentHash}|${mode}|${version}|${SCRIPT_VERSION}`).digest('hex');
@@ -89,7 +91,7 @@ export function createWordDriver({ runDir, cacheDir, version, refresh, timeoutSe
     let lastFailure;
     for (let attempt = 1; attempt <= 2; attempt += 1) {
       seq += 1;
-      const stem = `${String(seq).padStart(3, '0')}-${caseId}-${mode}${attempt > 1 ? `-try${attempt}` : ''}`;
+      const stem = `${String(seq).padStart(3, '0')}-${caseId}-${mode}${attempt > 1 ? `-try${attempt}` : ''}-${runToken}`;
       const inPath = path.join(runDir, `${stem}-in.docx`);
       const outPath = path.join(runDir, `${stem}-word.docx`);
       await writeFile(inPath, input);

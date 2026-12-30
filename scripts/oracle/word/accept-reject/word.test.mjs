@@ -2,7 +2,7 @@
 // Needs docx-core built (`npm run build`).
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
@@ -102,4 +102,32 @@ test('a permission failure is not retried', { skip }, async () => {
   const { word } = await driver('denied', ['denied'], calls);
   await assert.rejects(word({ caseId: 'd', mode: 'accept', input: await unresolved() }), (err) => err.kind === 'PERMISSION');
   assert.deepEqual(calls, ['apply.applescript']);
+});
+
+test('no two calls or runs give a staged document the same file name, retries included', { skip }, async () => {
+  const names = [];
+  for (const run of ['names1', 'names2']) {
+    const { word } = await driver(run, [], [], {
+      osascript: async ([script, inPath, , outPath]) => {
+        if (script.endsWith('apply.applescript')) names.push(path.basename(inPath), path.basename(outPath));
+        return { code: null, stdout: '', stderr: '', timedOut: true };
+      },
+    });
+    await assert.rejects(word({ caseId: 'same', mode: 'accept', input: await unresolved() }), (err) => err.kind === 'STALL');
+  }
+  assert.equal(names.length, 8);
+  assert.equal(new Set(names).size, 8);
+});
+
+test('the scripts act on a document only by its name', async () => {
+  const actions = [];
+  for (const name of ['apply', 'close-run']) {
+    const script = await readFile(new URL(`./applescript/${name}.applescript`, import.meta.url), 'utf8');
+    for (const line of script.split('\n')) {
+      const action = /^[^-]*?\b(?:(?:accept|reject) all revisions|save as|close)\b(?! run)(.*)$/u.exec(line);
+      if (action) actions.push(action[1].trim());
+    }
+  }
+  assert.equal(actions.length, 5);
+  for (const target of actions) assert.match(target, /^document (?:inName|docName)\b/u);
 });
