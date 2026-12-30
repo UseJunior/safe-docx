@@ -12,6 +12,14 @@
   resolved or opened again is now listed in `unrepresentedChanges` (scope
   `comment`, with the new field `resolved`) and in the warnings, because Word
   cannot track that; before, nothing said so. (#2150)
+- `insert_paragraph` and `DocxDocument.insertParagraph` no longer copy pending
+  changes from the paragraph they take the formatting from. With tracking off,
+  the new paragraph used to carry another author's deletion, move, insertion or
+  formatting change, so Accept All could treat it as deleted. With tracking on,
+  an insert beside a deleted or moved paragraph was refused. (#2065)
+- A tracked `insert_paragraph` beside a paragraph whose mark holds an empty
+  `w:rPr` works. It used to be refused with `REVISION_FIDELITY_VIOLATION`.
+  (#2063)
 
 ## 0.32.0
 
