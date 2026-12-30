@@ -104,26 +104,30 @@ test('a permission failure is not retried', { skip }, async () => {
   assert.deepEqual(calls, ['apply.applescript']);
 });
 
-test('no two runs give a staged document the same file name', { skip }, async () => {
+test('no two calls or runs give a staged document the same file name, retries included', { skip }, async () => {
   const names = [];
   for (const run of ['names1', 'names2']) {
     const { word } = await driver(run, [], [], {
       osascript: async ([script, inPath, , outPath]) => {
         if (script.endsWith('apply.applescript')) names.push(path.basename(inPath), path.basename(outPath));
-        return { code: 1, stdout: '', stderr: 'Not authorized to send Apple events to Microsoft Word. (-1743)', timedOut: false };
+        return { code: null, stdout: '', stderr: '', timedOut: true };
       },
     });
-    await assert.rejects(word({ caseId: 'same', mode: 'accept', input: await unresolved() }));
+    await assert.rejects(word({ caseId: 'same', mode: 'accept', input: await unresolved() }), (err) => err.kind === 'STALL');
   }
-  assert.equal(names.length, 4);
-  assert.equal(new Set(names).size, 4);
+  assert.equal(names.length, 8);
+  assert.equal(new Set(names).size, 8);
 });
 
-test('the scripts change and close a document by its name, never by its position', async () => {
+test('the scripts act on a document only by its name', async () => {
+  const actions = [];
   for (const name of ['apply', 'close-run']) {
     const script = await readFile(new URL(`./applescript/${name}.applescript`, import.meta.url), 'utf8');
-    const code = script.split('\n').filter((line) => !line.startsWith('--')).join('\n');
-    assert.match(code, /close document docName saving no/);
-    assert.doesNotMatch(code, /(?:close|revisions|save as) (?:document i\b|target|active document)/);
+    for (const line of script.split('\n')) {
+      const action = /^[^-]*?\b(?:(?:accept|reject) all revisions|save as|close)\b(?! run)(.*)$/u.exec(line);
+      if (action) actions.push(action[1].trim());
+    }
   }
+  assert.equal(actions.length, 5);
+  for (const target of actions) assert.match(target, /^document (?:inName|docName)\b/u);
 });
