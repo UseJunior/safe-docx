@@ -110,6 +110,15 @@ describe('extractRevisions', () => {
     // After an empty paragraph, too.
     expect(read(p(undefined, kept) + p(1) + p(undefined))).toEqual([blank(1)]);
 
+    // Before more text the breaks do not say which empty paragraph is new, and an old one must not be listed.
+    const middle = extractRevisions(makeDoc(p(undefined, kept) + p(7) + p(undefined) + p(undefined, '<w:r><w:t>Tail</w:t></w:r>')), []);
+    expect([middle.changes, middle.total_changes, middle.has_more]).toEqual([[], 0, false]);
+    const atEnd = extractRevisions(makeDoc(`${p(undefined, kept)}${p(7)}${p(undefined)}<w:sectPr/>`), [], { limit: 1 });
+    expect([atEnd.changes.length, atEnd.total_changes, atEnd.has_more]).toEqual([1, 1, false]);
+    // Nor does the format change of a new empty paragraph there become one of the words before it.
+    const change = '<w:pPr><w:jc w:val="right"/><w:pPrChange w:id="8" w:author="A"><w:pPr/></w:pPrChange></w:pPr>';
+    expect(read(`${p(1, kept)}<w:p>${change}</w:p>${p(undefined, '<w:r><w:t>Tail</w:t></w:r>')}`)).toEqual([['', '', 'FORMAT_CHANGE 8']]);
+
     // A paragraph with an insertion of its own gets no second one.
     expect(read(p(1, kept) + p(undefined, inserted(2, '')))).toEqual([blank(2)]);
     expect(read(p(1, kept) + p(undefined, inserted(2, 'New')))).toEqual([['', 'New', 'INSERTION 2']]);

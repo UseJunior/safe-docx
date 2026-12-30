@@ -257,6 +257,19 @@ function paragraphsOpenedByInsertedBreaks(p: Element): Element[] {
 }
 
 /**
+ * True iff nothing but range marks and section properties follows `p` in its
+ * story, cell or content control, or a table comes next. Only there is a new
+ * paragraph left with an untracked mark.
+ */
+function endsStoryOrPrecedesTable(p: Element): boolean {
+  for (let node = p.nextSibling; node; node = node.nextSibling) {
+    if (node.nodeType !== 1 || isW(node, 'sectPr') || RANGE_MARKUP_BLOCK_SIBLING_LOCALS.has((node as Element).localName)) continue;
+    return isW(node, 'tbl');
+  }
+  return !(p.parentNode && isW(p.parentNode, 'customXml'));
+}
+
+/**
  * Check if a paragraph is entirely deleted (all content is inside w:del).
  * Such paragraphs have no "after" state — they were fully removed.
  */
@@ -774,13 +787,19 @@ export function extractRevisions(
     });
   };
 
-  /** For each new paragraph that an inserted break before it opens, that break. */
-  const openingBreaks = new Map<Element, Element>();
+  /**
+   * The paragraphs that an inserted break before them opens, each with that
+   * break where it is the paragraph's own revision: at the end of a story or
+   * before a table. Elsewhere it may belong to an empty paragraph before.
+   */
+  const openingBreaks = new Map<Element, Element | undefined>();
 
   const visitParagraph = (p: Element): void => {
     // Paragraphs are visited in document order, so before those that they open.
     const opened = paragraphsOpenedByInsertedBreaks(p);
-    opened.forEach((next, index) => openingBreaks.set(next, insertedMark(opened[index - 1] ?? p)!));
+    const last = opened.at(-1);
+    const listed = !!last && endsStoryOrPrecedesTable(last);
+    opened.forEach((next, index) => openingBreaks.set(next, listed ? insertedMark(opened[index - 1] ?? p) : undefined));
     const openingBreak = openingBreaks.get(p);
     if (!openingBreak && !paragraphHasRevisions(p)) return;
 
@@ -790,13 +809,13 @@ export function extractRevisions(
     // Detect entirely-inserted/deleted paragraphs to avoid stale bookmark lookups.
     // When rejectChanges() removes an inserted paragraph, it relocates bookmarks
     // to adjacent paragraphs, which would give the wrong before_text.
-    const isFullyInserted = !!openingBreak || paragraphIsEntirelyInserted(p);
+    const isFullyInserted = openingBreaks.has(p) || paragraphIsEntirelyInserted(p);
     const isFullyDeleted = paragraphIsEntirelyDeleted(p);
 
     // Look up before_text in rejected clone by bookmark
     let beforeText: string;
     // An unchanged paragraph's text stands in the last paragraph opened after it.
-    const joined = holdsOnlyInsertedContent(p) ? undefined : opened.at(-1);
+    const joined = holdsOnlyInsertedContent(p) ? undefined : last;
     if (joined) {
       const rejectedP = locate('rejected', keyOf(joined));
       beforeText = rejectedP ? getParagraphText(rejectedP) : '';
