@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "recordedAt": "2026-12-30",
+  "issue": 2138,
+  "purpose": "What Microsoft Word's Accept All does with a bookmark, a comment and a permission range when a paragraph that holds one of their ends is deleted.",
+  "word": {
+    "platform": "Mac",
+    "version": "16.118.1"
+  },
+  "procedure": "Each document was made as XML, opened by npm run oracle:word:accept-reject, accepted in full and saved. The ranges were read from the saved word/document.xml. 'Gone' and its paragraph mark are one author's tracked deletion.",
+  "cases": [
+    {
+      "document": "'First'; a bookmark around 'Gone'; 'Kept'",
+      "wordAfterAcceptAll": "'First'; 'Kept'; no bookmark"
+    },
+    {
+      "document": "'First'; a bookmark and a comment around 'Gone', the comment's reference not deleted; 'Kept'",
+      "wordAfterAcceptAll": "'First'; 'Kept'; no bookmark and no comment"
+    },
+    {
+      "document": "'Kept', where a permission starts; 'Gone', last in the body, where the permission ends",
+      "wordAfterAcceptAll": "'Kept' with the whole permission, which now ends after 'Kept'; an empty last paragraph, whose mark Word never removes"
+    }
+  ]
+}
