@@ -93,6 +93,9 @@ function expectBothSides(xml: string, before: string, after: string): void {
   }
 }
 
+const compared = async (before: string, after: string): Promise<string> =>
+  part((await compare(await buildDocxFromBodyXml(before), await buildDocxFromBodyXml(after))).document);
+
 async function redline(before: string, after: string): Promise<string> {
   const [original, revised] = await Promise.all([before, after].map((body) => buildDocxFromBodyXml(body)));
   const xml = await part((await compare(original!, revised!)).document);
@@ -137,7 +140,28 @@ const cases: Array<[string, string, string, string[]]> = [
 // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
 describe('inserted paragraphs at the end of their story', () => {
   test.each(cases)('leave the last mark of the document untracked: %s', async (_name, before, after, marks) => {
-    expect(marksIn(await redline(before, after), 'w:body')).toEqual(marks);
+    const around = (alignment: string, content: string) => p('First.', jc(alignment)) + content;
+    expect(marksIn(await redline(around('left', before), around('right', after)), 'w:body')).toEqual(['First.:', ...marks]);
+  });
+
+  // Word for Mac 16.118.1 leaves the w:pPrChange of the document's last
+  // paragraph behind on Reject All if nothing before it has a tracked format
+  // change, and the original paragraph keeps the new one's style.
+  test('keep the usual form in a document where Word would not give the style back', async () => {
+    const heading = '<w:pStyle w:val="Heading1"/>';
+    const [before, after] = [p('Alpha stays here.', heading), p('Alpha stays here.', heading) + p('New.')];
+    const old = ['Alpha stays here.:', 'New.:ins'];
+    const now = ['Alpha stays here.:ins', 'New.:'];
+    expect(marksIn(await compared(before, after), 'w:body')).toEqual(old);
+    expect(marksIn(await compared(control(before), control(after)), 'w:sdtContent')).toEqual(old);
+    // The same style, or a story that is not the document's last, needs no such record.
+    expect(marksIn(await redline(before, before + p('New.', heading)), 'w:body')).toEqual(now);
+    expect(marksIn(await redline(control(before) + p('After.'), control(after) + p('After.')), 'w:sdtContent')).toEqual(now);
+    // A format change in a table cell or of a run counts, one in a text box does not.
+    const cell = (alignment: string) => table(p('Cell.', jc(alignment)), p('Two.')) + p('Between.');
+    expect(marksIn(await redline(cell('left') + before, cell('right') + after), 'w:body')).toEqual(['Between.:', ...now]);
+    const bold = (properties: string) => `<w:p><w:r>${properties}<w:t>Run text here.</w:t></w:r></w:p>`;
+    expect(marksIn(await redline(bold('') + before, bold('<w:rPr><w:b/></w:rPr>') + after), 'w:body')).toEqual(['Run text here.:', ...now]);
   });
   test.each(cases)('leave the last mark of a table cell untracked: %s', async (_name, before, after, marks) => {
     const around = (cell: string) => table(cell, p('Beta.')) + p('After.');
@@ -153,16 +177,19 @@ describe('inserted paragraphs at the end of their story', () => {
   test('give the mark of the original paragraph its own formatting back', async () => {
     const bold = '<w:rPr><w:b/></w:rPr>';
     const italic = '<w:rPr><w:i/></w:rPr>';
-    const lastMark = (xml: string) => read(xml.replaceAll('w:rPr>', 'w:markPr>')).at(-1);
-    for (const [before, after] of [
+    const lastMark = (xml: string) => read(xml.replaceAll('w:rPr>', 'w:markPr>')).at(-2);
+    for (const [content, revisedContent] of [
       [kept, kept + p('New.', bold)],
       [p('Alpha stays here.', italic), p('Alpha stays here.', italic) + p('New.') + p('Second.', bold)],
       [kept, kept + p('', bold)],
       [p('Gone entirely.'), p('Quite other.', bold)],
     ] as const) {
-      const xml = await redline(before, after);
+      // Word never resolves such a record at the end of the document, so an added paragraph has none there.
+      if (revisedContent.startsWith(content)) expect(await redline(content, revisedContent)).not.toContain('rPrChange');
+      const [before, after] = [table(p('One.'), content), table(p('One.'), revisedContent)].map((cells) => cells + p('After.'));
+      const xml = await redline(before!, after!);
       expect(parseXml(xml).getElementsByTagName('w:rPrChange')).toHaveLength(1);
-      const original = lastMark(await part(await buildDocxFromBodyXml(before)));
+      const original = lastMark(await part(await buildDocxFromBodyXml(before!)));
       for (const reject of [rejectAllChanges, core(rejectChanges)]) expect(lastMark(reject(asWord(xml)))).toBe(original);
       for (const accept of [acceptAllChanges, core(acceptChanges)]) expect(lastMark(accept(asWord(xml)))).toContain('<w:b/>');
     }
@@ -227,9 +254,6 @@ describe('the usual form stays', () => {
   ])('%s', async (_name, before, after, container, marks) => {
     expect(marksIn(await redline(before, after), container)).toEqual(marks);
   });
-
-  const compared = async (before: string, after: string) =>
-    part((await compare(await buildDocxFromBodyXml(before), await buildDocxFromBodyXml(after))).document);
 
   test('in an inserted table, whose cells have no earlier paragraph', async () => {
     const xml = await compared(kept + p('After.'), kept + table(p('New.') + p('Second.')) + p('After.'));
@@ -298,7 +322,7 @@ describe('what else reads the redline', () => {
     }
     // An empty one is listed by the break that opens it, on the paragraph that carries the break.
     for (const [properties, own] of [['', []], [jc('right'), [['', '', 'FORMAT_CHANGE']]]] as const) {
-      const xml = await redline(kept, kept + p('', properties));
+      const xml = await redline(control(kept) + p('After.'), control(kept + p('', properties)) + p('After.'));
       const changes = extractRevisions(parseXml(xml), []).changes;
       expect(changes.map(({ before_text, after_text, revisions }) => [before_text, after_text, ...revisions.map(({ type }) => type)]))
         .toEqual([['Alpha stays here.', 'Alpha stays here.', 'INSERTION'], ...own]);

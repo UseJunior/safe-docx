@@ -7,13 +7,17 @@
   text box. Neither Word nor LibreOffice can remove the last paragraph mark
   there, but the redline tracked that mark as inserted. It now tracks the
   paragraph mark before the inserted text instead, and Reject All gives the
-  original paragraph its own style, numbering, alignment and spacing back, and
-  the formatting of its paragraph mark, which text typed after it takes. If
+  original paragraph its own style, numbering, alignment and spacing back.
+  Except at the end of the document, where Word ignores it, it also gives back
+  the formatting of the paragraph mark, which text typed after it takes. If
   the new paragraphs replace the last one, the old text is struck in the same
   paragraph as the first new one. The same is done for paragraphs inserted
   directly before a table that stays, where only LibreOffice left the empty
   paragraph. If a table is inserted just before the new last paragraph, or a
-  section ends there, the redline is written as before. (#2116)
+  section ends there, the redline is written as before. So is one where the
+  document's new last paragraph has another style or alignment and nothing
+  before it has a tracked format change, because Word then does not give the
+  original paragraph its own style back. (#2116)
 - **Fix** — `extractRevisions` and the `extract_revisions` tool no longer show a
   format change of an empty new paragraph as a change of the words before it.
   (#2116)
