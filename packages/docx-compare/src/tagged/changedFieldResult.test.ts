@@ -11,6 +11,7 @@ import { describe, expect, test } from 'vitest';
 import { DocxArchive, DocxDocument, OOXML, parseXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml, completeField, fldChar, instrText, resultText } from '@usejunior/docx-core/testing';
 import { compareDocuments } from '../index.js';
+import { textBox } from '../testing/commentedDocuments.js';
 import { constructTaggedTree } from './taggedTreeConstruction.js';
 import { createPreservePlan, serializeTaggedTree } from './taggedTreeSerializer.js';
 import { buildTaggedTreePublication } from './taggedTreeShadow.js';
@@ -246,6 +247,13 @@ describe('a field is not replaced whole', () => {
   test('when it is the page number of a contents entry whose title changed too', async () => {
     const { xml } = await compare(contents('Terms ', '3'), contents('Notices ', '10'));
     expect(shape(xml)).toBe('{TOC \\h|\n[-Terms-][+Notices+] {PAGEREF _Toc1 \\h|[-3-][+10+]}\n}');
+  });
+
+  test('but the page number in an ordinary paragraph is compared, also beside a text box with a contents entry', async () => {
+    const outer = (number: string) => p(text('See page ') + completeField(' PAGEREF _Ref1 \\h ', number)
+      + textBox(p(text('Terms'), 'TOC1')).replace(/^<w:p>|<\/w:p>$/gu, ''));
+    const { xml } = await compare(outer('9'), outer('10'));
+    expect(shape(xml)).toContain('See page [-{PAGEREF _Ref1 \\h|9}-][+{PAGEREF _Ref1 \\h|10}+]');
   });
 
   test('when a bookmark stands in its result', async () => {

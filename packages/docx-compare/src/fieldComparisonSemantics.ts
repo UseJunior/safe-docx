@@ -1,6 +1,8 @@
 import {
   OOXML,
+  childElements,
   classifyFieldInstruction,
+  isW,
   parseXml,
   projectSymbolRun,
 } from '@usejunior/docx-core';
@@ -49,6 +51,13 @@ function fieldInstructionView(field: {
   return current.trim().length > 0 ? current : field.deletedInstruction.join('');
 }
 
+/** Whether the paragraph's own style is that of a contents entry. A text box in the paragraph has styles of its own. */
+export function isContentsEntry(paragraph: Element): boolean {
+  const properties = childElements(paragraph).find((child) => isW(child, 'pPr'));
+  const style = properties && childElements(properties).find((child) => isW(child, 'pStyle'));
+  return isTocParagraphStyle(style?.getAttributeNS(OOXML.W_NS, 'val'));
+}
+
 /**
  * Replace volatile TOC PAGEREF result text with its stable instruction identity.
  *
@@ -70,13 +79,7 @@ export function normalizeVolatilePagerefCachesForComparison(
   );
 
   for (const paragraph of paragraphs) {
-    const paragraphStyle = Array.from(
-      paragraph.getElementsByTagNameNS(OOXML.W_NS, 'pStyle'),
-    )[0];
-    const styleId =
-      paragraphStyle?.getAttributeNS(OOXML.W_NS, 'val') ??
-      paragraphStyle?.getAttribute('w:val');
-    if (!isTocParagraphStyle(styleId)) continue;
+    if (!isContentsEntry(paragraph)) continue;
 
     const stack: Array<{
       currentInstruction: string[];
@@ -269,13 +272,7 @@ function projectRoundTripParagraphs(
 
   for (const paragraph of paragraphs) {
     const text: string[] = [];
-    const paragraphStyle = Array.from(
-      paragraph.getElementsByTagNameNS(OOXML.W_NS, 'pStyle'),
-    )[0];
-    const styleId =
-      paragraphStyle?.getAttributeNS(OOXML.W_NS, 'val') ??
-      paragraphStyle?.getAttribute('w:val');
-    const suppressPagerefCache = isTocParagraphStyle(styleId);
+    const suppressPagerefCache = isContentsEntry(paragraph);
     const stack: Array<{
       currentInstruction: string[];
       deletedInstruction: string[];
