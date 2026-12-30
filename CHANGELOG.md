@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Fix** — accepting or rejecting changes removes an endnote when its last
+  reference goes, as it already did for a footnote. Before, a clean copy with a
+  deleted paragraph still had the text of the paragraph's endnotes in its file.
+  Word did not show it. (#2173)
 - **Fix** — Reject All no longer leaves an empty paragraph where a redline
   inserts the last paragraph of a document, table cell, header, footer, note or
   text box. Neither Word nor LibreOffice can remove the last paragraph mark
