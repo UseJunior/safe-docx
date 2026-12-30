@@ -467,7 +467,8 @@ function countModifiedParagraphs(document: Document, comparisonRevisionAttribute
     const parent = marker.parentNode as Element | null;
     if (parent?.localName !== 'rPr' || (parent.parentNode as Element | null)?.localName !== 'pPr') continue;
     const paragraph = nearestParagraph(parent);
-    if (paragraph) markRevised.add(paragraph);
+    // 'boundary': the break belongs to the inserted paragraphs after this one (#2116).
+    if (paragraph && paragraph.getAttribute(comparisonRevisionAttribute) !== 'boundary') markRevised.add(paragraph);
   }
   for (const run of Array.from(document.getElementsByTagNameNS(WORDPROCESSINGML_NAMESPACE, 'r'))) {
     if (isContentlessRun(run)) continue;
@@ -493,6 +494,8 @@ function countModifiedParagraphs(document: Document, comparisonRevisionAttribute
     const edited = value & (INSERTED | DELETED);
     if (edited === 0 || (edited === value && edited !== (INSERTED | DELETED))) continue;
     if (markRevised.has(paragraph) && !editedText.has(paragraph)) continue;
+    // A deleted and an inserted paragraph that share one break (#2116).
+    if (paragraph.getAttribute(comparisonRevisionAttribute) === 'replaced') continue;
     modified++;
   }
   return modified;

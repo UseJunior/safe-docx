@@ -132,7 +132,7 @@
     "admission.input": 2,
     "archive.clone": 2,
     "archive.load": 31,
-    "archive.loadBytes": 286511,
+    "archive.loadBytes": 286553,
     "dp.anchorPairs.anchors": 17920,
     "dp.anchorPairs.words": 6657,
     "dp.shadowTokenScore.cells": 80640,

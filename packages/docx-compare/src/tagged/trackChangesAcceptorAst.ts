@@ -277,11 +277,11 @@ export function isRangeMarkBlock(block: Element): boolean {
  * paragraph's mark is its story's last (#1664).
  */
 export function followingBlockKind(p: Element): 'paragraph' | 'table' | 'contentControl' | 'other' | 'end' {
-  const parent = parentElement(p);
-  if (!parent) return 'end';
-  const siblings = childElements(parent);
-  for (let i = siblings.indexOf(p) + 1; i > 0 && i < siblings.length; i++) {
-    const sibling = siblings[i]!;
+  // From sibling to sibling: reading all of the parent's children for each
+  // paragraph would be quadratic in a long story.
+  for (let node = p.nextSibling; node; node = node.nextSibling) {
+    if (node.nodeType !== 1) continue;
+    const sibling = node as Element;
     if (sibling.tagName === 'w:p') return 'paragraph';
     if (isRangeMarkBlock(sibling) || sibling.tagName === 'w:sectPr') continue;
     if (sibling.tagName === 'w:tbl') return 'table';

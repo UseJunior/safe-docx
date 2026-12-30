@@ -789,10 +789,12 @@ export function extractRevisions(
 
     // A paragraph that goes entirely is not looked up: its bookmarks move to a
     // paragraph beside it, which would give that one's text. Content whose own
-    // mark goes stands in the paragraph that it joins.
+    // mark goes stands in the paragraph that it joins. Where an empty paragraph
+    // stood, there can be text that joined it, which is no text of its own (#2116).
     const textIn = (which: 'accepted' | 'rejected', resolution: Resolution): string => {
-      if (goesEntirely(p, resolution)) return '';
-      const joinedRun = markRevisions(p, resolution.goes).length > 0 ? runsThatStay(p, resolution)[0] : undefined;
+      const [firstRun] = runsThatStay(p, resolution);
+      if (!firstRun || goesEntirely(p, resolution)) return '';
+      const joinedRun = markRevisions(p, resolution.goes).length > 0 ? firstRun : undefined;
       const found = joinedRun ? joinedRuns[which].get(stampOf(joinedRun)) : locate(which, key);
       return found ? getParagraphText(found) : '';
     };

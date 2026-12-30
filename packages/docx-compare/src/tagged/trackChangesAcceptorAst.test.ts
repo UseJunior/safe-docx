@@ -6,6 +6,7 @@ import {
   extractTextWithParagraphs,
   normalizeText,
   compareTexts,
+  followingBlockKind,
 } from './trackChangesAcceptorAst.js';
 import { parseDocumentXml } from './xmlToWmlElement.js';
 import { findAllByTagName, parseXml, serializeXml } from '@usejunior/docx-core';
@@ -15,6 +16,18 @@ import {
 } from '@usejunior/docx-core/testing';
 
 describe('trackChangesAcceptorAst', () => {
+  test('followingBlockKind steps over range marks and never reads all of the siblings', () => {
+    const kinds = (after: string) => {
+      const body = parseXml('<w:body xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+        `<w:p/><w:bookmarkEnd w:id="1"/><w:ins><w:bookmarkStart w:id="2"/></w:ins>${after}</w:body>`).documentElement!;
+      const first = body.firstChild as Element;
+      Object.defineProperty(body, 'childNodes', { get: () => { throw new Error('read all siblings'); } });
+      return followingBlockKind(first);
+    };
+    expect(['<w:p/>', '<w:tbl/>', '<w:sdt/>', '<w:customXml/>', '<w:sectPr/>', ''].map(kinds))
+      .toEqual(['paragraph', 'table', 'contentControl', 'other', 'end', 'end']);
+  });
+
   describe('acceptAllChanges', () => {
     test('should remove w:del elements entirely', async () => {
       let input: string;

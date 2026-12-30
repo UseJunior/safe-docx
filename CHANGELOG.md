@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- **Fix** — Reject All no longer leaves an empty paragraph where a redline
+  inserts the last paragraph of a document, table cell, header, footer, note or
+  text box. Neither Word nor LibreOffice can remove the last paragraph mark
+  there, but the redline tracked that mark as inserted. It now tracks the
+  paragraph mark before the inserted text instead, and Reject All gives the
+  original paragraph its own style, numbering, alignment and spacing back.
+  Except at the end of the document, where Word ignores it, it also gives back
+  the formatting of the paragraph mark, which a list number and text typed
+  after it take. If
+  the new paragraphs replace the last one, the old text is struck in the same
+  paragraph as the first new one. The same is done for paragraphs inserted
+  directly before a table that stays, where only LibreOffice left the empty
+  paragraph. If a table is inserted just before the new last paragraph, or a
+  section ends there, the redline is written as before. So is one where the
+  document's new last paragraph has another style, numbering, alignment or
+  spacing, because Word does not always give the original paragraph its own
+  back there. (#2116)
+- **Fix** — `extractRevisions` and the `extract_revisions` tool no longer show a
+  format change of an empty new paragraph as a change of the words before it.
+  (#2116)
 - **Fix** — a redline no longer tracks `_GoBack`, the hidden bookmark that Word
   writes where somebody last typed. If only one document had it, or it stood in
   another place, the redline had a deletion or an insertion without any text,
@@ -100,6 +120,11 @@
   with tracking on or off, as Word does. With tracking on, `replace_text` used
   to refuse it with `REVISION_FIDELITY_VIOLATION`. Rejecting the pending
   deletion still brings its text back. (#2140)
+- Saving a clean copy, or accepting or rejecting changes, keeps a footnote that
+  the text already did not refer to. Before, almost any edit removed it without
+  a warning. A footnote is removed only with its last reference. (#2002)
+- Accepting or rejecting changes now removes a footnote whose only reference was
+  in moved text that goes away, as it does for deleted text. (#1918)
 
 ## 0.32.0
 
