@@ -1311,17 +1311,17 @@ describe('Paragraph-mark revisions merge into the following paragraph (#431)', (
   });
 });
 
-describe('Reject All resolves a paragraph-mark insertion recorded in a formatting snapshot', () => {
+describe('Reject All ignores a paragraph-mark insertion recorded only in a formatting snapshot', () => {
   const body = (inner: string): string =>
     '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
     `<w:body>${inner}<w:sectPr/></w:body></w:document>`;
   const paragraphTexts = (xml: string): string[] =>
     findAllByTagName(parseDocumentXml(xml), 'w:p').map((p) => p.textContent ?? '');
 
-  test('a mark whose w:rPrChange snapshot holds w:ins merges away on Reject, as LibreOffice resolves it', async () => {
-    // The snapshot (CT_ParaRPrOriginal, ECMA-376 Part 1 § 17.13.5.30) records
-    // the mark as an insertion. Rejecting the format change restores it, and
-    // rejecting the restored insertion removes the break: no empty paragraph.
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.30
+  test('a mark whose w:rPrChange snapshot holds w:ins keeps its paragraph on Reject, as Word does', async () => {
+    // Word 16.118.1 keeps the paragraph break. LibreOffice also rejects the
+    // restored insertion, and merges (#2142).
     let rejected = '';
     rejected = rejectAllChanges(body(
       '<w:p><w:r><w:t>Alpha</w:t></w:r></w:p>' +
@@ -1330,6 +1330,6 @@ describe('Reject All resolves a paragraph-mark insertion recorded in a formattin
       '<w:ins w:id="11" w:author="C"><w:r><w:t>Added</w:t></w:r></w:ins></w:p>' +
       '<w:p><w:r><w:t>Omega</w:t></w:r></w:p>',
     ));
-    expect(paragraphTexts(rejected)).toEqual(['Alpha', 'Omega']);
+    expect(paragraphTexts(rejected)).toEqual(['Alpha', '', 'Omega']);
   });
 });

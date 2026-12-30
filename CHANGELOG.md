@@ -52,6 +52,9 @@
 - A tracked `insert_paragraph` beside a paragraph whose mark holds an empty
   `w:rPr` works. It used to be refused with `REVISION_FIDELITY_VIOLATION`.
   (#2063)
+- Comparison no longer joins a paragraph to the next on Reject All when only the
+  saved earlier formatting of its mark (`w:rPrChange`) says the mark was
+  inserted. Word keeps two paragraphs, and `docx-core` already did. (#2142)
 
 ## 0.32.0
 
