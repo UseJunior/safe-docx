@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "recordedAt": "2026-12-29",
+  "issue": 2142,
+  "purpose": "Whether Reject All in Microsoft Word joins a paragraph to the next when only the w:rPrChange snapshot of its mark says the mark was inserted or moved here.",
+  "word": {
+    "platform": "Mac",
+    "version": "16.118.1"
+  },
+  "procedure": "Each document was three paragraphs, 'Alpha', a middle one and 'Omega'. The middle mark was <w:rPr><w:b/><w:rPrChange><w:rPr>SNAPSHOT</w:rPr></w:rPrChange></w:rPr>. scripts/oracle/word/accept-reject/cli.mjs ran Word's Reject All and compared the result with docx-core and docx-compare.",
+  "cases": [
+    {
+      "snapshot": "w:ins",
+      "middleParagraph": "text without tracked changes",
+      "wordAfterRejectAll": "three paragraphs"
+    },
+    {
+      "snapshot": "w:ins",
+      "middleParagraph": "only text that Reject All removes",
+      "wordAfterRejectAll": "three paragraphs, the middle one empty"
+    },
+    {
+      "snapshot": "w:moveTo",
+      "middleParagraph": "text without tracked changes",
+      "wordAfterRejectAll": "three paragraphs"
+    }
+  ]
+}

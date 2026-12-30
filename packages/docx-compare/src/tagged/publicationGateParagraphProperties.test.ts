@@ -378,13 +378,13 @@ describe('publication gate: paragraph-property parity (#1493)', () => {
   });
 
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
-  test('a mark whose w:rPrChange snapshot records an insertion merges the same way on reject (#2059)', () => {
+  test('a mark whose w:rPrChange snapshot records an insertion keeps its paragraph on reject (#2142)', () => {
     const history = '<w:rPr><w:b/><w:rPrChange w:id="2" w:author="a" w:date="2026-01-01T00:00:00Z">' +
       '<w:rPr><w:ins w:id="3" w:author="a" w:date="2026-01-01T00:00:00Z"/></w:rPr></w:rPrChange></w:rPr>';
     const xml = `<w:document xmlns:w="${W}"><w:body>` +
       p('A', `<w:jc w:val="center"/>${history}`) + p('B', '<w:jc w:val="right"/>') + '</w:body></w:document>';
-    const survivor = parseDocumentXml(xml).getElementsByTagNameNS(W, 'p')[1]!;
-    const rejected = Array.from(parseDocumentXml(rejectAllChanges(xml)).getElementsByTagNameNS(W, 'p'));
-    expect(rejected.map((paragraph) => paragraphPropertySignature(paragraph))).toEqual([paragraphPropertySignature(survivor)]);
+    const rejected = parseDocumentXml(rejectAllChanges(xml));
+    expect(Array.from(rejected.getElementsByTagNameNS(W, 'p')).map((paragraph) => paragraph.textContent)).toEqual(['A', 'B']);
+    expect(Array.from(rejected.getElementsByTagNameNS(W, 'jc')).map((jc) => jc.getAttributeNS(W, 'val'))).toEqual(['center', 'right']);
   });
 });
