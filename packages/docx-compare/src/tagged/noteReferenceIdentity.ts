@@ -33,18 +33,29 @@ export async function canonicalizeNoteArchiveIds(archive: DocxArchive): Promise<
   }
 }
 
-/** IDs reconstructed in multiple paragraphs, rather than paired inline. */
+/**
+ * IDs reconstructed in multiple paragraphs, rather than paired inline. One
+ * paragraph counts as two when it cites a note in deleted and in other text: a
+ * replaced last paragraph does so when another one is inserted after it.
+ *
+ * @see https://github.com/UseJunior/safe-docx/issues/2183
+ */
 export function copiedParagraphNoteIds(document: Document, kind: 'footnote' | 'endnote'): Set<string> {
-  const groups = new Map<string, Set<Node | null>>();
+  const groups = new Map<string, { deleted: Set<Node | null>; other: Set<Node | null> }>();
   for (const ref of Array.from(document.getElementsByTagNameNS(W, `${kind}Reference`))) {
     const id = canonicalNoteId(ref.getAttributeNS(W, 'id') ?? '');
     if (id === undefined) continue; // The publication guard diagnoses malformed IDs.
+    let side: 'deleted' | 'other' = 'other';
     let parent = ref.parentNode;
-    while (parent && !(parent.nodeType === 1 && (parent as Element).namespaceURI === W && (parent as Element).localName === 'p')) parent = parent.parentNode;
-    if (!groups.has(id)) groups.set(id, new Set());
-    groups.get(id)!.add(parent);
+    for (; parent; parent = parent.parentNode) {
+      if (parent.nodeType !== 1 || (parent as Element).namespaceURI !== W) continue;
+      if ((parent as Element).localName === 'p') break;
+      if (['del', 'moveFrom'].includes((parent as Element).localName)) side = 'deleted';
+    }
+    if (!groups.has(id)) groups.set(id, { deleted: new Set(), other: new Set() });
+    groups.get(id)![side].add(parent);
   }
-  return new Set([...groups].filter(([, paragraphs]) => paragraphs.size > 1).map(([id]) => id));
+  return new Set([...groups].filter(([, { deleted, other }]) => deleted.size + other.size > 1).map(([id]) => id));
 }
 
 /**

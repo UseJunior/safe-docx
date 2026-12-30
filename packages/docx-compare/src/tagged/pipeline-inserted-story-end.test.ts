@@ -18,6 +18,7 @@ import { DocxArchive, extractRevisions, parseXml } from '@usejunior/docx-core';
 import { acceptChanges, buildDocxFromBodyXml, rejectChanges } from '@usejunior/docx-core/testing';
 import { compareDocuments } from '../index.js';
 import { compareWithRevisionAttribution, type RevisionAttributionRange } from '../markdoc.js';
+import { finalPackageProofFailures } from '../testing/finalPackageProof.js';
 import { buildDocxWithDefaultStoryXml, buildDocxWithNoteXml } from '../testing/ooxml-fixtures.js';
 import { acceptAllChanges, followingBlockKind, rejectAllChanges } from './trackChangesAcceptorAst.js';
 
@@ -361,4 +362,36 @@ describe('what else reads the redline', () => {
       expect(marksIn(xml.toString(), 'w:body')).toEqual(['Alpha oldnew words here.:ins', 'Zulu.:']);
     }
   });
+});
+
+describe('a replaced last paragraph with a note, and new paragraphs after it', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.14
+  // @see https://github.com/UseJunior/safe-docx/issues/2183
+  for (const kind of ['footnote', 'endnote'] as const) {
+    for (const [name, noteBefore, noteAfter] of [
+      ['the same', 'See the schedule.', 'See the schedule.'],
+      ['an edited', 'See the schedule.', 'See the annex.'],
+    ] as const) {
+      test(`cites ${name} ${kind} once in the deleted and once in the inserted text`, async () => {
+        const note = (value: string) => p(value);
+        const before = await buildDocxWithNoteXml(p('The old last words.'), kind, note(noteBefore));
+        const withNote = await buildDocxWithNoteXml(p('Payment is due.'), kind, note(noteAfter));
+        const archive = await DocxArchive.load(withNote);
+        archive.setDocumentXml((await archive.getDocumentXml()).replace('</w:p>', `</w:p>${p('New.')}${p('Second.')}`));
+        const after = await archive.save();
+
+        const result = await compare(before, after);
+        const xml = await part(result.document);
+        const cited = Array.from(parseXml(xml).getElementsByTagName(`w:${kind}Reference`)).map((reference) => ({
+          id: reference.getAttribute('w:id'),
+          change: (reference.parentNode!.parentNode as Element).tagName,
+        }));
+        expect(cited.map(({ change }) => change)).toEqual(['w:del', 'w:ins']);
+        expect(new Set(cited.map(({ id }) => id)).size).toBe(2);
+        expect(await finalPackageProofFailures(before, after, result.document, {
+          unrepresentedChanges: result.unrepresentedChanges,
+        })).toEqual([]);
+      });
+    }
+  }
 });
