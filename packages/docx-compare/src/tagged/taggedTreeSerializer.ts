@@ -36,6 +36,7 @@ import { isBlockContainer } from './blockContainer.js';
 import { holdsUnbalancedField } from './crossParagraphFields.js';
 import {
   contentPieces,
+  contentString,
   contentTokens,
   holdsOnlySelfContained,
   joinShownText,
@@ -2925,7 +2926,36 @@ function splitCrossParagraphBookmarkCounterparts(
   }
 }
 
-function emitAtomicRetargetedField(
+/**
+ * Whether two field results differ and share no word, as "9.1.3" and "7.1.3"
+ * do. Then the whole field can be replaced: the reader sees the same words
+ * struck and added. LibreOffice needs that form, because it joins a deleted
+ * and an inserted number inside one field into one untracked text. A longer
+ * result that keeps a word is still tracked inside the field, so that no
+ * unchanged word is struck.
+ */
+function resultKeepsNoWord(original: readonly WmlElement[], revised: readonly WmlElement[]): boolean {
+  // Notes, comments and pictures in a result keep their own tracking.
+  const holdsOnlyText = (run: WmlElement): boolean => runContent(run).every(({ namespaceURI, localName }) =>
+    namespaceURI === W_NS && ['t', 'instrText', 'fldChar'].includes(localName));
+  if (![...original, ...revised].every(holdsOnlyText) || contentString(original) === contentString(revised)) return false;
+  const words = (runs: readonly WmlElement[]): string[] => contentTokens(contentPieces(runs))
+    .map(({ value }) => value).filter((value) => /[\p{L}\p{N}]/u.test(value));
+  const before = new Set(words(original));
+  return !words(revised).some((word) => before.has(word));
+}
+
+/**
+ * Emit a changed field as the whole old field deleted and the whole new one
+ * inserted: when its code or field characters changed, or when its result
+ * did and keeps no word (`resultKeepsNoWord`).
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.16.18
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+ * @see https://github.com/UseJunior/safe-docx/issues/2116
+ */
+function emitAtomicChangedField(
   children: readonly TaggedNode[],
   start: number,
   plan: PreservePlan,
@@ -2940,10 +2970,26 @@ function emitAtomicRetargetedField(
   let sawSeparate = false;
   let sawEnd = false;
   let cursor = start;
+  /** Where the result starts on each side: at the run of its separator. */
+  const result = { original: 0, revised: 0 };
+  let dividedOtherwise = false;
   while (cursor < children.length) {
     const oldNode = children[cursor]!;
     const paired = oldNode.tag === 'both' ? oldNode : children[cursor + 1];
-    if (oldNode.tag !== 'both' && (oldNode.tag !== 'original' || paired?.tag !== 'revised')) break;
+    if (oldNode.tag !== 'both' && (oldNode.tag !== 'original' || paired?.tag !== 'revised')) {
+      // Code or result text that the other document divides into other runs, or lacks.
+      const run = oldNode.node;
+      const entry = plan.entries.get(oldNode);
+      const content = run.localName === 'r' ? runContent(run) : [];
+      const holdsCode = content.length > 0 && content.every(({ localName }) => localName === WML.INSTR_TEXT.localName);
+      if (cursor === start || !(holdsCode || (sawSeparate && holdsOnlySelfContained(run))) ||
+          (oldNode.tag === 'original' ? entry?.originalStack : entry?.revisedStack)?.length) break;
+      (oldNode.tag === 'original' ? originals : revised).push(run);
+      if (holdsCode) instructions[oldNode.tag].push(run.textContent ?? '');
+      dividedOtherwise = true;
+      cursor++;
+      continue;
+    }
     const oldRun = representative(oldNode, 'original');
     const newRun = representative(paired!, 'revised');
     if (
@@ -2983,6 +3029,8 @@ function emitAtomicRetargetedField(
         sawBegin = true;
       } else if (type === 'separate' && depth === 1) {
         sawSeparate = true;
+        result.original = originals.length - 1;
+        result.revised = revised.length - 1;
       } else if (type === 'end') {
         depth--;
         if (depth < 0) return undefined;
@@ -2996,10 +3044,22 @@ function emitAtomicRetargetedField(
   const oldInstruction = instructions.original.join('').trim().replace(/\s+/gu, ' ');
   const newInstruction = instructions.revised.join('').trim().replace(/\s+/gu, ' ');
   const controlsDiffer = controls.original.join('|') !== controls.revised.join('|');
-  if (!oldInstruction || !newInstruction || (oldInstruction === newInstruction && !controlsDiffer)) return undefined;
+  if (!oldInstruction || !newInstruction) return undefined;
+  const onlyResultDiffers = oldInstruction === newInstruction && !controlsDiffer;
+  if ((onlyResultDiffers || dividedOtherwise) &&
+      !resultKeepsNoWord(originals.slice(result.original), revised.slice(result.revised))) return undefined;
 
-  const oldWrapper = wrapRevision(cloneElement(originals[0]!), 'del', allocateRevision());
-  const newWrapper = wrapRevision(cloneElement(revised[0]!), 'ins', allocateRevision());
+  // The revisions of the whole field stand for the attributed edits in it.
+  const operations = { original: new Set<string>(), revised: new Set<string>() };
+  const collectOperations = (node: TaggedNode): void => {
+    if (node.tag !== 'both') for (const id of operationProvenance(node)) operations[node.tag].add(id);
+    node.children.forEach(collectOperations);
+  };
+  children.slice(start, cursor).forEach(collectOperations);
+  if (operations.original.size > 1 || operations.revised.size > 1) return undefined;
+
+  const oldWrapper = wrapRevision(cloneElement(originals[0]!), 'del', allocateRevision(), [...operations.original]);
+  const newWrapper = wrapRevision(cloneElement(revised[0]!), 'ins', allocateRevision(), [...operations.revised]);
   for (const run of originals.slice(1)) oldWrapper.appendChild(cloneElement(run));
   for (const run of revised.slice(1)) newWrapper.appendChild(cloneElement(run));
   convertDeletedText(oldWrapper);
@@ -3240,7 +3300,7 @@ function emitNode(
         index = redivided.end - 1;
         continue;
       }
-      const atomicField = emitAtomicRetargetedField(siblings, index, plan, allocateRevision);
+      const atomicField = emitAtomicChangedField(siblings, index, plan, allocateRevision);
       if (atomicField) {
         appendAll(emitted, atomicField.emitted);
         index = atomicField.end - 1;

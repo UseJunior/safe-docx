@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Fix** — a redline can be read in LibreOffice where a cross-reference shows
+  another number. LibreOffice read "Clause 9.1.3" changed to "Clause 7.1.3" as
+  "Clause 9.1.37.1.3", with no tracked change, because the old and the new
+  number stood in one field. If no word of a field's shown result stays, the
+  redline now deletes the whole old field and inserts the whole new one. The
+  same numbers are struck and added as before, and Word reads both forms
+  alike. A result that keeps a word, such as "Section 4.2" changed to
+  "Section 4.3", is still tracked inside the field, and LibreOffice still
+  joins the two numbers there. So is a field stored as one element
+  (`w:fldSimple`), or with a bookmark or a comment in its result. (#2116)
 - **Fix** — a redline uses one id for each style. Word and other editors can
   write another id for the same style, for example after a save in another
   interface language: `Sisluet1` in one document and `TOC1` in the other, both
