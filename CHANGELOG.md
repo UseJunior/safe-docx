@@ -106,6 +106,9 @@
   paragraph then go with its mark.
   `@usejunior/docx-core` no longer exports `retainLeadingParagraphFormatting`
   and `isEmptyParagraphFormattingRun`, which nothing uses any more. (#2059)
+- Comparison no longer joins a paragraph to the next on Reject All when only the
+  saved earlier formatting of its mark (`w:rPrChange`) says the mark was
+  inserted. Word keeps two paragraphs, and `docx-core` already did. (#2142)
 
 ## 0.31.0
 

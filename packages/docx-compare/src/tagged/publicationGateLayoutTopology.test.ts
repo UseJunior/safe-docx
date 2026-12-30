@@ -435,7 +435,7 @@ describe('publication gate: paragraph topology (#1027)', () => {
         expect(finalParagraphMarkResolvesAway(xml, 'accept')).toBe(true);
         expect(finalParagraphMarkResolvesAway(xml, 'reject')).toBe(false);
         const snapshot = documentXml(head + '<w:p><w:pPr><w:rPr><w:rPrChange w:id="2" w:author="A"><w:rPr><w:ins w:id="3" w:author="S"/></w:rPr></w:rPrChange></w:rPr></w:pPr></w:p>');
-        expect(finalParagraphMarkResolvesAway(snapshot, 'reject')).toBe(true);
+        expect(finalParagraphMarkResolvesAway(snapshot, 'reject')).toBe(false);
         expect(finalParagraphMarkResolvesAway(documentXml(head + tail), 'accept')).toBe(false);
       }
     },

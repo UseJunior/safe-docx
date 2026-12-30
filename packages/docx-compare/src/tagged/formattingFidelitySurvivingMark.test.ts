@@ -215,20 +215,14 @@ describe('formatting fidelity reads paragraph merges with the surviving mark (#1
 
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
   test(
-    'reads a Reject All merge driven by an inserted mark recorded in a w:rPrChange snapshot with the surviving mark',
+    'reads no Reject All merge from an inserted mark recorded only in a w:rPrChange snapshot (#2142)',
     async () => {
       const markParagraph = (text: string, markProperties: string): string =>
         `<w:p><w:pPr><w:rPr>${markProperties}</w:rPr></w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>`;
       const snapshot = `<w:rPrChange w:id="2" ${REVISION}><w:rPr><w:ins w:id="1" ${REVISION}/><w:b/></w:rPr></w:rPrChange>`;
       const candidate = await documentXmlFromBodyXml(markParagraph('A', snapshot) + markParagraph('B', '<w:i/>'));
-      const scores = await ({
-        italic: compareSourceProjectedFormattingFidelity(
-          documentXmlFromBodyXml(markParagraph('AB', '<w:i/>')), candidate, candidate).reject.score,
-        bold: compareSourceProjectedFormattingFidelity(
-          documentXmlFromBodyXml(markParagraph('AB', '<w:b/>')), candidate, candidate).reject.score,
-      });
-      expect(scores.italic).toBe(1);
-      expect(scores.bold).toBeLessThan(1);
+      const separate = documentXmlFromBodyXml(markParagraph('A', '<w:b/>') + markParagraph('B', '<w:i/>'));
+      expect(compareSourceProjectedFormattingFidelity(separate, candidate, candidate).reject.score).toBe(1);
     },
   );
 });
