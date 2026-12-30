@@ -9,6 +9,7 @@ import { DocxArchive, OOXML } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import { compareDocuments } from '../index.js';
 import { differsOnlyInWords, storyStructure } from './listedDifferences.js';
+import { describeUntrackedStoryWording } from './untrackedStoryWording.js';
 import { formatUnrepresentedChangeWarnings } from '../unrepresented-change-warnings.js';
 
 const W_NS = OOXML.W_NS;
@@ -47,7 +48,7 @@ async function sections(...footers: Footers[]): Promise<Buffer> {
 }
 
 const checked = (original: Buffer, revised: Buffer) =>
-  compareDocuments(original, revised, { author: 'Test', revisionFidelity: true });
+  compareDocuments(original, revised, { author: 'Test', revisionFidelity: true, errorDetail: 'full' });
 const REFUSED = { code: 'REVISION_FIDELITY_VIOLATION' };
 
 describe('a header or footer whose words are listed (#2160)', () => {
@@ -75,6 +76,14 @@ describe('a header or footer whose words are listed (#2160)', () => {
       .toEqual([[0, { original: '', revised: 'STAMP/1' }]]);
   });
 
+  test('a later section with an untracked footer of its own gets its own entry, although it reads the same', async () => {
+    const [original, redline] = await Promise.all([sections({}, {}), sections({ default: stamp }, { default: stamp })]);
+    const [before, after] = await Promise.all([DocxArchive.load(original), DocxArchive.load(redline)]);
+    const { changes, namedStorySlots } = await describeUntrackedStoryWording(before, after, after, []);
+    expect(changes.map(({ sectionIndex, wording }) => [sectionIndex, wording?.revised])).toEqual([[0, 'STAMP/1'], [1, 'STAMP/1']]);
+    expect(namedStorySlots).toEqual(['section[0]/footer/default', 'section[1]/footer/default']);
+  });
+
   test('an added footer that also holds a picture is refused, because the words do not name it', async () => {
     await expect(checked(
       await sections({ default: plain, history }),
@@ -95,6 +104,10 @@ describe('a header or footer whose words are listed (#2160)', () => {
       ['another field beside the words', page, story('New 1', paragraph(run('New ') + field('NUMPAGES'))), false],
       ['a whole story where the original has none', story('', '<w:p/>'), page, true],
       ['a lost story that held a field', page, story('', '<w:p/>'), false],
+      ['a bookmark that an added link leads to', story('', '<w:p/>'),
+        story('New', paragraph(`<w:hyperlink w:anchor="Terms">${run('New')}</w:hyperlink>`)), false],
+      ['an added table with its words', story('', '<w:p/>'),
+        story('New', `<w:tbl><w:tr><w:tc>${paragraph(run('New'))}</w:tc></w:tr></w:tbl>`), true],
       ['a picture', story('', '<w:p/>'), story('New', paragraph(run('New') + PICTURE)), false],
       ['the address of an added link', story('', '<w:p/>'), story('New', paragraph(run('New')), 'https://example.com/'), false],
     ] as const)('%s', (_, expected, actual, named) => {
@@ -125,28 +138,30 @@ describe('a content control whose changed properties are listed (#2160)', () => 
     const twice = (alias: string): string => control(`<w:alias w:val="${alias}"/><w:id w:val="7"/>`) +
       control('<w:alias w:val="Other"/><w:id w:val="7"/>');
     const [original, revised] = await pair(twice('Marking'), twice('Label'));
-    await expect(checked(original, revised)).rejects.toMatchObject(REFUSED);
+    await expect(checked(original, revised)).rejects.toMatchObject(
+      { ...REFUSED, failures: [expect.objectContaining({ side: 'reject', part: 'word/document.xml' })] });
   });
 
   test('a changed data binding is refused, because it decides which words Word shows', async () => {
     const bound = (path: string): string => control(
       `<w:id w:val="7"/><w:dataBinding w:xpath="${path}" w:storeItemID="{00000000-0000-0000-0000-000000000001}"/>`);
     const [original, revised] = await pair(bound('/a'), bound('/b'));
-    await expect(checked(original, revised)).rejects.toMatchObject(REFUSED);
+    await expect(checked(original, revised)).rejects.toMatchObject(
+      { ...REFUSED, failures: [expect.objectContaining({ side: 'reject', part: 'word/document.xml' })] });
   });
 });
 
 describe('footnote separators (#2160)', () => {
   const mark = (name: string): string => `<w:p><w:r><w:${name}/></w:r></w:p>`;
-  async function withNotes(reserved: string): Promise<Buffer> {
+  async function withNotes(reserved: string, name = 'footnotes'): Promise<Buffer> {
     const archive = await DocxArchive.load(await buildDocxFromBodyXml(
       paragraph(`${run('Term')}<w:r><w:footnoteReference w:id="2"/></w:r>`), [], { namespaces: { r: R_NS } }));
     archive.setFile('word/_rels/document.xml.rels',
-      `<Relationships xmlns="${PKG_NS}"><Relationship Id="rIdN" Type="${R_NS}/footnotes" Target="footnotes.xml"/></Relationships>`);
-    archive.setFile('word/footnotes.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:footnotes xmlns:w="${W_NS}">` +
+      `<Relationships xmlns="${PKG_NS}"><Relationship Id="rIdN" Type="${R_NS}/footnotes" Target="${name}.xml"/></Relationships>`);
+    archive.setFile(`word/${name}.xml`, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:footnotes xmlns:w="${W_NS}">` +
       `${reserved}<w:footnote w:id="2">${paragraph(run('Note.'))}</w:footnote></w:footnotes>`);
     archive.setFile('[Content_Types].xml', (await archive.getFile('[Content_Types].xml'))!.replace('</Types>',
-      '<Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/></Types>'));
+      `<Override PartName="/word/${name}.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/></Types>`));
     return archive.save();
   }
   const separator = (extra = ''): string => `<w:footnote w:type="separator" w:id="-1">${mark('separator')}${extra}</w:footnote>`;
@@ -166,5 +181,11 @@ describe('footnote separators (#2160)', () => {
   test('a notice with words is refused, because the entry does not quote them', async () => {
     await expect(checked(await withNotes(separator()), await withNotes(separator() + notice(run('Continued')))))
       .rejects.toMatchObject(REFUSED);
+  });
+
+  test('a lost notice with words is refused also when the original keeps its notes at another path', async () => {
+    await expect(checked(
+      await withNotes(separator() + notice(run('Continued')), 'notes-original'), await withNotes(separator() + notice(''))))
+      .rejects.toMatchObject({ ...REFUSED, failures: [expect.objectContaining({ side: 'reject', part: 'word/footnotes.xml#continuationNotice' })] });
   });
 });

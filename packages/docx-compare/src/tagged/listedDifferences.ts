@@ -45,7 +45,10 @@ export function storyStructure(storyXml: string): StoryStructure {
     const name = element.localName;
     if (NOT_WORDS.has(name)) holdsMoreThanWords = true;
     else if (element.namespaceURI !== OOXML.W_NS) continue;
-    else if (STRUCTURE.has(name)) outline.push(`${name}:${element.getAttributeNS(OOXML.W_NS, 'fldCharType') ?? ''}`);
+    else if (STRUCTURE.has(name)) {
+      const detail = name === 'hyperlink' ? 'anchor' : 'fldCharType';
+      outline.push(`${name}:${element.getAttributeNS(OOXML.W_NS, detail) ?? ''}`);
+    }
     else if (name === 'instrText') outline.push(`instruction:${(element.textContent ?? '').trim()}`);
     else if (name === 'sdtPr' || name === 'gridSpan' || name === 'vMerge') outline.push(serializer.serializeToString(element));
   }
@@ -60,14 +63,18 @@ interface StoryContent {
 
 /**
  * Whether two texts say everything that differs between what the original has
- * and what Reject All shows. A header or footer the original does not have, or
- * has blank, is named by its words alone; otherwise the rest must be the same.
+ * and what Reject All shows. Where the original has no header or footer, or a
+ * blank one, nothing of it is lost, and the words name the added one with the
+ * table, control or field that holds them; where a link leads is not in the
+ * words. Otherwise everything besides the words must be the same.
  */
 export function differsOnlyInWords(expected: StoryContent, actual: StoryContent): boolean {
   if (expected.structure.holdsMoreThanWords || actual.structure.holdsMoreThanWords) return false;
   const addresses = ({ links }: StoryContent): string => JSON.stringify(links.map(({ text, address }) => [text, address]));
   if (addresses(expected) !== addresses(actual)) return false;
-  return (expected.text === '' && expected.structure.outline === '') || expected.structure.outline === actual.structure.outline;
+  const wasBlank = expected.text === '' && expected.structure.outline === '';
+  return expected.structure.outline === actual.structure.outline ||
+    (wasBlank && !actual.structure.outline.includes('hyperlink:'));
 }
 
 /** The name the fidelity check gives a header or footer of a section. */
@@ -138,10 +145,18 @@ export function withOriginalControlProperties(
 /** Note entry content that a reader could take for words. */
 const READABLE = ['t', 'instrText', 'drawing', 'pict', 'object', 'altChunk', 'sym', 'oMath', 'tbl', 'sdt', 'pgNum'];
 
+/** Every footnotes or endnotes part of the package, whatever its path. */
+function notesParts(parts: RevisionFidelityParts, kind: 'footnote' | 'endnote'): Document[] {
+  const root = new RegExp(`<(?:[^\\s<>/:]+:)?${kind}s[\\s>/]`, 'u');
+  return Object.entries(parts).filter(([path, xml]) => !path.startsWith('@binary:') && root.test(xml)).map(([, xml]) => parseXml(xml));
+}
+
 /**
  * The separators and continuation notices, by the check's names, whose
  * difference needs no words: neither document's entry of that type holds any,
  * and the entry is listed or is a notice, which shows nothing when it is blank.
+ * The check names a notes part by its usual path wherever the package keeps it,
+ * so every notes part of the package is read.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.18.33
  */
@@ -156,12 +171,10 @@ export function wordlessNoteSeparators(
     for (const type of ['separator', 'continuationSeparator', 'continuationNotice'] as const) {
       const isListed = listed.some(({ noteSeparator }) => noteSeparator?.partPath === partPath && noteSeparator.type === type);
       if (!isListed && type !== 'continuationNotice') continue;
-      const hasWords = [output, source].some((parts) => {
-        const xml = parts[partPath];
-        return !!xml && Array.from(parseXml(xml).getElementsByTagNameNS(OOXML.W_NS, kind))
+      const hasWords = [output, source].some((parts) =>
+        notesParts(parts, kind).some((notes) => Array.from(notes.getElementsByTagNameNS(OOXML.W_NS, kind))
           .filter((entry) => entry.getAttributeNS(OOXML.W_NS, 'type') === type)
-          .some((entry) => Array.from(entry.getElementsByTagName('*')).some((element) => READABLE.includes(element.localName)));
-      });
+          .some((entry) => Array.from(entry.getElementsByTagName('*')).some((element) => READABLE.includes(element.localName)))));
       if (!hasWords) excused.add(`${partPath}#${type}`);
     }
   }
