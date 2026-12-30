@@ -6,6 +6,7 @@ import { owningRelationshipsPath } from './storyRelationshipIdentity.js';
 import { withFieldsInOneForm } from './fieldForms.js';
 import type { KeptLinkAddress } from './untrackedStoryWording.js';
 import { readSettingsXml, settingsXmlFromParts } from './settingsPart.js';
+import { withRevisedStyleIds } from './sharedStyleIds.js';
 import { renameBookmarkTargetsInXml, writeBookmarkLinksAsAnchors } from './bookmarkProjectionCompatibility.js';
 import { resolveEffectiveStoryBindings } from './effectiveStoryBindings.js';
 import { normalizeVolatilePagerefCachesForComparison } from '../fieldComparisonSemantics.js';
@@ -25,7 +26,11 @@ function linksByBookmarkName(parts: RevisionFidelityParts): RevisionFidelityPart
   ]));
 }
 
-/** Validate final published bytes using comparison's established field and revision projections. */
+/**
+ * Validate final published bytes using comparison's established field and
+ * revision projections. The source is read with the style ids of the output,
+ * which decide whether a page number stands in a table of contents (#2156).
+ */
 export async function assertComparisonRevisionFidelity(
   source: Uint8Array,
   intended: Uint8Array,
@@ -33,8 +38,9 @@ export async function assertComparisonRevisionFidelity(
   originalBookmarkNames: ReadonlyMap<string, string>,
   keptLinkAddresses: readonly KeptLinkAddress[] = [],
 ): Promise<void> {
+  const alignedSource = await withRevisedStyleIds(source as Buffer, intended as Buffer);
   const [sourceParts, intendedParts, outputParts] = await Promise.all(
-    [source, intended, output].map(async (bytes) => linksByBookmarkName(await readRevisionFidelityParts(bytes))),
+    [alignedSource, intended, output].map(async (bytes) => linksByBookmarkName(await readRevisionFidelityParts(bytes))),
   ) as [RevisionFidelityParts, RevisionFidelityParts, RevisionFidelityParts];
   // The parts inventory holds XML parts by their `.xml`/`.rels` names only,
   // so each package's selected settings part is read from its archive, as the
