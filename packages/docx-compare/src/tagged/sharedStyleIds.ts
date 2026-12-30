@@ -1,0 +1,119 @@
+import { XMLSerializer } from '@xmldom/xmldom';
+import { DocxArchive, OOXML, parseXml } from '@usejunior/docx-core';
+import { rethrowIfAborting } from '../errors.js';
+import { revisionStoryPartPaths } from './revisionMarkup.js';
+import { wChild } from './styleDefinitionRevisions.js';
+
+/**
+ * Every element that names a style by its id in a story, the styles part or
+ * the numbering part. Two more in the settings part are left alone: the
+ * comparison does not read them, and the redline has the revised settings. A
+ * glossary document has styles of its own.
+ */
+const STYLE_REFERENCES = ['pStyle', 'rStyle', 'tblStyle', 'basedOn', 'next', 'link', 'styleLink', 'numStyleLink'];
+/** The start tag of a style or of a reference to one, with any prefix. */
+const STYLE_MARKUP = new RegExp(`<(?:[^\\s<>/:]+:)?(?:style|${STYLE_REFERENCES.join('|')})\\s`, 'u');
+
+interface Style {
+  id: string;
+  /** Its type and name; undefined without a name. */
+  name: string | undefined;
+}
+
+const readStyles = (xml: string): Style[] => Array.from(parseXml(xml).getElementsByTagNameNS(OOXML.W_NS, 'style')).map((style) => {
+  const name = wChild(style, 'name')?.getAttributeNS(OOXML.W_NS, 'val');
+  return {
+    id: style.getAttributeNS(OOXML.W_NS, 'styleId') ?? '',
+    name: name ? `${style.getAttributeNS(OOXML.W_NS, 'type') || 'paragraph'} ${name}` : undefined,
+  };
+});
+
+/** Each value of `key` with the style that has it; null when several do. */
+function indexBy(styles: readonly Style[], key: keyof Style): Map<string | undefined, Style | null> {
+  const index = new Map<string | undefined, Style | null>();
+  for (const style of styles) index.set(style[key], index.has(style[key]) ? null : style);
+  return index;
+}
+
+/**
+ * The new id of each original style that needs one. A style of both documents
+ * gets the revised id. Whatever has that id in the original gives it up for one
+ * that neither document defines: another style, or text that names an undefined
+ * style.
+ */
+function styleIdChanges(original: readonly Style[], revised: readonly Style[]): Map<string, string> {
+  const [originalIds, revisedIds] = [indexBy(original, 'id'), indexBy(revised, 'id')];
+  const [originalNames, revisedNames] = [indexBy(original, 'name'), indexBy(revised, 'name')];
+  const changes = new Map<string, string>();
+  for (const style of original) {
+    const partner = style.name === undefined ? undefined : revisedNames.get(style.name);
+    // An id or a name that a document has twice does not tell which style is meant.
+    if (!partner || partner.id === style.id || !originalNames.get(style.name) || !originalIds.get(style.id) ||
+      !revisedIds.get(partner.id) || originalIds.get(partner.id) === null) continue;
+    changes.set(style.id, partner.id);
+  }
+  for (const id of [...changes.values()]) {
+    if (changes.has(id)) continue;
+    let free = `${id}_original`;
+    while (originalIds.has(free) || revisedIds.has(free)) free += '_';
+    changes.set(id, free);
+  }
+  return changes;
+}
+
+/** Change the ids where a part defines or names a style, and return whether it does. */
+function applyStyleIds(part: Document, changes: ReadonlyMap<string, string>): boolean {
+  let hasChanged = false;
+  for (const [localName, attribute] of [['style', 'styleId'], ...STYLE_REFERENCES.map((name) => [name, 'val'])] as Array<[string, string]>) {
+    for (const element of Array.from(part.getElementsByTagNameNS(OOXML.W_NS, localName))) {
+      const id = element.getAttributeNodeNS(OOXML.W_NS, attribute);
+      const change = id && changes.get(id.value);
+      if (!change) continue;
+      id.value = change;
+      hasChanged = true;
+    }
+  }
+  return hasChanged;
+}
+
+/**
+ * The original with the style ids of the revised document; the same buffer when
+ * no id has to change. A style is the same style when its type and its name
+ * are the same: the id only links a reference to it, and Word can write
+ * another one for a built-in style, for example in another interface language.
+ *
+ * The redline has the styles part of the revised document, so a reference that
+ * comes from the original finds its style there only by the revised id. Every
+ * step that reads the original has to read this one.
+ *
+ * Names are compared as they are written, and aliases are not read. A part
+ * that is not XML leaves the original as it is, for the comparison to report.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.27
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.2.29
+ * @conformance ECMA-376 edition 5, Part 1 § 17.9.23
+ * @see https://github.com/UseJunior/safe-docx/issues/2156
+ */
+export async function withRevisedStyleIds(original: Buffer, revised: Buffer): Promise<Buffer> {
+  const [archive, revisedArchive] = await Promise.all([DocxArchive.load(original), DocxArchive.load(revised)]);
+  const [stylesXml, revisedStylesXml] = await Promise.all([archive.getStylesXml(), revisedArchive.getStylesXml()]);
+  if (!stylesXml || !revisedStylesXml || stylesXml === revisedStylesXml) return original;
+  try {
+    const changes = styleIdChanges(readStyles(stylesXml), readStyles(revisedStylesXml));
+    if (changes.size === 0) return original;
+    const stylesPath = await archive.mainDocumentRelatedPartPath('styles') ?? 'word/styles.xml';
+    const numberingPath = await archive.mainDocumentRelatedPartPath('numbering') ?? 'word/numbering.xml';
+    for (const path of new Set([stylesPath, numberingPath, ...await revisionStoryPartPaths(archive)])) {
+      const xml = await archive.getFile(path);
+      // A part without styles can be broken and unused.
+      if (!xml || !STYLE_MARKUP.test(xml)) continue;
+      const part = parseXml(xml);
+      if (applyStyleIds(part, changes)) archive.setFile(path, new XMLSerializer().serializeToString(part));
+    }
+    return await archive.save();
+  } catch (error) {
+    rethrowIfAborting(error);
+    return original;
+  }
+}
