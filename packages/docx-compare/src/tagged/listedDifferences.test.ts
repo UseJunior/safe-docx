@@ -8,7 +8,7 @@ import { describe, expect, test } from 'vitest';
 import { DocxArchive, OOXML } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import { compareDocuments } from '../index.js';
-import { differsOnlyInWords, storyStructure } from './listedDifferences.js';
+import { differsOnlyInWords, storyContent } from './listedDifferences.js';
 import { describeUntrackedStoryWording } from './untrackedStoryWording.js';
 import { formatUnrepresentedChangeWarnings } from '../unrepresented-change-warnings.js';
 
@@ -92,15 +92,13 @@ describe('a header or footer whose words are listed (#2160)', () => {
 
   describe('what two texts name', () => {
     const field = (instruction: string): string => `<w:fldSimple w:instr=" ${instruction} ">${run('1')}</w:fldSimple>`;
-    const story = (text: string, contents: string, address?: string) => ({
-      text,
-      links: address === undefined ? [] : [{ text, address }],
-      structure: storyStructure(`<w:ftr xmlns:w="${W_NS}" xmlns:r="${R_NS}">${contents}</w:ftr>`),
-    });
+    const story = (text: string, contents: string) =>
+      ({ text, content: storyContent(`<w:ftr xmlns:w="${W_NS}" xmlns:r="${R_NS}">${contents}</w:ftr>`) });
     const page = story('Old 1', paragraph(run('Old ') + field('PAGE')));
 
     test.each([
-      ['other words beside the same field', page, story('New 1', paragraph(run('New ') + field('PAGE'))), true],
+      ['other words, both plain', story('Old', paragraph(run('Old'))), story('New', paragraph(run('New'))), true],
+      ['other words beside the same field', page, story('New 1', paragraph(run('New ') + field('PAGE'))), false],
       ['another field beside the words', page, story('New 1', paragraph(run('New ') + field('NUMPAGES'))), false],
       ['a whole story where the original has none', story('', '<w:p/>'), page, true],
       ['a lost story that held a field', page, story('', '<w:p/>'), false],
@@ -113,7 +111,8 @@ describe('a header or footer whose words are listed (#2160)', () => {
       ['an added table with its words', story('', '<w:p/>'),
         story('New', `<w:tbl><w:tr><w:tc>${paragraph(run('New'))}</w:tc></w:tr></w:tbl>`), true],
       ['a picture', story('', '<w:p/>'), story('New', paragraph(run('New') + PICTURE)), false],
-      ['the address of an added link', story('', '<w:p/>'), story('New', paragraph(run('New')), 'https://example.com/'), false],
+      ['the address of an added link', story('', '<w:p/>'), story('New', paragraph(`<w:hyperlink r:id="rId1">${run('New')}</w:hyperlink>`)), false],
+      ['words that moved out of a table', story('Old', `<w:tbl><w:tr><w:tc>${paragraph(run('Old'))}</w:tc></w:tr></w:tbl>`), story('Old', paragraph(run('Old'))), false],
     ] as const)('%s', (_, expected, actual, named) => {
       expect(differsOnlyInWords(expected, actual)).toBe(named);
     });
@@ -191,6 +190,13 @@ describe('footnote separators (#2160)', () => {
     await expect(checked(
       await withNotes(separator() + notice('<w:r><w:noBreakHyphen/></w:r>')), await withNotes(separator() + notice(''))))
       .rejects.toMatchObject(REFUSED);
+  });
+
+  test('a lost notice that holds only a line is listed as removed, also from another path', async () => {
+    const result = await checked(
+      await withNotes(separator() + notice('<w:r><w:separator/></w:r>'), 'notes-original'), await withNotes(separator() + notice('')));
+    expect(result.unrepresentedChanges).toEqual([expect.objectContaining({
+      scope: 'noteSeparator', kind: 'removed', noteSeparator: { partPath: 'word/footnotes.xml', type: 'continuationNotice' } })]);
   });
 
   test('a lost notice with words is refused also when the original keeps its notes at another path', async () => {

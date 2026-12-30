@@ -24,7 +24,7 @@ import {
   STORY_ROLES,
   type EffectiveStoryBindings,
 } from './effectiveStoryBindings.js';
-import { differsOnlyInWords, NO_STRUCTURE, storySlotKey, storyStructure, type StoryStructure } from './listedDifferences.js';
+import { differsOnlyInWords, storyContent, storySlotKey, type StoryContent } from './listedDifferences.js';
 import { readSettingsXml } from './settingsPart.js';
 import { owningRelationshipsPath } from './storyRelationshipIdentity.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
@@ -51,10 +51,10 @@ interface StoryWords {
   links: StoryLink[];
   /** Relationships that something other than a text link uses, such as a clickable picture. */
   usedElsewhere: ReadonlySet<string>;
-  structure: StoryStructure;
+  content: StoryContent;
 }
 
-const NO_STORY: StoryWords = { text: '', links: [], usedElsewhere: new Set(), structure: NO_STRUCTURE };
+const NO_STORY: StoryWords = { text: '', links: [], usedElsewhere: new Set(), content: 'words' };
 
 /** A link in the redline that Reject All leaves at the revised document's address. */
 export interface KeptLinkAddress {
@@ -101,7 +101,7 @@ async function storyView(archive: DocxArchive, project: (xml: string) => string)
       .flatMap((element) => Array.from(element.attributes))
       .filter((attribute) => attribute.namespaceURI === R_NS)
       .map((attribute) => attribute.value));
-    const structure = storyStructure(new XMLSerializer().serializeToString(document));
+    const content = storyContent(new XMLSerializer().serializeToString(document));
     const showAsText = (element: Element, value: string): void => {
       const readable = document.createElementNS(W_NS, 'w:t');
       readable.appendChild(document.createTextNode(value));
@@ -116,7 +116,7 @@ async function storyView(archive: DocxArchive, project: (xml: string) => string)
     }
     const text = extractRoundTripComparisonText(new XMLSerializer().serializeToString(document), { layoutCharacters: true })
       .replace(/^\n+|\n+$/gu, '');
-    return { text, links, usedElsewhere, structure };
+    return { text, links, usedElsewhere, content };
   };
   return {
     bindings: resolveEffectiveStoryBindings({

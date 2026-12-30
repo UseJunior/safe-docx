@@ -16,7 +16,6 @@ import type { UnrepresentedChange } from '../compare-types.js';
 import { withFieldsInOneForm } from './fieldForms.js';
 
 const serializer = new XMLSerializer();
-const RELATIONSHIPS_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const DOCUMENT_PART = 'word/document.xml';
 
 const childElementsOf = (element: Element): Element[] =>
@@ -24,75 +23,48 @@ const childElementsOf = (element: Element): Element[] =>
 const isWord = (element: Element, name: string): boolean =>
   element.namespaceURI === OOXML.W_NS && element.localName === name;
 
-/** Content that words cannot name, such as pictures, or that can replace them, such as a data binding. */
-const NOT_WORDS = new Set(['drawing', 'pict', 'object', 'altChunk', 'subDoc', 'oMath', 'sym', 'footnoteReference', 'endnoteReference', 'dataBinding']);
-/** What the quoted words already say, or what no reader sees. Every other element is part of the outline. */
-const SAID_BY_WORDS = new Set(['p', 'r', 't', 'tab', 'cr', 'noBreakHyphen', 'bookmarkStart', 'bookmarkEnd', 'proofErr', 'lastRenderedPageBreak']);
-/** Formatting, which this check leaves to others. */
-const FORMATTING = new Set(['pPr', 'rPr', 'tblPr', 'tblPrEx', 'tblGrid', 'trPr', 'sdtEndPr']);
-const isSaveId = (name: string): boolean => /^(?:rsid\w*|paraId|textId)$/u.test(name);
+/** What the quoted words say, or what no reader sees. */
+const WORDS = new Set(['p', 'r', 't', 'tab', 'cr', 'noBreakHyphen', 'bookmarkStart', 'bookmarkEnd', 'proofErr', 'lastRenderedPageBreak']);
+/** What can hold or place words. */
+const HOLDERS = new Set(['tbl', 'tr', 'tc', 'sdt', 'sdtContent', 'fldChar', 'instrText', 'br', 'ptab', 'softHyphen']);
+/** Formatting and the properties of the holders; a control's are read for a data binding. */
+const PROPERTIES = new Set(['pPr', 'rPr', 'tblPr', 'tblPrEx', 'tblGrid', 'trPr', 'tcPr', 'sdtPr', 'sdtEndPr']);
 
-/** What a header or footer holds besides its words. */
-export interface StoryStructure {
-  /** Everything but plain text, in order: tables, controls, links, field instructions. */
-  outline: string;
-  /** Whether it holds something words cannot name, such as a picture. */
-  holdsMoreThanWords: boolean;
-}
+/**
+ * What a header or footer holds: plain `words`, words `held` in a table, a
+ * control or a field, or `more` than words can name, such as a picture, where
+ * a link leads, a data binding that replaces the words, or anything unknown.
+ */
+export type StoryContent = 'words' | 'held' | 'more';
 
-export const NO_STRUCTURE: StoryStructure = { outline: '', holdsMoreThanWords: false };
-
-export function storyStructure(storyXml: string): StoryStructure {
-  const outline: string[] = [];
-  let holdsMoreThanWords = false;
+export function storyContent(storyXml: string): StoryContent {
+  let content: StoryContent = 'words';
   const visit = (element: Element): void => {
     const name = element.localName;
     const inWord = element.namespaceURI === OOXML.W_NS;
-    if (inWord && FORMATTING.has(name)) return;
-    if (NOT_WORDS.has(name)) holdsMoreThanWords = true;
-    if (inWord && (name === 'sdtPr' || name === 'tcPr')) {
-      if (element.getElementsByTagNameNS(OOXML.W_NS, 'dataBinding').length > 0) holdsMoreThanWords = true;
-      // Of a cell's properties only the merged cells are more than formatting.
-      const said = name === 'sdtPr' ? [element]
-        : childElementsOf(element).filter((child) => ['gridSpan', 'vMerge', 'hMerge'].includes(child.localName));
-      outline.push(...said.map((node) => serializer.serializeToString(node)));
+    if (inWord && PROPERTIES.has(name)) {
+      if (element.getElementsByTagNameNS(OOXML.W_NS, 'dataBinding').length > 0) content = 'more';
       return;
     }
-    if (!inWord || !SAID_BY_WORDS.has(name)) {
-      // A relationship id is only a name; the address it leads to is compared with the links.
-      const attributes = Array.from(element.attributes)
-        .filter(({ namespaceURI, prefix, localName }) => prefix !== 'xmlns' && localName !== 'xmlns' &&
-          namespaceURI !== RELATIONSHIPS_NS && !isSaveId(localName))
-        .map(({ localName, value }) => `${localName}=${value}`).sort();
-      const text = name === 'instrText' ? (element.textContent ?? '').trim() : '';
-      outline.push(`${name}:${attributes.join(' ')}:${text}`);
-    }
+    if (inWord && HOLDERS.has(name)) content = content === 'words' ? 'held' : content;
+    else if (!inWord || !WORDS.has(name)) content = 'more';
     childElementsOf(element).forEach(visit);
   };
   childElementsOf(parseXml(withFieldsInOneForm(storyXml)).documentElement).forEach(visit);
-  return { outline: outline.join('\n'), holdsMoreThanWords };
-}
-
-interface StoryContent {
-  text: string;
-  links: ReadonlyArray<{ text: string; address: string }>;
-  structure: StoryStructure;
+  return content;
 }
 
 /**
  * Whether two texts say everything that differs between what the original has
- * and what Reject All shows. Where the original has no header or footer, or a
- * blank one, nothing of it is lost, and the words name the added one with the
- * table, control or field that holds them; where a link leads is not in the
- * words. Otherwise everything besides the words must be the same.
+ * and what Reject All shows. That holds where both are plain words. It also
+ * holds where the original has no header or footer, or a blank one: nothing of
+ * it is lost, and the words name the added one with whatever holds them.
  */
-export function differsOnlyInWords(expected: StoryContent, actual: StoryContent): boolean {
-  if (expected.structure.holdsMoreThanWords || actual.structure.holdsMoreThanWords) return false;
-  const addresses = ({ links }: StoryContent): string => JSON.stringify(links.map(({ text, address }) => [text, address]));
-  if (addresses(expected) !== addresses(actual)) return false;
-  const wasBlank = expected.text === '' && expected.structure.outline === '';
-  return expected.structure.outline === actual.structure.outline ||
-    (wasBlank && !actual.structure.outline.includes('hyperlink:'));
+export function differsOnlyInWords(
+  expected: { text: string; content: StoryContent },
+  actual: { content: StoryContent },
+): boolean {
+  return expected.content === 'words' && (actual.content === 'words' || (expected.text === '' && actual.content === 'held'));
 }
 
 /** The name the fidelity check gives a header or footer of a section. */
@@ -160,12 +132,11 @@ export function withOriginalControlProperties(
   return { ...output, [DOCUMENT_PART]: serializeXml(document) };
 }
 
-/** All that a separator or notice without words can hold. */
-const WORDLESS = new Set(['p', 'r', 'separator', 'continuationSeparator', 'bookmarkStart', 'bookmarkEnd', 'proofErr', 'lastRenderedPageBreak']);
-
-function isWordless(entry: Element): boolean {
+/** Whether an entry holds only blank paragraphs and, for a separator, its line. */
+function isWordless(entry: Element, line: string): boolean {
   return childElementsOf(entry).every((element) => element.namespaceURI === OOXML.W_NS &&
-    (element.localName === 'pPr' || element.localName === 'rPr' || (WORDLESS.has(element.localName) && isWordless(element))));
+    (element.localName === 'pPr' || element.localName === 'rPr' ||
+      (['p', 'r', line].includes(element.localName) && isWordless(element, line))));
 }
 
 /** Every footnotes or endnotes part of the package, whatever its path. */
@@ -197,7 +168,7 @@ export function wordlessNoteSeparators(
       const hasWords = [output, source].some((parts) =>
         notesParts(parts, kind).some((notes) => Array.from(notes.getElementsByTagNameNS(OOXML.W_NS, kind))
           .filter((entry) => entry.getAttributeNS(OOXML.W_NS, 'type') === type)
-          .some((entry) => !isWordless(entry))));
+          .some((entry) => !isWordless(entry, type === 'continuationNotice' ? 'p' : type))));
       if (!hasWords) excused.add(`${partPath}#${type}`);
     }
   }
