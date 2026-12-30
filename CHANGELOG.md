@@ -2,15 +2,12 @@
 
 ## Unreleased
 
-- **Fix** — `compare_documents`, `--revision-fidelity` and `revisionFidelity`
-  no longer refuse a redline when the list of what it cannot show names every
-  difference. This covers a header or footer whose words the list quotes, the
-  properties of a content control, and a footnote separator that holds no
-  words. Anything the list does not name is still refused, such as a picture
-  in an added footer, a changed field or a changed data binding. For a content
-  control, the new field `contentControl.properties` and the warning say which
-  properties differ. A later section that shows a footer of its own now gets
-  its own entry, also when it reads like an earlier one. (#2160)
+- **Fix** — a redline no longer tracks `_GoBack`, the hidden bookmark that Word
+  writes where somebody last typed. If only one document had it, or it stood in
+  another place, the redline had a deletion or an insertion without any text,
+  and LibreOffice then dropped an empty paragraph on Accept All or Reject All.
+  The redline now leaves this bookmark out. If a field or a link in either
+  document leads to it, it is compared like any other bookmark. (#2116)
 - **Fix** — a redline can be read in LibreOffice where a cross-reference shows
   another number. LibreOffice read "Clause 9.1.3" changed to "Clause 7.1.3" as
   "Clause 9.1.37.1.3", with no tracked change, because the old and the new
@@ -47,6 +44,15 @@
   resolved or opened again is now listed in `unrepresentedChanges` (scope
   `comment`, with the new field `resolved`) and in the warnings, because Word
   cannot track that; before, nothing said so. (#2150)
+- **Fix** — `compare_documents`, `--revision-fidelity` and `revisionFidelity`
+  no longer refuse a redline when the list of what it cannot show names every
+  difference. This covers a header or footer whose words the list quotes, the
+  properties of a content control, and a footnote separator that holds no
+  words. Anything the list does not name is still refused, such as a picture
+  in an added footer, a changed field or a changed data binding. For a content
+  control, the new field `contentControl.properties` and the warning say which
+  properties differ. A later section that shows a footer of its own now gets
+  its own entry, also when it reads like an earlier one. (#2160)
 - `insert_paragraph` and `DocxDocument.insertParagraph` no longer copy pending
   changes from the paragraph they take the formatting from. With tracking off,
   the new paragraph used to carry another author's deletion, move, insertion or
@@ -58,6 +64,12 @@
 - Comparison no longer joins a paragraph to the next on Reject All when only the
   saved earlier formatting of its mark (`w:rPrChange`) says the mark was
   inserted. Word keeps two paragraphs, and `docx-core` already did. (#2142)
+- A tracked replacement or deletion of text keeps an optional or no-break
+  hyphen or a `w:cr` whose formatting differs from the text around it, so
+  Reject All can bring it back. `replace_text` used to refuse such an edit with
+  `REVISION_FIDELITY_VIOLATION`. Alignment tabs, page numbers and date parts
+  are kept too; for these the edit went through and Reject All lost them.
+  (#2064)
 
 ## 0.32.0
 
