@@ -49,6 +49,12 @@
 - Comparison no longer joins a paragraph to the next on Reject All when only the
   saved earlier formatting of its mark (`w:rPrChange`) says the mark was
   inserted. Word keeps two paragraphs, and `docx-core` already did. (#2142)
+- A tracked replacement or deletion of text keeps an optional or no-break
+  hyphen or a `w:cr` whose formatting differs from the text around it, so
+  Reject All can bring it back. `replace_text` used to refuse such an edit with
+  `REVISION_FIDELITY_VIOLATION`. Alignment tabs, page numbers and date parts
+  are kept too; for these the edit went through and Reject All lost them.
+  (#2064)
 
 ## 0.32.0
 
