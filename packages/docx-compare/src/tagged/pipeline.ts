@@ -58,7 +58,7 @@ import {
 } from './unrepresentedChanges.js';
 import { normalizeExplicitStorySlots, reportSlotChangesAgainstInputs } from './storySlotNormalization.js';
 import { withConventionalPartPaths } from './conventionalPartPaths.js';
-import { withRevisedStyleIds } from './sharedStyleIds.js';
+import { prepareInputs } from './preparedInputs.js';
 import { describeUntrackedStoryWording, type KeptLinkAddress } from './untrackedStoryWording.js';
 import { alignEvenAndOddHeaders } from './evenAndOddHeadersAlignment.js';
 import { storedEntry } from './storedPartPath.js';
@@ -2853,8 +2853,7 @@ export async function compareAdmittedDocuments(
   dateless: boolean,
   admitted: AdmittedComparisonInputs,
 ): Promise<TaggedCompareResult> {
-  revised = await withConventionalPartPaths(revised);
-  original = await withRevisedStyleIds(await withConventionalPartPaths(original), revised);
+  ({ original, revised } = await prepareInputs(await withConventionalPartPaths(original), await withConventionalPartPaths(revised)));
   const attempt = async (preferSectionBreaks: boolean): Promise<TaggedCompareResult> => {
     // Reported only for the redline that is returned.
     const renames: Array<ReadonlyMap<string, string>> = [];
