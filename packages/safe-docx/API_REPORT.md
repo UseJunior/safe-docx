@@ -262,7 +262,7 @@ stack?: string | undefined
 
 ```ts
 buildingBlock?: { partPath: string; name: string; gallery: string; } | undefined
-comment?: { partPath: string; id: string; author: string; text: string; } | undefined
+comment?: { partPath: string; id: string; author: string; text: string; resolved?: boolean; } | undefined
 contentControl?: UnrepresentedContentControlChange | undefined
 drawing?: UnrepresentedDrawingChange | undefined
 formatting?: { projection: "reject"; partPath: string; outputPartPath?: string; textBoxIndex?: number; paragraphIndex: number; properties: string[]; } | undefined

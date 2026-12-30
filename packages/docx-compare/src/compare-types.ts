@@ -582,8 +582,13 @@ export interface UnrepresentedChange {
    * is then in the thread twice. `id` is the comment's `w:id` in the redline,
    * and `partPath` the part that referred to it. The result's `stats` count
    * the deletion, although the redline does not track it.
+   *
+   * With `resolved`, the entry instead names a comment that both documents
+   * have and that the revised one resolved (`true`) or opened again (`false`),
+   * and its kind is `changed`. Word has no tracked form for that. A
+   * thread is resolved as a whole, so it is listed once, by its first comment.
    */
-  comment?: { partPath: string; id: string; author: string; text: string };
+  comment?: { partPath: string; id: string; author: string; text: string; resolved?: boolean };
 }
 
 /** @deprecated Tagged publication throws instead of falling back to reconstruction. */

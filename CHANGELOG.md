@@ -90,7 +90,10 @@
   deleted and added again. A comment with another text, author, date or
   initials is still a changed comment, and so is a reply that now answers
   another comment. A comment whose picture was replaced under the same id is now
-  shown as changed; before, the old picture was lost. (#2150)
+  shown as changed; before, the old picture was lost. A comment that was
+  resolved or opened again is now listed in `unrepresentedChanges` (scope
+  `comment`, with the new field `resolved`) and in the warnings, because Word
+  cannot track that; before, nothing said so. (#2150)
 
 ## 0.31.0
 

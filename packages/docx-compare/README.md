@@ -99,6 +99,9 @@ listed the same way, and its new text is tracked as an added reply. Word has
 no tracked form for deleting one reply: with one, Accept All in Word would
 remove the whole thread
 ([#2109](https://github.com/UseJunior/safe-docx/issues/2109)).
+A comment that the revised document resolved or opened again is listed with
+the same scope and with `resolved`, because Word cannot track that either
+([#2150](https://github.com/UseJunior/safe-docx/issues/2150)).
 
 Style definitions: paragraph and run properties inside a style are tracked,
 so Reject All restores them. A style defined in one document only, and a

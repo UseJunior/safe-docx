@@ -80,6 +80,7 @@ import {
 import {
   AUXILIARY_PARTS,
   parseEntries,
+  commentRowParagraph,
   renumberCollidingAuxiliaryIds,
   restampCollidingCommentParaIds,
   type AuxiliaryPartDescriptor,
@@ -144,6 +145,7 @@ import { keepThreadsOfDeletedReplies } from './keptReplies.js';
 import { separateRepeatedComments } from './repeatedComments.js';
 import { canonicalizeNoteArchiveIds, copiedParagraphNoteIds } from './noteReferenceIdentity.js';
 import { alignRenumberedComments } from './commentRenumberAlignment.js';
+import { commentStateChanges } from './commentStateChanges.js';
 import { alignRenumberedNoteIds, moveNotesOffReservedIds } from './noteRenumberAlignment.js';
 import { alignedInlineNoteAnchorPair } from './inlineFootnoteAnchorPair.js';
 import { markLifecycleNoteBodies, separateNoteReferencesInLifecycleOrder } from './noteLifecycleMarking.js';
@@ -2978,11 +2980,12 @@ async function compareAlignedDocuments(
     }),
     isOwn,
   );
+  const commentChanges = [...kept.changes, ...await commentStateChanges(original, revised, kept.document, isOwn)];
   const result = {
     ...compared.result,
     document: kept.document,
     ...(revisionAttributions && { revisionAttributions }),
-    ...(kept.changes.length > 0 && { unrepresentedChanges: [...(compared.result.unrepresentedChanges ?? []), ...kept.changes] }),
+    ...(commentChanges.length > 0 && { unrepresentedChanges: [...(compared.result.unrepresentedChanges ?? []), ...commentChanges] }),
   };
   return diagnostics ? { ...result, diagnostics } : result;
 }
@@ -3546,7 +3549,7 @@ async function mergeCommentAncillaryParts(
   // content paragraph's w14:paraId — Word keys its w15:commentEx and
   // w16cid:commentId rows by that paragraph, not the first one, for
   // multi-paragraph comments (Word extension-part behavior, [MS-DOCX]).
-  // getCommentAncillaryParaId() falls back to the first <w:p> when the last
+  // commentRowParagraph() falls back to the first <w:p> when the last
   // carries no paraId, so single-paragraph comments (first == last, the common
   // case) are unaffected.
   const commentById = new Map<string, Element>();
@@ -3561,7 +3564,7 @@ async function mergeCommentAncillaryParts(
     commentById.set(id, el);
     const author = el.getAttribute('w:author');
     if (author) authorByCommentId.set(id, author);
-    const paraId = getCommentAncillaryParaId(el);
+    const paraId = commentRowParagraph(el)?.getAttribute('w14:paraId');
     if (paraId) {
       paraIdByCommentId.set(id, paraId);
       commentIdByParaId.set(paraId, id);
@@ -3626,36 +3629,6 @@ async function mergeCommentAncillaryParts(
   await mergeCommentsExtended(sourceArchive, resultArchive, includedParaIds);
   await mergeCommentsIds(sourceArchive, resultArchive, includedParaIds);
   await mergePeople(sourceArchive, resultArchive, includedAuthors);
-}
-
-/**
- * Return the w14:paraId Word uses to key a comment's ancillary threading rows
- * (w15:commentEx in commentsExtended.xml, w16cid:commentId in commentsIds.xml).
- *
- * Word keys those rows by the comment's LAST content paragraph's paraId, not
- * the first — so for a multi-paragraph comment the first-paragraph paraId used
- * elsewhere (e.g. getCommentElParaId() in primitives/comments.ts) would miss
- * the row and drop reply/thread metadata on merge (issue #470). This is a Word
- * extension-part convention ([MS-DOCX] w15/w16cid), outside the base OOXML
- * wordprocessingml schema.
- *
- * Falls back to the first <w:p> paraId when the last paragraph carries none, so
- * single-paragraph comments (first === last, the common case) resolve exactly
- * as before.
- */
-function getCommentAncillaryParaId(commentEl: Element): string | null {
-  const paras = commentEl.getElementsByTagName('w:p');
-  let firstParaId: string | null = null;
-  for (let i = 0; i < paras.length; i++) {
-    const pid = (paras[i] as Element).getAttribute('w14:paraId');
-    if (pid && firstParaId === null) firstParaId = pid;
-  }
-  // Walk backwards for the last paragraph that carries a paraId.
-  for (let i = paras.length - 1; i >= 0; i--) {
-    const pid = (paras[i] as Element).getAttribute('w14:paraId');
-    if (pid) return pid;
-  }
-  return firstParaId;
 }
 
 /**

@@ -1,8 +1,8 @@
 import { XMLSerializer } from '@xmldom/xmldom';
 import { type DocxArchive, OOXML } from '@usejunior/docx-core';
 import {
-  collectUsedParaIds, COMMENT_ID_TAGS, commentContentReaders, createParaIdAllocator, type LazyArchiveXml, normalizeParaId,
-  openAuxiliaryStories, parseEntries, readCommentParents, rewriteCommentRowParaIds, trackMaxNumericId,
+  collectUsedParaIds, COMMENT_ID_TAGS, commentContentReaders, type CommentRow, commentRowParagraph, createParaIdAllocator,
+  type LazyArchiveXml, normalizeParaId, openAuxiliaryStories, parseEntries, readCommentRows, rewriteCommentRowParaIds, trackMaxNumericId,
 } from './auxiliaryIdCollision.js';
 import { COMMENTS_PART } from './repeatedComments.js';
 
@@ -11,8 +11,8 @@ interface CommentSide {
   comments: Map<string, Element>;
   /** The content of each comment, without its ids. */
   contents: Map<string, string>;
-  /** The comment that each reply answers. */
-  parents: Map<string, string>;
+  /** What commentsExtended.xml says of each comment. */
+  rows: Map<string, CommentRow>;
   /** Every comment, in the order of the references; those without one come last. */
   order: string[];
   stories: Map<string, LazyArchiveXml>;
@@ -26,55 +26,78 @@ async function readSide(archive: DocxArchive, commentsXml: string, contentOf: (c
     document,
     comments,
     contents: new Map([...comments].map(([id, comment]) => [id, contentOf(comment)])),
-    parents: await readCommentParents(archive, comments),
+    rows: await readCommentRows(archive, comments),
     order: [...new Set([...references.filter((id) => comments.has(id)), ...comments.keys()])],
     stories,
   };
 }
 
-/** The original comment that each revised comment is, by `w:id`. */
-function pairComments(original: CommentSide, revised: CommentSide): Map<string, string> {
-  const isSame = (originalId: string, revisedId: string) =>
-    original.contents.has(originalId) && original.contents.get(originalId) === revised.contents.get(revisedId);
-  const [originalParents, revisedParents] = [new Map(original.parents), new Map(revised.parents)];
-  for (const id of revised.order) {
-    // One document may have lost its thread rows. The number then tells enough.
-    if (!isSame(id, id) || originalParents.has(id) === revisedParents.has(id)) continue;
-    originalParents.delete(id);
-    revisedParents.delete(id);
+/** `ids` in lists by what `keyOf` gives for each. */
+function groupBy<Key>(ids: readonly string[], keyOf: (id: string) => Key): Map<Key, string[]> {
+  const groups = new Map<Key, string[]>();
+  for (const id of ids) {
+    const key = keyOf(id);
+    const group = groups.get(key);
+    if (group) group.push(id);
+    else groups.set(key, [id]);
   }
+  return groups;
+}
+
+export interface CommentPairs {
+  original: CommentSide;
+  revised: CommentSide;
+  /** The original comment that each revised comment is, by `w:id`. */
+  partners: Map<string, string>;
+}
+
+/**
+ * Pair the comments that both documents have. Two comments are the same when
+ * their content is (`commentContentReaders`) and they answer the same comment.
+ * Of several with one content, those that kept their number are paired first
+ * and the others in the order of the text.
+ */
+export async function pairComments(originalArchive: DocxArchive, revisedArchive: DocxArchive): Promise<CommentPairs | undefined> {
+  const [originalXml, revisedXml] = await Promise.all([originalArchive.getFile(COMMENTS_PART), revisedArchive.getFile(COMMENTS_PART)]);
+  if (!originalXml || !revisedXml) return undefined;
+  const [originalContent, revisedContent] = await commentContentReaders(originalArchive, revisedArchive);
+  const original = await readSide(originalArchive, originalXml, originalContent);
+  const revised = await readSide(revisedArchive, revisedXml, revisedContent);
+
+  const keptNumber = (id: string) => original.contents.get(id) === revised.contents.get(id);
+  // One document may have lost the row of a comment. The number then tells enough.
+  const parentIn = ({ rows }: CommentSide) => (id: string) =>
+    (keptNumber(id) && original.rows.has(id) !== revised.rows.has(id) ? undefined : rows.get(id)?.answers);
+  const originalReplies = groupBy(original.order, parentIn(original));
+  const revisedReplies = groupBy(revised.order, parentIn(revised));
   const partners = new Map<string, string>();
   // First the comments that answer none, then the replies to each pair.
   const threads: Array<[string | undefined, string | undefined]> = [[undefined, undefined]];
   for (const [originalParent, revisedParent] of threads) {
-    const waiting = new Set(original.order.filter((id) => originalParents.get(id) === originalParent));
-    const candidates = revised.order.filter((id) => revisedParents.get(id) === revisedParent);
+    const candidates = revisedReplies.get(revisedParent) ?? [];
+    const waiting = new Set(originalReplies.get(originalParent));
     const pair = (originalId: string, revisedId: string) => {
       waiting.delete(originalId);
       partners.set(revisedId, originalId);
       threads.push([originalId, revisedId]);
     };
-    for (const id of candidates) if (waiting.has(id) && isSame(id, id)) pair(id, id);
+    for (const id of candidates) if (waiting.has(id) && keptNumber(id)) pair(id, id);
+    // Reversed, so that the first in the text is the last of its list.
+    const others = groupBy([...waiting].reverse(), (id) => original.contents.get(id));
     for (const id of candidates) {
-      if (partners.has(id)) continue;
-      const originalId = [...waiting].find((other) => isSame(other, id));
+      const originalId = partners.has(id) ? undefined : others.get(revised.contents.get(id))?.pop();
       if (originalId !== undefined) pair(originalId, id);
     }
   }
-  return partners;
+  return { original, revised, partners };
 }
 
-const paragraphsOf = (comment: Element | undefined): Element[] => Array.from(comment?.getElementsByTagName('w:p') ?? []);
-
 /**
- * Give each unchanged comment of the revised document the `w:id` and the
- * paragraph ids that it has in the original, so that it compares as the same
- * comment. Word gives comments other numbers when one is added or removed
- * before them.
+ * Give each unchanged comment of the revised document the `w:id` that it has
+ * in the original, and the paragraph id that its rows name it by, so that it
+ * compares as the same comment. Word gives comments other numbers when one is
+ * added or removed before them.
  *
- * Two comments are the same when their content is (`commentContentReaders`)
- * and they answer the same comment. Of several with one content, those that
- * kept their number are paired first and the others in the order of the text.
  * A revised comment that is not paired gives up an id that is now taken. The
  * collision passes that follow handle the others.
  *
@@ -86,12 +109,9 @@ const paragraphsOf = (comment: Element | undefined): Element[] => Array.from(com
  * @see https://github.com/UseJunior/safe-docx/issues/2150
  */
 export async function alignRenumberedComments(originalArchive: DocxArchive, revisedArchive: DocxArchive): Promise<boolean> {
-  const [originalXml, revisedXml] = await Promise.all([originalArchive.getFile(COMMENTS_PART), revisedArchive.getFile(COMMENTS_PART)]);
-  if (!originalXml || !revisedXml) return false;
-  const [originalContent, revisedContent] = await commentContentReaders(originalArchive, revisedArchive);
-  const original = await readSide(originalArchive, originalXml, originalContent);
-  const revised = await readSide(revisedArchive, revisedXml, revisedContent);
-  const partners = pairComments(original, revised);
+  const pairs = await pairComments(originalArchive, revisedArchive);
+  if (!pairs) return false;
+  const { original, revised, partners } = pairs;
 
   const ids = new Map(partners);
   const takenIds = new Set(partners.values());
@@ -108,17 +128,16 @@ export async function alignRenumberedComments(originalArchive: DocxArchive, revi
 
   const paraIds = new Map<string, string>();
   const takenParaIds = new Set<string>();
-  const pairedParagraphs = new Map<Element, string>();
+  /** Last paragraphs of comments without any paragraph id, each with the one it gets. */
+  const unnamed: Array<[Element, string]> = [];
   for (const [revisedId, originalId] of partners) {
-    const originalParagraphs = paragraphsOf(original.comments.get(originalId));
-    paragraphsOf(revised.comments.get(revisedId)).forEach((paragraph, index) => {
-      const paraId = originalParagraphs[index]?.getAttribute('w14:paraId');
-      if (!paraId) return;
-      pairedParagraphs.set(paragraph, paraId);
-      takenParaIds.add(normalizeParaId(paraId));
-      const own = paragraph.getAttribute('w14:paraId');
-      if (own) paraIds.set(normalizeParaId(own), paraId);
-    });
+    const paraId = commentRowParagraph(original.comments.get(originalId)!)?.getAttribute('w14:paraId');
+    if (!paraId) continue;
+    takenParaIds.add(normalizeParaId(paraId));
+    const comment = revised.comments.get(revisedId)!;
+    const own = commentRowParagraph(comment)?.getAttribute('w14:paraId');
+    if (own) paraIds.set(normalizeParaId(own), paraId);
+    else unnamed.push([Array.from(comment.getElementsByTagName('w:p')).at(-1)!, paraId]);
   }
   const allocateParaId = await createParaIdAllocator(originalArchive, revisedArchive);
   const usedParaIds = new Set<string>();
@@ -137,11 +156,11 @@ export async function alignRenumberedComments(originalArchive: DocxArchive, revi
   };
   for (const [id, comment] of revised.comments) {
     set(comment, OOXML.W_NS, 'w:id', ids.get(id));
-    for (const paragraph of paragraphsOf(comment)) {
-      set(paragraph, OOXML.W14_NS, 'w14:paraId',
-        pairedParagraphs.get(paragraph) ?? paraIds.get(normalizeParaId(paragraph.getAttribute('w14:paraId') ?? '')));
+    for (const paragraph of Array.from(comment.getElementsByTagName('w:p'))) {
+      set(paragraph, OOXML.W14_NS, 'w14:paraId', paraIds.get(normalizeParaId(paragraph.getAttribute('w14:paraId') ?? '')));
     }
   }
+  for (const [paragraph, paraId] of unnamed) set(paragraph, OOXML.W14_NS, 'w14:paraId', paraId);
   if (!hasChanged) return false;
   revisedArchive.setFile(COMMENTS_PART, new XMLSerializer().serializeToString(revised.document));
   await rewriteCommentRowParaIds(revisedArchive, paraIds);

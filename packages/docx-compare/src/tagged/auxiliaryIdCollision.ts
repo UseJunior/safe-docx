@@ -44,6 +44,7 @@ import type { DocxArchive, WmlElement } from '@usejunior/docx-core';
 import { rethrowIfAborting } from '../errors.js';
 import { isRelationshipReference, PayloadFingerprints } from './picturePayload.js';
 import { isReservedNoteEntry } from './reservedNoteEntry.js';
+import { revisionStoryPartPaths } from './revisionMarkup.js';
 import { readingSignature } from './runContent.js';
 import { scopeIndependentNoteCopy } from './compatibilityAttributes.js';
 import { removeWordSaveIds, serializeWithoutWordSaveMarkers } from './wordSaveMarkers.js';
@@ -291,7 +292,8 @@ export async function commentContentReaders(
     const readable = scopeIndependentNoteCopy(comment);
     const copy = readable ?? comment.cloneNode(true) as Element;
     copy.removeAttributeNS(OOXML.W_NS, 'id');
-    copy.removeAttributeNS(W16DU_NS, 'dateUtc'); // A newer Word adds it on save, beside `w:date`.
+    // A newer Word adds it on save, beside `w:date`, for the same moment.
+    if (copy.hasAttributeNS(OOXML.W_NS, 'date')) copy.removeAttributeNS(W16DU_NS, 'dateUtc');
     removeWordSaveIds(copy);
     for (const element of Array.from(copy.getElementsByTagName('*'))) {
       for (const attribute of Array.from(element.attributes)) {
@@ -320,8 +322,23 @@ async function commentComparer(
     originalContent(original) === revisedContent(revised);
 }
 
-/** The comment that each reply answers, by `w:id`, from the rows of commentsExtended.xml. */
-export async function readCommentParents(archive: DocxArchive, comments: ReadonlyMap<string, Element>): Promise<Map<string, string>> {
+/**
+ * The paragraph whose `w14:paraId` names a comment in the rows of
+ * commentsExtended.xml and commentsIds.xml: its last one, or the last that has
+ * an id. It is a convention of Word ([MS-DOCX]), outside the base schema (#470).
+ */
+export const commentRowParagraph = (comment: Element): Element | undefined =>
+  Array.from(comment.getElementsByTagName('w:p')).filter((paragraph) => paragraph.getAttribute('w14:paraId')).at(-1);
+
+/** What a row of commentsExtended.xml says of its comment. */
+export interface CommentRow {
+  /** The comment that this one answers, by `w:id`. */
+  answers: string | undefined;
+  isResolved: boolean;
+}
+
+/** The row of each comment that has one, by the comment's `w:id`. */
+export async function readCommentRows(archive: DocxArchive, comments: ReadonlyMap<string, Element>): Promise<Map<string, CommentRow>> {
   const idByParaId = new Map<string, string>();
   for (const [id, comment] of comments) {
     for (const paragraph of Array.from(comment.getElementsByTagName('w:p'))) {
@@ -329,14 +346,20 @@ export async function readCommentParents(archive: DocxArchive, comments: Readonl
       if (paraId) idByParaId.set(normalizeParaId(paraId), id);
     }
   }
-  const parents = new Map<string, string>();
+  const rows = new Map<string, CommentRow>();
   const xml = await archive.getFile('word/commentsExtended.xml');
   for (const row of xml ? Array.from(parseXml(xml).getElementsByTagName('w15:commentEx')) : []) {
-    const [reply, parent] = ['w15:paraId', 'w15:paraIdParent'].map((name) =>
+    const [id, answers] = ['w15:paraId', 'w15:paraIdParent'].map((name) =>
       idByParaId.get(normalizeParaId(row.getAttribute(name) ?? '')));
-    if (reply !== undefined && parent !== undefined) parents.set(reply, parent);
+    if (id !== undefined) rows.set(id, { answers, isResolved: ['1', 'true', 'on'].includes(row.getAttribute('w15:done') ?? '') });
   }
-  return parents;
+  return rows;
+}
+
+/** The comment that each reply answers, by `w:id`. */
+export async function readCommentParents(archive: DocxArchive, comments: ReadonlyMap<string, Element>): Promise<Map<string, string>> {
+  const rows = await readCommentRows(archive, comments);
+  return new Map([...rows].flatMap(([id, { answers }]) => (answers === undefined ? [] : [[id, answers] as const])));
 }
 
 /** Whether `id` is a reply to one of `comments`, directly or through other replies. */
@@ -438,11 +461,7 @@ export class LazyArchiveXml {
 /** Every part that can define or anchor a comment or a note, by path. */
 export async function openAuxiliaryStories(archive: DocxArchive): Promise<Map<string, LazyArchiveXml>> {
   const stories = new Map<string, LazyArchiveXml>();
-  for (const path of [
-    'word/document.xml',
-    ...archive.listFiles().filter((p) => /^word\/(?:header|footer)\d*\.xml$/.test(p)),
-    ...AUXILIARY_PARTS.map((d) => d.partPath),
-  ]) {
+  for (const path of await revisionStoryPartPaths(archive)) {
     const xml = await archive.getFile(path);
     if (xml) stories.set(path, new LazyArchiveXml(archive, path, xml));
   }

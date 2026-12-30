@@ -28,13 +28,15 @@ export interface CommentFixture {
   /** The `w14:paraId` of its paragraph; null writes none, and no rows. */
   paragraphId?: string | null;
   style?: string;
+  /** Whether the row in commentsExtended.xml marks it as resolved; it does by default. */
+  isResolved?: boolean;
   /** Leave out the bookmark, whose name and number follow the comment's id. */
   isPlain?: boolean;
 }
 export const FIRST: CommentFixture = { id: 3, text: 'Check this' };
 
-// Low numbers, which a copy must not be given again.
-export const paraId = (id: number) => `0000000${id}`;
+// Low numbers, which a copy must not be given again. Zero is not a valid one.
+export const paraId = (id: number) => String(id + 1).padStart(8, '0');
 const durableId = (id: number) => `2A0000${String(id).padStart(2, '0')}`;
 
 export function build(bodyXml: string, comments: CommentFixture[] = [FIRST], footnoteXml?: string, stylesXml?: string): Promise<Buffer> {
@@ -52,7 +54,7 @@ export function build(bodyXml: string, comments: CommentFixture[] = [FIRST], foo
     }).join('')}</w:comments>`),
     part('commentsExtended', 'http://schemas.microsoft.com/office/2011/relationships/commentsExtended', `${word}.commentsExtended+xml`,
       `<w15:commentsEx xmlns:w15="${W15_NS}">${threaded.map((comment) =>
-        `<w15:commentEx w15:paraId="${paragraphIdOf(comment)}"${comment.answers === undefined ? '' : ` w15:paraIdParent="${parentOf(comment.answers)}"`} w15:done="1"/>`).join('')}</w15:commentsEx>`),
+        `<w15:commentEx w15:paraId="${paragraphIdOf(comment)}"${comment.answers === undefined ? '' : ` w15:paraIdParent="${parentOf(comment.answers)}"`} w15:done="${comment.isResolved === false ? 0 : 1}"/>`).join('')}</w15:commentsEx>`),
     part('commentsIds', 'http://schemas.microsoft.com/office/2016/09/relationships/commentsIds', `${word}.commentsIds+xml`,
       `<w16cid:commentsIds xmlns:w16cid="${CID_NS}">${threaded.map((comment) =>
         `<w16cid:commentId w16cid:paraId="${paragraphIdOf(comment)}" w16cid:durableId="${durableId(comment.id)}"/>`).join('')}</w16cid:commentsIds>`),
@@ -93,7 +95,7 @@ export async function reading(archive: DocxArchive, xml: string): Promise<string
 
 /** Compare, and check that no comment is named twice and that both projections read as the inputs. */
 export async function compareCommented(original: Buffer, revised: Buffer, story = 'word/document.xml') {
-  const { document } = await compareDocumentsAtomizer(original, revised, { author: 'Comparison' });
+  const { document, unrepresentedChanges: changes = [] } = await compareDocumentsAtomizer(original, revised, { author: 'Comparison' });
   const archive = await DocxArchive.load(document);
   const stories = await Promise.all(['word/document.xml', 'word/footnotes.xml'].map((path) => archive.getFile(path)));
   const references = stories.flatMap((xml) => xml ? elements(xml, 'commentReference').map((element) => value(element, 'id')) : []);
@@ -106,5 +108,5 @@ export async function compareCommented(original: Buffer, revised: Buffer, story 
     const sourceArchive = await DocxArchive.load(source);
     expect(await reading(archive, project(xml))).toBe(await reading(sourceArchive, (await sourceArchive.getFile(story))!));
   }
-  return { archive, references, comments };
+  return { archive, references, comments, changes };
 }

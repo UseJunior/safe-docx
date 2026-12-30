@@ -125,11 +125,17 @@ function buildingBlockWarning(change: UnrepresentedChange): string {
     ' Review it manually.';
 }
 
-/** The warning for a deleted or changed reply to a comment (`comment` scope, #2109). */
+/** The warning for a deleted or changed reply (#2109), or for a comment that was resolved or reopened (#2150): `comment` scope. */
 function commentWarning(change: UnrepresentedChange): string {
   const { comment } = change;
   const text = comment && comment.text.length > 80 ? `${comment.text.slice(0, 79)}…` : comment?.text;
-  const reply = `reply${comment ? ` "${text}" by ${comment.author || 'an unnamed author'}` : ''} to a comment`;
+  const name = comment ? ` "${text}" by ${comment.author || 'an unnamed author'}` : '';
+  if (comment?.resolved !== undefined) {
+    const [is, was] = comment.resolved ? ['resolved', 'open'] : ['open', 'resolved'];
+    return `Unrepresented change: the comment${name} is ${is} in the revised document and ${was} in the original. ` +
+      'Word cannot track this, and Accept All and Reject All do not change it. Set the state manually.';
+  }
+  const reply = `reply${name} to a comment`;
   if (change.kind === 'changed') {
     return `Unrepresented change: the ${reply} stands at another place in the revised document. ` +
       'The redline has it twice, because Word would remove the whole thread with a tracked deletion of the first. ' +

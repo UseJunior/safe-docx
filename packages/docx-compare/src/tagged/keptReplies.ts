@@ -32,17 +32,21 @@ async function readComments(document: Buffer): Promise<CommentedDocument | undef
   return { archive, comments, parents, stories };
 }
 
-/** The tracked deletion or move with which Accept All removes the element: around it, or on its table row. */
-function removalOf(element: Element): Element | undefined {
-  const around = closest(element, W, 'del', 'moveFrom');
+/** The tracked change of a kind that covers the element: around it, or on its table row. */
+function revisionOver(element: Element, kind: 'ins' | 'del', move: 'moveTo' | 'moveFrom'): Element | undefined {
+  const around = closest(element, W, kind, move);
   if (around) return around;
   for (let row = closest(element, W, 'tr'); row; row = closest(row, W, 'tr')) {
     const properties = Array.from(row.childNodes).find((node) => (node as Element).localName === 'trPr');
-    const deletion = properties && Array.from(properties.childNodes).find((node) => (node as Element).localName === 'del');
-    if (deletion) return deletion as Element;
+    const revision = properties && Array.from(properties.childNodes).find((node) => (node as Element).localName === kind);
+    if (revision) return revision as Element;
   }
   return undefined;
 }
+/** The tracked deletion or move with which Accept All removes the element. */
+export const removalOf = (element: Element): Element | undefined => revisionOver(element, 'del', 'moveFrom');
+/** The tracked insertion or move with which Reject All removes the element. */
+export const insertionOf = (element: Element): Element | undefined => revisionOver(element, 'ins', 'moveTo');
 
 /** The comment that starts the thread of `id`. */
 function rootOf(parents: ReadonlyMap<string, string>, id: string): string {
@@ -54,9 +58,9 @@ function rootOf(parents: ReadonlyMap<string, string>, id: string): string {
   return id;
 }
 
-const textOf = (comment: Element): string => wordElements(comment, 'p')
+export const textOf = (comment: Element): string => wordElements(comment, 'p')
   .map((paragraph) => wordElements(paragraph, 't').map((text) => text.textContent ?? '').join('')).join('\n');
-const authorOf = (comment: Element): string => attribute(comment, 'author')?.value ?? '';
+export const authorOf = (comment: Element): string => attribute(comment, 'author')?.value ?? '';
 /** What a comment says, whatever its number: the comparison gives some comments new ids. */
 const contentOf = (comment: Element): string =>
   JSON.stringify([authorOf(comment), attribute(comment, 'date')?.value ?? '', textOf(comment)]);
