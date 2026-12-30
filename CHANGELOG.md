@@ -14,8 +14,12 @@ quote the words.
   with 0.32.0. (#2124)
 - **Node.js 20.16 or later is required.** Upgrade Node first. Avoid Node 21,
   and Node 22 before 22.3. (#2117, #2125)
-- **Some TypeScript names are gone:** three move settings and one warning kind
-  that had no effect. The second breaking change below names them. (#2118)
+- **Joined paragraphs look different after Accept All or Reject All:** the text
+  takes the formatting of the second paragraph, as in Word. SafeDocx used to
+  keep the first paragraph's. (#2059)
+- **Some TypeScript names are gone:** three move settings, one warning kind and
+  two functions, none of which had a use. The breaking changes below name
+  them. (#2118, #2059)
 - **Accept or reject all changes in Word or in SafeDocx, not in LibreOffice**,
   as before. LibreOffice reads some redlines wrongly. The redline itself is
   right. (#2116)
@@ -35,6 +39,15 @@ quote the words.
   content is tracked as a move. Delete code that names them. To turn move
   tracking off, pass `detectMoves: false` to `compareDocuments`. Comparison
   results do not change. (#2118)
+- **Breaking change** — Accept All and Reject All give a joined paragraph the
+  formatting of the second paragraph, as Word does. When a paragraph mark is
+  removed and some of the paragraph's text stays, that text joins the next
+  paragraph; SafeDocx used to keep the first paragraph's formatting, as
+  LibreOffice does. The same holds when only one author's changes are accepted
+  or rejected: another author's pending formatting changes to the first
+  paragraph then go with its mark.
+  `@usejunior/docx-core` no longer exports `retainLeadingParagraphFormatting`
+  and `isEmptyParagraphFormattingRun`, which nothing uses any more. (#2059)
 - **Fix** — a redline no longer misses a wording change in a header or footer
   because something else there differs too, such as a picture's internal
   number, how a field is stored or a link's address. The redline showed only
@@ -115,15 +128,6 @@ quote the words.
   tracking on or off, as Word does. With tracking on, `replace_text` used to
   refuse it. An insertion that an edit, or accepting or rejecting one author's
   changes, leaves without content is removed. (#2066)
-- **Breaking change** — Accept All and Reject All give a joined paragraph the
-  formatting of the second paragraph, as Word does. When a paragraph mark is
-  removed and some of the paragraph's text stays, that text joins the next
-  paragraph; SafeDocx used to keep the first paragraph's formatting, as
-  LibreOffice does. The same holds when only one author's changes are accepted
-  or rejected: another author's pending formatting changes to the first
-  paragraph then go with its mark.
-  `@usejunior/docx-core` no longer exports `retainLeadingParagraphFormatting`
-  and `isEmptyParagraphFormattingRun`, which nothing uses any more. (#2059)
 
 ## 0.31.0
 
