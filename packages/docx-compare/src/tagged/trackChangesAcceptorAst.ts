@@ -73,26 +73,6 @@ function paragraphHasParaMarker(
   return childElements(rPr).some((c) => c.tagName === tagName);
 }
 
-/**
- * True iff the paragraph mark's formatting-history snapshot
- * (`w:pPr > w:rPr > w:rPrChange > w:rPr`, a CT_ParaRPrOriginal) records the
- * mark itself as a tracked insertion or move destination. Rejecting the
- * `w:rPrChange` restores that marker, and rejecting the restored marker
- * removes the paragraph break, so the fully rejected projection treats the
- * paragraph as mark-inserted. LibreOffice Reject All resolves it the same
- * way; dropping only the snapshot would leave an empty paragraph that
- * neither reader produces.
- *
- * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.30
- */
-export function paragraphMarkSnapshotHasInsertion(p: Element): boolean {
-  const pPr = getParagraphPPr(p);
-  const rPr = pPr && childElements(pPr).find((c) => c.tagName === 'w:rPr');
-  const change = rPr && childElements(rPr).find((c) => c.tagName === 'w:rPrChange');
-  const snapshot = change && childElements(change).find((c) => c.tagName === 'w:rPr');
-  return !!snapshot && childElements(snapshot).some((c) => c.tagName === 'w:ins' || c.tagName === 'w:moveTo');
-}
-
 function rowsWithRevisionMarker(root: Element, tagName: 'w:ins' | 'w:del'): Element[] {
   const rows = new Set<Element>();
   for (const marker of findAllByTagName(root, tagName)) {
@@ -934,10 +914,13 @@ function projectRejected(documentXml: string): string {
   // paragraph (empty) on reject, and a content-based drop over-deletes it. safe-docx's
   // own inserted paragraphs always carry the PPR-INS mark now (wrapParagraphAsInserted),
   // so the mark-based rule covers them without the old content heuristic.
+  //
+  // An insertion recorded only in the mark's `w:rPrChange` snapshot is not one of
+  // these: Word and docx-core keep that paragraph; LibreOffice merges it
+  // (scripts/oracle/word/evidence/issue-2142-word-16.118.1.json, #2142).
   const markInsertedParagraphs = new Set<Element>();
   for (const p of findAllByTagName(root, 'w:p')) {
-    if (paragraphHasParaMarker(p, 'w:ins') || paragraphHasParaMarker(p, 'w:moveTo') ||
-        paragraphMarkSnapshotHasInsertion(p)) {
+    if (paragraphHasParaMarker(p, 'w:ins') || paragraphHasParaMarker(p, 'w:moveTo')) {
       markInsertedParagraphs.add(p);
     }
   }

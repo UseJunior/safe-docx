@@ -148,11 +148,12 @@ function directChild(element: Element, localName: string): Element | undefined {
 /**
  * Paragraph-mark revisions whose resolution removes the mark in each projection.
  * Accept All removes a deleted or moved-from mark; Reject All removes an
- * inserted or moved-to mark, including one a `w:rPrChange` snapshot records.
+ * inserted or moved-to mark. One that only a `w:rPrChange` snapshot records
+ * stays (#2142).
  */
-const TERMINAL_MARK_REVISIONS: Record<'accept' | 'reject', { live: readonly string[]; snapshot: readonly string[] }> = {
-  accept: { live: ['w:del', 'w:moveFrom'], snapshot: [] },
-  reject: { live: ['w:ins', 'w:moveTo'], snapshot: ['w:ins', 'w:moveTo'] },
+const TERMINAL_MARK_REVISIONS: Record<'accept' | 'reject', readonly string[]> = {
+  accept: ['w:del', 'w:moveFrom'],
+  reject: ['w:ins', 'w:moveTo'],
 };
 
 /** The paragraph that ends the body, if a paragraph does. */
@@ -183,12 +184,7 @@ export function finalParagraphMarkResolvesAway(
   if (!last) return false;
   const pPr = childElements(last).find((child) => child.tagName === 'w:pPr');
   const markProperties = pPr && childElements(pPr).find((child) => child.tagName === 'w:rPr');
-  if (!markProperties) return false;
-  const kinds = TERMINAL_MARK_REVISIONS[projection];
-  if (childElements(markProperties).some((child) => kinds.live.includes(child.tagName))) return true;
-  const change = childElements(markProperties).find((child) => child.tagName === 'w:rPrChange');
-  const snapshot = change && childElements(change).find((child) => child.tagName === 'w:rPr');
-  return !!snapshot && childElements(snapshot).some((child) => kinds.snapshot.includes(child.tagName));
+  return !!markProperties && childElements(markProperties).some((child) => TERMINAL_MARK_REVISIONS[projection].includes(child.tagName));
 }
 
 /** Namespace of the marker that tags a projection's terminal-residue candidate. */
