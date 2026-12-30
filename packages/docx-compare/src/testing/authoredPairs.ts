@@ -112,7 +112,7 @@ async function serverCheckRefuses(
 ): Promise<boolean> {
   const aligned = await alignEvenAndOddHeaders(Buffer.from(original), Buffer.from(revised));
   try {
-    await assertComparisonRevisionFidelity(aligned.original, aligned.revised, result.document, bookmarkRenames, result.keptLinkAddresses);
+    await assertComparisonRevisionFidelity(aligned.original, aligned.revised, result.document, bookmarkRenames, result);
     return false;
   } catch (error) {
     if (error instanceof RevisionFidelityViolation) return true;

@@ -66,19 +66,19 @@ const cases = [
     name: 'block control tag changed, content unchanged (#1095 row 2)',
     original: P('Out') + sdt(TAG1, P('Inside text')),
     revised: P('Out') + sdt(TAG2, P('Inside text')),
-    changes: [{ kind: 'changed', control: { index: 0, id: '5', tag: 't2', element: 'sdtPr' } }], text: { insertions: 0, deletions: 0 },
+    changes: [{ kind: 'changed', control: { index: 0, id: '5', tag: 't2', element: 'sdtPr', properties: ['w:tag'] } }], text: { insertions: 0, deletions: 0 },
   },
   {
     name: 'block control tag changed, inner text edited (#1095 row 3)',
     original: P('Out') + sdt(TAG1, P('Inside text')),
     revised: P('Out') + sdt(TAG2, P('Inside text edited')),
-    changes: [{ kind: 'changed', control: { index: 0, id: '5', tag: 't2', element: 'sdtPr' } }], text: { insertions: 1, deletions: 0 },
+    changes: [{ kind: 'changed', control: { index: 0, id: '5', tag: 't2', element: 'sdtPr', properties: ['w:tag'] } }], text: { insertions: 1, deletions: 0 },
   },
   {
     name: 'block control alias added (#1095 row 4)',
     original: P('Out') + sdt('<w:id w:val="5"/>', P('Inside text')),
     revised: P('Out') + sdt('<w:alias w:val="Clause"/><w:id w:val="5"/>', P('Inside text')),
-    changes: [{ kind: 'changed', control: { index: 0, id: '5', alias: 'Clause', element: 'sdtPr' } }], text: { insertions: 0, deletions: 0 },
+    changes: [{ kind: 'changed', control: { index: 0, id: '5', alias: 'Clause', element: 'sdtPr', properties: ['w:alias'] } }], text: { insertions: 0, deletions: 0 },
   },
   {
     name: 'block control w:sdtPr added',
@@ -96,20 +96,20 @@ const cases = [
     name: 'inline (run-level) control tag changed',
     original: `<w:p><w:r><w:t>Out </w:t></w:r>${sdt(TAG1, '<w:r><w:t>Inside text</w:t></w:r>')}</w:p>`,
     revised: `<w:p><w:r><w:t>Out </w:t></w:r>${sdt(TAG2, '<w:r><w:t>Inside text</w:t></w:r>')}</w:p>`,
-    changes: [{ kind: 'changed', control: { index: 0, id: '5', tag: 't2', element: 'sdtPr' } }], text: { insertions: 0, deletions: 0 },
+    changes: [{ kind: 'changed', control: { index: 0, id: '5', tag: 't2', element: 'sdtPr', properties: ['w:tag'] } }], text: { insertions: 0, deletions: 0 },
   },
   {
     name: 'inline (run-level) control tag changed and its text edited',
     original: `<w:p><w:r><w:t>Out </w:t></w:r>${sdt(TAG1, '<w:r><w:t>Inside text</w:t></w:r>')}</w:p>`,
     revised: `<w:p><w:r><w:t>Out </w:t></w:r>${sdt(TAG2, '<w:r><w:t>Inside text edited</w:t></w:r>')}</w:p>`,
-    changes: [{ kind: 'changed', control: { index: 0, id: '5', tag: 't2', element: 'sdtPr' } }], text: { insertions: 1, deletions: 0 },
+    changes: [{ kind: 'changed', control: { index: 0, id: '5', tag: 't2', element: 'sdtPr', properties: ['w:tag'] } }], text: { insertions: 1, deletions: 0 },
   },
   {
     name: 'block control tag changed while w:sdtEndPr is added',
     original: P('Out') + sdt(TAG1, P('Inside text')),
     revised: P('Out') + sdt(TAG2, P('Inside text'), '<w:rPr><w:b/></w:rPr>'),
     changes: [
-      { kind: 'changed', control: { index: 0, id: '5', tag: 't2', element: 'sdtPr' } },
+      { kind: 'changed', control: { index: 0, id: '5', tag: 't2', element: 'sdtPr', properties: ['w:tag'] } },
       { kind: 'added', control: { index: 0, id: '5', tag: 't2', element: 'sdtEndPr' } },
     ],
     text: { insertions: 0, deletions: 0 },
@@ -195,7 +195,7 @@ describe('content-control property differences (#1095)', () => {
     const result = await compareDocuments(original, revised, { author: 'C' });
     await assertSchema(result.document);
     expect(result.unrepresentedChanges).toEqual([
-      { scope: 'contentControl', kind: 'changed', sectionIndex: 1, contentControl: { index: 1, id: '2', tag: 'b2', element: 'sdtPr' } },
+      { scope: 'contentControl', kind: 'changed', sectionIndex: 1, contentControl: { index: 1, id: '2', tag: 'b2', element: 'sdtPr', properties: ['w:tag'] } },
     ]);
     expect(formatUnrepresentedChangeWarnings(result.unrepresentedChanges)[0])
       .toContain('content control #2 (tag "b2", id 2) in section 2');

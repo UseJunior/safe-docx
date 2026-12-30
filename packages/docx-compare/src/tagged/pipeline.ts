@@ -1287,6 +1287,8 @@ export interface TaggedCompareResult extends CompareResult {
   revisionAttributions?: RevisionAttribution[];
   /** Header/footer links Reject All leaves at the revised address, each listed in `unrepresentedChanges` (#2124). @internal */
   keptLinkAddresses?: KeptLinkAddress[];
+  /** Headers and footers whose whole Reject All difference `unrepresentedChanges` quotes (#2160). @internal */
+  namedStorySlots?: string[];
 }
 
 interface BookmarkDiagnostics {
@@ -2690,12 +2692,13 @@ async function withRedlineAudits(
     ...await auditPicturePayloads(originalArchive, revisedArchive, outputArchive, reported),
     ...await movedReferenceChanges(revisedArchive, outputArchive, renamedBookmarks, reported),
   ];
-  const { changes, keptLinkAddresses } = await describeUntrackedStoryWording(
+  const { changes, keptLinkAddresses, namedStorySlots } = await describeUntrackedStoryWording(
     originalArchive, revisedArchive, outputArchive, [...reported, ...added]);
   return {
     ...result,
     unrepresentedChanges: changes.length > 0 ? changes : undefined,
     ...(keptLinkAddresses.length > 0 ? { keptLinkAddresses } : {}),
+    ...(namedStorySlots.length > 0 ? { namedStorySlots } : {}),
   };
 }
 

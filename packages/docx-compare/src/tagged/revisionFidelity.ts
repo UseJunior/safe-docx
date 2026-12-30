@@ -4,7 +4,9 @@ import {
 } from '@usejunior/docx-core';
 import { owningRelationshipsPath } from './storyRelationshipIdentity.js';
 import { withFieldsInOneForm } from './fieldForms.js';
+import type { TaggedCompareResult } from './pipeline.js';
 import type { KeptLinkAddress } from './untrackedStoryWording.js';
+import { withOriginalControlProperties, wordlessNoteSeparators } from './listedDifferences.js';
 import { readSettingsXml, settingsXmlFromParts } from './settingsPart.js';
 import { renameBookmarkTargetsInXml, writeBookmarkLinksAsAnchors } from './bookmarkProjectionCompatibility.js';
 import { resolveEffectiveStoryBindings } from './effectiveStoryBindings.js';
@@ -31,7 +33,7 @@ export async function assertComparisonRevisionFidelity(
   intended: Uint8Array,
   output: Uint8Array,
   originalBookmarkNames: ReadonlyMap<string, string>,
-  keptLinkAddresses: readonly KeptLinkAddress[] = [],
+  listed: Pick<TaggedCompareResult, 'keptLinkAddresses' | 'namedStorySlots' | 'unrepresentedChanges'> = {},
 ): Promise<void> {
   const [sourceParts, intendedParts, outputParts] = await Promise.all(
     [source, intended, output].map(async (bytes) => linksByBookmarkName(await readRevisionFidelityParts(bytes))),
@@ -61,17 +63,19 @@ export async function assertComparisonRevisionFidelity(
       settingsXml: settingsByParts.has(parts) ? settingsByParts.get(parts)! : settingsXmlFromParts(parts),
     }).slots.flatMap(slot => slot.targetPath ? [{ ...slot, targetPath: slot.targetPath }] : []),
   });
-  if (keptLinkAddresses.length === 0) {
-    check(outputParts);
-    return;
-  }
-  // Reject All is read with each listed link at the address the original has;
+  const published = failuresOf(() => check(outputParts));
+  if (published.length === 0) return;
+  const { keptLinkAddresses = [], namedStorySlots = [], unrepresentedChanges = [] } = listed;
+  // Reject All is read with each listed link and control property as the
+  // original has it, and without the differences the list names in full.
   // Accept All is read as published.
-  const restoredParts = withOriginalLinkAddresses(outputParts, keptLinkAddresses);
+  const restoredParts = withOriginalControlProperties(
+    withOriginalLinkAddresses(outputParts, keptLinkAddresses), sourceParts, unrepresentedChanges);
   settingsByParts.set(restoredParts, settingsByParts.get(outputParts) ?? null);
+  const named = new Set([...namedStorySlots, ...wordlessNoteSeparators(outputParts, sourceParts, unrepresentedChanges)]);
   const failures = [
-    ...failuresOf(() => check(restoredParts)).filter(({ side }) => side === 'reject'),
-    ...failuresOf(() => check(outputParts)).filter(({ side }) => side === 'accept'),
+    ...failuresOf(() => check(restoredParts)).filter(({ side, part }) => side === 'reject' && !named.has(part)),
+    ...published.filter(({ side }) => side === 'accept'),
   ];
   if (failures.length > 0) throw new RevisionFidelityViolation(failures);
 }

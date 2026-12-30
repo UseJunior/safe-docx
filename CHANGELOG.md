@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Fix** — `compare_documents`, `--revision-fidelity` and `revisionFidelity`
+  no longer refuse a redline when the list of what it cannot show names every
+  difference. This covers a header or footer whose words the list quotes, the
+  properties of a content control, and a footnote separator that holds no
+  words. Anything the list does not name is still refused, such as a picture
+  in an added footer, a changed field or a changed data binding. For a content
+  control, the new field `contentControl.properties` and the warning say which
+  properties differ. A later section that shows a footer of its own now gets
+  its own entry, also when it reads like an earlier one. (#2160)
 - A comparison shows a comment as unchanged when only its number, paragraph
   ids, style ids, relationship ids or division into runs differ. Before, one
   new comment near the top of a draft made every later comment appear as

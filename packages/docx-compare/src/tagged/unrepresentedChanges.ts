@@ -31,6 +31,7 @@ import { createResolvedStoryReader, type ResolvedStoryReader } from './storyRela
 import { PayloadFingerprints, removePictureReferences } from './picturePayload.js';
 import { canonicalNode } from './opaquePassthrough.js';
 import { withFieldsInOneForm } from './fieldForms.js';
+import { changedControlProperties } from './listedDifferences.js';
 import { rethrowIfAborting } from '../errors.js';
 import { MC_NAMESPACE } from '../markupCompatibility.js';
 import {
@@ -153,7 +154,12 @@ export function collectContentControlPropertyChanges(tree: TaggedNode): Unrepres
             sectionIndex,
             contentControl: name === 'customXmlPr'
               ? { ...(currentCustomXml ?? { index: 0 }), element: name }
-              : { ...(current ?? { index: Math.max(controlIndex, 0) }), element: name },
+              : {
+                ...(current ?? { index: Math.max(controlIndex, 0) }),
+                element: name,
+                ...(name === 'sdtPr' && node.tag === 'both'
+                  ? { properties: changedControlProperties(node.original, node.revised) } : {}),
+              },
           });
         }
         return;
