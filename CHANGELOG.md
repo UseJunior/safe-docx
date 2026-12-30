@@ -108,6 +108,9 @@
   paragraph, and `revisions` has an `INSERTION` with an empty text for the new
   break. Old words in a link beside inserted ones are no longer listed as new
   either. (#2170)
+- `extract_revisions` and `extractRevisions` give the text of an insertion in
+  the right order when somebody else deleted words in it. `A B C` with ` B`
+  deleted was listed as `A C B`. (#2171)
 - A tracked `insert_paragraph` beside a paragraph whose mark holds an empty
   `w:rPr` works. It used to be refused with `REVISION_FIDELITY_VIOLATION`.
   (#2063)
