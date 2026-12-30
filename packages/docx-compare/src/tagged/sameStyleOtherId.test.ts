@@ -291,7 +291,7 @@ describe('withRevisedStyleIds', () => {
 
   test('reads no part that names no style, as it can be broken and unused', async () => {
     const archive = await DocxArchive.load(await build(styled('Sisluet1', run(KEPT)), style('paragraph', 'Sisluet1', 'toc 1')));
-    archive.setFile('word/header99.xml', `<w:hdr xmlns:w="${W_NS}"><w:p>`);
+    archive.setFile('word/header99.xml', `<w:hdr xmlns:w="${W_NS}"><w:p><w:r><w:t>House style</w:t>`);
     const aligned = await withRevisedStyleIds(await archive.save(), await build(styled('TOC1', run(KEPT)), style('paragraph', 'TOC1', 'toc 1')));
     expect(await (await DocxArchive.load(aligned)).getDocumentXml()).toContain('w:val="TOC1"');
   });

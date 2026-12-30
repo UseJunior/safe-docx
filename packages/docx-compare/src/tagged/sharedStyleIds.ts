@@ -11,6 +11,8 @@ import { wChild } from './styleDefinitionRevisions.js';
  * glossary document has styles of its own.
  */
 const STYLE_REFERENCES = ['pStyle', 'rStyle', 'tblStyle', 'basedOn', 'next', 'link', 'styleLink', 'numStyleLink'];
+/** The start tag of a style or of a reference to one, with any prefix. */
+const STYLE_MARKUP = new RegExp(`<(?:[^\\s<>/:]+:)?(?:style|${STYLE_REFERENCES.join('|')})\\s`, 'u');
 
 interface Style {
   id: string;
@@ -105,7 +107,7 @@ export async function withRevisedStyleIds(original: Buffer, revised: Buffer): Pr
     for (const path of new Set([stylesPath, numberingPath, ...await revisionStoryPartPaths(archive)])) {
       const xml = await archive.getFile(path);
       // A part without styles can be broken and unused.
-      if (!xml || !/style/iu.test(xml)) continue;
+      if (!xml || !STYLE_MARKUP.test(xml)) continue;
       const part = parseXml(xml);
       if (applyStyleIds(part, changes)) archive.setFile(path, new XMLSerializer().serializeToString(part));
     }
