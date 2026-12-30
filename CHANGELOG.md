@@ -55,7 +55,8 @@
   `after_text`. An unchanged paragraph is now not listed, and one with an edit
   of its own shows its new text. The same went wrong for kept words in a link
   beside deleted text. Where two paragraphs are joined, `after_text` is the
-  text of the two together. (#2166)
+  text of the two together, and `revisions` has a `DELETION` with an empty text
+  for the break. (#2166)
 - A tracked `insert_paragraph` beside a paragraph whose mark holds an empty
   `w:rPr` works. It used to be refused with `REVISION_FIDELITY_VIOLATION`.
   (#2063)

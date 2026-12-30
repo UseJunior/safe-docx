@@ -24,6 +24,7 @@
 import { OOXML } from './namespaces.js';
 import { acceptChanges } from './accept_changes.js';
 import { rejectChanges } from './reject_changes.js';
+import { findFollowingSiblingParagraph } from './paragraph_structure.js';
 import { getParagraphText } from './text.js';
 import { getParagraphBookmarkId, findParagraphByBookmarkId } from './bookmarks.js';
 import type { Comment } from './comments.js';
@@ -142,7 +143,8 @@ export type ParagraphRevision = {
   /**
    * The text when every change is accepted; empty when nothing of the paragraph
    * stays. When its break is deleted, its text joins the next paragraph, and
-   * this is the text of the two together.
+   * this is the text of the two together; `revisions` then has a
+   * `DELETION` with an empty text for the break.
    */
   after_text: string;
   revisions: RevisionEntry[];
@@ -263,6 +265,19 @@ function keptText(p: Element): string {
 function paragraphIsEntirelyDeleted(p: Element): boolean {
   if (keptRuns(p).length > 0) return paragraphMarkIsRemoved(p) && keptText(p) === '';
   return ['del', 'moveFrom'].some((local) => ownedRevisionElements(p, local).length > 0);
+}
+
+/**
+ * The deleted break that joins a paragraph that stays to another that stays.
+ * `undefined` where the break goes with a deleted paragraph after it, whose own
+ * record says so, and where no paragraph follows, so nothing can be joined.
+ */
+function deletedBreakBetweenKeptParagraphs(p: Element): Element | undefined {
+  const mark = directChildren(p, 'pPr').flatMap((pPr) => directChildren(pPr, 'rPr')).flatMap((rPr) => directChildren(rPr, 'del'))[0];
+  if (!mark || paragraphIsEntirelyDeleted(p)) return undefined;
+  let next = findFollowingSiblingParagraph(p);
+  while (next && paragraphMarkIsRemoved(next) && paragraphIsEntirelyDeleted(next)) next = findFollowingSiblingParagraph(next);
+  return next && !paragraphIsEntirelyDeleted(next) ? mark : undefined;
 }
 
 /**
@@ -698,10 +713,11 @@ export function extractRevisions(
   const joinedRuns = indexJoinedRuns(acceptedDoc);
   const rejectedStamps = indexStamps(rejectedDoc);
   const locate = (which: 'accepted' | 'rejected', key: ParagraphKey): Element | null => {
-    if (key.bookmarkId) {
-      return findParagraphByBookmarkId(which === 'accepted' ? acceptedDoc : rejectedDoc, key.bookmarkId);
-    }
-    return (which === 'accepted' ? acceptedStamps : rejectedStamps).get(key.stamp) ?? null;
+    // A bookmark inside deleted or inserted content can go although the paragraph stays.
+    const marked = key.bookmarkId
+      ? findParagraphByBookmarkId(which === 'accepted' ? acceptedDoc : rejectedDoc, key.bookmarkId)
+      : null;
+    return marked ?? (which === 'accepted' ? acceptedStamps : rejectedStamps).get(key.stamp) ?? null;
   };
   const keyOf = (p: Element): ParagraphKey => ({ bookmarkId: getParagraphBookmarkId(p), stamp: stampOf(p) });
   /** A row or cell's copy in a clone, by its own stamp. */
@@ -809,6 +825,9 @@ export function extractRevisions(
 
     // Collect revision entries
     const revisions = collectRevisionEntries(p);
+    // Two paragraphs can join without a change of text, when one is empty.
+    const deletedBreak = deletedBreakBetweenKeptParagraphs(p);
+    if (deletedBreak) revisions.push(makeEntry(deletedBreak, 'DELETION', ''));
 
     // Skip paragraphs with only paragraph-level markers that change no text:
     // an empty inserted one from a comparison engine, or a kept one that

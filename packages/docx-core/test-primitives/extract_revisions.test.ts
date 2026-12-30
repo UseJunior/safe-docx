@@ -579,4 +579,19 @@ describe('extractRevisions — a paragraph whose mark is deleted', () => {
       expect(extractRevisions(doc, []).changes.map((change) => [change.before_text, change.after_text])).toEqual(expected);
     }
   });
+
+  test.each([
+    ['another with words', para(run(' Second.')), 'First. Second.'],
+    ['an empty one, which leaves the text the same', para(''), 'First.'],
+    ['one that stays, across a deleted one', markDeleted(del('Gone.')) + para(run(' Last.')), 'First. Last.'],
+  ])('a deleted break that joins a kept paragraph to %s is a change', (_, next, joined) => {
+    const [change] = extractRevisions(makeDoc(markDeleted(run('First.')) + next), []).changes;
+    expect(change).toMatchObject({ before_text: 'First.', after_text: joined, revisions: [{ type: 'DELETION', text: '', author: 'A', id: '9' }] });
+  });
+
+  test('kept words are read although the session bookmark goes with the deleted ones', () => {
+    const inside = `<w:del w:id="5" w:author="A"><w:bookmarkStart w:id="7" w:name="_bk_1"/><w:r><w:delText>old</w:delText></w:r><w:bookmarkEnd w:id="7"/></w:del>`;
+    const doc = parseXml(`<w:document xmlns:w="${W_NS}"><w:body>${para(inside + run(' terms'))}</w:body></w:document>`);
+    expect(extractRevisions(doc, []).changes).toMatchObject([{ para_id: '_bk_1', before_text: 'old terms', after_text: ' terms' }]);
+  });
 });
