@@ -175,6 +175,19 @@ function cacheInsensitiveFingerprint(paragraph: Element): string | undefined {
 }
 
 /**
+ * Whether a field is the page number of a contents entry. A new number there
+ * is tracked inside the field, never as a replaced field: the two whole fields
+ * can differ in more than the number, such as in how the code is divided into
+ * runs, and `suppressVolatileTocPagerefCacheRevisions` then keeps the change.
+ */
+export function isContentsPageNumber(fieldRun: Element, instruction: string): boolean {
+  if (pagerefComparisonIdentity(instruction) === undefined) return false;
+  let paragraph = fieldRun.parentNode as Element | null;
+  while (paragraph && paragraph.localName !== 'p') paragraph = paragraph.parentNode as Element | null;
+  return paragraph !== null && isTocParagraphStyle(paragraphStyleId(paragraph));
+}
+
+/**
  * Preserve the original cached page number when a tracked TOC paragraph's two
  * projections are otherwise structurally identical. The original cache is
  * deliberately retained because emitting the revised value without a tracked
