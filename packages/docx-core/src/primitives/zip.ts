@@ -42,6 +42,8 @@ function normalizePartText(path: string, text: string): string {
 
 export class DocxZip {
   private zip: JSZip;
+  /** Current text of the parts that `keepText` named; null for a part that does not exist. */
+  private kept = new Map<string, string | null>();
 
   private constructor(zip: JSZip) {
     this.zip = zip;
@@ -66,7 +68,9 @@ export class DocxZip {
     }
     (zip as JSZip & { comment?: string | null }).comment =
       (this.zip as JSZip & { comment?: string | null }).comment;
-    return new DocxZip(zip);
+    const fork = new DocxZip(zip);
+    fork.kept = new Map(this.kept);
+    return fork;
   }
 
   async readText(path: string): Promise<string> {
@@ -87,7 +91,22 @@ export class DocxZip {
     return file ? file.async('uint8array') : null;
   }
 
+  /** Read a part and keep its text current, so that `keptText` needs no wait. */
+  async keepText(path: string): Promise<string | null> {
+    const file = this.zip.file(path);
+    const text = await this.readTextOrNull(path);
+    // A write during the read is newer than what was read.
+    if (this.zip.file(path) === file) this.kept.set(path, text);
+    return text;
+  }
+
+  /** The current text of a part that `keepText` named, or null. */
+  keptText(path: string): string | null {
+    return this.kept.get(path) ?? null;
+  }
+
   writeText(path: string, text: string): void {
+    if (this.kept.has(path)) this.kept.set(path, normalizePartText(path, text));
     // createFolders defaults to true and would add a directory entry (e.g.
     // `word/`) absent from the Word-authored input archive.
     this.zip.file(path, text, { createFolders: false });

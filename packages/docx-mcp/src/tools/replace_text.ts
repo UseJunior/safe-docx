@@ -100,7 +100,7 @@ function hiddenConstructRemovalWarning(label: string, tracked: boolean): string 
     ? 'deleted with the replaced text as a tracked change; reject the deletion to restore'
     : 'removed with the replaced text';
   const aftermath = !tracked && /^(?:footnote|endnote) reference/u.test(label)
-    ? ' Its note body stays in the notes part, no longer referenced.'
+    ? ' The note is deleted with its last reference.'
     : '';
   const article = /^[aeiou]/iu.test(label) ? 'an' : 'a';
   return `The replaced range spanned ${article} ${label} not shown in the paragraph text; it was ${outcome}.${aftermath}`;
@@ -454,7 +454,7 @@ function planReplaceText(
     return finish();
   };
 
-  return { ok: true, pid, paraText, newStr, mutate };
+  return { ok: true, pid, paraText, newStr, mutate: (target, activeCtx) => target.removingOrphanedNotes(() => mutate(target, activeCtx)) };
 }
 
 /** The success response's fields for the replacement itself, without the session's. */

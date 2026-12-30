@@ -35,6 +35,7 @@ import {
   type RevisionAttributionOptions,
   type RevisionAttributionResult,
 } from '@usejunior/docx-compare/markdoc';
+import { unchangedPartsEqual } from './unchanged-parts.js';
 import { DocxMarkdocError } from './errors.js';
 import { sha256 } from './hash.js';
 import {
@@ -1579,21 +1580,6 @@ function isVerticalMergeContinuation(cell: Element): boolean {
   if (!merge) return false;
   const value = merge.getAttribute('w:val') || merge.getAttribute('val');
   return !value || value === 'continue';
-}
-
-async function unchangedPartsEqual(source: Buffer, clean: Buffer, editedStoryParts: ReadonlySet<string> = new Set()): Promise<boolean> {
-  const [a, b] = await Promise.all([JSZip.loadAsync(source), JSZip.loadAsync(clean)]);
-  const names = new Set([...Object.keys(a.files), ...Object.keys(b.files)]);
-  for (const name of names) {
-    if (name === 'word/document.xml' || editedStoryParts.has(name)) continue;
-    const left = a.file(name);
-    const right = b.file(name);
-    if (!left || !right) return false;
-    const [leftBytes, rightBytes] = await Promise.all([left.async('uint8array'), right.async('uint8array')]);
-    if (leftBytes.length !== rightBytes.length) return false;
-    for (let i = 0; i < leftBytes.length; i += 1) if (leftBytes[i] !== rightBytes[i]) return false;
-  }
-  return true;
 }
 
 function storyScaffoldXml(xml: string): string {

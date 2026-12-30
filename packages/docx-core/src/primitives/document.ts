@@ -621,7 +621,8 @@ export class DocxDocument {
     const numberingXml = numberingText ? parseXml(numberingText, { partName: partPaths.numbering }) : null;
 
     // Load footnotes for [^N] marker rendering in document view.
-    const footnotesText = await zip.readTextOrNull(partPaths.footnotes);
+    const footnotesText = await zip.keepText(partPaths.footnotes);
+    await zip.keepText(partPaths.endnotes);
     const footnotesXml = footnotesText ? parseXml(footnotesText, { partName: partPaths.footnotes }) : null;
 
     // Load document relationships for hyperlink resolution.
@@ -826,7 +827,7 @@ export class DocxDocument {
         return result;
       });
     }
-    const result = edit({ doc: this.documentXml, name: null, note: null });
+    const result = this.removingOrphanedNotes(() => edit({ doc: this.documentXml, name: null, note: null }));
     this.markMutated();
     return result;
   }
@@ -896,7 +897,7 @@ export class DocxDocument {
   }
 
   deleteTableRow(params: DeleteTableRowParams, ctx?: RevisionContext): DeleteTableRowResult {
-    const result = deleteTableRowImpl(this.documentXml, params, ctx);
+    const result = this.removingOrphanedNotes(() => deleteTableRowImpl(this.documentXml, params, ctx));
     this.markMutated();
     return result;
   }
@@ -910,7 +911,7 @@ export class DocxDocument {
 
   /** Apply a planned clean column deletion to the existing DOM. */
   deleteTableColumn(params: DeleteTableColumnParams, ctx?: RevisionContext): DeleteTableColumnResult {
-    const result = deleteTableColumnImpl(this.documentXml, params, ctx);
+    const result = this.removingOrphanedNotes(() => deleteTableColumnImpl(this.documentXml, params, ctx));
     this.markMutated();
     return result;
   }
@@ -924,7 +925,7 @@ export class DocxDocument {
 
   /** Remove a physical cell and discard its content while an adjacent sibling absorbs its span. */
   absorbTableCell(params: AbsorbTableCellParams, ctx?: RevisionContext): AbsorbTableCellResult {
-    const result = absorbTableCellImpl(this.documentXml, params, ctx);
+    const result = this.removingOrphanedNotes(() => absorbTableCellImpl(this.documentXml, params, ctx));
     this.markMutated();
     return result;
   }
@@ -1020,9 +1021,37 @@ export class DocxDocument {
     });
   }
 
+  private noteReferences(): Record<NoteKind, Set<number>> {
+    return { footnote: collectNoteRefIds(this.documentXml, 'footnote'), endnote: collectNoteRefIds(this.documentXml, 'endnote') };
+  }
+
+  /**
+   * Run an edit of the body, then remove the notes whose last reference it took
+   * out: without the reference Word does not show a note, but its text would
+   * stay in the file. A tracked deletion keeps the reference, so the note stays
+   * until the deletion is accepted. The document's own edits do this; use it for
+   * an edit of the exposed DOM elements, which `markMutated` announces.
+   *
+   * @see https://github.com/UseJunior/safe-docx/issues/2185
+   */
+  removingOrphanedNotes<T>(edit: () => T): T {
+    const parts = (['footnote', 'endnote'] as const).map((kind) => ({ kind, path: this.partPaths[`${kind}s`] }))
+      .filter(({ path }) => this.zip.keptText(path) !== null);
+    if (parts.length === 0) return edit();
+    const before = this.noteReferences();
+    const result = edit();
+    const after = this.noteReferences();
+    for (const { kind, path } of parts) {
+      if (Array.from(before[kind]).every((id) => after[kind].has(id))) continue;
+      const notes = parseXml(this.zip.keptText(path)!, { partName: path });
+      if (pruneOrphanedNotes(notes, kind, before[kind], this.documentXml) > 0) this.writeStoredPart(path, notes);
+    }
+    return result;
+  }
+
   /** Call before a sweep changes the body. The result removes, from a notes part, the notes whose last reference the sweep took out. */
   private notePruner(): (partPath: string | null, partDoc: Document, protectForeign?: Set<string>) => number {
-    const refIdsBefore = { footnote: collectNoteRefIds(this.documentXml, 'footnote'), endnote: collectNoteRefIds(this.documentXml, 'endnote') };
+    const refIdsBefore = this.noteReferences();
     return (partPath, partDoc, protectForeign) => {
       const kind = partPath === this.partPaths.footnotes ? 'footnote' : partPath === this.partPaths.endnotes ? 'endnote' : null;
       return kind ? pruneOrphanedNotes(partDoc, kind, refIdsBefore[kind], this.documentXml, protectForeign) : 0;
@@ -2207,6 +2236,7 @@ export class DocxDocument {
       people: fresh.people,
       footnotes: fresh.footnotes,
     };
+    await this.zip.keepText(fresh.footnotes);
   }
 
   // ── Footnote methods ──────────────────────────────────────────────────

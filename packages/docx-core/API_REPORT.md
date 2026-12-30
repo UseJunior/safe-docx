@@ -598,6 +598,7 @@ readParagraphs(opts?: { nodeIds?: Array<string> | undefined; offset?: number | u
 rejectAIEdits(selector: AiEditSelector): Promise<{ result: RejectChangesResult; selectedIds: Array<string>; }>
 rejectChanges(): Promise<RejectChangesResult>
 removeJuniorBookmarks(): number
+removingOrphanedNotes<T>(edit: () => T): T
 replaceStoryText({ partPath, ...params }: ReplacementControls & { targetParagraphId: string; findText: string; replaceText: string | Array<ReplacementPart>; } & { partPath: string; }, ctx?: RevisionContext | undefined): Promise<void>
 replaceStoryTextAtRange({ partPath, ...params }: ReplacementControls & { targetParagraphId: string; start: number; end: number; replaceText: string | Array<ReplacementPart>; } & { partPath: string; }, ctx?: RevisionContext | undefined): Promise<void>
 replaceText(params: ReplacementControls & { targetParagraphId: string; findText: string; replaceText: string | Array<ReplacementPart>; } & { part: StoredPart; }, ctx?: RevisionContext | undefined): Promise<void>
@@ -652,6 +653,8 @@ readonly theme: string
 constructor(zip: JSZip): DocxZip
 fork(): DocxZip
 hasFile(path: string): boolean
+keepText(path: string): Promise<string | null>
+keptText(path: string): string | null
 listFiles(): Array<string>
 readBytes(path: string): Promise<Uint8Array<ArrayBufferLike> | null>
 readText(path: string): Promise<string>
