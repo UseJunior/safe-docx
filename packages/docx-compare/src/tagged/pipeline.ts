@@ -42,7 +42,6 @@ import {
 import {
   parseDocumentXml,
   findBody,
-  serializeToXml,
 } from './xmlToWmlElement.js';
 import { childElements, findAllByTagName } from '@usejunior/docx-core';
 import {
@@ -59,6 +58,7 @@ import {
 } from './unrepresentedChanges.js';
 import { normalizeExplicitStorySlots, reportSlotChangesAgainstInputs } from './storySlotNormalization.js';
 import { withConventionalPartPaths } from './conventionalPartPaths.js';
+import { describeUntrackedStoryWording, type KeptLinkAddress } from './untrackedStoryWording.js';
 import { alignEvenAndOddHeaders } from './evenAndOddHeadersAlignment.js';
 import { storedEntry } from './storedPartPath.js';
 import { auditPicturePayloads, payloadSwappedRelationshipIds } from './picturePayload.js';
@@ -105,22 +105,9 @@ import {
   compareParagraphProperties,
   finalMarkParagraphStays,
   finalParagraphMarkResolvesAway,
-  projectWithSurvivingMarkProperties,
-  stampSurvivingMarkProperties,
 } from './paragraphPropertyParity.js';
 
 export { finalParagraphMarkResolvesAway };
-
-/** `project(xml)` after {@link stampSurvivingMarkProperties}; `projected` when nothing needed stamping. */
-function survivingMarkProjection(
-  xml: string,
-  projection: 'accept' | 'reject',
-  project: (xml: string) => string,
-  projected: string,
-): string {
-  const root = parseDocumentXml(xml);
-  return stampSurvivingMarkProperties(root, projection) ? project(serializeToXml(root)) : projected;
-}
 import { suppressVolatileTocPagerefCacheRevisions } from './tocPagerefCache.js';
 import {
   buildTaggedTreePublication,
@@ -902,14 +889,9 @@ async function buildTaggedPackage(
       }
     }
   }
-  // Measured under the same surviving-mark reading as the candidate, so a
-  // source that already holds pending mark revisions is not judged by a
-  // different convention than the redline (#1493).
-  const originalReadingXml = survivingMarkProjection(originalXml, 'reject', rejectAllChanges, originalProjectionXml);
-  const revisedReadingXml = survivingMarkProjection(revisedXml, 'accept', acceptAllChanges, revisedProjectionXml);
   const publicationSafety = (options.publicationSafetyEvaluator ?? evaluateSafetyChecks)(
-    extractRoundTripComparisonText(originalReadingXml, { layoutCharacters: true }),
-    extractRoundTripComparisonText(revisedReadingXml, { layoutCharacters: true }),
+    extractRoundTripComparisonText(originalProjectionXml, { layoutCharacters: true }),
+    extractRoundTripComparisonText(revisedProjectionXml, { layoutCharacters: true }),
     collectBookmarkDiagnostics(originalXml),
     collectBookmarkDiagnostics(revisedXml),
     taggedXml,
@@ -922,17 +904,14 @@ async function buildTaggedPackage(
       // As for formatting fidelity: with format detection off, Reject All may
       // intentionally keep revised properties, so only Accept is held to them.
       original: options.formatDetection.detectFormatChanges
-        ? extractRoundTripParagraphProperties(originalReadingXml).properties
+        ? extractRoundTripParagraphProperties(originalProjectionXml).properties
         : undefined,
-      revised: extractRoundTripParagraphProperties(revisedReadingXml).properties,
+      revised: extractRoundTripParagraphProperties(revisedProjectionXml).properties,
     },
     { original: originalProjectionXml, revised: revisedProjectionXml },
   );
-  // The sources are read the way the candidate is (#1664): a source that
-  // already holds pending paragraph-mark revisions merges under the surviving
-  // mark's properties too.
-  const rejectedOriginalXml = projectWithSurvivingMarkProperties(taggedOriginalXml, 'reject');
-  const acceptedRevisedXml = projectWithSurvivingMarkProperties(taggedRevisedXml, 'accept');
+  const rejectedOriginalXml = rejectAllChanges(taggedOriginalXml);
+  const acceptedRevisedXml = acceptAllChanges(taggedRevisedXml);
   const formattingFidelity = (
     options.formattingFidelityEvaluator ?? compareSourceProjectedFormattingFidelity
   )(
@@ -1306,6 +1285,8 @@ export interface TaggedCompareResult extends CompareResult {
   relationshipOnlySlots?: UnrepresentedChange[];
   /** Exact tagged revision ranges requested through private attribution input. @internal */
   revisionAttributions?: RevisionAttribution[];
+  /** Header/footer links Reject All leaves at the revised address, each listed in `unrepresentedChanges` (#2124). @internal */
+  keptLinkAddresses?: KeptLinkAddress[];
 }
 
 interface BookmarkDiagnostics {
@@ -1775,31 +1756,23 @@ export function evaluateSafetyChecks(
   // The text projection reads a contents entry's page number as its live field,
   // and knows the entry by its paragraph style. Where removed paragraphs merge
   // into the entry, the style is the surviving mark's, as in Word.
-  const acceptedReading = survivingMarkProjection(candidateXml, 'accept', acceptAllChanges, acceptedXml);
-  const rejectedReading = survivingMarkProjection(candidateXml, 'reject', rejectAllChanges, rejectedXml);
-  const acceptedText = extractRoundTripComparisonText(acceptedReading, { layoutCharacters: true });
-  const rejectedText = extractRoundTripComparisonText(rejectedReading, { layoutCharacters: true });
+  const acceptedText = extractRoundTripComparisonText(acceptedXml, { layoutCharacters: true });
+  const rejectedText = extractRoundTripComparisonText(rejectedXml, { layoutCharacters: true });
   // Stamp whole inserted or deleted block containers first, so the shell
   // each leaves in the projection removing its content is recognised.
   const topologyProjection = (
     revision: 'w:ins' | 'w:del',
     project: (xml: string) => string,
     projected: string,
-    reading: string,
   ): { texts: string[]; properties: string[] } => {
     const { xml: stamped, marker } = markWholeTrackedContainers(
       candidateXml, revision, revision === 'w:ins' ? sourceProjections?.original : sourceProjections?.revised);
     const resolved = stamped === candidateXml ? projected : project(stamped);
-    const texts = extractRoundTripParagraphProperties(resolved, marker).texts;
-    if (!expectedParagraphProperties) return { texts, properties: [] };
-    // Measure properties on a copy whose removed marks already carry the
-    // properties of the mark that survives each merge (#1493).
-    const measured = stamped === candidateXml ? reading : survivingMarkProjection(
-      stamped, revision === 'w:del' ? 'accept' : 'reject', project, resolved);
-    return { texts, properties: extractRoundTripParagraphProperties(measured, marker).properties };
+    const { texts, properties } = extractRoundTripParagraphProperties(resolved, marker);
+    return { texts, properties: expectedParagraphProperties ? properties : [] };
   };
-  const acceptParagraphs = topologyProjection('w:del', acceptAllChanges, acceptedXml, acceptedReading);
-  const rejectParagraphs = topologyProjection('w:ins', rejectAllChanges, rejectedXml, rejectedReading);
+  const acceptParagraphs = topologyProjection('w:del', acceptAllChanges, acceptedXml);
+  const rejectParagraphs = topologyProjection('w:ins', rejectAllChanges, rejectedXml);
   const topologyMismatch = (projection: 'accept' | 'reject', expected: readonly string[], actual: readonly string[]) => {
     const mismatch = compareParagraphTopology(expected, actual);
     return mismatch && finalMarkParagraphStays(candidateXml, projection)
@@ -2240,13 +2213,21 @@ async function compareDocumentsTagged(
     // story keeps the unguarded comparison it used before, unless that
     // wraps a table row or cell in a revision wrapper, which the schema
     // forbids: its part is then refused the same way.
+    const renamedInStory = new Map<string, string>();
     const compareNestedStory = (guardTableTopology: boolean): Promise<TaggedCompareResult> =>
       inDegradationStory(story.partPath, () => compareDocumentsTaggedCore(
         lifecycleEmptySide ?? story.original,
         lifecycleEmptySide ?? story.revised,
-        // The ranges name paragraphs of the body, and this story holds none of
-        // them. The body's own comparison has attributed them already (#1966).
-        { ...options, revisionAttributionRanges: undefined },
+        {
+          ...options,
+          // The ranges name paragraphs of the body, and this story holds none of
+          // them. The body's own comparison has attributed them already (#1966).
+          revisionAttributionRanges: undefined,
+          onOriginalBookmarkRenames: (renames) => {
+            for (const [name, renamed] of renames) renamedInStory.set(renamed, name);
+            options.onOriginalBookmarkRenames?.(renames);
+          },
+        },
         bookmarkNameReservations,
         nextPackageRevisionId,
         guardTableTopology,
@@ -2280,7 +2261,8 @@ async function compareDocumentsTagged(
       story.container === 'ancillaryPart' &&
       story.ancillaryMode !== 'inserted' &&
       story.ancillaryMode !== 'deleted' &&
-      !(await storyComparisonReproducesBothSides(story.original, story.revised, result.document, result.unrepresentedChanges))
+      !(await storyComparisonReproducesBothSides(
+        story.original, story.revised, result.document, result.unrepresentedChanges, renamedInStory))
     ) {
       refuseStoryPart(story, 'the story comparison did not reproduce both sides');
       return;
@@ -2380,7 +2362,16 @@ async function compareDocumentsTagged(
   );
   for (const story of sectionAligned.stories) {
     sectionAlignedStories.add(story);
-    await compareStory(story);
+    try {
+      await compareStory(story);
+    } catch (error) {
+      // This story was compared only on the chance that it can be tracked
+      // (#2124). What the comparison cannot represent leaves the part listed;
+      // it does not stop the rest of the redline.
+      const { family } = comparisonErrorInfo(error) ?? {};
+      if (!story.mayStayListed || (family !== 'UnsupportedContent' && family !== 'ComparisonProofFailure')) throw error;
+      refuseStoryPart(story, 'the story comparison refused the story');
+    }
   }
 
   const assembled = await assembleTextBoxStoryComparison(
@@ -2677,7 +2668,8 @@ async function movedReferenceChanges(
  * Accept All to the revised's, in every story a reader sees. The main story
  * redlines such swaps itself; a header, footer or note story cannot, so a
  * swap there is named in `unrepresentedChanges` rather than carried silently.
- * Then list the headers and footers that refer to a paragraph that moved.
+ * Then list the headers and footers that refer to a paragraph that moved, and
+ * name the words and link addresses each header and footer leaves unmarked.
  *
  * @conformance ECMA-376 edition 5, Part 2 § 6.5.3.4
  * @see https://github.com/UseJunior/safe-docx/issues/1430
@@ -2698,7 +2690,13 @@ async function withRedlineAudits(
     ...await auditPicturePayloads(originalArchive, revisedArchive, outputArchive, reported),
     ...await movedReferenceChanges(revisedArchive, outputArchive, renamedBookmarks, reported),
   ];
-  return added.length === 0 ? result : { ...result, unrepresentedChanges: [...reported, ...added] };
+  const { changes, keptLinkAddresses } = await describeUntrackedStoryWording(
+    originalArchive, revisedArchive, outputArchive, [...reported, ...added]);
+  return {
+    ...result,
+    unrepresentedChanges: changes.length > 0 ? changes : undefined,
+    ...(keptLinkAddresses.length > 0 ? { keptLinkAddresses } : {}),
+  };
 }
 
 /** Whether a nested story package's body holds a text box (`w:txbxContent`). */

@@ -544,6 +544,19 @@ export interface UnrepresentedChange {
   sectionIndex: number;
   /** Header/footer role when scope is not `section`. */
   role?: 'default' | 'first' | 'even';
+  /**
+   * The words the redline does not mark, when scope is `header` or `footer`
+   * (#2124): what the original says there and what the revised document says.
+   * An empty string means that side shows no text there. Absent when the
+   * wording is tracked and only something else is not, such as a picture.
+   */
+  wording?: { original: string; revised: string };
+  /**
+   * Links in a `header` or `footer` whose address changed while their text is
+   * right (#2124). No revision can mark an address, so the redline carries
+   * the revised one, which Reject All keeps.
+   */
+  linkAddresses?: Array<{ text: string; original: string; revised: string }>;
   /** The affected control when scope is `contentControl` (a changed `w:sdtPr`/`w:sdtEndPr`). */
   contentControl?: UnrepresentedContentControlChange;
   /** The affected picture or object when scope is `picture`. */

@@ -24,10 +24,10 @@
 import { bookmarkMarkersById, rescueBookmarksFromUnmergedEmptyParagraph } from './bookmark_rescue.js';
 import { resolveTableCellRevisions } from './table_cell_revisions.js';
 import { OOXML } from './namespaces.js';
-import { hyperlinksWithContent, removeEmptiedHyperlinks } from './emptied_hyperlinks.js';
+import { containersWithContent, removeEmptiedContainers } from './emptied_hyperlinks.js';
 import { resolveCustomXmlRangeRevisions } from './custom_xml_range_revisions.js';
 import { carryHeaderFooterRefsFromRemovedBoundary } from './section_boundary_references.js';
-import { retainLeadingParagraphFormatting, isEmptyParagraphFormattingRun, removeEmptyParagraphMarkProperties } from './paragraph_merge_formatting.js';
+import { removeEmptyParagraphMarkProperties } from './paragraph_merge_formatting.js';
 import { removeResolvedRowMarker, removeTableRowAndEmptyTable } from './table_rows.js';
 import { RANGE_MARKUP_BLOCK_SIBLING_LOCALS, canSafelyRemoveEmptyParagraph, findFollowingSiblingParagraph } from './paragraph_structure.js';
 
@@ -240,13 +240,12 @@ export function acceptedSectionBreakRemovalContainer(change: Element): Element |
 }
 
 /** True iff the paragraph still holds content beyond w:pPr and bare annotation markers. */
-function paragraphHasContent(p: Element, forFormatting = false): boolean {
+function paragraphHasContent(p: Element): boolean {
   for (let i = 0; i < p.childNodes.length; i++) {
     const child = p.childNodes[i]!;
     if (child.nodeType !== 1) continue;
     if (isW(child, 'pPr')) continue;
     const el = child as Element;
-    if (forFormatting && isEmptyParagraphFormattingRun(el)) continue;
     if (el.namespaceURI === W_NS && RANGE_MARKUP_BLOCK_SIBLING_LOCALS.has(el.localName ?? '')) continue;
     return true;
   }
@@ -256,10 +255,9 @@ function paragraphHasContent(p: Element, forFormatting = false): boolean {
 /**
  * Resolve a paragraph whose paragraph MARK revision was applied (deleted mark
  * accepted): the paragraph break disappears, so the paragraph's remaining
- * content merges into the FOLLOWING paragraph. When leading content survives,
- * its base formatting survives too; otherwise the following formatting stays.
- * This formatting choice is independently reader-characterized, not inferred
- * from the paragraph-mark rule alone.
+ * content merges into the FOLLOWING paragraph. The mark that survives is that
+ * paragraph's, so its formatting stays, as in Word 16.118 (LibreOffice keeps
+ * the first paragraph's instead, #2059).
  *
  * The revision targets only the mark, never the paragraph's contents, so the
  * contents must not be dropped wholesale. When no following sibling paragraph
@@ -284,8 +282,6 @@ function resolveParagraphMarkRevision(p: Element): void {
     }
     return;
   }
-
-  if (paragraphHasContent(p, true)) retainLeadingParagraphFormatting(p, target);
 
   // Insertion point: before the target's first non-pPr child (the merged
   // content precedes the target's own content in document order).
@@ -605,7 +601,7 @@ export function acceptChanges(
   // Keep calls explicit and ordered. Capture marks/bookmarks before wrappers
   // disappear; settle properties before merging paragraphs. Do not precompute
   // filter results: selectors observe the established traversal of the live DOM.
-  const links = hyperlinksWithContent(root);
+  const containers = containersWithContent(root);
   const customXml = resolveCustomXmlRangeRevisions(root, 'accept', selective);
   const rowRevisions = resolveTableRowRevisionsPass(root, filter);
   const { markDeletedParagraphs, resolvedMarkProperties } = identifyParagraphMarkRevisionsPass(root, filter);
@@ -614,7 +610,7 @@ export function acceptChanges(
   const { insertionsAccepted, moveToUnwrapped } = unwrapInsertionsAndMoveDestinationsPass(root, filter, rowRevisions.insertions);
   const propertyChangesResolved = resolvePropertyChangesPass(root, filter);
   const cells = resolveTableCellRevisions(root, 'accept', filter);
-  removeEmptiedHyperlinks(links);
+  removeEmptiedContainers(containers);
   cleanupParagraphMarksAndRevisionsPass(root, filter, selective, markDeletedParagraphs, resolvedMarkProperties);
 
   return {

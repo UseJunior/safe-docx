@@ -2,6 +2,8 @@ import { describe, expect, test } from 'vitest';
 import { parseXml } from './xml.js';
 import { acceptChanges } from './accept_changes.js';
 import { rejectChanges } from './reject_changes.js';
+import { deleteWholeParagraph } from './text.js';
+import { containersWithContent, removeEmptiedContainers } from './emptied_hyperlinks.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const by = (author: string) => `w:author="${author}" w:date="2026-01-01T00:00:00Z"`;
@@ -69,5 +71,67 @@ describe.each([
     expect(after(plain('One') + paragraph(link(change('B')), 'B') + plain('Three'), only))
       .toEqual([':One', `right:[${kind}]`, ':Three']);
     expect(after(plain('One') + paragraph(link(change())) + plain('Three'), only)).toEqual([':One', ':Three']);
+  });
+});
+
+/**
+ * Resolving one author's changes leaves another author's insertion pending. It
+ * goes when nothing is left in it, as Word keeps no empty one.
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+ * @see https://github.com/UseJunior/safe-docx/issues/2066
+ */
+describe('an insertion of another author', () => {
+  const only = { filter: (revision: Element) => revision.getAttributeNS(W, 'author') === 'A' };
+  const insertion = (content: string, author = 'B') => `<w:ins w:id="5" ${by(author)}>${content}</w:ins>`;
+  const deletion = `<w:del w:id="6" ${by('A')}><w:r><w:delText>Two</w:delText></w:r></w:del>`;
+  const accepted = (body: string) => {
+    const doc = document(body);
+    acceptChanges(doc, only);
+    return read(doc);
+  };
+  const both = '<w:pPr><w:rPr><w:ins w:id="1" w:author="B"/><w:del w:id="2" w:author="A"/></w:rPr></w:pPr>';
+
+  test('goes with the paragraph when its text and mark are deleted', () => {
+    expect(accepted(plain('One') + `<w:p>${both}${insertion(deletion)}</w:p>` + plain('Three'))).toEqual([':One', ':Three']);
+  });
+
+  test('goes when the paragraph stays, and leaves its bookmark', () => {
+    const marks = ['<w:bookmarkStart w:id="7" w:name="b"/>', '<w:bookmarkEnd w:id="7"/>'];
+    expect(accepted(`<w:p>${text('Before')}${insertion(marks[0] + deletion + marks[1])}${text('after')}</w:p>`))
+      .toEqual([':Before|bookmarkStart|bookmarkEnd|after']);
+  });
+
+  test('goes together with a link around it or in it', () => {
+    const link = (content: string) => `<w:hyperlink w:anchor="a">${content}</w:hyperlink>`;
+    expect(accepted(`<w:p>${text('Before')}${link(insertion(deletion))}${insertion(link(deletion))}</w:p>`)).toEqual([':Before']);
+  });
+
+  test('stays while it holds something, and when it was empty before', () => {
+    expect(accepted(`<w:p>${insertion(text('Kept') + deletion)}${insertion('')}</w:p>`)).toEqual([':ins|ins']);
+  });
+
+  test('goes when rejecting an insertion inside it empties it', () => {
+    const doc = document(`<w:p>${text('Before')}${insertion(insertion(text('Two'), 'A'))}</w:p>`);
+    rejectChanges(doc, only);
+    expect(read(doc)).toEqual([':Before']);
+  });
+
+  test('goes when a paragraph that its cell needs is deleted without tracking', () => {
+    const doc = document(`<w:tbl><w:tr><w:tc><w:p>${insertion(text('Two'))}</w:p></w:tc></w:tr></w:tbl>${plain('Three')}`);
+    expect(deleteWholeParagraph(doc.getElementsByTagNameNS(W, 'p').item(0)!)).toBe('emptied');
+    expect(read(doc)).toEqual([':', ':Three']);
+  });
+
+  test('is removed at any depth', () => {
+    const depth = 20000;
+    const doc = document(`<w:p>${text('Before')}</w:p>`);
+    let inner: Element = doc.getElementsByTagNameNS(W, 'p').item(0)!;
+    for (let i = 0; i < depth; i += 1) inner = inner.appendChild(doc.createElementNS(W, 'w:ins'));
+    const content = inner.appendChild(doc.createElementNS(W, 'w:r'));
+    const containers = containersWithContent(doc.documentElement!);
+    expect(containers).toHaveLength(depth);
+    inner.removeChild(content);
+    removeEmptiedContainers(containers);
+    expect(read(doc)).toEqual([':Before']);
   });
 });

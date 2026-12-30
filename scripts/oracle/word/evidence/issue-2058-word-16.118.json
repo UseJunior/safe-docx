@@ -7,7 +7,7 @@
     "platform": "Mac",
     "version": "16.118"
   },
-  "procedure": "Each case was a short run of paragraphs in one document, once with inserted and once with deleted paragraphs. scripts/oracle/word/accept-reject/applescript/apply.applescript rejected the first and accepted the second, saved each as a new DOCX, and w:jc was read from word/document.xml. The redline of the case pinned for #1633 was rejected the same way: its last paragraph has no w:numPr afterwards. Only w:jc and that w:numPr were read. SafeDocx differs in the last two cases (#2059).",
+  "procedure": "Each case was a short run of paragraphs in one document, once with inserted and once with deleted paragraphs. scripts/oracle/word/accept-reject/applescript/apply.applescript rejected the first and accepted the second, saved each as a new DOCX, and w:jc was read from word/document.xml. The redline of the case pinned for #1633 was rejected the same way: its last paragraph has no w:numPr afterwards. Only w:jc and that w:numPr were read. SafeDocx differed in the last two cases until #2059.",
   "cases": [
     {
       "before": "inserted right 'New'; text center",

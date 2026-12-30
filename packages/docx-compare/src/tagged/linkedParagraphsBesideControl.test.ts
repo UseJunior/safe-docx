@@ -12,7 +12,7 @@ import { describe, expect, test } from 'vitest';
 import { DocxArchive, parseXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '@usejunior/docx-core/testing';
 import { compareDocuments } from '../index.js';
-import { projectWithSurvivingMarkProperties } from './paragraphPropertyParity.js';
+import { projectWithMarkers } from './paragraphPropertyParity.js';
 
 const INDENTED = '<w:pPr><w:ind w:left="720"/></w:pPr>';
 const run = (value: string) => `<w:r><w:t xml:space="preserve">${value}</w:t></w:r>`;
@@ -52,8 +52,8 @@ describe('deleted paragraphs with links beside a content control or table', () =
     const documentXml = async (document: Buffer) => (await DocxArchive.load(document)).getDocumentXml();
     const xml = await documentXml((await compareDocuments(original, revised, { author: 'Comparator' })).document);
     // Read as Word and the publication check do: a merge keeps the properties of the mark that stays.
-    expect(paragraphs(projectWithSurvivingMarkProperties(xml, 'accept'))).toEqual(paragraphs(await documentXml(revised)));
-    expect(paragraphs(projectWithSurvivingMarkProperties(xml, 'reject'))).toEqual(paragraphs(await documentXml(original)));
+    expect(paragraphs(projectWithMarkers(xml, 'accept'))).toEqual(paragraphs(await documentXml(revised)));
+    expect(paragraphs(projectWithMarkers(xml, 'reject'))).toEqual(paragraphs(await documentXml(original)));
   });
 
   // Published before the check unwrapped controls: the deleted paragraphs end

@@ -32,7 +32,6 @@ import {
   compareTexts,
   rejectAllChanges,
 } from './trackChangesAcceptorAst.js';
-import { projectWithSurvivingMarkProperties } from './paragraphPropertyParity.js';
 import { extractRoundTripComparisonText } from '../fieldComparisonSemantics.js';
 import { parseDocumentXml } from './xmlToWmlElement.js';
 import {
@@ -69,6 +68,8 @@ import { ComparisonError } from '../errors.js';
 import { compareCodeUnits } from '@usejunior/docx-core';
 import { appendAll, maxOf } from '@usejunior/docx-core';
 import { leadsToPackagePart } from './relationshipTarget.js';
+import { replaceSimpleFieldWithComplexForm, writeFieldsInOneForm } from './fieldForms.js';
+import { renameBookmarkTargetsInXml } from './bookmarkProjectionCompatibility.js';
 
 const VML_NS = 'urn:schemas-microsoft-com:vml';
 const RELATIONSHIPS_NS =
@@ -172,6 +173,12 @@ export interface TextBoxStoryInput {
    * All shows it and Accept All the revised story.
    */
   replacedStoryXml?: string;
+  /**
+   * Set on an ordinary story compared although something besides its words
+   * differs (#2124). If the comparison cannot represent it, the part stays
+   * listed and the rest of the redline is unaffected.
+   */
+  mayStayListed?: boolean;
   /**
    * The placeholder token a header/footer box compared inside its whole part
    * is found by in the compared part (#1384). Absent for every other story.
@@ -1881,6 +1888,11 @@ function ordinaryStoryScaffoldsMatch(originalXml: string, revisedXml: string): b
   const revisedRoot = ordinaryStoryScaffoldRoot(revisedXml, options);
   removeUnpairedTrackableRows(originalRoot, revisedRoot);
   return canonicalNode(originalRoot) === canonicalNode(revisedRoot);
+}
+
+/** Each table row's `w:tblPrEx`, in document order. */
+function tableExceptions(xml: string): string {
+  return Array.from(parseXml(xml).getElementsByTagNameNS(OOXML.W_NS, 'tblPrEx')).map(canonicalNode).join('\n');
 }
 
 /**
@@ -3810,8 +3822,9 @@ function holdsTrackedRevision(partXml: string): boolean {
  *
  * Only plain stories qualify: neither side may hold a text box (those keep the
  * #1204 checks), the compared part must still be the revised part as the outer
- * comparison left it, and the two stories must share the admitted scaffold and
- * relationship closure, as for topology-matched stories. Across an added or
+ * comparison left it. Where the two stories do not share the admitted scaffold
+ * or lead to different targets, they are compared all the same, and the result
+ * counts only if it reproduces both stories (#2124). Across an added or
  * removed section break, two shown stories whose scaffolds differ are
  * compared whole instead (`TextBoxStoryInput.replacedStoryXml`, #1475).
  * `handledOutputPaths`
@@ -3935,6 +3948,8 @@ export async function sectionAlignedOrdinaryStoryInputs(
 
   // Pairs `eligible` admitted as whole replacements, keyed compared/original.
   const replacedPairs = new Set<string>();
+  // Pairs `eligible` admitted although more than their words differs (#2124).
+  const attemptedPairs = new Set<string>();
   const sectionCountChanged = originalBindings.sectionCount !== revisedBindings.sectionCount;
   // Only stories some page shows are re-pointed; a story bound to a slot no
   // page displays keeps the ordinary pairing.
@@ -3973,12 +3988,31 @@ export async function sectionAlignedOrdinaryStoryInputs(
         replacedPairs.add(`${comparedPath}\u0000${originalPath}`);
         return true;
       }
-      return false;
+      // Something besides the wording differs: a picture's id, how a field is
+      // stored, a link. The words are compared all the same, and the result is
+      // used only if it reproduces both stories
+      // (`storyComparisonReproducesBothSides`, #2124).
+      // docx-core's Reject All does not restore changed table-property
+      // exceptions, so a story where they differ stays listed (#1393).
+      if (
+        originalReferences.get(originalPath) === undefined ||
+        revisedReferences.get(comparedPath) === undefined ||
+        tableExceptions(originalStory.xml) !== tableExceptions(revisedStory.xml)
+      ) return false;
+      attemptedPairs.add(`${comparedPath}\u0000${originalPath}`);
+      return true;
     }
     // Both stories must reference the same resolved targets (internal
     // targets by content, VML o:relid included) ...
     const originalResolved = originalReferences.get(originalPath);
-    if (originalResolved === undefined || originalResolved !== revisedReferences.get(comparedPath)) return false;
+    const revisedResolved = revisedReferences.get(comparedPath);
+    if (originalResolved === undefined || revisedResolved === undefined) return false;
+    // A link that leads elsewhere does not stop its words from being compared
+    // either; the check after the comparison decides (#2124).
+    if (originalResolved !== revisedResolved) {
+      attemptedPairs.add(`${comparedPath}\u0000${originalPath}`);
+      return true;
+    }
     // ... and the relationship closure the story splice remaps (#713) must
     // read them too; it reads unprefixed relationship parts only.
     const originalClosure = relationshipClosureFingerprint(
@@ -4036,6 +4070,7 @@ export async function sectionAlignedOrdinaryStoryInputs(
       ...(replaced
         ? { ancillaryMode: 'inserted' as const, replacedStoryXml: rejectAllChanges(originalStory.xml) }
         : { ancillaryMode: 'ordinary' as const }),
+      ...(attemptedPairs.has(`${comparedPath}\u0000${originalPath}`) ? { mayStayListed: true } : {}),
       original: await storyOriginalArchive.save(),
       revised: await storyRevisedArchive.save(),
     });
@@ -5869,20 +5904,35 @@ interface DisplayedStoryPage {
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.17
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.12
+ * A link is read by where it leads, since the comparison may give it another
+ * relationship id (#2124). `renamedBookmarks` maps the names the comparison
+ * gave the original's bookmarks back to their own.
+ *
  * @see https://github.com/UseJunior/safe-docx/issues/1467
+ * @see https://github.com/UseJunior/safe-docx/issues/2124
  */
 export async function storyComparisonReproducesBothSides(
   original: Buffer,
   revised: Buffer,
   compared: Buffer,
   changes: readonly UnrepresentedChange[] = [],
+  renamedBookmarks: ReadonlyMap<string, string> = new Map(),
 ): Promise<boolean> {
+  const readStory = createResolvedStoryReader();
   const [originalXml, revisedXml, comparedXml] = await Promise.all(
-    [original, revised, compared].map(async (buffer) => (await DocxArchive.load(buffer)).getDocumentXml()),
-  );
-  return projectedStoryContent(comparedXml!, 'accept') === projectedStoryContent(revisedXml!, 'accept')
-    && projectedStoryContent(comparedXml!, 'reject', false, changes) ===
-      projectedStoryContent(originalXml!, 'reject', false, changes);
+    [original, revised, compared].map(async (buffer) => {
+      const archive = await DocxArchive.load(buffer);
+      const xml = await archive.getDocumentXml();
+      const resolved = await readStory(archive, 'word/document.xml', xml);
+      return resolved ? serializer.serializeToString(resolved.root) : xml;
+    }),
+  ) as [string, string, string];
+  const restoredXml = renamedBookmarks.size > 0
+    ? renameBookmarkTargetsInXml(rejectAllChanges(comparedXml), renamedBookmarks).xml
+    : comparedXml;
+  return projectedStoryContent(comparedXml, 'accept') === projectedStoryContent(revisedXml, 'accept')
+    && projectedStoryContent(restoredXml, 'reject', false, changes) ===
+      projectedStoryContent(originalXml, 'reject', false, changes);
 }
 
 /**
@@ -5976,62 +6026,6 @@ function projectedStoryContent(
 }
 
 /**
- * Replace a simple field (`w:fldSimple`) with the equivalent complex field in
- * place: begin, instruction, separate, the cached result and end, the
- * field-character runs taking the result's run properties. This is the form
- * the comparison gives a simple field it inserts or deletes, since a run
- * revision admits only run content (see `expandRevisionWrappedSimpleFields`
- * in `taggedTreeSerializer.ts`). Callers expand innermost first.
- *
- * @conformance ECMA-376 edition 5, Part 1 § 17.16.18
- */
-function replaceSimpleFieldWithComplexForm(field: Element): void {
-  const document = field.ownerDocument!;
-  const isW = (element: Element, localName: string): boolean =>
-    element.namespaceURI === OOXML.W_NS && element.localName === localName;
-  const content = directChildElements(field);
-  const fieldData = content.find((child) => isW(child, 'fldData'));
-  const result = content.filter((child) => child !== fieldData);
-  const firstResultRun = result.flatMap((child) =>
-    isW(child, 'r') ? [child] : Array.from(child.getElementsByTagNameNS(OOXML.W_NS, 'r')))[0];
-  const resultProperties = firstResultRun
-    ? directChildElements(firstResultRun).find((child) => isW(child, 'rPr'))
-    : undefined;
-  const controlRun = (control: Element): Element => {
-    const run = document.createElementNS(OOXML.W_NS, 'w:r');
-    if (resultProperties) {
-      const properties = resultProperties.cloneNode(true) as Element;
-      for (const change of directChildElements(properties).filter((child) => isW(child, 'rPrChange'))) {
-        properties.removeChild(change);
-      }
-      run.appendChild(properties);
-    }
-    run.appendChild(control);
-    return run;
-  };
-  const fieldCharacter = (type: 'begin' | 'separate' | 'end'): Element => {
-    const control = document.createElementNS(OOXML.W_NS, 'w:fldChar');
-    control.setAttributeNS(OOXML.W_NS, 'w:fldCharType', type);
-    if (type === 'begin') {
-      for (const flag of ['fldLock', 'dirty']) {
-        const value = field.getAttributeNS(OOXML.W_NS, flag);
-        if (value !== null && value !== '') control.setAttributeNS(OOXML.W_NS, `w:${flag}`, value);
-      }
-      if (fieldData) control.appendChild(fieldData.cloneNode(true));
-    }
-    return controlRun(control);
-  };
-  const instruction = document.createElementNS(OOXML.W_NS, 'w:instrText');
-  instruction.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve');
-  instruction.appendChild(document.createTextNode(field.getAttributeNS(OOXML.W_NS, 'instr') ?? ''));
-  const parent = field.parentNode!;
-  for (const item of [fieldCharacter('begin'), controlRun(instruction), fieldCharacter('separate'), ...result, fieldCharacter('end')]) {
-    parent.insertBefore(item, field);
-  }
-  parent.removeChild(field);
-}
-
-/**
  * Write a projected story in one form where two forms display the same:
  *
  * - a simple field (`w:fldSimple`) as the equivalent complex field, the form
@@ -6042,7 +6036,9 @@ function replaceSimpleFieldWithComplexForm(field: Element): void {
  *   properties;
  * - each bookmark's `w:id` as its ordinal in the story, since the id only
  *   pairs a `w:bookmarkStart` with its `w:bookmarkEnd` and the comparison
- *   renumbers it to keep ids unique across the package.
+ *   renumbers it to keep ids unique across the package;
+ * - a complex field with nothing between its separator and its end as one
+ *   without a separator: neither has a result to show (#2124).
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.16.18
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
@@ -6050,10 +6046,7 @@ function replaceSimpleFieldWithComplexForm(field: Element): void {
  */
 function withEquivalentFieldAndBookmarkForms(xml: string): string {
   const document = parseXml(xml);
-  // Innermost first, so an outer field's result already holds complex fields.
-  for (const field of Array.from(document.getElementsByTagNameNS(OOXML.W_NS, 'fldSimple')).reverse()) {
-    replaceSimpleFieldWithComplexForm(field);
-  }
+  writeFieldsInOneForm(document);
   const ordinals = new Map<string, string>();
   for (const element of Array.from(document.getElementsByTagNameNS(OOXML.W_NS, '*'))) {
     if (element.localName !== 'bookmarkStart' && element.localName !== 'bookmarkEnd') continue;
@@ -6431,8 +6424,8 @@ export function assertAssembledBodyRoundTrip(
   const pairs: Array<[expected: string, actual: string]> = [
     // A contents entry's page number is read as its live field, by the entry's
     // paragraph style: after a merge, the surviving mark's, as in Word (#1664).
-    [projectWithSurvivingMarkProperties(revisedDocumentXml, 'accept'), projectWithSurvivingMarkProperties(comparedDocumentXml, 'accept')],
-    [projectWithSurvivingMarkProperties(originalDocumentXml, 'reject'), projectWithSurvivingMarkProperties(comparedDocumentXml, 'reject')],
+    [acceptAllChanges(revisedDocumentXml), acceptAllChanges(comparedDocumentXml)],
+    [rejectAllChanges(originalDocumentXml), rejectAllChanges(comparedDocumentXml)],
   ];
   const failed = pairs.filter(([expected, actual]) => !compareTexts(
     extractRoundTripComparisonText(expected),

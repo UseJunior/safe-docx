@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Fix** — a redline no longer misses a wording change in a header or footer
+  because something else there differs too, such as a picture's internal
+  number, how a field is stored or a link's address. The redline showed only
+  the new text, and Reject All did not bring back the old one. 0.30.0 and
+  0.31.0 have this problem. Where the words still cannot be tracked, the
+  `header` or `footer` entry in `unrepresentedChanges` now gives both texts in
+  `wording`, and the warning quotes them. If only a link's address changed,
+  `linkAddresses` gives both addresses, and `compare_documents` and
+  `revisionFidelity` no longer refuse the redline for it. (#2124)
 - **Breaking change** — `@usejunior/safe-docx`, `@usejunior/docx-mcp`,
   `@usejunior/docx-markdoc` and the desktop bundle now require Node.js 20.16
   or later. They declared Node 18 or 20.0, but the comparison code they use
@@ -94,6 +103,19 @@
   resolved or opened again is now listed in `unrepresentedChanges` (scope
   `comment`, with the new field `resolved`) and in the warnings, because Word
   cannot track that; before, nothing said so. (#2150)
+- Emptying a paragraph that another author inserted removes the paragraph, with
+  tracking on or off, as Word does. With tracking on, `replace_text` used to
+  refuse it. An insertion that an edit, or accepting or rejecting one author's
+  changes, leaves without content is removed. (#2066)
+- **Breaking change** — Accept All and Reject All give a joined paragraph the
+  formatting of the second paragraph, as Word does. When a paragraph mark is
+  removed and some of the paragraph's text stays, that text joins the next
+  paragraph; SafeDocx used to keep the first paragraph's formatting, as
+  LibreOffice does. The same holds when only one author's changes are accepted
+  or rejected: another author's pending formatting changes to the first
+  paragraph then go with its mark.
+  `@usejunior/docx-core` no longer exports `retainLeadingParagraphFormatting`
+  and `isEmptyParagraphFormattingRun`, which nothing uses any more. (#2059)
 
 ## 0.31.0
 

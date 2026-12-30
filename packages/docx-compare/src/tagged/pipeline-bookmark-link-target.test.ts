@@ -125,14 +125,9 @@ describe('comparing documents with a link to a bookmark stored as a relationship
       const result = await outcome('#bmk1', next);
       expect(result.accepted.links).toEqual([next]);
       expect(result.accepted.text).toContain('New text ');
-      // A header or footer whose own link changes is listed whole, not tracked.
-      if ((place === 'header' || place === 'footer') && next !== '#bmk1') {
-        expect(result.listed).toMatchObject([{ scope: place, kind: 'changed' }]);
-      } else {
-        expect(result.listed).toEqual([]);
-        expect(result.rejected.links).toEqual(['#bmk1']);
-        expect(result.rejected.text).toContain('Old text ');
-      }
+      expect(result.listed).toEqual([]);
+      expect(result.rejected.links).toEqual(['#bmk1']);
+      expect(result.rejected.text).toContain('Old text ');
       // The same documents with an external address in the link come out alike.
       const external = await outcome('https://example.com/1', next === '#bmk1' ? 'https://example.com/1' : 'https://example.com/2');
       expect(result.listed.map(({ scope }) => scope)).toEqual(external.listed.map(({ scope }) => scope));

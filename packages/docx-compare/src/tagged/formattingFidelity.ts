@@ -41,7 +41,7 @@ import {
   finalParagraphMarkResolvesAway,
   isMarkedFinalMarkMerge,
   isMarkedTerminalResidue,
-  projectWithSurvivingMarkProperties,
+  projectWithMarkers,
 } from './paragraphPropertyParity.js';
 import {
   inheritStoryReferences,
@@ -868,7 +868,7 @@ export function boundStoryFormattingMatches(expectedXml: string, actualXml: stri
  * `finalParagraphMarkResolvesAway`), the one empty final paragraph that mark
  * leaves is not counted, as the paragraph topology check does not count it
  * (#1027, #1664). The paragraph must carry the residue marker
- * `projectWithSurvivingMarkProperties` stamps with `markTerminalResidue`.
+ * `projectWithMarkers` stamps with `markTerminalResidue`.
  * With `excuseFinalMarkMerges`, a paragraph that projection tagged with
  * `markFinalMarkMerges` is not held to its paragraph-mark run properties.
  * `emptiedMarker` is the name `markWholeTrackedContainers` marked the actual
@@ -985,14 +985,9 @@ export function compareProjectedFormattingFidelity(
 /**
  * Measure one tracked candidate against the authoritative source sides.
  *
- * Each projection is read with the surviving mark's properties
- * (`projectWithSurvivingMarkProperties`), the same reading the paragraph
- * property check uses (#1493), and a final empty paragraph left by a final
- * paragraph mark the projection removes is not counted against the candidate,
- * as the paragraph topology check does not count it (#1027). Before #1664 the
- * Reject side was read with the acceptor's LibreOffice merge rule, which
- * refused redlines whose only difference was on an empty paragraph that a
- * rejected inserted paragraph runs into.
+ * A final empty paragraph left by a final paragraph mark the projection
+ * removes is not counted against the candidate, as the paragraph topology
+ * check does not count it (#1027).
  *
  * @see https://github.com/UseJunior/safe-docx/issues/1664
  */
@@ -1006,7 +1001,7 @@ export function compareSourceProjectedFormattingFidelity(
     const { xml: stamped, marker } = markWholeTrackedContainers(candidateXml, revision, expectedXml);
     return measureFormattingFidelity(
       expectedXml,
-      projectWithSurvivingMarkProperties(stamped, projection, {
+      projectWithMarkers(stamped, projection, {
         markTerminalResidue: residue,
         markFinalMarkMerges: true,
       }),

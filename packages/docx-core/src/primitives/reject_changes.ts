@@ -20,12 +20,12 @@
 
 import { resolveTableCellRevisions } from './table_cell_revisions.js';
 import { OOXML } from './namespaces.js';
-import { hyperlinksWithContent, removeEmptiedHyperlinks } from './emptied_hyperlinks.js';
+import { containersWithContent, removeEmptiedContainers } from './emptied_hyperlinks.js';
 import { resolveCustomXmlRangeRevisions } from './custom_xml_range_revisions.js';
 import { removeResolvedRowMarker, removeTableRowAndEmptyTable } from './table_rows.js';
 import { RANGE_MARKUP_BLOCK_SIBLING_LOCALS, canSafelyRemoveEmptyParagraph, findFollowingSiblingParagraph } from './paragraph_structure.js';
 import { carryHeaderFooterRefsFromRemovedBoundary } from './section_boundary_references.js';
-import { retainLeadingParagraphFormatting, isEmptyParagraphFormattingRun, removeEmptyParagraphMarkProperties } from './paragraph_merge_formatting.js';
+import { removeEmptyParagraphMarkProperties } from './paragraph_merge_formatting.js';
 import type { RevisionFilter } from './accept_changes.js';
 
 const W_NS = OOXML.W_NS;
@@ -281,13 +281,12 @@ function restoreParagraphMarkRunProperties(
 }
 
 /** True iff the paragraph still holds content beyond w:pPr and bare annotation markers. */
-function paragraphHasContent(p: Element, forFormatting = false): boolean {
+function paragraphHasContent(p: Element): boolean {
   for (let i = 0; i < p.childNodes.length; i++) {
     const child = p.childNodes[i]!;
     if (child.nodeType !== 1) continue;
     if (isW(child, 'pPr')) continue;
     const el = child as Element;
-    if (forFormatting && isEmptyParagraphFormattingRun(el)) continue;
     if (el.namespaceURI === W_NS && RANGE_MARKUP_BLOCK_SIBLING_LOCALS.has(el.localName ?? '')) continue;
     return true;
   }
@@ -297,9 +296,9 @@ function paragraphHasContent(p: Element, forFormatting = false): boolean {
 /**
  * Resolve a paragraph whose paragraph MARK revision was applied (inserted mark
  * rejected): the inserted paragraph break disappears, so the paragraph's
- * surviving content merges into the FOLLOWING paragraph. Leading surviving
- * content retains its base formatting, as in LibreOffice. When none survives,
- * the following paragraph keeps its own, empty or not, as in Word 16.118.
+ * surviving content merges into the FOLLOWING paragraph. The mark that survives
+ * is that paragraph's, so its formatting stays, as in Word 16.118 (LibreOffice
+ * keeps the first paragraph's instead, #2059).
  *
  * The revision targets only the mark, never the paragraph's contents, so the
  * contents must not be dropped wholesale (they disappear only via their own
@@ -324,8 +323,6 @@ function resolveParagraphMarkRevision(p: Element): void {
     }
     return;
   }
-
-  if (paragraphHasContent(p, true)) retainLeadingParagraphFormatting(p, target);
 
   // Insertion point: before the target's first non-pPr child (the merged
   // content precedes the target's own content in document order).
@@ -883,7 +880,7 @@ export function rejectChanges(
   // retain their live-DOM call order. The existing deleted-text/move-source order
   // is retained for compatibility; it leaves a pre-existing selective move-source
   // text projection gap and is not claimed as a resolved or protected policy.
-  const links = hyperlinksWithContent(root);
+  const containers = containersWithContent(root);
   const customXml = resolveCustomXmlRangeRevisions(root, 'reject', selective);
   const rowRevisions = resolveTableRowRevisionsPass(root, filter);
   const { markInsertedParagraphs, removedMoveToBookmarkIds, resolvedMarkProperties } =
@@ -896,7 +893,7 @@ export function rejectChanges(
   const moveFromUnwrapped = unwrapMoveSourcesPass(root, filter);
   const propertyChangesReverted = restorePropertyChangesPass(doc, root, filter);
   const cells = resolveTableCellRevisions(root, 'reject', filter);
-  removeEmptiedHyperlinks(links);
+  removeEmptiedContainers(containers);
   cleanupParagraphMarksAndRevisionsPass(root, filter, selective, markInsertedParagraphs, resolvedMarkProperties);
   return {
     insertionsRemoved: insertionsRemoved + cells.insertions + customXml.insertions,

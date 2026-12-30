@@ -41,7 +41,6 @@ export * from './reject_changes.js';
 export * from './numbering_revisions.js';
 export * from './style_revisions.js';
 export * from './section_boundary_references.js';
-export { retainLeadingParagraphFormatting, isEmptyParagraphFormattingRun } from './paragraph_merge_formatting.js';
 export * from './accept_ai_edits.js';
 export * from './extract_revisions.js';
 export * from './comments.js';

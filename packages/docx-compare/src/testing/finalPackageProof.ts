@@ -17,6 +17,9 @@
  *    the Transitional schema, and the package wiring (content types,
  *    relationship targets, r:id resolution) is intact
  *    (`scripts/check_emitted_document_schema.mjs --all-parts`).
+ * 3. No header or footer text differs without a word: where Accept All or
+ *    Reject All shows other text there than the document it stands for, an
+ *    entry of `unrepresentedChanges` gives both texts (#2124).
  *
  * Production-hardening plan item 0.4. Node-only (spawns xmllint through the
  * schema script).
@@ -42,9 +45,7 @@ import { compareDocumentsAtomizer } from '../tagged/pipeline.js';
 import { renameBookmarkTargetsInXml } from '../tagged/bookmarkProjectionCompatibility.js';
 import { resolveEffectiveStoryBindings } from '../tagged/effectiveStoryBindings.js';
 import { alignEvenAndOddHeaders } from '../tagged/evenAndOddHeadersAlignment.js';
-import { stampSurvivingMarkProperties } from '../tagged/paragraphPropertyParity.js';
 import { settingsXmlFromParts } from '../tagged/settingsPart.js';
-import { parseDocumentXml, serializeToXml } from '../tagged/xmlToWmlElement.js';
 import { normalizeVolatilePagerefCachesForComparison } from '../fieldComparisonSemantics.js';
 import {
   acceptAllChanges,
@@ -71,7 +72,8 @@ export interface FinalPackageProofOptions {
    * The comparison's `unrepresentedChanges`. A header/footer slot listed there
    * carries the revised story untracked, so its Reject All cannot reproduce
    * the original: that mismatch is a reported limitation, not a proof
-   * failure, and is permitted. Every other slot must still match. The same
+   * failure, and is permitted, but if its text differs the entry has to give
+   * both texts. Every other slot must still match. The same
    * holds on Reject All for a note separator or a content control's changed
    * properties listed there.
    */
@@ -86,8 +88,57 @@ export interface FinalPackageProofOptions {
 }
 
 export interface FinalPackageProofFailure {
-  check: `fidelity:${FinalPackageAcceptor}` | 'schema';
+  check: `fidelity:${FinalPackageAcceptor}` | 'schema' | 'wording';
   detail: string;
+}
+
+/**
+ * Header and footer slots whose text Accept All or Reject All of the output
+ * gets wrong and no listed entry gives in words. Read with docx-core's
+ * acceptor and plain `w:t` text, apart from the code that writes the entries.
+ * The other text may be empty: that document may not have the section.
+ */
+function unlistedStoryWording(
+  source: RevisionFidelityParts,
+  intended: RevisionFidelityParts,
+  output: RevisionFidelityParts,
+  changes: readonly UnrepresentedChange[],
+): string[] {
+  const letters = (text: string): string => text.replace(/\s+/gu, '');
+  const textsOf = (parts: RevisionFidelityParts, side: 'accept' | 'reject'): Map<string, string> => {
+    const project = (xml: string): Document => {
+      const document = parseXml(xml);
+      if (side === 'accept') acceptChanges(document); else rejectChanges(document);
+      return document;
+    };
+    const texts = new Map<string, string>();
+    for (const { sectionOrdinal, kind, role, targetPath } of storyBindings(serializeXml(project(parts['word/document.xml']!)), parts)) {
+      const xml = parts[targetPath];
+      if (xml === undefined) continue;
+      const story = project(xml);
+      for (const fallback of Array.from(story.getElementsByTagName('mc:Fallback'))) fallback.parentNode?.removeChild(fallback);
+      texts.set(`${sectionOrdinal}/${kind}/${role}`, letters(Array.from(story.getElementsByTagName('w:t'))
+        .map((text) => text.textContent ?? '').join('')));
+    }
+    return texts;
+  };
+  const missing: string[] = [];
+  for (const [side, input] of [['reject', source], ['accept', intended]] as const) {
+    const expected = textsOf(input, side);
+    const actual = textsOf(output, side);
+    for (const key of new Set([...expected.keys(), ...actual.keys()])) {
+      const [wanted, shown] = [expected.get(key) ?? '', actual.get(key) ?? ''];
+      if (wanted === shown) continue;
+      const [section, kind, role] = key.split('/');
+      // A section that inherits the story is named by the entry of an earlier one.
+      const listed = changes.some(({ scope, role: listedRole, sectionIndex, wording }) =>
+        scope === kind && listedRole === role && sectionIndex <= Number(section) && wording !== undefined &&
+        letters(side === 'reject' ? wording.original : wording.revised) === wanted &&
+        ['', shown].includes(letters(side === 'reject' ? wording.revised : wording.original)));
+      if (!listed) missing.push(`${side} ${key}: expected ${JSON.stringify(wanted)} actual ${JSON.stringify(shown)}`);
+    }
+  }
+  return missing;
 }
 
 /**
@@ -131,20 +182,6 @@ function unwrapEmptyHyperlinks(xml: string): string {
   if (!xml.includes('<w:hyperlink')) return xml;
   return xml.replace(HYPERLINK_PATTERN, (whole, inner: string | undefined) =>
     inner !== undefined && VISIBLE_INLINE_CONTENT.test(inner) ? whole : inner ?? '');
-}
-
-/**
- * `xml` with the properties each merged paragraph has in Word: those of the
- * mark that survives. Both acceptors keep the first paragraph's instead. The
- * proof compares no paragraph properties, but it knows a contents entry, whose
- * page number is a live field and not text, by the paragraph's style. Read from
- * a removed paragraph, that style can make the same page number text on one
- * side only (seriesseedfi-sha-no-investors-2020-to-2021, #2017).
- */
-function withSurvivingContentsStyles(xml: string, side: 'accept' | 'reject'): string {
-  if (!/PAGEREF/iu.test(xml)) return xml;
-  const root = parseDocumentXml(xml);
-  return stampSurvivingMarkProperties(root, side) ? serializeToXml(root) : xml;
 }
 
 // Not `<w:sdtPr/>`: a match from there would run to a later control's end tag
@@ -293,9 +330,8 @@ export async function finalPackageProofFailures(
     try {
       assertRevisionFidelity({ source, intended, output: result }, {
         project: (xml, side) => {
-          const read = checkFormatting ? xml : withSurvivingContentsStyles(xml, side);
-          if (acceptor === 'comparison') return side === 'accept' ? acceptAllChanges(read) : rejectAllChanges(read);
-          const document = parseXml(read);
+          if (acceptor === 'comparison') return side === 'accept' ? acceptAllChanges(xml) : rejectAllChanges(xml);
+          const document = parseXml(xml);
           if (side === 'accept') acceptChanges(document); else rejectChanges(document);
           return serializeXml(document);
         },
@@ -310,6 +346,8 @@ export async function finalPackageProofFailures(
       if (detail !== undefined) failures.push({ check: `fidelity:${acceptor}`, detail });
     }
   }
+  const unlisted = unlistedStoryWording(source, intended, result, options.unrepresentedChanges ?? []);
+  if (unlisted.length > 0) failures.push({ check: 'wording', detail: unlisted.join('\n') });
   if (options.schema ?? true) {
     const schema = await finalPackageSchemaFailure(output);
     if (schema) failures.push({ check: 'schema', detail: schema });

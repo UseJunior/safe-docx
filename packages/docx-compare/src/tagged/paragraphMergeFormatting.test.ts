@@ -14,15 +14,15 @@ const cases = ['accept', 'reject'].flatMap(op => [false, true].flatMap(first => 
     : `<w:${tag} w:id="${id}" w:author="Comparator"><w:r><w:${tag === 'del' ? 'delText' : 't'}>${text}</w:${tag === 'del' ? 'delText' : 't'}></w:r></w:${tag}>`;
   const body = `<w:p><w:pPr><w:jc w:val="right"/><w:rPr><w:${tag} w:id="1" w:author="Comparator"/></w:rPr></w:pPr>${run('FIRST', first, 2)}</w:p><w:p><w:pPr><w:jc w:val="center"/></w:pPr>${run('SECOND', second, 3)}</w:p><w:p><w:r><w:t>TAIL</w:t></w:r></w:p>`;
   return { op: op as 'accept' | 'reject', first, second, body, text: `${first ? 'FIRST' : ''}${second ? 'SECOND' : ''}`,
-    // LibreOffice's rule while leading content survives, Word's when none does (#2058, #2059).
-    alignment: first ? 'right' : 'center',
+    // Ours is Word's rule: the mark that survives decides (#2059). LibreOffice keeps the first paragraph's.
+    alignment: 'center',
     libreOfficeAlignment: first || (op === 'reject' && !second) ? 'right' : 'center' };
 })));
 
 describe('paragraph merge formatting decision table', () => {
   for (const op of ['accept', 'reject'] as const) {
     for (const history of ['paragraph', 'mark'] as const) // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
-    test(`${op}: resolve following ${history} history before selecting merge formatting`, () => {
+    test(`${op}: the following ${history} history is resolved, and its result is the joined paragraph's`, () => {
       const tag = op === 'accept' ? 'del' : 'ins';
       const pending = history === 'paragraph'
         ? '<w:pPrChange w:id="8" w:author="Other"><w:pPr><w:jc w:val="left"/></w:pPr></w:pPrChange>'
@@ -34,8 +34,9 @@ describe('paragraph merge formatting decision table', () => {
         const doc = parseXml(xml);
         expect(doc.getElementsByTagNameNS(W, 'p')).toHaveLength(1);
         expect(doc.getElementsByTagNameNS(W, 'p')[0]!.textContent).toBe('AB');
-        expect(doc.getElementsByTagNameNS(W, 'jc')[0]!.getAttributeNS(W, 'val')).toBe('right');
-        expect(doc.getElementsByTagNameNS(W, 'color')[0]!.getAttributeNS(W, 'val')).toBe('FF0000');
+        const values = (name: string) => Array.from(doc.getElementsByTagNameNS(W, name)).map((el) => el.getAttributeNS(W, 'val'));
+        expect(values('jc')).toEqual([history === 'paragraph' && op === 'reject' ? 'left' : 'center']);
+        expect(values('color')).toEqual(history === 'paragraph' ? [] : [op === 'accept' ? '0000FF' : '00FF00']);
         expect(doc.getElementsByTagNameNS(W, 'pPrChange')).toHaveLength(0);
         expect(doc.getElementsByTagNameNS(W, 'rPrChange')).toHaveLength(0);
       }
@@ -52,20 +53,19 @@ describe('paragraph merge formatting decision table', () => {
     }
   });
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
-  test('preserves the leading mark font while retaining the surviving section and pending mark revision', () => {
-    const input = wrap('<w:p><w:pPr><w:jc w:val="right"/><w:rPr><w:color w:val="FF0000"/><w:sz w:val="40"/><w:del w:id="1" w:author="T"/></w:rPr></w:pPr><w:r><w:t>FIRST</w:t></w:r></w:p><w:p><w:pPr><w:jc w:val="center"/><w:rPr><w:color w:val="0000FF"/><w:ins w:id="2" w:author="Other"/></w:rPr><w:sectPr><w:pgSz w:w="12240" w:h="15840"/></w:sectPr></w:pPr><w:r><w:t>SECOND</w:t></w:r></w:p>');
+  test('keeps the surviving mark whole: its font, its section and its pending revision', () => {
+    const input = wrap('<w:p><w:pPr><w:jc w:val="right"/><w:rPr><w:color w:val="FF0000"/><w:sz w:val="40"/><w:del w:id="1" w:author="T"/></w:rPr></w:pPr><w:r><w:t>FIRST</w:t></w:r></w:p><w:p><w:pPr><w:jc w:val="center"/><w:rPr><w:ins w:id="2" w:author="Other"/><w:color w:val="0000FF"/></w:rPr><w:sectPr><w:pgSz w:w="12240" w:h="15840"/></w:sectPr></w:pPr><w:r><w:t>SECOND</w:t></w:r></w:p>');
     const doc = parseXml(input);
     acceptChanges(doc, { filter: element => element.getAttributeNS(W, 'author') === 'T' });
     const p = doc.getElementsByTagNameNS(W, 'p')[0]!;
-    expect(p.getElementsByTagNameNS(W, 'color')[0]!.getAttributeNS(W, 'val')).toBe('FF0000');
-    expect(p.getElementsByTagNameNS(W, 'sz')[0]!.getAttributeNS(W, 'val')).toBe('40');
+    expect(p.getElementsByTagNameNS(W, 'color')[0]!.getAttributeNS(W, 'val')).toBe('0000FF');
     expect(p.getElementsByTagNameNS(W, 'ins')[0]!.getAttributeNS(W, 'author')).toBe('Other');
     expect(p.getElementsByTagNameNS(W, 'sectPr')).toHaveLength(1);
     expect(Array.from(p.getElementsByTagNameNS(W, 'rPr')[0]!.childNodes)
-      .filter(child => child.nodeType === 1).map(child => (child as Element).localName)).toEqual(['ins', 'color', 'sz']);
+      .filter(child => child.nodeType === 1).map(child => (child as Element).localName)).toEqual(['ins', 'color']);
   });
   for (const op of ['accept', 'reject'] as const) // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
-  test(`${op}: cascading breaks retain the first surviving format and partial text`, async () => {
+  test(`${op}: cascading breaks keep the partial text and the last paragraph's formatting`, async () => {
     const tag = op === 'accept' ? 'del' : 'ins';
     const mark = (id: number) => `<w:rPr><w:${tag} w:id="${id}" w:author="T"/></w:rPr>`;
     const removed = `<w:${tag} w:id="3" w:author="T"><w:r><w:${tag === 'del' ? 'delText' : 't'}>DROP</w:${tag === 'del' ? 'delText' : 't'}></w:r></w:${tag}>`;
@@ -76,8 +76,9 @@ describe('paragraph merge formatting decision table', () => {
       const ps = parseXml(result).getElementsByTagNameNS(W, 'p');
       expect(ps).toHaveLength(1);
       expect(ps[0]!.textContent).toBe('FIRSTMIDDLELAST');
-      expect(ps[0]!.getElementsByTagNameNS(W, 'jc')[0]!.getAttributeNS(W, 'val')).toBe('right');
+      expect(ps[0]!.getElementsByTagNameNS(W, 'jc')[0]!.getAttributeNS(W, 'val')).toBe('center');
     }
+    // LibreOffice keeps the first paragraph's formatting.
     if (process.env.SAFE_DOCX_NOTE_READER_REQUIRED === '1') {
       const { runLibreOfficeOracle } = await import('@usejunior/docx-core/testing');
       const [actual] = await runLibreOfficeOracle([{ op, documentXml: xml }]);

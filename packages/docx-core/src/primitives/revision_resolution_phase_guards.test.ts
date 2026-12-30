@@ -59,7 +59,7 @@ for (const mode of ['accept', 'reject'] as const) {
         `${revision(keep, 'outer', run('A') + revision(keep, 'inner', run('B')))}` +
         `${revision(drop, 'discard', run('discard'))}${COMPLETE_PAGE_FIELD}</w:p>` +
         `<w:p><w:pPr><w:rPr>${revision(drop, 'mark2')}</w:rPr></w:pPr>` +
-        `<w:r><w:drawing/></w:r>${run('C')}</w:p><w:p>${run('D')}` +
+        `<w:r><w:drawing/></w:r>${run('C')}</w:p><w:p><w:pPr><w:jc w:val="center"/></w:pPr>${run('D')}` +
         `<w:bookmarkEnd w:id="70"/><w:commentRangeEnd w:id="71"/><w:r><w:commentReference w:id="71"/></w:r></w:p>`);
       const content = ['bookmarkStart', 'commentRangeStart', 'fldChar', 'drawing', 'bookmarkEnd', 'commentRangeEnd', 'commentReference']
         .flatMap(name => elements(doc, name));
@@ -69,7 +69,8 @@ for (const mode of ['accept', 'reject'] as const) {
       const paragraphs = elements(doc, 'p');
       expect(paragraphs).toHaveLength(1);
       expect(getParagraphText(paragraphs[0]!)).toBe('AB1CD');
-      expect(elements(doc, 'jc')[0]!.getAttributeNS(W, 'val')).toBe(mode === 'accept' ? 'right' : 'left');
+      // The joined paragraph takes the last one's formatting (#2059).
+      expect(elements(doc, 'jc').map(el => el.getAttributeNS(W, 'val'))).toEqual(['center']);
       expect(elements(doc, 'fldChar').map(el => el.getAttributeNS(W, 'fldCharType'))).toEqual(['begin', 'separate', 'end']);
       for (const node of content) expect(node.parentNode).not.toBeNull();
       const objectOrder = Array.from(paragraphs[0]!.getElementsByTagNameNS(W, '*'))
