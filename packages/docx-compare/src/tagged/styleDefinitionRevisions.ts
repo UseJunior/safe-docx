@@ -39,7 +39,7 @@ export async function mainStoryRelatedPartPath(archive: DocxArchive, relationshi
 }
 
 /** The styles part the main story's relationships name, or undefined. */
-async function stylesPartPath(archive: DocxArchive): Promise<string | undefined> {
+export async function stylesPartPath(archive: DocxArchive): Promise<string | undefined> {
   return mainStoryRelatedPartPath(archive, STYLES_RELATIONSHIP_TYPE);
 }
 
@@ -229,7 +229,7 @@ const MC_PREFIX_ATTRIBUTES = new Set(['Ignorable', 'ProcessContent', 'MustUnders
  * copy leaves behind. Each prefix is resolved at the source element, so the
  * copy binds it to the same namespace it had in the original.
  */
-function carryCompatibilityBindings(source: Element, copy: Element): void {
+export function carryCompatibilityBindings(source: Element, copy: Element): void {
   const sources = [source, ...Array.from(source.getElementsByTagName('*'))];
   const copies = [copy, ...Array.from(copy.getElementsByTagName('*'))];
   sources.forEach((original, index) => {
@@ -376,7 +376,7 @@ export async function definitionPartPaths(archive: DocxArchive): Promise<string[
  * highest one held below 2^53 and restart from 1, skipping every held one, at
  * the ceiling.
  */
-async function definitionRecordIdState(
+export async function definitionRecordIdState(
   archive: DocxArchive,
   partPath: string,
   root: Element,
@@ -499,10 +499,10 @@ function childrenForm(host: Element, name: string): string {
  * List the style-definition differences {@link trackStyleDefinitionChanges}
  * cannot record (#1593): a style defined in one document only, and a style
  * on both sides whose `w:basedOn`, `w:next` or table-style properties
- * differ. The redline keeps the revised styles part, so Accept All shows the
- * revised definitions and Reject All keeps them as well (a paragraph whose
- * style reference Reject restores to a style the revised document removed
- * resolves to the default paragraph style). A style is matched across the
+ * differ. The redline keeps the revised styles, so Accept All shows the
+ * revised definitions and Reject All keeps them as well. A removed style is
+ * listed whether or not the redline still uses it; if it does,
+ * `defineOriginalOnlyStyles` adds its definition (#2156). A style is matched across the
  * two documents by its type and `w:styleId`; a duplicated identifier is not
  * listed. `sectionIndex` is 0: a style applies wherever it is referenced.
  *

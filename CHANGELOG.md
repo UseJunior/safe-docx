@@ -30,10 +30,20 @@
   define, and after Reject All tables of contents, links and captions lost their
   formatting. The different id was also tracked as a format change, and
   `unrepresentedChanges` listed the style as removed and added. Styles with the
-  same type and name are now the same style. A style that only the original
-  has is still not defined in the redline and is listed as removed; if the
-  revised document gave its id to another style, it is listed with
-  `_original` after the id. (#2156)
+  same type and name are now the same style. If a style that only the original
+  has shares its id with something else in the revised document, it gets a new
+  id in the redline, such as `Clause_original`. (#2156)
+- **Fix** — a redline defines the styles that its deleted text and its old
+  formatting use, unless the revised document has no styles part. If only the
+  original had a style, the redline named it without defining it, and after
+  Reject All the text lost its formatting and its list numbers. The redline now
+  has a copy of such a style, with the styles it is based on and its list; a
+  bullet that is a picture becomes text. The styles and lists of the revised
+  document do not change. The style is still listed as removed in
+  `unrepresentedChanges`, because Accept All leaves its definition in the
+  document. LibreOffice also reads such redlines better: in a public contract
+  of 1,271 paragraphs it left 41 empty paragraphs too many after Accept All,
+  and now leaves 4. (#2156, #2116)
 - A comparison shows a comment as unchanged when only its number, paragraph
   ids, style ids, relationship ids or division into runs differ. Before, one
   new comment near the top of a draft made every later comment appear as
@@ -44,6 +54,15 @@
   resolved or opened again is now listed in `unrepresentedChanges` (scope
   `comment`, with the new field `resolved`) and in the warnings, because Word
   cannot track that; before, nothing said so. (#2150)
+- **Fix** — `compare_documents`, `--revision-fidelity` and `revisionFidelity`
+  no longer refuse a redline when the list of what it cannot show names every
+  difference. This covers a header or footer whose words the list quotes, the
+  properties of a content control, and a footnote separator that holds no
+  words. Anything the list does not name is still refused, such as a picture
+  in an added footer, a changed field or a changed data binding. For a content
+  control, the new field `contentControl.properties` and the warning say which
+  properties differ. A later section that shows a footer of its own now gets
+  its own entry, also when it reads like an earlier one. (#2160)
 - `insert_paragraph` and `DocxDocument.insertParagraph` no longer copy pending
   changes from the paragraph they take the formatting from. With tracking off,
   the new paragraph used to carry another author's deletion, move, insertion or
@@ -57,6 +76,11 @@
   beside deleted text. Where two paragraphs are joined, `after_text` is the
   text of the two together, and `revisions` has a `DELETION` with an empty text
   for the break. (#2166)
+- `extract_revisions` and `extractRevisions` no longer list the first part of a
+  split paragraph as new text. `before_text` is now the text of the whole
+  paragraph, and `revisions` has an `INSERTION` with an empty text for the new
+  break. Old words in a link beside inserted ones are no longer listed as new
+  either. (#2170)
 - A tracked `insert_paragraph` beside a paragraph whose mark holds an empty
   `w:rPr` works. It used to be refused with `REVISION_FIDELITY_VIOLATION`.
   (#2063)

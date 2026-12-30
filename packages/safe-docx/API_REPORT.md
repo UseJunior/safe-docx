@@ -303,6 +303,7 @@ id?: string | undefined
 index: number
 noteId?: string | undefined
 partPath?: string | undefined
+properties?: Array<string> | undefined
 story?: "footnote" | "endnote" | undefined
 tag?: string | undefined
 ```

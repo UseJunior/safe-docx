@@ -144,7 +144,7 @@ async function runCompareDocuments(
     // The redline carries `w:evenAndOddHeaders` on when either input has it
     // on (#1665), so fidelity is read with both inputs under that switch.
     const aligned = await alignEvenAndOddHeaders(original as Buffer, revised as Buffer);
-    await assertComparisonRevisionFidelity(aligned.original, aligned.revised, document, originalBookmarkNames, tagged.keptLinkAddresses);
+    await assertComparisonRevisionFidelity(aligned.original, aligned.revised, document, originalBookmarkNames, tagged);
   }
   return {
     document,
