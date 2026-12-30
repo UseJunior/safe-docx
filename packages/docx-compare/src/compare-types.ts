@@ -456,10 +456,11 @@ export interface UnrepresentedNumberingChange {
  * have no revision record in CT_Style. Differing document defaults
  * (`w:docDefaults`, kind `changed`) are listed as well: Word's Reject All
  * ignores a record in them, and LibreOffice crashes on a document that holds
- * one (#2035). The redline carries the revised styles part: Accept All shows the revised definitions, and Reject All
- * keeps them as well. A paragraph whose style reference Reject All restores
- * to a style the revised document removed resolves to the default paragraph
- * style. A style is matched across the documents by its type and
+ * one (#2035). The redline carries the revised styles: Accept All shows the
+ * revised definitions, and Reject All keeps them as well. A `removed` style
+ * that deleted text or earlier formatting still uses is defined in the redline
+ * too, so Reject All shows it, and Accept All leaves its definition in the
+ * document (#2156). A style is matched across the documents by its type and
  * `w:styleId`; the entry's `sectionIndex` is 0.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17

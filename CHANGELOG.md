@@ -30,10 +30,20 @@
   define, and after Reject All tables of contents, links and captions lost their
   formatting. The different id was also tracked as a format change, and
   `unrepresentedChanges` listed the style as removed and added. Styles with the
-  same type and name are now the same style. A style that only the original
-  has is still not defined in the redline and is listed as removed; if the
-  revised document gave its id to another style, it is listed with
-  `_original` after the id. (#2156)
+  same type and name are now the same style. If a style that only the original
+  has shares its id with something else in the revised document, it gets a new
+  id in the redline, such as `Clause_original`. (#2156)
+- **Fix** — a redline defines the styles that its deleted text and its old
+  formatting use, unless the revised document has no styles part. If only the
+  original had a style, the redline named it without defining it, and after
+  Reject All the text lost its formatting and its list numbers. The redline now
+  has a copy of such a style, with the styles it is based on and its list; a
+  bullet that is a picture becomes text. The styles and lists of the revised
+  document do not change. The style is still listed as removed in
+  `unrepresentedChanges`, because Accept All leaves its definition in the
+  document. LibreOffice also reads such redlines better: in a public contract
+  of 1,271 paragraphs it left 41 empty paragraphs too many after Accept All,
+  and now leaves 4. (#2156, #2116)
 - A comparison shows a comment as unchanged when only its number, paragraph
   ids, style ids, relationship ids or division into runs differ. Before, one
   new comment near the top of a draft made every later comment appear as
