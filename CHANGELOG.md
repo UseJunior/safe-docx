@@ -41,7 +41,9 @@
   bullet that is a picture becomes text. The styles and lists of the revised
   document do not change. The style is still listed as removed in
   `unrepresentedChanges`, because Accept All leaves its definition in the
-  document. (#2156)
+  document. LibreOffice also reads such redlines better: in a public contract
+  of 1,271 paragraphs it left 41 empty paragraphs too many after Accept All,
+  and now leaves 4. (#2156, #2116)
 - A comparison shows a comment as unchanged when only its number, paragraph
   ids, style ids, relationship ids or division into runs differ. Before, one
   new comment near the top of a draft made every later comment appear as

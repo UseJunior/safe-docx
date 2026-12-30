@@ -53,16 +53,18 @@ const numberingOf = (styles: ReadonlyMap<string, Element>, style: Element, name:
 /** The elements that decide which number a paragraph shows, with the start. */
 const NUMBER_ELEMENTS = ['numFmt', 'lvlRestart', 'isLgl', 'lvlText'];
 
-/** What a level of `definition` shows in the instance `num`, which can replace the level or its start, and the style it is linked to. */
-function levelIn(num: Element, definition: Element, ilvl: string): { numbers: string; link: string | undefined } {
+/**
+ * What a level of `definition` shows in the instance `num`, which can replace the level or its start, the style it is
+ * linked to, and whether the instance starts the count again.
+ */
+function levelIn(num: Element, definition: Element, ilvl: string): { numbers: string; link: string | undefined; restarts: boolean } {
   const override = keyed(num, 'lvlOverride', 'ilvl').get(ilvl);
   const level = wChild(override, 'lvl') ?? keyed(definition, 'lvl', 'ilvl').get(ilvl);
   const valueIn = (owner: Element | null | undefined, name: string) => (owner ? childValue(owner, name) : undefined);
   const numbers = (level ? NUMBER_ELEMENTS.flatMap((name) => elementsOf(level, name)) : [])
     .map((element) => `${element.localName} ${valueOf(element)} ${element.getAttributeNS(W, 'format')}`);
-  return {
-    numbers: [valueIn(override, 'startOverride') ?? valueIn(level, 'start'), ...numbers].join('\n'), link: valueIn(level, 'pStyle'),
-  };
+  const restart = valueIn(override, 'startOverride');
+  return { numbers: [restart ?? valueIn(level, 'start'), ...numbers].join('\n'), link: valueIn(level, 'pStyle'), restarts: restart !== undefined };
 }
 
 /** The lists of one document. */
@@ -132,9 +134,12 @@ class NumberingCopies {
     const sharedId = this.#shared.get(definitionId);
     const shared = sharedId === undefined ? undefined : this.redline.abstracts.get(sharedId);
     const levels = Array.from({ length: Math.min(8, this.deepest.get(definitionId) ?? 0) + 1 }, (_, level) => String(level));
+    // A restart sets back the count that all instances share, so it matters only beside another instance.
+    const isOneOfSeveral = [...this.original.nums.values()].filter((other) => this.original.definitionOf(other) === definitionId).length > 1;
     /** Whether an instance of the revised list shows the numbers of the original. */
     const fits = (instance: Element): boolean => shared !== undefined && shared !== null && levels.every((ilvl) => {
       const [before, after] = [levelIn(num, definition, ilvl), levelIn(instance, shared, ilvl)];
+      if (before.restarts !== after.restarts && isOneOfSeveral) return false;
       if (before.numbers !== after.numbers || before.link === after.link) return before.numbers === after.numbers;
       const style = this.original.styles.get(`paragraph ${before.link}`);
       return after.link === undefined
@@ -211,10 +216,9 @@ class NumberingCopies {
  * definition that both documents have and that differs: the document defaults,
  * a style that it is based on, or the theme. A bullet that is a picture shows
  * the text of its level instead. An instance of a list is matched by its
- * `w:numId` and by the number it starts at, so the count can differ if the
- * revised document renumbered an instance that starts the list again, or
- * dropped only that restart. Nothing is copied into a revised document
- * that has no styles part.
+ * `w:numId`, so the count can differ if the revised document renumbered an
+ * instance that starts the list again. Nothing is copied into a revised
+ * document that has no styles part.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.27

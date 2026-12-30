@@ -376,6 +376,19 @@ describe('a numbered style that only the original defines', () => {
     expect(await numbered(result.document, rejectAllChanges)).toEqual(['5. Before', '6. Deleted recital', '7. After', 'End.']);
   });
 
+  test.each([
+    ['only the revised document', '', restart(5), ['5. Before', '6. Deleted recital', '7. After', 'End.']],
+    ['only the original', restart(5), '', ['5. Before', '5. Deleted recital', '6. After', 'End.']],
+  ])('keeps the numbers of the original when %s starts one of two instances of the list again', async (_label, before, after, expected) => {
+    const definition = abstractNum(0, '0000AAAA', level(0, '%1.').replace('<w:start w:val="1"/>', '<w:start w:val="5"/>'));
+    const around = (inner: string) => styled('Clause', run('Before')) + inner + styled('Clause', run('After')) + end;
+    const numbering = (override: string) => ({ numbering: definition + num(1, 0) + num(2, 0, override) });
+    const { result } = await compareLists(
+      await build(around(styled('Recital', run('Deleted recital'))), clause + listed('Recital', 2), numbering(before)),
+      await build(around(''), clause, numbering(after)));
+    expect(await numbered(result.document, rejectAllChanges)).toEqual(expected);
+  });
+
   // `computeParagraphListLabels` does not apply a replaced level, so this reads the instance.
   test('has an instance of its own when only the revised instance replaces the level text', async () => {
     const { result } = await compareLists(
