@@ -11,6 +11,21 @@
   control, the new field `contentControl.properties` and the warning say which
   properties differ. A later section that shows a footer of its own now gets
   its own entry, also when it reads like an earlier one. (#2160)
+- **Fix** — a redline can be read in LibreOffice where a cross-reference shows
+  another number. LibreOffice read "Clause 9.1.3" changed to "Clause 7.1.3" as
+  "Clause 9.1.37.1.3", with no tracked change, because the old and the new
+  number stood in one field. If no word of the shown result stays, the redline
+  now deletes the whole old field and inserts the whole new one, for
+  cross-references, sequence numbers, document properties, merge fields and
+  formulas. The same words are struck and added as before, and Word reads both
+  forms alike. LibreOffice still joins the two texts where the change stays
+  inside the field: in a result that keeps a word, such as "Section 4.2"
+  changed to "Section 4.3", in a field stored as one element (`w:fldSimple`),
+  and in one with another field, a bookmark or a comment in its result. A page
+  number also stays inside its field, as Word writes it. (#2116)
+- **Fix** — a changed page reference in an ordinary paragraph is no longer
+  ignored when a text box in that paragraph holds a contents entry. Accept All
+  kept the old page number. (#2116)
 - **Fix** — a redline uses one id for each style. Word and other editors can
   write another id for the same style, for example after a save in another
   interface language: `Sisluet1` in one document and `TOC1` in the other, both
