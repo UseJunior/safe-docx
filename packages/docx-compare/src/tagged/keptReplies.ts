@@ -63,7 +63,7 @@ export const textOf = (comment: Element): string => wordElements(comment, 'p')
 export const authorOf = (comment: Element): string => attribute(comment, 'author')?.value ?? '';
 /** What a comment says, whatever its number: the comparison gives some comments new ids. */
 const contentOf = (comment: Element): string =>
-  JSON.stringify([authorOf(comment), attribute(comment, 'date')?.value ?? '', textOf(comment)]);
+  JSON.stringify([authorOf(comment), (attribute(comment, 'date') ?? attribute(comment, 'dateUtc'))?.value ?? '', textOf(comment)]);
 
 /** Remove a comment's mark, and the run or revision that it leaves empty. */
 function removeMark(mark: Element): void {

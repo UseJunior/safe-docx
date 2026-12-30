@@ -3,7 +3,8 @@ import type { UnrepresentedChange } from '../compare-types.js';
 import { pairComments } from './commentRenumberAlignment.js';
 import { authorOf, insertionOf, removalOf, textOf } from './keptReplies.js';
 import { sectionIndexOf } from './picturePayload.js';
-import { idOf, STORY_PARTS, THREAD_PART, wordElements } from './repeatedComments.js';
+import { idOf, THREAD_PART, wordElements } from './repeatedComments.js';
+import { MAIN_STORY_PART, revisionStoryPartPaths } from './revisionMarkup.js';
 
 /**
  * The comments that the revised document resolved or opened again. A redline
@@ -36,7 +37,7 @@ export async function commentStateChanges(
   const changes: UnrepresentedChange[] = [];
   const seen = new Set<string>();
   const archive = await DocxArchive.load(document);
-  for (const partPath of STORY_PARTS) {
+  for (const partPath of await revisionStoryPartPaths(archive)) {
     const xml = await archive.getFile(partPath);
     if (!xml?.includes('commentReference')) continue;
     for (const reference of wordElements(parseXml(xml), 'commentReference')) {
@@ -47,7 +48,7 @@ export async function commentStateChanges(
       if ([removalOf(reference), insertionOf(reference)].some((revision) => revision && isOwn(revision))) continue;
       const comment = pairs.original.comments.get(id)!;
       changes.push({
-        scope: 'comment', kind: 'changed', sectionIndex: partPath === STORY_PARTS[0] ? sectionIndexOf(reference) : 0,
+        scope: 'comment', kind: 'changed', sectionIndex: partPath === MAIN_STORY_PART ? sectionIndexOf(reference) : 0,
         comment: { partPath, id, author: authorOf(comment), text: textOf(comment), resolved: isResolved(pairs.revised, revisedId) },
       });
     }

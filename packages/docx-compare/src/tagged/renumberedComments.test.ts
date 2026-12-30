@@ -11,6 +11,19 @@ const [HEADING, TERM, NOTICE, CLOSING] = [
 const plain = (text: string) => p(run(text));
 const comment = (id: number, text: string, more: Partial<CommentFixture> = {}): CommentFixture => ({ id, text, isPlain: true, ...more });
 
+/** A document with a header in `word/headers/cover.xml`. */
+async function withHeader(body: string, header: string, comments: CommentFixture[]): Promise<Buffer> {
+  const archive = await DocxArchive.load(await build(body, comments));
+  archive.setFile('word/headers/cover.xml', `<w:hdr xmlns:w="${OOXML.W_NS}">${header}</w:hdr>`);
+  archive.setFile('word/_rels/document.xml.rels', (await archive.getFile('word/_rels/document.xml.rels'))!
+    .replace('</Relationships>', `<Relationship Id="rIdH" Type="${OOXML.R_NS}/header" Target="headers/cover.xml"/></Relationships>`));
+  archive.setFile('[Content_Types].xml', (await archive.getFile('[Content_Types].xml'))!.replace('</Types>',
+    '<Override PartName="/word/headers/cover.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/></Types>'));
+  archive.setFile('word/document.xml', (await archive.getDocumentXml()).replace('<w:sectPr/>',
+    `<w:sectPr><w:headerReference w:type="default" xmlns:r="${OOXML.R_NS}" r:id="rIdH"/></w:sectPr>`));
+  return archive.save();
+}
+
 /**
  * Compare, and return the text of every comment that a tracked change holds.
  * In the redline, and after Accept All and Reject All, each comment has its
@@ -266,18 +279,8 @@ describe('an unchanged comment that has another number in the revised document (
   });
 
   test('in a header whose part has another name', async () => {
-    const side = async (inBox: number, inHeader: number) => {
-      const archive = await DocxArchive.load(await build(textBox(commented(TERM, inBox)) + plain(CLOSING),
-        [comment(inBox, 'In the box'), comment(inHeader, 'In the header')]));
-      archive.setFile('word/headers/cover.xml', `<w:hdr xmlns:w="${OOXML.W_NS}">${commented(NOTICE, inHeader)}</w:hdr>`);
-      archive.setFile('word/_rels/document.xml.rels', (await archive.getFile('word/_rels/document.xml.rels'))!
-        .replace('</Relationships>', `<Relationship Id="rIdH" Type="${OOXML.R_NS}/header" Target="headers/cover.xml"/></Relationships>`));
-      archive.setFile('[Content_Types].xml', (await archive.getFile('[Content_Types].xml'))!.replace('</Types>',
-        '<Override PartName="/word/headers/cover.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/></Types>'));
-      archive.setFile('word/document.xml', (await archive.getDocumentXml()).replace('<w:sectPr/>',
-        `<w:sectPr><w:headerReference w:type="default" xmlns:r="${OOXML.R_NS}" r:id="rIdH"/></w:sectPr>`));
-      return archive.save();
-    };
+    const side = (inBox: number, inHeader: number) => withHeader(textBox(commented(TERM, inBox)) + plain(CLOSING), commented(NOTICE, inHeader),
+      [comment(inBox, 'In the box'), comment(inHeader, 'In the header')]);
     const archive = await compareForThreads(await side(0, 1), await side(1, 0));
     const texts = new Map(elements((await archive.getFile('word/comments.xml'))!, 'comment').map((entry) => [value(entry, 'id'), entry.textContent]));
     const named = async (path: string) => elements((await archive.getFile(path))!, 'commentReference').map((mark) => texts.get(value(mark, 'id')));
@@ -335,6 +338,13 @@ describe('a comment that was resolved or reopened (#2150)', () => {
     }
   });
 
+  test('is named in a header too', async () => {
+    const side = (isResolved: boolean) => withHeader(plain(TERM), commented(NOTICE, 0), [comment(0, 'In the header', { isResolved })]);
+    const { unrepresentedChanges } = await compareDocumentsAtomizer(await side(false), await side(true), { author: 'Comparison' });
+    const { comment: place, ...change } = found('In the header', true);
+    expect(unrepresentedChanges).toEqual([{ ...change, comment: { ...place, partPath: 'word/headers/cover.xml' } }]);
+  });
+
   test('is not named when the redline already shows it as deleted or added', async () => {
     expect((await compareCommented(await side(0, false), await side(0, true, { text: 'About the new term' }))).changes
       .filter(({ comment: entry }) => entry?.resolved !== undefined)).toEqual([]);
@@ -343,5 +353,17 @@ describe('a comment that was resolved or reopened (#2150)', () => {
       await moved(commented(TERM, 0) + plain(NOTICE), false), await moved(plain(NOTICE) + commented(TERM, 0), true));
     expect(references).toHaveLength(2);
     expect(changes).toEqual([]);
+  });
+
+  test('a reply whose only date changed is not named as moved', async () => {
+    const dated = async (utc: string) => {
+      const archive = await DocxArchive.load(await side(0, false));
+      archive.setFile('word/comments.xml', (await archive.getFile('word/comments.xml'))!.replace(/(<w:comment w:id="1"[^>]*) w:date="[^"]*"/u,
+        `$1 xmlns:w16du="http://schemas.microsoft.com/office/word/2023/wordml/word16du" w16du:dateUtc="${utc}"`));
+      return archive.save();
+    };
+    const { unrepresentedChanges } = await compareDocumentsAtomizer(
+      await dated('2026-01-01T05:00:00Z'), await dated('2026-01-02T05:00:00Z'), { author: 'Comparison' });
+    expect(unrepresentedChanges).toEqual([expect.objectContaining({ scope: 'comment', kind: 'removed' })]);
   });
 });
