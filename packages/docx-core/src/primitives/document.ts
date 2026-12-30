@@ -268,7 +268,7 @@ function parseWId(el: Element): number | null {
   return Number.isNaN(n) ? null : n;
 }
 
-function collectLiveFootnoteRefIds(doc: Document): Set<number> {
+function collectFootnoteRefIds(doc: Document): Set<number> {
   const ids = new Set<number>();
   const refs = doc.getElementsByTagNameNS(OOXML.W_NS, W.footnoteReference);
   for (let i = 0; i < refs.length; i++) {
@@ -278,13 +278,6 @@ function collectLiveFootnoteRefIds(doc: Document): Set<number> {
   return ids;
 }
 
-// Side-effect of accept/reject on document.xml: a body w:footnoteReference that
-// lived inside a removed w:del (accept) or w:ins (reject) is gone afterwards.
-// The corresponding <w:footnote w:id=N> in footnotes.xml is then unreachable —
-// remove it so the side part matches the post-sweep body. Special notes (any
-// w:type other than "normal": separator, continuationSeparator,
-// continuationNotice) are preserved unconditionally — settings w:footnotePr
-// references them, not a body w:footnoteReference.
 /**
  * True iff a footnote entry contains a tracked-change element whose id is not in
  * `selectedIds` — a foreign revision that a selective sweep must not delete.
@@ -301,7 +294,9 @@ function footnoteHasForeignRevision(fn: Element, selectedIds: Set<string>): bool
 }
 
 /**
- * Removes footnotes left unreferenced by an accept/reject body sweep.
+ * Removes the footnotes whose last body reference an accept/reject sweep took
+ * out: `refIdsBefore` were referenced before the sweep, `documentXml` is the
+ * body after it. A footnote that already had no reference stays (#2002).
  *
  * Special footnotes (separator, continuation separator, continuation notice)
  * are referenced from settings `w:footnotePr`, so they are never orphans.
@@ -311,17 +306,18 @@ function footnoteHasForeignRevision(fn: Element, selectedIds: Set<string>): bool
  */
 function pruneOrphanedFootnotes(
   footnotesDoc: Document,
-  liveRefIds: Set<number>,
+  refIdsBefore: Set<number>,
+  documentXml: Document,
   protectForeign?: Set<string>,
 ): number {
+  const refIdsAfter = collectFootnoteRefIds(documentXml);
   const entries = Array.from(footnotesDoc.getElementsByTagNameNS(OOXML.W_NS, W.footnote));
   let pruned = 0;
   for (const fn of entries) {
     const typ = fn.getAttributeNS(OOXML.W_NS, 'type') ?? fn.getAttribute('w:type');
     if (typ && typ !== 'normal') continue;
     const id = parseWId(fn);
-    if (id === null) continue;
-    if (liveRefIds.has(id)) continue;
+    if (id === null || !refIdsBefore.has(id) || refIdsAfter.has(id)) continue;
     // Selective mode: never delete a note that still carries a foreign revision
     // (the mixed-author byte-identical invariant, #123/#125). Leaving an
     // unreferenced note is package hygiene at worst, not data loss.
@@ -1026,19 +1022,13 @@ export class DocxDocument {
    */
   async acceptChanges(): Promise<AcceptChangesResult> {
     const referencedComments = collectCommentReferenceIds(this.documentXml);
+    const footnoteRefIds = collectFootnoteRefIds(this.documentXml);
     const total = emptyAcceptChangesResult();
     const bodyResult = acceptChangesImpl(this.documentXml);
     addAcceptChangesResult(total, bodyResult);
     if (hasAcceptedChanges(bodyResult)) this.markMutated();
     const storyPaths = await this.getSelectedRevisionStoryPartPaths();
     await this.addSideStoryCommentReferences(referencedComments, storyPaths);
-
-    // After accepting, footnotes whose body reference lived inside a removed
-    // w:del are orphaned. Only worth checking when the body sweep removed
-    // deletions (the only operation that can drop a footnoteReference).
-    const liveFootnoteRefIds = bodyResult.deletionsAccepted > 0
-      ? collectLiveFootnoteRefIds(this.documentXml)
-      : null;
 
     for (const partPath of storyPaths) {
       const xml = await this.zip.readTextOrNull(partPath);
@@ -1049,8 +1039,8 @@ export class DocxDocument {
       addAcceptChangesResult(total, partResult);
 
       let footnotesPruned = 0;
-      if (partPath === this.partPaths.footnotes && liveFootnoteRefIds) {
-        footnotesPruned = pruneOrphanedFootnotes(partDoc, liveFootnoteRefIds);
+      if (partPath === this.partPaths.footnotes) {
+        footnotesPruned = pruneOrphanedFootnotes(partDoc, footnoteRefIds, this.documentXml);
       }
 
       if (hasAcceptedChanges(partResult) || footnotesPruned > 0) {
@@ -1074,19 +1064,13 @@ export class DocxDocument {
    */
   async rejectChanges(): Promise<RejectChangesResult> {
     const referencedComments = collectCommentReferenceIds(this.documentXml);
+    const footnoteRefIds = collectFootnoteRefIds(this.documentXml);
     const total = emptyRejectChangesResult();
     const bodyResult = rejectChangesImpl(this.documentXml);
     addRejectChangesResult(total, bodyResult);
     if (hasRejectedChanges(bodyResult)) this.markMutated();
     const storyPaths = await this.getSelectedRevisionStoryPartPaths();
     await this.addSideStoryCommentReferences(referencedComments, storyPaths);
-
-    // After rejecting, footnotes whose body reference lived inside a removed
-    // w:ins are orphaned. Only worth checking when the body sweep removed
-    // insertions (the only operation that can drop a footnoteReference).
-    const liveFootnoteRefIds = bodyResult.insertionsRemoved > 0
-      ? collectLiveFootnoteRefIds(this.documentXml)
-      : null;
 
     for (const partPath of storyPaths) {
       const xml = await this.zip.readTextOrNull(partPath);
@@ -1097,8 +1081,8 @@ export class DocxDocument {
       addRejectChangesResult(total, partResult);
 
       let footnotesPruned = 0;
-      if (partPath === this.partPaths.footnotes && liveFootnoteRefIds) {
-        footnotesPruned = pruneOrphanedFootnotes(partDoc, liveFootnoteRefIds);
+      if (partPath === this.partPaths.footnotes) {
+        footnotesPruned = pruneOrphanedFootnotes(partDoc, footnoteRefIds, this.documentXml);
       }
 
       if (hasRejectedChanges(partResult) || footnotesPruned > 0) {
@@ -1226,6 +1210,7 @@ export class DocxDocument {
     const { stories, selectedIds, styleSelectedIds, numberingSelectedIds, matchedIds } = await this.prepareSelectiveStories(selector);
     const filter = selectedIdFilter(selectedIds);
     const referencedComments = collectCommentReferenceIds(this.documentXml);
+    const footnoteRefIds = collectFootnoteRefIds(this.documentXml);
     const total = emptyAcceptChangesResult();
 
     const bodyResult = acceptChangesImpl(this.documentXml, { filter });
@@ -1233,9 +1218,6 @@ export class DocxDocument {
     if (hasAcceptedChanges(bodyResult)) this.markMutated();
     const storyPaths = stories.flatMap(({ path }) => path ?? []);
     await this.addSideStoryCommentReferences(referencedComments, storyPaths);
-    const liveFootnoteRefIds = bodyResult.deletionsAccepted > 0
-      ? collectLiveFootnoteRefIds(this.documentXml)
-      : null;
 
     for (const story of stories) {
       if (story.path == null) continue; // document.xml already swept above
@@ -1243,8 +1225,8 @@ export class DocxDocument {
       addAcceptChangesResult(total, partResult);
 
       let footnotesPruned = 0;
-      if (story.path === this.partPaths.footnotes && liveFootnoteRefIds) {
-        footnotesPruned = pruneOrphanedFootnotes(story.doc, liveFootnoteRefIds, selectedIds);
+      if (story.path === this.partPaths.footnotes) {
+        footnotesPruned = pruneOrphanedFootnotes(story.doc, footnoteRefIds, this.documentXml, selectedIds);
       }
       if (hasAcceptedChanges(partResult) || footnotesPruned > 0) {
         this.zip.writeText(story.path, serializeXml(story.doc));
@@ -1268,6 +1250,7 @@ export class DocxDocument {
     const { stories, selectedIds, styleSelectedIds, numberingSelectedIds, matchedIds } = await this.prepareSelectiveStories(selector);
     const filter = selectedIdFilter(selectedIds);
     const referencedComments = collectCommentReferenceIds(this.documentXml);
+    const footnoteRefIds = collectFootnoteRefIds(this.documentXml);
     const total = emptyRejectChangesResult();
 
     const bodyResult = rejectChangesImpl(this.documentXml, { filter });
@@ -1275,9 +1258,6 @@ export class DocxDocument {
     if (hasRejectedChanges(bodyResult)) this.markMutated();
     const storyPaths = stories.flatMap(({ path }) => path ?? []);
     await this.addSideStoryCommentReferences(referencedComments, storyPaths);
-    const liveFootnoteRefIds = bodyResult.insertionsRemoved > 0
-      ? collectLiveFootnoteRefIds(this.documentXml)
-      : null;
 
     for (const story of stories) {
       if (story.path == null) continue;
@@ -1285,8 +1265,8 @@ export class DocxDocument {
       addRejectChangesResult(total, partResult);
 
       let footnotesPruned = 0;
-      if (story.path === this.partPaths.footnotes && liveFootnoteRefIds) {
-        footnotesPruned = pruneOrphanedFootnotes(story.doc, liveFootnoteRefIds, selectedIds);
+      if (story.path === this.partPaths.footnotes) {
+        footnotesPruned = pruneOrphanedFootnotes(story.doc, footnoteRefIds, this.documentXml, selectedIds);
       }
       if (hasRejectedChanges(partResult) || footnotesPruned > 0) {
         this.zip.writeText(story.path, serializeXml(story.doc));
