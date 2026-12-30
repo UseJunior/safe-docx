@@ -11,6 +11,17 @@
   control, the new field `contentControl.properties` and the warning say which
   properties differ. A later section that shows a footer of its own now gets
   its own entry, also when it reads like an earlier one. (#2160)
+- **Fix** — a redline uses one id for each style. Word and other editors can
+  write another id for the same style, for example after a save in another
+  interface language: `Sisluet1` in one document and `TOC1` in the other, both
+  named "toc 1". Deleted text then referred to styles that the redline does not
+  define, and after Reject All tables of contents, links and captions lost their
+  formatting. The different id was also tracked as a format change, and
+  `unrepresentedChanges` listed the style as removed and added. Styles with the
+  same type and name are now the same style. A style that only the original
+  has is still not defined in the redline and is listed as removed; if the
+  revised document gave its id to another style, it is listed with
+  `_original` after the id. (#2156)
 - A comparison shows a comment as unchanged when only its number, paragraph
   ids, style ids, relationship ids or division into runs differ. Before, one
   new comment near the top of a draft made every later comment appear as
@@ -21,6 +32,14 @@
   resolved or opened again is now listed in `unrepresentedChanges` (scope
   `comment`, with the new field `resolved`) and in the warnings, because Word
   cannot track that; before, nothing said so. (#2150)
+- `insert_paragraph` and `DocxDocument.insertParagraph` no longer copy pending
+  changes from the paragraph they take the formatting from. With tracking off,
+  the new paragraph used to carry another author's deletion, move, insertion or
+  formatting change, so Accept All could treat it as deleted. With tracking on,
+  an insert beside a deleted or moved paragraph was refused. (#2065)
+- A tracked `insert_paragraph` beside a paragraph whose mark holds an empty
+  `w:rPr` works. It used to be refused with `REVISION_FIDELITY_VIOLATION`.
+  (#2063)
 
 ## 0.32.0
 
