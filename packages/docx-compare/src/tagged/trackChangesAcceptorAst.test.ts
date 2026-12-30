@@ -1320,8 +1320,8 @@ describe('Reject All ignores a paragraph-mark insertion recorded only in a forma
 
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.30
   test('a mark whose w:rPrChange snapshot holds w:ins keeps its paragraph on Reject, as Word does', async () => {
-    // Word 16.118.1 restores the earlier formatting and keeps the paragraph
-    // break. LibreOffice also rejects the restored insertion, and merges (#2142).
+    // Word 16.118.1 keeps the paragraph break. LibreOffice also rejects the
+    // restored insertion, and merges (#2142).
     let rejected = '';
     rejected = rejectAllChanges(body(
       '<w:p><w:r><w:t>Alpha</w:t></w:r></w:p>' +
