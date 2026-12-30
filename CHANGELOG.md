@@ -57,6 +57,11 @@
   beside deleted text. Where two paragraphs are joined, `after_text` is the
   text of the two together, and `revisions` has a `DELETION` with an empty text
   for the break. (#2166)
+- `extract_revisions` and `extractRevisions` no longer list the first part of a
+  split paragraph as new text. `before_text` is now the text of the whole
+  paragraph, and `revisions` has an `INSERTION` with an empty text for the new
+  break. Old words in a link beside inserted ones are no longer listed as new
+  either. (#2170)
 - A tracked `insert_paragraph` beside a paragraph whose mark holds an empty
   `w:rPr` works. It used to be refused with `REVISION_FIDELITY_VIOLATION`.
   (#2063)
