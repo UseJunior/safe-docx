@@ -215,10 +215,10 @@ class NumberingCopies {
  * A copy looks as in the original, except for what it takes from a part or a
  * definition that both documents have and that differs: the document defaults,
  * a style that it is based on, or the theme. A bullet that is a picture shows
- * the text of its level instead. An instance of a list is matched by its
- * `w:numId`, so the count can differ if the revised document renumbered an
- * instance that starts the list again. Nothing is copied into a revised
- * document that has no styles part.
+ * the text of its level instead. The numbers after Reject All can also
+ * differ if the revised document changed which paragraph of a list starts
+ * the count again, because the lists of the revised document stay as they
+ * are. Nothing is copied into a revised document that has no styles part.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.27
