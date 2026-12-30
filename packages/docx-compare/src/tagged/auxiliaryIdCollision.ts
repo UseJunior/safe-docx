@@ -403,18 +403,19 @@ export class LazyArchiveXml {
     private readonly xml: string,
   ) {}
 
-  private doc(): Document {
-    if (!this.parsed) this.parsed = parseXml(this.xml);
-    return this.parsed;
+  /** The elements of a name. A part that does not hold the name is not parsed: it can be broken and unused. */
+  private elements(tag: string): Element[] {
+    if (!this.parsed && !this.xml.includes(tag)) return [];
+    this.parsed ??= parseXml(this.xml);
+    return Array.from(this.parsed.getElementsByTagName(tag));
   }
 
   /** Return attribute values without exposing mutable DOM nodes. */
   attributeValues(tags: string[], attrName: string): string[] {
     const values: string[] = [];
     for (const tag of tags) {
-      const elements = this.doc().getElementsByTagName(tag);
-      for (let i = 0; i < elements.length; i++) {
-        const value = (elements[i] as Element).getAttribute(attrName);
+      for (const element of this.elements(tag)) {
+        const value = element.getAttribute(attrName);
         if (value !== null) values.push(value);
       }
     }
@@ -430,9 +431,7 @@ export class LazyArchiveXml {
   ): void {
     if (valueMap.size === 0) return;
     for (const tag of tags) {
-      const elements = this.doc().getElementsByTagName(tag);
-      for (let i = 0; i < elements.length; i++) {
-        const el = elements[i] as Element;
+      for (const el of this.elements(tag)) {
         const value = el.getAttribute(attrName);
         if (value === null) continue;
         const replacement = valueMap.get(normalizeKey(value));

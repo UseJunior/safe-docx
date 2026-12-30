@@ -288,6 +288,15 @@ describe('an unchanged comment that has another number in the revised document (
     expect(await named('word/headers/cover.xml')).toEqual(['In the header']);
   });
 
+  test('beside a footnotes part of the original that is broken and unused', async () => {
+    const broken = await DocxArchive.load(await build(plain(HEADING) + twoComments(), TWO));
+    broken.setFile('word/footnotes.xml', `<w:footnotes xmlns:w="${OOXML.W_NS}"><w:footnote w:id="9">`);
+    const revised = await build(commented(HEADING, 0) + twoComments(1, 2),
+      [comment(0, 'New'), comment(1, 'About the term'), comment(2, 'About notice')]);
+    const { document } = await compareDocumentsAtomizer(await broken.save(), revised, { author: 'Comparison' });
+    expect(elements(await (await DocxArchive.load(document)).getDocumentXml(), 'commentReference')).toHaveLength(3);
+  });
+
   test('in a footnote', async () => {
     const body = (heading: string) => heading + p(run('See the note.') + '<w:r><w:footnoteReference w:id="1"/></w:r>') + plain(CLOSING);
     const { archive, references, tracked } = await trackedComments(
