@@ -2,7 +2,7 @@
 // Needs docx-core built (`npm run build`).
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
@@ -102,4 +102,28 @@ test('a permission failure is not retried', { skip }, async () => {
   const { word } = await driver('denied', ['denied'], calls);
   await assert.rejects(word({ caseId: 'd', mode: 'accept', input: await unresolved() }), (err) => err.kind === 'PERMISSION');
   assert.deepEqual(calls, ['apply.applescript']);
+});
+
+test('no two runs give a staged document the same file name', { skip }, async () => {
+  const names = [];
+  for (const run of ['names1', 'names2']) {
+    const { word } = await driver(run, [], [], {
+      osascript: async ([script, inPath, , outPath]) => {
+        if (script.endsWith('apply.applescript')) names.push(path.basename(inPath), path.basename(outPath));
+        return { code: 1, stdout: '', stderr: 'Not authorized to send Apple events to Microsoft Word. (-1743)', timedOut: false };
+      },
+    });
+    await assert.rejects(word({ caseId: 'same', mode: 'accept', input: await unresolved() }));
+  }
+  assert.equal(names.length, 4);
+  assert.equal(new Set(names).size, 4);
+});
+
+test('the scripts change and close a document by its name, never by its position', async () => {
+  for (const name of ['apply', 'close-run']) {
+    const script = await readFile(new URL(`./applescript/${name}.applescript`, import.meta.url), 'utf8');
+    const code = script.split('\n').filter((line) => !line.startsWith('--')).join('\n');
+    assert.match(code, /close document docName saving no/);
+    assert.doesNotMatch(code, /(?:close|revisions|save as) (?:document i\b|target|active document)/);
+  }
 });
