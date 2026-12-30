@@ -21,7 +21,7 @@
  * custom WmlElement AST).
  */
 
-import { bookmarkMarkersById, rescueBookmarksFromUnmergedEmptyParagraph } from './bookmark_rescue.js';
+import { rangeMarkersByKey, rescueRangesFromUnmergedEmptyParagraph } from './bookmark_rescue.js';
 import { resolveTableCellRevisions } from './table_cell_revisions.js';
 import { OOXML } from './namespaces.js';
 import { containersWithContent, removeEmptiedContainers } from './emptied_hyperlinks.js';
@@ -239,6 +239,13 @@ export function acceptedSectionBreakRemovalContainer(change: Element): Element |
   return sectionProperties;
 }
 
+/** True for the run that ties a comment to the text: it holds no text of its own. */
+function holdsOnlyCommentReference(el: Element): boolean {
+  if (!isW(el, 'r')) return false;
+  const content = Array.from(el.childNodes).filter((child) => child.nodeType === 1 && !isW(child, 'rPr'));
+  return content.length > 0 && content.every((child) => isW(child, 'commentReference'));
+}
+
 /** True iff the paragraph still holds content beyond w:pPr and bare annotation markers. */
 function paragraphHasContent(p: Element): boolean {
   for (let i = 0; i < p.childNodes.length; i++) {
@@ -370,8 +377,8 @@ function resolveDeletedBookmarkBoundariesPass(
     const direct = Array.from(paragraph.childNodes)
       .filter((child): child is Element => child.nodeType === 1);
     // A comment or permission range beside the bookmark is no content either: it does not keep the bookmark.
-    const substantive = direct.filter((child) =>
-      !(child.namespaceURI === W_NS && (child.localName === 'pPr' || RANGE_MARKUP_BLOCK_SIBLING_LOCALS.has(child.localName))));
+    const substantive = direct.filter((child) => !holdsOnlyCommentReference(child)
+      && !(child.namespaceURI === W_NS && (child.localName === 'pPr' || RANGE_MARKUP_BLOCK_SIBLING_LOCALS.has(child.localName))));
     if (substantive.length === 0 || !substantive.every((child) =>
       (isW(child, 'del') || isW(child, 'moveFrom')) && filter(child))) {
       continue;
@@ -526,9 +533,9 @@ function cleanupParagraphMarksAndRevisionsPass(
   // Resolve paragraphs collected in Phase A: merge each into its following
   // paragraph (document order, so consecutive mark-deleted paragraphs cascade
   // forward into the first surviving one).
-  const bookmarksById = markDeletedParagraphs.length === 0 ? new Map<string, Element[]>() : bookmarkMarkersById(root);
+  const markersByKey = markDeletedParagraphs.length === 0 ? new Map<string, Element[]>() : rangeMarkersByKey(root);
   for (const p of markDeletedParagraphs) {
-    if (!paragraphHasContent(p)) rescueBookmarksFromUnmergedEmptyParagraph(root, p, bookmarksById);
+    if (!paragraphHasContent(p)) rescueRangesFromUnmergedEmptyParagraph(root, p, markersByKey);
     resolveParagraphMarkRevision(p);
   }
   for (const p of resolvedMarkProperties) removeEmptyParagraphMarkProperties(p);

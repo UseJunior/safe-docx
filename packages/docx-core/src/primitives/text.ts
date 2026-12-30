@@ -4,14 +4,15 @@ import { assertOutsideDataBoundControl, isRunDirectlyAfterDataBoundControl } fro
 import {
   buildRPrChangeElement,
   createRevisionContainer,
+  createRevisionContext,
   isRevisionContainerFrom,
   prepareElementForDeletion,
   type RevisionContext,
 } from '../revisions/emit.js';
-import { bookmarkMarkersById, rescueBookmarksFromUnmergedEmptyParagraph } from './bookmark_rescue.js';
+import { acceptChanges } from './accept_changes.js';
 import { buildParagraphIndex } from './paragraph-index.js';
 import { containersWithContent, removeEmptiedContainers } from './emptied_hyperlinks.js';
-import { RANGE_MARKUP_BLOCK_SIBLING_LOCALS, findFollowingSiblingParagraph, canSafelyRemoveEmptyParagraph } from './paragraph_structure.js';
+import { RANGE_MARKUP_BLOCK_SIBLING_LOCALS, canSafelyRemoveEmptyParagraph } from './paragraph_structure.js';
 import { runContentVisibleLength } from './run_content_visible_text.js';
 import { SYM_LOCAL_NAME } from './symbol_run_content.js';
 import { compareCodeUnits } from './code_unit_order.js';
@@ -925,7 +926,7 @@ const NOT_LIVE_CONTENT = new Set<string>([
 ]);
 /** Inline containers that `w:del` cannot hold: their content is deleted inside them. */
 const DELETED_INSIDE = new Set(['ins', 'moveTo', 'hyperlink', 'fldSimple', 'sdtContent']);
-const OTHER_REVISIONS = ['ins', 'del', 'moveFrom', 'moveTo'];
+const REVISIONS = ['ins', 'del', 'moveFrom', 'moveTo'];
 
 /**
  * The parts of a paragraph's content that a deletion takes whole, outermost
@@ -943,7 +944,7 @@ function paragraphContentUnits(p: Element): Element[] {
       const local = el.namespaceURI === OOXML.W_NS ? el.localName ?? '' : '';
       if (NOT_LIVE_CONTENT.has(local)) continue;
       const enter = DELETED_INSIDE.has(local) || (local !== '' && local !== W.r
-        && OTHER_REVISIONS.some((name) => el.getElementsByTagNameNS(OOXML.W_NS, name).length > 0));
+        && REVISIONS.some((name) => el.getElementsByTagNameNS(OOXML.W_NS, name).length > 0));
       if (enter) visit(el);
       else units.push(el);
     }
@@ -971,62 +972,7 @@ export function trackParagraphContentDeletion(p: Element, ctx: RevisionContext):
 }
 
 /**
- * Range ends that an earlier deletion moved into the paragraph they are in now.
- * A bookmark within one deleted paragraph goes with it, but Accept All keeps
- * one that covered several, as an empty bookmark in the text that is left
- * (#1019). Once its ends have met in one paragraph, only this tells them apart.
- */
-const carriedRangeMarkers = new WeakSet<Element>();
-
-/**
- * Move the ends of ranges that go on outside a paragraph to where Accept All
- * puts them when the paragraph goes, so a bookmark that starts here and ends
- * later survives: to the start of the next paragraph, or, when none follows,
- * where the bookmark rescue puts them. The end of another kind of range then
- * stays where the paragraph was.
- */
-function keepSpanningRangeMarkers(p: Element): void {
-  const partnerOf = (name: string): string => name.endsWith('Start') ? name.replace(/Start$/, 'End') : name.replace(/End$/, 'Start');
-  const key = (el: Element, name: string): string => `${name}:${el.getAttributeNS(OOXML.W_NS, 'id')}`;
-  const markers = Array.from(p.getElementsByTagNameNS(OOXML.W_NS, '*'))
-    .filter((el) => RANGE_MARKUP_BLOCK_SIBLING_LOCALS.has(el.localName) && el.localName !== 'proofErr');
-  const inside = new Map(markers.map((el) => [key(el, el.localName), el]));
-  const spanning = markers.filter((el) => {
-    const partner = inside.get(key(el, partnerOf(el.localName)));
-    return !partner || carriedRangeMarkers.has(el) || carriedRangeMarkers.has(partner);
-  });
-  if (spanning.length === 0) return;
-  for (const marker of spanning) carriedRangeMarkers.add(marker);
-
-  const next = findFollowingSiblingParagraph(p);
-  if (!next) {
-    for (const marker of markers) marker.parentNode!.removeChild(marker);
-    for (const marker of spanning) p.appendChild(marker);
-    // Not ownerDocument.documentElement: in a forked document that is not always the tree this paragraph is in.
-    let root = p;
-    while (root.parentNode?.nodeType === 1) root = root.parentNode as Element;
-    rescueBookmarksFromUnmergedEmptyParagraph(root, p, bookmarkMarkersById(root));
-    for (const marker of spanning) {
-      if (marker.parentNode === p && !marker.localName.startsWith('bookmark')) p.parentNode!.insertBefore(marker, p);
-    }
-    return;
-  }
-
-  const between = new Set<string>();
-  for (let node = p.nextSibling; node && node !== next; node = node.nextSibling) {
-    if (node.nodeType === 1) between.add(key(node as Element, (node as Element).localName));
-  }
-  const pPr = getDirectChild(next, W.pPr);
-  const start = pPr ? pPr.nextSibling : next.firstChild;
-  for (const marker of spanning) {
-    // A range that ends between the two paragraphs stays there: in the next one it would start after its end.
-    if (between.has(key(marker, partnerOf(marker.localName)))) p.parentNode!.insertBefore(marker, p);
-    else next.insertBefore(marker, start);
-  }
-}
-
-/**
- * Delete a whole paragraph with everything in it.
+ * Delete whole paragraphs of one part, with everything in them.
  *
  * A paragraph that its container cannot lose stays and is emptied instead: the
  * only one in a body, cell, text box or content control, one that ends a cell
@@ -1034,19 +980,44 @@ function keepSpanningRangeMarkers(p: Element): void {
  * section. Word keeps those too.
  *
  * With a revision context the content becomes tracked deletions, and the
- * paragraph mark is deleted only when the paragraph goes. Without one the
- * paragraph is removed, so Accept All of the first reads as the second.
+ * paragraph mark is deleted only when the paragraph goes. Without one the same
+ * deletions are made and accepted at once, so Accept All of the first reads as
+ * the second. Where a bookmark goes depends on all the paragraphs that are
+ * deleted together, so give them in one call (#2138).
  *
- * Returns whether the paragraph goes (`removed`) or stays empty (`emptied`).
+ * Returns, for each paragraph, whether it goes (`removed`) or stays empty
+ * (`emptied`). A refusal leaves every paragraph as it was.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
  * @see https://github.com/UseJunior/safe-docx/issues/1957
  * @see https://github.com/UseJunior/safe-docx/issues/2069
  */
-export function deleteWholeParagraph(p: Element, ctx?: RevisionContext): 'removed' | 'emptied' {
+export function deleteWholeParagraphs(paragraphs: readonly Element[], ctx?: RevisionContext): Array<'removed' | 'emptied'> {
+  for (const p of paragraphs) assertDeletableParagraph(p);
+  if (ctx) return paragraphs.map((p) => trackParagraphDeletion(p, ctx));
+
+  // Not ownerDocument: in a forked document that is not always the tree a paragraph is in.
+  let doc: Node | null = paragraphs[0] ?? null;
+  while (doc?.parentNode) doc = doc.parentNode;
+  if (!doc) return [];
+  if (doc.nodeType !== 9) throw new Error('The paragraph is not in a document.');
+
+  // Untracked: a private context, whose ids no one sees, marks what the filter then accepts.
+  const own = createRevisionContext({ author: UNTRACKED_DELETION, date: null });
+  // A change that was pending in a paragraph goes with the paragraph.
+  const pending = new Set(paragraphs.filter((p) => trackParagraphDeletion(p, own) === 'removed')
+    .flatMap((p) => REVISIONS.flatMap((name) => Array.from(p.getElementsByTagNameNS(OOXML.W_NS, name)))));
+  acceptChanges(doc as Document, { filter: (el) => pending.has(el) || el.getAttributeNS(OOXML.W_NS, 'author') === UNTRACKED_DELETION });
+  // When every paragraph of a container is deleted, the last one stays.
+  return paragraphs.map((p) => p.parentNode ? 'emptied' : 'removed');
+}
+
+const UNTRACKED_DELETION = 'safedocx:untracked-deletion';
+
+/** Throws for content that would not go with the paragraph: Accept All would move its empty shell into the next one. */
+function assertDeletableParagraph(p: Element): void {
   assertOutsideDataBoundControl(p.parentNode);
-  // Neither would go with its content, and Accept All would move the empty shell into the next paragraph.
   for (const unit of paragraphContentUnits(p)) {
     for (let node = unit.parentNode; node && node !== p; node = node.parentNode) {
       const local = (node as Element).localName ?? '';
@@ -1055,19 +1026,16 @@ export function deleteWholeParagraph(p: Element, ctx?: RevisionContext): 'remove
       }
     }
   }
+}
+
+function trackParagraphDeletion(p: Element, ctx: RevisionContext): 'removed' | 'emptied' {
   const pPr = getDirectChild(p, W.pPr);
   const stays = !canSafelyRemoveEmptyParagraph(p) || isRequiredTableCellParagraph(p)
     || (pPr !== null && getDirectChild(pPr, W.sectPr) !== null);
-  if (!ctx && !stays) {
-    keepSpanningRangeMarkers(p);
-    p.parentNode?.removeChild(p);
-    return 'removed';
-  }
   const containers = containersWithContent(p);
-  if (ctx) trackParagraphContentDeletion(p, ctx);
-  else for (const unit of paragraphContentUnits(p)) unit.parentNode!.removeChild(unit);
+  trackParagraphContentDeletion(p, ctx);
   removeEmptiedContainers(containers);
-  if (ctx && !stays) addParagraphMarkDeletion(p, ctx);
+  if (!stays) addParagraphMarkDeletion(p, ctx);
   return stays ? 'emptied' : 'removed';
 }
 

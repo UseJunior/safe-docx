@@ -78,6 +78,14 @@
   a warning. A footnote is removed only with its last reference. (#2002)
 - Accepting or rejecting changes now removes a footnote whose only reference was
   in moved text that goes away, as it does for deleted text. (#1918)
+- `compile` and the new `DocxDocument.deleteParagraphs` delete several paragraphs
+  together, so a bookmark ends up in the same place in the clean copy as after
+  Accept All. `compile` no longer refuses to delete every paragraph that a
+  header or footer bookmark covers, or a paragraph together with a bookmarked
+  one that has to stay. (#2138)
+- Accept All keeps a permission or a comment range whole when the last paragraph
+  that holds one of its ends goes. A comment on a deleted paragraph no longer
+  leaves the paragraph's bookmark behind. (#2138)
 
 ## 0.32.0
 

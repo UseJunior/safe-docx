@@ -39,7 +39,7 @@ async function edit(bodyXml: string, changes: Record<string, string | null>, ext
     ].join('\n'));
   }
   markdoc += extra((text) => scaffold.find((item) => item.originalText === text)!.id);
-  const result = await compileMarkdoc(imported.anchoredSource, markdoc);
+  const result = await compileMarkdoc(imported.anchoredSource, markdoc, { rationaleComments: { author: 'Reviewer', initials: 'R' } });
   return { source: imported.anchoredSource, ...result };
 }
 
@@ -130,6 +130,31 @@ describe('compile writes tracked edits directly', () => {
     const clean = (await readZipText(result.clean, 'word/document.xml'))!;
     expect(clean.match(/w:name="span"/gu)).toHaveLength(1);
     expect(clean.indexOf('w:name="span"')).toBeLessThan(clean.indexOf('<w:bookmarkEnd w:id="900"/>'));
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.1
+  test.each<[string, string, string[], string | null]>([
+    ['a bookmarked paragraph that stays between two tables, and the one before it', table(p('Cell')) + p('Gone')
+      + '<w:p><w:bookmarkStart w:id="900" w:name="span"/><w:r><w:t>Also</w:t></w:r><w:bookmarkEnd w:id="900"/></w:p>' + table(p('Two')) + p('B'), ['Gone', 'Also'], null],
+    ['a commented, bookmarked paragraph', '<w:p><w:bookmarkStart w:id="900" w:name="span"/><w:r><w:t>Gone</w:t></w:r><w:bookmarkEnd w:id="900"/></w:p>' + p('B'), ['Gone'], 'Gone'],
+    ['a commented paragraph with a permission', '<w:p><w:permStart w:id="7" w:edGrp="everyone"/><w:r><w:t>Gone</w:t></w:r><w:permEnd w:id="7"/></w:p>' + p('B'), ['Gone'], 'Gone'],
+    ['the start of a permission', '<w:p><w:permStart w:id="7" w:edGrp="everyone"/><w:r><w:t>Gone</w:t></w:r></w:p><w:p><w:r><w:t>B</w:t></w:r><w:permEnd w:id="7"/></w:p>', ['Gone'], null],
+    ['the end of a permission, last in the body', '<w:p><w:permStart w:id="7" w:edGrp="everyone"/><w:r><w:t>B</w:t></w:r></w:p><w:p><w:r><w:t>Gone</w:t></w:r><w:permEnd w:id="7"/></w:p>', ['Gone'], null],
+  ])('deleting %s leaves the same ranges in the clean copy and after Accept All (#2138)', async (_name, body, gone, commented) => {
+    const result = await edit(body, Object.fromEntries(gone.map((text) => [text, null])), (id) => commented === null ? ''
+      : `\n{% rationale for="edit-${id(commented)}" visibility="external-facing" %}\nWhy it goes.\n{% /rationale %}\n`);
+    expect(result.certificate.passed).toBe(true);
+    const accepted = await DocxDocument.load(result.tracked);
+    await accepted.acceptChanges();
+    const ranges = (xml: string) => Array.from(xml.matchAll(/<w:(p|tbl|bookmarkStart|bookmarkEnd|permStart|permEnd)[ />](?:[^>]*?w:(?:name|id)="([^"]*)")?/gu))
+      .map(([, name, id]) => `${name} ${name!.startsWith('p') && name !== 'p' ? id : ''}`).filter((entry) => !entry.startsWith('bookmark'));
+    const spans = (xml: string) => xml.match(/w:name="span"/gu)?.length ?? 0;
+    const clean = (await readZipText(result.clean, 'word/document.xml'))!;
+    const after = (await readZipText((await accepted.toBuffer({ cleanBookmarks: false })).buffer, 'word/document.xml'))!;
+    expect(ranges(after)).toEqual(ranges(clean));
+    expect(spans(after)).toBe(spans(clean));
+    expect(after.match(/<w:permStart/gu)?.length).toBe(after.match(/<w:permEnd/gu)?.length);
   });
 
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14

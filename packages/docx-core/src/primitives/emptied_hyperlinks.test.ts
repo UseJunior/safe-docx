@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { parseXml } from './xml.js';
 import { acceptChanges } from './accept_changes.js';
 import { rejectChanges } from './reject_changes.js';
-import { deleteWholeParagraph } from './text.js';
+import { deleteWholeParagraphs } from './text.js';
 import { containersWithContent, removeEmptiedContainers } from './emptied_hyperlinks.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -118,7 +118,7 @@ describe('an insertion of another author', () => {
 
   test('goes when a paragraph that its cell needs is deleted without tracking', () => {
     const doc = document(`<w:tbl><w:tr><w:tc><w:p>${insertion(text('Two'))}</w:p></w:tc></w:tr></w:tbl>${plain('Three')}`);
-    expect(deleteWholeParagraph(doc.getElementsByTagNameNS(W, 'p').item(0)!)).toBe('emptied');
+    expect(deleteWholeParagraphs([doc.getElementsByTagNameNS(W, 'p').item(0)!])).toEqual(['emptied']);
     expect(read(doc)).toEqual([':', ':Three']);
   });
 
