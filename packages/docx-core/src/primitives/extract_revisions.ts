@@ -333,7 +333,7 @@ function paragraphHasRevisions(p: Element): boolean {
 function getRevisionText(el: Element): string {
   return Array.from(el.getElementsByTagNameNS(W_NS, '*'))
     .filter(({ localName }) => localName === 't' || localName === 'delText')
-    .map((text) => text.textContent ?? '').join('');
+    .map((text) => text.textContent).join('');
 }
 
 function getAttr(el: Element, localName: string): string {
