@@ -58,7 +58,7 @@ describe('reject paragraph base-property snapshots without losing live extension
 
   for (const populated of [false, true]) {
     // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
-    test(`section-ending inserted mark retains restored ${populated ? 'explicit' : 'default'} alignment through merge`, () => {
+    test(`section-ending inserted mark with restored ${populated ? 'explicit' : 'default'} alignment leaves the following paragraph its own`, () => {
       const doc = parseXml(`<w:document xmlns:w="${W}"><w:body><w:p><w:pPr><w:jc w:val="right"/>` +
         `<w:rPr><w:ins w:id="7" w:author="AI"/><w:color w:val="FF0000"/></w:rPr>` +
         '<w:sectPr><w:pgSz w:w="10000" w:h="14000"/></w:sectPr>' +
@@ -70,10 +70,10 @@ describe('reject paragraph base-property snapshots without losing live extension
       rejectChanges(doc);
       expect(doc.getElementsByTagNameNS(W, 'p').length).toBe(1);
       expect(Array.from(doc.getElementsByTagNameNS(W, 't')).map(t => t.textContent).join('')).toBe('FirstSecond');
-      expect(Array.from(doc.getElementsByTagNameNS(W, 'jc')).map(j => j.getAttributeNS(W, 'val'))).toEqual(populated ? ['both'] : []);
-      expect(doc.getElementsByTagNameNS(W, 'color')[0]!.getAttributeNS(W, 'val')).toBe('FF0000');
-      // Mark resolution removes the leading break; snapshot restoration must
-      // not prevent base formatting selection or alter the surviving boundaries.
+      expect(Array.from(doc.getElementsByTagNameNS(W, 'jc')).map(j => j.getAttributeNS(W, 'val'))).toEqual(['center']);
+      expect(doc.getElementsByTagNameNS(W, 'color')).toHaveLength(0);
+      // The leading break goes with its formatting (#2059); restoring its
+      // snapshot must not alter the surviving section boundaries.
       expect(Array.from(doc.getElementsByTagNameNS(W, 'sectPr')).map(serializeXml)).toEqual(survivingSections);
     });
   }

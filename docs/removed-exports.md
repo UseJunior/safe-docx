@@ -21,7 +21,7 @@ No name was removed from the package roots of `@usejunior/safe-docx`, `docx-mcp`
 
 ## `@usejunior/docx-core`
 
-The root had 834 names in 0.30.0 and has 438 now. 396 were removed. `@usejunior/docx-core/node`, the Node.js build, lost the same 396 and [four more](#only-in-the-nodejs-build). In Node.js, the root loads that build too, so the four could also be imported from the root there.
+The root had 834 names in 0.30.0. 398 of them were removed. `@usejunior/docx-core/node`, the Node.js build, lost the same 398 and [four more](#only-in-the-nodejs-build). In Node.js, the root loads that build too, so the four could also be imported from the root there.
 
 ### Revision builders, ids and element names: import from `/revisions`
 
@@ -60,6 +60,7 @@ Where an old function took a paragraph element, the method takes the paragraph's
 | `resolveSelectedIds`, `selectedIdFilter` | No replacement. Pass `author` or `revisionIds` to `DocxDocument.acceptAIEdits()` or `DocxDocument.rejectAIEdits()`. |
 | `matchedSelectedIds` | `selectedIds` in the result of `DocxDocument.acceptAIEdits()` or `DocxDocument.rejectAIEdits()`. |
 | `revisionElementId` | `getAttributeSafe(el, W_NS, 'id', 'w', { bareFallback: false })` |
+| `retainLeadingParagraphFormatting`, `isEmptyParagraphFormattingRun` | No replacement. They kept the first paragraph's formatting when two paragraphs join. Accepting and rejecting changes now keep the second's, as Word does. |
 | `RevisionFilter` (type) | No replacement. It was `(el: Element) => boolean`. |
 | `acceptStylePropertyChanges`, `acceptNumberingPropertyChanges` | No direct replacement. Closest: `DocxDocument.acceptChanges()`, which resolves every tracked change in the package, not only the ones in this part. |
 | `rejectStylePropertyChanges`, `rejectNumberingPropertyChanges` | No direct replacement. Closest: `DocxDocument.rejectChanges()`, which resolves every tracked change in the package, not only the ones in this part. |

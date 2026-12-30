@@ -24,7 +24,7 @@ import {
   TaggedPublicationSafetyError,
 } from './pipeline.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
-import { compareParagraphProperties, paragraphPropertySignature, stampSurvivingMarkProperties } from './paragraphPropertyParity.js';
+import { compareParagraphProperties, paragraphPropertySignature } from './paragraphPropertyParity.js';
 import { parseDocumentXml, serializeToXml } from './xmlToWmlElement.js';
 
 // These tests read refusal details, which the default errorDetail
@@ -367,34 +367,24 @@ describe('publication gate: paragraph-property parity (#1493)', () => {
     });
 
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
-  test('stamps a removed mark with the properties of the mark that survives, through chains',
-    async () => {
-      {
-        const del = '<w:rPr><w:del w:id="1" w:author="a" w:date="2026-01-01T00:00:00Z"/></w:rPr>';
-        const root = parseDocumentXml(`<w:document xmlns:w="${W}"><w:body>` +
-          p('A', `<w:pageBreakBefore/>${del}`) + p('B', `${LEFT}${del}`) + p('C', '<w:jc w:val="center"/>') +
-          '</w:body></w:document>');
-        expect(stampSurvivingMarkProperties(root, 'accept')).toBe(true);
-        const paragraphs = Array.from(root.getElementsByTagNameNS(W, 'p'));
-        const center = paragraphPropertySignature(paragraphs[2]!);
-        expect(paragraphs.map((paragraph) => paragraphPropertySignature(paragraph))).toEqual([center, center, center]);
-        expect(paragraphs[0]!.getElementsByTagNameNS(W, 'del')).toHaveLength(1);
-        expect(stampSurvivingMarkProperties(root, 'reject')).toBe(false);
-      }
-    });
+  test('a merged paragraph has the properties of the mark that survives, through chains (#2059)', () => {
+    const del = '<w:rPr><w:del w:id="1" w:author="a" w:date="2026-01-01T00:00:00Z"/></w:rPr>';
+    const xml = `<w:document xmlns:w="${W}"><w:body>` +
+      p('A', `<w:pageBreakBefore/>${del}`) + p('B', `${LEFT}${del}`) + p('C', '<w:jc w:val="center"/>') +
+      '</w:body></w:document>';
+    const survivor = parseDocumentXml(xml).getElementsByTagNameNS(W, 'p')[2]!;
+    const accepted = Array.from(parseDocumentXml(acceptAllChanges(xml)).getElementsByTagNameNS(W, 'p'));
+    expect(accepted.map((paragraph) => paragraphPropertySignature(paragraph))).toEqual([paragraphPropertySignature(survivor)]);
+  });
 
   // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
-  test('stamps a mark whose w:rPrChange snapshot records an insertion on the reject side',
-    async () => {
-      {
-        const history = '<w:rPr><w:b/><w:rPrChange w:id="2" w:author="a" w:date="2026-01-01T00:00:00Z">' +
-          '<w:rPr><w:ins w:id="3" w:author="a" w:date="2026-01-01T00:00:00Z"/></w:rPr></w:rPrChange></w:rPr>';
-        const root = parseDocumentXml(`<w:document xmlns:w="${W}"><w:body>` +
-          p('A', `<w:jc w:val="center"/>${history}`) + p('B', '<w:jc w:val="right"/>') + '</w:body></w:document>');
-        expect(stampSurvivingMarkProperties(root, 'accept')).toBe(false);
-        expect(stampSurvivingMarkProperties(root, 'reject')).toBe(true);
-        const [first, second] = Array.from(root.getElementsByTagNameNS(W, 'p'));
-        expect(paragraphPropertySignature(first!)).toBe(paragraphPropertySignature(second!));
-      }
-    });
+  test('a mark whose w:rPrChange snapshot records an insertion merges the same way on reject (#2059)', () => {
+    const history = '<w:rPr><w:b/><w:rPrChange w:id="2" w:author="a" w:date="2026-01-01T00:00:00Z">' +
+      '<w:rPr><w:ins w:id="3" w:author="a" w:date="2026-01-01T00:00:00Z"/></w:rPr></w:rPrChange></w:rPr>';
+    const xml = `<w:document xmlns:w="${W}"><w:body>` +
+      p('A', `<w:jc w:val="center"/>${history}`) + p('B', '<w:jc w:val="right"/>') + '</w:body></w:document>';
+    const survivor = parseDocumentXml(xml).getElementsByTagNameNS(W, 'p')[1]!;
+    const rejected = Array.from(parseDocumentXml(rejectAllChanges(xml)).getElementsByTagNameNS(W, 'p'));
+    expect(rejected.map((paragraph) => paragraphPropertySignature(paragraph))).toEqual([paragraphPropertySignature(survivor)]);
+  });
 });

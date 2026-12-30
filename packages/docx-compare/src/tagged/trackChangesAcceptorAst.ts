@@ -17,8 +17,6 @@ import {
   childElements,
   getLeafText,
   projectSymbolRun,
-  retainLeadingParagraphFormatting,
-  isEmptyParagraphFormattingRun,
   acceptedSectionBreakRemovalContainer,
   carryHeaderFooterRefsFromRemovedBoundary,
   NODE_TYPE,
@@ -314,10 +312,9 @@ export function followingBlockKind(p: Element): 'paragraph' | 'table' | 'content
 }
 
 /** True iff the paragraph still holds content beyond w:pPr and bare annotation markers. */
-function paragraphHasContent(p: Element, forFormatting = false): boolean {
+function paragraphHasContent(p: Element): boolean {
   return childElements(p).some(
-    (c) => c.tagName !== 'w:pPr' && !RANGE_MARKUP_BLOCK_SIBLING_TAGS.has(c.tagName) &&
-      !(forFormatting && isEmptyParagraphFormattingRun(c))
+    (c) => c.tagName !== 'w:pPr' && !RANGE_MARKUP_BLOCK_SIBLING_TAGS.has(c.tagName)
   );
 }
 
@@ -348,10 +345,9 @@ function canSafelyRemoveEmptyParagraph(p: Element): boolean {
 /**
  * Resolve a paragraph whose paragraph MARK revision was applied (deleted mark
  * accepted, or inserted mark rejected): the paragraph break disappears, so the
- * paragraph's remaining content merges into the FOLLOWING paragraph. The
- * base formatting follows the surviving leading content when present, as in
- * LibreOffice. When none survives, the following paragraph keeps its own,
- * empty or not, as in Word 16.118.
+ * paragraph's remaining content merges into the FOLLOWING paragraph. The mark
+ * that survives is that paragraph's, so its formatting stays, as in Word
+ * (#2059).
  *
  * The revision targets only the mark, never the paragraph's contents, so the
  * contents must not be dropped wholesale (they are removed only via their own
@@ -378,9 +374,6 @@ function resolveParagraphMarkRevision(p: Element): void {
     return;
   }
 
-  if (paragraphHasContent(p, true)) {
-    retainLeadingParagraphFormatting(p, target);
-  }
   // The merged content precedes the target's own content in document order.
   let insertIndex = paragraphContentStartIndex(target);
   for (const child of childElements(p)) {
@@ -790,7 +783,7 @@ function projectAccepted(documentXml: string): string {
   // (<w:pPr><w:rPr><w:del .../></w:rPr>) — the paragraph BREAK itself was deleted, so accepting
   // the deletion merges the paragraph's surviving content into the following paragraph
   // (resolveParagraphMarkRevision). The contents are deleted only via their own run-level
-  // w:del wrappers. This is the Word/LibreOffice-faithful, purely mark-based rule (the
+  // w:del wrappers. As in Word and LibreOffice, the rule is purely mark-based (the
   // accept-side mirror of rejectAllChanges).
   //
   // We deliberately do NOT touch a paragraph based only on content (for example, when all runs
@@ -932,8 +925,8 @@ function projectRejected(documentXml: string): string {
   // insertion (<w:pPr><w:rPr><w:ins .../></w:rPr>) — i.e. the paragraph break itself
   // was inserted, so rejecting the insertion merges the paragraph's surviving content
   // into the following paragraph (resolveParagraphMarkRevision). The contents
-  // disappear only via their own run-level w:ins wrappers. This is the
-  // Word/LibreOffice-faithful, purely mark-based rule.
+  // disappear only via their own run-level w:ins wrappers. As in Word
+  // and LibreOffice, the rule is purely mark-based.
   //
   // We deliberately do NOT touch a paragraph based on content (e.g. "all runs are inside
   // w:ins"). A run-level insertion under an UNTRACKED paragraph mark means text was
@@ -1057,10 +1050,8 @@ function projectRejected(documentXml: string): string {
   // a paragraph with nothing else is resolved as an empty one (#2074).
   removeEmptyHyperlinks(root);
 
-  // Resolve property history on each original paragraph BEFORE choosing the
-  // merged paragraph's formatting, matching the core rejectChanges phases.
-  // Otherwise a following paragraph's old snapshot can overwrite the chosen
-  // leading format after the merge. Process in document order so consecutive
+  // Resolve property history on each original paragraph BEFORE merging,
+  // matching the core rejectChanges phases. Process in document order so consecutive
   // inserted paragraph breaks still cascade into the first surviving one.
   for (const p of markInsertedParagraphs) {
     resolveParagraphMarkRevision(p);
