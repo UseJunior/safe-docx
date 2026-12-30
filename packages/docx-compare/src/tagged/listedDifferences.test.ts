@@ -104,6 +104,10 @@ describe('a header or footer whose words are listed (#2160)', () => {
       ['another field beside the words', page, story('New 1', paragraph(run('New ') + field('NUMPAGES'))), false],
       ['a whole story where the original has none', story('', '<w:p/>'), page, true],
       ['a lost story that held a field', page, story('', '<w:p/>'), false],
+      ['another place that a link leads to', story('Old', paragraph(`${run('Old ')}<w:hyperlink w:docLocation="A">${run('Terms')}</w:hyperlink>`)),
+        story('New', paragraph(`${run('New ')}<w:hyperlink w:docLocation="B">${run('Terms')}</w:hyperlink>`)), false],
+      ['an element these rules do not know', story('Old', paragraph(run('Old'))), story('New', paragraph(`${run('New')}<w:r><w:ptab w:alignment="right"/></w:r>`)), false],
+      ['only the formatting beside the words', story('Old', paragraph(run('Old'))), story('New', `<w:p w:rsidR="00AA"><w:pPr><w:jc w:val="right"/></w:pPr>${run('New')}</w:p>`), true],
       ['a bookmark that an added link leads to', story('', '<w:p/>'),
         story('New', paragraph(`<w:hyperlink w:anchor="Terms">${run('New')}</w:hyperlink>`)), false],
       ['an added table with its words', story('', '<w:p/>'),
@@ -180,6 +184,12 @@ describe('footnote separators (#2160)', () => {
 
   test('a notice with words is refused, because the entry does not quote them', async () => {
     await expect(checked(await withNotes(separator()), await withNotes(separator() + notice(run('Continued')))))
+      .rejects.toMatchObject(REFUSED);
+  });
+
+  test('a lost notice that holds only a hyphen is refused', async () => {
+    await expect(checked(
+      await withNotes(separator() + notice('<w:r><w:noBreakHyphen/></w:r>')), await withNotes(separator() + notice(''))))
       .rejects.toMatchObject(REFUSED);
   });
 

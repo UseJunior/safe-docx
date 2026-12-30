@@ -16,6 +16,7 @@ import type { UnrepresentedChange } from '../compare-types.js';
 import { withFieldsInOneForm } from './fieldForms.js';
 
 const serializer = new XMLSerializer();
+const RELATIONSHIPS_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const DOCUMENT_PART = 'word/document.xml';
 
 const childElementsOf = (element: Element): Element[] =>
@@ -25,12 +26,15 @@ const isWord = (element: Element, name: string): boolean =>
 
 /** Content that words cannot name, such as pictures, or that can replace them, such as a data binding. */
 const NOT_WORDS = new Set(['drawing', 'pict', 'object', 'altChunk', 'subDoc', 'oMath', 'sym', 'footnoteReference', 'endnoteReference', 'dataBinding']);
-/** Structure that a reader sees or uses besides the words. */
-const STRUCTURE = new Set(['tbl', 'tr', 'tc', 'sdt', 'customXml', 'hyperlink', 'fldChar']);
+/** What the quoted words already say, or what no reader sees. Every other element is part of the outline. */
+const SAID_BY_WORDS = new Set(['p', 'r', 't', 'tab', 'cr', 'noBreakHyphen', 'bookmarkStart', 'bookmarkEnd', 'proofErr', 'lastRenderedPageBreak']);
+/** Formatting, which this check leaves to others. */
+const FORMATTING = new Set(['pPr', 'rPr', 'tblPr', 'tblPrEx', 'tblGrid', 'trPr', 'sdtEndPr']);
+const isSaveId = (name: string): boolean => /^(?:rsid\w*|paraId|textId)$/u.test(name);
 
 /** What a header or footer holds besides its words. */
 export interface StoryStructure {
-  /** Tables, controls, links and field instructions, in order. */
+  /** Everything but plain text, in order: tables, controls, links, field instructions. */
   outline: string;
   /** Whether it holds something words cannot name, such as a picture. */
   holdsMoreThanWords: boolean;
@@ -41,17 +45,31 @@ export const NO_STRUCTURE: StoryStructure = { outline: '', holdsMoreThanWords: f
 export function storyStructure(storyXml: string): StoryStructure {
   const outline: string[] = [];
   let holdsMoreThanWords = false;
-  for (const element of Array.from(parseXml(withFieldsInOneForm(storyXml)).getElementsByTagName('*'))) {
+  const visit = (element: Element): void => {
     const name = element.localName;
+    const inWord = element.namespaceURI === OOXML.W_NS;
+    if (inWord && FORMATTING.has(name)) return;
     if (NOT_WORDS.has(name)) holdsMoreThanWords = true;
-    else if (element.namespaceURI !== OOXML.W_NS) continue;
-    else if (STRUCTURE.has(name)) {
-      const detail = name === 'hyperlink' ? 'anchor' : 'fldCharType';
-      outline.push(`${name}:${element.getAttributeNS(OOXML.W_NS, detail) ?? ''}`);
+    if (inWord && (name === 'sdtPr' || name === 'tcPr')) {
+      if (element.getElementsByTagNameNS(OOXML.W_NS, 'dataBinding').length > 0) holdsMoreThanWords = true;
+      // Of a cell's properties only the merged cells are more than formatting.
+      const said = name === 'sdtPr' ? [element]
+        : childElementsOf(element).filter((child) => ['gridSpan', 'vMerge', 'hMerge'].includes(child.localName));
+      outline.push(...said.map((node) => serializer.serializeToString(node)));
+      return;
     }
-    else if (name === 'instrText') outline.push(`instruction:${(element.textContent ?? '').trim()}`);
-    else if (name === 'sdtPr' || name === 'gridSpan' || name === 'vMerge') outline.push(serializer.serializeToString(element));
-  }
+    if (!inWord || !SAID_BY_WORDS.has(name)) {
+      // A relationship id is only a name; the address it leads to is compared with the links.
+      const attributes = Array.from(element.attributes)
+        .filter(({ namespaceURI, prefix, localName }) => prefix !== 'xmlns' && localName !== 'xmlns' &&
+          namespaceURI !== RELATIONSHIPS_NS && !isSaveId(localName))
+        .map(({ localName, value }) => `${localName}=${value}`).sort();
+      const text = name === 'instrText' ? (element.textContent ?? '').trim() : '';
+      outline.push(`${name}:${attributes.join(' ')}:${text}`);
+    }
+    childElementsOf(element).forEach(visit);
+  };
+  childElementsOf(parseXml(withFieldsInOneForm(storyXml)).documentElement).forEach(visit);
   return { outline: outline.join('\n'), holdsMoreThanWords };
 }
 
@@ -142,8 +160,13 @@ export function withOriginalControlProperties(
   return { ...output, [DOCUMENT_PART]: serializeXml(document) };
 }
 
-/** Note entry content that a reader could take for words. */
-const READABLE = ['t', 'instrText', 'drawing', 'pict', 'object', 'altChunk', 'sym', 'oMath', 'tbl', 'sdt', 'pgNum'];
+/** All that a separator or notice without words can hold. */
+const WORDLESS = new Set(['p', 'r', 'separator', 'continuationSeparator', 'bookmarkStart', 'bookmarkEnd', 'proofErr', 'lastRenderedPageBreak']);
+
+function isWordless(entry: Element): boolean {
+  return childElementsOf(entry).every((element) => element.namespaceURI === OOXML.W_NS &&
+    (element.localName === 'pPr' || element.localName === 'rPr' || (WORDLESS.has(element.localName) && isWordless(element))));
+}
 
 /** Every footnotes or endnotes part of the package, whatever its path. */
 function notesParts(parts: RevisionFidelityParts, kind: 'footnote' | 'endnote'): Document[] {
@@ -156,7 +179,7 @@ function notesParts(parts: RevisionFidelityParts, kind: 'footnote' | 'endnote'):
  * difference needs no words: neither document's entry of that type holds any,
  * and the entry is listed or is a notice, which shows nothing when it is blank.
  * The check names a notes part by its usual path wherever the package keeps it,
- * so every notes part of the package is read.
+ * so every notes part of the package is read. That can only refuse more.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.18.33
  */
@@ -174,7 +197,7 @@ export function wordlessNoteSeparators(
       const hasWords = [output, source].some((parts) =>
         notesParts(parts, kind).some((notes) => Array.from(notes.getElementsByTagNameNS(OOXML.W_NS, kind))
           .filter((entry) => entry.getAttributeNS(OOXML.W_NS, 'type') === type)
-          .some((entry) => Array.from(entry.getElementsByTagName('*')).some((element) => READABLE.includes(element.localName)))));
+          .some((entry) => !isWordless(entry))));
       if (!hasWords) excused.add(`${partPath}#${type}`);
     }
   }
