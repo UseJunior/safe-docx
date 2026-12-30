@@ -642,3 +642,18 @@ describe('extractRevisions — a paragraph whose mark is inserted', () => {
     }
   });
 });
+
+/** @see https://github.com/UseJunior/safe-docx/issues/2171 */
+describe('extractRevisions — words deleted inside a pending insertion', () => {
+  const run = (text: string) => `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`;
+  const del = (text: string) => `<w:del w:id="5" w:author="B"><w:r><w:delText xml:space="preserve">${text}</w:delText></w:r></w:del>`;
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
+  test.each([
+    ['in the middle', run('A') + del(' B') + run(' C'), ' B'],
+    ['at the start', del('A') + run(' B C'), 'A'],
+  ])('%s: the inserted words are listed in their order', (_, contents, deleted) => {
+    const [change] = extractRevisions(makeDoc(`<w:p><w:ins w:id="6" w:author="A">${contents}</w:ins></w:p>`), []).changes;
+    expect(change!.revisions.map(({ type, text }) => [type, text])).toEqual([['INSERTION', 'A B C'], ['DELETION', deleted]]);
+  });
+});
