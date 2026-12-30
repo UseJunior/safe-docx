@@ -121,12 +121,15 @@ describe('accept/reject remove a footnote only with its last reference (#2002, #
   });
 
   // @conformance ECMA-376 edition 5, Part 1 § 17.11.10
-  test('a move without any deletion or insertion takes its footnote along', async () => {
+  test.each([
+    ['acceptChanges', (doc: DocxDocument) => doc.acceptChanges(), ['2', '3', '4', '6', '7']],
+    ['rejectChanges', (doc: DocxDocument) => doc.rejectChanges(), ['2', '3', '4', '5', '7']],
+  ])('%s removes the footnote of a move when nothing is deleted or inserted', async (_name, sweep, kept) => {
     const zip = await DocxZip.load(await buildPackage(body.slice(body.indexOf('<w:p><w:moveFromRangeStart'))));
     zip.writeText('word/footnotes.xml', notesPart('footnote', notes));
     const doc = await DocxDocument.load(await zip.toBuffer());
-    await doc.acceptChanges();
+    await sweep(doc);
     const out = (await doc.toBuffer({ cleanBookmarks: false })).buffer;
-    expect(await noteIds(out, 'footnote')).toEqual(['-1', '0', '1', '2', '3', '4', '6', '7']);
+    expect(await noteIds(out, 'footnote')).toEqual(['-1', '0', '1', ...kept]);
   });
 });
