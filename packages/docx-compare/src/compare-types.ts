@@ -457,8 +457,8 @@ export interface UnrepresentedNumberingChange {
  * one (#2035). The redline carries the revised styles: Accept All shows the
  * revised definitions, and Reject All keeps them as well. A `removed` style
  * that deleted text or earlier formatting still uses is defined in the redline
- * too, so Reject All shows it, and Accept All leaves its definition unused
- * (#2156). A style is matched across the documents by its type and
+ * too, so Reject All shows it, and Accept All leaves its definition in the
+ * document (#2156). A style is matched across the documents by its type and
  * `w:styleId`; the entry's `sectionIndex` is 0.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17

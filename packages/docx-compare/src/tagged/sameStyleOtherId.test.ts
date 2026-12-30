@@ -8,7 +8,7 @@
 import { describe, expect, test } from 'vitest';
 import { DocxArchive, OOXML } from '@usejunior/docx-core';
 import { completeField } from '@usejunior/docx-core/testing';
-import { elements, p, run, textBox, value } from '../testing/commentedDocuments.js';
+import { elements, p, run, textBox } from '../testing/commentedDocuments.js';
 import {
   buildStyled as build, CHANGES, compareStyled as compare, storiesOf, style, styled, styledTable as table, runIn,
 } from '../testing/styledDocuments.js';

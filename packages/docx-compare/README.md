@@ -117,7 +117,7 @@ redline keeps the revised styles for them
 ([#1593](https://github.com/UseJunior/safe-docx/issues/1593)). If deleted text
 or earlier formatting uses a style that only the original defines, the redline
 defines it too, with its list, so that Reject All shows it. Accept All leaves
-that definition in the document, unused
+that definition in the document
 ([#2156](https://github.com/UseJunior/safe-docx/issues/2156)).
 
 Document defaults and list definitions: a changed default font, size or

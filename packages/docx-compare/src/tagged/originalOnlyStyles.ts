@@ -2,7 +2,8 @@ import { XMLSerializer } from '@xmldom/xmldom';
 import { DocxArchive, OOXML, parseXml } from '@usejunior/docx-core';
 import { allocateRevisionId } from '@usejunior/docx-core/revisions';
 import { childValue, keyed, pairAbstractDefinitions } from './numberingDefinitionRevisions.js';
-import { namedStyles } from './sharedStyleIds.js';
+import { definitionPaths, referencesIn } from './sharedStyleIds.js';
+import { revisionStoryPartPaths } from './revisionMarkup.js';
 import {
   adoptMarkupCompatibility, carryCompatibilityBindings, children, definitionRecordIdState, wChild,
 } from './styleDefinitionRevisions.js';
@@ -17,6 +18,8 @@ const NUMBERING_PART = {
 const elementsOf = (root: Element, name: string): Element[] => Array.from(root.getElementsByTagNameNS(W, name));
 const valueOf = (element: Element): string => (element.getAttributeNS(W, 'val') ?? '').trim();
 const remove = (element: Element | undefined): void => { element?.parentNode?.removeChild(element); };
+/** The elements that name a style in a story, with its type. */
+const STORY_REFERENCES: Record<string, string> = { pStyle: 'paragraph', rStyle: 'character', tblStyle: 'table' };
 const styleKey = (style: Element): string => `${style.getAttributeNS(W, 'type') || 'paragraph'} ${style.getAttributeNS(W, 'styleId') ?? ''}`;
 
 /** Each style by its type and id. When several have the same, the first one keeps the id (§ 17.7.4.17). */
@@ -43,27 +46,56 @@ function* inheritance(styles: ReadonlyMap<string, Element>, style: Element): Gen
   }
 }
 
+/** The elements that decide which number a paragraph shows, in a level or an override of one. */
+const NUMBER_ELEMENTS = ['start', 'numFmt', 'lvlRestart', 'isLgl', 'lvlText', 'startOverride'];
+const numbersOf = (definition: Element): string => NUMBER_ELEMENTS.flatMap((name) => elementsOf(definition, name).map((element) =>
+  [(element.parentNode as Element).getAttributeNS(W, 'ilvl'), name, valueOf(element), element.getAttributeNS(W, 'format')].join(' '))).sort().join('\n');
+
+/** The lists of one document. */
+class Lists {
+  readonly nums: Map<string, Element | null>;
+  readonly abstracts: Map<string, Element | null>;
+
+  constructor(readonly root: Element, readonly styles: ReadonlyMap<string, Element>) {
+    this.nums = keyed(root, 'num', 'numId');
+    this.abstracts = keyed(root, 'abstractNum', 'abstractNumId');
+  }
+
+  /** The id of the definition with the levels of `num`, which it can name through a numbering style. */
+  definitionOf(num: Element | null | undefined): string | undefined {
+    for (const seen = new Set<Element>(); num && !seen.has(num);) {
+      seen.add(num);
+      const id = childValue(num, 'abstractNumId') ?? '';
+      const definition = this.abstracts.get(id);
+      const link = definition ? childValue(definition, 'numStyleLink') : undefined;
+      if (link === undefined) return definition ? id : undefined;
+      const style = this.styles.get(`numbering ${link}`);
+      const [numId] = style ? elementsOf(style, 'numId') : [];
+      num = numId && this.nums.get(valueOf(numId));
+    }
+    return undefined;
+  }
+}
+
 /** The list definitions of the original that copied styles need, added to those of the redline. */
 class NumberingCopies {
   readonly added: Element[] = [];
-  readonly #originalNums: Map<string, Element | null>;
-  readonly #originalAbstracts: Map<string, Element | null>;
-  readonly #nums: Map<string, Element | null>;
-  readonly #abstracts: Map<string, Element | null>;
   /** The redline's definition of each list of the original that both documents have. */
   readonly #shared: Map<string, string>;
   /** The ids of the styles that a level of the redline is linked to. */
   readonly #linked: Set<string>;
+  /** The ids that the redline defines or names. */
+  readonly #taken: { num: Set<number>; abstractNum: Set<number> };
   /** The new id of each copy, by what it was made from. */
   readonly #copies = new Map<string, string>();
 
-  constructor(original: Element, readonly root: Element) {
-    this.#originalNums = keyed(original, 'num', 'numId');
-    this.#originalAbstracts = keyed(original, 'abstractNum', 'abstractNumId');
-    this.#nums = keyed(root, 'num', 'numId');
-    this.#abstracts = keyed(root, 'abstractNum', 'abstractNumId');
-    this.#shared = new Map([...pairAbstractDefinitions(this.#originalAbstracts, this.#abstracts)].map(([id, originalId]) => [originalId, id]));
-    this.#linked = new Set(elementsOf(root, 'pStyle').map(valueOf));
+  constructor(readonly original: Lists, readonly redline: Lists, namedNums: Iterable<string>) {
+    this.#shared = new Map([...pairAbstractDefinitions(original.abstracts, redline.abstracts)].map(([id, originalId]) => [originalId, id]));
+    this.#linked = new Set(elementsOf(redline.root, 'pStyle').map(valueOf));
+    this.#taken = {
+      num: new Set([...redline.nums.keys(), ...namedNums].map(Number)),
+      abstractNum: new Set([...redline.abstracts.keys(), ...elementsOf(redline.root, 'abstractNumId').map(valueOf)].map(Number)),
+    };
   }
 
   /**
@@ -71,65 +103,68 @@ class NumberingCopies {
    * names; `0`, for no list, when the original does not define it. `styleIds`
    * are the style and those it is based on.
    *
-   * A list that both documents have is used as it is, so that the paragraphs
-   * of the style are counted with the ones that stay. Word shows a style's
-   * number only if the level is linked to no other style, so where the revised
-   * list does not allow that, the original's list is copied.
+   * A list that both documents have, with the same numbers, is used as it is,
+   * so that the paragraphs of the style are counted with the ones that stay.
+   * Word shows a style's number only if the level is linked to no other style,
+   * so where the revised list does not allow that, or shows other numbers, the
+   * original's list is copied.
    */
   numIdFor(numId: string, ilvl: string, styleIds: readonly string[]): string {
-    const num = this.#originalNums.get(numId);
-    const abstractId = num ? childValue(num, 'abstractNumId') : undefined;
-    const abstract = abstractId === undefined ? undefined : this.#originalAbstracts.get(abstractId);
-    if (!num || !abstract) return '0';
-    const linkedStyle = (definition: Element): string | undefined => {
-      const level = keyed(definition, 'lvl', 'ilvl').get(ilvl);
+    const num = this.original.nums.get(numId);
+    const definitionId = this.original.definitionOf(num);
+    if (!num || definitionId === undefined) return '0';
+    const definition = this.original.abstracts.get(definitionId)!;
+    const linkedStyle = (list: Element): string | undefined => {
+      const level = keyed(list, 'lvl', 'ilvl').get(ilvl);
       return level ? childValue(level, 'pStyle') : undefined;
     };
-    const sharedId = this.#shared.get(abstractId!);
-    const link = sharedId === undefined ? undefined : linkedStyle(this.#abstracts.get(sharedId)!);
-    const isShared = sharedId !== undefined && (link === linkedStyle(abstract) ||
+    const sharedId = this.#shared.get(definitionId);
+    const shared = sharedId === undefined ? undefined : this.redline.abstracts.get(sharedId)!;
+    const link = shared && linkedStyle(shared);
+    const isShared = shared && numbersOf(shared) === numbersOf(definition) && (link === linkedStyle(definition) ||
       (link === undefined && !styleIds.some((id) => this.#linked.has(id))));
-    const kept = this.#nums.get(numId);
-    if (isShared && kept && childValue(kept, 'abstractNumId') === sharedId) return numId;
-    const target = isShared ? sharedId : this.#copy(`abstractNum ${abstractId}`, abstract, 'abstractNumId', this.#abstracts);
-    return this.#copy(`num ${numId} ${target}`, num, 'numId', this.#nums, (copy) =>
-      wChild(copy, 'abstractNumId')!.setAttributeNS(W, 'w:val', target));
+    const kept = this.redline.nums.get(numId);
+    if (isShared && kept && this.redline.definitionOf(kept) === sharedId && numbersOf(kept) === numbersOf(num)) return numId;
+    const target = isShared ? sharedId! : this.#copy(`abstractNum ${definitionId}`, definition);
+    return this.#copy(`num ${numId} ${target}`, num, target);
   }
 
-  #copy(
-    key: string, source: Element, idName: string, taken: Map<string, Element | null>, edit?: (copy: Element) => void,
-  ): string {
+  #copy(key: string, source: Element, target?: string): string {
     const existing = this.#copies.get(key);
     if (existing !== undefined) return existing;
-    const copy = this.root.ownerDocument!.importNode(source, true) as Element;
+    const { root, nums, abstracts } = this.redline;
+    const copy = root.ownerDocument!.importNode(source, true) as Element;
     carryCompatibilityBindings(source, copy);
-    const id = String([...taken.keys()].reduce((highest, held) => Math.max(highest, Number(held) || 0), 0) + 1);
-    copy.setAttributeNS(W, `w:${idName}`, id);
-    edit?.(copy);
+    const taken = this.#taken[target === undefined ? 'abstractNum' : 'num'];
+    let free = 1;
+    while (taken.has(free)) free++;
+    taken.add(free);
+    const id = String(free);
+    copy.setAttributeNS(W, target === undefined ? 'w:abstractNumId' : 'w:numId', id);
+    if (target !== undefined) wChild(copy, 'abstractNumId')!.setAttributeNS(W, 'w:val', target);
     // Word ignores a change record here and LibreOffice crashes on one (#2035).
-    // The picture of a bullet is not copied; the level has a text for it.
-    for (const name of ['pPrChange', 'rPrChange', 'lvlPicBulletId']) elementsOf(copy, name).forEach(remove);
+    // The style of a list and the picture of a bullet are not copied.
+    for (const name of ['pPrChange', 'rPrChange', 'lvlPicBulletId', 'styleLink']) elementsOf(copy, name).forEach(remove);
     // The identity of a list belongs to one definition.
     const nsid = childValue(copy, 'nsid')?.toUpperCase();
-    if (nsid && [...taken.values()].some((other) => other && childValue(other, 'nsid')?.toUpperCase() === nsid)) remove(wChild(copy, 'nsid'));
-    taken.set(id, copy);
+    if (nsid && [...abstracts.values()].some((other) => other && childValue(other, 'nsid')?.toUpperCase() === nsid)) remove(wChild(copy, 'nsid'));
+    (target === undefined ? abstracts : nums).set(id, copy);
     this.#copies.set(key, id);
     this.added.push(copy);
     // CT_Numbering holds the definitions, then the instances, then `w:numIdMacAtCleanup`.
-    const later = source.localName === 'num' ? ['numIdMacAtCleanup'] : ['num', 'numIdMacAtCleanup'];
-    this.root.insertBefore(copy, children(this.root).find((child) => later.includes(child.localName!)) ?? null);
+    const later = target === undefined ? ['num', 'numIdMacAtCleanup'] : ['numIdMacAtCleanup'];
+    root.insertBefore(copy, children(root).find((child) => later.includes(child.localName!)) ?? null);
     return id;
   }
 
   /** Keep in the copies only the links to copied styles that are numbered by that copy. */
   unlinkOtherStyles(copied: ReadonlySet<Element>, styles: ReadonlyMap<string, Element>): void {
     for (const copy of this.added) {
-      for (const link of elementsOf(copy, 'styleLink')) if (!copied.has(styles.get(`numbering ${valueOf(link)}`)!)) remove(link);
       for (const link of elementsOf(copy, 'pStyle')) {
         const style = styles.get(`paragraph ${valueOf(link)}`);
         const numId = style && copied.has(style) ? [...inheritance(styles, style)]
           .map((base) => wChild(wChild(wChild(base, 'pPr'), 'numPr'), 'numId')).find((found) => found) : undefined;
-        const num = numId && this.#nums.get(valueOf(numId));
+        const num = numId && this.redline.nums.get(valueOf(numId));
         const isOwn = copy.localName === 'num' ? num === copy
           : num && childValue(num, 'abstractNumId') === copy.getAttributeNS(W, 'abstractNumId');
         if (!isOwn) remove(link);
@@ -159,7 +194,9 @@ class NumberingCopies {
  *
  * A copy looks as in the original, except for what it takes from a part or a
  * definition that both documents have and that differs: the document defaults,
- * a style that it is based on, or the theme.
+ * a style that it is based on, or the theme. A bullet that is a picture shows
+ * the text of its level instead. Nothing is copied into a revised document
+ * that has no styles part.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.7.4.17
  * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.27
@@ -177,12 +214,17 @@ export async function defineOriginalOnlyStyles(
   const [originalRoot, root] = [parseXml(originalXml).documentElement, parseXml(redlineXml).documentElement];
   const [originalStyles, styles] = [stylesByKey(originalRoot), stylesByKey(root)];
   if ([...originalStyles.keys()].every((key) => styles.has(key))) return false;
-  const missing = [...await namedStyles(redline)].filter((key) => originalStyles.has(key) && !styles.has(key));
+  const references = await referencesIn(redline, [...await definitionPaths(redline), ...await revisionStoryPartPaths(redline)],
+    [...Object.keys(STORY_REFERENCES), 'numId']);
+  const missing = [...new Set(references.map((element) => `${STORY_REFERENCES[element.localName!]} ${valueOf(element)}`))]
+    .filter((key) => originalStyles.has(key) && !styles.has(key));
   if (missing.length === 0) return false;
 
   const numberingXml = await redline.getNumberingXml();
   const originalNumbering = parseXml(await original.getNumberingXml() ?? `<w:numbering xmlns:w="${W}"/>`).documentElement;
-  const numbering = new NumberingCopies(originalNumbering, parseXml(numberingXml ?? `<w:numbering xmlns:w="${W}"/>`).documentElement);
+  const numberingRoot = parseXml(numberingXml ?? `<w:numbering xmlns:w="${W}"/>`).documentElement;
+  const numbering = new NumberingCopies(new Lists(originalNumbering, originalStyles), new Lists(numberingRoot, styles),
+    references.filter(({ localName }) => localName === 'numId').map(valueOf));
   const copied = new Set<Element>();
   const names = new Set([...styles.values()].flatMap(namesOf));
 
@@ -219,11 +261,9 @@ export async function defineOriginalOnlyStyles(
     return true;
   };
   missing.forEach(define);
-  // A list can name styles itself; those can bring further lists.
+  // The number itself can have a style.
   for (const copy of numbering.added) {
-    for (const [name, type] of [['numStyleLink', 'numbering'], ['rStyle', 'character']] as const) {
-      for (const reference of elementsOf(copy, name)) if (!define(`${type} ${valueOf(reference)}`)) remove(reference);
-    }
+    for (const reference of elementsOf(copy, 'rStyle')) if (!define(`character ${valueOf(reference)}`)) remove(reference);
   }
   numbering.unlinkOtherStyles(copied, styles);
   for (const style of copied) {
@@ -241,9 +281,9 @@ export async function defineOriginalOnlyStyles(
   }
   redline.setFile(stylesPath, serializer.serializeToString(root.ownerDocument!));
   if (numbering.added.length > 0) {
-    adoptMarkupCompatibility(originalNumbering, numbering.root, numbering.added);
+    adoptMarkupCompatibility(originalNumbering, numberingRoot, numbering.added);
     redline.setFile(await redline.mainDocumentRelatedPartPath('numbering') ?? NUMBERING_PART.partPath,
-      serializer.serializeToString(numbering.root.ownerDocument!));
+      serializer.serializeToString(numberingRoot.ownerDocument!));
     if (numberingXml === null) await registerPart(redline, NUMBERING_PART);
   }
   return true;

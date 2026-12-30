@@ -1,5 +1,5 @@
 import { XMLSerializer } from '@xmldom/xmldom';
-import { DocxArchive, OOXML, parseXml } from '@usejunior/docx-core';
+import { appendAll, DocxArchive, OOXML, parseXml } from '@usejunior/docx-core';
 import { rethrowIfAborting } from '../errors.js';
 import { revisionStoryPartPaths } from './revisionMarkup.js';
 import { wChild } from './styleDefinitionRevisions.js';
@@ -11,33 +11,32 @@ import { wChild } from './styleDefinitionRevisions.js';
  * glossary document has styles of its own.
  */
 const STYLE_REFERENCES = ['pStyle', 'rStyle', 'tblStyle', 'basedOn', 'next', 'link', 'styleLink', 'numStyleLink'];
-/** The start tag of a style or of a reference to one, with any prefix. */
-const STYLE_MARKUP = new RegExp(`<(?:[^\\s<>/:]+:)?(?:style|${STYLE_REFERENCES.join('|')})\\s`, 'u');
 
-/** The elements that name a style in a story, with its type. */
-const STORY_REFERENCES = { pStyle: 'paragraph', rStyle: 'character', tblStyle: 'table' };
+/** The start tag of one of the elements, with any prefix. */
+const startTag = (names: readonly string[]): RegExp => new RegExp(`<(?:[^\\s<>/:]+:)?(?:${names.join('|')})\\s`, 'u');
+const STYLE_MARKUP = startTag(['style', ...STYLE_REFERENCES]);
 
-/** The type and id of each style that the stories of a document name, in text, in old formatting and in deleted text. */
-export async function namedStyles(archive: DocxArchive): Promise<Set<string>> {
-  const named = new Set<string>();
-  for (const path of await revisionStoryPartPaths(archive)) {
+/** The parts with the styles and the lists of a document. */
+export const definitionPaths = async (archive: DocxArchive): Promise<string[]> => [
+  await archive.mainDocumentRelatedPartPath('styles') ?? 'word/styles.xml',
+  await archive.mainDocumentRelatedPartPath('numbering') ?? 'word/numbering.xml',
+];
+
+/** The elements with one of the names in the parts at `paths`. A part without any can be broken and unused. */
+export async function referencesIn(archive: DocxArchive, paths: Iterable<string>, names: readonly string[]): Promise<Element[]> {
+  const found: Element[] = [];
+  for (const path of new Set(paths)) {
     const xml = await archive.getFile(path);
-    // A part without styles can be broken and unused.
-    if (!xml || !STYLE_MARKUP.test(xml)) continue;
+    if (!xml || !startTag(names).test(xml)) continue;
     const part = parseXml(xml);
-    for (const [name, type] of Object.entries(STORY_REFERENCES)) {
-      for (const element of Array.from(part.getElementsByTagNameNS(OOXML.W_NS, name))) {
-        named.add(`${type} ${element.getAttributeNS(OOXML.W_NS, 'val') ?? ''}`);
-      }
-    }
+    for (const name of names) appendAll(found, Array.from(part.getElementsByTagNameNS(OOXML.W_NS, name)));
   }
-  return named;
+  return found;
 }
 
 interface Style {
   id: string;
   type: string;
-  basedOn: string | undefined;
   /** Its type and name; undefined without a name. */
   name: string | undefined;
 }
@@ -47,7 +46,6 @@ const readStyles = (xml: string): Style[] => Array.from(parseXml(xml).getElement
   const type = style.getAttributeNS(OOXML.W_NS, 'type') || 'paragraph';
   return {
     type,
-    basedOn: wChild(style, 'basedOn')?.getAttributeNS(OOXML.W_NS, 'val') ?? undefined,
     id: style.getAttributeNS(OOXML.W_NS, 'styleId') ?? '',
     name: name ? `${type} ${name}` : undefined,
   };
@@ -65,9 +63,10 @@ function indexBy(styles: readonly Style[], key: keyof Style): Map<string | undef
  * gets the revised id. Whatever has that id in the original gives it up for one
  * that neither document defines: another style, or text that names an undefined
  * style. So does a style of the original whose id means something else in the
- * revised document: a style of another type, or no style although text or
- * another style names it (`named`). The redline can then define the
- * style without a change to what the revised document shows.
+ * revised document: a style of another type, or no style although something
+ * there names it. `named` are the ids that the revised document names. The
+ * redline can then define the style without a change to what the revised
+ * document shows.
  */
 function styleIdChanges(original: readonly Style[], revised: readonly Style[], named: ReadonlySet<string>): Map<string, string> {
   const [originalIds, revisedIds] = [indexBy(original, 'id'), indexBy(revised, 'id')];
@@ -83,12 +82,12 @@ function styleIdChanges(original: readonly Style[], revised: readonly Style[], n
   const claimed = new Set(changes.values());
   for (const { id, type } of original) {
     const other = revisedIds.get(id);
-    if (originalIds.get(id) && (other ? other.type !== type : other === undefined && named.has(`${type} ${id}`))) claimed.add(id);
+    if (originalIds.get(id) && (other ? other.type !== type : other === undefined && named.has(id))) claimed.add(id);
   }
   for (const id of claimed) {
     if (changes.has(id)) continue;
     let free = `${id}_original`;
-    while (originalIds.has(free) || revisedIds.has(free)) free += '_';
+    while (originalIds.has(free) || revisedIds.has(free) || named.has(free)) free += '_';
     changes.set(id, free);
   }
   return changes;
@@ -143,14 +142,13 @@ export async function withRevisedStyleIds(
   try {
     const [styles, revisedStyles] = [readStyles(stylesXml), readStyles(revisedStylesXml)];
     const revisedIds = new Set(revisedStyles.map(({ id }) => id));
-    const named = new Set(styles.every(({ id }) => revisedIds.has(id)) ? [] : [
-      ...await namedStyles(revisedArchive), ...revisedStyles.map(({ type, basedOn }) => `${type} ${basedOn}`),
-    ]);
-    const changes = styleIdChanges(styles, revisedStyles, named);
+    const isAligned = styleIdChanges(styles, revisedStyles, new Set()).size === 0;
+    if (isAligned && styles.every(({ id }) => revisedIds.has(id))) return original;
+    const references = await referencesIn(
+      revisedArchive, [...await definitionPaths(revisedArchive), ...await revisionStoryPartPaths(revisedArchive)], STYLE_REFERENCES);
+    const changes = styleIdChanges(styles, revisedStyles, new Set(references.map((element) => element.getAttributeNS(OOXML.W_NS, 'val') ?? '')));
     if (changes.size === 0) return original;
-    const stylesPath = await archive.mainDocumentRelatedPartPath('styles') ?? 'word/styles.xml';
-    const numberingPath = await archive.mainDocumentRelatedPartPath('numbering') ?? 'word/numbering.xml';
-    for (const path of new Set([stylesPath, numberingPath, ...await revisionStoryPartPaths(archive)])) {
+    for (const path of new Set([...await definitionPaths(archive), ...await revisionStoryPartPaths(archive)])) {
       const xml = await archive.getFile(path);
       // A part without styles can be broken and unused.
       if (!xml || !STYLE_MARKUP.test(xml)) continue;

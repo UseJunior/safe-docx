@@ -202,8 +202,8 @@ export function formatUnrepresentedChangeWarnings(
         ? 'the redline carries the revised list definition for it, which Reject All keeps. Review that part manually.'
       : change.scope === 'style'
         ? change.kind === 'removed'
-          ? 'the redline defines it only if deleted text or earlier formatting uses it, and then Accept All keeps the ' +
-            'unused definition. Review that part manually.'
+          ? 'the redline defines it only if deleted text, earlier formatting or another such style needs it, and then ' +
+            'Accept All keeps the definition. Review that part manually.'
           : 'the redline carries the revised styles for it, which Reject All keeps. Review that part manually.'
       : change.scope === 'table'
         ? `no revision can mark a table without rows, so the redline leaves it out and ` +

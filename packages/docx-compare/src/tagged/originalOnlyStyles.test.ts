@@ -135,8 +135,20 @@ describe('a style that only the original defines', () => {
       await build(styled('Old', run(KEPT)) + end, NORMAL));
     expect(found.redline.names.get('Old_original')).toBe('Old');
     expect(found.redline.names.has('Old')).toBe(false);
+    const [first] = elements(found.redline.stories.get('word/document.xml')!, 'p');
+    const [change] = elements(first!.toString(), 'pPrChange');
+    expect(valueIn(change!.toString(), 'pStyle')).toEqual(['Old_original']);
+    expect(valueIn(first!.toString(), 'pStyle')).toEqual(['Old', 'Old_original']);
     expect(found.accepted).toEqual(found.revised);
     expect(found.rejected).toEqual(found.original);
+  });
+
+  test('gets no id that the revised document names without a definition', async () => {
+    const found = await compare(
+      await build(kept + styled('X', run('Deleted.')) + end, NORMAL + style('paragraph', 'X', 'Old', BOLD)),
+      await build(kept + styled('X', run('One.')) + styled('X_original', run('Two.')) + end, NORMAL));
+    expect([...found.redline.names.keys()]).toEqual(['Normal', 'X_original_']);
+    expect(found.accepted).toEqual(found.revised);
   });
 
   test('is kept apart from a style of another type with its id', async () => {
@@ -172,7 +184,7 @@ describe('a style that only the original defines', () => {
     expect(found.styleChanges).toEqual(['removed Old w:style']);
     expect(formatUnrepresentedChangeWarnings(found.result.unrepresentedChanges)).toEqual([
       'Unrepresented change: removed paragraph style Old in word/styles.xml has no tracked-change markup in the redline; '
-      + 'the redline defines it only if deleted text or earlier formatting uses it, and then Accept All keeps the unused definition. '
+      + 'the redline defines it only if deleted text, earlier formatting or another such style needs it, and then Accept All keeps the definition. '
       + 'Review that part manually.',
     ]);
   });
@@ -259,20 +271,61 @@ describe('a numbered style that only the original defines', () => {
     expect(valueIn((await definition(result.document, 'Recital'))[0]!, 'numId')).toEqual(['0']);
   });
 
-  test('brings the numbering style that its list refers to', async () => {
-    const numberingStyle = style('numbering', 'Lists', 'Lists', '<w:pPr><w:numPr><w:numId w:val="1"/></w:numPr></w:pPr>');
-    const { numberingXml, redline } = await compare(
-      await build(kept + styled('Recital', run('First recital')) + end, listed('Recital', 2) + numberingStyle, {
-        numbering: abstractNum(0, '0000AAAA', `<w:styleLink w:val="Lists"/>${level(0, '(%1)', 'Recital')}`)
-          + abstractNum(1, '0000BBBB', '<w:numStyleLink w:val="Lists"/>') + num(1, 0) + num(2, 1),
-      }),
+  /** `Recital` reaches its levels through the numbering style `Lists`. */
+  const numberingStyle = style('numbering', 'Lists', 'Lists', '<w:pPr><w:numPr><w:numId w:val="1"/></w:numPr></w:pPr>');
+  const indirect = abstractNum(0, '0000AAAA', `<w:styleLink w:val="Lists"/>${level(0, '(%1)', 'Recital')}`)
+    + abstractNum(1, '0000BBBB', '<w:numStyleLink w:val="Lists"/>') + num(1, 0) + num(2, 1);
+
+  test('brings the levels that its list takes from a numbering style, linked to it', async () => {
+    const { numberingXml, result } = await compare(
+      await build(kept + styled('Recital', run('First recital')) + end, listed('Recital', 2) + numberingStyle, { numbering: indirect }),
       await build(kept + end, NORMAL, { numbering: abstractNum(0, '0000CCCC', level(0, 'Other %1')) + num(1, 0) }),
     ).then(async (found) => ({ ...found, numberingXml: (await found.redline.archive.getNumberingXml())! }));
-    expect(redline.names.get('Lists')).toBe('Lists');
-    expect([valueIn(numberingXml, 'numStyleLink'), valueIn(numberingXml, 'styleLink')]).toEqual([['Lists'], ['Lists']]);
-    const binding = new Map(elements(numberingXml, 'num').map((element) => [value(element, 'numId'), valueIn(element.toString(), 'abstractNumId')[0]]));
-    const linked = elements(numberingXml, 'abstractNum').find((element) => valueIn(element.toString(), 'styleLink').length > 0)!;
-    const own = elements((await redline.archive.getStylesXml())!, 'style').find((element) => value(element, 'styleId') === 'Lists')!;
-    expect(binding.get(valueIn(own.toString(), 'numId')[0]!)).toBe(value(linked, 'abstractNumId'));
+    const numId = valueIn((await definition(result.document, 'Recital'))[0]!, 'numId')[0];
+    const instance = elements(numberingXml, 'num').find((element) => value(element, 'numId') === numId)!;
+    const bound = elements(numberingXml, 'abstractNum').find((element) =>
+      value(element, 'abstractNumId') === valueIn(instance.toString(), 'abstractNumId')[0])!;
+    expect([valueIn(bound.toString(), 'lvlText'), valueIn(bound.toString(), 'pStyle')]).toEqual([['(%1)'], ['Recital']]);
+    expect(await numbered(result.document, rejectAllChanges)).toEqual([KEPT, '(1) First recital', 'End.']);
+  });
+
+  test('defines no numbering style that a list of the revised document names without a definition', async () => {
+    const found = await compare(
+      await build(kept + styled('Recital', run('First recital')) + end, listed('Recital', 2) + numberingStyle, { numbering: indirect }),
+      await build(p(`<w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="7"/></w:numPr></w:pPr>${run(KEPT)}`) + end, NORMAL,
+        { numbering: abstractNum(5, '0000CCCC', '<w:numStyleLink w:val="Lists"/>') + num(7, 5) }));
+    expect(found.redline.names.has('Lists')).toBe(false);
+  });
+
+  test('gives its paragraph style no id that a list of the revised document names without a definition', async () => {
+    const found = await compare(
+      await build(kept + styled('Recital', run('Deleted.')) + end, NORMAL + style('paragraph', 'Recital', 'Recital')),
+      await build(kept + end, NORMAL, { numbering: abstractNum(0, '0000CCCC', level(0, '%1.', 'Recital')) + num(1, 0) }));
+    expect([...found.redline.names.keys()]).toEqual(['Normal', 'Recital_original']);
+  });
+
+  test('gives its list no id that the revised document names without a definition', async () => {
+    const inText = p(`<w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr>${run(KEPT)}`);
+    const revisedStyles = NORMAL + listed('Other', 3);
+    // Instance 4 names definition 1, which does not exist.
+    const { numberingXml } = await compareLists(
+      await build(inText + styled('Recital', run('First recital')) + end, listed('Recital', 1) + revisedStyles,
+        { numbering: abstractNum(0, '0000BBBB', level(0, '(%1)', 'Recital')) + num(1, 0) }),
+      await build(inText + end, revisedStyles, { numbering: abstractNum(0, '0000CCCC', level(0, 'Other %1')) + num(1, 0) + num(4, 1) }));
+    expect(elements(numberingXml, 'num').map((element) => value(element, 'numId'))).toEqual(['1', '4', '5']);
+    expect(elements(numberingXml, 'abstractNum').map((element) => value(element, 'abstractNumId'))).toEqual(['0', '2']);
+  });
+
+  const lists = (inner: string, override = '') => ({ numbering: abstractNum(0, '0000AAAA', inner) + num(1, 0, override) });
+  const restart = (at: number) => `<w:lvlOverride w:ilvl="0"><w:startOverride w:val="${at}"/></w:lvlOverride>`;
+  test.each([
+    ['the level text', lists(level(0, '(%1)')), lists(level(0, '%1.'))],
+    ['the number format', lists(level(0, '%1.').replace('decimal', 'lowerLetter')), lists(level(0, '%1.'))],
+    ['the start', lists(level(0, '%1.').replace('<w:start w:val="1"/>', '<w:start w:val="3"/>')), lists(level(0, '%1.'))],
+    ['the start of the instance', lists(level(0, '%1.'), restart(5)), lists(level(0, '%1.'), restart(1))],
+  ])('shows its own numbers when both documents have its list and %s differs', async (_label, before, after) => {
+    await compareLists(
+      await build(kept + styled('Recital', run('First recital')) + end, NORMAL + listed('Recital', 1), before),
+      await build(kept + end, NORMAL, after));
   });
 });
