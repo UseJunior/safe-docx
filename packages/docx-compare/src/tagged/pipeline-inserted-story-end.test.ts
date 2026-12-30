@@ -296,12 +296,12 @@ describe('what else reads the redline', () => {
       expect(extractRevisions(parseXml(xml), []).changes.map((change) => [change.before_text, change.after_text]), content)
         .toEqual([['', 'New link']]);
     }
-    for (const [properties, types] of [['', ['INSERTION']], [jc('right'), ['INSERTION', 'FORMAT_CHANGE']]] as const) {
+    // An empty one is listed by the break that opens it, on the paragraph that carries the break.
+    for (const [properties, own] of [['', []], [jc('right'), [['', '', 'FORMAT_CHANGE']]]] as const) {
       const xml = await redline(kept, kept + p('', properties));
-      const [blank, ...others] = extractRevisions(parseXml(xml), []).changes;
-      expect(others).toEqual([]);
-      expect([blank!.before_text, blank!.after_text, ...blank!.revisions.map(({ type }) => type)]).toEqual(['', '', ...types]);
-      expect(blank!.revisions[0]!.id).toBe(parseXml(xml).getElementsByTagName('w:ins')[0]!.getAttribute('w:id'));
+      const changes = extractRevisions(parseXml(xml), []).changes;
+      expect(changes.map(({ before_text, after_text, revisions }) => [before_text, after_text, ...revisions.map(({ type }) => type)]))
+        .toEqual([['Alpha stays here.', 'Alpha stays here.', 'INSERTION'], ...own]);
     }
   });
 
