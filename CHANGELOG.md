@@ -2,15 +2,43 @@
 
 ## Unreleased
 
-- **Fix** — a redline no longer misses a wording change in a header or footer
-  because something else there differs too, such as a picture's internal
-  number, how a field is stored or a link's address. The redline showed only
-  the new text, and Reject All did not bring back the old one. 0.30.0 and
-  0.31.0 have this problem. Where the words still cannot be tracked, the
-  `header` or `footer` entry in `unrepresentedChanges` now gives both texts in
-  `wording`, and the warning quotes them. If only a link's address changed,
-  `linkAddresses` gives both addresses, and `compare_documents` and
-  `revisionFidelity` no longer refuse the redline for it. (#2124)
+- `insert_paragraph` and `DocxDocument.insertParagraph` no longer copy pending
+  changes from the paragraph they take the formatting from. With tracking off,
+  the new paragraph used to carry another author's deletion, move, insertion or
+  formatting change, so Accept All could treat it as deleted. With tracking on,
+  an insert beside a deleted or moved paragraph was refused. (#2065)
+- A tracked `insert_paragraph` beside a paragraph whose mark holds an empty
+  `w:rPr` works. It used to be refused with `REVISION_FIDELITY_VIOLATION`.
+  (#2063)
+- A tracked replacement or deletion of text keeps an optional or no-break
+  hyphen or a `w:cr` whose formatting differs from the text around it, so
+  Reject All can bring it back. `replace_text` used to refuse such an edit with
+  `REVISION_FIDELITY_VIOLATION`. Alignment tabs, page numbers and date parts
+  are kept too; for these the edit went through and Reject All lost them.
+  (#2064)
+
+## 0.32.0
+
+**Upgrade if you compare documents that have headers or footers.** 0.30.0 and
+0.31.0 can miss a wording change there: the redline shows only the new text,
+and Reject All does not bring back the old one. The MCP server refused such a
+redline; the library and the command line gave it with a warning that did not
+quote the words.
+
+- **To check a redline you already have:** compare the two documents again
+  with 0.32.0. (#2124)
+- **Node.js 20.16 or later is required.** Upgrade Node first. Avoid Node 21,
+  and Node 22 before 22.3. (#2117, #2125)
+- **Joined paragraphs look different after Accept All or Reject All:** the text
+  takes the formatting of the second paragraph, as in Word. SafeDocx used to
+  keep the first paragraph's. (#2059)
+- **Some TypeScript names are gone:** three move settings, one warning kind and
+  two functions, none of which had a use. The breaking changes below name
+  them. (#2118, #2059)
+- **Accept or reject all changes in Word or in SafeDocx, not in LibreOffice**,
+  as before. LibreOffice reads some redlines wrongly. The redline itself is
+  right. (#2116)
+
 - **Breaking change** — `@usejunior/safe-docx`, `@usejunior/docx-mcp`,
   `@usejunior/docx-markdoc` and the desktop bundle now require Node.js 20.16
   or later. They declared Node 18 or 20.0, but the comparison code they use
@@ -26,6 +54,24 @@
   content is tracked as a move. Delete code that names them. To turn move
   tracking off, pass `detectMoves: false` to `compareDocuments`. Comparison
   results do not change. (#2118)
+- **Breaking change** — Accept All and Reject All give a joined paragraph the
+  formatting of the second paragraph, as Word does. When a paragraph mark is
+  removed and some of the paragraph's text stays, that text joins the next
+  paragraph; SafeDocx used to keep the first paragraph's formatting, as
+  LibreOffice does. The same holds when only one author's changes are accepted
+  or rejected: another author's pending formatting changes to the first
+  paragraph then go with its mark.
+  `@usejunior/docx-core` no longer exports `retainLeadingParagraphFormatting`
+  and `isEmptyParagraphFormattingRun`, which nothing uses any more. (#2059)
+- **Fix** — a redline no longer misses a wording change in a header or footer
+  because something else there differs too, such as a picture's internal
+  number, how a field is stored or a link's address. The redline showed only
+  the new text, and Reject All did not bring back the old one. 0.30.0 and
+  0.31.0 have this problem. Where the words still cannot be tracked, the
+  `header` or `footer` entry in `unrepresentedChanges` now gives both texts in
+  `wording`, and the warning quotes them. If only a link's address changed,
+  `linkAddresses` gives both addresses, and `compare_documents` and
+  `revisionFidelity` no longer refuse the redline for it. (#2124)
 - **Fix (Linux)** — when LibreOffice hangs while `@usejunior/docx-markdoc`
   creates a PDF, the standard `soffice` launcher is now asked to stop its
   working process at the 60-second limit. That process used to stay behind,
@@ -97,29 +143,6 @@
   tracking on or off, as Word does. With tracking on, `replace_text` used to
   refuse it. An insertion that an edit, or accepting or rejecting one author's
   changes, leaves without content is removed. (#2066)
-- **Breaking change** — Accept All and Reject All give a joined paragraph the
-  formatting of the second paragraph, as Word does. When a paragraph mark is
-  removed and some of the paragraph's text stays, that text joins the next
-  paragraph; SafeDocx used to keep the first paragraph's formatting, as
-  LibreOffice does. The same holds when only one author's changes are accepted
-  or rejected: another author's pending formatting changes to the first
-  paragraph then go with its mark.
-  `@usejunior/docx-core` no longer exports `retainLeadingParagraphFormatting`
-  and `isEmptyParagraphFormattingRun`, which nothing uses any more. (#2059)
-- `insert_paragraph` and `DocxDocument.insertParagraph` no longer copy pending
-  changes from the paragraph they take the formatting from. With tracking off,
-  the new paragraph used to carry another author's deletion, move, insertion or
-  formatting change, so Accept All could treat it as deleted. With tracking on,
-  an insert beside a deleted or moved paragraph was refused. (#2065)
-- A tracked `insert_paragraph` beside a paragraph whose mark holds an empty
-  `w:rPr` works. It used to be refused with `REVISION_FIDELITY_VIOLATION`.
-  (#2063)
-- A tracked replacement or deletion of text keeps an optional or no-break
-  hyphen or a `w:cr` whose formatting differs from the text around it, so
-  Reject All can bring it back. `replace_text` used to refuse such an edit with
-  `REVISION_FIDELITY_VIOLATION`. Alignment tabs, page numbers and date parts
-  are kept too; for these the edit went through and Reject All lost them.
-  (#2064)
 
 ## 0.31.0
 
