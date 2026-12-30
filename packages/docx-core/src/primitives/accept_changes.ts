@@ -371,12 +371,12 @@ function resolveDeletedRangeBoundariesPass(
   filter: RevisionFilter,
   markDeletedParagraphs: readonly Element[],
 ): void {
-  const deletedRanges = new Set<string>();
+  const deletedBookmarks = new Set<string>();
   for (const deletion of [...collectByLocalName(root, 'del'), ...collectByLocalName(root, 'moveFrom')].filter(filter)) {
     for (const localName of ['bookmarkStart', 'bookmarkEnd']) {
       for (const boundary of collectByLocalName(deletion, localName)) {
         const key = rangeKey(boundary);
-        if (key) deletedRanges.add(key);
+        if (key) deletedBookmarks.add(key);
       }
     }
   }
@@ -400,11 +400,13 @@ function resolveDeletedRangeBoundariesPass(
     const markers = direct.filter(isRangeMarker);
     const keptComments = new Set(liveReferences.flatMap((run) => collectByLocalName(run, 'commentReference'))
       .map((reference) => `commentRange:${reference.getAttributeNS(W_NS, 'id') ?? reference.getAttribute('w:id')}`));
-    for (const marker of markers) {
+    // Only the pair itself goes: a damaged file can use its id again for a range in kept text.
+    const local = markers.filter((marker) => {
       const key = rangeKey(marker);
-      if (key && !keptComments.has(key)
-        && markers.some((other) => other.localName === PARTNER.get(marker.localName) && rangeKey(other) === key)) deletedRanges.add(key);
-    }
+      return key && !keptComments.has(key)
+        && markers.some((other) => other.localName === PARTNER.get(marker.localName) && rangeKey(other) === key);
+    });
+    for (const marker of local) paragraph.removeChild(marker);
     for (const proofing of direct.filter((child) => isW(child, 'proofErr'))) paragraph.removeChild(proofing);
   }
   const isInsideRevision = (marker: Element): boolean => {
@@ -417,9 +419,9 @@ function resolveDeletedRangeBoundariesPass(
     }
     return false;
   };
-  if (deletedRanges.size === 0) return;
+  if (deletedBookmarks.size === 0) return;
   for (const [key, markers] of rangeMarkersByKey(root)) {
-    if (!deletedRanges.has(key)) continue;
+    if (!deletedBookmarks.has(key)) continue;
     for (const marker of markers) if (!isInsideRevision(marker)) marker.parentNode?.removeChild(marker);
   }
 }

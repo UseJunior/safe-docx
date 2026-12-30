@@ -100,6 +100,7 @@ describe('deleteParagraphs (#2138)', () => {
     ['the end of a comment range, last in the body', p('<w:commentRangeStart w:id="3"/>' + r('Kept')) + p(r('One') + '<w:commentRangeEnd w:id="3"/>'), [1], 0],
     ['a bookmark that ends between the paragraphs', p(start + r('One')) + end + p(r('Kept')), [0], 1],
     ['a comment range in the last paragraph', p(r('Kept')) + p('<w:commentRangeStart w:id="3"/>' + r('One') + '<w:commentRangeEnd w:id="3"/>'), [1], 0],
+    ['a permission whose id a kept paragraph uses again', p(permission('Start') + r('One') + permission('End')) + p(permission('Start') + r('Kept') + permission('End')), [0], 0],
     ['a proofing mark', p('<w:proofErr w:type="spellStart"/>' + r('One') + '<w:proofErr w:type="spellEnd"/>') + p(r('Kept')), [0], 0],
     ["another author's pending changes", p(`${r('One')}<w:ins w:id="50" w:author="B">${r('Two')}</w:ins><w:del w:id="51" w:author="B"><w:r><w:delText>Three</w:delText></w:r></w:del>`) + p(r('Kept')), [0], 0],
   ])('%s: the same as Accept All, in any order', async (_name, body, targets, bookmarks) => {
@@ -150,6 +151,16 @@ describe('deleteParagraphs (#2138)', () => {
     doc.deleteParagraph({ targetParagraphId: ids[target]! });
     expect(names(doc)).toHaveLength(1);
     expect(reading(doc).indexOf('w:name="span"')).toBeLessThan(reading(doc).indexOf('<w:bookmarkEnd w:id="900"'));
+  });
+
+  test('a damaged file that uses a range id twice loses only the range in the deleted paragraph', async () => {
+    const both = permission('Start') + start;
+    const ends = end + permission('End');
+    const { doc, ids } = await load(p(both + r('One') + ends) + p(both + r('Kept') + ends));
+    doc.deleteParagraph({ targetParagraphId: ids[0]! });
+    expect(names(doc)).toHaveLength(1);
+    expect(all(doc, 'permStart')).toHaveLength(1);
+    expect(all(doc, 'permEnd')).toHaveLength(1);
   });
 
   test('when every paragraph goes, the one that stays is reported and keeps its id', async () => {
