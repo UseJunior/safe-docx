@@ -16,7 +16,6 @@ import {
 import { constructTaggedTree } from './taggedTreeConstruction.js';
 import { buildTaggedTreePublication } from './taggedTreeShadow.js';
 import { compareSourceProjectedFormattingFidelity } from './formattingFidelity.js';
-import { stampSurvivingMarkProperties } from './paragraphPropertyParity.js';
 import { extractRoundTripComparisonText } from '../fieldComparisonSemantics.js';
 import { buildDocxFromBodyXml, completeField, fldChar, instrText, resultText } from '../testing/ooxml-fixtures.js';
 import { compareDocuments } from '../index.js';
@@ -398,9 +397,6 @@ describe('tagged-tree shadow serializer', () => {
     );
     expect(jcOf(acceptAllChanges(candidateXml), 'Bravo')).toBe('right');
     expect(jcOf(rejectAllChanges(candidateXml), 'Bravo')).toBe('center');
-    const stamped = parseXml(candidateXml).documentElement as unknown as Element;
-    stampSurvivingMarkProperties(stamped, 'reject');
-    expect(jcOf(rejectAllChanges(new XMLSerializer().serializeToString(stamped)), 'Bravo')).toBe('center');
   });
 
   test('places a terminal paragraph deletion on the preceding break with exact projections', () => {

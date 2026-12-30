@@ -45,9 +45,7 @@ import { compareDocumentsAtomizer } from '../tagged/pipeline.js';
 import { renameBookmarkTargetsInXml } from '../tagged/bookmarkProjectionCompatibility.js';
 import { resolveEffectiveStoryBindings } from '../tagged/effectiveStoryBindings.js';
 import { alignEvenAndOddHeaders } from '../tagged/evenAndOddHeadersAlignment.js';
-import { stampSurvivingMarkProperties } from '../tagged/paragraphPropertyParity.js';
 import { settingsXmlFromParts } from '../tagged/settingsPart.js';
-import { parseDocumentXml, serializeToXml } from '../tagged/xmlToWmlElement.js';
 import { normalizeVolatilePagerefCachesForComparison } from '../fieldComparisonSemantics.js';
 import {
   acceptAllChanges,
@@ -184,20 +182,6 @@ function unwrapEmptyHyperlinks(xml: string): string {
   if (!xml.includes('<w:hyperlink')) return xml;
   return xml.replace(HYPERLINK_PATTERN, (whole, inner: string | undefined) =>
     inner !== undefined && VISIBLE_INLINE_CONTENT.test(inner) ? whole : inner ?? '');
-}
-
-/**
- * `xml` with the properties each merged paragraph has in Word: those of the
- * mark that survives. Both acceptors keep the first paragraph's instead. The
- * proof compares no paragraph properties, but it knows a contents entry, whose
- * page number is a live field and not text, by the paragraph's style. Read from
- * a removed paragraph, that style can make the same page number text on one
- * side only (seriesseedfi-sha-no-investors-2020-to-2021, #2017).
- */
-function withSurvivingContentsStyles(xml: string, side: 'accept' | 'reject'): string {
-  if (!/PAGEREF/iu.test(xml)) return xml;
-  const root = parseDocumentXml(xml);
-  return stampSurvivingMarkProperties(root, side) ? serializeToXml(root) : xml;
 }
 
 // Not `<w:sdtPr/>`: a match from there would run to a later control's end tag
@@ -346,9 +330,8 @@ export async function finalPackageProofFailures(
     try {
       assertRevisionFidelity({ source, intended, output: result }, {
         project: (xml, side) => {
-          const read = checkFormatting ? xml : withSurvivingContentsStyles(xml, side);
-          if (acceptor === 'comparison') return side === 'accept' ? acceptAllChanges(read) : rejectAllChanges(read);
-          const document = parseXml(read);
+          if (acceptor === 'comparison') return side === 'accept' ? acceptAllChanges(xml) : rejectAllChanges(xml);
+          const document = parseXml(xml);
           if (side === 'accept') acceptChanges(document); else rejectChanges(document);
           return serializeXml(document);
         },

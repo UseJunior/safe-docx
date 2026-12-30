@@ -24,7 +24,7 @@ import { redlineReading, withoutWordSaveMarkers, type RedlineReading } from '../
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import { alignmentKey } from './taggedTreeConstruction.js';
 import { isBlankStoryPart } from './effectiveStoryBindings.js';
-import { isMarkedFinalMarkMerge, projectWithSurvivingMarkProperties } from './paragraphPropertyParity.js';
+import { isMarkedFinalMarkMerge, projectWithMarkers } from './paragraphPropertyParity.js';
 import { isWordSaveMarker, placeSetAsideMarkers, setAsideMarkers } from './wordSaveMarkers.js';
 
 const W_NS = OOXML.W_NS;
@@ -306,7 +306,7 @@ describe('a marker does not stand in the way of other content', () => {
       paragraph(`<w:pPr><w:rPr><w:del ${revision}/></w:rPr></w:pPr>`, run('Kept')) +
       paragraph(marker('gramStart'), `<w:del ${revision}><w:r><w:delText>gone</w:delText></w:r></w:del>`, marker('gramEnd')) +
       '</w:body></w:document>';
-    const merged = elements(parseXml(projectWithSurvivingMarkProperties(xml, 'accept', { markFinalMarkMerges: true })), 'p');
+    const merged = elements(parseXml(projectWithMarkers(xml, 'accept', { markFinalMarkMerges: true })), 'p');
     expect(merged.map((element) => [element.textContent, isMarkedFinalMarkMerge(element)])).toEqual([['Kept', true]]);
   });
 });

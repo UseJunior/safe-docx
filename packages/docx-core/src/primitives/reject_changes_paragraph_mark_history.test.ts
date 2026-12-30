@@ -63,17 +63,20 @@ describe('selective reject of a paragraph-mark rPrChange beside a foreign break 
     });
 
     // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.30
-    test(`rejecting Human resolves the ${kind} mark and leaves the AI history byte-identical`, () => {
+    test(`rejecting Human resolves the ${kind} mark, and the AI history stays with a mark that stays`, () => {
       const doc = parseXml(fixture(kind));
       const before = subtree(firstByName(doc, 'rPrChange')!);
 
       rejectChanges(doc, { filter: byAuthor('Human') });
 
       expect(doc.getElementsByTagNameNS(W, kind)).toHaveLength(0);
-      expect(subtree(firstByName(doc, 'rPrChange')!)).toBe(before);
       // An inserted or moved-in break is undone by merging into the following
-      // paragraph; a deleted or moved-out break is restored in place.
-      expect(texts(doc)).toEqual(kind === 'ins' || kind === 'moveTo' ? ['AB'] : ['A', 'B']);
+      // paragraph, and its formatting history goes with it (#2059); a deleted
+      // or moved-out break is restored in place.
+      const removed = kind === 'ins' || kind === 'moveTo';
+      expect(texts(doc)).toEqual(removed ? ['AB'] : ['A', 'B']);
+      const kept = firstByName(doc, 'rPrChange');
+      expect(kept && subtree(kept)).toBe(removed ? null : before);
     });
 
     // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.30

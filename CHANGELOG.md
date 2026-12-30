@@ -115,6 +115,15 @@ quote the words.
   tracking on or off, as Word does. With tracking on, `replace_text` used to
   refuse it. An insertion that an edit, or accepting or rejecting one author's
   changes, leaves without content is removed. (#2066)
+- **Breaking change** — Accept All and Reject All give a joined paragraph the
+  formatting of the second paragraph, as Word does. When a paragraph mark is
+  removed and some of the paragraph's text stays, that text joins the next
+  paragraph; SafeDocx used to keep the first paragraph's formatting, as
+  LibreOffice does. The same holds when only one author's changes are accepted
+  or rejected: another author's pending formatting changes to the first
+  paragraph then go with its mark.
+  `@usejunior/docx-core` no longer exports `retainLeadingParagraphFormatting`
+  and `isEmptyParagraphFormattingRun`, which nothing uses any more. (#2059)
 
 ## 0.31.0
 
