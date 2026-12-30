@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **Fix** — a redline uses one id for each style. Word and other editors can
+  write another id for the same style, for example after a save in another
+  interface language: `Sisluet1` in one document and `TOC1` in the other, both
+  named "toc 1". Deleted text then referred to styles that the redline does not
+  define, and after Reject All tables of contents, links and captions lost their
+  formatting. The different id was also tracked as a format change, and
+  `unrepresentedChanges` listed the style as removed and added. Styles with the
+  same type and name are now the same style. A style that only the original
+  has is still not defined in the redline and is listed as removed; if the
+  revised document gave its id to another style, it is listed with
+  `_original` after the id. (#2156)
 - A comparison shows a comment as unchanged when only its number, paragraph
   ids, style ids, relationship ids or division into runs differ. Before, one
   new comment near the top of a draft made every later comment appear as

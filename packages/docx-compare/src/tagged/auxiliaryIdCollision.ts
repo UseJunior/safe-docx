@@ -233,32 +233,6 @@ async function readCommentPayloads(archive: DocxArchive): Promise<Map<string, st
   return payloads;
 }
 
-/** The style id with which the original names each style that the revised document names with another id. */
-async function readRenamedStyles(originalArchive: DocxArchive, revisedArchive: DocxArchive): Promise<Map<string, string>> {
-  const [original, revised] = await Promise.all([originalArchive, revisedArchive].map(async (archive) => {
-    const names = new Map<string, string>();
-    const xml = await archive.getStylesXml();
-    let styles: Element[] = [];
-    try {
-      if (xml) styles = Array.from(parseXml(xml).getElementsByTagNameNS(OOXML.W_NS, 'style'));
-    } catch (error) {
-      rethrowIfAborting(error); // The style comparison reports a malformed part.
-    }
-    for (const style of styles) {
-      const name = style.getElementsByTagNameNS(OOXML.W_NS, 'name')[0]?.getAttributeNS(OOXML.W_NS, 'val');
-      if (name) names.set(style.getAttributeNS(OOXML.W_NS, 'styleId') ?? '', name);
-    }
-    return names;
-  }));
-  const originalIds = new Map([...original!].map(([id, name]) => [name, id]));
-  const renamed = new Map<string, string>();
-  for (const [id, name] of revised!) {
-    const originalId = originalIds.get(name);
-    if (originalId !== undefined && original!.get(id) !== name) renamed.set(id, originalId);
-  }
-  return renamed;
-}
-
 /**
  * Two functions that give the content of a comment of the original and of the
  * revised document: its author, date and initials and what it reads, as for a
@@ -271,8 +245,8 @@ async function readRenamedStyles(originalArchive: DocxArchive, revisedArchive: D
  * another id on save, and the same id can lead to something else in the other
  * document.
  *
- * A style is compared by its name: the ids of the built-in styles depend on
- * the language of the Word that wrote the document.
+ * A style is compared by its id, which `withRevisedStyleIds` made the same in
+ * both documents.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.16.22
  * @conformance ECMA-376 edition 5, Part 4 § 19.1.2.11
@@ -283,12 +257,11 @@ export async function commentContentReaders(
   originalArchive: DocxArchive,
   revisedArchive: DocxArchive,
 ): Promise<[original: (comment: Element) => string, revised: (comment: Element) => string]> {
-  const [originalPayloads, revisedPayloads, renamedStyles] = await Promise.all([
+  const [originalPayloads, revisedPayloads] = await Promise.all([
     readCommentPayloads(originalArchive),
     readCommentPayloads(revisedArchive),
-    readRenamedStyles(originalArchive, revisedArchive),
   ]);
-  const reader = (payloads: ReadonlyMap<string, string>, styles: ReadonlyMap<string, string>) => (comment: Element): string => {
+  const reader = (payloads: ReadonlyMap<string, string>) => (comment: Element): string => {
     const readable = scopeIndependentNoteCopy(comment);
     const copy = readable ?? comment.cloneNode(true) as Element;
     copy.removeAttributeNS(OOXML.W_NS, 'id');
@@ -299,13 +272,10 @@ export async function commentContentReaders(
       for (const attribute of Array.from(element.attributes)) {
         if (isRelationshipReference(attribute)) attribute.value = payloads.get(attribute.value) ?? attribute.value;
       }
-      if (element.namespaceURI !== OOXML.W_NS || !['pStyle', 'rStyle', 'tblStyle'].includes(element.localName)) continue;
-      const style = styles.get(element.getAttributeNS(OOXML.W_NS, 'val') ?? '');
-      if (style !== undefined) element.setAttributeNS(OOXML.W_NS, 'w:val', style);
     }
     return readable ? `reads ${readingSignature(copy as WmlElement)}` : `is written ${serializeWithoutWordSaveMarkers(copy)}`;
   };
-  return [reader(originalPayloads, new Map()), reader(revisedPayloads, renamedStyles)];
+  return [reader(originalPayloads), reader(revisedPayloads)];
 }
 
 /**
