@@ -36,6 +36,21 @@ describe('extractRevisions', () => {
     expect(result.has_more).toBe(false);
   });
 
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  test('should not list a paragraph that only carries the break of those inserted after it (#2116)', () => {
+    const mark = '<w:pPr><w:rPr><w:ins w:id="1" w:author="A"/></w:rPr></w:pPr>';
+    const inserted = (text: string) => `<w:ins w:id="2" w:author="A"><w:r><w:t>${text}</w:t></w:r></w:ins>`;
+    const stays = '<w:r><w:t>Stays</w:t></w:r>';
+    const read = (body: string) =>
+      extractRevisions(makeDoc(body), []).changes.map(({ before_text, after_text }) => [before_text, after_text]);
+    expect(read(`<w:p>${mark}${stays}</w:p><w:p>${mark}${inserted('One')}</w:p><w:p>${inserted('Two')}</w:p>`))
+      .toEqual([['', 'One'], ['', 'Two']]);
+    expect(read(`<w:p>${mark}${stays}${inserted(' more')}</w:p><w:p><w:hyperlink w:anchor="a">${inserted('Link')}</w:hyperlink></w:p>`)[0])
+      .toEqual(['Stays', 'Stays more']);
+    // A split: the text after the inserted break is not inserted.
+    expect(read(`<w:p>${mark}${stays}</w:p><w:p><w:r><w:t> too</w:t></w:r></w:p>`)).toEqual([['', 'Stays']]);
+  });
+
   test('should extract insertions with before/after text', async () => {
     let doc: Document;
     let result: ReturnType<typeof extractRevisions>;

@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **Fix** — Reject All no longer leaves an empty paragraph where a redline
+  inserts the last paragraph of a document, table cell, header, footer, note or
+  text box. Neither Word nor LibreOffice can remove the last paragraph mark
+  there, but the redline tracked that mark as inserted. It now tracks the
+  paragraph mark before the inserted text instead, and Reject All gives the
+  original paragraph its own style, numbering, alignment and spacing back. If
+  the new paragraphs replace the last one, the old text is struck in the same
+  paragraph as the first new one. The same is done for paragraphs inserted
+  directly before a table that stays, where only LibreOffice left the empty
+  paragraph. If a table is inserted just before the new last paragraph, or a
+  section ends there, the redline is written as before. (#2116)
+- **Fix** — `extractRevisions` and the `extract_revisions` tool no longer list
+  an unchanged paragraph as new text because the break after it was inserted
+  together with the paragraphs that end the document or cell. Word itself writes
+  such a break when somebody types a new last paragraph. (#2116)
 - **Fix** — a redline no longer tracks `_GoBack`, the hidden bookmark that Word
   writes where somebody last typed. If only one document had it, or it stood in
   another place, the redline had a deletion or an insertion without any text,

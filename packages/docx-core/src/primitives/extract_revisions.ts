@@ -24,6 +24,7 @@
 import { OOXML } from './namespaces.js';
 import { acceptChanges } from './accept_changes.js';
 import { rejectChanges } from './reject_changes.js';
+import { RANGE_MARKUP_BLOCK_SIBLING_LOCALS, findFollowingSiblingParagraph } from './paragraph_structure.js';
 import { getParagraphText } from './text.js';
 import { getParagraphBookmarkId, findParagraphByBookmarkId } from './bookmarks.js';
 import type { Comment } from './comments.js';
@@ -184,22 +185,18 @@ const CONTENT_WRAPPER_TYPES = new Map<string, RevisionType>([
   ['moveTo', 'MOVE_TO'],
 ]);
 
+/** True iff the paragraph's mark is a tracked insertion: w:pPr > w:rPr > w:ins. */
+function hasInsertedMark(p: Element): boolean {
+  return directChildren(p, 'pPr').some((pPr) =>
+    directChildren(pPr, 'rPr').some((rPr) => directChildren(rPr, 'ins').length > 0));
+}
+
 /**
  * Check if a paragraph is entirely inserted (all content is inside w:ins).
  * Such paragraphs have no "before" state — they didn't exist before the edit.
  */
 function paragraphIsEntirelyInserted(p: Element): boolean {
-  // Check for paragraph-level insertion marker: w:pPr > w:rPr > w:ins
-  for (let i = 0; i < p.childNodes.length; i++) {
-    const child = p.childNodes[i]!;
-    if (!isW(child, 'pPr')) continue;
-    for (let j = 0; j < child.childNodes.length; j++) {
-      if (!isW(child.childNodes[j]!, 'rPr')) continue;
-      for (let k = 0; k < child.childNodes[j]!.childNodes.length; k++) {
-        if (isW(child.childNodes[j]!.childNodes[k]!, 'ins')) return true;
-      }
-    }
-  }
+  if (hasInsertedMark(p)) return true;
   // Check if all content-bearing children are inside w:ins
   let hasContent = false;
   for (let i = 0; i < p.childNodes.length; i++) {
@@ -214,6 +211,36 @@ function paragraphIsEntirelyInserted(p: Element): boolean {
     if (local === 'r' || local === 'del' || local === 'moveFrom') return false;
   }
   return hasContent;
+}
+
+/** True iff every content-bearing child of a paragraph or link is a tracked insertion (`w:ins` / `w:moveTo`); an empty one too. */
+function holdsOnlyInsertedContent(owner: Element): boolean {
+  return Array.from(owner.childNodes).every((child) => {
+    if (child.nodeType !== 1 || isW(child, 'pPr') || isW(child, 'ins') || isW(child, 'moveTo')) return true;
+    // A revision cannot hold a hyperlink, so an inserted link is one whose whole content is.
+    if (isW(child, 'hyperlink')) return holdsOnlyInsertedContent(child);
+    return RANGE_MARKUP_BLOCK_SIBLING_LOCALS.has((child as Element).localName ?? '');
+  });
+}
+
+/**
+ * The paragraph that holds the text of `p` after Reject All, when `p` has text
+ * of its own, its mark is inserted, and all that follows up to the first mark
+ * that stays is inserted. The last mark of a story cannot be removed, so
+ * paragraphs inserted there are tracked by the break before them, which stands
+ * on a paragraph that is not inserted itself. In a split paragraph the text
+ * after the break is not inserted, and the split's own reading applies.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+ * @see https://github.com/UseJunior/safe-docx/issues/2116
+ */
+function paragraphJoinedOnReject(p: Element): Element | undefined {
+  if (!hasInsertedMark(p) || holdsOnlyInsertedContent(p)) return undefined;
+  for (let next = findFollowingSiblingParagraph(p); next; next = findFollowingSiblingParagraph(next)) {
+    if (!holdsOnlyInsertedContent(next)) return undefined;
+    if (!hasInsertedMark(next)) return next;
+  }
+  return undefined;
 }
 
 /**
@@ -748,7 +775,11 @@ export function extractRevisions(
 
     // Look up before_text in rejected clone by bookmark
     let beforeText: string;
-    if (isFullyInserted) {
+    const joined = paragraphJoinedOnReject(p);
+    if (joined) {
+      const rejectedP = locate('rejected', keyOf(joined));
+      beforeText = rejectedP ? getParagraphText(rejectedP) : '';
+    } else if (isFullyInserted) {
       beforeText = ''; // Didn't exist before
     } else {
       const rejectedP = locate('rejected', key);
@@ -770,6 +801,8 @@ export function extractRevisions(
     // Skip structurally-empty paragraphs with only paragraph-level markers
     // (e.g. empty inserted paragraphs from comparison engines with pPr/rPr/ins only)
     if (revisions.length === 0 && beforeText === '' && afterText === '') return;
+    // A paragraph that only carries the break of the paragraphs inserted after it
+    if (joined && revisions.length === 0 && beforeText === afterText) return;
 
     // Associate comments
     const paraComments = paraId ? commentsByParaId.get(paraId) ?? [] : [];
