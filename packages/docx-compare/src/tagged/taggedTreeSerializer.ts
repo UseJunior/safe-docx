@@ -31,7 +31,6 @@ import type { RevisionAttribution, RevisionGroupingPolicy } from '../compare-typ
 import { DEFAULT_COMPARE_REVISION_GROUPING } from '../compare-types.js';
 import { getChangedPropertyNames } from '../propertyNaming.js';
 import { collectMoveContentIssues, placeParagraphMarkRevisionMarker } from './revisionMarkup.js';
-import { isContentsPageNumber } from './tocPagerefCache.js';
 import { groupReadableSemanticRevisions } from './readableSemanticGrouping.js';
 import { isBlockContainer } from './blockContainer.js';
 import { holdsUnbalancedField } from './crossParagraphFields.js';
@@ -2928,6 +2927,14 @@ function splitCrossParagraphBookmarkCounterparts(
 }
 
 /**
+ * The fields in which LibreOffice joins a deleted and an inserted result into
+ * one untracked text, page numbers excepted. Word keeps a changed result of
+ * any field inside the field, and page numbers change without an edit, so
+ * PAGE, NUMPAGES and PAGEREF keep Word's form (#854).
+ */
+const REPLACED_WHOLE = /^(?:=|(?:REF|SEQ|DOCPROPERTY|MERGEFIELD)(?=\s|$))/iu;
+
+/**
  * Whether two field results differ and share no word, as "9.1.3" and "7.1.3"
  * do. Then the whole field can be replaced: the reader sees the same words
  * struck and added. LibreOffice needs that form, because it joins a deleted
@@ -2961,7 +2968,8 @@ function operationsOfChanges(nodes: readonly TaggedNode[]): Set<string | undefin
  *
  * For a changed result alone, the field stays when a run at its edge also
  * holds text outside it, or when its changes do not all belong to one named
- * operation or all to none. So does the page number of a contents entry.
+ * operation or all to none. Only the kinds in `REPLACED_WHOLE` take this form,
+ * and only without a field inside: that one is looked at by itself.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.16.18
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
@@ -2986,6 +2994,7 @@ function emitAtomicChangedField(
   /** Where the result starts on each side: at the run of its separator. */
   const result = { original: 0, revised: 0 };
   let dividedOtherwise = false;
+  let holdsField = false;
   while (cursor < children.length) {
     const oldNode = children[cursor]!;
     const paired = oldNode.tag === 'both' ? oldNode : children[cursor + 1];
@@ -3040,6 +3049,7 @@ function emitAtomicChangedField(
       if (type === 'begin') {
         depth++;
         sawBegin = true;
+        holdsField ||= depth > 1;
       } else if (type === 'separate' && depth === 1) {
         sawSeparate = true;
         result.original = originals.length - 1;
@@ -3061,7 +3071,7 @@ function emitAtomicChangedField(
   const onlyResultDiffers = oldInstruction === newInstruction && !controlsDiffer;
   let operation: string | undefined;
   if (onlyResultDiffers || dividedOtherwise) {
-    if (isContentsPageNumber(revised[0]!, newInstruction)) return undefined;
+    if (holdsField || !REPLACED_WHOLE.test(oldInstruction) || !REPLACED_WHOLE.test(newInstruction)) return undefined;
     const sides = [originals, revised];
     if (sides.some((runs) => runContent(runs[0]!)[0]?.localName !== WML.FLD_CHAR.localName ||
         runContent(runs.at(-1)!).at(-1)?.localName !== WML.FLD_CHAR.localName)) return undefined;
