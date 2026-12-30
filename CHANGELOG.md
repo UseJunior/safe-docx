@@ -73,6 +73,11 @@
   with tracking on or off, as Word does. With tracking on, `replace_text` used
   to refuse it with `REVISION_FIDELITY_VIOLATION`. Rejecting the pending
   deletion still brings its text back. (#2140)
+- Saving a clean copy, or accepting or rejecting changes, keeps a footnote that
+  the text already did not refer to. Before, almost any edit removed it without
+  a warning. A footnote is removed only with its last reference. (#2002)
+- Accepting or rejecting changes now removes a footnote whose only reference was
+  in moved text that goes away, as it does for deleted text. (#1918)
 
 ## 0.32.0
 
