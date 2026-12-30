@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "recordedAt": "2026-12-29",
+  "issue": 2140,
+  "purpose": "Whether Microsoft Word keeps a paragraph when all its live text is deleted and another author's deletion is still pending in it.",
+  "word": {
+    "platform": "Mac",
+    "version": "16.118.1"
+  },
+  "procedure": "The document was three paragraphs: 'BEFORE'; the run 'GONE' followed by another author's w:del holding 'theirs'; 'AFTER'. An AppleScript deleted the characters of 'GONE', not the paragraph mark, with track changes on or off, optionally accepted all changes, and saved a new DOCX. The paragraphs were read from its word/document.xml.",
+  "cases": [
+    {
+      "trackChanges": true,
+      "wordAfterTheDeletion": "'BEFORE'; 'GONE' and 'theirs' both pending deletion, the paragraph mark not deleted; 'AFTER'",
+      "wordAfterAcceptAll": "'BEFORE'; an empty paragraph; 'AFTER'"
+    },
+    {
+      "trackChanges": false,
+      "wordAfterTheDeletion": "'BEFORE'; 'theirs' pending deletion; 'AFTER'",
+      "wordAfterAcceptAll": "'BEFORE'; an empty paragraph; 'AFTER'"
+    }
+  ]
+}

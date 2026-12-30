@@ -155,7 +155,21 @@ export function createRevisionContainer(
   ctx: RevisionContext,
   options?: { id?: number },
 ): Element {
-  return createRevisionElement(doc, kind, ctx, options?.id);
+  const container = createRevisionElement(doc, kind, ctx, options?.id);
+  containerContexts.set(container, ctx);
+  return container;
+}
+
+/** The context each container above was built from. A copy or a reparsed document has none. */
+const containerContexts = new WeakMap<Element, RevisionContext>();
+
+/**
+ * Whether `container` was built from this very context. `applyCheckedEdit`
+ * makes one context per edit, so this tells the edit's own revisions from
+ * those the document held before it, whoever their author is.
+ */
+export function isRevisionContainerFrom(container: Element, ctx: RevisionContext): boolean {
+  return containerContexts.get(container) === ctx;
 }
 
 /**
