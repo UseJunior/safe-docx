@@ -2,32 +2,33 @@
 -- usage: osascript apply.applescript <input.docx> <accept|reject> <output.docx> <timeoutSeconds>
 -- Both paths must be absolute and inside Word's container, so Word never asks for file access.
 -- Closes only the documents at these two paths; never quits Word.
+-- A document is named, never counted: `document 3` is another document as soon as someone closes
+-- a window. word.mjs gives every staged file a name that no other document has.
 on run argv
 	set inPath to item 1 of argv
 	set mode to item 2 of argv
 	set outPath to item 3 of argv
 	set waitSeconds to (item 4 of argv) as integer
+	set inName to my fileName(inPath)
 	with timeout of waitSeconds seconds
 		tell application "Microsoft Word"
 			open (POSIX file inPath)
-			set target to missing value
+			set isOpen to false
 			repeat 80 times
-				repeat with i from 1 to (count documents)
-					try
-						if (posix full name of document i) is inPath then set target to document i
-					end try
-				end repeat
-				if target is not missing value then exit repeat
+				try
+					if (posix full name of document inName) is inPath then set isOpen to true
+				end try
+				if isOpen then exit repeat
 				delay 0.25
 			end repeat
-			if target is missing value then return "NOT FOUND"
+			if not isOpen then return "NOT FOUND"
 			try
 				if mode is "accept" then
-					accept all revisions target
+					accept all revisions document inName
 				else
-					reject all revisions target
+					reject all revisions document inName
 				end if
-				save as target file name outPath file format format document
+				save as document inName file name outPath file format format document
 			on error errMsg number errNum
 				my closePaths({inPath, outPath})
 				error errMsg number errNum
@@ -39,11 +40,20 @@ on run argv
 end run
 
 on closePaths(paths)
-	tell application "Microsoft Word"
-		repeat with i from (count documents) to 1 by -1
+	repeat with p in paths
+		set docPath to p as text
+		set docName to my fileName(docPath)
+		tell application "Microsoft Word"
 			try
-				if paths contains (posix full name of document i) then close document i saving no
+				if (posix full name of document docName) is docPath then close document docName saving no
 			end try
-		end repeat
-	end tell
+		end tell
+	end repeat
 end closePaths
+
+on fileName(p)
+	set AppleScript's text item delimiters to "/"
+	set n to last text item of p
+	set AppleScript's text item delimiters to ""
+	return n
+end fileName
