@@ -60,7 +60,7 @@
         "strategy": "tagged-tree",
         "projections": {
           "accept": {
-            "xmlSha256": "d384dd8b75eb1262ca99ce0f7f782e2106a12202610d6f0cb2dc6b9722fc8e9d",
+            "xmlSha256": "5af62761f41ab4f926e5833afd9fb30f2b761aa916b02ed7df252bdfafe788e8",
             "textSha256": "52d24589d11b699e3cf2363be0dda916bb6daac7755fe69400c5bfe8985ce3f7",
             "sourceTextSha256": "52d24589d11b699e3cf2363be0dda916bb6daac7755fe69400c5bfe8985ce3f7",
             "matchesSourceText": true,
@@ -107,8 +107,8 @@
           },
           {
             "path": "word/document.xml",
-            "bytes": 1739,
-            "sha256": "9dfeff6cb83e1d3bf6318e83584fd2c16e955cb258979ad4d0a2b5f4664f3289",
+            "bytes": 1515,
+            "sha256": "03fcb94c0a574b295360a3f46ac2f7e6e3908ab8cbc6d382f16bf887e675cb66",
             "kind": "xml"
           },
           {
@@ -138,11 +138,11 @@
         ],
         "stats": {
           "atomMetricVersion": "tagged-token-v1",
-          "insertions": 4,
-          "deletions": 6,
+          "insertions": 3,
+          "deletions": 5,
           "modifications": 0,
-          "insertedRanges": 4,
-          "deletedRanges": 6,
+          "insertedRanges": 3,
+          "deletedRanges": 5,
           "insertedAtoms": 16,
           "deletedAtoms": 18,
           "modifiedParagraphs": 0,
@@ -522,7 +522,7 @@
           {
             "path": "word/footer10.xml",
             "bytes": 3541,
-            "sha256": "37c209e3bd6224f3aad9e7132892c686f707b340b96edef6129c2012a3e2703a",
+            "sha256": "89cac91c1dbebd8f752a7d6fd1f4ec6971e395c843f89f805c96ca07653770f3",
             "kind": "xml"
           },
           {
@@ -534,13 +534,13 @@
           {
             "path": "word/footer12.xml",
             "bytes": 3541,
-            "sha256": "612070263fde8a943b12f239bc4e5907b84512f59ff6b40acdbfab884728a5d8",
+            "sha256": "704f5996a7a53eeaf3e7a2a2e0db66ea193ab3f5511918d0c27e630f7ef2603b",
             "kind": "xml"
           },
           {
             "path": "word/footer2.xml",
             "bytes": 4652,
-            "sha256": "0dc41cdd7d54a1287f61e63166f36182de4f3175f4e45f922dfcaf7e6846ac64",
+            "sha256": "023d551d9487bb3e43ca30f478ee3c6ef1dceadf27cced56b595ad685645ce06",
             "kind": "xml"
           },
           {
@@ -558,7 +558,7 @@
           {
             "path": "word/footer5.xml",
             "bytes": 3541,
-            "sha256": "34f2157e1b567507b9226777585bf5512c466cc1cc9b9177e791decdea373607",
+            "sha256": "cc2cdc8e0a071db2665f87a301dafb5742edeac8c6a859a2e43573c9bfcc2b31",
             "kind": "xml"
           },
           {
@@ -576,13 +576,13 @@
           {
             "path": "word/footer8.xml",
             "bytes": 3541,
-            "sha256": "183690e5fc05c4d182d1e00b2e65eb7a41844fcf1f22f50793221ef3382110cb",
+            "sha256": "2817b37c9b97def5d95ba73298df4c8c1724fa687c18cc7b8235436088332cf3",
             "kind": "xml"
           },
           {
             "path": "word/footer9.xml",
-            "bytes": 7801,
-            "sha256": "b0fc2647a3f3e8d7e96034d8df56cfcdd7ec2e04467e51bdd2dedaa79561e260",
+            "bytes": 7636,
+            "sha256": "9d9878be9a3a74fee6f52f630cc0e5222192cacd75505e6764fc938faf0ad3a5",
             "kind": "xml"
           },
           {
@@ -726,11 +726,11 @@
         ],
         "stats": {
           "atomMetricVersion": "tagged-token-v1",
-          "insertions": 148,
-          "deletions": 106,
+          "insertions": 147,
+          "deletions": 105,
           "modifications": 40,
-          "insertedRanges": 148,
-          "deletedRanges": 106,
+          "insertedRanges": 147,
+          "deletedRanges": 105,
           "insertedAtoms": 3286,
           "deletedAtoms": 1391,
           "modifiedParagraphs": 40,
