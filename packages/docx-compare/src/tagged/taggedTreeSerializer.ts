@@ -2940,7 +2940,8 @@ const REPLACED_WHOLE = /^(?:=|(?:REF|SEQ|DOCPROPERTY|MERGEFIELD)(?=\s|$))/iu;
  * struck and added. LibreOffice needs that form, because it joins a deleted
  * and an inserted number inside one field into one untracked text. A longer
  * result that keeps a word is still tracked inside the field, so that no
- * unchanged word is struck.
+ * unchanged word is struck. The code of a field in the result counts as
+ * words too, so a page number in a cross-reference is tracked by itself.
  */
 function resultKeepsNoWord(original: readonly WmlElement[], revised: readonly WmlElement[]): boolean {
   // Notes, comments and pictures in a result keep their own tracking.

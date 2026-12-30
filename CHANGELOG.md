@@ -9,11 +9,11 @@
   now deletes the whole old field and inserts the whole new one, for
   cross-references, sequence numbers, document properties, merge fields and
   formulas. The same words are struck and added as before, and Word reads both
-  forms alike. Page numbers are still tracked inside the field, as Word does
-  it. So is a result that keeps a word, such as "Section 4.2" changed to
-  "Section 4.3", a field stored as one element (`w:fldSimple`), and one with a
-  bookmark or a comment in its result. LibreOffice still joins the two texts
-  there. (#2116)
+  forms alike. LibreOffice still joins the two texts where the change stays
+  inside the field: in a result that keeps a word, such as "Section 4.2"
+  changed to "Section 4.3", in a field stored as one element (`w:fldSimple`),
+  and in one with another field, a bookmark or a comment in its result. A page
+  number also stays inside its field, as Word writes it. (#2116)
 - **Fix** — a changed page reference in an ordinary paragraph is no longer
   ignored when a text box in that paragraph holds a contents entry. Accept All
   kept the old page number. (#2116)

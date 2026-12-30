@@ -254,6 +254,12 @@ describe('a field is not replaced whole', () => {
     expect(shape(xml)).toBe(`Clause {${code.trim()}|[-9-][+10+]} applies.`);
   });
 
+  test('when the result of a cross-reference holds a page number, and only that changes', async () => {
+    const outer = (number: string) => clause(fieldOver(REF, completeField(' PAGE ', number)));
+    const { xml } = await compare(outer('9'), outer('10'));
+    expect(shape(xml)).toBe(`Clause {${REF.trim()}|{PAGE|[-9-][+10+]}} applies.`);
+  });
+
   test('but the page number in an ordinary paragraph is compared, also beside a text box with a contents entry', async () => {
     const outer = (number: string) => p(`<w:hyperlink w:anchor="_Ref1">${text('See page ') + completeField(' PAGEREF _Ref1 \\h ', number)}</w:hyperlink>`
       + textBox(p(text('Terms'), 'TOC1')).replace(/^<w:p>|<\/w:p>$/gu, ''));
