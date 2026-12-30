@@ -104,7 +104,8 @@ export async function withRevisedStyleIds(original: Buffer, revised: Buffer): Pr
     const numberingPath = await archive.mainDocumentRelatedPartPath('numbering') ?? 'word/numbering.xml';
     for (const path of new Set([stylesPath, numberingPath, ...await revisionStoryPartPaths(archive)])) {
       const xml = await archive.getFile(path);
-      if (!xml) continue;
+      // A part without styles can be broken and unused.
+      if (!xml || !/style/iu.test(xml)) continue;
       const part = parseXml(xml);
       if (applyStyleIds(part, changes)) archive.setFile(path, new XMLSerializer().serializeToString(part));
     }

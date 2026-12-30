@@ -289,6 +289,13 @@ describe('withRevisedStyleIds', () => {
     expect(await withRevisedStyleIds(original, await build(p(run(KEPT)), revisedStyles))).toBe(original);
   });
 
+  test('reads no part that names no style, as it can be broken and unused', async () => {
+    const archive = await DocxArchive.load(await build(styled('Sisluet1', run(KEPT)), style('paragraph', 'Sisluet1', 'toc 1')));
+    archive.setFile('word/header99.xml', `<w:hdr xmlns:w="${W_NS}"><w:p>`);
+    const aligned = await withRevisedStyleIds(await archive.save(), await build(styled('TOC1', run(KEPT)), style('paragraph', 'TOC1', 'toc 1')));
+    expect(await (await DocxArchive.load(aligned)).getDocumentXml()).toContain('w:val="TOC1"');
+  });
+
   test('matches ids that differ only in case', async () => {
     expect(await idsAfter(style('paragraph', 'toc1', 'toc 1'), style('paragraph', 'TOC1', 'toc 1'))).toEqual(['TOC1']);
   });
