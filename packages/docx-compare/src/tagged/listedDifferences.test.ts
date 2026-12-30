@@ -8,7 +8,7 @@ import { describe, expect, test } from 'vitest';
 import { DocxArchive, OOXML } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import { compareDocuments } from '../index.js';
-import { differsOnlyInWords, storyContent } from './listedDifferences.js';
+import { differsOnlyInWords, hidingStyles, storyContent } from './listedDifferences.js';
 import { describeUntrackedStoryWording } from './untrackedStoryWording.js';
 import { formatUnrepresentedChangeWarnings } from '../unrepresented-change-warnings.js';
 
@@ -90,6 +90,14 @@ describe('a header or footer whose words are listed (#2160)', () => {
       await sections({ default: plain, even: paragraph(run('STAMP/1') + PICTURE), history }))).rejects.toMatchObject(REFUSED);
   });
 
+  test('words that a style hides are more than their text says', () => {
+    const styles = hidingStyles(`<w:styles xmlns:w="${W_NS}"><w:style w:styleId="Child"><w:basedOn w:val="Hidden"/></w:style>` +
+      '<w:style w:styleId="Hidden"><w:rPr><w:vanish/></w:rPr></w:style><w:style w:styleId="Shown"/></w:styles>');
+    const styled = (style: string): string =>
+      `<w:ftr xmlns:w="${W_NS}"><w:p><w:r><w:rPr><w:rStyle w:val="${style}"/></w:rPr><w:t>Internal</w:t></w:r></w:p></w:ftr>`;
+    expect(['Hidden', 'Child', 'Shown'].map((style) => storyContent(styled(style), styles))).toEqual(['more', 'more', 'words']);
+  });
+
   describe('what two texts name', () => {
     const field = (instruction: string): string => `<w:fldSimple w:instr=" ${instruction} ">${run('1')}</w:fldSimple>`;
     const story = (text: string, contents: string) =>
@@ -110,6 +118,8 @@ describe('a header or footer whose words are listed (#2160)', () => {
         story('New', paragraph(`<w:hyperlink w:anchor="Terms">${run('New')}</w:hyperlink>`)), false],
       ['an added positional tab, which the quoted words do not show', story('', '<w:p/>'),
         story('Page1', paragraph(`${run('Page')}<w:r><w:ptab w:alignment="right"/></w:r>${run('1')}`)), false],
+      ['words that are now hidden', story('Draft Internal', paragraph(run('Draft Internal'))),
+        story('Final Internal', paragraph(`${run('Final ')}<w:r><w:rPr><w:vanish/></w:rPr><w:t>Internal</w:t></w:r>`)), false],
       ['a line break among the words', story('Old', paragraph(run('Old'))), story('New\nline', paragraph(`${run('New')}<w:r><w:br/></w:r>${run('line')}`)), true],
       ['an added table with its words', story('', '<w:p/>'),
         story('New', `<w:tbl><w:tr><w:tc>${paragraph(run('New'))}</w:tc></w:tr></w:tbl>`), true],

@@ -24,7 +24,7 @@ import {
   STORY_ROLES,
   type EffectiveStoryBindings,
 } from './effectiveStoryBindings.js';
-import { differsOnlyInWords, storyContent, storySlotKey, type StoryContent } from './listedDifferences.js';
+import { differsOnlyInWords, hidingStyles, storyContent, storySlotKey, type StoryContent } from './listedDifferences.js';
 import { readSettingsXml } from './settingsPart.js';
 import { owningRelationshipsPath } from './storyRelationshipIdentity.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
@@ -71,6 +71,7 @@ interface StoryView {
 
 async function storyView(archive: DocxArchive, project: (xml: string) => string): Promise<StoryView> {
   const cache = new Map<string, Promise<StoryWords>>();
+  const stylesThatHide = hidingStyles(await archive.getFile('word/styles.xml'));
   const read = async (partPath: string): Promise<StoryWords> => {
     const xml = await archive.getFile(partPath);
     if (xml === null) return NO_STORY;
@@ -101,7 +102,7 @@ async function storyView(archive: DocxArchive, project: (xml: string) => string)
       .flatMap((element) => Array.from(element.attributes))
       .filter((attribute) => attribute.namespaceURI === R_NS)
       .map((attribute) => attribute.value));
-    const content = storyContent(new XMLSerializer().serializeToString(document));
+    const content = storyContent(new XMLSerializer().serializeToString(document), stylesThatHide);
     const showAsText = (element: Element, value: string): void => {
       const readable = document.createElementNS(W_NS, 'w:t');
       readable.appendChild(document.createTextNode(value));

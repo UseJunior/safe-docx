@@ -33,17 +33,41 @@ const PROPERTIES = new Set(['pPr', 'rPr', 'tblPr', 'tblPrEx', 'tblGrid', 'trPr',
 /**
  * What a header or footer holds: plain `words`, words `held` in a table, a
  * control or a field, or `more` than words can name, such as a picture, where
- * a link leads, a data binding that replaces the words, or anything unknown.
+ * a link leads, a data binding that replaces the words, words that are hidden
+ * and so quoted but not shown, or anything unknown.
  */
 export type StoryContent = 'words' | 'held' | 'more';
 
-export function storyContent(storyXml: string): StoryContent {
+/** The styles of a styles part that hide text, themselves or through the style they are based on. */
+export function hidingStyles(stylesXml: string | null): Set<string> {
+  const hiding = new Set<string>();
+  if (!stylesXml) return hiding;
+  const styles = Array.from(parseXml(stylesXml).getElementsByTagNameNS(OOXML.W_NS, 'style')).map((style) => ({
+    id: style.getAttributeNS(OOXML.W_NS, 'styleId') ?? '',
+    basedOn: childElementsOf(style).find((child) => isWord(child, 'basedOn'))?.getAttributeNS(OOXML.W_NS, 'val') ?? '',
+    hides: style.getElementsByTagNameNS(OOXML.W_NS, 'vanish').length > 0,
+  }));
+  for (let size = -1; size !== hiding.size;) {
+    size = hiding.size;
+    for (const { id, basedOn, hides } of styles) if (hides || hiding.has(basedOn)) hiding.add(id);
+  }
+  return hiding;
+}
+
+/** Whether properties hide text. One that turns hiding off counts too, which can only refuse more. */
+function hidesText(properties: Element, styles: ReadonlySet<string>): boolean {
+  return properties.getElementsByTagNameNS(OOXML.W_NS, 'vanish').length > 0 ||
+    ['rStyle', 'pStyle', 'tblStyle'].some((name) => Array.from(properties.getElementsByTagNameNS(OOXML.W_NS, name))
+      .some((style) => styles.has(style.getAttributeNS(OOXML.W_NS, 'val') ?? '')));
+}
+
+export function storyContent(storyXml: string, stylesThatHide: ReadonlySet<string> = new Set()): StoryContent {
   let content: StoryContent = 'words';
   const visit = (element: Element): void => {
     const name = element.localName;
     const inWord = element.namespaceURI === OOXML.W_NS;
     if (inWord && PROPERTIES.has(name)) {
-      if (element.getElementsByTagNameNS(OOXML.W_NS, 'dataBinding').length > 0) content = 'more';
+      if (element.getElementsByTagNameNS(OOXML.W_NS, 'dataBinding').length > 0 || hidesText(element, stylesThatHide)) content = 'more';
       return;
     }
     // A line break is in the quoted words; a page or column break is not.
