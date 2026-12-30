@@ -97,7 +97,7 @@ function reading(xml: string, names: ReadonlyMap<string, string>): string {
  * projection has the text of its input with the same styles, by name.
  */
 async function compare(original: Buffer, revised: Buffer) {
-  const result = await compareDocuments(original, revised, { author: 'Comparison', revisionFidelity: true });
+  const result = await compareDocuments(original, revised, { author: 'Comparison', date: new Date('2026-01-01T00:00:00Z'), revisionFidelity: true });
   const redline = await storiesOf(result.document);
   const [before, after] = [await storiesOf(original), await storiesOf(revised)];
   const undefinedIds = [...redline.stories.values()].flatMap((xml) => elements(xml, ...REFERENCES))
