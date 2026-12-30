@@ -24,6 +24,7 @@
 import { OOXML } from './namespaces.js';
 import { acceptChanges } from './accept_changes.js';
 import { rejectChanges } from './reject_changes.js';
+import { findFollowingSiblingParagraph } from './paragraph_structure.js';
 import { getParagraphText } from './text.js';
 import { getParagraphBookmarkId, findParagraphByBookmarkId } from './bookmarks.js';
 import type { Comment } from './comments.js';
@@ -32,6 +33,7 @@ import { listStylePropertyChanges } from './style_revisions.js';
 import { listNumberingPropertyChanges } from './numbering_revisions.js';
 
 const W_NS = OOXML.W_NS;
+const MATH_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/math';
 
 // ── Types ───────────────────────────────────────────────────────────
 
@@ -136,7 +138,14 @@ export type ParagraphRevision = {
   story?: RevisionStory;
   /** Present on `scope: 'definition'` records. */
   definition?: DefinitionRevisionTarget;
+  /** The paragraph's text when every change is rejected; empty when it is new. */
   before_text: string;
+  /**
+   * The text when every change is accepted; empty when nothing of the paragraph
+   * stays. When its break is deleted, its text joins the next paragraph, and
+   * this is the text of the two together; `revisions` then has a
+   * `DELETION` with an empty text for the break.
+   */
   after_text: string;
   revisions: RevisionEntry[];
   comments: RevisionComment[];
@@ -216,36 +225,59 @@ function paragraphIsEntirelyInserted(p: Element): boolean {
   return hasContent;
 }
 
+/** Whether the paragraph's own mark is a tracked deletion or the source of a move: w:pPr > w:rPr > w:del / w:moveFrom. */
+function paragraphMarkIsRemoved(p: Element): boolean {
+  return directChildren(p, 'pPr').flatMap((pPr) => directChildren(pPr, 'rPr'))
+    .some((rPr) => directChildren(rPr, 'del').length > 0 || directChildren(rPr, 'moveFrom').length > 0);
+}
+
+/** The runs of a paragraph, text and math, that stay when its changes are accepted, those inside links and the like included. */
+function keptRuns(p: Element): Element[] {
+  return [W_NS, MATH_NS].flatMap((namespace) => ownedRevisionElements(p, 'r', namespace)).filter((run) => {
+    for (let cur = run.parentNode; cur && cur !== p; cur = cur.parentNode) {
+      if (isW(cur, 'del') || isW(cur, 'moveFrom')) return false;
+    }
+    return true;
+  });
+}
+
+/** The text of the paragraph's own content that stays when its changes are accepted. */
+function keptText(p: Element): string {
+  const copy = p.cloneNode(true) as Element;
+  for (const local of ['del', 'moveFrom']) {
+    for (const removed of Array.from(copy.getElementsByTagNameNS(W_NS, local))) removed.parentNode?.removeChild(removed);
+  }
+  return getParagraphText(copy);
+}
+
 /**
- * Check if a paragraph is entirely deleted (all content is inside w:del).
- * Such paragraphs have no "after" state — they were fully removed.
+ * Check if a paragraph is entirely deleted: it has something deleted or moved
+ * away, and nothing of its content stays. Such paragraphs have no "after" state.
+ *
+ * A deleted mark alone does not make a paragraph deleted. It removes only the
+ * break, so the content joins the next paragraph and stays. A redline deletes
+ * a paragraph that way too: it deletes the mark of the paragraph before, which
+ * stays, and the text of the one that goes.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+ * @see https://github.com/UseJunior/safe-docx/issues/2166
  */
 function paragraphIsEntirelyDeleted(p: Element): boolean {
-  // Check for paragraph-level deletion marker: w:pPr > w:rPr > w:del
-  for (let i = 0; i < p.childNodes.length; i++) {
-    const child = p.childNodes[i]!;
-    if (!isW(child, 'pPr')) continue;
-    for (let j = 0; j < child.childNodes.length; j++) {
-      if (!isW(child.childNodes[j]!, 'rPr')) continue;
-      for (let k = 0; k < child.childNodes[j]!.childNodes.length; k++) {
-        if (isW(child.childNodes[j]!.childNodes[k]!, 'del')) return true;
-      }
-    }
-  }
-  // Check if all content-bearing children are inside w:del
-  let hasContent = false;
-  for (let i = 0; i < p.childNodes.length; i++) {
-    const child = p.childNodes[i]!;
-    if (child.nodeType !== 1) continue;
-    const el = child as Element;
-    if (el.namespaceURI !== W_NS) continue;
-    const local = el.localName;
-    if (local === 'pPr' || local === 'bookmarkStart' || local === 'bookmarkEnd') continue;
-    if (local === 'del' || local === 'moveFrom') { hasContent = true; continue; }
-    // Any content outside del/moveFrom means not entirely deleted
-    if (local === 'r' || local === 'ins' || local === 'moveTo') return false;
-  }
-  return hasContent;
+  if (keptRuns(p).length > 0) return paragraphMarkIsRemoved(p) && keptText(p) === '';
+  return ['del', 'moveFrom'].some((local) => ownedRevisionElements(p, local).length > 0);
+}
+
+/**
+ * The deleted break that joins a paragraph that stays to another that stays.
+ * `undefined` where the break goes with a deleted paragraph after it, whose own
+ * record says so, and where no paragraph follows, so nothing can be joined.
+ */
+function deletedBreakBetweenKeptParagraphs(p: Element): Element | undefined {
+  const mark = directChildren(p, 'pPr').flatMap((pPr) => directChildren(pPr, 'rPr')).flatMap((rPr) => directChildren(rPr, 'del'))[0];
+  if (!mark || paragraphIsEntirelyDeleted(p)) return undefined;
+  let next = findFollowingSiblingParagraph(p);
+  while (next && paragraphMarkIsRemoved(next) && paragraphIsEntirelyDeleted(next)) next = findFollowingSiblingParagraph(next);
+  return next && !paragraphIsEntirelyDeleted(next) ? mark : undefined;
 }
 
 /**
@@ -269,9 +301,9 @@ function isOwnerElement(node: Node): boolean {
  * box's own block content, whose revisions are reported by its own records,
  * never a second time by the enclosing paragraph.
  */
-function ownedRevisionElements(p: Element, localName: string): Element[] {
+function ownedRevisionElements(p: Element, localName: string, namespace: string = W_NS): Element[] {
   const owned: Element[] = [];
-  const all = p.getElementsByTagNameNS(W_NS, localName);
+  const all = p.getElementsByTagNameNS(namespace, localName);
   for (let i = 0; i < all.length; i++) {
     const el = all[i]!;
     let cur: Node | null = el.parentNode;
@@ -574,6 +606,28 @@ function stampOf(el: Element): string {
   return el.getAttributeNS(STAMP_NS, STAMP_LOCAL) || '';
 }
 
+/** Stamp the first kept run of each paragraph whose mark goes, to find the paragraph that its content joins. */
+function stampJoinedRuns(doc: Document): void {
+  Array.from(doc.getElementsByTagNameNS(W_NS, 'p')).forEach((p, index) => {
+    if (paragraphMarkIsRemoved(p)) keptRuns(p)[0]?.setAttributeNS(STAMP_NS, `xr:${STAMP_LOCAL}`, `r${index}`);
+  });
+}
+
+/** The paragraph that each stamped run stands in, by the run's stamp. */
+function indexJoinedRuns(doc: Document): Map<string, Element> {
+  const index = new Map<string, Element>();
+  for (const namespace of [W_NS, MATH_NS]) {
+    for (const run of Array.from(doc.getElementsByTagNameNS(namespace, 'r'))) {
+      const stamp = stampOf(run);
+      if (!stamp) continue;
+      let cur = run.parentNode;
+      while (cur && !isW(cur, 'p')) cur = cur.parentNode;
+      if (cur) index.set(stamp, cur as Element);
+    }
+  }
+  return index;
+}
+
 function indexStamps(doc: Document): Map<string, Element> {
   const index = new Map<string, Element>();
   for (const local of STAMPED_LOCALS) {
@@ -648,6 +702,7 @@ export function extractRevisions(
     return { changes: [], total_changes: 0, has_more: false };
   }
   stampElements(source);
+  stampJoinedRuns(source);
 
   // Clone DOM twice and apply accept/reject
   const acceptedDoc = source.cloneNode(true) as Document;
@@ -655,12 +710,14 @@ export function extractRevisions(
   acceptChanges(acceptedDoc);
   rejectChanges(rejectedDoc);
   const acceptedStamps = indexStamps(acceptedDoc);
+  const joinedRuns = indexJoinedRuns(acceptedDoc);
   const rejectedStamps = indexStamps(rejectedDoc);
   const locate = (which: 'accepted' | 'rejected', key: ParagraphKey): Element | null => {
-    if (key.bookmarkId) {
-      return findParagraphByBookmarkId(which === 'accepted' ? acceptedDoc : rejectedDoc, key.bookmarkId);
-    }
-    return (which === 'accepted' ? acceptedStamps : rejectedStamps).get(key.stamp) ?? null;
+    // A bookmark inside deleted or inserted content can go although the paragraph stays.
+    const marked = key.bookmarkId
+      ? findParagraphByBookmarkId(which === 'accepted' ? acceptedDoc : rejectedDoc, key.bookmarkId)
+      : null;
+    return marked ?? (which === 'accepted' ? acceptedStamps : rejectedStamps).get(key.stamp) ?? null;
   };
   const keyOf = (p: Element): ParagraphKey => ({ bookmarkId: getParagraphBookmarkId(p), stamp: stampOf(p) });
   /** A row or cell's copy in a clone, by its own stamp. */
@@ -760,16 +817,22 @@ export function extractRevisions(
     if (isFullyDeleted) {
       afterText = ''; // Doesn't exist after
     } else {
-      const acceptedP = locate('accepted', key);
+      // Content whose own mark goes stands in the paragraph that it joins.
+      const joinedRun = paragraphMarkIsRemoved(p) ? keptRuns(p)[0] : undefined;
+      const acceptedP = joinedRun ? joinedRuns.get(stampOf(joinedRun)) : locate('accepted', key);
       afterText = acceptedP ? getParagraphText(acceptedP) : '';
     }
 
     // Collect revision entries
     const revisions = collectRevisionEntries(p);
+    // Two paragraphs can join without a change of text, when one is empty.
+    const deletedBreak = deletedBreakBetweenKeptParagraphs(p);
+    if (deletedBreak) revisions.push(makeEntry(deletedBreak, 'DELETION', ''));
 
-    // Skip structurally-empty paragraphs with only paragraph-level markers
-    // (e.g. empty inserted paragraphs from comparison engines with pPr/rPr/ins only)
-    if (revisions.length === 0 && beforeText === '' && afterText === '') return;
+    // Skip paragraphs with only paragraph-level markers that change no text:
+    // an empty inserted one from a comparison engine, or a kept one that
+    // carries the deleted mark for the paragraph after it.
+    if (revisions.length === 0 && beforeText === afterText) return;
 
     // Associate comments
     const paraComments = paraId ? commentsByParaId.get(paraId) ?? [] : [];

@@ -539,3 +539,59 @@ describe('extractRevisions — table-row revisions in wrapped and nested shapes'
     expect(result.changes[1]!.after_text).toBe('');
   });
 });
+
+/** @see https://github.com/UseJunior/safe-docx/issues/2166 */
+describe('extractRevisions — a paragraph whose mark is deleted', () => {
+  const run = (text: string) => `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`;
+  const del = (text: string) => `<w:del w:id="5" w:author="A"><w:r><w:delText xml:space="preserve">${text}</w:delText></w:r></w:del>`;
+  const ins = (text: string) => `<w:ins w:id="6" w:author="A">${run(text)}</w:ins>`;
+  const para = (contents: string) => `<w:p>${contents}</w:p>`;
+  /** A paragraph with a deleted mark: its break goes, its content does not. */
+  const markDeleted = (contents: string) => para(`<w:pPr><w:rPr><w:del w:id="9" w:author="A"/></w:rPr></w:pPr>${contents}`);
+  const cell = (contents: string) => `<w:tbl><w:tr><w:tc>${contents}</w:tc></w:tr></w:tbl>`;
+  const link = (contents: string) => `<w:hyperlink w:anchor="a">${contents}</w:hyperlink>`;
+  const COMMENT_MARK = '<w:r><w:commentReference w:id="1"/></w:r>';
+  const MATH = '<m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><m:r><m:t>x</m:t></m:r></m:oMath>';
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  const cases: Array<[string, string, Array<[string, string]>]> = [
+    ['a paragraph deleted in the middle', markDeleted(run('Kept.')) + para(del('Gone.')) + para(run('Last.')), [['Gone.', '']]],
+    ['a paragraph deleted at the end', markDeleted(run('Kept.')) + para(del('Gone.')), [['Gone.', '']]],
+    ['a paragraph deleted in a table cell', cell(markDeleted(run('Kept.')) + para(del('Gone.'))), [['Gone.', '']]],
+    ['several deleted in a row', markDeleted(run('Kept.')) + markDeleted(del('Gone 1.')) + para(del('Gone 2.')) + para(run('Last.')),
+      [['Gone 1.', ''], ['Gone 2.', '']]],
+    ['a kept paragraph with its own edit', markDeleted(run('Kept ') + del('old') + ins('new')) + para(del('Gone.')) + para(run('Last.')),
+      [['Kept old', 'Kept new'], ['Gone.', '']]],
+    ['a new paragraph before a deleted one', markDeleted(ins('New.')) + para(del('Gone.')), [['', 'New.'], ['Gone.', '']]],
+    ['a paragraph whose mark and content are both deleted', para(run('Kept.')) + markDeleted(del('Gone.')) + para(run('Last.')), [['Gone.', '']]],
+    ['the same with a comment mark left in it', markDeleted(del('Gone.') + COMMENT_MARK) + para(run('Last.')), [['Gone.', '']]],
+    ['kept words that stand in a link', markDeleted(link(run('Kept.'))) + para(del('Gone.')), [['Gone.', '']]],
+    ['kept words in a link beside deleted ones', para(link(run('Kept')) + del(' gone')), [['Kept gone', 'Kept']]],
+    ['two paragraphs joined into one', markDeleted(run('First.')) + para(run(' Second.')), [['First.', 'First. Second.']]],
+    ['a deleted mark before a table, where nothing can join', markDeleted(run('Kept.')) + cell(para(run('Cell'))), []],
+    ['a kept equation beside deleted words', markDeleted(MATH + del('Gone.')) + para(run('Last.')), [['Gone.', '']]],
+  ];
+
+  test.each(cases)('%s', (_, body, expected) => {
+    const xml = `<w:document xmlns:w="${W_NS}"><w:body>${body}</w:body></w:document>`;
+    // A session gives each paragraph a bookmark; a header or a note may have none.
+    for (const doc of [makeDoc(body), parseXml(xml)]) {
+      expect(extractRevisions(doc, []).changes.map((change) => [change.before_text, change.after_text])).toEqual(expected);
+    }
+  });
+
+  test.each([
+    ['another with words', para(run(' Second.')), 'First. Second.'],
+    ['an empty one, which leaves the text the same', para(''), 'First.'],
+    ['one that stays, across a deleted one', markDeleted(del('Gone.')) + para(run(' Last.')), 'First. Last.'],
+  ])('a deleted break that joins a kept paragraph to %s is a change', (_, next, joined) => {
+    const [change] = extractRevisions(makeDoc(markDeleted(run('First.')) + next), []).changes;
+    expect(change).toMatchObject({ before_text: 'First.', after_text: joined, revisions: [{ type: 'DELETION', text: '', author: 'A', id: '9' }] });
+  });
+
+  test('kept words are read although the session bookmark goes with the deleted ones', () => {
+    const inside = `<w:del w:id="5" w:author="A"><w:bookmarkStart w:id="7" w:name="_bk_1"/><w:r><w:delText>old</w:delText></w:r><w:bookmarkEnd w:id="7"/></w:del>`;
+    const doc = parseXml(`<w:document xmlns:w="${W_NS}"><w:body>${para(inside + run(' terms'))}</w:body></w:document>`);
+    expect(extractRevisions(doc, []).changes).toMatchObject([{ para_id: '_bk_1', before_text: 'old terms', after_text: ' terms' }]);
+  });
+});

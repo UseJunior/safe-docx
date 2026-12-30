@@ -17,6 +17,7 @@ import {
   createTrackedTempDir,
   openSession,
 } from '../testing/session-test-utils.js';
+import { makeMinimalDocx } from '../testing/docx_test_utils.js';
 import { type DocxSession } from '../session/manager.js';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -82,6 +83,18 @@ async function createRealTrackedChangesFixture(): Promise<string> {
 
 describe('extract_revisions tool', () => {
       registerCleanup();
+
+  /** @see https://github.com/UseJunior/safe-docx/issues/2166 */
+  test('lists only the paragraph that a comparison deleted, not the one before it', async () => {
+    const [original, revised] = await Promise.all([
+      makeMinimalDocx(['Kept one.', 'Gone two.', 'Last three.']), makeMinimalDocx(['Kept one.', 'Last three.'])]);
+    const redline = path.join(await createTrackedTempDir('extract-revisions-kept-paragraph-'), 'redline.docx');
+    await fs.writeFile(redline, (await compareDocuments(original, revised)).document);
+
+    const result = asExtractRevisionsSuccess(await extractRevisions_tool(createTestSessionManager(), { file_path: redline }));
+
+    expect(asChanges(result.changes).map(({ before_text, after_text }) => [before_text, after_text])).toEqual([['Gone two.', '']]);
+  });
 
   // ── Insertion + deletion extraction ──────────────────────────────
 

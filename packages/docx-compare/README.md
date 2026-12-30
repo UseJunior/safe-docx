@@ -501,7 +501,10 @@ needed.
 The publication checks always run. `revisionFidelity: true` adds a second,
 independent check of the final bytes: it reads each part of the published
 package and of both inputs and requires Accept All and Reject All of every
-part to match, using docx-core's revision-fidelity checker. A mismatch
+part to match, using docx-core's revision-fidelity checker. A difference
+that `unrepresentedChanges` names in full does not count: the quoted words of
+a header or footer, a link address, the named properties of a content
+control, or a footnote separator without words. Any other mismatch
 throws `REVISION_FIDELITY_VIOLATION` (`ComparisonProofFailure`) with side,
 part and location details. It costs one more read and projection of the
 three packages. The MCP `compare_documents` tool turns it on by default.

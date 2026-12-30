@@ -54,11 +54,28 @@
   resolved or opened again is now listed in `unrepresentedChanges` (scope
   `comment`, with the new field `resolved`) and in the warnings, because Word
   cannot track that; before, nothing said so. (#2150)
+- **Fix** — `compare_documents`, `--revision-fidelity` and `revisionFidelity`
+  no longer refuse a redline when the list of what it cannot show names every
+  difference. This covers a header or footer whose words the list quotes, the
+  properties of a content control, and a footnote separator that holds no
+  words. Anything the list does not name is still refused, such as a picture
+  in an added footer, a changed field or a changed data binding. For a content
+  control, the new field `contentControl.properties` and the warning say which
+  properties differ. A later section that shows a footer of its own now gets
+  its own entry, also when it reads like an earlier one. (#2160)
 - `insert_paragraph` and `DocxDocument.insertParagraph` no longer copy pending
   changes from the paragraph they take the formatting from. With tracking off,
   the new paragraph used to carry another author's deletion, move, insertion or
   formatting change, so Accept All could treat it as deleted. With tracking on,
   an insert beside a deleted or moved paragraph was refused. (#2065)
+- `extract_revisions` and `extractRevisions` no longer list a paragraph as
+  removed when it stays. A redline that deletes a paragraph can mark the end of
+  the one before it as deleted, and that one was then listed with an empty
+  `after_text`. An unchanged paragraph is now not listed, and one with an edit
+  of its own shows its new text. The same went wrong for kept words in a link
+  beside deleted text. Where two paragraphs are joined, `after_text` is the
+  text of the two together, and `revisions` has a `DELETION` with an empty text
+  for the break. (#2166)
 - A tracked `insert_paragraph` beside a paragraph whose mark holds an empty
   `w:rPr` works. It used to be refused with `REVISION_FIDELITY_VIOLATION`.
   (#2063)
@@ -71,6 +88,10 @@
   `REVISION_FIDELITY_VIOLATION`. Alignment tabs, page numbers and date parts
   are kept too; for these the edit went through and Reject All lost them.
   (#2064)
+- Emptying a paragraph that also holds a pending deletion keeps the paragraph,
+  with tracking on or off, as Word does. With tracking on, `replace_text` used
+  to refuse it with `REVISION_FIDELITY_VIOLATION`. Rejecting the pending
+  deletion still brings its text back. (#2140)
 
 ## 0.32.0
 
