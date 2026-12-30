@@ -49,6 +49,14 @@
   the new paragraph used to carry another author's deletion, move, insertion or
   formatting change, so Accept All could treat it as deleted. With tracking on,
   an insert beside a deleted or moved paragraph was refused. (#2065)
+- `extract_revisions` and `extractRevisions` no longer list a paragraph as
+  removed when it stays. A redline that deletes a paragraph can mark the end of
+  the one before it as deleted, and that one was then listed with an empty
+  `after_text`. An unchanged paragraph is now not listed, and one with an edit
+  of its own shows its new text. The same went wrong for kept words in a link
+  beside deleted text. Where two paragraphs are joined, `after_text` is the
+  text of the two together, and `revisions` has a `DELETION` with an empty text
+  for the break. (#2166)
 - A tracked `insert_paragraph` beside a paragraph whose mark holds an empty
   `w:rPr` works. It used to be refused with `REVISION_FIDELITY_VIOLATION`.
   (#2063)
