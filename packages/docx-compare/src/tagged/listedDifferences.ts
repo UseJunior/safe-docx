@@ -25,8 +25,8 @@ const isWord = (element: Element, name: string): boolean =>
 
 /** What the quoted words say, or what no reader sees. */
 const WORDS = new Set(['p', 'r', 't', 'tab', 'cr', 'noBreakHyphen', 'bookmarkStart', 'bookmarkEnd', 'proofErr', 'lastRenderedPageBreak']);
-/** What can hold or place words. */
-const HOLDERS = new Set(['tbl', 'tr', 'tc', 'sdt', 'sdtContent', 'fldChar', 'instrText', 'br', 'ptab', 'softHyphen']);
+/** What can hold words. */
+const HOLDERS = new Set(['tbl', 'tr', 'tc', 'sdt', 'sdtContent', 'fldChar', 'instrText']);
 /** Formatting and the properties of the holders; a control's are read for a data binding. */
 const PROPERTIES = new Set(['pPr', 'rPr', 'tblPr', 'tblPrEx', 'tblGrid', 'trPr', 'tcPr', 'sdtPr', 'sdtEndPr']);
 
@@ -46,6 +46,8 @@ export function storyContent(storyXml: string): StoryContent {
       if (element.getElementsByTagNameNS(OOXML.W_NS, 'dataBinding').length > 0) content = 'more';
       return;
     }
+    // A line break is in the quoted words; a page or column break is not.
+    if (inWord && name === 'br' && !element.getAttributeNS(OOXML.W_NS, 'type')) return;
     if (inWord && HOLDERS.has(name)) content = content === 'words' ? 'held' : content;
     else if (!inWord || !WORDS.has(name)) content = 'more';
     childElementsOf(element).forEach(visit);
