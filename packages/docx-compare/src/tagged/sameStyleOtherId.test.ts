@@ -179,6 +179,24 @@ describe('one style with different ids in the two documents', () => {
     expect(found.rejected['word/document.xml']).not.toContain('<Clause>An old remark.');
   });
 
+  test('text that already names an undefined id is not given the style that gets this id', async () => {
+    const document = (id: string) => build(styled('Clause', run(KEPT)), style('paragraph', id, 'Clause', '<w:rPr><w:b/></w:rPr>'));
+    const found = await compare(await document('OldClause'), await document('Clause'));
+    expect(found.rejected['word/document.xml']).not.toContain('<Clause>');
+    expect(found.accepted['word/document.xml']).toContain(`<Clause>${KEPT}`);
+    expect(found.changes).toContain('word/document.xml pPrChange');
+  });
+
+  test('a document that writes the namespace with another prefix follows the same rule', async () => {
+    const archive = await DocxArchive.load(await build(styled('Sisluet1', run(KEPT)) + styled('Sisluet1', run('Gone.')), style('paragraph', 'Sisluet1', 'toc 1')));
+    for (const path of ['word/document.xml', 'word/styles.xml']) {
+      archive.setFile(path, (await archive.getFile(path))!.replace(/<(\/?)w:/gu, '<$1x:').replaceAll(' w:', ' x:').replace('xmlns:w=', 'xmlns:x='));
+    }
+    const found = await compare(await archive.save(), await build(styled('TOC1', run(KEPT)), style('paragraph', 'TOC1', 'toc 1')));
+    expect(found.undefinedIds).toEqual([]);
+    expect(found.rejected['word/document.xml']).toContain('<toc 1>Gone.');
+  });
+
   // @conformance ECMA-376 edition 5, Part 1 § 17.9.23
   test('headers, footers, notes, comments and numbering levels follow the same rule', async () => {
     const story = (ids: Ids, words: string) => styled(ids.caption, run(`${words} `) + runIn(ids.link, 'kept link'));

@@ -1,6 +1,6 @@
-import { DocxArchive, parseXml } from '@usejunior/docx-core';
+import { XMLSerializer } from '@xmldom/xmldom';
+import { DocxArchive, OOXML, parseXml } from '@usejunior/docx-core';
 import { rethrowIfAborting } from '../errors.js';
-import { LazyArchiveXml } from './auxiliaryIdCollision.js';
 import { revisionStoryPartPaths } from './revisionMarkup.js';
 import { wChild } from './styleDefinitionRevisions.js';
 
@@ -10,9 +10,7 @@ import { wChild } from './styleDefinitionRevisions.js';
  * comparison does not read them, and the redline has the revised settings. A
  * glossary document has styles of its own.
  */
-const STYLE_REFERENCES = [
-  'w:pStyle', 'w:rStyle', 'w:tblStyle', 'w:basedOn', 'w:next', 'w:link', 'w:styleLink', 'w:numStyleLink',
-];
+const STYLE_REFERENCES = ['pStyle', 'rStyle', 'tblStyle', 'basedOn', 'next', 'link', 'styleLink', 'numStyleLink'];
 
 interface Style {
   id: string;
@@ -20,11 +18,11 @@ interface Style {
   name: string | undefined;
 }
 
-const readStyles = (xml: string): Style[] => Array.from(parseXml(xml).getElementsByTagName('w:style')).map((style) => {
-  const name = wChild(style, 'name')?.getAttribute('w:val');
+const readStyles = (xml: string): Style[] => Array.from(parseXml(xml).getElementsByTagNameNS(OOXML.W_NS, 'style')).map((style) => {
+  const name = wChild(style, 'name')?.getAttributeNS(OOXML.W_NS, 'val');
   return {
-    id: style.getAttribute('w:styleId') ?? '',
-    name: name ? `${style.getAttribute('w:type') || 'paragraph'} ${name}` : undefined,
+    id: style.getAttributeNS(OOXML.W_NS, 'styleId') ?? '',
+    name: name ? `${style.getAttributeNS(OOXML.W_NS, 'type') || 'paragraph'} ${name}` : undefined,
   };
 });
 
@@ -37,8 +35,9 @@ function indexBy(styles: readonly Style[], key: keyof Style): Map<string | undef
 
 /**
  * The new id of each original style that needs one. A style of both documents
- * gets the revised id. Another original style that has that id gives it up for
- * one that neither document uses.
+ * gets the revised id. Whatever has that id in the original gives it up for one
+ * that neither document defines: another style, or text that names an undefined
+ * style.
  */
 function styleIdChanges(original: readonly Style[], revised: readonly Style[]): Map<string, string> {
   const [originalIds, revisedIds] = [indexBy(original, 'id'), indexBy(revised, 'id')];
@@ -52,12 +51,27 @@ function styleIdChanges(original: readonly Style[], revised: readonly Style[]): 
     changes.set(style.id, partner.id);
   }
   for (const id of [...changes.values()]) {
-    if (!originalIds.has(id) || changes.has(id)) continue;
+    if (changes.has(id)) continue;
     let free = `${id}_original`;
     while (originalIds.has(free) || revisedIds.has(free)) free += '_';
     changes.set(id, free);
   }
   return changes;
+}
+
+/** Change the ids where a part defines or names a style, and return whether it does. */
+function applyStyleIds(part: Document, changes: ReadonlyMap<string, string>): boolean {
+  let hasChanged = false;
+  for (const [localName, attribute] of [['style', 'styleId'], ...STYLE_REFERENCES.map((name) => [name, 'val'])] as Array<[string, string]>) {
+    for (const element of Array.from(part.getElementsByTagNameNS(OOXML.W_NS, localName))) {
+      const id = element.getAttributeNodeNS(OOXML.W_NS, attribute);
+      const change = id && changes.get(id.value);
+      if (!change) continue;
+      id.value = change;
+      hasChanged = true;
+    }
+  }
+  return hasChanged;
 }
 
 /**
@@ -91,10 +105,8 @@ export async function withRevisedStyleIds(original: Buffer, revised: Buffer): Pr
     for (const path of new Set([stylesPath, numberingPath, ...await revisionStoryPartPaths(archive)])) {
       const xml = await archive.getFile(path);
       if (!xml) continue;
-      const part = new LazyArchiveXml(archive, path, xml);
-      part.applyAttributeMap(['w:style'], 'w:styleId', changes);
-      part.applyAttributeMap(STYLE_REFERENCES, 'w:val', changes);
-      part.flush();
+      const part = parseXml(xml);
+      if (applyStyleIds(part, changes)) archive.setFile(path, new XMLSerializer().serializeToString(part));
     }
     return await archive.save();
   } catch (error) {
