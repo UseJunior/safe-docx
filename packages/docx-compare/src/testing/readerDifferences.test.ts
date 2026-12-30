@@ -28,6 +28,12 @@ describe('differences between two readings of a document', () => {
     expect(readerDifferences([''], ['\u200b'])).not.toEqual(readerDifferences([''], ['\\u200b']));
   });
 
+  test('characters that share one half of their surrogate pair are told apart', () => {
+    const long = 'a'.repeat(200);
+    expect(readerDifferences(['x\u{10800}'], [`${long}\u{10000}`])).not.toEqual(readerDifferences(['x\u{10800}'], [`${long}\u{10400}`]));
+    expect(readerDifferences(['\u{10000}x'], [`\u{10001}${long}`])).not.toEqual(readerDifferences(['\u{10000}x'], [`\u{10002}${long}`]));
+  });
+
   test('two long texts that differ only near their end are told apart', () => {
     const long = 'word '.repeat(100);
     expect(readerDifferences([], [`${long}a`])).not.toEqual(readerDifferences([], [`${long}b`]));

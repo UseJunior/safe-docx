@@ -183,6 +183,10 @@
         },
         {
           "cause": "not traced",
+          "what": "Two invisible characters after that description."
+        },
+        {
+          "cause": "not traced",
           "what": "The other near-empty paragraphs are on the back page, where a text box is deleted."
         }
       ],
@@ -200,6 +204,10 @@
         {
           "cause": "LibreOffice",
           "what": "The address in the deleted text box comes back with an invisible character in front."
+        },
+        {
+          "cause": "not traced",
+          "what": "A second invisible character in that address."
         },
         {
           "cause": "not traced",
@@ -227,6 +235,10 @@
         },
         {
           "cause": "not traced",
+          "what": "Two invisible characters after that description."
+        },
+        {
+          "cause": "not traced",
           "what": "The other near-empty paragraphs are on the back page, where a text box is deleted."
         }
       ],
@@ -243,6 +255,10 @@
         {
           "cause": "LibreOffice",
           "what": "The address in the deleted text box comes back with an invisible character in front."
+        },
+        {
+          "cause": "not traced",
+          "what": "A second invisible character in that address."
         },
         {
           "cause": "not traced",
@@ -270,6 +286,10 @@
         },
         {
           "cause": "not traced",
+          "what": "Two invisible characters after that description."
+        },
+        {
+          "cause": "not traced",
           "what": "The other near-empty paragraphs are on the back page, where a text box is deleted."
         }
       ],
@@ -292,6 +312,10 @@
           "what": "The address in the deleted text box comes back with an invisible character in front."
         },
         {
+          "cause": "not traced",
+          "what": "A second invisible character in that address."
+        },
+        {
           "cause": "SafeDocx",
           "what": "The empty paragraph at the very end: the last paragraph mark is tracked as inserted, and no reader can remove it (#2098)."
         }
@@ -309,6 +333,10 @@
         {
           "cause": "LibreOffice",
           "what": "\"NHS England logo\" is the description of a deleted picture that an inserted picture replaces. It is read again."
+        },
+        {
+          "cause": "not traced",
+          "what": "Two invisible characters after that description."
         },
         {
           "cause": "not traced",
@@ -336,6 +364,10 @@
         {
           "cause": "LibreOffice",
           "what": "The address in the deleted text box comes back with an invisible character in front."
+        },
+        {
+          "cause": "not traced",
+          "what": "A second invisible character in that address."
         },
         {
           "cause": "not traced",

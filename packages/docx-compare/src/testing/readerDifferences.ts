@@ -56,6 +56,9 @@ function changedText(expected: string, read: string): string {
   while (start < shorter && expected[start] === read[start]) start++;
   let end = 0;
   while (end < shorter - start && expected.at(-1 - end) === read.at(-1 - end)) end++;
+  // Keep both halves of a character outside the basic plane together: half of one has no hash of its own.
+  if (/[\ud800-\udbff]/u.test(expected[start - 1] ?? '')) start--;
+  if (end > 0 && /[\udc00-\udfff]/u.test(expected[expected.length - end]!)) end--;
   const before = expected.slice(Math.max(0, start - CONTEXT), start);
   return `after ${quote(before)} (character ${start}): ${quote(expected.slice(start, expected.length - end))} is read as ${quote(read.slice(start, read.length - end))}`;
 }
