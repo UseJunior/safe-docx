@@ -56,6 +56,7 @@ import {
   setAsideParagraph,
   type SetAsideMarker,
 } from './wordSaveMarkers.js';
+import { declareNamedPrefixes, rememberNamedPrefixes } from './compatibilityAttributes.js';
 import { unusedPrivateAttributeNames } from './privateAttributeNames.js';
 import { paragraphMarkSignature, paragraphPropertySignature } from './paragraphPropertyParity.js';
 import { followingBlockKind, isRangeMarkBlock } from './trackChangesAcceptorAst.js';
@@ -270,7 +271,9 @@ export function createPreservePlan(
 
 /** Copy an input element, leaving out the save markers set aside with a paragraph around it. */
 function cloneElement(element: WmlElement): WmlElement {
-  return cloneWithoutSetAsideMarkers(element);
+  const copy = cloneWithoutSetAsideMarkers(element);
+  rememberNamedPrefixes(element, copy);
+  return copy;
 }
 
 function replaceElementChildren(target: WmlElement, children: readonly WmlElement[]): void {
@@ -3639,6 +3642,7 @@ export function serializeTaggedTreeWithMarkers(
       element.removeAttribute(formatFragmentAttribute);
     }
   }
+  declareNamedPrefixes(emitted);
   return {
     xml: new XMLSerializer().serializeToString(emitted),
     comparisonRevisionAttribute,

@@ -924,7 +924,13 @@ reader('LibreOffice note-bearing paragraph projections', () => {
         return { text: p.textContent, heading: p.localName === 'h', outline: p.getAttributeNS(T, 'outline-level'), style: auto?.getAttributeNS(S, 'parent-style-name') || styleId, suppressesNumbering: !!suppressesNumbering, listHeader: p.getAttributeNS(T, 'is-list-header') === 'true' };
       });
     };
-    expect(project(results[2]!)).toEqual(project(results[1]!));
+    // LibreOffice's Accept All keeps a wholly deleted paragraph, empty, when a
+    // footnote reference was deleted with it (#2115). Word's Accept All of this
+    // redline gives the revised paragraphs. State that one difference exactly,
+    // so that any other still fails, and so does a LibreOffice that is fixed.
+    const [first, ...rest] = project(results[1]!);
+    const leftover = { text: '', heading: true, outline: '1', style: rest[0]!.style, suppressesNumbering: false, listHeader: false };
+    expect(project(results[2]!)).toEqual([first, leftover, ...rest]);
     expect(project(results[3]!)).toEqual(project(results[0]!));
     // This single-level outline starts at one. Preserve its rule and restart
     // metadata before deriving ordinals from the measured reader heading order;
@@ -942,9 +948,9 @@ reader('LibreOffice note-bearing paragraph projections', () => {
       expect(rule.getAttributeNS(S, 'num-format')).toBe('1');
       expect(rule.getAttributeNS(T, 'start-value') || '1').toBe('1');
       const headings = Array.from(document.getElementsByTagNameNS(T, 'h'));
-      expect(headings).toHaveLength(2);
+      // The leftover paragraph above is a heading too, and takes a number.
+      expect(headings.map(heading => heading.textContent !== '')).toEqual(index === 2 ? [false, true, true] : [true, true]);
       for (const heading of headings) {
-        expect(heading.textContent).toBeTruthy();
         expect(heading.getAttributeNS(T, 'outline-level')).toBe('1');
         expect(heading.getAttributeNS(T, 'restart-numbering')).not.toBe('true');
         expect(heading.getAttributeNS(T, 'start-value')).toBeFalsy();
@@ -955,7 +961,7 @@ reader('LibreOffice note-bearing paragraph projections', () => {
       }
       return headings.findIndex(heading => heading.textContent?.startsWith(moving)) + 1;
     };
-    expect(results.map(outline)).toEqual([1, 2, 2, 1]);
+    expect(results.map(outline)).toEqual([1, 2, 3, 1]);
     expect(compareSourceProjectedFormattingFidelity(
       await (await DocxArchive.load(original)).getDocumentXml(),
       await (await DocxArchive.load(revised)).getDocumentXml(),
