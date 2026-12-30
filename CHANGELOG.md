@@ -2,6 +2,48 @@
 
 ## Unreleased
 
+## 0.32.1
+
+**Upgrade if you read the list of changes** from the MCP tool
+`extract_revisions` or the library function `extractRevisions`. The list can be
+wrong in 0.32.0 and in every earlier version we tested, back to 0.1.1. The
+documents and redlines themselves are right.
+
+- **A paragraph that stays could be listed as removed.** This happens in lists
+  of SafeDocx's own redlines, whenever a paragraph was deleted after one that
+  stays (since 0.21.2; in the libraries since 0.20.1), and in documents edited
+  in Word. (#2166)
+- **The first half of a split paragraph could be listed as new text.** This
+  needs changes tracked in Word or another editor. (#2170)
+- **Inserted words could be listed out of order** when another reviewer had
+  deleted some of them. This too needs changes tracked in Word or another
+  editor. (#2171)
+- **If your code reads the list:** a paragraph break that was added or removed
+  between two paragraphs that stay is now an `INSERTION` or a `DELETION` with an
+  empty text.
+- **Comparison gives a redline in more cases.** `compare_documents` no longer
+  refuses one when its list of what it cannot show names every difference.
+  (#2160)
+- **Accept or reject all changes in Word or in SafeDocx, not in LibreOffice**,
+  as before. LibreOffice reads fewer redlines wrongly now, but still some.
+  (#2116)
+
+- `extract_revisions` and `extractRevisions` no longer list a paragraph as
+  removed when it stays. A redline that deletes a paragraph can mark the end of
+  the one before it as deleted, and that one was then listed with an empty
+  `after_text`. An unchanged paragraph is now not listed, and one with an edit
+  of its own shows its new text. The same went wrong for kept words in a link
+  beside deleted text. Where two paragraphs are joined, `after_text` is the
+  text of the two together, and `revisions` has a `DELETION` with an empty text
+  for the break. (#2166)
+- `extract_revisions` and `extractRevisions` no longer list the first part of a
+  split paragraph as new text. `before_text` is now the text of the whole
+  paragraph, and `revisions` has an `INSERTION` with an empty text for the new
+  break. Old words in a link beside inserted ones are no longer listed as new
+  either. (#2170)
+- `extract_revisions` and `extractRevisions` give the text of an insertion in
+  the right order when somebody else deleted words in it. `A B C` with ` B`
+  deleted was listed as `A C B`. (#2171)
 - **Fix** — LibreOffice no longer loses a text box on Reject All where the
   redline replaces it with text. It dropped the deleted box, words included, if
   inserted text followed it in the paragraph and a paragraph break there was
@@ -95,22 +137,6 @@
   the new paragraph used to carry another author's deletion, move, insertion or
   formatting change, so Accept All could treat it as deleted. With tracking on,
   an insert beside a deleted or moved paragraph was refused. (#2065)
-- `extract_revisions` and `extractRevisions` no longer list a paragraph as
-  removed when it stays. A redline that deletes a paragraph can mark the end of
-  the one before it as deleted, and that one was then listed with an empty
-  `after_text`. An unchanged paragraph is now not listed, and one with an edit
-  of its own shows its new text. The same went wrong for kept words in a link
-  beside deleted text. Where two paragraphs are joined, `after_text` is the
-  text of the two together, and `revisions` has a `DELETION` with an empty text
-  for the break. (#2166)
-- `extract_revisions` and `extractRevisions` no longer list the first part of a
-  split paragraph as new text. `before_text` is now the text of the whole
-  paragraph, and `revisions` has an `INSERTION` with an empty text for the new
-  break. Old words in a link beside inserted ones are no longer listed as new
-  either. (#2170)
-- `extract_revisions` and `extractRevisions` give the text of an insertion in
-  the right order when somebody else deleted words in it. `A B C` with ` B`
-  deleted was listed as `A C B`. (#2171)
 - A tracked `insert_paragraph` beside a paragraph whose mark holds an empty
   `w:rPr` works. It used to be refused with `REVISION_FIDELITY_VIOLATION`.
   (#2063)
