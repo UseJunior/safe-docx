@@ -84,11 +84,39 @@ describe('extractRevisions', () => {
     const change = '<w:pPr><w:jc w:val="right"/><w:pPrChange w:id="2" w:author="A"><w:pPr/></w:pPrChange></w:pPr>';
     const read = (body: string) => extractRevisions(makeDoc(body), []).changes
       .map(({ before_text, after_text, revisions }) => [before_text, after_text, ...revisions.map(({ type }) => type)]);
-    expect(read(`<w:p>${mark}${kept}</w:p><w:p>${change}</w:p>`)).toEqual([['', '', 'FORMAT_CHANGE']]);
-    expect(read(`<w:p>${mark}${kept}</w:p><w:p/>`)).toEqual([]);
+    expect(read(`<w:p>${mark}${kept}</w:p><w:p>${change}</w:p>`)).toEqual([['', '', 'INSERTION', 'FORMAT_CHANGE']]);
     // No inserted break before it: the empty paragraph was there, and so were the words in the second case.
     expect(read(`<w:p>${kept}</w:p><w:p>${change}</w:p>`)).toEqual([['', '', 'FORMAT_CHANGE']]);
     expect(read(`<w:p>${mark}</w:p><w:p>${change}${kept}</w:p>`)).toEqual([['Kept', 'Kept', 'FORMAT_CHANGE']]);
+  });
+
+  // Nothing in an empty new last paragraph is tracked: the inserted break that opens it is the one revision there is.
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
+  test('should list an empty new last paragraph by the inserted break that opens it (#2116)', () => {
+    const p = (id: number | undefined, content = '') =>
+      `<w:p>${id ? `<w:pPr><w:rPr><w:ins w:id="${id}" w:author="A"/></w:rPr></w:pPr>` : ''}${content}</w:p>`;
+    const kept = '<w:r><w:t>Kept</w:t></w:r>';
+    const inserted = (id: number, text: string) => `<w:ins w:id="${id}" w:author="A"><w:r>${text && `<w:t>${text}</w:t>`}</w:r></w:ins>`;
+    const read = (body: string) => extractRevisions(makeDoc(body), []).changes
+      .map(({ before_text, after_text, revisions }) => [before_text, after_text, ...revisions.map(({ type, id }) => `${type} ${id}`)]);
+    const table = '<w:tbl><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>';
+    const blank = (id: number) => ['', '', `INSERTION ${id}`];
+
+    expect(read(p(1, kept) + p(undefined))).toEqual([blank(1)]);
+    expect(read(p(1, kept) + p(2) + p(undefined))).toEqual([blank(1), blank(2)]);
+    expect(read(p(1, kept) + p(undefined) + table)).toEqual([blank(1)]);
+    expect(read(`<w:tbl><w:tr><w:tc>${p(1, kept)}${p(undefined)}</w:tc></w:tr></w:tbl>`)).toEqual([blank(1)]);
+    expect(read(p(1, kept) + p(2, inserted(3, 'New')) + p(undefined))).toEqual([['', 'New', 'INSERTION 3'], blank(2)]);
+    // After an empty paragraph, too.
+    expect(read(p(undefined, kept) + p(1) + p(undefined))).toEqual([blank(1)]);
+
+    // A paragraph with an insertion of its own gets no second one.
+    expect(read(p(1, kept) + p(undefined, inserted(2, '')))).toEqual([blank(2)]);
+    expect(read(p(1, kept) + p(undefined, inserted(2, 'New')))).toEqual([['', 'New', 'INSERTION 2']]);
+    // Here the inserted paragraph carries its own break, and the empty one after it was there before.
+    expect(read(p(undefined, kept) + p(1, inserted(2, 'New')) + p(undefined))).toEqual([['', 'New', 'INSERTION 2']]);
+    // A split paragraph: the text after the breaks was there before.
+    expect(read(p(1, kept) + p(2) + p(undefined, kept))).toEqual([['', 'Kept']]);
   });
 
   test('should extract insertions with before/after text', async () => {

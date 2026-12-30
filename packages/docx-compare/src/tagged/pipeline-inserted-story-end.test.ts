@@ -6,9 +6,9 @@
  * All left an empty paragraph in both. Before a table only LibreOffice did.
  *
  * SafeDocx's own Reject All does remove an inserted last mark, so it hides the
- * fault. These tests therefore read each redline through `asWord`, which takes
- * the revision off every last mark first: the paragraph then stays, as it does
- * in Word. They also check the marks themselves.
+ * fault. These tests therefore read each redline through `asWord`, which first
+ * takes an insertion, deletion or move off every last mark: the paragraph then
+ * stays, as it does in Word. They also check the marks themselves.
  *
  * @see https://github.com/UseJunior/safe-docx/issues/2116
  */
@@ -43,7 +43,10 @@ const children = (element: Element, name?: string) => Array.from(element.childNo
 const markRevisions = (paragraph: Element) => children(paragraph, 'w:pPr').flatMap((node) => children(node, 'w:rPr'))
   .flatMap((node) => children(node)).filter((node) => /^w:(ins|del|moveFrom|moveTo)$/u.test(node.tagName));
 
-/** The redline as Word resolves it: a revision on the last mark of a story has no effect. */
+/**
+ * The redline without the inserted, deleted and moved marks of each story's
+ * last paragraph. A `w:rPrChange` on such a mark stays, for the resolver.
+ */
 function asWord(xml: string): string {
   const document = parseXml(xml);
   for (const paragraph of Array.from(document.getElementsByTagName('w:p'))) {
@@ -293,8 +296,13 @@ describe('what else reads the redline', () => {
       expect(extractRevisions(parseXml(xml), []).changes.map((change) => [change.before_text, change.after_text]), content)
         .toEqual([['', 'New link']]);
     }
-    const blank = extractRevisions(parseXml(await redline(kept, kept + p('', jc('right')))), []).changes;
-    expect(blank.map((change) => [change.before_text, change.after_text])).toEqual([['', '']]);
+    for (const [properties, types] of [['', ['INSERTION']], [jc('right'), ['INSERTION', 'FORMAT_CHANGE']]] as const) {
+      const xml = await redline(kept, kept + p('', properties));
+      const [blank, ...others] = extractRevisions(parseXml(xml), []).changes;
+      expect(others).toEqual([]);
+      expect([blank!.before_text, blank!.after_text, ...blank!.revisions.map(({ type }) => type)]).toEqual(['', '', ...types]);
+      expect(blank!.revisions[0]!.id).toBe(parseXml(xml).getElementsByTagName('w:ins')[0]!.getAttribute('w:id'));
+    }
   });
 
   test('looks for the end of a story once, not at every paragraph', async () => {

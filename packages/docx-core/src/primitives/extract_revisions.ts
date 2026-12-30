@@ -185,10 +185,9 @@ const CONTENT_WRAPPER_TYPES = new Map<string, RevisionType>([
   ['moveTo', 'MOVE_TO'],
 ]);
 
-/** True iff the paragraph's mark is a tracked insertion: w:pPr > w:rPr > w:ins. */
-function hasInsertedMark(p: Element): boolean {
-  return directChildren(p, 'pPr').some((pPr) =>
-    directChildren(pPr, 'rPr').some((rPr) => directChildren(rPr, 'ins').length > 0));
+/** The tracked insertion of the paragraph's mark: w:pPr > w:rPr > w:ins. */
+function insertedMark(p: Element): Element | undefined {
+  return directChildren(p, 'pPr').flatMap((pPr) => directChildren(pPr, 'rPr')).flatMap((rPr) => directChildren(rPr, 'ins'))[0];
 }
 
 /** Inline elements that only hold content. Most take no revision of their own, so an inserted one is one whose content is. */
@@ -222,40 +221,39 @@ function precedingParagraph(p: Element): Element | undefined {
 /**
  * Check if a paragraph is entirely inserted: its mark is, or all its content.
  * Such paragraphs have no "before" state — they didn't exist before the edit.
- * An empty one without an inserted mark is new when the break before it is:
- * so a new last paragraph stands, whose own mark cannot be tracked. Its
- * `w:pPrChange` gives the words before it their own properties back on Reject
- * All, and is no change of those words.
- *
- * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
- * @see https://github.com/UseJunior/safe-docx/issues/2116
  */
 function paragraphIsEntirelyInserted(p: Element): boolean {
-  if (hasInsertedMark(p)) return true;
-  if (!holdsOnlyInsertedContent(p)) return false;
-  if (contentPieces(p).length > 0) return true;
-  const before = precedingParagraph(p);
-  return !!before && hasInsertedMark(before);
+  return !!insertedMark(p) || (holdsOnlyInsertedContent(p) && contentPieces(p).length > 0);
 }
 
 /**
- * The paragraph that holds the text of `p` after Reject All, when `p` has text
- * of its own, its mark is inserted, and all that follows up to the first mark
- * that stays is inserted. The last mark of a story cannot be removed, so
- * paragraphs inserted there are tracked by the break before them, which stands
- * on a paragraph that is not inserted itself. In a split paragraph the text
- * after the break is not inserted, and the split's own reading applies.
+ * The new paragraphs after `p`, when `p` was there before and the inserted
+ * breaks from its own on open them. The last mark of a story cannot be
+ * removed, so paragraphs inserted there are tracked by the break before each,
+ * and Reject All leaves the text of `p` in the last of them. That one's
+ * `w:pPrChange` gives `p` its own properties back, and is no change of its words.
+ *
+ * None in a split paragraph, where the text after the break is not inserted,
+ * and none after an inserted paragraph that carries its own break.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.20
  * @see https://github.com/UseJunior/safe-docx/issues/2116
  */
-function paragraphJoinedOnReject(p: Element): Element | undefined {
-  if (!hasInsertedMark(p) || holdsOnlyInsertedContent(p)) return undefined;
-  for (let next = findFollowingSiblingParagraph(p); next; next = findFollowingSiblingParagraph(next)) {
-    if (!holdsOnlyInsertedContent(next)) return undefined;
-    if (!hasInsertedMark(next)) return next;
+function paragraphsOpenedByInsertedBreaks(p: Element): Element[] {
+  if (!insertedMark(p)) return [];
+  if (holdsOnlyInsertedContent(p)) {
+    if (contentPieces(p).length > 0) return [];
+    // An empty paragraph after another inserted break is not the first of them.
+    const before = precedingParagraph(p);
+    if (before && insertedMark(before)) return [];
   }
-  return undefined;
+  const opened: Element[] = [];
+  for (let next = findFollowingSiblingParagraph(p); next; next = findFollowingSiblingParagraph(next)) {
+    if (!holdsOnlyInsertedContent(next)) return [];
+    opened.push(next);
+    if (!insertedMark(next)) return opened;
+  }
+  return [];
 }
 
 /**
@@ -776,8 +774,15 @@ export function extractRevisions(
     });
   };
 
+  /** For each new paragraph that an inserted break before it opens, that break. */
+  const openingBreaks = new Map<Element, Element>();
+
   const visitParagraph = (p: Element): void => {
-    if (!paragraphHasRevisions(p)) return;
+    // Paragraphs are visited in document order, so before those that they open.
+    const opened = paragraphsOpenedByInsertedBreaks(p);
+    opened.forEach((next, index) => openingBreaks.set(next, insertedMark(opened[index - 1] ?? p)!));
+    const openingBreak = openingBreaks.get(p);
+    if (!openingBreak && !paragraphHasRevisions(p)) return;
 
     const key = keyOf(p);
     const paraId = key.bookmarkId;
@@ -785,12 +790,13 @@ export function extractRevisions(
     // Detect entirely-inserted/deleted paragraphs to avoid stale bookmark lookups.
     // When rejectChanges() removes an inserted paragraph, it relocates bookmarks
     // to adjacent paragraphs, which would give the wrong before_text.
-    const isFullyInserted = paragraphIsEntirelyInserted(p);
+    const isFullyInserted = !!openingBreak || paragraphIsEntirelyInserted(p);
     const isFullyDeleted = paragraphIsEntirelyDeleted(p);
 
     // Look up before_text in rejected clone by bookmark
     let beforeText: string;
-    const joined = paragraphJoinedOnReject(p);
+    // An unchanged paragraph's text stands in the last paragraph opened after it.
+    const joined = holdsOnlyInsertedContent(p) ? undefined : opened.at(-1);
     if (joined) {
       const rejectedP = locate('rejected', keyOf(joined));
       beforeText = rejectedP ? getParagraphText(rejectedP) : '';
@@ -812,6 +818,10 @@ export function extractRevisions(
 
     // Collect revision entries
     const revisions = collectRevisionEntries(p);
+    // Nothing in an empty new paragraph may be inserted but the break before it.
+    if (openingBreak && !revisions.some(({ type }) => type === 'INSERTION' || type === 'MOVE_TO')) {
+      revisions.unshift(makeEntry(openingBreak, 'INSERTION', ''));
+    }
 
     // Skip structurally-empty paragraphs with only paragraph-level markers
     // (e.g. empty inserted paragraphs from comparison engines with pPr/rPr/ins only)
