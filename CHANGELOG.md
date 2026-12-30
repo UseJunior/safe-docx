@@ -61,6 +61,10 @@
   `REVISION_FIDELITY_VIOLATION`. Alignment tabs, page numbers and date parts
   are kept too; for these the edit went through and Reject All lost them.
   (#2064)
+- Emptying a paragraph that also holds a pending deletion keeps the paragraph,
+  with tracking on or off, as Word does. With tracking on, `replace_text` used
+  to refuse it with `REVISION_FIDELITY_VIOLATION`. Rejecting the pending
+  deletion still brings its text back. (#2140)
 
 ## 0.32.0
 

@@ -3516,6 +3516,31 @@ describe('replaceParagraphTextRange — blanking a paragraph that carries a book
   });
 });
 
+describe('replaceParagraphTextRange — blanking a paragraph that holds a deletion (#2140)', () => {
+  const before = '<w:p><w:r><w:t>BEFORE</w:t></w:r></w:p>';
+  const context = () => createRevisionContext({ author: 'Editor', date: '2026-01-01T00:00:00Z', idState: createRevisionIdState(20) });
+  const acceptedTexts = (doc: Document) => {
+    acceptChanges(doc);
+    return Array.from(doc.getElementsByTagNameNS(W_NS, W.p)).map((p) => getParagraphText(p));
+  };
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  test.each([true, false])('a deletion that was pending before the edit keeps the paragraph, tracked %s', (tracked) => {
+    const doc = makeDoc(`${before}<w:p><w:r><w:t>GONE</w:t></w:r><w:del w:id="5" w:author="Editor" w:date="2025-01-01T00:00:00Z"><w:r><w:delText>earlier</w:delText></w:r></w:del></w:p>`);
+    replaceParagraphTextRange(paragraphAt(doc, 1), 0, 4, '', tracked ? context() : undefined);
+    expect(acceptedTexts(doc)).toEqual(['BEFORE', '']);
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.15
+  test('deletions of the same edit do not keep it', () => {
+    const doc = makeDoc(`${before}<w:p><w:r><w:t>GONE</w:t></w:r></w:p>`);
+    const ctx = context();
+    replaceParagraphTextRange(paragraphAt(doc, 1), 0, 2, '', ctx);
+    replaceParagraphTextRange(paragraphAt(doc, 1), 0, 2, '', ctx);
+    expect(acceptedTexts(doc)).toEqual(['BEFORE']);
+  });
+});
+
 describe('formatTrackedInsertionTextRange (#1225)', () => {
     const REVIEWER = 'w:author="Reviewer" w:date="2026-01-01T00:00:00Z"';
   const ctx = () => createRevisionContext({ author: 'AI', date: '2026-02-01T00:00:00Z', idState: createRevisionIdState(500) });
