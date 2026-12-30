@@ -7,7 +7,7 @@
  * @see https://github.com/UseJunior/safe-docx/issues/2116
  */
 
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { DocxArchive, OOXML } from '@usejunior/docx-core';
 import { buildDocxWithAncillaryParts, completeField } from '@usejunior/docx-core/testing';
 import { compareDocuments } from '../index.js';
@@ -192,6 +192,16 @@ describe("Word's _GoBack bookmark", () => {
     archive.setFile('word/header99.xml', `<w:hdr xmlns:w="${W_NS}"><w:p>${GO_BACK}`);
     const { original } = await prepareInputs(await archive.save(), await build(FIRST, { header: EMPTY }));
     expect((await storiesOf(original)).join('')).not.toContain(GO_BACK_BOOKMARK);
+  });
+
+  test('is left out without a parser message for a part that the document does not have', async () => {
+    const message = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await prepareInputs(await build(FIRST + p(GO_BACK)), await build(FIRST + EMPTY));
+      expect(message.mock.calls).toEqual([]);
+    } finally {
+      message.mockRestore();
+    }
   });
 
   test('leaves main relationships that are not XML for the comparison to report', async () => {

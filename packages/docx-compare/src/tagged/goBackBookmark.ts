@@ -62,7 +62,8 @@ async function storyPaths(archive: DocxArchive): Promise<string[]> {
 
 async function anyPartRefersToGoBack(archive: DocxArchive, stories: readonly string[]): Promise<boolean> {
   for (const path of [...stories.flatMap((story) => [story, relationshipsPartPath(story)]), 'docProps/custom.xml']) {
-    const part = parsed(await archive.getFile(path) ?? '');
+    const xml = await archive.getFile(path);
+    const part = xml ? parsed(xml) : undefined;
     if (part && refersToGoBack(part)) return true;
   }
   return false;
