@@ -267,6 +267,7 @@ contentControl?: UnrepresentedContentControlChange | undefined
 drawing?: UnrepresentedDrawingChange | undefined
 formatting?: { projection: "reject"; partPath: string; outputPartPath?: string; textBoxIndex?: number; paragraphIndex: number; properties: string[]; } | undefined
 kind: UnrepresentedChangeKind
+linkAddresses?: Array<{ text: string; original: string; revised: string; }> | undefined
 noteSeparator?: UnrepresentedNoteSeparatorChange | undefined
 numbering?: UnrepresentedNumberingChange | undefined
 picture?: UnrepresentedPictureChange | undefined
@@ -276,6 +277,7 @@ sectionIndex: number
 setting?: UnrepresentedSettingChange | undefined
 style?: UnrepresentedStyleChange | undefined
 table?: UnrepresentedTableChange | undefined
+wording?: { original: string; revised: string; } | undefined
 ```
 
 ## `UnrepresentedChangeKind` (type)

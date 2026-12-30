@@ -26,6 +26,7 @@ import { describe, expect, test } from 'vitest';
 import { DocxArchive, DocxDocument, OOXML, parseXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '../testing/ooxml-fixtures.js';
 import { extractRoundTripComparisonText } from '../fieldComparisonSemantics.js';
+import { compareDocuments } from '../index.js';
 import { compareDocumentsAtomizer, type TaggedCompareResult } from './pipeline.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 import { compareSourceProjectedFormattingFidelity } from './formattingFidelity.js';
@@ -367,19 +368,23 @@ describe('formatting changes beside a field, content control or drawing in a hea
 });
 
 describe('scaffold changes beside formatting changes stay listed (#1392)', { timeout: LOAD_SENSITIVE_TIMEOUT_MS }, () => {
-  const listedCases: ReadonlyArray<{ name: string; original: string; revised: string }> = [
+  // `tracked`: compared since #2124, and right on both sides.
+  const listedCases: ReadonlyArray<{ name: string; original: string; revised: string; tracked?: boolean }> = [
     {
       name: 'a field instruction changed together with its formatting',
+      tracked: true,
       original: paragraph(text('Page ') + pageField()),
       revised: paragraph(text('Page ', BOLD) + pageField(BOLD, ' NUMPAGES ')),
     },
     {
       name: 'a field added beside bolded text',
+      tracked: true,
       original: paragraph(text('Page ') + vmlShape),
       revised: paragraph(text('Page ', BOLD) + vmlShape + pageField()),
     },
     {
       name: 'a content control removed beside bolded text',
+      tracked: true,
       original: paragraph(contentControl('Acme') + text(' Inc')),
       revised: paragraph(text('Acme') + text(' Inc', BOLD)),
     },
@@ -394,7 +399,7 @@ describe('scaffold changes beside formatting changes stay listed (#1392)', { tim
     // @conformance ECMA-376 edition 5, Part 1 § 17.13.5.29
     // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
     test(
-      `lists ${listedCase.name} instead of claiming it as a formatting revision`,
+      `${listedCase.tracked ? 'tracks' : 'lists'} ${listedCase.name} instead of claiming it as a formatting revision`,
       async () => {
         const [original, revised] = await Promise.all([
             storyPackage('Body', () => listedCase.original),
@@ -402,7 +407,10 @@ describe('scaffold changes beside formatting changes stay listed (#1392)', { tim
               (kind === 'footer' && role === 'default' ? listedCase.revised : listedCase.original)),
           ]);
         const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
-        {
+        if (listedCase.tracked) {
+          await expectTrackedFormatting(original, revised, result);
+          await compareDocuments(original, revised, { ...COMPARE_OPTIONS, revisionFidelity: true });
+        } else {
           expect(result.unrepresentedChanges).toEqual([
             expect.objectContaining({ scope: 'footer', kind: 'changed', role: 'default' }),
           ]);

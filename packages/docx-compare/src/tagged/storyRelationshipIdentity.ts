@@ -39,6 +39,8 @@ export interface ResolvedStory {
   semantic: string;
   /** Each reference attribute with its resolution, in document order. */
   references: string;
+  /** `semantic` as an element tree. */
+  root: Element;
 }
 
 /** Reads a story part through its relationships; returns `undefined` when a reference resolves to nothing usable. */
@@ -151,7 +153,7 @@ export function createResolvedStoryReader(): ResolvedStoryReader {
         references.push(`{${element.namespaceURI ?? ''}}${element.localName}|{${attribute.namespaceURI}}${attribute.localName}|${target}`);
       }
     }
-    return { semantic: canonicalNode(semantic), references: references.join('\n') };
+    return { semantic: canonicalNode(semantic), references: references.join('\n'), root: semantic };
   };
   return resolvedStory;
 }

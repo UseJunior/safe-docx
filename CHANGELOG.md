@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Fix** — a redline no longer misses a wording change in a header or footer
+  because something else there differs too, such as a picture's internal
+  number, how a field is stored or a link's address. The redline showed only
+  the new text, and Reject All did not bring back the old one. 0.30.0 and
+  0.31.0 have this problem. Where the words still cannot be tracked, the
+  `header` or `footer` entry in `unrepresentedChanges` now gives both texts in
+  `wording`, and the warning quotes them. If only a link's address changed,
+  `linkAddresses` gives both addresses, and `compare_documents` and
+  `revisionFidelity` no longer refuse the redline for it. (#2124)
 - **Breaking change** — `@usejunior/safe-docx`, `@usejunior/docx-mcp`,
   `@usejunior/docx-markdoc` and the desktop bundle now require Node.js 20.16
   or later. They declared Node 18 or 20.0, but the comparison code they use

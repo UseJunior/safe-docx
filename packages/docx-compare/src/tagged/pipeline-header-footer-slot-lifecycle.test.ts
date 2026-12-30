@@ -573,7 +573,8 @@ describe('header/footer attached to or dropped from a surviving section (#1394)'
       packageWith(paragraph('Body'), '', []),
     ]);
     const result = await compareDocumentsAtomizer(original, revised, COMPARE_OPTIONS);
-    expect(result.unrepresentedChanges).toEqual([{ scope: 'header', kind: 'removed', sectionIndex: 0, role: 'default' }]);
+    expect(result.unrepresentedChanges).toEqual([{ scope: 'header', kind: 'removed', sectionIndex: 0, role: 'default',
+      wording: { original: 'Bound', revised: '' } }]);
   });
 
   // @conformance ECMA-376 edition 5, Part 1 § 17.10.5

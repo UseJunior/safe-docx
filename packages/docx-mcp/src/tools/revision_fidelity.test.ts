@@ -61,14 +61,29 @@ test('publishes the tracked copy that passed the check, after two runs of the ed
   } finally { await manager.clearAllSessions(); await fs.rm(dir,{recursive:true,force:true}); }
 });
 
+const FOOTER_RELATIONSHIP = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer';
+
+/** No tracked change records a row's `w:tblPrEx`, so the footer stays untracked and its old words are lost. */
 test('preserves structured guard diagnostics and creates no output file', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(),'fidelity-compare-'));
   const manager = new SessionManager();
   try {
-    const fixtures = fileURLToPath(new URL('../../../../tests/test_documents/redline/', import.meta.url));
-    const original = path.join(fixtures, 'ILPA-Model-Limited-Partnership-Agreement-WOF_v2.docx');
-    const revised = path.join(fixtures, 'ILPA-Model-Limited-Parnership-Agreement-Deal-By-Deal_v1.docx');
+    const original = path.join(dir, 'original.docx');
+    const revised = path.join(dir, 'revised.docx');
     const output = path.join(dir, 'out.docx');
+    const withFooter = (width: number, text: string) => buildDocxWithAncillaryParts({
+      bodyXml: '<w:p><w:r><w:t>Body.</w:t></w:r></w:p>',
+      sectPrXml: '<w:sectPr><w:footerReference w:type="default" r:id="rIdFooter"/></w:sectPr>',
+      relationships: [{ id: 'rIdFooter', type: FOOTER_RELATIONSHIP, target: 'footer1.xml' }],
+      parts: [{
+        path: 'word/footer1.xml',
+        contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml',
+        xml: '<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:tbl><w:tblPr/><w:tblGrid><w:gridCol/></w:tblGrid>'
+          + `<w:tr><w:tblPrEx><w:tblW w:w="${width}" w:type="dxa"/></w:tblPrEx><w:tc><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/></w:ftr>`,
+      }],
+    });
+    await fs.writeFile(original, await withFooter(4000, 'Old footer'));
+    await fs.writeFile(revised, await withFooter(5000, 'New footer'));
     const response = await compareDocuments_tool(manager,{
       original_file_path: original, revised_file_path: revised, save_to_local_path: output,
     });
@@ -80,6 +95,23 @@ test('preserves structured guard diagnostics and creates no output file', async 
       ]),
     });
     await expect(fs.stat(output)).rejects.toMatchObject({code:'ENOENT'});
+  } finally { await manager.clearAllSessions(); await fs.rm(dir,{recursive:true,force:true}); }
+});
+
+/** The check refused this pair because its footers were left untracked (#2124). */
+test('compares two public fund agreements whose footers differ in more than text', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(),'fidelity-ilpa-'));
+  const manager = new SessionManager();
+  try {
+    const fixtures = fileURLToPath(new URL('../../../../tests/test_documents/redline/', import.meta.url));
+    const output = path.join(dir, 'out.docx');
+    const response = await compareDocuments_tool(manager,{
+      original_file_path: path.join(fixtures, 'ILPA-Model-Limited-Partnership-Agreement-WOF_v2.docx'),
+      revised_file_path: path.join(fixtures, 'ILPA-Model-Limited-Parnership-Agreement-Deal-By-Deal_v1.docx'),
+      save_to_local_path: output,
+    });
+    expect(response).toMatchObject({ success: true });
+    expect((await fs.stat(output)).size).toBeGreaterThan(0);
   } finally { await manager.clearAllSessions(); await fs.rm(dir,{recursive:true,force:true}); }
 }, 180_000);
 

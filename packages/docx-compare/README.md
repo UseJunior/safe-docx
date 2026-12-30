@@ -92,6 +92,12 @@ redline omits real differences: each entry names the scope (`section`,
 section, and the redline carries the revised side's version of that content
 untracked.
 
+A `header` or `footer` entry says what is left unmarked there. `wording` has
+the original and the revised text when the redline does not track the words.
+`linkAddresses` has the old and the new address of each link whose text is the
+same. An entry with neither means the words are right after Accept All and
+Reject All, and something else differs, such as formatting or a picture.
+
 Replies to comments: when the revised document no longer has a reply, but
 still has the comment that started the thread, the redline keeps the reply
 next to that comment and lists it with scope `comment`. Accept All keeps it too. A changed reply is
