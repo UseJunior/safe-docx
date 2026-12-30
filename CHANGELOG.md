@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- A comparison shows a comment as unchanged when only its number, paragraph
+  ids, style ids, relationship ids or division into runs differ. Before, one
+  new comment near the top of a draft made every later comment appear as
+  deleted and added again. A comment with another text, author, date or
+  initials is still a changed comment, and so is a reply that now answers
+  another comment. A comment whose picture was replaced under the same id is now
+  shown as changed; before, the old picture was lost. A comment that was
+  resolved or opened again is now listed in `unrepresentedChanges` (scope
+  `comment`, with the new field `resolved`) and in the warnings, because Word
+  cannot track that; before, nothing said so. (#2150)
+- `insert_paragraph` and `DocxDocument.insertParagraph` no longer copy pending
+  changes from the paragraph they take the formatting from. With tracking off,
+  the new paragraph used to carry another author's deletion, move, insertion or
+  formatting change, so Accept All could treat it as deleted. With tracking on,
+  an insert beside a deleted or moved paragraph was refused. (#2065)
+- A tracked `insert_paragraph` beside a paragraph whose mark holds an empty
+  `w:rPr` works. It used to be refused with `REVISION_FIDELITY_VIOLATION`.
+  (#2063)
 - Comparison no longer joins a paragraph to the next on Reject All when only the
   saved earlier formatting of its mark (`w:rPrChange`) says the mark was
   inserted. Word keeps two paragraphs, and `docx-core` already did. (#2142)

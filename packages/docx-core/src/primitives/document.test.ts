@@ -112,6 +112,30 @@ test('the canonical index matches direct lookup and belongs to one document', as
   expect(cell).not.toBe(index.get('_bk_cell'));
 });
 
+describe('DocxDocument.insertParagraph beside pending numbering changes', () => {
+  /** @see https://github.com/UseJunior/safe-docx/issues/2065 */
+  test.each([false, true])('copies the numbering, not the changes recorded in it, tracked %s', (tracked) => {
+    const by = 'w:author="Other" w:date="2026-01-01T00:00:00Z"';
+    const { document, paragraphIds } = createIndexedDocument(
+      `<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/><w:numberingChange w:id="7" ${by} w:original="1."/><w:ins w:id="8" ${by}/></w:numPr></w:pPr>`
+      + '<w:r><w:t>Beside</w:t></w:r></w:p>',
+    );
+    const names = (id: string) => {
+      const pPr = getDirectChildrenByName(paragraphById(document, id), W.pPr)[0]!;
+      return Array.from(getDirectChildrenByName(pPr, 'numPr')[0]!.children, (element) => element.localName);
+    };
+    const revisionContext = tracked ? createRevisionContext({ author: 'Editor', idState: createRevisionIdState(20) }) : undefined;
+
+    const { newParagraphId } = document.insertParagraph(
+      { positionalAnchorNodeId: paragraphIds[0]!, relativePosition: 'AFTER', newText: 'New' },
+      revisionContext,
+    );
+
+    expect(names(newParagraphId)).toEqual(['ilvl', 'numId']);
+    expect(names(paragraphIds[0]!)).toEqual(['ilvl', 'numId', 'numberingChange', 'ins']);
+  });
+});
+
 describe('DocxDocument.insertParagraph tracked-change emission', () => {
   test('emits paragraph-mark and run-level insertion revisions for tracked AFTER insertion', async () => {
     let document: DocxDocument;
