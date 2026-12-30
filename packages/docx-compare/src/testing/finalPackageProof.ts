@@ -46,6 +46,7 @@ import { renameBookmarkTargetsInXml } from '../tagged/bookmarkProjectionCompatib
 import { resolveEffectiveStoryBindings } from '../tagged/effectiveStoryBindings.js';
 import { alignEvenAndOddHeaders } from '../tagged/evenAndOddHeadersAlignment.js';
 import { settingsXmlFromParts } from '../tagged/settingsPart.js';
+import { withRevisedStyleIds } from '../tagged/sharedStyleIds.js';
 import { normalizeVolatilePagerefCachesForComparison } from '../fieldComparisonSemantics.js';
 import {
   acceptAllChanges,
@@ -310,8 +311,10 @@ export async function finalPackageProofFailures(
   const acceptors = options.acceptors ?? ['comparison', 'core'];
   const failures: FinalPackageProofFailure[] = [];
   // The redline carries w:evenAndOddHeaders on when either input has it on
-  // (#1665), so each projection is held to its source read under that switch.
-  const aligned = await alignEvenAndOddHeaders(Buffer.from(original), Buffer.from(revised));
+  // (#1665) and one id for each style (#2156), so each projection is held to
+  // its source read the same way.
+  const aligned = await alignEvenAndOddHeaders(
+    await withRevisedStyleIds(Buffer.from(original), Buffer.from(revised)), Buffer.from(revised));
   const [source, intended, result] = await Promise.all([
     readRevisionFidelityParts(aligned.original),
     readRevisionFidelityParts(aligned.revised),
