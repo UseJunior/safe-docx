@@ -1,6 +1,6 @@
 /**
- * A header or footer change the redline cannot carry (a resized logo, a
- * resized plain shape) is listed in `unrepresentedChanges` and carried as the
+ * A header or footer change the redline cannot carry (the properties of a
+ * content control, for example) is listed in `unrepresentedChanges` and carried as the
  * revised part. Another header or footer slot's change is still compared and
  * tracked. The post-splice package projection check holds every page of the
  * redline to the original after Reject All, except a page showing a listed
