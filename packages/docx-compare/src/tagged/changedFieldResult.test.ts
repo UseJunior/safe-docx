@@ -254,8 +254,8 @@ describe('a field is not replaced whole', () => {
     expect(shape(xml)).toBe(`Clause {${code.trim()}|[-9-][+10+]} applies.`);
   });
 
-  test('when the result of a cross-reference holds a page number, and only that changes', async () => {
-    const outer = (number: string) => clause(fieldOver(REF, completeField(' PAGE ', number)));
+  test.each([' PAGE ', 'PAGE'])('when the result of a cross-reference holds a page number, and only that changes: "%s"', async (code) => {
+    const outer = (number: string) => clause(fieldOver(REF, completeField(code, number)));
     const { xml } = await compare(outer('9'), outer('10'));
     expect(shape(xml)).toBe(`Clause {${REF.trim()}|{PAGE|[-9-][+10+]}} applies.`);
   });
