@@ -11,6 +11,9 @@ import { describe, expect, test } from 'vitest';
 import { DocxArchive, parseXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml } from '@usejunior/docx-core/testing';
 import { compareDocuments } from '../index.js';
+import type { RevisionAttributionRange } from '../compare-types.js';
+import { resolveTaggedRevisionAttributions } from './taggedTreeSerializer.js';
+import { buildTaggedTreePublication } from './taggedTreeShadow.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 
 const WP = 'http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing';
@@ -73,5 +76,27 @@ describe('a deleted anchored drawing beside inserted text', () => {
     const xml = await compared(p(text('Before.')) + before, p(text('Before.')) + after);
     const order = parts(xml);
     expect(order[0]).not.toBe('ins');
+  });
+
+  // Each operation covers the revisions from its first to its last, and two must not overlap.
+  test('does not move past the text of another operation', () => {
+    const document = (content: string) => `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${content}</w:body></w:document>`;
+    const named = (id: number, ...runs: string[]) =>
+      p(`<w:bookmarkStart w:id="${id}" w:name="_bk_${id}"/>`, ...runs, `<w:bookmarkEnd w:id="${id}"/>`);
+    const range = (operationId: string, side: 'original' | 'revised', id: number, start: number, end: number): RevisionAttributionRange =>
+      ({ operationId, side, startParagraphId: `_bk_${id}`, start, endParagraphId: `_bk_${id}`, end });
+    const kept = text('These words stay in both documents.');
+    const { xml, operationProvenanceAttribute } = buildTaggedTreePublication({
+      originalXml: document(named(1, anchored(named(2, text('Box text.'))), kept)),
+      revisedXml: document(named(1, text('Alpha '), text('Beta '), kept)),
+      author: 'Comparison',
+      date: new Date('2026-01-02T03:04:05Z'),
+      detectMoves: false,
+      revisionGrouping: 'token-minimal',
+      revisionAttributionRanges: [range('first', 'original', 2, 0, 9), range('first', 'revised', 1, 0, 5), range('second', 'revised', 1, 6, 10)],
+    });
+    expect(parts(xml).filter((part) => !part.startsWith('bookmark'))).toEqual(['ins', 'del*', 'ins', 'r']);
+    const { attributions } = resolveTaggedRevisionAttributions(xml, ['first', 'second'], operationProvenanceAttribute);
+    expect(attributions.map(({ operationId }) => operationId)).toEqual(['first', 'second']);
   });
 });

@@ -2606,13 +2606,19 @@ function insertSectionBoundaryParagraphs(root: WmlElement): void {
  * LibreOffice drops the drawing on Reject All when inserted text follows it in
  * the paragraph and a paragraph break there is inserted too, and a text box
  * takes its words along. Nothing that stays stands between the two, so Accept
- * All and Reject All give the same content in either order.
+ * All and Reject All give the same content in either order. The drawing does not
+ * pass the text of another operation: an operation is found by its first and
+ * last revision, and two must not overlap.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.18
  * @see https://github.com/UseJunior/safe-docx/issues/2116
  */
-function placeDeletedDrawingsBehindInsertedText(root: WmlElement, comparisonRevisionAttribute: string): void {
+function placeDeletedDrawingsBehindInsertedText(
+  root: WmlElement,
+  comparisonRevisionAttribute: string,
+  operationProvenanceAttribute: string,
+): void {
   const isOwn = (node: WmlElement | undefined, kind: 'ins' | 'del'): node is WmlElement =>
     node?.namespaceURI === W_NS && node.localName === kind && node.hasAttribute(comparisonRevisionAttribute);
   const holdsOnlyAnchoredDrawings = (deletion: WmlElement): boolean => childElements(deletion).every((run) =>
@@ -2633,8 +2639,12 @@ function placeDeletedDrawingsBehindInsertedText(root: WmlElement, comparisonRevi
       while (sibling && sibling.nodeType !== 1) sibling = sibling.nextSibling;
       return (sibling as WmlElement | null) ?? undefined;
     };
+    const operation = deletion.getAttribute(operationProvenanceAttribute);
     let last: WmlElement | undefined;
-    for (let node = next(deletion); isOwn(node, 'ins') && holdsText(node); node = next(node)) last = node;
+    for (let node = next(deletion); isOwn(node, 'ins') && holdsText(node); node = next(node)) {
+      if (node.getAttribute(operationProvenanceAttribute) !== operation) break;
+      last = node;
+    }
     if (last) last.parentNode!.insertBefore(deletion, last.nextSibling);
   }
 }
@@ -3967,7 +3977,7 @@ export function serializeTaggedTreeWithMarkers(
       operationProvenanceAttribute,
     });
   }
-  placeDeletedDrawingsBehindInsertedText(emitted, comparisonRevisionAttribute);
+  placeDeletedDrawingsBehindInsertedText(emitted, comparisonRevisionAttribute, operationProvenanceAttribute);
   for (const [paragraph, markers] of setAside) placeSetAsideMarkers(paragraph, markers);
   if (!options.retainComparisonRevisionMarkers) {
     for (const element of [emitted, ...Array.from(emitted.getElementsByTagName('*'))]) {
