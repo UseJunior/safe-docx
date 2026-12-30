@@ -98,6 +98,9 @@ describe('deleteParagraphs (#2138)', () => {
     ['the start of a permission', p(permission('Start') + r('One')) + p(r('Kept') + permission('End')), [0], 0],
     ['the end of a permission, last in the body', p(permission('Start') + r('Kept')) + p(r('One') + permission('End')), [1], 0],
     ['the end of a comment range, last in the body', p('<w:commentRangeStart w:id="3"/>' + r('Kept')) + p(r('One') + '<w:commentRangeEnd w:id="3"/>'), [1], 0],
+    ['a bookmark that ends between the paragraphs', p(start + r('One')) + end + p(r('Kept')), [0], 1],
+    ['a comment range in the last paragraph', p(r('Kept')) + p('<w:commentRangeStart w:id="3"/>' + r('One') + '<w:commentRangeEnd w:id="3"/>'), [1], 0],
+    ['a proofing mark', p('<w:proofErr w:type="spellStart"/>' + r('One') + '<w:proofErr w:type="spellEnd"/>') + p(r('Kept')), [0], 0],
     ["another author's pending changes", p(`${r('One')}<w:ins w:id="50" w:author="B">${r('Two')}</w:ins><w:del w:id="51" w:author="B"><w:r><w:delText>Three</w:delText></w:r></w:del>`) + p(r('Kept')), [0], 0],
   ])('%s: the same as Accept All, in any order', async (_name, body, targets, bookmarks) => {
     const { doc, ids } = await load(body);
@@ -112,6 +115,8 @@ describe('deleteParagraphs (#2138)', () => {
     }
     expect(names(tracked)).toHaveLength(bookmarks);
     expect(reading(tracked)).not.toContain('</w:tbl><w:tbl>');
+    expect(reading(tracked)).not.toContain('proofErr');
+    if (bookmarks) expect(reading(tracked).indexOf('w:name="span"')).toBeLessThan(reading(tracked).indexOf('<w:bookmarkEnd w:id="900"'));
     for (const kind of ['Start', 'End']) {
       expect(all(tracked, `commentRange${kind}`)).toHaveLength(all(tracked, 'commentRangeStart').length);
       expect(all(tracked, `perm${kind}`)).toHaveLength(all(tracked, 'permStart').length);
@@ -127,6 +132,26 @@ describe('deleteParagraphs (#2138)', () => {
     expect(names(doc)).toHaveLength(0);
   });
 
+  test.each([
+    ['a permission', p(permission('Start') + r('One') + permission('End')) + p(r('Kept'))],
+    ['a comment range', p('<w:commentRangeStart w:id="3"/>' + r('One') + '<w:commentRangeEnd w:id="3"/><w:r><w:commentReference w:id="3"/></w:r>') + p(r('Kept'))],
+  ])('%s in a deleted paragraph goes with it', async (_name, body) => {
+    const { doc, ids } = await load(body);
+    doc.deleteParagraph({ targetParagraphId: ids[0]! });
+    expect(reading(doc)).not.toMatch(/perm(?:Start|End)|comment/u);
+  });
+
+  // @conformance ECMA-376 edition 5, Part 1 § 17.13.6.2
+  test.each([
+    ['starts in a content control', p(`${r('One')}<w:sdt><w:sdtPr/><w:sdtContent>${start}${r('Two')}</w:sdtContent></w:sdt>`) + p(r('Kept') + end), 0],
+    ['ends in a content control', p(start + r('Kept')) + p(`<w:sdt><w:sdtPr/><w:sdtContent>${r('Two')}${end}</w:sdtContent></w:sdt>`) + p(r('Also')), 1],
+  ])('an untracked deletion keeps a bookmark that %s and reaches kept text', async (_name, body, target) => {
+    const { doc, ids } = await load(body);
+    doc.deleteParagraph({ targetParagraphId: ids[target]! });
+    expect(names(doc)).toHaveLength(1);
+    expect(reading(doc).indexOf('w:name="span"')).toBeLessThan(reading(doc).indexOf('<w:bookmarkEnd w:id="900"'));
+  });
+
   test('when every paragraph goes, the one that stays is reported and keeps its id', async () => {
     const { doc, ids } = await load(p(r('One')) + p(r('Two')));
     expect(doc.deleteParagraphs({ targetParagraphIds: ids })).toEqual(['removed', 'emptied']);
@@ -134,14 +159,17 @@ describe('deleteParagraphs (#2138)', () => {
     expect(doc.deleteParagraphs({ targetParagraphIds: [] })).toEqual([]);
   });
 
-  test('two single deletions give the same with and without a fork in between', async () => {
+  test('two single deletions give the same with and without a fork, or a save and load, in between', async () => {
     const { doc, ids } = await load(p(start + r('One')) + p(r('Two') + end) + p(r('Kept')));
     const straight = doc.fork();
     straight.deleteParagraph({ targetParagraphId: ids[0]! });
     const forked = straight.fork();
     straight.deleteParagraph({ targetParagraphId: ids[1]! });
-    forked.deleteParagraph({ targetParagraphId: ids[1]! });
-    expect(reading(forked)).toBe(reading(straight));
+    const reloaded = await DocxDocument.load((await forked.toBuffer({ cleanBookmarks: false })).buffer);
+    for (const other of [forked, reloaded]) {
+      other.deleteParagraph({ targetParagraphId: ids[1]! });
+      expect(reading(other)).toBe(reading(straight));
+    }
   });
 
   test('a refused paragraph leaves the others as they were', async () => {
@@ -149,6 +177,10 @@ describe('deleteParagraphs (#2138)', () => {
     const before = reading(doc);
     expect(() => doc.deleteParagraphs({ targetParagraphIds: [ids[0]!, 'missing'] })).toThrow('Paragraph not found: missing');
     expect(reading(doc)).toBe(before);
+    const field = await load(p(r('One')) + p(`<w:fldSimple w:instr="PAGE">${r('1')}</w:fldSimple>`) + p(r('Kept')));
+    const unchanged = reading(field.doc);
+    expect(() => field.doc.deleteParagraphs({ targetParagraphIds: field.ids.slice(0, 2) })).toThrow('w:fldSimple that cannot be deleted');
+    expect(reading(field.doc)).toBe(unchanged);
   });
 });
 

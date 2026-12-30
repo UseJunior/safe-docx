@@ -2467,8 +2467,6 @@ async function validateStoriesAgainstSource(
         const sourceParagraph = findParagraphByBookmarkId(storyDom, operation.id);
         if (!sourceParagraph) throw new Error('story source paragraph disappeared');
         assertStoryParagraphDeletionPreservesProtectedContent(sourceParagraph, operation.operationId);
-        // Alone on a copy first, so that a refusal names this operation.
-        await trial.fork().deleteParagraph({ part: { kind: 'headerFooter', partPath: story.partPath }, targetParagraphId: operation.id });
         deletions.add(story.partPath, operation.id);
       } else {
         const original = await trial.getStoryParagraphTextById(story.partPath, operation.id);
@@ -2513,7 +2511,11 @@ async function validateStoriesAgainstSource(
       throw new DocxMarkdocError('UNSUPPORTED_STORY_EDIT', `Operation ${operation.operationId} is unsafe in ${storyId}.`, { cause: (error as Error).message });
     }
   }
-  await deletions.apply(trial);
+  try {
+    await deletions.apply(trial);
+  } catch (error) {
+    throw new DocxMarkdocError('UNSUPPORTED_STORY_EDIT', 'The paragraph deletions are unsafe in a header or footer.', { cause: (error as Error).message });
+  }
   if (ir.operations.some((operation) => operationStory(operation))) {
     const trialZip = await DocxZip.load((await trial.toBuffer({ cleanBookmarks: false })).buffer);
     const editedPartPaths = new Set(ir.operations

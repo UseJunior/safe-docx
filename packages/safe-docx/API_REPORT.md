@@ -431,6 +431,9 @@ deleteFootnote(params: { noteId: number; }, ctx?: RevisionContext | undefined): 
 deleteParagraph(params: { targetParagraphId: string; } & { part: StoredPart; }, ctx?: RevisionContext | undefined): Promise<"removed" | "emptied">
 deleteParagraph(params: { targetParagraphId: string; } & { part: DocumentPart; }, ctx?: RevisionContext | undefined): "removed" | "emptied" | Promise<"removed" | "emptied">
 deleteParagraph(params: { targetParagraphId: string; } & { part?: BodyPart | undefined; }, ctx?: RevisionContext | undefined): "removed" | "emptied"
+deleteParagraphs(params: { targetParagraphIds: ReadonlyArray<string>; } & { part: StoredPart; }, ctx?: RevisionContext | undefined): Promise<Array<"removed" | "emptied">>
+deleteParagraphs(params: { targetParagraphIds: ReadonlyArray<string>; } & { part?: BodyPart | undefined; }, ctx?: RevisionContext | undefined): Array<"removed" | "emptied">
+deleteParagraphs(params: { targetParagraphIds: ReadonlyArray<string>; } & { part?: DocumentPart | undefined; }, ctx?: RevisionContext | undefined): Array<"removed" | "emptied"> | Promise<Array<"removed" | "emptied">>
 deleteStoryParagraph(partPath: string, paragraphId: string, ctx?: RevisionContext | undefined): Promise<"removed" | "emptied">
 deleteTableColumn(params: DeleteTableColumnParams, ctx?: RevisionContext | undefined): DeleteTableColumnResult
 deleteTableRow(params: DeleteTableRowParams, ctx?: RevisionContext | undefined): DeleteTableRowResult

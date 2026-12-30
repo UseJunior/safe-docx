@@ -84,8 +84,10 @@
   header or footer bookmark covers, or a paragraph together with a bookmarked
   one that has to stay. (#2138)
 - Accept All keeps a permission or a comment range whole when the last paragraph
-  that holds one of its ends goes. A comment on a deleted paragraph no longer
-  leaves the paragraph's bookmark behind. (#2138)
+  that holds one of its ends goes, and removes one that lies in a deleted
+  paragraph. A comment on a deleted paragraph no longer leaves the paragraph's
+  bookmark behind, and a bookmark that ends between two paragraphs no longer
+  comes out with its end before its start. (#2138)
 
 ## 0.32.0
 

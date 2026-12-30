@@ -10,6 +10,7 @@ import {
   type RevisionContext,
 } from '../revisions/emit.js';
 import { acceptChanges } from './accept_changes.js';
+import { PARTNER, isRangeMarker, rangeKey } from './bookmark_rescue.js';
 import { buildParagraphIndex } from './paragraph-index.js';
 import { containersWithContent, removeEmptiedContainers } from './emptied_hyperlinks.js';
 import { RANGE_MARKUP_BLOCK_SIBLING_LOCALS, canSafelyRemoveEmptyParagraph } from './paragraph_structure.js';
@@ -1003,7 +1004,8 @@ export function deleteWholeParagraphs(paragraphs: readonly Element[], ctx?: Revi
   if (!doc) return [];
   if (doc.nodeType !== 9) throw new Error('The paragraph is not in a document.');
 
-  // Untracked: a private context, whose ids no one sees, marks what the filter then accepts.
+  for (const p of paragraphs) keepSpanningMarkers(p);
+  // A private context, whose ids no one sees, marks what the filter then accepts.
   const own = createRevisionContext({ author: UNTRACKED_DELETION, date: null });
   // A change that was pending in a paragraph goes with the paragraph.
   const pending = new Set(paragraphs.filter((p) => trackParagraphDeletion(p, own) === 'removed')
@@ -1013,7 +1015,24 @@ export function deleteWholeParagraphs(paragraphs: readonly Element[], ctx?: Revi
   return paragraphs.map((p) => p.parentNode ? 'emptied' : 'removed');
 }
 
-const UNTRACKED_DELETION = 'safedocx:untracked-deletion';
+/** No document has this author: XML cannot hold the character. */
+const UNTRACKED_DELETION = '\0untracked deletion';
+
+/**
+ * Accept All drops a bookmark when one end is inside deleted content, such as
+ * a content control. An end whose partner is outside the paragraph is moved
+ * next to that content, so the bookmark survives in the text that is left.
+ */
+function keepSpanningMarkers(p: Element): void {
+  const markers = Array.from(p.getElementsByTagNameNS(OOXML.W_NS, '*')).filter(isRangeMarker);
+  for (const marker of markers) {
+    if (marker.parentNode === p) continue;
+    if (markers.some((other) => other.localName === PARTNER.get(marker.localName) && rangeKey(other) === rangeKey(marker))) continue;
+    let content: Node = marker;
+    while (content.parentNode !== p) content = content.parentNode!;
+    p.insertBefore(marker, content);
+  }
+}
 
 /** Throws for content that would not go with the paragraph: Accept All would move its empty shell into the next one. */
 function assertDeletableParagraph(p: Element): void {

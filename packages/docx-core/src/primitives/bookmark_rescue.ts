@@ -14,15 +14,17 @@ function isW(node: Node | null, localName: string): node is Element {
 }
 
 /** Ranges written as a start and an end marker with the same id; each family numbers its own. */
-const FAMILIES = [['bookmarkStart', 'bookmarkEnd'], ['permStart', 'permEnd'], ['commentRangeStart', 'commentRangeEnd']] as const;
-const PARTNER = new Map<string, string>(FAMILIES.flatMap(([start, end]) => [[start, end], [end, start]]));
+const FAMILIES = [['bookmarkStart', 'bookmarkEnd'], ['permStart', 'permEnd'], ['commentRangeStart', 'commentRangeEnd'],
+  ['moveFromRangeStart', 'moveFromRangeEnd'], ['moveToRangeStart', 'moveToRangeEnd']] as const;
+/** The other end's element name, by element name. */
+export const PARTNER = new Map<string, string>(FAMILIES.flatMap(([start, end]) => [[start, end], [end, start]]));
 
-function isRangeMarker(node: Node): node is Element {
+export function isRangeMarker(node: Node): node is Element {
   return node.nodeType === 1 && (node as Element).namespaceURI === W_NS && PARTNER.has((node as Element).localName);
 }
 
 /** The family and id of a range marker. */
-function rangeKey(marker: Element): string | null {
+export function rangeKey(marker: Element): string | null {
   const id = marker.getAttributeNS(W_NS, 'id') ?? marker.getAttribute('w:id');
   return id ? `${marker.localName.replace(/(Start|End)$/, '')}:${id}` : null;
 }
