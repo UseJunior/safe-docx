@@ -38,18 +38,30 @@ const PROPERTIES = new Set(['pPr', 'rPr', 'tblPr', 'tblPrEx', 'tblGrid', 'trPr',
  */
 export type StoryContent = 'words' | 'held' | 'more';
 
+/** Stands for the default formatting, which text has without naming a style. */
+const DEFAULT_STYLE = '';
+
 /** The styles of a styles part that hide text, themselves or through the style they are based on. */
 export function hidingStyles(stylesXml: string | null): Set<string> {
   const hiding = new Set<string>();
   if (!stylesXml) return hiding;
-  const styles = Array.from(parseXml(stylesXml).getElementsByTagNameNS(OOXML.W_NS, 'style')).map((style) => ({
-    id: style.getAttributeNS(OOXML.W_NS, 'styleId') ?? '',
-    basedOn: childElementsOf(style).find((child) => isWord(child, 'basedOn'))?.getAttributeNS(OOXML.W_NS, 'val') ?? '',
+  const document = parseXml(stylesXml);
+  if (Array.from(document.getElementsByTagNameNS(OOXML.W_NS, 'docDefaults')).some((defaults) => hidesText(defaults, hiding))) {
+    hiding.add(DEFAULT_STYLE);
+  }
+  const styles = Array.from(document.getElementsByTagNameNS(OOXML.W_NS, 'style')).map((style) => ({
+    id: style.getAttributeNS(OOXML.W_NS, 'styleId'),
+    basedOn: childElementsOf(style).find((child) => isWord(child, 'basedOn'))?.getAttributeNS(OOXML.W_NS, 'val'),
+    isDefault: style.hasAttributeNS(OOXML.W_NS, 'default'),
     hides: style.getElementsByTagNameNS(OOXML.W_NS, 'vanish').length > 0,
   }));
   for (let size = -1; size !== hiding.size;) {
     size = hiding.size;
-    for (const { id, basedOn, hides } of styles) if (hides || hiding.has(basedOn)) hiding.add(id);
+    for (const { id, basedOn, isDefault, hides } of styles) {
+      if (!hides && !(basedOn && hiding.has(basedOn))) continue;
+      if (id) hiding.add(id);
+      if (isDefault) hiding.add(DEFAULT_STYLE);
+    }
   }
   return hiding;
 }
@@ -62,7 +74,7 @@ function hidesText(properties: Element, styles: ReadonlySet<string>): boolean {
 }
 
 export function storyContent(storyXml: string, stylesThatHide: ReadonlySet<string> = new Set()): StoryContent {
-  let content: StoryContent = 'words';
+  let content: StoryContent = stylesThatHide.has(DEFAULT_STYLE) ? 'more' : 'words';
   const visit = (element: Element): void => {
     const name = element.localName;
     const inWord = element.namespaceURI === OOXML.W_NS;

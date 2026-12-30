@@ -56,7 +56,7 @@ describe('a header or footer whose words are listed (#2160)', () => {
   const stamp = paragraph(run('STAMP/1'));
   const history = true;
 
-  // @conformance ECMA-376 edition 5, Part 1 § 17.10.5
+  // @conformance ECMA-376 edition 5, Part 1 § 17.10.2
   test('an added even-page footer is given with its words', async () => {
     const result = await checked(
       await sections({ default: plain, history }), await sections({ default: plain, even: stamp, history }));
@@ -96,6 +96,25 @@ describe('a header or footer whose words are listed (#2160)', () => {
     const styled = (style: string): string =>
       `<w:ftr xmlns:w="${W_NS}"><w:p><w:r><w:rPr><w:rStyle w:val="${style}"/></w:rPr><w:t>Internal</w:t></w:r></w:p></w:ftr>`;
     expect(['Hidden', 'Child', 'Shown'].map((style) => storyContent(styled(style), styles))).toEqual(['more', 'more', 'words']);
+  });
+
+  test.each([
+    ['the default style', '<w:style w:styleId="Normal" w:default="1"><w:rPr><w:vanish/></w:rPr></w:style>'],
+    ['the document defaults', '<w:docDefaults><w:rPrDefault><w:rPr><w:vanish/></w:rPr></w:rPrDefault></w:docDefaults>'],
+  ])('words without a style of their own are hidden by %s', (_, definitions) => {
+    const styles = hidingStyles(`<w:styles xmlns:w="${W_NS}">${definitions}</w:styles>`);
+    expect(storyContent(`<w:ftr xmlns:w="${W_NS}">${plain}</w:ftr>`, styles)).toBe('more');
+  });
+
+  test('a footer whose words a style now hides is not named, wherever the package keeps its styles', async () => {
+    const hidden = `<w:p>${run('Final ')}<w:r><w:rPr><w:rStyle w:val="Hidden"/></w:rPr><w:t>Internal</w:t></w:r></w:p>`;
+    const [original, redline] = await Promise.all([
+      DocxArchive.load(await sections({ default: paragraph(run('Draft Internal')) })), DocxArchive.load(await sections({ default: hidden }))]);
+    expect((await describeUntrackedStoryWording(original, redline, redline, [])).namedStorySlots).toHaveLength(1);
+    redline.setFile('word/custom/styles-alt.xml', `<w:styles xmlns:w="${W_NS}"><w:style w:type="character" w:styleId="Hidden"><w:rPr><w:vanish/></w:rPr></w:style></w:styles>`);
+    redline.setFile('word/_rels/document.xml.rels', (await redline.getFile('word/_rels/document.xml.rels'))!.replace('</Relationships>',
+      `<Relationship Id="rIdStyles" Type="${R_NS}/styles" Target="custom/styles-alt.xml"/></Relationships>`));
+    expect((await describeUntrackedStoryWording(original, redline, redline, [])).namedStorySlots).toEqual([]);
   });
 
   describe('what two texts name', () => {

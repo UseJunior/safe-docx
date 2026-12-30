@@ -27,6 +27,7 @@ import {
 import { differsOnlyInWords, hidingStyles, storyContent, storySlotKey, type StoryContent } from './listedDifferences.js';
 import { readSettingsXml } from './settingsPart.js';
 import { owningRelationshipsPath } from './storyRelationshipIdentity.js';
+import { stylesPartPath } from './styleDefinitionRevisions.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -71,7 +72,8 @@ interface StoryView {
 
 async function storyView(archive: DocxArchive, project: (xml: string) => string): Promise<StoryView> {
   const cache = new Map<string, Promise<StoryWords>>();
-  const stylesThatHide = hidingStyles(await archive.getFile('word/styles.xml'));
+  const stylesPath = await stylesPartPath(archive);
+  const stylesThatHide = hidingStyles(stylesPath === undefined ? null : await archive.getFile(stylesPath));
   const read = async (partPath: string): Promise<StoryWords> => {
     const xml = await archive.getFile(partPath);
     if (xml === null) return NO_STORY;
