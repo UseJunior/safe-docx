@@ -31,6 +31,7 @@ import type { RevisionAttribution, RevisionGroupingPolicy } from '../compare-typ
 import { DEFAULT_COMPARE_REVISION_GROUPING } from '../compare-types.js';
 import { getChangedPropertyNames } from '../propertyNaming.js';
 import { collectMoveContentIssues, placeParagraphMarkRevisionMarker } from './revisionMarkup.js';
+import { isContentsPageNumber } from './tocPagerefCache.js';
 import { groupReadableSemanticRevisions } from './readableSemanticGrouping.js';
 import { isBlockContainer } from './blockContainer.js';
 import { holdsUnbalancedField } from './crossParagraphFields.js';
@@ -2960,7 +2961,7 @@ function operationsOfChanges(nodes: readonly TaggedNode[]): Set<string | undefin
  *
  * For a changed result alone, the field stays when a run at its edge also
  * holds text outside it, or when its changes do not all belong to one named
- * operation or all to none.
+ * operation or all to none. So does the page number of a contents entry.
  *
  * @conformance ECMA-376 edition 5, Part 1 § 17.16.18
  * @conformance ECMA-376 edition 5, Part 1 § 17.13.5.14
@@ -3060,6 +3061,7 @@ function emitAtomicChangedField(
   const onlyResultDiffers = oldInstruction === newInstruction && !controlsDiffer;
   let operation: string | undefined;
   if (onlyResultDiffers || dividedOtherwise) {
+    if (isContentsPageNumber(revised[0]!, newInstruction)) return undefined;
     const sides = [originals, revised];
     if (sides.some((runs) => runContent(runs[0]!)[0]?.localName !== WML.FLD_CHAR.localName ||
         runContent(runs.at(-1)!).at(-1)?.localName !== WML.FLD_CHAR.localName)) return undefined;

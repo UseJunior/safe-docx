@@ -9,24 +9,13 @@
 import { OOXML, parseXml } from '@usejunior/docx-core';
 import { XMLSerializer } from '@xmldom/xmldom';
 import {
-  isTocParagraphStyle,
+  isContentsEntry,
   pagerefComparisonIdentity,
 } from '../fieldComparisonSemantics.js';
 import { acceptAllChanges, rejectAllChanges } from './trackChangesAcceptorAst.js';
 
 const serializer = new XMLSerializer();
 const CACHE_SENTINEL = '__safe_docx_pageref_cache__';
-
-function paragraphStyleId(paragraph: Element): string | null {
-  const style = Array.from(
-    paragraph.getElementsByTagNameNS(OOXML.W_NS, 'pStyle'),
-  )[0];
-  return (
-    style?.getAttributeNS(OOXML.W_NS, 'val') ??
-    style?.getAttribute('w:val') ??
-    null
-  );
-}
 
 function hasTrackedInsertionOrDeletion(paragraph: Element): boolean {
   return (
@@ -175,6 +164,19 @@ function cacheInsensitiveFingerprint(paragraph: Element): string | undefined {
 }
 
 /**
+ * Whether a field is the page number of a contents entry. A new number there
+ * is tracked inside the field, never as a replaced field: the two whole fields
+ * can differ in more than the number, such as in how the code is divided into
+ * runs, and `suppressVolatileTocPagerefCacheRevisions` then keeps the change.
+ */
+export function isContentsPageNumber(fieldRun: Element, instruction: string): boolean {
+  if (pagerefComparisonIdentity(instruction) === undefined) return false;
+  let paragraph = fieldRun.parentNode as Element | null;
+  while (paragraph && paragraph.localName !== 'p') paragraph = paragraph.parentNode as Element | null;
+  return paragraph !== null && isContentsEntry(paragraph);
+}
+
+/**
  * Preserve the original cached page number when a tracked TOC paragraph's two
  * projections are otherwise structurally identical. The original cache is
  * deliberately retained because emitting the revised value without a tracked
@@ -190,7 +192,7 @@ export function suppressVolatileTocPagerefCacheRevisions(
 
   for (const paragraph of paragraphs) {
     if (
-      !isTocParagraphStyle(paragraphStyleId(paragraph)) ||
+      !isContentsEntry(paragraph) ||
       !hasTrackedInsertionOrDeletion(paragraph)
     ) {
       continue;

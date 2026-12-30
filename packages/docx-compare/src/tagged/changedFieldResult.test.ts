@@ -11,6 +11,7 @@ import { describe, expect, test } from 'vitest';
 import { DocxArchive, DocxDocument, OOXML, parseXml } from '@usejunior/docx-core';
 import { buildDocxFromBodyXml, completeField, fldChar, instrText, resultText } from '@usejunior/docx-core/testing';
 import { compareDocuments } from '../index.js';
+import { textBox } from '../testing/commentedDocuments.js';
 import { constructTaggedTree } from './taggedTreeConstruction.js';
 import { createPreservePlan, serializeTaggedTree } from './taggedTreeSerializer.js';
 import { buildTaggedTreePublication } from './taggedTreeShadow.js';
@@ -64,9 +65,9 @@ const contents = (title: string, page: string) =>
   + p(`<w:hyperlink w:anchor="_Toc1">${text(title) + completeField(' PAGEREF _Toc1 \\h ', page)}</w:hyperlink>`, 'TOC1')
   + p(fldChar('end'));
 
-async function redline(before: string, after: string) {
+async function redline(before: string, after: string, options: { ignoreFormatting?: boolean } = {}) {
   const [original, revised] = [await buildDocxFromBodyXml(before), await buildDocxFromBodyXml(after)];
-  const { document, stats } = await compareDocuments(original, revised, { author: 'Comparator' });
+  const { document, stats } = await compareDocuments(original, revised, { author: 'Comparator', ...options });
   return { original, revised, document, stats, xml: await documentXml(document) };
 }
 
@@ -155,12 +156,6 @@ describe('a field whose result keeps no word is replaced whole', () => {
     expect(shape(xml)).toBe('Clause {IF [-{DOCPROPERTY Tier|2}-][+{DOCPROPERTY Tier|3}+] > 1 "many" "one"|many} applies.');
   });
 
-  test('the page number of a contents entry whose title changed too', async () => {
-    const { xml } = await compare(contents('Terms ', '3'), contents('Notices ', '10'));
-    const page = (number: string) => `{PAGEREF _Toc1 \\h|${number}}`;
-    expect(shape(xml)).toBe(`{TOC \\h|\n[-Terms-][+Notices+] [-${page('3')}-][+${page('10')}+]\n}`);
-  });
-
   test('an edit made by a named operation, which both revisions keep the name of', () => {
     expect(named([completeField(REF, '9'), completeField(REF, '7')], [['A', 'original', 7, 8], ['A', 'revised', 7, 8]]))
       .toEqual({ shape: `Clause [-{${REF.trim()}|9}-][+{${REF.trim()}|7}+]`, names: ['A', 'A'] });
@@ -236,9 +231,29 @@ describe('a field is not replaced whole', () => {
     expect(shape(xml)).toBe(`Clause {${REF.trim()}|—} [-applies-][+binds+].`);
   });
 
-  test('when only the page number of a contents entry changes, which is not compared', async () => {
-    const { xml } = await redline(contents('Terms ', '3'), contents('Terms ', '10'));
+  // Word divides the code of some entries: a contents table of a real pair has " PAGEREF _T" and "oc2094306 \\h ".
+  test.each<[string, (entry: string) => string, { ignoreFormatting?: boolean }]>([
+    ['', (entry) => entry, {}],
+    [', and its code is divided into other runs', (entry) =>
+      entry.replace('_Toc1 \\h ', '_T</w:instrText></w:r><w:r><w:instrText xml:space="preserve">oc1 \\h '), {}],
+    [', and the format of its code, which is not compared', (entry) =>
+      entry.replace('<w:r><w:instrText', '<w:r><w:rPr><w:b/></w:rPr><w:instrText'), { ignoreFormatting: true }],
+  ])('when only the page number of a contents entry changes, which is not compared%s', async (_name, rewrite, options) => {
+    const revised = contents('Terms ', '10').split('</w:p>').map((entry) => entry.includes('PAGEREF') ? rewrite(entry) : entry).join('</w:p>');
+    const { xml } = await redline(contents('Terms ', '3'), revised, options);
     expect(shape(xml)).toBe('{TOC \\h|\nTerms {PAGEREF _Toc1 \\h|3}\n}');
+  });
+
+  test('when it is the page number of a contents entry whose title changed too', async () => {
+    const { xml } = await compare(contents('Terms ', '3'), contents('Notices ', '10'));
+    expect(shape(xml)).toBe('{TOC \\h|\n[-Terms-][+Notices+] {PAGEREF _Toc1 \\h|[-3-][+10+]}\n}');
+  });
+
+  test('but the page number in an ordinary paragraph is compared, also beside a text box with a contents entry', async () => {
+    const outer = (number: string) => p(text('See page ') + completeField(' PAGEREF _Ref1 \\h ', number)
+      + textBox(p(text('Terms'), 'TOC1')).replace(/^<w:p>|<\/w:p>$/gu, ''));
+    const { xml } = await compare(outer('9'), outer('10'));
+    expect(shape(xml)).toContain('See page [-{PAGEREF _Ref1 \\h|9}-][+{PAGEREF _Ref1 \\h|10}+]');
   });
 
   test('when a bookmark stands in its result', async () => {
