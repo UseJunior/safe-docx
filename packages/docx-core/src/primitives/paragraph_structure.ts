@@ -57,6 +57,21 @@ export function findFollowingSiblingParagraph(p: Element): Element | null {
 }
 
 /**
+ * The node before which content goes that joins the start of a paragraph, or
+ * null for its end. White space may stand before w:pPr, which must stay the
+ * paragraph's first element.
+ *
+ * @conformance ECMA-376 edition 5, Part 1 § 17.3.1.26
+ * @see https://github.com/UseJunior/safe-docx/issues/2190
+ */
+export function firstNodeAfterParagraphProperties(p: Element): Node | null {
+  for (let node = p.firstChild; node; node = node.nextSibling) {
+    if (isW(node, 'pPr')) return node.nextSibling;
+  }
+  return p.firstChild;
+}
+
+/**
  * True iff removing an emptied paragraph keeps its parent structurally valid
  * for Word: the parent must retain at least one block element, must not end
  * on a w:tbl (a trailing table needs a following paragraph), and two tables

@@ -23,7 +23,7 @@ import { OOXML } from './namespaces.js';
 import { containersWithContent, removeEmptiedContainers } from './emptied_hyperlinks.js';
 import { resolveCustomXmlRangeRevisions } from './custom_xml_range_revisions.js';
 import { removeResolvedRowMarker, removeTableRowAndEmptyTable } from './table_rows.js';
-import { RANGE_MARKUP_BLOCK_SIBLING_LOCALS, canSafelyRemoveEmptyParagraph, findFollowingSiblingParagraph } from './paragraph_structure.js';
+import { RANGE_MARKUP_BLOCK_SIBLING_LOCALS, canSafelyRemoveEmptyParagraph, findFollowingSiblingParagraph, firstNodeAfterParagraphProperties } from './paragraph_structure.js';
 import { carryHeaderFooterRefsFromRemovedBoundary } from './section_boundary_references.js';
 import { removeEmptyParagraphMarkProperties } from './paragraph_merge_formatting.js';
 import type { RevisionFilter } from './accept_changes.js';
@@ -324,15 +324,8 @@ function resolveParagraphMarkRevision(p: Element): void {
     return;
   }
 
-  // Insertion point: before the target's first non-pPr child (the merged
-  // content precedes the target's own content in document order).
-  let ref: Node | null = null;
-  for (let i = 0; i < target.childNodes.length; i++) {
-    const c = target.childNodes[i]!;
-    if (c.nodeType === 1 && isW(c as Element, 'pPr')) continue;
-    ref = c;
-    break;
-  }
+  // The merged content precedes the target's own content in document order.
+  const ref = firstNodeAfterParagraphProperties(target);
 
   const toMove: Node[] = [];
   for (let i = 0; i < p.childNodes.length; i++) {
@@ -438,13 +431,11 @@ function relocateBookmarks(p: Element, paragraphsToRemove: ReadonlySet<Element>)
     if (end) toMove.push(start, end);
   }
 
-  const firstNonPPr = Array.from(target.childNodes).find(
-    (n) => !(n.nodeType === 1 && isW(n as Element, 'pPr')),
-  ) ?? null;
+  const ref = firstNodeAfterParagraphProperties(target);
   for (const bm of toMove) {
     // Insert at the beginning of the target paragraph (after pPr if present)
     if (bm.parentNode) bm.parentNode.removeChild(bm);
-    target.insertBefore(bm, firstNonPPr);
+    target.insertBefore(bm, ref);
   }
 }
 

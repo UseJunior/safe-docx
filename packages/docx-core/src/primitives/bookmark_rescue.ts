@@ -4,7 +4,7 @@
  */
 
 import { OOXML } from './namespaces.js';
-import { canSafelyRemoveEmptyParagraph, findFollowingSiblingParagraph } from './paragraph_structure.js';
+import { canSafelyRemoveEmptyParagraph, findFollowingSiblingParagraph, firstNodeAfterParagraphProperties } from './paragraph_structure.js';
 
 const W_NS = OOXML.W_NS;
 
@@ -122,11 +122,6 @@ export function rescueRangesFromUnmergedEmptyParagraph(
     }
   }
   if (!target) return;
-  let ref: Node | null = null;
-  if (!previous) {
-    for (let i = 0; i < target.childNodes.length && !ref; i++) {
-      if (!isW(target.childNodes[i]!, 'pPr')) ref = target.childNodes[i]!;
-    }
-  }
+  const ref = previous ? null : firstNodeAfterParagraphProperties(target);
   for (const marker of rescued) target.insertBefore(marker, ref);
 }

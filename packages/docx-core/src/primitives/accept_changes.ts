@@ -29,7 +29,7 @@ import { resolveCustomXmlRangeRevisions } from './custom_xml_range_revisions.js'
 import { carryHeaderFooterRefsFromRemovedBoundary } from './section_boundary_references.js';
 import { removeEmptyParagraphMarkProperties } from './paragraph_merge_formatting.js';
 import { removeResolvedRowMarker, removeTableRowAndEmptyTable } from './table_rows.js';
-import { RANGE_MARKUP_BLOCK_SIBLING_LOCALS, canSafelyRemoveEmptyParagraph, findFollowingSiblingParagraph } from './paragraph_structure.js';
+import { RANGE_MARKUP_BLOCK_SIBLING_LOCALS, canSafelyRemoveEmptyParagraph, findFollowingSiblingParagraph, firstNodeAfterParagraphProperties } from './paragraph_structure.js';
 
 const W_NS = OOXML.W_NS;
 
@@ -290,15 +290,8 @@ function resolveParagraphMarkRevision(p: Element): void {
     return;
   }
 
-  // Insertion point: before the target's first non-pPr child (the merged
-  // content precedes the target's own content in document order).
-  let ref: Node | null = null;
-  for (let i = 0; i < target.childNodes.length; i++) {
-    const c = target.childNodes[i]!;
-    if (c.nodeType === 1 && isW(c as Element, 'pPr')) continue;
-    ref = c;
-    break;
-  }
+  // The merged content precedes the target's own content in document order.
+  const ref = firstNodeAfterParagraphProperties(target);
 
   const toMove: Node[] = [];
   for (let i = 0; i < p.childNodes.length; i++) {

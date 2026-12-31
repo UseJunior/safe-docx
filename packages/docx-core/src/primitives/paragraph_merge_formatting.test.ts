@@ -46,4 +46,36 @@ describe('paragraph merge formatting', () => {
       expect(doc.getElementsByTagNameNS(W, 'jc')[0]!.getAttributeNS(W, 'val')).toBe('right');
     }
   });
+
+  /**
+   * XML that was indented has white space before w:pPr.
+   * @see https://github.com/UseJunior/safe-docx/issues/2190
+   */
+  describe('keeps the paragraph properties first', () => {
+    const gone = (tag: string, inner = '') => `<w:p><w:pPr><w:rPr><w:${tag} w:id="1" w:author="T"/></w:rPr></w:pPr>${inner}</w:p>`;
+    const run = (text: string) => `<w:r><w:t>${text}</w:t></w:r>`;
+    const next = (space: string, more = '') => `<w:p>${space}<w:pPr><w:pStyle w:val="Heading1"/></w:pPr>${space}${run('Two')}${more}</w:p>`;
+    const table = (space: string) => `<w:tbl><w:tr><w:tc>${next(space)}</w:tc></w:tr></w:tbl><w:p><w:bookmarkEnd w:id="5"/>${run('End')}</w:p>`;
+    const start = '<w:bookmarkStart w:id="5" w:name="B"/>';
+    const cases: Array<[string, (tag: string, space: string) => string]> = [
+      ['before joined text', (tag, space) => gone(tag, run('One')) + next(space)],
+      ['before a bookmark around the removed paragraph', (tag, space) => start + gone(tag) + '<w:bookmarkEnd w:id="5"/>' + next(space)],
+      ['before a bookmark that starts in a removed paragraph', (tag, space) => gone(tag, start) + table(space)],
+    ];
+    for (const [name, body] of cases) {
+      // @conformance ECMA-376 edition 5, Part 1 § 17.3.1.26
+      test(name, () => {
+        for (const [tag, resolve] of [['del', acceptChanges], ['ins', rejectChanges]] as const) {
+          const order = (space: string) => {
+            const doc = parseXml(wrap(body(tag, space)));
+            resolve(doc);
+            const paragraph = doc.getElementsByTagNameNS(W, 'pStyle')[0]!.parentNode!.parentNode!;
+            return Array.from(paragraph.childNodes).filter((node) => node.nodeType === 1).map((node) => node.nodeName);
+          };
+          expect(order('\n  ')[0], tag).toBe('w:pPr');
+          expect(order('\n  '), tag).toEqual(order(''));
+        }
+      });
+    }
+  });
 });

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Fix** — Accept All and Reject All no longer write text before a paragraph's
+  properties. When a paragraph mark was removed and the XML had white space
+  before the next paragraph's `w:pPr`, as indented XML has, the joined text went
+  in front of it, and the file was not valid. (#2190)
 - **Fix** — LibreOffice no longer loses a text box on Reject All where the
   redline replaces it with text. It dropped the deleted box, words included, if
   inserted text followed it in the paragraph and a paragraph break there was
