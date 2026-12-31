@@ -6,8 +6,8 @@
 
 **Upgrade if you read the list of changes** from the MCP tool
 `extract_revisions` or the library function `extractRevisions`. The list can be
-wrong in 0.32.0 and in every earlier version we tested, back to 0.1.1. The
-documents and redlines themselves are right.
+wrong in 0.32.0 and in every earlier version we tested, back to 0.1.1. Only the
+list is wrong, not the document it was read from.
 
 - **A paragraph that stays could be listed as removed.** This happens in lists
   of SafeDocx's own redlines, whenever a paragraph was deleted after one that
@@ -18,6 +18,12 @@ documents and redlines themselves are right.
 - **Inserted words could be listed out of order** when another reviewer had
   deleted some of them. This too needs changes tracked in Word or another
   editor. (#2171)
+- **If your code reads the list:** a paragraph break that was added or removed
+  between two paragraphs that stay is now an `INSERTION` or a `DELETION` with an
+  empty text. (#2166, #2170)
+
+Two faults in documents are fixed too:
+
 - **A redline could be a file that Word refuses** when two footnotes or endnotes
   swap places inside one paragraph: it cited one note twice. If one of them
   holds a link, a bookmark or a field, the comparison is now refused instead.
@@ -25,9 +31,9 @@ documents and redlines themselves are right.
 - **A clean copy could keep the text of a deleted endnote in its file.** Word
   did not show it. Accepting or rejecting changes now removes it, as it already
   did for footnotes. (#2173)
-- **If your code reads the list:** a paragraph break that was added or removed
-  between two paragraphs that stay is now an `INSERTION` or a `DELETION` with an
-  empty text.
+
+Also good to know:
+
 - **Comparison gives a redline in more cases.** `compare_documents` no longer
   refuses one when its list of what it cannot show names every difference.
   (#2160)
