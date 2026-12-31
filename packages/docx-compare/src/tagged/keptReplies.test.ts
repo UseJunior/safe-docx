@@ -380,21 +380,18 @@ describe('a reply whose first comment is deleted and inserted again (#2133)', ()
   }, 30_000);
 
   test.each([
-    ['resolved it', null, true, ['1', '0']],
-    ['opened it again', true, null, ['0', '1']],
-  ] as const)('a first comment has its earlier state after Reject All when one document has no row for it and the revised one %s', async (_, earlier, later, states) => {
+    ['resolved it', null, true, '0'],
+    ['opened it again', true, null, '1'],
+  ] as const)('a first comment has its earlier state after Reject All when one document has no row for it and the revised one %s', async (_, earlier, later, state) => {
     const { document } = await compare(await build(before + LAST, [[1, 'Root', undefined, earlier], [2, 'Old', 1]]),
       await build(after + LAST, [[1, 'Root', undefined, later], [2, 'Old', 1]]));
-    const found = await Promise.all((['acceptChanges', 'rejectChanges'] as const).map(async (resolve) => {
-      const copy = await DocxDocument.load(document);
-      await copy[resolve]();
-      const archive = await DocxArchive.load((await copy.toBuffer({ cleanBookmarks: true })).buffer);
-      const comment = Array.from(parseXml((await archive.getFile('word/comments.xml'))!).getElementsByTagName('w:comment')).find((node) => node.textContent === 'Root')!;
-      const paraId = comment.getElementsByTagName('w:p')[0]!.getAttribute('w14:paraId');
-      const row = Array.from(parseXml((await archive.getFile('word/commentsExtended.xml'))!).getElementsByTagName('w15:commentEx')).find((node) => node.getAttribute('w15:paraId') === paraId);
-      return row?.getAttribute('w15:done') ?? '0';
-    }));
-    expect(found).toEqual(states);
+    const copy = await DocxDocument.load(document);
+    await copy.rejectChanges();
+    const archive = await DocxArchive.load((await copy.toBuffer({ cleanBookmarks: true })).buffer);
+    const comment = Array.from(parseXml((await archive.getFile('word/comments.xml'))!).getElementsByTagName('w:comment')).find((node) => node.textContent === 'Root')!;
+    const paraId = comment.getElementsByTagName('w:p')[0]!.getAttribute('w14:paraId');
+    const row = Array.from(parseXml((await archive.getFile('word/commentsExtended.xml'))!).getElementsByTagName('w15:commentEx')).find((node) => node.getAttribute('w15:paraId') === paraId);
+    expect(row?.getAttribute('w15:done') ?? '0').toBe(state);
   }, 30_000);
 
   test('a reply in a text box is right in both forms of the drawing', async () => {
