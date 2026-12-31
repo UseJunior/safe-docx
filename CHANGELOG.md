@@ -2,11 +2,17 @@
 
 ## Unreleased
 
+- **Fix** — an edit made without tracking removes a footnote or endnote when it
+  removes the note's last reference. Before, the text of the note stayed in the
+  file, where Word did not show it. This affected the clean copy that `compile`
+  makes, whose certificate still said `deliveryReady`; the certificate now
+  checks the notes. `replace_text` without tracking removes the note too. An
+  edit of the exposed elements can do the same with the new
+  `DocxDocument.removingOrphanedNotes`. (#2185)
 - **Fix** — accepting or rejecting changes removes an endnote when its last
   reference goes, as it already did for a footnote. Before, a clean copy made by
   accepting a tracked deletion still had the text of the paragraph's endnotes in
-  its file. Word did not show it. An untracked deletion still leaves the text of
-  the paragraph's notes in the file (#2185). (#2173)
+  its file. Word did not show it. (#2173)
 - **Fix** — LibreOffice no longer loses a text box on Reject All where the
   redline replaces it with text. It dropped the deleted box, words included, if
   inserted text followed it in the paragraph and a paragraph break there was

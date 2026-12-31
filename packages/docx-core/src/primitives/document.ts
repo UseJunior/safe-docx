@@ -271,7 +271,7 @@ function parseWId(el: Element): number | null {
 
 type NoteKind = 'footnote' | 'endnote';
 
-function collectNoteRefIds(doc: Document, kind: NoteKind): Set<number> {
+function collectNoteRefIds(doc: Document | Element, kind: NoteKind): Set<number> {
   const ids = new Set<number>();
   const refs = doc.getElementsByTagNameNS(OOXML.W_NS, `${kind}Reference`);
   for (let i = 0; i < refs.length; i++) {
@@ -621,7 +621,8 @@ export class DocxDocument {
     const numberingXml = numberingText ? parseXml(numberingText, { partName: partPaths.numbering }) : null;
 
     // Load footnotes for [^N] marker rendering in document view.
-    const footnotesText = await zip.readTextOrNull(partPaths.footnotes);
+    const footnotesText = await zip.keepText(partPaths.footnotes);
+    await zip.keepText(partPaths.endnotes);
     const footnotesXml = footnotesText ? parseXml(footnotesText, { partName: partPaths.footnotes }) : null;
 
     // Load document relationships for hyperlink resolution.
@@ -785,8 +786,12 @@ export class DocxDocument {
       return { doc: await this.selectedStoryDocument(part.partPath), name: part.partPath, note: null, partPath: part.partPath };
     }
     if (part.kind !== 'footnote') throw new SafeDocxError('INVALID_ARGUMENT', `Unknown document part: ${JSON.stringify(part)}`);
+    return this.footnoteScope(part);
+  }
+
+  private footnoteScope(part: Extract<StoredPart, { kind: 'footnote' }>): PartScope & { partPath: string } {
     const partPath = this.partPaths.footnotes;
-    const xml = await this.zip.readTextOrNull(partPath);
+    const xml = this.zip.keptText(partPath);
     const doc = xml ? parseXml(xml) : null;
     const note = doc ? findFootnoteById(doc, part.noteId) : null;
     if (!doc || !note) throw new Error(`Footnote ID ${part.noteId} not found`);
@@ -815,7 +820,8 @@ export class DocxDocument {
   private editPart<T>(part: DocumentPart | undefined, edit: (scope: PartScope) => T): T | Promise<T> {
     if (part && part.kind !== 'body') {
       return this.inPartOrder(async () => {
-        const scope = await this.storedPart(part);
+        // No wait between reading the notes and writing them: a body edit may remove a note meanwhile.
+        const scope = part.kind === 'footnote' ? this.footnoteScope(part) : await this.storedPart(part);
         const marks = scope.note ? noteMarks(scope.note) : 0;
         const result = edit(scope);
         if (scope.note && noteMarks(scope.note) < marks) {
@@ -896,7 +902,7 @@ export class DocxDocument {
   }
 
   deleteTableRow(params: DeleteTableRowParams, ctx?: RevisionContext): DeleteTableRowResult {
-    const result = deleteTableRowImpl(this.documentXml, params, ctx);
+    const result = this.removingOrphanedNotes([this.documentXml.documentElement], () => deleteTableRowImpl(this.documentXml, params, ctx));
     this.markMutated();
     return result;
   }
@@ -910,7 +916,7 @@ export class DocxDocument {
 
   /** Apply a planned clean column deletion to the existing DOM. */
   deleteTableColumn(params: DeleteTableColumnParams, ctx?: RevisionContext): DeleteTableColumnResult {
-    const result = deleteTableColumnImpl(this.documentXml, params, ctx);
+    const result = this.removingOrphanedNotes([this.documentXml.documentElement], () => deleteTableColumnImpl(this.documentXml, params, ctx));
     this.markMutated();
     return result;
   }
@@ -924,7 +930,7 @@ export class DocxDocument {
 
   /** Remove a physical cell and discard its content while an adjacent sibling absorbs its span. */
   absorbTableCell(params: AbsorbTableCellParams, ctx?: RevisionContext): AbsorbTableCellResult {
-    const result = absorbTableCellImpl(this.documentXml, params, ctx);
+    const result = this.removingOrphanedNotes([this.documentXml.documentElement], () => absorbTableCellImpl(this.documentXml, params, ctx));
     this.markMutated();
     return result;
   }
@@ -945,8 +951,8 @@ export class DocxDocument {
   }
 
   private async insertStoredPartBookmarks(attachmentId: string, part: StoredPart): Promise<{ paragraphCount: number }> {
-    const { doc, partPath } = await this.storedPart(part);
-    const original = await this.zip.readText(partPath);
+    const { doc, partPath } = part.kind === 'footnote' ? this.footnoteScope(part) : await this.storedPart(part);
+    const original = this.zip.keptText(partPath) ?? await this.zip.readText(partPath);
     const { indexedParagraphs } = insertParagraphBookmarks(doc, attachmentId, this.paragraphBookmarkReservation);
     if (indexedParagraphs > 0) {
       if (!this.storyOriginalTexts.has(partPath)) this.storyOriginalTexts.set(partPath, original);
@@ -1020,9 +1026,50 @@ export class DocxDocument {
     });
   }
 
+  /** The ids of the notes that the body, or the given elements of it, refer to. */
+  private noteReferences(within: ReadonlyArray<Document | Element> = [this.documentXml]): Record<NoteKind, Set<number>> {
+    const ids = (kind: NoteKind) => new Set(within.flatMap((root) => Array.from(collectNoteRefIds(root, kind))));
+    return { footnote: ids('footnote'), endnote: ids('endnote') };
+  }
+
+  /**
+   * Run an edit of the given body elements, then remove the notes whose last
+   * reference it took out: without the reference Word does not show a note, but
+   * its text would stay in the file. A tracked deletion keeps the reference, so
+   * the note stays until the deletion is accepted.
+   *
+   * The document's own edits do this. Use it for an edit of the exposed DOM
+   * elements, which `markMutated` announces. The edit must take references out
+   * of `elements` only. An edit of the document inside it removes notes at once.
+   *
+   * @see https://github.com/UseJunior/safe-docx/issues/2185
+   */
+  removingOrphanedNotes<T>(elements: readonly Element[], edit: () => T): T {
+    const before = this.noteReferences(elements);
+    // Parsed before the edit: a damaged part then refuses the edit and does not stop it halfway.
+    const parts = (['footnote', 'endnote'] as const).flatMap((kind) => {
+      const path = this.partPaths[`${kind}s`];
+      const text = before[kind].size > 0 ? this.zip.keptText(path) : null;
+      return text === null ? [] : [{ kind, path, notes: parseXml(text, { partName: path }) }];
+    });
+    const result = edit();
+    if (parts.length === 0) return result;
+    const kept = this.noteReferences(elements.filter((element) => element.parentNode));
+    for (const { kind, path, notes } of parts) {
+      if (Array.from(before[kind]).every((id) => kept[kind].has(id))) continue;
+      if (pruneOrphanedNotes(notes, kind, before[kind], this.documentXml) > 0) this.writeStoredPart(path, notes);
+    }
+    return result;
+  }
+
+  /** Only the body refers to notes, so an edit of another part removes none. */
+  private inScope<T>(scope: PartScope, elements: readonly Element[], edit: () => T): T {
+    return scope.doc === this.documentXml ? this.removingOrphanedNotes(elements, edit) : edit();
+  }
+
   /** Call before a sweep changes the body. The result removes, from a notes part, the notes whose last reference the sweep took out. */
   private notePruner(): (partPath: string | null, partDoc: Document, protectForeign?: Set<string>) => number {
-    const refIdsBefore = { footnote: collectNoteRefIds(this.documentXml, 'footnote'), endnote: collectNoteRefIds(this.documentXml, 'endnote') };
+    const refIdsBefore = this.noteReferences();
     return (partPath, partDoc, protectForeign) => {
       const kind = partPath === this.partPaths.footnotes ? 'footnote' : partPath === this.partPaths.endnotes ? 'endnote' : null;
       return kind ? pruneOrphanedNotes(partDoc, kind, refIdsBefore[kind], this.documentXml, protectForeign) : 0;
@@ -1391,7 +1438,7 @@ export class DocxDocument {
           `Multiple matches (${match.matchCount}) found in paragraph ${targetParagraphId} using ${match.mode} matching`,
         );
       }
-      this.replaceRange(p, match.start, match.end, replaceText, params, ctx);
+      this.inScope(scope, [p], () => this.replaceRange(p, match.start, match.end, replaceText, params, ctx));
     });
   }
 
@@ -1426,7 +1473,8 @@ export class DocxDocument {
   replaceTextAtRange(params: ReplaceTextAtRangeParams & { part?: BodyPart }, ctx?: RevisionContext): void;
   replaceTextAtRange(params: ReplaceTextAtRangeParams & { part?: DocumentPart }, ctx?: RevisionContext): void | Promise<void> {
     return this.editPart(params.part, (scope) => {
-      this.replaceRange(requireInScope(scope, params.targetParagraphId), params.start, params.end, params.replaceText, params, ctx);
+      const p = requireInScope(scope, params.targetParagraphId);
+      this.inScope(scope, [p], () => this.replaceRange(p, params.start, params.end, params.replaceText, params, ctx));
     });
   }
 
@@ -1474,7 +1522,7 @@ export class DocxDocument {
         throw new SafeDocxError('UNSUPPORTED_EDIT', `The paragraph holds the number of ${scope.name}, which has to stay.`,
           'Use deleteFootnote to delete the note, or replaceText to change its text.');
       }
-      const outcomes = deleteWholeParagraphs(paragraphs, ctx);
+      const outcomes = this.inScope(scope, paragraphs, () => deleteWholeParagraphs(paragraphs, ctx));
       if (!ctx) params.targetParagraphIds.forEach((id, i) => { if (outcomes[i] === 'removed') removeSessionBookmark(scope.doc, id); });
       return outcomes;
     });
@@ -2207,6 +2255,7 @@ export class DocxDocument {
       people: fresh.people,
       footnotes: fresh.footnotes,
     };
+    await this.zip.keepText(fresh.footnotes);
   }
 
   // ── Footnote methods ──────────────────────────────────────────────────

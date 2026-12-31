@@ -27,7 +27,7 @@ function makeDocxDocument(bodyXml: string): DocxDocument {
     `</w:document>`;
   const documentXml = parseXml(xml);
   const Ctor = DocxDocument as unknown as DocxDocumentConstructor;
-  return new Ctor({} as object, documentXml, null, null, null, new Map<string, string>());
+  return new Ctor({ keptText: () => null }, documentXml, null, null, null, new Map<string, string>());
 }
 
 function createIndexedDocument(bodyXml: string): { document: DocxDocument; paragraphIds: string[] } {
