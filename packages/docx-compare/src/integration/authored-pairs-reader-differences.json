@@ -1,0 +1,1635 @@
+{
+  "bonterms-cloud-toolkit-2022-07-to-2023-08": {
+    "acceptAll": {
+      "causes": [
+        {
+          "cause": "LibreOffice",
+          "what": "Three empty paragraphs: the cells of a deleted row that holds a nested table stay."
+        },
+        {
+          "cause": "LibreOffice",
+          "what": "Two empty paragraphs: a deleted paragraph directly before a deleted table stays."
+        },
+        {
+          "cause": "not traced",
+          "what": "Invisible characters that neither document holds."
+        }
+      ],
+      "differences": [
+        "extra before paragraph 8: \"\"",
+        "extra before paragraph 8: \"\"",
+        "extra before paragraph 8: \"\"",
+        "extra before paragraph 8: \"\"",
+        "extra before paragraph 8: \"\"",
+        "paragraph 91, after \"\" (character 0): \"\" is read as \"\\u200d\""
+      ]
+    },
+    "rejectAll": {
+      "causes": [
+        {
+          "cause": "LibreOffice",
+          "what": "Three empty paragraphs: the cells of an inserted row that holds a nested table stay."
+        },
+        {
+          "cause": "not traced",
+          "what": "Two empty paragraphs. They look like inserted paragraphs directly before an inserted table, which LibreOffice keeps."
+        },
+        {
+          "cause": "not traced",
+          "what": "Invisible characters that neither document holds."
+        },
+        {
+          "cause": "SafeDocx",
+          "what": "The empty paragraph at the very end: the last paragraph mark is tracked as inserted, and no reader can remove it (#2098). Not opened in Word since #2177."
+        }
+      ],
+      "differences": [
+        "paragraph 92, after \"\" (character 0): \"\" is read as \"\\u200d\"",
+        "extra before paragraph 97: \"\"",
+        "extra before paragraph 97: \"\"",
+        "extra before paragraph 97: \"\"",
+        "extra before paragraph 97: \"\"",
+        "extra before paragraph 97: \"\"",
+        "extra before paragraph 97: \"\""
+      ]
+    }
+  },
+  "bonterms-nda-playbook-2025-02-to-2025-10": {
+    "acceptAll": {
+      "causes": [
+        {
+          "cause": "not traced",
+          "what": "One empty paragraph where a cell paragraph with a deleted mark stands before the cell's last, empty paragraph."
+        }
+      ],
+      "differences": [
+        "extra before paragraph 25: \"\""
+      ]
+    },
+    "rejectAll": {
+      "causes": [],
+      "differences": []
+    }
+  },
+  "cp-csa-full-v1-to-v2.1": {
+    "acceptAll": {
+      "causes": [
+        {
+          "cause": "LibreOffice",
+          "what": "Six empty paragraphs: the cells of a deleted row that holds a nested table stay."
+        }
+      ],
+      "differences": [
+        "extra before paragraph 2: \"\"",
+        "extra before paragraph 2: \"\"",
+        "extra before paragraph 2: \"\"",
+        "extra before paragraph 2: \"\"",
+        "extra before paragraph 2: \"\"",
+        "extra before paragraph 2: \"\""
+      ]
+    },
+    "rejectAll": {
+      "causes": [
+        {
+          "cause": "LibreOffice",
+          "what": "Six empty paragraphs: the cells of an inserted row that holds a nested table stay."
+        },
+        {
+          "cause": "not traced",
+          "what": "Three empty paragraphs. They look like inserted paragraphs directly before an inserted table, which LibreOffice keeps."
+        }
+      ],
+      "differences": [
+        "extra before paragraph 200: \"\"",
+        "extra before paragraph 200: \"\"",
+        "extra before paragraph 200: \"\"",
+        "extra before paragraph 200: \"\"",
+        "extra before paragraph 200: \"\"",
+        "extra before paragraph 200: \"\"",
+        "extra before paragraph 200: \"\"",
+        "extra before paragraph 200: \"\"",
+        "extra before paragraph 200: \"\""
+      ]
+    }
+  },
+  "nhs-standard-contract-particulars-full-2024-to-2025": {
+    "acceptAll": {
+      "causes": [
+        {
+          "cause": "not traced",
+          "what": "Two empty paragraphs. They look like deleted paragraphs directly before a table, which LibreOffice keeps."
+        },
+        {
+          "cause": "not traced",
+          "what": "A near-empty paragraph on the back page, where a text box is replaced."
+        }
+      ],
+      "differences": [
+        "extra before paragraph 80: \"\"",
+        "extra before paragraph 715: \"\"",
+        "extra before paragraph 1570: \"\\u200b\\u200b\""
+      ]
+    },
+    "rejectAll": {
+      "causes": [
+        {
+          "cause": "LibreOffice",
+          "what": "\"Officia\" for \"Official\": the last letter goes when the text of a drop-down control has a tracked formatting change."
+        },
+        {
+          "cause": "not traced",
+          "what": "Two empty paragraphs missing and two extra."
+        }
+      ],
+      "differences": [
+        "paragraph 2, after \"Classification: Officia\" (character 23): \"l\" is read as \"\"",
+        "paragraph 3, after \"Classification: Officia\" (character 23): \"l\" is read as \"\"",
+        "paragraph 29 missing: \"\"",
+        "extra before paragraph 494: \"\"",
+        "extra before paragraph 1119: \"\"",
+        "paragraph 1531 missing: \"\""
+      ]
+    }
+  },
+  "nhs-standard-contract-particulars-shorter-2024-to-2025": {
+    "acceptAll": {
+      "causes": [
+        {
+          "cause": "not traced",
+          "what": "Two empty paragraphs. They look like deleted paragraphs directly before a table, which LibreOffice keeps."
+        },
+        {
+          "cause": "not traced",
+          "what": "A near-empty paragraph on the back page, where a text box is replaced."
+        }
+      ],
+      "differences": [
+        "extra before paragraph 77: \"\"",
+        "extra before paragraph 556: \"\"",
+        "extra before paragraph 761: \"\\u200b\\u200b\""
+      ]
+    },
+    "rejectAll": {
+      "causes": [],
+      "differences": []
+    }
+  },
+  "nhs-subcontract-full-2024-to-2025": {
+    "acceptAll": {
+      "causes": [
+        {
+          "cause": "LibreOffice",
+          "what": "\"NHS England logo\" is the description of a deleted picture that an inserted picture replaces. It is read again."
+        },
+        {
+          "cause": "not traced",
+          "what": "Two invisible characters after that description."
+        },
+        {
+          "cause": "not traced",
+          "what": "The other near-empty paragraphs are on the back page, where a text box is deleted."
+        }
+      ],
+      "differences": [
+        "paragraph 4, after \"\" (character 0): \"\" is read as \"NHS England logo\\u200b\\u200b\"",
+        "extra before paragraph 1110: \"\"",
+        "extra before paragraph 1123: \"\"",
+        "extra before paragraph 1123: \"\\u200b\\u200b\"",
+        "extra before paragraph 1123: \"\"",
+        "extra before paragraph 1123: \"\""
+      ]
+    },
+    "rejectAll": {
+      "causes": [
+        {
+          "cause": "LibreOffice",
+          "what": "The address in the deleted text box comes back with an invisible character in front."
+        },
+        {
+          "cause": "not traced",
+          "what": "A second invisible character in that address."
+        },
+        {
+          "cause": "not traced",
+          "what": "One empty paragraph beside that address."
+        },
+        {
+          "cause": "SafeDocx",
+          "what": "The empty paragraph at the very end: the last paragraph mark is tracked as inserted, and no reader can remove it (#2098)."
+        }
+      ],
+      "differences": [
+        "paragraph 1049 missing: \"NHS EnglandWellington House133-155 Waterloo RoadLondonSE1 8UGContact: england.co\"… (219 characters, sha256 916ffd2b96f7)",
+        "extra before paragraph 1051: \"\\u200bNHS EnglandWellington House133-155 Waterloo RoadLondonSE1 8UGContact: england.c\"… (221 characters, sha256 379a700ab392)",
+        "extra before paragraph 1051: \"\"",
+        "extra before paragraph 1062: \"\""
+      ]
+    }
+  },
+  "nhs-subcontract-multi-head-2024-to-2025": {
+    "acceptAll": {
+      "causes": [
+        {
+          "cause": "LibreOffice",
+          "what": "\"NHS England logo\" is the description of a deleted picture that an inserted picture replaces. It is read again."
+        },
+        {
+          "cause": "not traced",
+          "what": "Two invisible characters after that description."
+        },
+        {
+          "cause": "not traced",
+          "what": "The other near-empty paragraphs are on the back page, where a text box is deleted."
+        }
+      ],
+      "differences": [
+        "paragraph 6, after \"\" (character 0): \"\" is read as \"NHS England logo\\u200b\\u200b\"",
+        "extra before paragraph 1156: \"\"",
+        "extra before paragraph 1156: \"\\u200b\\u200b\"",
+        "extra before paragraph 1156: \"\"",
+        "extra before paragraph 1156: \"\""
+      ]
+    },
+    "rejectAll": {
+      "causes": [
+        {
+          "cause": "LibreOffice",
+          "what": "The address in the deleted text box comes back with an invisible character in front."
+        },
+        {
+          "cause": "not traced",
+          "what": "A second invisible character in that address."
+        },
+        {
+          "cause": "not traced",
+          "what": "One empty paragraph beside that address."
+        },
+        {
+          "cause": "SafeDocx",
+          "what": "The empty paragraph at the very end: the last paragraph mark is tracked as inserted, and no reader can remove it (#2098)."
+        }
+      ],
+      "differences": [
+        "paragraph 1082 missing: \"NHS EnglandWellington House133-155 Waterloo RoadLondonSE1 8UGContact: england.co\"… (220 characters, sha256 8c9ba83f1039)",
+        "extra before paragraph 1084: \"\\u200bNHS EnglandWellington House133-155 Waterloo RoadLondonSE1 8UGContact: england.c\"… (222 characters, sha256 513c60054de6)",
+        "extra before paragraph 1084: \"\"",
+        "extra before paragraph 1095: \"\""
+      ]
+    }
+  },
+  "nhs-subcontract-schedule-6e-2024-to-2025": {
+    "acceptAll": {
+      "causes": [
+        {
+          "cause": "LibreOffice",
+          "what": "\"NHS England logo\" is the description of a deleted picture that an inserted picture replaces. It is read again."
+        },
+        {
+          "cause": "not traced",
+          "what": "Two invisible characters after that description."
+        },
+        {
+          "cause": "not traced",
+          "what": "The other near-empty paragraphs are on the back page, where a text box is deleted."
+        }
+      ],
+      "differences": [
+        "paragraph 5, after \"\" (character 0): \"\" is read as \"NHS England logo\\u200b\\u200b\"",
+        "extra before paragraph 247: \"\"",
+        "extra before paragraph 247: \"\\u200b\\u200b\"",
+        "extra before paragraph 247: \"\"",
+        "extra before paragraph 247: \"\""
+      ]
+    },
+    "rejectAll": {
+      "causes": [
+        {
+          "cause": "not traced",
+          "what": "One empty paragraph where a section break is replaced."
+        },
+        {
+          "cause": "LibreOffice",
+          "what": "The address in the deleted text box comes back with an invisible character in front."
+        },
+        {
+          "cause": "not traced",
+          "what": "A second invisible character in that address."
+        },
+        {
+          "cause": "SafeDocx",
+          "what": "The empty paragraph at the very end: the last paragraph mark is tracked as inserted, and no reader can remove it (#2098)."
+        }
+      ],
+      "differences": [
+        "extra before paragraph 36: \"\"",
+        "paragraph 205, after \"\" (character 0): \"NHS EnglandWellington House133-155 Waterloo RoadLondonSE1 8UGContact: england.co\"… (222 characters, sha256 22882cdfa76f) is read as \"\\u200bNHS EnglandWellington House133-155 Waterloo RoadLondonSE1 8UGContact: england.c\"… (224 characters, sha256 836af8b7dee3)",
+        "extra before paragraph 218: \"\""
+      ]
+    }
+  },
+  "nhs-subcontract-shorter-2024-to-2025": {
+    "acceptAll": {
+      "causes": [
+        {
+          "cause": "LibreOffice",
+          "what": "\"NHS England logo\" is the description of a deleted picture that an inserted picture replaces. It is read again."
+        },
+        {
+          "cause": "not traced",
+          "what": "Two invisible characters after that description."
+        },
+        {
+          "cause": "not traced",
+          "what": "The other near-empty paragraphs are on the back page, where a text box is deleted."
+        }
+      ],
+      "differences": [
+        "paragraph 5, after \"\" (character 0): \"\" is read as \"NHS England logo\\u200b\\u200b\"",
+        "extra before paragraph 529: \"\"",
+        "extra before paragraph 529: \"\\u200b\\u200b\"",
+        "extra before paragraph 529: \"\"",
+        "extra before paragraph 529: \"\""
+      ]
+    },
+    "rejectAll": {
+      "causes": [
+        {
+          "cause": "LibreOffice",
+          "what": "The e-mail address and the next paragraph are joined: the empty paragraph between them holds only a section break, and LibreOffice drops it."
+        },
+        {
+          "cause": "LibreOffice",
+          "what": "One empty paragraph: an inserted paragraph directly before a kept table stays."
+        },
+        {
+          "cause": "LibreOffice",
+          "what": "The address in the deleted text box comes back with an invisible character in front."
+        },
+        {
+          "cause": "not traced",
+          "what": "A second invisible character in that address."
+        },
+        {
+          "cause": "not traced",
+          "what": "One empty paragraph beside that address."
+        },
+        {
+          "cause": "SafeDocx",
+          "what": "The empty paragraph at the very end: the last paragraph mark is tracked as inserted, and no reader can remove it (#2098)."
+        }
+      ],
+      "differences": [
+        "paragraph 37 missing: \"england.contractshelp@nhs.net\"",
+        "paragraph 38 missing: \"This template sub-contract should be read in conjunction with the guidance on th\"… (253 characters, sha256 06a1a84baaba)",
+        "extra before paragraph 39: \"england.contractshelp@nhs.netThis template sub-contract should be read in conjun\"… (282 characters, sha256 e91c77b89907)",
+        "extra before paragraph 375: \"\"",
+        "paragraph 456 missing: \"NHS EnglandWellington House133-155 Waterloo RoadLondonSE1 8UGContact: england.co\"… (219 characters, sha256 916ffd2b96f7)",
+        "extra before paragraph 458: \"\\u200bNHS EnglandWellington House133-155 Waterloo RoadLondonSE1 8UGContact: england.c\"… (221 characters, sha256 379a700ab392)",
+        "extra before paragraph 458: \"\"",
+        "extra before paragraph 469: \"\""
+      ]
+    }
+  },
+  "nvca-coi-2024-to-2025": {
+    "acceptAll": {
+      "causes": [
+        {
+          "cause": "not traced",
+          "what": "Deleted and inserted words are mixed in footnotes with several edits (\"the companyCion\"). Word gives the source text."
+        },
+        {
+          "cause": "not traced",
+          "what": "Other footnote numbers in \"See footnote\" references."
+        }
+      ],
+      "differences": [
+        "paragraph 37, after \"e Fourthassociated with \" (character 2226): \"f\" is read as \"F\"",
+        "paragraph 38, after \"e Fourthassociated with \" (character 2182): \"f\" is read as \"F\"",
+        "paragraph 106, after \" ultimately released to \" (character 4927): \"the corporation’s stockholders, it can result in the Preferred Stock holders rec\"… (3257 characters, sha256 f44ad84995af) is read as \"company oration’s stockholders, it can result in the Preferred Stock holders rec\"… (3257 characters, sha256 d96f4d29fec5)",
+        "paragraph 110, after \" ultimately released to \" (character 289): \"the corp\" is read as \"company \"",
+        "paragraph 113, after \" purchase price for the \" (character 28): \"Corporat\" is read as \"companyC\"",
+        "paragraph 117, after \"e of an acquisition the \" (character 134): \"Corporation’s Board of Directors will have to approve allocations without the be\"… (532 characters, sha256 54c5d21f2393) is read as \"company’ion’s Board of Directors will have to approve allocations without the be\"… (532 characters, sha256 f49873aa979f)",
+        "paragraph 121, after \"r series. See footnote 3\" (character 2782): \"4.\" is read as \"23\"",
+        "paragraph 123, after \"r series. See footnote 3\" (character 257): \"4.\" is read as \"23\"",
+        "paragraph 149, after \"bsections of Section 3.3\" (character 863): \"th\" is read as \"an\"",
+        "paragraph 150, after \"bsections of Section 3.3\" (character 808): \"th\" is read as \"an\"",
+        "paragraph 203, after \"ecurity)55See footnote 5\" (character 922): \"\" is read as \"35\"",
+        "paragraph 204, after \"See footnote 5\" (character 14): \"\" is read as \"35\"",
+        "paragraph 278, after \"lve deviations from the \" (character 5908): \"C\" is read as \"c\"",
+        "paragraph 284, after \"lve deviations from the \" (character 941): \"C\" is read as \"c\""
+      ]
+    },
+    "rejectAll": {
+      "causes": [
+        {
+          "cause": "not traced",
+          "what": "Deleted and inserted words are mixed in footnotes with several edits (\"the companyCion\"). Word gives the source text."
+        },
+        {
+          "cause": "not traced",
+          "what": "Other footnote numbers in \"See footnote\" references."
+        }
+      ],
+      "differences": [
+        "paragraph 37, after \"associated with Footnote\" (character 2234): \" 8\" is read as \"footn\"",
+        "paragraph 38, after \"associated with Footnote\" (character 2190): \" 8\" is read as \"footn\"",
+        "paragraph 103, after \"ely released to company \" (character 4931): \"stockholders, it can result in the Preferred Stock holders receiving less, and t\"… (3231 characters, sha256 fe3f76ba69f0) is read as \"the corpders, it can result in the Preferred Stock holders receiving less, and t\"… (3238 characters, sha256 f322368841ca)",
+        "paragraph 107, after \"ely released to company \" (character 297): \"stockhol\" is read as \"the corp\"",
+        "paragraph 110, after \"se price for the company\" (character 35): \" is $150\" is read as \"Corporat\"",
+        "paragraph 114, after \"cquisition the company’s\" (character 143): \" Board of Directors will have to approve allocations without the benefit of a Ce\"… (519 characters, sha256 a0d83cea28c5) is read as \"Corporatf Directors will have to approve allocations without the benefit of a Ce\"… (526 characters, sha256 261183fab7de)",
+        "paragraph 118, after \" series. See footnote 32\" (character 2805): \"\" is read as \"34\"",
+        "paragraph 120, after \" series. See footnote 32\" (character 258): \"\" is read as \"34\"",
+        "paragraph 146, after \"al under one subsection.\" (character 1109): \"\" is read as \"th\"",
+        "paragraph 147, after \"al under one subsection.\" (character 1054): \"\" is read as \"th\"",
+        "paragraph 197, after \"ecurity)52See footnote 5\" (character 922): \"3\" is read as \"4\"",
+        "paragraph 198, after \"See footnote 5\" (character 14): \"3\" is read as \"4\"",
+        "paragraph 231, after \" forth in this Section 4\" (character 1329): \"\" is read as \".8\"",
+        "paragraph 271, after \"tions from the company’s\" (character 5960): \" p\" is read as \"Co\"",
+        "paragraph 277, after \"tions from the company’s\" (character 974): \" p\" is read as \"Co\""
+      ]
+    }
+  },
+  "nvca-indemnification-2020-to-2021": {
+    "acceptAll": {
+      "causes": [],
+      "differences": []
+    },
+    "rejectAll": {
+      "causes": [
+        {
+          "cause": "not traced",
+          "what": "\"1\" is shown for a hidden SEQ CHAPTER \\h field that LibreOffice hides when it reads the original."
+        },
+        {
+          "cause": "not traced",
+          "what": "A full stop is added to the section numbers in cross-references."
+        }
+      ],
+      "differences": [
+        "paragraph 2, after \"\" (character 0): \"\" is read as \"1\"",
+        "paragraph 3, after \"e fund itself, Section 1\" (character 650): \"\" is read as \".\"",
+        "paragraph 8, after \" comment under Section 6\" (character 405): \"\" is read as \".\"",
+        "paragraph 12, after \" comment under Section 1\" (character 1082): \"\" is read as \".\"",
+        "paragraph 28, after \"ication under Sections 1\" (character 415): \"(a)and (b)is subject to a determination under Section 145(d) and Section 6\" is read as \".(a)and (b)is subject to a determination under Section 145(d) and Section 6.\"",
+        "paragraph 29, after \"ovided in this Section 1\" (character 158): \"(a)if, by reason of his or her Corporate Status (as hereinafter defined), the In\"… (276 characters, sha256 2c7f60fa9fc2) is read as \".(a)if, by reason of his or her Corporate Status (as hereinafter defined), the I\"… (278 characters, sha256 e3aec390aa5b)",
+        "paragraph 30, after \" was unlawful. Section 1\" (character 794): \"\" is read as \".\"",
+        "paragraph 35, after \"ovided in this Section 1\" (character 135): \"(b)if, by reason of his or her Corporate Status, the Indemnitee is, or is threat\"… (210 characters, sha256 95a51427ce7c) is read as \".(b)if, by reason of his or her Corporate Status, the Indemnitee is, or is threa\"… (212 characters, sha256 ed89987c5f25)",
+        "paragraph 36, after \" them. As with Section 1\" (character 1064): \"(a), Section 1\" is read as \".(a), Section 1.\"",
+        "paragraph 39, after \"rd of conduct. Section 1\" (character 617): \"\" is read as \".\"",
+        "paragraph 40, after \"der under this Section 1\" (character 1174): \"(d)shall (i) be suspended during any period during which the Appointing Stockhol\"… (796 characters, sha256 d4f21d5c1d62) is read as \".(d)shall (i) be suspended during any period during which the Appointing Stockho\"… (798 characters, sha256 70fde432aa0f)",
+        "paragraph 41, after \" introduction, Section 1\" (character 49): \"\" is read as \".\"",
+        "paragraph 52, after \"[Comment: Section 3\" (character 19): \"(a), in effect, provides that where the corporation and the individual are joint\"… (246 characters, sha256 bb71c43dc040) is read as \".(a), in effect, provides that where the corporation and the individual are join\"… (248 characters, sha256 42d5db46be8c)",
+        "paragraph 54, after \"[Comment: Section 3\" (character 19): \"(b)provides an alternative method of allocating the amount contributed by the co\"… (251 characters, sha256 97435eddcb1a) is read as \".(b)provides an alternative method of allocating the amount contributed by the c\"… (254 characters, sha256 2ea4a8b257c1)",
+        "paragraph 56, after \"[Comment: Section 3\" (character 19): \"\" is read as \".\"",
+        "paragraph 58, after \"[Comment: Section 3\" (character 19): \"\" is read as \".\"",
+        "paragraph 68, after \"st sentence of Section 6\" (character 98): \"\" is read as \".\"",
+        "paragraph 71, after \"Section 6\" (character 9): \"\" is read as \".\"",
+        "paragraph 83, after \"el pursuant to Section 6\" (character 113): \"(b)hereof, the Independent Counsel shall be selected as provided in this Section\"… (2012 characters, sha256 579f1ec76e86) is read as \".(b)hereof, the Independent Counsel shall be selected as provided in this Sectio\"… (2018 characters, sha256 30dadd0ea5f6)",
+        "paragraph 84, after \"[Comment: Sections 6\" (character 20): \"(c)through (g)specify procedures and presumptions that apply in making a determi\"… (1384 characters, sha256 c4289a0d33e8) is read as \".(c)through (g)specify procedures and presumptions that apply in making a determ\"… (1390 characters, sha256 aed5fca3d232)",
+        "paragraph 86, after \"ovided in this Section 6\" (character 306): \"\" is read as \".\"",
+        "paragraph 87, after \"isions of this Section 6\" (character 588): \"(e)shall not be deemed to be exclusive or to limit in any way the other circumst\"… (495 characters, sha256 a5e882b25fe2) is read as \".(e)shall not be deemed to be exclusive or to limit in any way the other circums\"… (497 characters, sha256 3576ff8cc0e3)",
+        "paragraph 88, after \"isions of this Section 6\" (character 1109): \"(f)shall not apply if the determination of entitlement to indemnification is to be made by the stockholders pursuant to Section 6\" is read as \".(f)shall not apply if the determination of entitlement to indemnification is to be made by the stockholders pursuant to Section 6.\"",
+        "paragraph 91, after \"[Comment: Section 6\" (character 19): \"(h)creates a presumption that any resolution of a claim other than by adverse ju\"… (271 characters, sha256 c69b61b4289e) is read as \".(h)creates a presumption that any resolution of a claim other than by adverse j\"… (273 characters, sha256 39799ab455a1)",
+        "paragraph 94, after \"de pursuant to Section 6\" (character 332): \"(b)of this Agreement within ninety (90) days after receipt by the Company of the\"… (1033 characters, sha256 0dc7d39fdaee) is read as \".(b)of this Agreement within ninety (90) days after receipt by the Company of th\"… (1040 characters, sha256 af5ad0770b34)",
+        "paragraph 95, after \"[Comment: Section 7\" (character 19): \"\" is read as \".\"",
+        "paragraph 96, after \"de pursuant to Section 6\" (character 76): \"(b)of this Agreement that Indemnitee is not entitled to indemnification, any jud\"… (295 characters, sha256 6d66e30240c9) is read as \".(b)of this Agreement that Indemnitee is not entitled to indemnification, any ju\"… (297 characters, sha256 2f0a6453fe6c)",
+        "paragraph 97, after \"[Comment: Sections 7\" (character 20): \"(b)through 7\" is read as \".(b)through 7.\"",
+        "paragraph 98, after \"de pursuant to Section 6\" (character 61): \"\" is read as \".\"",
+        "paragraph 106, after \" terms of this Section\\u00a08\" (character 1790): \"\" is read as \".\"",
+        "paragraph 113, after \"s set forth in Section 8\" (character 359): \"\" is read as \".\"",
+        "paragraph 115, after \"as provided in Section 7\" (character 31): \"\" is read as \".\"",
+        "paragraph 128, after \"or purposes of Section 7\" (character 1368): \"\" is read as \".\"",
+        "paragraph 132, after \"age is used in Section 1\" (character 141): \"\" is read as \".\""
+      ]
+    }
+  },
+  "nvca-ira-2020-to-2021": {
+    "acceptAll": {
+      "causes": [
+        {
+          "cause": "not traced",
+          "what": "Empty paragraphs beside a deleted table."
+        },
+        {
+          "cause": "not traced",
+          "what": "Invisible characters that neither document holds."
+        }
+      ],
+      "differences": [
+        "extra before paragraph 364: \"\"",
+        "paragraph 365, after \"e NumberNumber of Shares\" (character 92): \"\" is read as \"\\u200d\\u200d\"",
+        "paragraph 372 missing: \"\"",
+        "paragraph 373 missing: \"\"",
+        "extra before paragraph 374: \"\\u200d\"",
+        "extra before paragraph 378: \"\\u200d\""
+      ]
+    },
+    "rejectAll": {
+      "causes": [
+        {
+          "cause": "not traced",
+          "what": "Empty paragraphs beside an inserted table."
+        },
+        {
+          "cause": "not traced",
+          "what": "Invisible characters that neither document holds."
+        }
+      ],
+      "differences": [
+        "paragraph 369 missing: \"\"",
+        "paragraph 370 missing: \"\"",
+        "paragraph 371 missing: \"\"",
+        "extra before paragraph 372: \"\\u200d\"",
+        "extra before paragraph 376: \"\\u200d\"",
+        "extra before paragraph 380: \"\\u200d\"",
+        "extra before paragraph 471: \"\"",
+        "extra before paragraph 471: \"\\u200d\\u200d\"",
+        "extra before paragraph 471: \"\"",
+        "extra before paragraph 471: \"\"",
+        "extra before paragraph 471: \"\"",
+        "extra before paragraph 471: \"\"",
+        "extra before paragraph 471: \"\"",
+        "extra before paragraph 471: \"\"",
+        "extra before paragraph 471: \"\\u200d\"",
+        "extra before paragraph 471: \"\"",
+        "extra before paragraph 471: \"\"",
+        "extra before paragraph 471: \"\"",
+        "extra before paragraph 471: \"\"",
+        "extra before paragraph 471: \"\\u200d\"",
+        "extra before paragraph 471: \"\"",
+        "extra before paragraph 471: \"\"",
+        "extra before paragraph 471: \"\"",
+        "extra before paragraph 471: \"\"",
+        "extra before paragraph 471: \"\""
+      ]
+    }
+  },
+  "nvca-ira-2024-to-2025": {
+    "acceptAll": {
+      "causes": [
+        {
+          "cause": "LibreOffice",
+          "what": "Deleted text is kept in headings that run on into the next paragraph (w:specVanish): tracked changes inside them become plain text when LibreOffice opens the file, and a deleted one with a list number stays."
+        }
+      ],
+      "differences": [
+        "paragraph 180, after \"\" (character 0): \"\" is read as \"[\"",
+        "paragraph 181, after \"\" (character 0): \"\" is read as \"[\"",
+        "paragraph 215, after \"ansaction Assistance in \" (character 51): \"an IPO and\" is read as \"[an IPO and]\"",
+        "paragraph 216, after \"ansaction Assistance in \" (character 51): \"an IPO and\" is read as \"[an IPO and]\"",
+        "paragraph 227 missing: \"[Corporate Governance.50*New October 2025* Covenants regarding various governanc\"… (1475 characters, sha256 0027d9068ba9)",
+        "extra before paragraph 228: \"[Anti-Harassment Policy[Commitment to Diversity, Equity and Inclusion[Corporate \"… (1544 characters, sha256 8cb00e37ad43)",
+        "extra before paragraph 228: \"[Anti-Harassment Policy\"",
+        "extra before paragraph 228: \"[Commitment to Diversity, Equity and Inclusion\"",
+        "paragraph 231, after \"[FCPA\" (character 5): \"\" is read as \"[Investment and Cash Management\"",
+        "extra before paragraph 233: \"[Investment and Cash Management\""
+      ]
+    },
+    "rejectAll": {
+      "causes": [
+        {
+          "cause": "LibreOffice",
+          "what": "Other or no section numbers: a heading with a tracked formatting change loses its number when all nine levels of its list belong to Heading 1 to 9."
+        },
+        {
+          "cause": "LibreOffice",
+          "what": "An inserted heading with a list number that runs on into the next paragraph (w:specVanish) stays."
+        },
+        {
+          "cause": "SafeDocx",
+          "what": "The empty paragraph at the very end: the last paragraph mark is tracked as inserted, and no reader can remove it (#2098). Not opened in Word since #2177."
+        }
+      ],
+      "differences": [
+        "paragraph 37, after \"ned pursuant to Section \" (character 137): \"6.1, and each person who hereafter becomes a party to this Agreement pursuant to Section 6.9\" is read as \"2.34, and each person who hereafter becomes a party to this Agreement pursuant to Section 2.41\"",
+        "paragraph 39, after \"ned pursuant to Section \" (character 144): \"6.1\" is read as \"2.34\"",
+        "paragraph 46, after \"he purposes of Sections \" (character 1541): \"2.1(and any other applicable Section with respect to registrations under Section\"… (822 characters, sha256 5fbe70a8191b) is read as \"(and any other applicable Section with respect to registrations under Section ),\"… (794 characters, sha256 dcb2919d1e33)",
+        "paragraph 52, after \"nd set forth in Section \" (character 120): \"2.12(b)\" is read as \"\"",
+        "paragraph 63, after \" as provided in Section \" (character 325): \"2.6\" is read as \"\"",
+        "paragraph 69, after \"er the IPO. See Section \" (character 964): \"2.11. after the effective date of the registration statement for the IPO [or Dir\"… (1185 characters, sha256 892232e4eea0) is read as \". after the effective date of the registration statement for the IPO [or Direct \"… (1178 characters, sha256 44912feb86f6)",
+        "paragraph 71, after \"er the IPO. See Section \" (character 668): \"2.11\" is read as \"\"",
+        "paragraph 73, after \"limitations of Sections \" (character 1030): \"2.1(c)and 2.3\" is read as \"1.1(d)and \"",
+        "paragraph 74, after \"ursuant to this Section \" (character 130): \"2.1\" is read as \"\"",
+        "paragraph 77, after \"ion pursuant to Section \" (character 116): \"2.1(a), (i) during the period that is 60 days before the Company’s good faith es\"… (2094 characters, sha256 ceaa40427db5) is read as \"1.1(b), (i) during the period that is 60 days before the Company’s good faith es\"… (2091 characters, sha256 190f8f552589)",
+        "paragraph 78, after \"ion pursuant to Section \" (character 367): \"2.1), the Company shall, at such time, promptly give each Holder notice of such \"… (770 characters, sha256 1fef7cd2a5e3) is read as \"), the Company shall, at such time, promptly give each Holder notice of such reg\"… (758 characters, sha256 555e0d96d1df)",
+        "paragraph 81, after \"If, pursuant to Section \" (character 24): \"2.1, the Initiating Holders intend to distribute the Registrable Securities cove\"… (1515 characters, sha256 b21b1b5f89eb) is read as \", the Initiating Holders intend to distribute the Registrable Securities covered\"… (1503 characters, sha256 33273ea94683)",
+        "paragraph 82, after \"ock pursuant to Section \" (character 119): \"2.2, the Company shall not be required to include any of the Holders’ Registrabl\"… (3293 characters, sha256 741b3060e780) is read as \", the Company shall not be required to include any of the Holders’ Registrable S\"… (3290 characters, sha256 0067d58da567)",
+        "paragraph 84, after \"For purposes of Section \" (character 24): \"2.1, a registration shall not be counted as “effected” if, as a result of an exercise of the underwriter’s cutback provisions in Section 2.3(a\" is read as \", a registration shall not be counted as “effected” if, as a result of an exercise of the underwriter’s cutback provisions in Section 1.1(f\"",
+        "paragraph 85, after \"ired under this Section \" (character 65): \"2\" is read as \"\"",
+        "paragraph 101, after \"ursuant to this Section \" (character 133): \"2\" is read as \"\"",
+        "paragraph 103, after \"ons pursuant to Section \" (character 159): \"2, including all registration, filing, and qualification fees; printers’ and acc\"… (1632 characters, sha256 20cd69012afd) is read as \", including all registration, filing, and qualification fees; printers’ and acco\"… (1615 characters, sha256 483dd253cb95)",
+        "paragraph 105, after \"ntation of this Section \" (character 283): \"2\" is read as \"\"",
+        "paragraph 107, after \"ment under this Section \" (character 233): \"2\" is read as \"\"",
+        "paragraph 110, after \"ntained in this Section \" (character 829): \"2.8(a\" is read as \"1.1(s\"",
+        "paragraph 111, after \"ntained in this Section \" (character 1350): \"2.8(b)shall not apply to amounts paid in settlement of any such claim or proceed\"… (354 characters, sha256 67cdbfc3112c) is read as \"1.1(t)shall not apply to amounts paid in settlement of any such claim or proceed\"… (354 characters, sha256 4b10e96fe4fe)",
+        "paragraph 112, after \"arty under this Section \" (character 66): \"2.8of notice of the commencement of any action (including any governmental actio\"… (1670 characters, sha256 2e1e7525a2c0) is read as \"of notice of the commencement of any action (including any governmental action) \"… (1658 characters, sha256 b785dfaeb11f)",
+        "paragraph 113, after \"ursuant to this Section \" (character 241): \"2.8but it is judicially determined (by the entry of a final judgment or decree b\"… (2140 characters, sha256 ba9a2246aa55) is read as \"but it is judicially determined (by the entry of a final judgment or decree by a\"… (2131 characters, sha256 d6bbf40f69ad)",
+        "paragraph 114, after \"sions of this Section 2.\" (character 420): \"8\" is read as \"6\"",
+        "paragraph 115, after \"ders under this Section \" (character 185): \"2.8shall survive the completion of any offering of Registrable Securities in a registration under this Section 2\" is read as \"shall survive the completion of any offering of Registrable Securities in a registration under this Section \"",
+        "paragraph 121, after \"accordance with Section \" (character 1331): \"6.9\" is read as \"\"",
+        "paragraph 124, after \"visions of this Section \" (character 4229): \"2.11[shall apply only to the IPO,] shall not apply to the sale of any shares to \"… (1444 characters, sha256 0fdad1cc0e72) is read as \"[shall apply only to the IPO,] shall not apply to the sale of any shares to an u\"… (1432 characters, sha256 91df80214eb3)",
+        "paragraph 133, after \"e terms of this Section\\u00a0\" (character 995): \"2.12\" is read as \"1.1\"",
+        "paragraph 134, after \"e provisions of Section \" (character 378): \"2.12(c\" is read as \"1.1(bb\"",
+        "paragraph 137, after \"t forth in this Section \" (character 220): \"2.12\" is read as \"1.1\"",
+        "paragraph 138, after \"visions of this Section \" (character 147): \"2. Before any proposed sale, pledge, or transfer of any Restricted Securities, u\"… (2393 characters, sha256 58416edcff50) is read as \". Before any proposed sale, pledge, or transfer of any Restricted Securities, un\"… (2384 characters, sha256 baf47ccfb1f7)",
+        "paragraph 141, after \"ion pursuant to Section \" (character 127): \"2.1or 2.2\" is read as \"or \"",
+        "paragraph 145, after \"ion pursuant to Section \" (character 127): \"2.1or 2.2\" is read as \"or \"",
+        "paragraph 162, after \"rsuant to, this Section \" (character 150): \"3.1\" is read as \"\"",
+        "paragraph 163, after \"ng else in this Section \" (character 46): \"3.1to the contrary, the Company may cease providing the information set forth in\"… (436 characters, sha256 58d27551f8e9) is read as \"to the contrary, the Company may cease providing the information set forth in th\"… (427 characters, sha256 e1190caee043)",
+        "paragraph 165, after \"ursuant to this Section \" (character 648): \"3.2\" is read as \"\"",
+        "paragraph 172, after \"s set forth in Sections \" (character 86): \"3.1[,][and] 3.2[and 3.3] shall terminate and be of no further force or effect (i\"… (1157 characters, sha256 f9411200b885) is read as \"[,][and] [and 2.12] shall terminate and be of no further force or effect (i) imm\"… (1146 characters, sha256 6aa2ce6673f0)",
+        "paragraph 175, after \" breach of this Section \" (character 502): \"3.5by such Investor), (b) is or has been independently developed or conceived by\"… (763 characters, sha256 ecffd09753b7) is read as \"2.14by such Investor), (b) is or has been independently developed or conceived b\"… (765 characters, sha256 b01b7fd32021)",
+        "paragraph 179, after \"s set forth in Sections \" (character 93): \"3.1and 3.2\" is read as \"and \"",
+        "paragraph 184, after \"ve pursuant to Sections \" (character 1011): \"3.1, 3.2, or 3.7(b\" is read as \"2.10, 2.11, or 1.1(g\"",
+        "paragraph 185, after \"aws or charter. Section \" (character 1402): \"3.7(b\" is read as \"1.1(g\"",
+        "paragraph 186, after \"aws or charter. Section \" (character 549): \"3.7(b\" is read as \"1.1(g\"",
+        "paragraph 188, after \"ditions of this Section \" (character 74): \"4.1and applicable securities laws, if the Company proposes to offer or sell any \"… (1560 characters, sha256 fd4b059b0ac8) is read as \"and applicable securities laws, if the Company proposes to offer or sell any New\"… (1548 characters, sha256 990665ecd387)",
+        "paragraph 192, after \"ursuant to this Section \" (character 3383): \"4.1(b)shall occur within the later of [90-120] days of the date that the Offer N\"… (163 characters, sha256 5ace668a2c59) is read as \"1.1(b)shall occur within the later of [90-120] days of the date that the Offer N\"… (163 characters, sha256 d55677c80ad4)",
+        "paragraph 195, after \" as provided in Section \" (character 121): \"4.1(b), the Company may, during the [90-120] day period following the expiration\"… (710 characters, sha256 37b657630581) is read as \"1.1(b), the Company may, during the [90-120] day period following the expiration\"… (707 characters, sha256 719019e1b9b0)",
+        "paragraph 196, after \"t offer in this Section \" (character 41): \"4.1\" is read as \"\"",
+        "paragraph 198, after \"t forth in this Section \" (character 52): \"4.1shall terminate with respect to any Major Investor who fails to purchase, in \"… (495 characters, sha256 13ea1c3a4048) is read as \"shall terminate with respect to any Major Investor who fails to purchase, in any\"… (483 characters, sha256 c3d704a760da)",
+        "paragraph 199, after \"visions of this Section \" (character 112): \"4.1, the Company may elect to give notice to the Major Investors within 30 days \"… (748 characters, sha256 e1f287dd4efe) is read as \", the Company may elect to give notice to the Major Investors within 30 days aft\"… (742 characters, sha256 7cb2ea9a545a)",
+        "paragraph 200, after \"ill not work if Section \" (character 210): \"4.1\" is read as \"\"",
+        "paragraph 201, after \"ts set forth in Section \" (character 48): \"4.1shall terminate and be of no further force or effect (i) immediately before t\"… (605 characters, sha256 26b92f6b8308) is read as \"shall terminate and be of no further force or effect (i) immediately before the \"… (598 characters, sha256 33abd2992dff)",
+        "paragraph 205, after \"ovision of this Section \" (character 722): \"5.1\" is read as \"\"",
+        "paragraph 223, after \"nts pursuant to Section \" (character 135): \"2.11\" is read as \"\"",
+        "paragraph 225, after \"ciaries of this Section \" (character 2016): \"5.7and shall have the right, power and authority to enforce the provisions of this Section 5.7\" is read as \"and shall have the right, power and authority to enforce the provisions of this Section \"",
+        "paragraph 228, after \" obligations in Section \" (character 1639): \"3.5\" is read as \"2.14\"",
+        "paragraph 235 missing: \"[FCPA. The Company covenants that it shall not (and shall not permit any of its \"… (2664 characters, sha256 e7260d6650b7)",
+        "extra before paragraph 236: \"[Corporate Governance[FCPA. The Company covenants that it shall not (and shall n\"… (2685 characters, sha256 ae3b512a3beb)",
+        "extra before paragraph 236: \"[Corporate Governance\"",
+        "paragraph 238, after \"ligations under Section \" (character 273): \"5.3\" is read as \"2.19\"",
+        "paragraph 247, after \"the addition in Section \" (character 763): \"3.6, above. Note also that keeping below the 10% threshold is not a panacea, as \"… (692 characters, sha256 420d1debc25b) is read as \", above. Note also that keeping below the 10% threshold is not a panacea, as own\"… (688 characters, sha256 d0f2c4c1fea2)",
+        "paragraph 248, after \"the addition in Section \" (character 479): \"3.6\" is read as \"\"",
+        "paragraph 267, after \"t forth in this Section \" (character 66): \"5, except for Section[s] 5.5[, 5.6(a), and 5.7], shall terminate and be of no fu\"… (800 characters, sha256 6df72d96e39d) is read as \", except for Section[s] [, (a), and ], shall terminate and be of no further forc\"… (782 characters, sha256 3fd5554cdf5a)",
+        "paragraph 269, after \"Compare to Sections \" (character 20): \"3.4and 4.2\" is read as \"and \"",
+        "paragraph 271, after \"e provisions of Section \" (character 1050): \"2.11\" is read as \"\"",
+        "paragraph 282, after \"dance with this Section \" (character 1130): \"6.5\" is read as \"\"",
+        "paragraph 288, after \"compliance with Section \" (character 376): \"2.12(c)(and the Company’s failure to object promptly in writing after notification of a proposed assignment allegedly in violation of Section 2.12(c\" is read as \"(bb)(and the Company’s failure to object promptly in writing after notification of a proposed assignment allegedly in violation of Section (bb\"",
+        "paragraph 289, after \"e provisions of Section \" (character 410): \"4with respect to a particular transaction shall be deemed to apply to all Invest\"… (1909 characters, sha256 7070e10d698d) is read as \"with respect to a particular transaction shall be deemed to apply to all Investo\"… (1901 characters, sha256 f79417965d06)",
+        "paragraph 292, after \"accordance with Section \" (character 521): \"6.9\" is read as \"\"",
+        "paragraph 294, after \"dance with this Section \" (character 93): \"6.6\" is read as \"\"",
+        "paragraph 298, after \"ment.71See also Section \" (character 55): \"6.1\" is read as \"\"",
+        "paragraph 300, after \"See also Section \" (character 17): \"6.1\" is read as \"\"",
+        "extra before paragraph 503: \"\""
+      ]
+    }
+  },
+  "nvca-rofra-2024-to-2026": {
+    "acceptAll": {
+      "causes": [
+        {
+          "cause": "not traced",
+          "what": "A \"[\" deleted at the start of two headings is kept, although the redline has it in a w:del of its own."
+        }
+      ],
+      "differences": [
+        "paragraph 88, after \"\" (character 0): \"\" is read as \"[\"",
+        "paragraph 89, after \"\" (character 0): \"\" is read as \"[\"",
+        "paragraph 159, after \"\" (character 0): \"\" is read as \"[\"",
+        "paragraph 160, after \"\" (character 0): \"\" is read as \"[\""
+      ]
+    },
+    "rejectAll": {
+      "causes": [
+        {
+          "cause": "not traced",
+          "what": "Other or no section numbers in cross-references."
+        }
+      ],
+      "differences": [
+        "paragraph 25, after \"ned pursuant to Section \" (character 137): \"6.9, and each person who hereafter becomes a party to this Agreement pursuant to Section 6.11\" is read as \"5.2, and each person who hereafter becomes a party to this Agreement pursuant to Section \"",
+        "paragraph 27, after \"ned pursuant to Section \" (character 140): \"3.1, each person who hereafter becomes a party to this Agreement pursuant to Section 6.9or 6.17\" is read as \", each person who hereafter becomes a party to this Agreement pursuant to Section 5.2or \"",
+        "paragraph 58, after \"orth in Sections 2.2and \" (character 911): \"6.9\" is read as \"5.2\"",
+        "paragraph 89, after \"er permitted by Section\\u00a0\" (character 203): \"3.1\" is read as \"\"",
+        "paragraph 92, after \"rred to in this Section \" (character 170): \"4\" is read as \"2\"",
+        "paragraph 94, after \"visions of this Section \" (character 1683): \"5shall not apply to the sale of any shares to an underwriter pursuant to an unde\"… (799 characters, sha256 e73f6377dd4b) is read as \"4shall not apply to the sale of any shares to an underwriter pursuant to an unde\"… (799 characters, sha256 d568d2802fe7)",
+        "paragraph 99, after \"ders under this Section \" (character 210): \"5\" is read as \"4\"",
+        "paragraph 123, after \"dance with this Section \" (character 1107): \"6.5\" is read as \"5.1\"",
+        "paragraph 134, after \"han pursuant to Section \" (character 86): \"6.1\" is read as \"2.4\"",
+        "paragraph 135, after \"dance with this Section \" (character 92): \"6.8\" is read as \"2.10\"",
+        "paragraph 136, after \"Notwithstanding Section \" (character 25): \"6.8(a\" is read as \"5.1(c\"",
+        "paragraph 140, after \"dance with this Section \" (character 93): \"6.8\" is read as \"2.10\""
+      ]
+    }
+  },
+  "nvca-spa-2024-to-2025": {
+    "acceptAll": {
+      "causes": [
+        {
+          "cause": "not traced",
+          "what": "Two deleted headings are kept, joined to the next paragraph, and there are two empty paragraphs too many. Word gives the source text."
+        },
+        {
+          "cause": "not traced",
+          "what": "Invisible characters that neither document holds."
+        }
+      ],
+      "differences": [
+        "paragraph 52 missing: \"Defined Terms Used in this Agreement. In addition to the terms defined above, th\"… (191 characters, sha256 8025551a7d58)",
+        "extra before paragraph 53: \"Sale of Additional Shares of Preferred StockDefined Terms Used in this Agreement\"… (235 characters, sha256 a478dda1d726)",
+        "extra before paragraph 53: \"Sale of Additional Shares of Preferred Stock\"",
+        "paragraph 322 missing: \"Indemnification Agreement. The Company shall have executed and delivered the Indemnification Agreements.\"",
+        "extra before paragraph 323: \"[Board CommitteesIndemnification Agreement. The Company shall have executed and delivered the Indemnification Agreements.\"",
+        "extra before paragraph 323: \"[Board Committees\"",
+        "paragraph 464, after \"\" (character 0): \"\" is read as \"\\u200d\"",
+        "paragraph 479, after \"\" (character 0): \"\" is read as \"\\u200d\"",
+        "extra before paragraph 513: \"\"",
+        "extra before paragraph 513: \"\""
+      ]
+    },
+    "rejectAll": {
+      "causes": [
+        {
+          "cause": "not traced",
+          "what": "Other or no numbers in cross-references. Word gives the source text."
+        },
+        {
+          "cause": "not traced",
+          "what": "Inserted headings are kept, twice joined to the next paragraph."
+        },
+        {
+          "cause": "not traced",
+          "what": "\"[Initial]\" for \"Initial\" in four paragraphs."
+        },
+        {
+          "cause": "not traced",
+          "what": "One empty paragraph before an exhibit."
+        }
+      ],
+      "differences": [
+        "paragraph 8, after \"poration in the form of \" (character 471): \"Exhibit\\u00a0B\" is read as \"\"",
+        "paragraph 23, after \"ursuant to this Section \" (character 982): \"1.3(a)(v), the Company (and its Affiliates and agents) shall use commercially re\"… (583 characters, sha256 5d25b8369f3d) is read as \", the Company (and its Affiliates and agents) shall use commercially reasonable \"… (565 characters, sha256 9df43165924e)",
+        "paragraph 24, after \" 1.2(b)and this Section \" (character 350): \"1.3(a)(v)\" is read as \"\"",
+        "paragraph 28, after \" Agreement8This Section \" (character 178): \"1.4\" is read as \"\"",
+        "paragraph 30, after \"This Section \" (character 13): \"1.4\" is read as \"\"",
+        "paragraph 42, after \" in the form of Exhibit\\u00a0\" (character 486): \"D\" is read as \"C\"",
+        "paragraph 45, after \" in the form of Exhibit\\u00a0\" (character 203): \"E\" is read as \"D\"",
+        "paragraph 50, after \"lly the form of Exhibit\\u00a0\" (character 142): \"F\" is read as \"E\"",
+        "paragraph 55, after \" in the form of Exhibit\\u00a0\" (character 217): \"G\" is read as \"F\"",
+        "paragraph 58, after \" in the form of Exhibit\\u00a0\" (character 188): \"H\" is read as \"G\"",
+        "paragraph 59, after \"ule attached as Exhibit\\u00a0\" (character 181): \"C\" is read as \"B\"",
+        "paragraph 62, after \" those in Sections 2.2, \" (character 88): \"2.3, 2.4, 2.5, 2.6[, 2.21, 2.22, 2.23, 2.24] and 2.32[and the second to last sentence of Section 2.25\" is read as \", , , [, 2.19, 2.20, 2.21, 2.22] and 2.29[and the second to last sentence of Section 2.23\"",
+        "paragraph 74, after \" outstanding in Section \" (character 562): \"2.2(a\" is read as \"1.3(s\"",
+        "paragraph 75, after \"[Section \" (character 9): \"2.2(c)of the Disclosure Schedule sets forth the summary capitalization of the Co\"… (922 characters, sha256 72d12a290e91) is read as \"1.3(u)of the Disclosure Schedule sets forth the summary capitalization of the Co\"… (922 characters, sha256 5828e5425430)",
+        "paragraph 77, after \"as described in Section \" (character 35): \"2.2(d)(i) of the Disclosure Schedule, all outstanding Common Stock and all stock\"… (332 characters, sha256 8145e0594224) is read as \"1.3(v)(i) of the Disclosure Schedule, all outstanding Common Stock and all stock\"… (332 characters, sha256 047889caa7d1)",
+        "paragraph 86, after \"esentations in Sections\\u00a0\" (character 59): \"2.4 and 2.5are intended to ensure that the Company has taken all steps necessary\"… (2032 characters, sha256 bfb6a6213204) is read as \" and are intended to ensure that the Company has taken all steps necessary to is\"… (2021 characters, sha256 142034598bb0)",
+        "paragraph 88, after \"esentations in Sections\\u00a0\" (character 32): \"2.4 and 2.5are intended to ensure that the Company has taken all steps necessary\"… (610 characters, sha256 36901a582ab1) is read as \" and are intended to ensure that the Company has taken all steps necessary to is\"… (601 characters, sha256 9a51212ffea9)",
+        "paragraph 89, after \"e Purchasers in Section\\u00a0\" (character 114): \"3\" is read as \"\"",
+        "paragraph 99, after \"d trademarks].27Section \" (character 328): \"2.8(a)and Section\\u00a02.8(b\" is read as \"and Section\\u00a01.3(x\"",
+        "paragraph 100, after \"Section \" (character 8): \"2.8(a)and Section\\u00a02.8(b\" is read as \"and Section\\u00a01.3(x\"",
+        "paragraph 112, after \"uld be added as Section \" (character 391): \"2.8(i)if necessary: “Section\\u00a02.8(i)\" is read as \"if necessary: “Section\\u00a0\"",
+        "paragraph 113, after \"uld be added as Section \" (character 389): \"2.8(i)if necessary: “Section\\u00a02.8(i)\" is read as \"if necessary: “Section\\u00a0\"",
+        "paragraph 120, after \"Actions.34Sections 2.8, \" (character 36): \"2.10, 2.11and 2.15\" is read as \"1.4, 1.5and 2.13\"",
+        "paragraph 121, after \"Sections 2.8, \" (character 14): \"2.10, 2.11and 2.15\" is read as \"1.4, 1.5and 2.13\"",
+        "paragraph 122, after \"nses listed in Section [\" (character 423): \"2.8(f) and/or 2.8(j)\" is read as \" and/or \"",
+        "paragraph 124, after \")and (b)of this Section\\u00a0\" (character 619): \"2.10\" is read as \"1.4\"",
+        "paragraph 158, after \"scribed in this Section\\u00a0\" (character 95): \"2.15\" is read as \"\"",
+        "paragraph 163, after \"as set forth in Section\\u00a0\" (character 380): \"2.16(c)(i) of the Disclosure Schedule or as required by law, upon termination of\"… (204 characters, sha256 aefebc1443ed) is read as \"1.5(s)(i) of the Disclosure Schedule or as required by law, upon termination of \"… (202 characters, sha256 f385965b22bf)",
+        "paragraph 166, after \"Section\\u00a0\" (character 8): \"2.16(f\" is read as \"1.5(v\"",
+        "paragraph 174, after \"set forth in Section 2.1\" (character 373): \"8\" is read as \"6\"",
+        "paragraph 186, after \"urposes of this Section\\u00a0\" (character 1563): \"2.22\" is read as \"\"",
+        "paragraph 210, after \"presentation in Section \" (character 2018): \"3.9, below, is sufficient to show that no mandatory CFIUS filing applies; accord\"… (168 characters, sha256 bf710eed305f) is read as \", below, is sufficient to show that no mandatory CFIUS filing applies; according\"… (162 characters, sha256 fef27baa20e1)",
+        "paragraph 212, after \"presentation in Section \" (character 1255): \"3.9, below, is sufficient to show that no mandatory CFIUS filing applies; accord\"… (168 characters, sha256 bf710eed305f) is read as \", below, is sufficient to show that no mandatory CFIUS filing applies; according\"… (162 characters, sha256 fef27baa20e1)",
+        "paragraph 230 missing: \"Disclosure.66*Revised October 2024* The investors’ right of recovery for a breac\"… (1534 characters, sha256 945c57c20aa8)",
+        "extra before paragraph 231: \"Not a Covered Outbound InvestmentData Security ProgramDisclosure.66*Revised Octo\"… (1588 characters, sha256 150e8055d388)",
+        "extra before paragraph 231: \"Not a Covered Outbound Investment\"",
+        "extra before paragraph 231: \"Data Security Program\"",
+        "paragraph 233, after \"d warranties in Section \" (character 129): \"3\" is read as \"\"",
+        "paragraph 235, after \"d warranties in Section \" (character 78): \"3\" is read as \"\"",
+        "paragraph 257, after \"sentation in Section 2.2\" (character 1447): \"9, the Company may desire to make this representation so each the Purchaser conf\"… (741 characters, sha256 c46fe409809b) is read as \"7, the Company may desire to make this representation so each the Purchaser conf\"… (741 characters, sha256 e80e080c8087)",
+        "paragraph 259, after \"sentation in Section 2.2\" (character 83): \"9, the Company may desire to make this representation so each the Purchaser conf\"… (741 characters, sha256 c46fe409809b) is read as \"7, the Company may desire to make this representation so each the Purchaser conf\"… (741 characters, sha256 e80e080c8087)",
+        "paragraph 269 missing: \"Conditions to the Purchasers’ Obligations at Closing.72*Revised October 2024* Se\"… (1517 characters, sha256 976dec5849fa)",
+        "extra before paragraph 270: \"[Not a Person of a Country of Concern[Data Security ProgramConditions to the Pur\"… (1574 characters, sha256 62120a4df09e)",
+        "extra before paragraph 270: \"[Not a Person of a Country of Concern\"",
+        "extra before paragraph 270: \"[Data Security Program\"",
+        "paragraph 271, after \"d October 2024* Section \" (character 31): \"4contains the conditions which the Company must satisfy (or which must be waived\"… (178 characters, sha256 fbd265d6421e) is read as \"contains the conditions which the Company must satisfy (or which must be waived)\"… (176 characters, sha256 c0b8045f34f0)",
+        "paragraph 276, after \"s specified in Sections\\u00a0\" (character 215): \"4.1 and 4.2\" is read as \" and \"",
+        "paragraph 280, after \"lly the form of Exhibit\\u00a0\" (character 191): \"I\" is read as \"H\"",
+        "paragraph 303, after \"mum Number of Shares at \" (character 29): \"Initial\" is read as \"[Initial]\"",
+        "paragraph 304, after \"mum Number of Shares at \" (character 29): \"Initial\" is read as \"[Initial]\"",
+        "paragraph 313, after \"ng contained in Section \" (character 140): \"3\" is read as \"\"",
+        "paragraph 325, after \"mum Number of Shares at \" (character 29): \"Initial\" is read as \"[Initial]\"",
+        "paragraph 326, after \"mum Number of Shares at \" (character 29): \"Initial\" is read as \"[Initial]\"",
+        "paragraph 343, after \"dance with this Section\\u00a0\" (character 1012): \"6.6\" is read as \"\"",
+        "paragraph 353, after \"dance with this Section \" (character 1520): \"6.10\" is read as \"\"",
+        "paragraph 362, after \"ecurities Law.83Section\\u00a0\" (character 36): \"6.14\" is read as \"\"",
+        "paragraph 364, after \"Section\\u00a0\" (character 8): \"6.14\" is read as \"\"",
+        "extra before paragraph 427: \"\""
+      ]
+    }
+  },
+  "seriesseedfi-sha-no-investors-2020-to-2021": {
+    "acceptAll": {
+      "causes": [],
+      "differences": []
+    },
+    "rejectAll": {
+      "causes": [
+        {
+          "cause": "LibreOffice",
+          "what": "Other clause numbers: LibreOffice calculates numbered cross-references again, and the numbers stored in the original are out of date."
+        },
+        {
+          "cause": "LibreOffice",
+          "what": "One empty paragraph at the end of the table of contents: the last entry before the end of the field was inserted."
+        }
+      ],
+      "differences": [
+        "extra before paragraph 42: \"\"",
+        "paragraph 115, after \"ons set forth in Clause \" (character 104): \"9\" is read as \"7\"",
+        "paragraph 141, after \"greement.In this Clause \" (character 144): \"9the expression Shares includes also Equity Instruments. Each Shareholder agrees\"… (298 characters, sha256 184f011e5d61) is read as \"7the expression Shares includes also Equity Instruments. Each Shareholder agrees\"… (298 characters, sha256 2d37acc6524b)",
+        "paragraph 150, after \"rdance with this Clause \" (character 378): \"9\" is read as \"7\"",
+        "paragraph 155, after \"hares under this Clause \" (character 518): \"9.2and such third party acquirer agrees in writing to be bound by this Agreement as set forth in Clause 9\" is read as \"7.2and such third party acquirer agrees in writing to be bound by this Agreement as set forth in Clause 7\"",
+        "paragraph 157, after \"rdance with this Clause \" (character 433): \"9.3. Irrespective of what is otherwise set forth in this Agreement, sale and tra\"… (320 characters, sha256 f10bde62eb27) is read as \"7.3. Irrespective of what is otherwise set forth in this Agreement, sale and tra\"… (320 characters, sha256 8ec763c4f6df)",
+        "paragraph 160, after \"ons set forth in Clause \" (character 35): \"9.2.3and 9\" is read as \"7.2.3and 7\"",
+        "paragraph 165, after \"ovisions of this Clause \" (character 490): \"9.4) against the consideration per Share determined in the Sale offer and otherw\"… (362 characters, sha256 9939c5495522) is read as \"7.4) against the consideration per Share determined in the Sale offer and otherw\"… (362 characters, sha256 edbb01507f34)",
+        "paragraph 166, after \"pursuant to this Clause \" (character 403): \"9.4, the person to whom they are to be transferred, the consideration for which \"… (164 characters, sha256 0af61bbb2b2c) is read as \"7.4, the person to whom they are to be transferred, the consideration for which \"… (164 characters, sha256 61dd87689a87)",
+        "paragraph 172, after \"g else stated in Clause \" (character 427): \"9of this Agreement or the Articles, each Shareholder shall be entitled to freely\"… (646 characters, sha256 92da4852dd23) is read as \"7of this Agreement or the Articles, each Shareholder shall be entitled to freely\"… (646 characters, sha256 770a85d88820)",
+        "paragraph 174, after \"sfer pursuant to Clause \" (character 46): \"9\" is read as \"7\"",
+        "paragraph 182, after \"purposes of this Clause \" (character 312): \"10\" is read as \"8\"",
+        "paragraph 194, after \"ly; the text in Clauses \" (character 129): \"10.2and 10\" is read as \"8.2and 8\"",
+        "paragraph 200, after \"terial breach of Clause \" (character 34): \"6(dedication) or Clause 13\" is read as \"5(dedication) or Clause 11\"",
+        "paragraph 204, after \"Share under this Clause \" (character 56): \"10\" is read as \"8\"",
+        "paragraph 206, after \"ons mentioned in Clause \" (character 258): \"10\" is read as \"8\"",
+        "paragraph 207, after \"tion pursuant to Clause \" (character 30): \"10.3.1shall be undertaken in accordance with the provisions set forth in Clauses\"… (408 characters, sha256 902b77ed9b34) is read as \"8.3.1shall be undertaken in accordance with the provisions set forth in Clauses \"… (404 characters, sha256 eaf6c0fe243e)",
+        "paragraph 208, after \"ithstanding this Clause \" (character 28): \"10.3, in the case of death of a Key Person, Clause 11\" is read as \"8.3, in the case of death of a Key Person, Clause 9\"",
+        "paragraph 210, after \"hased under this Clause \" (character 111): \"10\" is read as \"8\"",
+        "paragraph 212, after \"ovisions of this Clause \" (character 258): \"10\" is read as \"8\"",
+        "paragraph 215, after \"In this Clause\\u00a0\" (character 15): \"11\" is read as \"9\"",
+        "paragraph 220, after \"rcumstance where Clause\\u00a0\" (character 147): \"10\" is read as \"8\"",
+        "paragraph 221, after \"pursuant to this Clause \" (character 35): \"11\" is read as \"9\"",
+        "paragraph 222, after \" as set forth in Clause \" (character 223): \"11\" is read as \"9\"",
+        "paragraph 225, after \"ons set forth in Clause \" (character 82): \"11.2shall amount to [50]% of the Share value as determined at a valuation pursuant to the provisions set forth in Clause 12\" is read as \"9.2shall amount to [50]% of the Share value as determined at a valuation pursuant to the provisions set forth in Clause 10\"",
+        "paragraph 228, after \"ons set forth in Clause \" (character 380): \"11.2mutatis mutandis, however, without any reduction in the purchase price. Furt\"… (421 characters, sha256 08ea1585d960) is read as \"9.2mutatis mutandis, however, without any reduction in the purchase price. Furth\"… (419 characters, sha256 acadeb9ecad5)",
+        "paragraph 231, after \"ons set forth in Clause \" (character 368): \"11\" is read as \"9\"",
+        "paragraph 234, after \"ons set forth in Clause \" (character 389): \"11\" is read as \"9\"",
+        "paragraph 235, after \"ons set forth in Clause \" (character 65): \"11\" is read as \"9\"",
+        "paragraph 238, after \"ons set forth in Clause \" (character 274): \"11\" is read as \"9\"",
+        "paragraph 239, after \"ons set forth in Clause \" (character 65): \"11\" is read as \"9\"",
+        "paragraph 246, after \"ons set forth in Clause \" (character 58): \"11.7.1shall be undertaken in accordance with the provisions set forth in Clause \"… (291 characters, sha256 2c4ef32cdb1e) is read as \"9.7.1shall be undertaken in accordance with the provisions set forth in Clause 9\"… (289 characters, sha256 cd3cc47e27d0)",
+        "paragraph 251, after \"ons set forth in Clause \" (character 288): \"11\" is read as \"9\"",
+        "paragraph 261, after \"arty under this Clause 1\" (character 46): \"3\" is read as \"1\"",
+        "paragraph 267, after \"arty under this Clause 1\" (character 46): \"4\" is read as \"2\"",
+        "paragraph 270, after \"nt and save for Clauses \" (character 63): \"20-24\" is read as \"18-22\"",
+        "paragraph 279, after \"arty under this Clause 1\" (character 46): \"7\" is read as \"5\"",
+        "paragraph 281, after \"s set forth in Clauses 1\" (character 48): \"3, 14and 17\" is read as \"1, 12and 15\"",
+        "paragraph 318, after \"e obligations in Clause\\u00a0\" (character 427): \"6 (dedication), Clause\\u00a010 (vesting and purchase rights), Clause 11(redemption of\"… (306 characters, sha256 4b16f364b83c) is read as \"5 (dedication), Clause\\u00a08 (vesting and purchase rights), Clause 9(redemption of S\"… (304 characters, sha256 51696076d570)"
+      ]
+    }
+  },
+  "ukgov-msc-core-terms-v2.1-to-v2.2A": {
+    "acceptAll": {
+      "causes": [
+        {
+          "cause": "LibreOffice",
+          "what": "Three empty paragraphs: a deleted paragraph directly before a deleted table stays."
+        },
+        {
+          "cause": "LibreOffice",
+          "what": "One empty paragraph at the end of the deleted table of contents."
+        }
+      ],
+      "differences": [
+        "extra before paragraph 156: \"\"",
+        "extra before paragraph 1267: \"\"",
+        "extra before paragraph 1267: \"\"",
+        "extra before paragraph 1267: \"\""
+      ]
+    },
+    "rejectAll": {
+      "causes": [
+        {
+          "cause": "LibreOffice",
+          "what": "Two empty paragraphs missing: one that holds only a tracked bookmark, and one that holds only a replaced picture."
+        },
+        {
+          "cause": "LibreOffice",
+          "what": "One empty paragraph at the end of the inserted table of contents."
+        },
+        {
+          "cause": "SafeDocx",
+          "what": "The empty paragraph at the very end: the last paragraph mark is tracked as inserted, and no reader can remove it (#2098)."
+        }
+      ],
+      "differences": [
+        "paragraph 73 missing: \"\"",
+        "extra before paragraph 93: \"\"",
+        "paragraph 473 missing: \"\"",
+        "extra before paragraph 1311: \"\""
+      ]
+    }
+  },
+  "ukgov-msc-schedules-ew-v2.2-to-v2.2A": {
+    "acceptAll": {
+      "causes": [],
+      "differences": []
+    },
+    "rejectAll": {
+      "causes": [
+        {
+          "cause": "not traced",
+          "what": "Other text in cross-references, which LibreOffice calculates again: numbers, names of schedules and appendices, and capitals (\"to Upload\" for \"To Upload\"). Word keeps the stored text of the original."
+        }
+      ],
+      "differences": [
+        "paragraph 285, after \"ning given in Paragraph\\u00a0\" (character 35): \"1.1\" is read as \"7.3\"",
+        "paragraph 289, after \"cordance with Paragraph \" (character 69): \"8\" is read as \"9\"",
+        "paragraph 371, after \"to those in Paragraphs (\" (character 71): \"e)to (g\" is read as \"n)to (p\"",
+        "paragraph 437, after \"rdance with Paragraphs 3\" (character 80): \"and 4\" is read as \"2and 33\"",
+        "paragraph 501, after \"cordance with Paragraph \" (character 91): \"\" is read as \"1\"",
+        "paragraph 515, after \"nts listed in Paragraph \" (character 64): \"3\" is read as \"4\"",
+        "paragraph 571, after \" pursuant to Paragraph 3\" (character 97): \"of Schedule 9(Implementation Plan)) the Detailed Implementation Plan as updated in accordance with Paragraph 4\" is read as \"2of Schedule 9(Implementation Plan)) the Detailed Implementation Plan as updated in accordance with Paragraph 33\"",
+        "paragraph 585, after \"sions) Annex 2: Records \" (character 100): \"To Upload T\" is read as \"to Upload t\"",
+        "paragraph 630, after \"cordance with Paragraph \" (character 154): \"1\" is read as \"(a)\"",
+        "paragraph 774, after \" described in Paragraph \" (character 32): \"5\" is read as \"13\"",
+        "paragraph 857, after \" pursuant to Paragraph 2\" (character 41): \"\" is read as \"1\"",
+        "paragraph 864, after \"cordance with Paragraph \" (character 121): \"3\" is read as \"5\"",
+        "paragraph 898, after \"ning given in Paragraph\\u00a0\" (character 35): \"1.1.1\" is read as \"\"",
+        "paragraph 988, after \"Paragraph \" (character 10): \"6\" is read as \"7\"",
+        "paragraph 1031, after \"ning given in Paragraph \" (character 35): \"\" is read as \"1\"",
+        "paragraph 1033, after \"d pursuant to Paragraph \" (character 230): \"\" is read as \"1\"",
+        "paragraph 1073, after \"ning given in Paragraph \" (character 35): \"\" is read as \"1\"",
+        "paragraph 1102, after \"ions) (Annex 2: Records \" (character 101): \"To Upload T\" is read as \"to Upload t\"",
+        "paragraph 1151, after \"ning given in Paragraph \" (character 35): \"1.1\" is read as \"7.3\"",
+        "paragraph 1159, after \"ning given in Paragraph \" (character 35): \"1.1\" is read as \"7.3\"",
+        "paragraph 1161, after \" described in Paragraph \" (character 163): \"1.5\" is read as \"7.7\"",
+        "paragraph 1163, after \"ning given in Paragraph \" (character 35): \"3\" is read as \"5\"",
+        "paragraph 1178, after \"ordance with Paragraphs \" (character 134): \"2, 3and\\u00a05\" is read as \"4, 5and\\u00a07\"",
+        "paragraph 1181, after \"as set out in Paragraph \" (character 262): \"2\" is read as \"4\"",
+        "paragraph 1182, after \"provisions of Paragraph \" (character 331): \"3\" is read as \"5\"",
+        "paragraph 1219, after \" described in Paragraph \" (character 177): \"1.2\" is read as \"7.4\"",
+        "paragraph 1220, after \" described in Paragraph \" (character 200): \"1.3\" is read as \"7.5\"",
+        "paragraph 1254, after \"cordance with Paragraph \" (character 205): \"1.5\" is read as \"7.7\"",
+        "paragraph 1264, after \"equirement in Paragraph \" (character 44): \"2.\" is read as \"7.1\"",
+        "paragraph 1315, after \"See Paragraph \" (character 14): \"1\" is read as \"(a)\"",
+        "paragraph 1605, after \"ions) (Annex 2: Records \" (character 144): \"To Upload To Virtual Library) has been uploaded to the Virtual Library in accordance with Paragraph 2\" is read as \"to Upload to Virtual Library) has been uploaded to the Virtual Library in accordance with Paragraph 10\"",
+        "paragraph 1626, after \"generality of Paragraph \" (character 49): \"2\" is read as \"8\"",
+        "paragraph 1627, after \"igation under Paragraph \" (character 314): \"4\" is read as \"10\"",
+        "paragraph 1635, after \"Subject to Paragraphs \" (character 22): \"2to 4\" is read as \"8to 10\"",
+        "paragraph 1792, after \"Policies (see Paragraph \" (character 43): \"5\" is read as \"30\"",
+        "paragraph 1796, after \"inciples (see Paragraph\\u00a0\" (character 43): \"14\" is read as \"37\"",
+        "paragraph 1797, after \"em against the table in \" (character 162): \"Appendix\\u00a05\" is read as \"\"",
+        "paragraph 1799, after \"ocations (see Paragraph\\u00a0\" (character 25): \"1\" is read as \"\"",
+        "paragraph 1807, after \"ocations (see Paragraph\\u00a0\" (character 33): \"1\" is read as \"\"",
+        "paragraph 1815, after \"velopment Activity (see \" (character 26): \"Appendix\\u00a07\" is read as \"\"",
+        "paragraph 1816, after \" and, as a consequence, \" (character 113): \"Appendix\\u00a07\" is read as \"\"",
+        "paragraph 1818, after \"selected; see Paragraph\\u00a0\" (character 125): \"1\" is read as \"\"",
+        "paragraph 1844, after \"repared under Paragraph\\u00a0\" (character 32): \"16.3\" is read as \"\"",
+        "paragraph 1862, after \"ts set out in Paragraph\\u00a0\" (character 38): \"13\" is read as \"36\"",
+        "paragraph 1869, after \"s required by Paragraph\\u00a0\" (character 76): \"12\" is read as \"\"",
+        "paragraph 1881, after \"thority under Paragraph\\u00a0\" (character 55): \"5.2\" is read as \"\"",
+        "paragraph 1891, after \") required by Paragraph\\u00a0\" (character 152): \"17\" is read as \"\"",
+        "paragraph 1907, after \"cordance with Paragraph\\u00a0\" (character 169): \"18\" is read as \"\"",
+        "paragraph 1912, after \" accordance with Clause\\u00a0\" (character 206): \"4\" is read as \"29\"",
+        "paragraph 1926, after \"pointed under Paragraph\\u00a0\" (character 115): \"19\" is read as \"44\"",
+        "paragraph 1934, after \"ng set out in Paragraph\\u00a0\" (character 37): \"10.5\" is read as \"33.4\"",
+        "paragraph 1937, after \" accordance with Clause \" (character 217): \"4\" is read as \"29\"",
+        "paragraph 1940, after \"s required by Paragraph\\u00a0\" (character 67): \"7.3\" is read as \"\"",
+        "paragraph 1962, after \" issued under Paragraph\\u00a0\" (character 32): \"1.11\" is read as \"\"",
+        "paragraph 1964, after \"ractors under Paragraph\\u00a0\" (character 78): \"14.1\" is read as \"\"",
+        "paragraph 1966, after \"ts set out in Paragraph\\u00a0\" (character 57): \"18\" is read as \"43\"",
+        "paragraph 1978, after \" specified in Paragraph\\u00a0\" (character 40): \"1.1\" is read as \"\"",
+        "paragraph 1994, after \"cordance with Paragraph\\u00a0\" (character 63): \"19\" is read as \"23\"",
+        "paragraph 2000, after \"pproved under Paragraph\\u00a0\" (character 49): \"3.8\" is read as \"\"",
+        "paragraph 2020, after \" that term in Paragraph\\u00a0\" (character 48): \"2.1(a) of Appendix\\u00a06\" is read as \" of \"",
+        "paragraph 2024, after \"quirements of Paragraph\\u00a0\" (character 71): \"14\" is read as \"37\"",
+        "paragraph 2029, after \"blished under Paragraph\\u00a0\" (character 38): \"8\" is read as \"33\"",
+        "paragraph 2035, after \"thority under Paragraph\\u00a0\" (character 56): \"14\" is read as \"37\"",
+        "paragraph 2052, after \"cordance with Paragraph\\u00a0\" (character 114): \"11\" is read as \"34\"",
+        "paragraph 2058, after \"cordance with Paragraph\\u00a0\" (character 124): \"5\" is read as \"\"",
+        "paragraph 2095, after \" Contract (in Paragraph\\u00a0\" (character 69): \"4\" is read as \"29\"",
+        "paragraph 2096, after \"tatement (in Paragraphs\\u00a0\" (character 78): \"6\" is read as \"31\"",
+        "paragraph 2097, after \" Supplier (in Paragraph\\u00a0\" (character 83): \"7\" is read as \"32\"",
+        "paragraph 2098, after \"vernance) (in Paragraph\\u00a0\" (character 132): \"8\" is read as \"33\"",
+        "paragraph 2099, after \"personnel (in Paragraph\\u00a0\" (character 34): \"9\" is read as \"2\"",
+        "paragraph 2100, after \"ntractors (in Paragraph\\u00a0\" (character 56): \"10\" is read as \"3\"",
+        "paragraph 2101, after \"Assurance (in Paragraph\\u00a0\" (character 154): \"11\" is read as \"34\"",
+        "paragraph 2102, after \"uirements (in Paragraph\\u00a0\" (character 45): \"13\" is read as \"36\"",
+        "paragraph 2103, after \" Supplier(in Paragraphs\\u00a0\" (character 103): \"14, 15and 16\" is read as \"37, 38and 39\"",
+        "paragraph 2107, after \"nt System (in Paragraph\\u00a0\" (character 86): \"17\" is read as \"42\"",
+        "paragraph 2109, after \"ion Plans (in Paragraph\\u00a0\" (character 59): \"18\" is read as \"43\"",
+        "paragraph 2110, after \" Advisers (in Paragraph\\u00a0\" (character 63): \"19\" is read as \"44\"",
+        "paragraph 2111, after \"Authority (in Paragraph\\u00a0\" (character 58): \"20\" is read as \"45\"",
+        "paragraph 2119, after \"f security in Paragraph\\u00a0\" (character 133): \"4\" is read as \"29\"",
+        "paragraph 2126, after \"ecurity Requirements in \" (character 41): \"Appendix\\u00a06\" is read as \"\"",
+        "paragraph 2127, after \"ents for Development in \" (character 111): \"Appendix\\u00a07\" is read as \"\"",
+        "paragraph 2130, after \"ecurity Requirements in \" (character 29): \"Appendix\\u00a06\" is read as \"\"",
+        "paragraph 2131, after \"ents for Development in \" (character 99): \"Appendix\\u00a07\" is read as \"\"",
+        "paragraph 2134, after \"Paragraph\\u00a0\" (character 10): \"5\" is read as \"30\"",
+        "paragraph 2135, after \"the table in \" (character 13): \"Appendix\\u00a09\" is read as \"\"",
+        "paragraph 2146, after \"cations under Paragraph\\u00a0\" (character 109): \"13\" is read as \"36\"",
+        "paragraph 2147, after \"cordance with Paragraph\\u00a0\" (character 75): \"12\" is read as \"\"",
+        "paragraph 2152, after \"subject to Paragraph\\u00a0\" (character 21): \"7\" is read as \"32\"",
+        "paragraph 2156, after \"rovided under Paragraph\\u00a0\" (character 103): \"7\" is read as \"32\"",
+        "paragraph 2160, after \"eferred to in Paragraph\\u00a0\" (character 81): \"7\" is read as \"32\"",
+        "paragraph 2164, after \"Paragraphs\\u00a08.2 to \" (character 18): \"8.8\" is read as \"1.7.2\"",
+        "paragraph 2186, after \"\" (character 0): \"Appendix\\u00a08\" is read as \"\"",
+        "paragraph 2192, after \"pointed under Paragraph\\u00a0\" (character 42): \"9\" is read as \"2\"",
+        "paragraph 2195, after \"pointed under Paragraph\\u00a0\" (character 94): \"9\" is read as \"2\"",
+        "paragraph 2215, after \"irtue of Paragraph\\u00a05.2.4\" (character 218): \"5\" is read as \"30\"",
+        "paragraph 2217, after \"an process in Paragraph\\u00a0\" (character 106): \"18\" is read as \"43\"",
+        "paragraph 2228, after \"repared under Paragraph\\u00a0\" (character 37): \"11\" is read as \"34\"",
+        "paragraph 2234, after \"thority under Paragraph\\u00a0\" (character 51): \"17\" is read as \"42\"",
+        "paragraph 2278, after \"Default under Paragraph\\u00a0\" (character 89): \"13\" is read as \"36\"",
+        "paragraph 2279, after \" notice under Paragraph\\u00a0\" (character 108): \"13\" is read as \"36\"",
+        "paragraph 2310, after \"em against the table in \" (character 179): \"Appendix\\u00a05\" is read as \"\"",
+        "paragraph 2323, after \"created under Paragraph\\u00a0\" (character 163): \"11\" is read as \"34\"",
+        "paragraph 2344, after \"cordance with Paragraph\\u00a0\" (character 99): \"14\" is read as \"\"",
+        "paragraph 2389, after \" in Paragraphs\\u00a015.7 to 1\" (character 43): \"5.9\" is read as \"7.3\"",
+        "paragraph 2412, after \"Paragraph\\u00a0\" (character 10): \"15\" is read as \"38\"",
+        "paragraph 2413, after \"change under Paragraph\\u00a01\" (character 37): \"6.2.1, 16.2.2or 16\" is read as \"8.2.1, 18.2.2or 18\"",
+        "paragraph 2415, after \"nt Plan under Paragraph\\u00a0\" (character 76): \"15\" is read as \"38\"",
+        "paragraph 2455, after \" specified in Paragraph\\u00a0\" (character 86): \"18\" is read as \"22\"",
+        "paragraph 2467, after \"This Paragraph\\u00a0\" (character 15): \"18\" is read as \"43\"",
+        "paragraph 2484, after \"Paragraph\\u00a0\" (character 10): \"12.15 to 12.17\" is read as \" to \"",
+        "paragraph 2485, after \"cordance with Paragraph\\u00a0\" (character 170): \"12.19 and 12.20\" is read as \" and \"",
+        "paragraph 2502, after \"t System (see Paragraph\\u00a0\" (character 88): \"11\" is read as \"34\"",
+        "paragraph 2503, after \"ee Paragraphs\\u00a015.7 and 1\" (character 93): \"7\" is read as \"9\"",
+        "paragraph 2506, after \"ion Plan (see Paragraph\\u00a0\" (character 78): \"12.21 of Appendix\\u00a06\" is read as \" of \"",
+        "paragraph 2535, after \"ns under this Paragraph\\u00a0\" (character 61): \"19\" is read as \"44\"",
+        "paragraph 2538, after \"sions of this Paragraph\\u00a0\" (character 106): \"20\" is read as \"45\"",
+        "paragraph 2545, after \"Charges under Paragraph\\u00a0\" (character 47): \"20\" is read as \"45\"",
+        "paragraph 2553, after \" given under Paragraph\\u00a02\" (character 106): \"1\" is read as \"5\"",
+        "paragraph 2560, after \"Charges under Paragraph\\u00a0\" (character 37): \"20\" is read as \"45\"",
+        "paragraph 2561, after \"Charges under Paragraph\\u00a0\" (character 35): \"20\" is read as \"45\"",
+        "paragraph 2564, after \"to which this Paragraph\\u00a0\" (character 41): \"20\" is read as \"45\"",
+        "paragraph 2566, after \"nt under this Paragraph\\u00a0\" (character 76): \"20\" is read as \"45\"",
+        "paragraph 2595, after \" Notice under Paragraph\\u00a0\" (character 78): \"1.11\" is read as \"\"",
+        "paragraph 2596, after \"quirements of Paragraph\\u00a0\" (character 83): \"1.3\" is read as \"\"",
+        "paragraph 2617, after \" Notice under Paragraph\\u00a0\" (character 78): \"1.11\" is read as \"\"",
+        "paragraph 2624, after \" Notice under Paragraph\\u00a0\" (character 124): \"1.11\" is read as \"\"",
+        "paragraph 2667, after \"cks listed in Paragraph\\u00a0\" (character 67): \"3.2\" is read as \"\"",
+        "paragraph 2669, after \"e purposes of Paragraph\\u00a0\" (character 30): \"3.1\" is read as \"\"",
+        "paragraph 2704, after \"ts set out in Paragraph\\u00a0\" (character 52): \"4\" is read as \"\"",
+        "paragraph 2724, after \"pproval under Paragraph\\u00a0\" (character 89): \"3.11\" is read as \"\"",
+        "paragraph 2765, after \"ply with this Paragraph\\u00a0\" (character 201): \"6\" is read as \"\"",
+        "paragraph 2766, after \"Where this Paragraph\\u00a0\" (character 21): \"6 requires Government Data to be encrypted, the Supplier must use, and ensure that Subcontractors use, the methods agreed by the Authority under Paragraph\\u00a06.1\" is read as \" requires Government Data to be encrypted, the Supplier must use, and ensure that Subcontractors use, the methods agreed by the Authority under Paragraph\\u00a0\"",
+        "paragraph 2767, after \"Unless Paragraph\\u00a0\" (character 17): \"6.4\" is read as \"\"",
+        "paragraph 2770, after \"s required by Paragraph\\u00a0\" (character 96): \"6.2\" is read as \"\"",
+        "paragraph 2773, after \"ed under sub-Paragraphs\\u00a0\" (character 113): \"(a) and (b)\" is read as \" and \"",
+        "paragraph 2781, after \" objective in Paragraph\\u00a0\" (character 185): \"7.3(a)\" is read as \"\"",
+        "paragraph 2793, after \" specified in Paragraph\\u00a0\" (character 123): \"7.3(a)(ii)\" is read as \"\"",
+        "paragraph 2824, after \"ply with this Paragraph\\u00a0\" (character 169): \"10\" is read as \"\"",
+        "paragraph 2832, after \"cordance with Paragraph\\u00a0\" (character 106): \"11.1\" is read as \"\"",
+        "paragraph 2833, after \"poses of this Paragraph\\u00a0\" (character 35): \"11\" is read as \"\"",
+        "paragraph 2839, after \"uired by this Paragraph\\u00a0\" (character 72): \"12\" is read as \"\"",
+        "paragraph 2847, after \"cordance with Paragraph\\u00a0\" (character 120): \"12.8 to 12.10\" is read as \" to \"",
+        "paragraph 2848, after \"ordance with Paragraphs \" (character 119): \"12.11to 12.21\" is read as \"to \"",
+        "paragraph 2849, after \"gations under Paragraph\\u00a0\" (character 47): \"12.2\" is read as \"\"",
+        "paragraph 2858, after \"complies with Paragraph\\u00a0\" (character 49): \"12.4\" is read as \"\"",
+        "paragraph 2872, after \"mplying with Paragraphs\\u00a0\" (character 41): \"12.13 to 12.21\" is read as \" to \"",
+        "paragraph 2876, after \" specified in Paragraph\\u00a0\" (character 243): \"12.11\" is read as \"\"",
+        "paragraph 2879, after \"nalysis under Paragraph\\u00a0\" (character 75): \"12.21\" is read as \"\"",
+        "paragraph 2888, after \"Paragraph\\u00a0\" (character 10): \"12.15 to 12.17\" is read as \" to \"",
+        "paragraph 2889, after \"cordance with Paragraph\\u00a0\" (character 170): \"12.19 and 12.20\" is read as \" and \"",
+        "paragraph 2968, after \"ertaken under Paragraph\\u00a0\" (character 37): \"15.1\" is read as \"\"",
+        "paragraph 2971, after \"e audit under Paragraph\\u00a0\" (character 68): \"15.1\" is read as \"\"",
+        "paragraph 2991, after \"ve under this Paragraph\\u00a0\" (character 77): \"15\" is read as \"\"",
+        "paragraph 3020, after \"Paragraph\\u00a0\" (character 10): \"16.5 and 16.6\" is read as \" and \"",
+        "paragraph 3028, after \"n Plan under Paragraphs\\u00a0\" (character 78): \"16.3 to 16.7\" is read as \" to \"",
+        "paragraph 3065, after \"Subject to Paragraph\\u00a0\" (character 21): \"18.4\" is read as \"\"",
+        "paragraph 3068, after \"Paragraph\\u00a0\" (character 10): \"18.3\" is read as \"\"",
+        "paragraph 3111, after \"eferred to in Paragraph\\u00a0\" (character 52): \"2.1\" is read as \"\"",
+        "paragraph 3115, after \"s set out in Paragraphs\\u00a0\" (character 134): \"13.1 to 13.4\" is read as \" to \"",
+        "paragraph 3128, after \"ments of this Paragraph\\u00a0\" (character 70): \"5\" is read as \"\"",
+        "paragraph 3144, after \"es under this Paragraph\\u00a0\" (character 115): \"5.6\" is read as \"\"",
+        "paragraph 3153, after \"e purposes of Paragraph\\u00a0\" (character 30): \"7.1(b)\" is read as \"\"",
+        "paragraph 3202, after \"plete the table in this \" (character 86): \"Appendix\\u00a05\" is read as \"\"",
+        "paragraph 3285, after \"Policies (see Paragraph \" (character 43): \"5\" is read as \"30\"",
+        "paragraph 3289, after \"inciples (see Paragraph\\u00a0\" (character 43): \"14\" is read as \"37\"",
+        "paragraph 3290, after \"em against the table in \" (character 162): \"Appendix\\u00a011\" is read as \"\"",
+        "paragraph 3292, after \"ocations (see Paragraph\\u00a0\" (character 25): \"1\" is read as \"\"",
+        "paragraph 3300, after \"ocations (see Paragraph\\u00a0\" (character 33): \"1\" is read as \"\"",
+        "paragraph 3308, after \"velopment Activity (see \" (character 26): \"Appendix\\u00a07\" is read as \"\"",
+        "paragraph 3309, after \" and, as a consequence, \" (character 113): \"Appendix\\u00a07\" is read as \"\"",
+        "paragraph 3311, after \"selected; see Paragraph\\u00a0\" (character 125): \"1\" is read as \"\"",
+        "paragraph 3335, after \"repared under Paragraph\\u00a0\" (character 32): \"16.3\" is read as \"\"",
+        "paragraph 3353, after \"ts set out in Paragraph\\u00a0\" (character 38): \"13\" is read as \"36\"",
+        "paragraph 3360, after \"s required by Paragraph\\u00a0\" (character 76): \"12\" is read as \"\"",
+        "paragraph 3372, after \"thority under Paragraph\\u00a0\" (character 55): \"5.2\" is read as \"\"",
+        "paragraph 3382, after \") required by Paragraph\\u00a0\" (character 152): \"17\" is read as \"\"",
+        "paragraph 3398, after \"cordance with Paragraph\\u00a0\" (character 169): \"18\" is read as \"\"",
+        "paragraph 3417, after \"pointed under Paragraph\\u00a0\" (character 115): \"19\" is read as \"44\"",
+        "paragraph 3425, after \"ng set out in Paragraph\\u00a0\" (character 37): \"10.5\" is read as \"33.4\"",
+        "paragraph 3431, after \"s required by Paragraph\\u00a0\" (character 67): \"7.3\" is read as \"\"",
+        "paragraph 3453, after \" issued under Paragraph\\u00a0\" (character 32): \"1.11\" is read as \"\"",
+        "paragraph 3455, after \"ractors under Paragraph\\u00a0\" (character 78): \"14.1\" is read as \"\"",
+        "paragraph 3457, after \"ts set out in Paragraph\\u00a0\" (character 57): \"18\" is read as \"43\"",
+        "paragraph 3469, after \" specified in Paragraph\\u00a0\" (character 40): \"1.1\" is read as \"\"",
+        "paragraph 3491, after \"pproved under Paragraph\\u00a0\" (character 49): \"3.8\" is read as \"\"",
+        "paragraph 3505, after \"ity under Paragraph\\u00a015.7\" (character 58): \"16\" is read as \"39\"",
+        "paragraph 3511, after \" that term in Paragraph\\u00a0\" (character 48): \"2.1(a) of Appendix\\u00a06\" is read as \" of \"",
+        "paragraph 3515, after \"quirements of Paragraph\\u00a0\" (character 71): \"14\" is read as \"37\"",
+        "paragraph 3520, after \"blished under Paragraph\\u00a0\" (character 38): \"8\" is read as \"33\"",
+        "paragraph 3526, after \"thority under Paragraph\\u00a0\" (character 56): \"14\" is read as \"37\"",
+        "paragraph 3554, after \"thority under Paragraph \" (character 84): \"11\" is read as \"34\"",
+        "paragraph 3560, after \"cordance with Paragraph\\u00a0\" (character 124): \"5\" is read as \"\"",
+        "paragraph 3597, after \" Contract (in Paragraph\\u00a0\" (character 69): \"4\" is read as \"29\"",
+        "paragraph 3598, after \"tatement (in Paragraphs\\u00a0\" (character 78): \"6 and 16\" is read as \"31 and 39\"",
+        "paragraph 3599, after \" Supplier (in Paragraph\\u00a0\" (character 83): \"7\" is read as \"32\"",
+        "paragraph 3600, after \"vernance) (in Paragraph\\u00a0\" (character 132): \"8\" is read as \"33\"",
+        "paragraph 3601, after \"personnel (in Paragraph\\u00a0\" (character 34): \"9\" is read as \"2\"",
+        "paragraph 3602, after \"ntractors (in Paragraph\\u00a0\" (character 56): \"10\" is read as \"3\"",
+        "paragraph 3603, after \"nt System (in Paragraph\\u00a0\" (character 105): \"11\" is read as \"34\"",
+        "paragraph 3604, after \"uirements (in Paragraph\\u00a0\" (character 45): \"13\" is read as \"36\"",
+        "paragraph 3605, after \"Supplier (in Paragraphs\\u00a0\" (character 104): \"14, 15and 16\" is read as \"37, 38and 39\"",
+        "paragraph 3608, after \"ment Data (in Paragraph\\u00a0\" (character 39): \"16\" is read as \"39\"",
+        "paragraph 3609, after \"nt System (in Paragraph\\u00a0\" (character 86): \"17\" is read as \"42\"",
+        "paragraph 3611, after \"ion Plans (in Paragraph\\u00a0\" (character 59): \"18\" is read as \"43\"",
+        "paragraph 3612, after \" Advisers (in Paragraph\\u00a0\" (character 63): \"19\" is read as \"44\"",
+        "paragraph 3613, after \"Authority (in Paragraph\\u00a0\" (character 58): \"20\" is read as \"45\"",
+        "paragraph 3621, after \"f security in Paragraph\\u00a0\" (character 133): \"4\" is read as \"29\"",
+        "paragraph 3628, after \"ecurity Requirements in \" (character 41): \"Appendix\\u00a06\" is read as \"\"",
+        "paragraph 3629, after \"ents for Development in \" (character 111): \"Appendix\\u00a07\" is read as \"\"",
+        "paragraph 3632, after \"ecurity Requirements in \" (character 29): \"Appendix\\u00a06\" is read as \"\"",
+        "paragraph 3633, after \"ents for Development in \" (character 99): \"Appendix\\u00a07\" is read as \"\"",
+        "paragraph 3636, after \"Paragraph\\u00a0\" (character 10): \"5\" is read as \"30\"",
+        "paragraph 3637, after \"the table in \" (character 13): \"Appendix\\u00a09\" is read as \"\"",
+        "paragraph 3648, after \"cations under Paragraph\\u00a0\" (character 109): \"13\" is read as \"36\"",
+        "paragraph 3649, after \"cordance with Paragraph\\u00a0\" (character 75): \"12\" is read as \"\"",
+        "paragraph 3650, after \"atement under Paragraph\\u00a0\" (character 78): \"16\" is read as \"39\"",
+        "paragraph 3654, after \"subject to Paragraph\\u00a0\" (character 21): \"7\" is read as \"32\"",
+        "paragraph 3658, after \"rovided under Paragraph\\u00a0\" (character 103): \"7\" is read as \"32\"",
+        "paragraph 3662, after \"eferred to in Paragraph\\u00a0\" (character 81): \"7\" is read as \"32\"",
+        "paragraph 3666, after \"Paragraphs\\u00a0\" (character 11): \"8.1 to 8.8\" is read as \"1.1 to 1.7.2\"",
+        "paragraph 3688, after \"\" (character 0): \"Appendix\\u00a08\" is read as \"\"",
+        "paragraph 3694, after \"pointed under Paragraph\\u00a0\" (character 42): \"9\" is read as \"2\"",
+        "paragraph 3697, after \"pointed under Paragraph\\u00a0\" (character 94): \"9\" is read as \"2\"",
+        "paragraph 3705, after \"Paragraphs\\u00a0\" (character 11): \"10.2 to 10.4are subject to Paragraph\\u00a05\" is read as \"33.1 to 33.3are subject to Paragraph\\u00a030\"",
+        "paragraph 3715, after \" by virtue of Paragraph\\u00a0\" (character 213): \"5\" is read as \"30\"",
+        "paragraph 3717, after \"an process in Paragraph\\u00a0\" (character 106): \"18\" is read as \"43\"",
+        "paragraph 3722, after \"ination under Paragraph\\u00a0\" (character 48): \"11\" is read as \"34\"",
+        "paragraph 3723, after \"ecision under Paragraph\\u00a0\" (character 58): \"11\" is read as \"34\"",
+        "paragraph 3724, after \"repared under Paragraph\\u00a0\" (character 37): \"11\" is read as \"34\"",
+        "paragraph 3730, after \"thority under Paragraph\\u00a0\" (character 51): \"17\" is read as \"42\"",
+        "paragraph 3774, after \"Default under Paragraph\\u00a0\" (character 89): \"13\" is read as \"36\"",
+        "paragraph 3775, after \" notice under Paragraph\\u00a0\" (character 109): \"13\" is read as \"36\"",
+        "paragraph 3780, after \"tion Plan and Paragraph\\u00a0\" (character 196): \"13\" is read as \"36\"",
+        "paragraph 3797, after \"If Paragraph\\u00a0\" (character 13): \"14.4.2 applies, and any delay resulting from the Authority's review and approval\"… (238 characters, sha256 fe9366fc25d6) is read as \"37.4.2 applies, and any delay resulting from the Authority's review and approval\"… (238 characters, sha256 0c9ba92655fa)",
+        "paragraph 3803, after \"em against the table in \" (character 179): \"Appendix\\u00a011\" is read as \"\"",
+        "paragraph 3816, after \"created under Paragraph\\u00a0\" (character 163): \"11\" is read as \"34\"",
+        "paragraph 3837, after \"cordance with Paragraph\\u00a0\" (character 99): \"14\" is read as \"\"",
+        "paragraph 3858, after \"Paragraph\\u00a0\" (character 10): \"15\" is read as \"38\"",
+        "paragraph 3859, after \" change under Paragraph\\u00a0\" (character 36): \"15.2.1, 15.2.2or 15\" is read as \"38.2.1, 38.2.2or 38\"",
+        "paragraph 3901, after \" specified in Paragraph\\u00a0\" (character 86): \"17\" is read as \"42\"",
+        "paragraph 3913, after \"This Paragraph\\u00a0\" (character 15): \"18\" is read as \"43\"",
+        "paragraph 3938, after \"t System (see Paragraph\\u00a0\" (character 88): \"11\" is read as \"34\"",
+        "paragraph 3939, after \" Notices (see Paragraph\\u00a0\" (character 82): \"16\" is read as \"39\"",
+        "paragraph 3942, after \"ion Plan (see Paragraph\\u00a0\" (character 78): \"12.21 of Appendix\\u00a06\" is read as \" of \"",
+        "paragraph 3971, after \"ns under this Paragraph\\u00a0\" (character 61): \"19\" is read as \"44\"",
+        "paragraph 3974, after \"sions of this Paragraph\\u00a0\" (character 106): \"20\" is read as \"45\"",
+        "paragraph 3981, after \"Charges under Paragraph\\u00a0\" (character 47): \"20\" is read as \"45\"",
+        "paragraph 3989, after \"e given under Paragraph\\u00a0\" (character 105): \"20\" is read as \"45\"",
+        "paragraph 3996, after \"Charges under Paragraph\\u00a0\" (character 37): \"20\" is read as \"45\"",
+        "paragraph 3997, after \"Charges under Paragraph\\u00a0\" (character 35): \"20\" is read as \"45\"",
+        "paragraph 4000, after \"to which this Paragraph\\u00a0\" (character 41): \"20\" is read as \"45\"",
+        "paragraph 4002, after \"nt under this Paragraph\\u00a0\" (character 76): \"20\" is read as \"45\"",
+        "paragraph 4031, after \" Notice under Paragraph\\u00a0\" (character 78): \"1.11\" is read as \"\"",
+        "paragraph 4032, after \"quirements of Paragraph\\u00a0\" (character 83): \"1.3\" is read as \"\"",
+        "paragraph 4053, after \" Notice under Paragraph\\u00a0\" (character 78): \"1.11\" is read as \"\"",
+        "paragraph 4060, after \" Notice under Paragraph\\u00a0\" (character 124): \"1.11\" is read as \"\"",
+        "paragraph 4103, after \"cks listed in Paragraph\\u00a0\" (character 67): \"3.2\" is read as \"\"",
+        "paragraph 4105, after \"e purposes of Paragraph\\u00a0\" (character 30): \"3.1\" is read as \"\"",
+        "paragraph 4140, after \"ts set out in Paragraph\\u00a0\" (character 52): \"4\" is read as \"\"",
+        "paragraph 4160, after \"pproval under Paragraph\\u00a0\" (character 89): \"3.11\" is read as \"\"",
+        "paragraph 4201, after \"ply with this Paragraph\\u00a0\" (character 201): \"6\" is read as \"\"",
+        "paragraph 4202, after \"Where this Paragraph\\u00a0\" (character 21): \"6 requires Government Data to be encrypted, the Supplier must use, and ensure that Subcontractors use, the methods agreed by the Authority under Paragraph\\u00a06.1\" is read as \" requires Government Data to be encrypted, the Supplier must use, and ensure that Subcontractors use, the methods agreed by the Authority under Paragraph\\u00a0\"",
+        "paragraph 4203, after \"Unless Paragraph\\u00a0\" (character 17): \"6.4\" is read as \"\"",
+        "paragraph 4206, after \"s required by Paragraph\\u00a0\" (character 96): \"6.2\" is read as \"\"",
+        "paragraph 4209, after \"ed under sub-Paragraphs\\u00a0\" (character 113): \"(a) and (b)\" is read as \" and \"",
+        "paragraph 4217, after \" objective in Paragraph\\u00a0\" (character 185): \"7.3(a)\" is read as \"\"",
+        "paragraph 4229, after \" specified in Paragraph\\u00a0\" (character 123): \"7.3(a)(ii)\" is read as \"\"",
+        "paragraph 4260, after \"ply with this Paragraph\\u00a0\" (character 169): \"10\" is read as \"\"",
+        "paragraph 4268, after \"cordance with Paragraph\\u00a0\" (character 106): \"11.1\" is read as \"\"",
+        "paragraph 4269, after \"poses of this Paragraph\\u00a0\" (character 35): \"11\" is read as \"\"",
+        "paragraph 4275, after \"uired by this Paragraph\\u00a0\" (character 72): \"12\" is read as \"\"",
+        "paragraph 4283, after \"ordance with Paragraphs\\u00a0\" (character 119): \"12.8 to 12.10\" is read as \" to \"",
+        "paragraph 4284, after \"ordance with Paragraphs \" (character 119): \"12.11to 12.21\" is read as \"to \"",
+        "paragraph 4285, after \"gations under Paragraph\\u00a0\" (character 47): \"12.2\" is read as \"\"",
+        "paragraph 4294, after \"complies with Paragraph\\u00a0\" (character 49): \"12.4\" is read as \"\"",
+        "paragraph 4308, after \"mplying with Paragraphs\\u00a0\" (character 41): \"12.13 to 12.21\" is read as \" to \"",
+        "paragraph 4312, after \" specified in Paragraph\\u00a0\" (character 243): \"12.11\" is read as \"\"",
+        "paragraph 4315, after \"nalysis under Paragraph\\u00a0\" (character 75): \"12.21\" is read as \"\"",
+        "paragraph 4324, after \"Paragraphs\\u00a0\" (character 11): \"12.15 to 12.17\" is read as \" to \"",
+        "paragraph 4325, after \"ordance with Paragraphs\\u00a0\" (character 171): \"12.19 and 12.20\" is read as \" and \"",
+        "paragraph 4404, after \"ertaken under Paragraph\\u00a0\" (character 37): \"15.1\" is read as \"\"",
+        "paragraph 4407, after \"e audit under Paragraph\\u00a0\" (character 68): \"15.1\" is read as \"\"",
+        "paragraph 4427, after \"ve under this Paragraph\\u00a0\" (character 77): \"15\" is read as \"\"",
+        "paragraph 4456, after \"Paragraphs\\u00a0\" (character 11): \"16.5 and 16.6\" is read as \" and \"",
+        "paragraph 4464, after \"n Plan under Paragraphs\\u00a0\" (character 78): \"16.3 to 16.7\" is read as \" to \"",
+        "paragraph 4501, after \"Subject to Paragraph\\u00a0\" (character 21): \"18.4\" is read as \"\"",
+        "paragraph 4504, after \"Paragraph\\u00a0\" (character 10): \"18.4\" is read as \"\"",
+        "paragraph 4547, after \"eferred to in Paragraph\\u00a0\" (character 52): \"2.1\" is read as \"\"",
+        "paragraph 4551, after \"s set out in Paragraphs\\u00a0\" (character 134): \"13.1 to 13.4\" is read as \" to \"",
+        "paragraph 4564, after \"ments of this Paragraph\\u00a0\" (character 70): \"5\" is read as \"\"",
+        "paragraph 4580, after \"es under this Paragraph\\u00a0\" (character 115): \"5.6\" is read as \"\"",
+        "paragraph 4589, after \"e purposes of Paragraph\\u00a0\" (character 30): \"7.1(b)\" is read as \"\"",
+        "paragraph 4639, after \"plete the table in this \" (character 86): \"Appendix\\u00a011\" is read as \"\"",
+        "paragraph 4748, after \"Subject to Paragraph \" (character 21): \"6\" is read as \"20\"",
+        "paragraph 4749, after \"gations under Paragraph \" (character 64): \"4, Paragraph 6\" is read as \"18, Paragraph 20\"",
+        "paragraph 4767, after \" specified in Paragraph \" (character 68): \"\" is read as \"2\"",
+        "paragraph 4824, after \"the table in Paragraph 3\" (character 469): \"\" is read as \"0\"",
+        "paragraph 4880, after \"ordance with Paragraph 3\" (character 113): \"\" is read as \"2\"",
+        "paragraph 4891, after \"rovisions of Paragraph 3\" (character 341): \".4and this Paragraph 3\" is read as \"2.4and this Paragraph 32\"",
+        "paragraph 4896, after \" prejudice to Paragraph \" (character 31): \"4\" is read as \"33\"",
+        "paragraph 4897, after \"l (subject to Paragraph \" (character 69): \"4.2) be submitted by the Supplier for approval in accordance with the procedure set out in Paragraph 3\" is read as \"33.2) be submitted by the Supplier for approval in accordance with the procedure set out in Paragraph 32\"",
+        "paragraph 4971, after \"ed further in Paragraph \" (character 73): \"9\" is read as \"42\"",
+        "paragraph 4976, after \"ed further in Paragraph \" (character 34): \"5\" is read as \"38\"",
+        "paragraph 4980, after \"ore detail in Paragraph \" (character 152): \"7\" is read as \"40\"",
+        "paragraph 4982, after \"ed further in Paragraph \" (character 72): \"4\" is read as \"37\"",
+        "paragraph 4984, after \"eferred to in Paragraph \" (character 91): \"6\" is read as \"39\"",
+        "paragraph 4986, after \"y pursuant to Paragraph \" (character 60): \"10\" is read as \"43\"",
+        "paragraph 5039, after \"n pursuant to Paragraph \" (character 108): \"5\" is read as \"38\"",
+        "paragraph 5052, after \"cordance with Paragraph \" (character 248): \"10\" is read as \"43\"",
+        "paragraph 5063, after \"cordance with Paragraph \" (character 190): \"9\" is read as \"42\"",
+        "paragraph 5114, after \"ions) (Annex 2: Records \" (character 93): \"To Upload To Virtual Library) has not been uploaded to the Virtual Library in accordance with Paragraph 2\" is read as \"to Upload to Virtual Library) has not been uploaded to the Virtual Library in accordance with Paragraph 10\"",
+        "paragraph 5116, after \"t pursuant to Paragraph \" (character 319): \"13\" is read as \"46\"",
+        "paragraph 5145, after \"d pursuant to Paragraph \" (character 55): \"12\" is read as \"45\"",
+        "paragraph 5163, after \"d pursuant to Paragraph \" (character 73): \"13\" is read as \"46\"",
+        "paragraph 5206, after \"e pursuant to Paragraph\\u00a0\" (character 183): \"2\" is read as \"10\"",
+        "paragraph 5238, after \"ning given in Paragraph \" (character 35): \"1.1\" is read as \"3.2\"",
+        "paragraph 5258, after \"cordance with Paragraph \" (character 64): \"5\" is read as \"7\"",
+        "paragraph 5278, after \"ning given in Paragraph \" (character 35): \"3\" is read as \"48\"",
+        "paragraph 5280, after \"ning given in Paragraph \" (character 35): \"3\" is read as \"48\"",
+        "paragraph 5292, after \"provisions of Paragraph \" (character 64): \"2\" is read as \"47\"",
+        "paragraph 5293, after \"provisions of Paragraph \" (character 87): \"3\" is read as \"48\"",
+        "paragraph 5294, after \"rovisions of Paragraph 4\" (character 58): \"\" is read as \"9\"",
+        "paragraph 5295, after \"rovisions of Paragraph 5\" (character 57): \"\" is read as \"0\"",
+        "paragraph 5297, after \"provisions of Paragraph \" (character 64): \"2\" is read as \"47\"",
+        "paragraph 5298, after \"provisions of Paragraph\\u00a0\" (character 66): \"6\" is read as \"51\"",
+        "paragraph 5299, after \"rovisions of Paragraph 4\" (character 57): \"\" is read as \"9\"",
+        "paragraph 5311, after \"cordance with Paragraph \" (character 127): \"5\" is read as \"7\"",
+        "paragraph 5350, after \"Procedure and Paragraph \" (character 329): \"4\" is read as \"6\"",
+        "paragraph 5358, after \"ly set out in Paragraph \" (character 41): \"7\" is read as \"52\"",
+        "paragraph 5408, after \"cordance with Paragraph \" (character 85): \"1.2\" is read as \"3.3\"",
+        "paragraph 5439, after \"d pursuant to Paragraph \" (character 129): \"2\" is read as \"4\"",
+        "paragraph 5441, after \"suant to this Paragraph \" (character 142): \"2\" is read as \"4\"",
+        "paragraph 5468, after \"sions of this Paragraph\\u00a0\" (character 157): \"5\" is read as \"7\"",
+        "paragraph 5469, after \"nt under this Paragraph\\u00a0\" (character 127): \"5 and shall not be included in the relevant amount or sum for the purposes of Paragraph\\u00a05\" is read as \"7 and shall not be included in the relevant amount or sum for the purposes of Paragraph\\u00a07\"",
+        "paragraph 5473, after \"t out in this Paragraph\\u00a0\" (character 36): \"5\" is read as \"7\"",
+        "paragraph 5474, after \"eferred to in Paragraph\\u00a0\" (character 47): \"5\" is read as \"7\"",
+        "paragraph 5484, after \"in which case Paragraph \" (character 24): \"6\" is read as \"8\"",
+        "paragraph 5487, after \"y (subject to Paragraph \" (character 39): \"6\" is read as \"8\"",
+        "paragraph 5488, after \"Charges under Paragraph \" (character 68): \"6\" is read as \"8\"",
+        "paragraph 5495, after \"provisions of Paragraph \" (character 199): \"2\" is read as \"4\"",
+        "paragraph 5497, after \"d pursuant to Paragraph \" (character 95): \"2\" is read as \"4\"",
+        "paragraph 5502, after \"cordance with Paragraph \" (character 210): \"2\" is read as \"10\"",
+        "paragraph 5509, after \"s set out in Paragraph 1\" (character 196): \".3\" is read as \"0.5\"",
+        "paragraph 5510, after \"te invoice outlined in 1\" (character 105): \".2\" is read as \"0.4\"",
+        "paragraph 5527, after \"es, the information at 1\" (character 89): \".3.1to 1.3.15of this Paragraph 1.3\" is read as \"0.5.1to 10.5.15of this Paragraph 10.5\"",
+        "paragraph 5535, after \"rdance with Paragraphs 1\" (character 88): \".4and 1.10, the invoice shall be regarded as valid and undisputed for the purpose of Paragraph 2\" is read as \"0.6and 10.12, the invoice shall be regarded as valid and undisputed for the purpose of Paragraph 11\"",
+        "paragraph 5994, after \"cordance with Paragraph \" (character 142): \"\" is read as \"1\"",
+        "paragraph 5996, after \"cordance with Paragraph \" (character 52): \"\" is read as \"1\"",
+        "paragraph 6010, after \"ning given in Paragraph \" (character 35): \"\" is read as \"1\"",
+        "paragraph 6012, after \"ning given in Paragraph \" (character 35): \"1\" is read as \"2\"",
+        "paragraph 6020, after \" specified in Paragraph \" (character 34): \"\" is read as \"1\"",
+        "paragraph 6062, after \"e purposes of Paragraph \" (character 30): \"\" is read as \"1\"",
+        "paragraph 6063, after \"n pursuant to Paragraph \" (character 213): \"2\" is read as \"10\"",
+        "paragraph 6065, after \"it set out in Paragraph \" (character 59): \"\" is read as \"1\"",
+        "paragraph 6311, after \"dicators from Paragraph \" (character 40): \"5.1of this Schedule which are to apply to the Monitored Suppliers as set out in Paragraph 5\" is read as \"6.1of this Schedule which are to apply to the Monitored Suppliers as set out in Paragraph 6\"",
+        "paragraph 6317, after \"cordance with Paragraph \" (character 65): \"8\" is read as \"9\"",
+        "paragraph 6325, after \"rs set out at Paragraph \" (character 127): \"5\" is read as \"6\"",
+        "paragraph 6327, after \"rs set out at Paragraph \" (character 80): \"5\" is read as \"6\"",
+        "paragraph 6329, after \" specified at Paragraph \" (character 38): \"5\" is read as \"6\"",
+        "paragraph 6339, after \"t for each at Paragraph \" (character 176): \"5\" is read as \"6\"",
+        "paragraph 6341, after \"provisions of Paragraph \" (character 120): \"3.1.1, and for the purposes of determining relief under Paragraph 7\" is read as \"4.1.1, and for the purposes of determining relief under Paragraph 8\"",
+        "paragraph 6344, after \"r pursuant to Paragraph \" (character 60): \"2\" is read as \"3\"",
+        "paragraph 6368, after \"rs set out at Paragraph \" (character 59): \"5\" is read as \"6\"",
+        "paragraph 6370, after \"s set out in Paragraphs \" (character 336): \"4.3to 4\" is read as \"5.3to 5\"",
+        "paragraph 6371, after \"r pursuant to Paragraph\\u00a0\" (character 84): \"3.1.5, the Authority shall not exercise any of its rights or remedies under Paragraph 4\" is read as \"4.1.5, the Authority shall not exercise any of its rights or remedies under Paragraph 5\"",
+        "paragraph 6376, after \"ns made under Paragraph \" (character 122): \"4\" is read as \"5\"",
+        "paragraph 6378, after \"nd subject to Paragraph \" (character 77): \"4\" is read as \"5\"",
+        "paragraph 6387, after \"cordance with Paragraph \" (character 95): \"4.5.1, submit an updated Financial Distress Remediation Plan to the Authority for its approval, and the provisions of Paragraphs 4.4and 4\" is read as \"5.5.1, submit an updated Financial Distress Remediation Plan to the Authority for its approval, and the provisions of Paragraphs 5.4and 5\"",
+        "paragraph 6389, after \"s Event under Paragraph \" (character 98): \"4.1(or the circumstance or matter which has caused or otherwise led to it) no lo\"… (221 characters, sha256 74eecad0126f) is read as \"5.1(or the circumstance or matter which has caused or otherwise led to it) no lo\"… (221 characters, sha256 12778599cfcf)",
+        "paragraph 6390, after \" specified at Paragraph \" (character 138): \"4\" is read as \"5\"",
+        "paragraph 6396, after \" the table at paragraph \" (character 70): \"5\" is read as \"6\"",
+        "paragraph 6401, after \"on set out in Paragraph \" (character 96): \"2\" is read as \"3\"",
+        "paragraph 6455, after \" the table in Paragraph \" (character 64): \"5\" is read as \"6\"",
+        "paragraph 6469, after \"cordance with Paragraph \" (character 102): \"2\" is read as \"3\"",
+        "paragraph 6470, after \"h any part of Paragraph \" (character 56): \"4\" is read as \"5\"",
+        "paragraph 6471, after \"ordance with Paragraphs \" (character 151): \"4.4to 4\" is read as \"5.4to 5\"",
+        "paragraph 6472, after \"cordance with Paragraph \" (character 169): \"4\" is read as \"5\"",
+        "paragraph 6474, after \"emedies under Paragraph \" (character 104): \"2, if, following the occurrence of a Financial Distress Event pursuant to any of Paragraphs 3.1.2to 3\" is read as \"3, if, following the occurrence of a Financial Distress Event pursuant to any of Paragraphs 4.1.2to 4\"",
+        "paragraph 6475, after \"ations under Paragraphs \" (character 81): \"4.3to 4\" is read as \"5.3to 5\"",
+        "paragraph 6476, after \"cordance with Paragraph \" (character 122): \"4\" is read as \"5\"",
+        "paragraph 6478, after \"n, subject to Paragraph \" (character 223): \"8\" is read as \"9\"",
+        "paragraph 6482, after \"on set out in Paragraph \" (character 234): \"8\" is read as \"9\"",
+        "paragraph 6483, after \"ordance with Paragraphs \" (character 91): \"8.1to 8\" is read as \"9.1to 9\"",
+        "paragraph 6561, after \" inclusion in Paragraph \" (character 160): \"5\" is read as \"6\"",
+        "paragraph 6642, after \"ts set out at paragraph \" (character 73): \"8\" is read as \"9\"",
+        "paragraph 6666, after \"y pursuant to Paragraph \" (character 97): \"1\" is read as \"(a)\"",
+        "paragraph 6675, after \"y pursuant to Paragraph \" (character 100): \"1\" is read as \"(a)\"",
+        "paragraph 6677, after \"y pursuant to Paragraph \" (character 102): \"1\" is read as \"(a)\"",
+        "paragraph 6679, after \"cordance with Paragraph \" (character 194): \"2\" is read as \"4\"",
+        "paragraph 6681, after \" the table in Paragraph \" (character 79): \"1.1\" is read as \"3.5\"",
+        "paragraph 6768, after \"quirements of Paragraph \" (character 45): \"1.6\" is read as \"3.10\"",
+        "paragraph 6778, after \"nce with this Paragraph \" (character 230): \"1.8\" is read as \"3.12\"",
+        "paragraph 6783, after \"eferred to in Paragraph \" (character 90): \"2\" is read as \"4\"",
+        "paragraph 6786, after \"cordance with Paragraph \" (character 98): \"2\" is read as \"4\"",
+        "paragraph 6793, after \" prejudice to Paragraph \" (character 31): \"1.1\" is read as \"6.3\"",
+        "paragraph 6832, after \"ns under this Paragraph \" (character 157): \"2\" is read as \"7\"",
+        "paragraph 6834, after \"t pursuant to Paragraph \" (character 65): \"1.1to exercise an audit either itself or through its Audit Agents, the Authority\"… (226 characters, sha256 8e382c3a407c) is read as \"6.3to exercise an audit either itself or through its Audit Agents, the Authority\"… (226 characters, sha256 7beadd8453fb)",
+        "paragraph 6835, after \"thority under Paragraph \" (character 70): \"3\" is read as \"8\"",
+        "paragraph 6839, after \"suant to Paragraphs 1or \" (character 50): \"3\" is read as \"8\"",
+        "paragraph 6884, after \"cordance with Paragraph \" (character 185): \"3\" is read as \"11\"",
+        "paragraph 6888, after \" described in Paragraph \" (character 32): \"6\" is read as \"14\"",
+        "paragraph 6890, after \"cordance with Paragraph \" (character 97): \"2\" is read as \"10\"",
+        "paragraph 6892, after \" described in Paragraph \" (character 32): \"8\" is read as \"16\"",
+        "paragraph 6894, after \" described in Paragraph \" (character 32): \"4\" is read as \"12\"",
+        "paragraph 6896, after \" described in Paragraph \" (character 32): \"7\" is read as \"15\"",
+        "paragraph 6937, after \"uted to it in Paragraph \" (character 65): \"5\" is read as \"13\"",
+        "paragraph 7378, after \"cordance with Paragraph \" (character 264): \"3\" is read as \"11\"",
+        "paragraph 7381, after \"nce with this Paragraph \" (character 420): \"3\" is read as \"11\"",
+        "paragraph 7386, after \"equired under Paragraph \" (character 275): \"3\" is read as \"11\"",
+        "paragraph 7433, after \"Sch \" (character 4): \"\" is read as \"Schedule \"",
+        "paragraph 7461, after \"Sch \" (character 4): \"3, Part BPara\\u00a02.\" is read as \"Schedule\\u00a03: Performance Levels, Part BPara\\u00a07.1\"",
+        "paragraph 7463, after \"Sch \" (character 4): \"3\" is read as \"Schedule\\u00a03: Performance Levels\"",
+        "paragraph 7467, after \"Sch \" (character 4): \"\" is read as \"Schedule\\u00a0\"",
+        "paragraph 7473, after \"Sch \" (character 4): \"\" is read as \"Schedule\\u00a0\"",
+        "paragraph 7475, after \"Sch \" (character 4): \"\" is read as \"Schedule\\u00a0\"",
+        "paragraph 7479, after \"Sch\\u00a0\" (character 4): \"5\" is read as \"Schedule\\u00a05: Security Management\"",
+        "paragraph 7481, after \"Sch\\u00a0\" (character 4): \"5\" is read as \"Schedule\\u00a05: Security Management\"",
+        "paragraph 7485, after \"Sch\\u00a0\" (character 4): \"5\" is read as \"Schedule\\u00a05: Security Management\"",
+        "paragraph 7491, after \"Sch\\u00a0\" (character 4): \"5\" is read as \"Schedule\\u00a05: Security Management\"",
+        "paragraph 7493, after \"Sch\\u00a0\" (character 4): \"5\" is read as \"Schedule\\u00a05: Security Management\"",
+        "paragraph 7497, after \"Sch \" (character 4): \"6, Para 4\" is read as \"Schedule\\u00a06: Insurance Requirements, Para 18\"",
+        "paragraph 7499, after \"Sch \" (character 4): \"6\" is read as \"Schedule\\u00a06: Insurance Requirements\"",
+        "paragraph 7521, after \"Sch \" (character 4): \"10, Para 4\" is read as \"Schedule 10: Testing Procedures, Para 37\"",
+        "paragraph 7527, after \"Sch \" (character 4): \"10, Para 5\" is read as \"Schedule 10: Testing Procedures, Para 38\"",
+        "paragraph 7533, after \"Sch \" (character 4): \"10, Para 8\" is read as \"Schedule 10: Testing Procedures, Para 41\"",
+        "paragraph 7539, after \"Sch \" (character 4): \"10, Para 8\" is read as \"Schedule 10: Testing Procedures, Para 41\"",
+        "paragraph 7546, after \"Sch \" (character 4): \"11, Part E, Para 1.1\" is read as \"Schedule 11: Charges and Invoicing, Part E, Para 10.3\"",
+        "paragraph 7552, after \"Sch \" (character 4): \"11\" is read as \"Schedule 11: Charges and Invoicing\"",
+        "paragraph 7554, after \"Sch \" (character 4): \"11\" is read as \"Schedule 11: Charges and Invoicing\"",
+        "paragraph 7558, after \"Sch \" (character 4): \"13\" is read as \"Schedule 13: Benchmarking\"",
+        "paragraph 7560, after \"Sch \" (character 4): \"13\" is read as \"Schedule 13: Benchmarking\"",
+        "paragraph 7564, after \"Sch \" (character 4): \"13, Para \" is read as \"Schedule 13: Benchmarking, Para 1\"",
+        "paragraph 7566, after \"Sch \" (character 4): \"13\" is read as \"Schedule 13: Benchmarking\"",
+        "paragraph 7570, after \"Sch \" (character 4): \"14, Para 2\" is read as \"Schedule 14: Financial Distress, Para 3\"",
+        "paragraph 7572, after \"Sch \" (character 4): \"14, Para 2\" is read as \"Schedule 14: Financial Distress, Para 3\"",
+        "paragraph 7573, after \"As specified in Para\\u00a0\" (character 21): \"2.3.2 of Sch 14\" is read as \"3.3.2 of Sch Schedule 14: Financial Distress\"",
+        "paragraph 7574, after \"As specified in Para\\u00a0\" (character 21): \"2.3.2 of Sch 14\" is read as \"3.3.2 of Sch Schedule 14: Financial Distress\"",
+        "paragraph 7576, after \"Sch \" (character 4): \"14Para 4\" is read as \"Schedule 14: Financial DistressPara 5\"",
+        "paragraph 7582, after \"Sch 18, Para \" (character 13): \"8\" is read as \"9\"",
+        "paragraph 7588, after \"Sch 19, Part\\u00a0B, Para \" (character 21): \"11.1\" is read as \"(a)9.5\"",
+        "paragraph 7590, after \"Sch 19, Part\\u00a0B, Para \" (character 21): \"1.2\" is read as \"3.6\"",
+        "paragraph 7594, after \"Sch 19, Para \" (character 13): \"1.1\" is read as \"9.5\"",
+        "paragraph 7596, after \"Sch 19, Part\\u00a0B, Para \" (character 21): \"1.2\" is read as \"3.6\"",
+        "paragraph 7600, after \"Sch 19, Part\\u00a0B, Para \" (character 21): \"1.1\" is read as \"9.5\"",
+        "paragraph 7602, after \"Sch 19, Part\\u00a0B, Para \" (character 21): \"1.2\" is read as \"3.6\"",
+        "paragraph 7606, after \"Sch 19, Part\\u00a0B, Para \" (character 21): \"1.1\" is read as \"9.5\"",
+        "paragraph 7608, after \"Sch 19, Part\\u00a0B, Para \" (character 21): \"1.2\" is read as \"3.6\"",
+        "paragraph 7612, after \"Sch \" (character 4): \"17, Para 3\" is read as \"Schedule 17: Governance, Para 11\"",
+        "paragraph 7614, after \"Sch \" (character 4): \"17\" is read as \"Schedule 17: Governance\"",
+        "paragraph 7618, after \"Sch \" (character 4): \"17, Para 3\" is read as \"Schedule 17: Governance, Para 11\"",
+        "paragraph 7624, after \"Sch \" (character 4): \"18\" is read as \"Schedule 18: Change Control Procedure\"",
+        "paragraph 7630, after \"Sch \" (character 4): \"18\" is read as \"Schedule 18: Change Control Procedure\"",
+        "paragraph 7634, after \"ity to update under Sch\\u00a0\" (character 71): \"18\" is read as \"Schedule 18: Change Control Procedure\"",
+        "paragraph 7636, after \"Sch \" (character 4): \"18\" is read as \"Schedule 18: Change Control Procedure\"",
+        "paragraph 7642, after \"Sch \" (character 4): \"18\" is read as \"Schedule 18: Change Control Procedure\"",
+        "paragraph 7644, after \"Sch \" (character 4): \"18\" is read as \"Schedule 18: Change Control Procedure\"",
+        "paragraph 7648, after \"Sch \" (character 4): \"18\" is read as \"Schedule 18: Change Control Procedure\"",
+        "paragraph 7650, after \"Sch \" (character 4): \"18\" is read as \"Schedule 18: Change Control Procedure\"",
+        "paragraph 7654, after \"Sch \" (character 4): \"19\" is read as \"Schedule 19: Dispute Resolution Procedure\"",
+        "paragraph 7656, after \"Sch \" (character 4): \"19\" is read as \"Schedule 19: Dispute Resolution Procedure\"",
+        "paragraph 7660, after \"Sch \" (character 4): \"19\" is read as \"Schedule 19: Dispute Resolution Procedure\"",
+        "paragraph 7666, after \"Sch \" (character 4): \"20\" is read as \"Schedule 20: Reports and Records Provisions\"",
+        "paragraph 7668, after \"Sch \" (character 4): \"20\" is read as \"Schedule 20: Reports and Records Provisions\"",
+        "paragraph 7670, after \"quency specified in Sch \" (character 27): \"20\" is read as \"Schedule 20: Reports and Records Provisions\"",
+        "paragraph 7672, after \"Sch \" (character 4): \"21, Para \" is read as \"Schedule 21: Exit Management, Para 1\"",
+        "paragraph 7678, after \"Sch \" (character 4): \"21, Para \" is read as \"Schedule 21: Exit Management, Para 1\"",
+        "paragraph 7684, after \"Sch \" (character 4): \"21, Para \" is read as \"Schedule 21: Exit Management, Para 1\"",
+        "paragraph 7690, after \"Sch \" (character 4): \"21, Para \" is read as \"Schedule 21: Exit Management, Para 1\"",
+        "paragraph 7692, after \"Sch \" (character 4): \"21, Para \" is read as \"Schedule 21: Exit Management, Para 1\"",
+        "paragraph 7698, after \"Sch \" (character 4): \"21, Para \" is read as \"Schedule 21: Exit Management, Para 1\"",
+        "paragraph 7704, after \"Sch \" (character 4): \"21, Para \" is read as \"Schedule 21: Exit Management, Para 1\"",
+        "paragraph 7706, after \"Sch \" (character 4): \"21, Para 2\" is read as \"Schedule 21: Exit Management, Para 10\"",
+        "paragraph 7710, after \"Sch \" (character 4): \"21\" is read as \"Schedule 21: Exit Management\"",
+        "paragraph 7716, after \"Sch \" (character 4): \"22\" is read as \"Schedule 22: Service Continuity Plan and Corporate Resolution Planning\"",
+        "paragraph 7718, after \"Sch \" (character 4): \"22, Para 2\" is read as \"Schedule 22: Service Continuity Plan and Corporate Resolution Planning, Para 21\"",
+        "paragraph 7720, after \"Sch \" (character 4): \"22, Para 7\" is read as \"Schedule 22: Service Continuity Plan and Corporate Resolution Planning, Para 26\"",
+        "paragraph 7722, after \"Sch \" (character 4): \"22, Para 7\" is read as \"Schedule 22: Service Continuity Plan and Corporate Resolution Planning, Para 26\"",
+        "paragraph 7724, after \"Sch \" (character 4): \"22, Para 6\" is read as \"Schedule 22: Service Continuity Plan and Corporate Resolution Planning, Para 25\"",
+        "paragraph 7728, after \"Sch \" (character 4): \"22\" is read as \"Schedule 22: Service Continuity Plan and Corporate Resolution Planning\"",
+        "paragraph 7730, after \"Sch \" (character 4): \"22\" is read as \"Schedule 22: Service Continuity Plan and Corporate Resolution Planning\"",
+        "paragraph 7731, after \"Sch \" (character 4): \"22\" is read as \"Schedule 22: Service Continuity Plan and Corporate Resolution Planning\"",
+        "paragraph 7732, after \"Sch \" (character 4): \"22\" is read as \"Schedule 22: Service Continuity Plan and Corporate Resolution Planning\"",
+        "paragraph 7734, after \"Sch \" (character 4): \"24\" is read as \"Schedule 24: Staff Transfer\"",
+        "paragraph 7737, after \"Varies - Sch \" (character 13): \"24\" is read as \"Schedule 24: Staff Transfer\"",
+        "paragraph 7740, after \"Sch \" (character 4): \"24\" is read as \"Schedule 24: Staff Transfer\"",
+        "paragraph 7746, after \"Sch \" (character 4): \"24\" is read as \"Schedule 24: Staff Transfer\"",
+        "paragraph 7752, after \"Sch \" (character 4): \"24\" is read as \"Schedule 24: Staff Transfer\"",
+        "paragraph 7758, after \"Sch \" (character 4): \"24\" is read as \"Schedule 24: Staff Transfer\"",
+        "paragraph 7770, after \"ntroller Agreement] Sch \" (character 59): \"26\" is read as \"Schedule 26: Processing Personal Data\"",
+        "paragraph 7776, after \"Sch \" (character 4): \"\" is read as \"Schedule \"",
+        "paragraph 7778, after \"Annex 1to Sch\\u00a0\" (character 14): \"\" is read as \"Schedule \"",
+        "paragraph 7802, after \"ning given in Paragraph \" (character 35): \"\" is read as \"1\"",
+        "paragraph 7804, after \"y pursuant to Paragraph \" (character 57): \"\" is read as \"1\"",
+        "paragraph 7818, after \"ning given in Paragraph \" (character 35): \"\" is read as \"1\"",
+        "paragraph 7844, after \"ot under this Paragraph \" (character 348): \"\" is read as \"1\"",
+        "paragraph 7858, after \"ts set out in Paragraph \" (character 52): \"\" is read as \"1\"",
+        "paragraph 7891, after \"y pursuant to Paragraph \" (character 105): \"\" is read as \"1\"",
+        "paragraph 7893, after \"eferred to in Paragraph \" (character 112): \"\" is read as \"1\"",
+        "paragraph 7894, after \"cordance with Paragraph \" (character 181): \"\" is read as \"1\"",
+        "paragraph 7896, after \"gations under Paragraph \" (character 64): \"6.3.3, if it is not possible for the Supplier to reallocate resources to provide such assistance as is referred to in Paragraph \" is read as \"16.3.3, if it is not possible for the Supplier to reallocate resources to provide such assistance as is referred to in Paragraph 1\"",
+        "paragraph 7910, after \"ss under this Paragraph \" (character 345): \"\" is read as \"1\"",
+        "paragraph 7917, after \"r pursuant to Paragraph \" (character 109): \"\" is read as \"1\"",
+        "paragraph 7929, after \"cordance with Paragraph \" (character 60): \"\" is read as \"1\"",
+        "paragraph 7937, after \") pursuant to Paragraph \" (character 304): \"\" is read as \"1\"",
+        "paragraph 7948, after \"cordance with Paragraph \" (character 140): \"\" is read as \"1\"",
+        "paragraph 7958, after \"ies due under Paragraph \" (character 129): \"1\" is read as \"2\"",
+        "paragraph 8215, after \"ing given in Paragraph 2\" (character 36): \"\" is read as \"1\"",
+        "paragraph 8217, after \"ning given in Paragraph \" (character 35): \"4\" is read as \"23\"",
+        "paragraph 8225, after \"ing given in Paragraph 2\" (character 36): \"\" is read as \"1\"",
+        "paragraph 8231, after \"ing given in Paragraph 2\" (character 36): \"\" is read as \"1\"",
+        "paragraph 8235, after \"ing given in Paragraphs \" (character 36): \"7.2.1to 7\" is read as \"26.2.1to 26\"",
+        "paragraph 8237, after \" pursuant to Paragraph 2\" (character 47): \"\" is read as \"1\"",
+        "paragraph 8248, after \"rovisions of Paragraphs \" (character 121): \"3, 4, 5and 6\" is read as \"22, 23, 24and 25\"",
+        "paragraph 8254, after \"rovisions of Paragraph 2\" (character 331): \".3and this Paragraph 2\" is read as \"1.3and this Paragraph 21\"",
+        "paragraph 8325, after \"d pursuant to Paragraph \" (character 116): \"9\" is read as \"28\"",
+        "paragraph 8328, after \"vided for in Paragraphs \" (character 101): \"7.1.1to 7\" is read as \"26.1.1to 26\"",
+        "paragraph 8329, after \"n pursuant to Paragraph \" (character 65): \"7\" is read as \"26\"",
+        "paragraph 8338, after \"provisions of Paragraph\\u00a0\" (character 456): \"7.3 and this Paragraph 7\" is read as \"26.3 and this Paragraph 26\"",
+        "paragraph 8341, after \"). Subject to Paragraph \" (character 154): \"8\" is read as \"27\"",
+        "paragraph 8385, after \"s Event under Paragraph \" (character 293): \"7\" is read as \"8\"",
+        "paragraph 8400, after \"s Event under Paragraph \" (character 227): \"7\" is read as \"8\"",
+        "paragraph 8448, after \"Subject to Paragraph 2\" (character 22): \", on the giving of a notice by the Beneficiary, where it appears that the Benefi\"… (854 characters, sha256 ff4b4d6004cb) is read as \"9, on the giving of a notice by the Beneficiary, where it appears that the Benef\"… (856 characters, sha256 5dbb509f2805)",
+        "paragraph 8449, after \"r pursuant to Paragraph \" (character 77): \"1.3\" is read as \"28.5\"",
+        "paragraph 8455, after \"cordance with Paragraph \" (character 90): \"1.3\" is read as \"28.5\"",
+        "paragraph 8457, after \"provisions of Paragraph \" (character 89): \"1.4\" is read as \"28.6\"",
+        "paragraph 8460, after \"aim, to which Paragraph \" (character 186): \"1.3\" is read as \"28.5\"",
+        "paragraph 9632, after \"g given to it in Clause \" (character 38): \"2.1\" is read as \"31.7\"",
+        "paragraph 9651, after \"iabilities under Clause \" (character 145): \"2.1\" is read as \"31.7\"",
+        "paragraph 9654, after \"ility under this Clause \" (character 58): \"2.2\" is read as \"31.8\"",
+        "paragraph 9662, after \"n referred to in Clause \" (character 115): \"4\" is read as \"(d)\"",
+        "paragraph 9677, after \"it in breach of Clause 3\" (character 76): \".4, or as a result of any action taken in accordance with a written instruction of the Authority given pursuant to Clause 3.4\" is read as \"1.12, or as a result of any action taken in accordance with a written instruction of the Authority given pursuant to Clause 31.12\"",
+        "paragraph 9694, after \"s referred to in Clause \" (character 77): \"6.1\" is read as \"31.20\"",
+        "paragraph 9734, after \"ing contained in Clause \" (character 28): \"15.2\" is read as \"31.38\"",
+        "paragraph 9736, after \"dings under this Clause \" (character 191): \"15\" is read as \"(o)\"",
+        "paragraph 9832, after \"ferred to in Paragraphs\\u00a0\" (character 150): \"1.2\" is read as \"31.43\"",
+        "paragraph 10724, after \"The A\" (character 5): \"ppendix\" is read as \"PPENDIX\"",
+        "paragraph 10727, after \"ate information in the A\" (character 492): \"ppendix\" is read as \"PPENDIX\"",
+        "paragraph 10754, after \"ter, by completing the A\" (character 192): \"ppendix\" is read as \"PPENDIX\"",
+        "paragraph 10755, after \"e it has completed the A\" (character 27): \"ppendix\" is read as \"PPENDIX\"",
+        "paragraph 10797, after \"warranty in paragraph\\u00a0\\u200e(\" (character 66): \"a\" is read as \"A\"",
+        "paragraph 10801, after \"ssment under paragraph (\" (character 81): \"b\" is read as \"f\"",
+        "paragraph 10802, after \"sment under paragraph \\u200e(\" (character 63): \"b\" is read as \"f\"",
+        "paragraph 10803, after \"ements under paragraph (\" (character 271): \"a), including following a change in the laws of the third country or a measure (\"… (218 characters, sha256 a5aa63e1b790) is read as \"A), including following a change in the laws of the third country or a measure (\"… (218 characters, sha256 8d458b8b5429)",
+        "paragraph 10804, after \" pursuant to paragraph\\u00a0(\" (character 48): \"e), or if the data exporter otherwise has reason to believe that the data import\"… (986 characters, sha256 a212dfcd6fe5) is read as \"i), or if the data exporter otherwise has reason to believe that the data import\"… (986 characters, sha256 ecf699bf258a)",
+        "paragraph 10813, after \"ursuant to paragraphs \\u200e(\" (character 78): \"a)\\u200e to (c\" is read as \"A)\\u200e to (l\"",
+        "paragraph 10814, after \"Paragraphs (\" (character 12): \"a)\\u200e to (c)are without prejudice to the obligation of the data importer pursuant to Clause 14(e\" is read as \"A)\\u200e to (l)are without prejudice to the obligation of the data importer pursuant to Clause 14(i\"",
+        "paragraph 10816, after \"mporter under Clause 14(\" (character 941): \"e\" is read as \"i\"",
+        "paragraph 10823, after \" prejudice to Clause 14(\" (character 293): \"f\" is read as \"j\"",
+        "paragraph 10825, after \" pursuant to paragraph (\" (character 106): \"b\" is read as \"q\"",
+        "paragraph 10829, after \" pursuant to paragraph\\u00a0(\" (character 145): \"c\" is read as \"r\"",
+        "paragraph 10895, after \"The A\" (character 5): \"ppendix\" is read as \"PPENDIX\"",
+        "paragraph 10898, after \"ate information in the A\" (character 492): \"ppendix\" is read as \"PPENDIX\"",
+        "paragraph 10911, after \"Paragraph \\u200e\" (character 11): \"(a)\" is read as \"1\"",
+        "paragraph 10925, after \"ter, by completing the A\" (character 192): \"ppendix\" is read as \"PPENDIX\"",
+        "paragraph 10926, after \"e it has completed the A\" (character 27): \"ppendix\" is read as \"PPENDIX\"",
+        "paragraph 10962, after \"erred to in paragraphs\\u00a0\\u200e\" (character 66): \"(b) and (c)\" is read as \"2 and 3\"",
+        "paragraph 10975, after \"tions under paragraphs \\u200e\" (character 48): \"(a) and (b)\" is read as \"1 and 2\"",
+        "paragraph 10979, after \"er set out in paragraph \" (character 234): \"(a)\" is read as \"1\"",
+        "paragraph 10991, after \"twithstanding paragraph \" (character 26): \"(b)\" is read as \"2\"",
+        "paragraph 10992, after \" liable under paragraph \" (character 75): \"(c)\" is read as \"3\"",
+        "paragraph 10994, after \"liable under paragraph \\u200e\" (character 68): \"(e)\" is read as \"5\"",
+        "paragraph 11006, after \" warranty in paragraph\\u00a0\\u200e\" (character 65): \"(a)\" is read as \"1\"",
+        "paragraph 11010, after \"essment under paragraph \" (character 80): \"(b)\" is read as \"2\"",
+        "paragraph 11011, after \"essment under paragraph\\u00a0\" (character 61): \"(b)\" is read as \"2\"",
+        "paragraph 11012, after \"rements under paragraph \" (character 270): \"(a), including following a change in the laws of the third country or a measure \"… (221 characters, sha256 c6326978a4c4) is read as \"1, including following a change in the laws of the third country or a measure (s\"… (217 characters, sha256 5a60ab3df57e)",
+        "paragraph 11013, after \"n pursuant to paragraph \" (character 47): \"(e)\" is read as \"5\"",
+        "paragraph 11022, after \"pursuant to paragraphs \\u200e\" (character 77): \"(a) to \\u200e(c)\" is read as \"1 to \\u200e5\"",
+        "paragraph 11023, after \"Paragraphs \" (character 11): \"(a)to \\u200e(c) are without prejudice to the obligation of the data importer pursuant to Clause 14(e\" is read as \"1to \\u200e5 are without prejudice to the obligation of the data importer pursuant to Clause 14(i\"",
+        "paragraph 11025, after \"mporter under Clause 14(\" (character 941): \"e\" is read as \"i\"",
+        "paragraph 11033, after \" prejudice to Clause 14(\" (character 293): \"f\" is read as \"j\"",
+        "paragraph 11035, after \"er pursuant to paragraph\" (character 104): \"(b)\" is read as \"2\"",
+        "paragraph 11039, after \" pursuant to paragraph \\u200e\" (character 104): \"(c)\" is read as \"3\"",
+        "paragraph 11104, after \" the first page of the A\" (character 152): \"ppendix\" is read as \"PPENDIX\"",
+        "paragraph 11147, after \"The A\" (character 5): \"ppendix\" is read as \"PPENDIX\"",
+        "paragraph 11150, after \"ate information in the A\" (character 492): \"ppendix\" is read as \"PPENDIX\"",
+        "paragraph 11163, after \"Paragraph \" (character 10): \"(a)\" is read as \"1\"",
+        "paragraph 11177, after \"ter, by completing the A\" (character 192): \"ppendix\" is read as \"PPENDIX\"",
+        "paragraph 11178, after \"e it has completed the A\" (character 27): \"ppendix\" is read as \"PPENDIX\"",
+        "paragraph 11192, after \"Clauses, including the A\" (character 81): \"ppendix\" is read as \"PPENDIX\"",
+        "paragraph 11218, after \"erred to in paragraphs\\u00a0\\u200e\" (character 66): \"(b) and (c)\" is read as \"2 and 3\"",
+        "paragraph 11231, after \"tions under paragraphs \\u200e\" (character 48): \"(a) and (b)\" is read as \"1 and 2\"",
+        "paragraph 11235, after \"r set out in paragraph \\u200e\" (character 233): \"(a)\" is read as \"1\"",
+        "paragraph 11247, after \"twithstanding paragraph \" (character 26): \"(b)\" is read as \"2\"",
+        "paragraph 11248, after \"liable under paragraph \\u200e\" (character 76): \"(c)\" is read as \"3\"",
+        "paragraph 11250, after \" liable under paragraph \" (character 67): \"(e)\" is read as \"5\"",
+        "paragraph 11262, after \" warranty in paragraph\\u00a0\\u200e\" (character 65): \"(a)\" is read as \"1\"",
+        "paragraph 11266, after \"ssment under paragraph \\u200e\" (character 81): \"(b)\" is read as \"2\"",
+        "paragraph 11267, after \"essment under paragraph \" (character 61): \"(b)\" is read as \"2\"",
+        "paragraph 11268, after \"rements under paragraph \" (character 270): \"(a), including following a change in the laws of the third country or a measure \"… (220 characters, sha256 a40c39e6ed84) is read as \"1, including following a change in the laws of the third country or a measure (s\"… (216 characters, sha256 162de7ebe002)",
+        "paragraph 11269, after \" pursuant to paragraph \\u200e\" (character 48): \"(e)\" is read as \"5\"",
+        "paragraph 11279, after \" pursuant to paragraphs \" (character 76): \"(a)\\u200e to (c)\" is read as \"4\\u200e to 6\"",
+        "paragraph 11280, after \"Paragraphs \" (character 11): \"(a)\\u200e to (c)\" is read as \"4\\u200e to 6\"",
+        "paragraph 11291, after \"r pursuant to paragraph \" (character 105): \"(b)\" is read as \"2\"",
+        "paragraph 11295, after \" pursuant to paragraph \\u200e\" (character 104): \"(c)\" is read as \"3\"",
+        "paragraph 11361, after \" the first page of the A\" (character 152): \"ppendix\" is read as \"PPENDIX\"",
+        "paragraph 11418, after \"ferences in Paragraph 1.\" (character 47): \"3are for Option 1and should be updated for Option 2to 2, 3and 7; Option 3to Paragraphs 2and 5; and for Option 4to 2and 5\" is read as \"7are for Option 1and should be updated for Option 2to (b), (h)and (l); Option 3to Paragraphs (m)and (p); and for Option 4to (r)and (u)\"",
+        "paragraph 11419, after \" required by Paragraphs \" (character 279): \"2, 3and 5\" is read as \", and \"",
+        "paragraph 11430, after \"ovided for in Paragraph\\u00a0\" (character 36): \"2.2.3(c)(ii), the expiry or termination of this Contract does not of itself terminate the licences granted to the Authority under Paragraph\\u00a02\" is read as \", the expiry or termination of this Contract does not of itself terminate the licences granted to the Authority under Paragraph\\u00a0\"",
+        "paragraph 11438, after \"Subject to Paragraph\\u00a01.\" (character 23): \"1.1\" is read as \"5.3\"",
+        "paragraph 11454, after \"thority under Paragraph\\u00a0\" (character 71): \"1.2\" is read as \"\"",
+        "paragraph 11476, after \"se set out in Paragraph\\u00a0\" (character 153): \"5\" is read as \"\"",
+        "paragraph 11477, after \" condition in Paragraph\\u00a0\" (character 98): \"2.2.3(c)(i)\" is read as \"\"",
+        "paragraph 11483, after \"onditions in Paragraphs\\u00a0\" (character 57): \"2.2.3(c)(i) and 2.2.3(c)(ii)\" is read as \" and \"",
+        "paragraph 11516, after \"granted under Paragraph\\u00a0\" (character 41): \"4.1 terminates, the Supplier must, and must ensure that each Sub-contractor granted a sub-licence under Paragraph\\u00a04.1.7\" is read as \" terminates, the Supplier must, and must ensure that each Sub-contractor granted a sub-licence under Paragraph\\u00a0\"",
+        "paragraph 11523, after \"und IPR under Paragraph\\u00a0\" (character 126): \"2, the Supplier grants the Authority a Supplier Existing IPR Licence on the terms set out in Paragraph\\u00a05.3\" is read as \", the Supplier grants the Authority a Supplier Existing IPR Licence on the terms set out in Paragraph\\u00a0\"",
+        "paragraph 11525, after \"es set out in Paragraph\\u00a0\" (character 167): \"5.4\" is read as \"\"",
+        "paragraph 11527, after \"PR set out in Paragraph\\u00a0\" (character 103): \"5.1\" is read as \"\"",
+        "paragraph 11531, after \"es set out in Paragraph\\u00a0\" (character 63): \"5.4\" is read as \"\"",
+        "paragraph 11532, after \"es set out in Paragraph \" (character 192): \"5.4\" is read as \"\"",
+        "paragraph 11534, after \"es set out in Paragraph \" (character 241): \"5.4\" is read as \"\"",
+        "paragraph 11551, after \" purposes of Paragraphs\\u00a0\" (character 31): \"5.1 and\\u00a05.3\" is read as \" and\\u00a0\"",
+        "paragraph 11558, after \"sferred under Paragraph\\u00a0\" (character 71): \"5.3.1(a) or 5.3.2(b)or there is a change in the Authority’s legal status to which Paragraph\\u00a05.5\" is read as \" or or there is a change in the Authority’s legal status to which Paragraph\\u00a0\"",
+        "paragraph 11560, after \"Subject to Paragraph\\u00a0\" (character 21): \"6.8\" is read as \"\"",
+        "paragraph 11574, after \"Request under Paragraph\\u00a0\" (character 90): \"6.5\" is read as \"\"",
+        "paragraph 11576, after \"y pursuant to Paragraph\\u00a0\" (character 366): \"6.5\" is read as \"\"",
+        "paragraph 11578, after \"request under Paragraph\\u00a0\" (character 39): \"6.5\" is read as \"\"",
+        "paragraph 11579, after \"upplier under Paragraph\\u00a0\" (character 75): \"6.5\" is read as \"\"",
+        "paragraph 11584, after \"Subject to Paragraph\\u00a01.\" (character 23): \"1.1\" is read as \"5.3\"",
+        "paragraph 11600, after \"thority under Paragraph\\u00a0\" (character 71): \"1.2\" is read as \"(a)(ii)\"",
+        "paragraph 11622, after \"se set out in Paragraph\\u00a0\" (character 153): \"7\" is read as \"(l)\"",
+        "paragraph 11623, after \" condition in Paragraph\\u00a0\" (character 98): \"2.2.3(c)(i\" is read as \"(b)(ii)(3)(C\"",
+        "paragraph 11629, after \"onditions in Paragraphs\\u00a0\" (character 57): \"2.2.3(c)(i) and 2.2.3(c)(ii\" is read as \"(b)(ii)(3)(C) and (b)(ii)(3)(C\"",
+        "paragraph 11647, after \"Subject to Paragraph\\u00a0\" (character 21): \"5\" is read as \"(j)\"",
+        "paragraph 11662, after \"granted under Paragraph\\u00a0\" (character 41): \"4.1\" is read as \"(i)\"",
+        "paragraph 11663, after \"cordance with Paragraph\\u00a0\" (character 40): \"5\" is read as \"(j)\"",
+        "paragraph 11665, after \"licence under Paragraph\\u00a0\" (character 98): \"4.1.7\" is read as \"(i)(7)\"",
+        "paragraph 11680, after \"sed, replace Paragraphs\\u00a0\" (character 54): \"5.3, 5.4and 5.5\" is read as \"(iii), (iv)and (v)\"",
+        "paragraph 11703, after \"und IPR under Paragraph\\u00a0\" (character 126): \"2, the Supplier grants the Authority a Supplier Existing IPR Licence on the terms set out in Paragraph\\u00a07.3\" is read as \"(b), the Supplier grants the Authority a Supplier Existing IPR Licence on the terms set out in Paragraph\\u00a0(iii)\"",
+        "paragraph 11705, after \"es set out in Paragraph\\u00a0\" (character 167): \"7.4\" is read as \"(l)(iv)\"",
+        "paragraph 11707, after \"PR set out in Paragraph\\u00a0\" (character 103): \"7.1\" is read as \"(l)(i)\"",
+        "paragraph 11711, after \"es set out in Paragraph\\u00a0\" (character 63): \"7.4\" is read as \"(l)(iv)\"",
+        "paragraph 11712, after \"es set out in Paragraph \" (character 192): \"7.4\" is read as \"(l)(iv)\"",
+        "paragraph 11714, after \"es set out in Paragraph \" (character 241): \"7.4\" is read as \"(l)(iv)\"",
+        "paragraph 11731, after \" purposes of Paragraphs\\u00a0\" (character 31): \"7.1 and 7.3\" is read as \"(i) and (iii)\"",
+        "paragraph 11738, after \"sferred under Paragraph\\u00a0\" (character 71): \"7.3.1(a) or 7.3.2(b)or there is a change in the Authority’s legal status to which Paragraph\\u00a07.5\" is read as \"(l)(iii)(1)(A) or (l)(iii)(2)(B)or there is a change in the Authority’s legal status to which Paragraph\\u00a0(l)(v)\"",
+        "paragraph 11743, after \"Subject to Paragraph\\u00a01.\" (character 23): \"1.1\" is read as \"5.3\"",
+        "paragraph 11754, after \"granted under Paragraph\\u00a0\" (character 109): \"6.1\" is read as \"(q)(i)\"",
+        "paragraph 11759, after \"ms set out in Paragraph\\u00a0\" (character 78): \"2.3\" is read as \"(m)(iii)\"",
+        "paragraph 11763, after \"PR set out in Paragraph\\u00a0\" (character 52): \"2.1\" is read as \"(m)(i)\"",
+        "paragraph 11764, after \"eferred to in Paragraph\\u00a0\" (character 37): \"2.1\" is read as \"(m)(i)\"",
+        "paragraph 11768, after \"es set out in Paragraph\\u00a0\" (character 141): \"2.4\" is read as \"(m)(iv)\"",
+        "paragraph 11770, after \"es set out in Paragraph\\u00a0\" (character 181): \"2.4\" is read as \"(m)(iv)\"",
+        "paragraph 11788, after \" purposes of Paragraphs\\u00a0\" (character 31): \"2.1 and\\u00a02.3\" is read as \"(m)(i) and\\u00a0(m)(iii)\"",
+        "paragraph 11792, after \"granted under Paragraph\\u00a0\" (character 36): \"2.3\" is read as \"(m)(iii)\"",
+        "paragraph 11793, after \"granted under Paragraph\\u00a0\" (character 119): \"2.3\" is read as \"(m)(iii)\"",
+        "paragraph 11794, after \"granted under Paragraph\\u00a0\" (character 42): \"2.3 is transferred under Paragraph\\u00a02.3.1(b) or 2.3.2(b)or there is a change in the Authority’s legal status to which Paragraph\\u00a02.5\" is read as \"(m)(iii) is transferred under Paragraph\\u00a0(m)(iii)(1)(B) or (m)(iii)(2)(B)or there is a change in the Authority’s legal status to which Paragraph\\u00a0(m)(v)\"",
+        "paragraph 11802, after \"sed, replace Paragraphs\\u00a0\" (character 54): \"3.3, 3.4and 3.5\" is read as \"(iii), (iv)and (v)\"",
+        "paragraph 11829, after \"se set out in Paragraph\\u00a0\" (character 153): \"2\" is read as \"(m)\"",
+        "paragraph 11830, after \" condition in Paragraph\\u00a0\" (character 98): \"5.1.3\" is read as \"(p)(i)(3)\"",
+        "paragraph 11836, after \"onditions in Paragraphs\\u00a0\" (character 57): \"5.1.3 and 5.1.4\" is read as \"(p)(i)(3) and (p)(i)(4)\"",
+        "paragraph 11844, after \"Subject to Paragraph\\u00a0\" (character 21): \"3\" is read as \"(n)\"",
+        "paragraph 11856, after \"granted under Paragraph\\u00a0\" (character 41): \"6.1\" is read as \"(q)(i)\"",
+        "paragraph 11857, after \"cordance with Paragraph\\u00a0\" (character 40): \"3\" is read as \"(n)\"",
+        "paragraph 11859, after \"licence under Paragraph\\u00a0\" (character 98): \"6.1.5\" is read as \"(q)(i)(5)\"",
+        "paragraph 11868, after \"Subject to Paragraph\\u00a01.\" (character 23): \"1.1\" is read as \"5.3\"",
+        "paragraph 11879, after \"granted under Paragraph\\u00a0\" (character 109): \"6.1\" is read as \"(v)(i)\"",
+        "paragraph 11884, after \"ms set out in Paragraph\\u00a0\" (character 78): \"2.3\" is read as \"(iii)\"",
+        "paragraph 11889, after \"PR set out in Paragraph\\u00a0\" (character 52): \"2.1\" is read as \"(i)\"",
+        "paragraph 11890, after \"eferred to in Paragraph\\u00a0\" (character 37): \"2.1\" is read as \"(i)\"",
+        "paragraph 11894, after \"es set out in Paragraph\\u00a0\" (character 141): \"2.4\" is read as \"(iv)\"",
+        "paragraph 11896, after \"es set out in Paragraph\\u00a0\" (character 181): \"2.4\" is read as \"(iv)\"",
+        "paragraph 11914, after \" purposes of Paragraphs\\u00a0\" (character 31): \"2.1 and\\u00a02.3\" is read as \"(i) and\\u00a0(iii)\"",
+        "paragraph 11918, after \"granted under Paragraph\\u00a0\" (character 36): \"2.3\" is read as \"(iii)\"",
+        "paragraph 11919, after \"granted under Paragraph\\u00a0\" (character 119): \"2.3\" is read as \"(iii)\"",
+        "paragraph 11920, after \"granted under Paragraph\\u00a0\" (character 42): \"2.3 is transferred under Paragraph\\u00a02.3.1(b) or 2.3.2(b)or there is a change in the Authority’s legal status to which Paragraph\\u00a02.5\" is read as \"(iii) is transferred under Paragraph\\u00a0(iii)(1)(B) or (iii)(2)(B)or there is a change in the Authority’s legal status to which Paragraph\\u00a0(v)\"",
+        "paragraph 11928, after \"sed, replace Paragraphs\\u00a0\" (character 54): \"3.3, 3.4, 3.5\" is read as \"(iii), (iv), (v)\"",
+        "paragraph 11955, after \"se set out in Paragraph\\u00a0\" (character 153): \"2.3\" is read as \"(r)(iii)\"",
+        "paragraph 11956, after \" condition in Paragraph\\u00a0\" (character 98): \"5.1.3\" is read as \"(u)(i)(3)\"",
+        "paragraph 11962, after \"onditions in Paragraphs\\u00a0\" (character 57): \"5.1.3 and 5.1.4\" is read as \"(u)(i)(3) and (u)(i)(4)\"",
+        "paragraph 11970, after \"Subject to Paragraph\\u00a0\" (character 21): \"3\" is read as \"(s)\"",
+        "paragraph 11982, after \"granted under Paragraph\\u00a0\" (character 41): \"6.1\" is read as \"(v)(i)\"",
+        "paragraph 11983, after \"cordance with Paragraph\\u00a0\" (character 40): \"4\" is read as \"(t)\"",
+        "paragraph 11985, after \"licence under Paragraph\\u00a0\" (character 98): \"6.1.5\" is read as \"(v)(i)(5)\"",
+        "paragraph 12012, after \"thority under Paragraph\\u00a0\" (character 70): \"1.1.3(g\" is read as \"(iii)(3)(G\"",
+        "paragraph 12024, after \"ed into under Paragraph\\u00a0\" (character 82): \"1.6\" is read as \"(viii)\"",
+        "paragraph 12041, after \"he formula in Paragraph\\u00a0\" (character 280): \"1.6\" is read as \"(v)(viii)\"",
+        "paragraph 12109, after \"t expression in recital \" (character 52): \"0\" is read as \"\""
+      ]
+    }
+  },
+  "yc-safe-cap-us-to-cayman": {
+    "acceptAll": {
+      "causes": [],
+      "differences": []
+    },
+    "rejectAll": {
+      "causes": [
+        {
+          "cause": "not traced",
+          "what": "The \"Options\" and \"Proceeds\" definitions are joined into one paragraph. Word gives the source text."
+        }
+      ],
+      "differences": [
+        "paragraph 44 missing: \"“Options” includes options, restricted stock awards or purchases, RSUs, SARs, warrants or similar securities, vested or unvested.\"",
+        "paragraph 45 missing: \"“Proceeds” means cash and other assets (including without limitation stock consi\"… (214 characters, sha256 e3d5580e5db5)",
+        "extra before paragraph 46: \"“Options” includes options, restricted stock awards or purchases, RSUs, SARs, wa\"… (343 characters, sha256 ee59899875d4)"
+      ]
+    }
+  }
+}

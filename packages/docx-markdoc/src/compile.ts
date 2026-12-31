@@ -2409,6 +2409,7 @@ async function validateStoriesAgainstSource(
   // Replay all operations on one disposable package. Independent one-op trials
   // miss cumulative cell/root deletion and stale-anchor combinations.
   const trial = await DocxDocument.load(sourceBuffer);
+  const deletions = new ParagraphDeletions();
   for (const operation of ir.operations) {
     if (isTableOperation(operation)) continue;
     const storyId = operationStory(operation);
@@ -2466,7 +2467,7 @@ async function validateStoriesAgainstSource(
         const sourceParagraph = findParagraphByBookmarkId(storyDom, operation.id);
         if (!sourceParagraph) throw new Error('story source paragraph disappeared');
         assertStoryParagraphDeletionPreservesProtectedContent(sourceParagraph, operation.operationId);
-        await trial.deleteParagraph({ part: { kind: 'headerFooter', partPath: story.partPath }, targetParagraphId: operation.id });
+        deletions.add(story.partPath, operation.id);
       } else {
         const original = await trial.getStoryParagraphTextById(story.partPath, operation.id);
         if (original === null) throw new Error('story anchor disappeared');
@@ -2509,6 +2510,11 @@ async function validateStoriesAgainstSource(
       if (error instanceof DocxMarkdocError) throw error;
       throw new DocxMarkdocError('UNSUPPORTED_STORY_EDIT', `Operation ${operation.operationId} is unsafe in ${storyId}.`, { cause: (error as Error).message });
     }
+  }
+  try {
+    await deletions.apply(trial);
+  } catch (error) {
+    throw new DocxMarkdocError('UNSUPPORTED_STORY_EDIT', 'The paragraph deletions are unsafe in a header or footer.', { cause: (error as Error).message });
   }
   if (ir.operations.some((operation) => operationStory(operation))) {
     const trialZip = await DocxZip.load((await trial.toBuffer({ cleanBookmarks: false })).buffer);
@@ -2556,6 +2562,7 @@ async function applyOperations(
   const sourceStoryDocs = new Map<string, Document>();
   const ranges: AttributedRange[] = [];
   const firstRevisionIds: Array<[operationId: string, id: number]> = [];
+  const deletions = new ParagraphDeletions();
   // Insertions consume source formatting before any authored source edits.
   // Keep relative insertion order stable within this explicit first phase.
   const executionPlan = [
@@ -2623,7 +2630,8 @@ async function applyOperations(
         const sourceParagraph = findParagraphByBookmarkId(storyDom, operation.id);
         if (!sourceParagraph) throw new DocxMarkdocError('STORY_ANCHOR_MISMATCH', `Story paragraph ${operation.id} is missing.`);
         assertStoryParagraphDeletionPreservesProtectedContent(sourceParagraph, operation.operationId);
-        await document.deleteParagraph({ part: { kind: 'headerFooter', partPath: story.partPath }, targetParagraphId: operation.id }, ctx);
+        if (ctx) await document.deleteParagraph({ part: { kind: 'headerFooter', partPath: story.partPath }, targetParagraphId: operation.id }, ctx);
+        else deletions.add(story.partPath, operation.id);
       } else {
         const sourceParagraph = findParagraphByBookmarkId(storyDom, operation.id);
         if (!sourceParagraph) throw new DocxMarkdocError('STORY_ANCHOR_MISMATCH', `Story paragraph ${operation.id} is missing.`);
@@ -2788,7 +2796,8 @@ async function applyOperations(
         endParagraphId: operation.id,
         end: original.length,
       });
-      document.deleteParagraph({ targetParagraphId: operation.id }, ctx);
+      if (ctx) document.deleteParagraph({ targetParagraphId: operation.id }, ctx);
+      else deletions.add(null, operation.id);
       continue;
     }
     // References keep their protected field ranges; ordinary body edits use
@@ -2876,7 +2885,29 @@ async function applyOperations(
       });
     }
   }
+  await deletions.apply(document);
   return { buffer: (await document.toBuffer({ cleanBookmarks: false })).buffer, ranges, firstRevisionIds };
+}
+
+/**
+ * The paragraphs to delete, by part. Where a bookmark goes depends on all the
+ * paragraphs that are deleted together, so an untracked copy deletes them in
+ * one call, after the other edits.
+ */
+class ParagraphDeletions {
+  private readonly byPart = new Map<string | null, string[]>();
+
+  add(partPath: string | null, paragraphId: string): void {
+    this.byPart.set(partPath, [...this.byPart.get(partPath) ?? [], paragraphId]);
+  }
+
+  async apply(document: DocxDocument): Promise<void> {
+    for (const [partPath, targetParagraphIds] of this.byPart) {
+      await document.deleteParagraphs({
+        part: partPath === null ? { kind: 'body' } : { kind: 'headerFooter', partPath }, targetParagraphIds,
+      });
+    }
+  }
 }
 
 /** The tracked document, and the revisions that express each operation. */

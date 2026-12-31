@@ -11,6 +11,7 @@ import { XMLSerializer } from '@xmldom/xmldom';
 import { compareDocuments, acceptAllChanges, rejectAllChanges } from '../index.js';
 import { canonicalizeNoteArchiveIds, separateRepeatedNoteReferences } from './noteReferenceIdentity.js';
 import { AncillaryStorySafetyError } from './ancillaryFieldSafety.js';
+import { finalPackageProofFailures } from '../testing/finalPackageProof.js';
 import { compareSourceProjectedFormattingFidelity } from './formattingFidelity.js';
 import { extractTextWithParagraphs } from './trackChangesAcceptorAst.js';
 
@@ -1057,4 +1058,47 @@ reader('LibreOffice notes sharing one paragraph', () => {
     expect(bodies(states[2]!)).toEqual(bodies(states[1]!));
     expect(bodies(states[3]!)).toEqual(bodies(states[0]!));
   }, 180_000);
+});
+
+describe('two notes that swap places inside one paragraph', () => {
+  // @conformance ECMA-376 edition 5, Part 1 § 17.11.14
+  // @see https://github.com/UseJunior/safe-docx/issues/2183
+  for (const kind of ['footnote', 'endnote'] as const) {
+    test(`cites each ${kind} of the redline once`, async () => {
+      const swapped = async (order: readonly ['1', '2'] | readonly ['2', '1']) => {
+        const archive = await DocxArchive.load(await buildSyntheticDocx({
+          paragraphs: ['The buyer pays the price', 'An unchanged closing paragraph.'],
+          [`${kind}OnParagraph`]: 0, [`${kind}Text`]: 'one',
+        }));
+        const document = parseXml(await archive.getDocumentXml());
+        const first = document.getElementsByTagNameNS(W, `${kind}Reference`)[0]!;
+        const run = first.parentNode as Element;
+        const text = document.createElementNS(W, 'w:r');
+        text.appendChild(document.createElementNS(W, 'w:t')).textContent = ' and the seller delivers the shares';
+        const second = run.cloneNode(true) as Element;
+        run.parentNode!.appendChild(text);
+        run.parentNode!.appendChild(second);
+        first.setAttributeNS(W, 'w:id', order[0]);
+        second.getElementsByTagNameNS(W, `${kind}Reference`)[0]!.setAttributeNS(W, 'w:id', order[1]);
+        archive.setDocumentXml(serialize(document));
+        const notes = parseXml((await archive.getFile(`word/${kind}s.xml`))!);
+        const note = Array.from(notes.getElementsByTagNameNS(W, kind)).find(n => n.getAttributeNS(W, 'id') === '1')!;
+        const other = note.cloneNode(true) as Element;
+        other.setAttributeNS(W, 'w:id', '2');
+        other.getElementsByTagNameNS(W, 't')[0]!.textContent = 'two';
+        notes.documentElement.appendChild(other);
+        archive.setFile(`word/${kind}s.xml`, serialize(notes));
+        return archive.save();
+      };
+      const original = await swapped(['1', '2']), revised = await swapped(['2', '1']);
+      const result = await compareDocuments(original, revised);
+      const document = parseXml(await (await DocxArchive.load(result.document)).getDocumentXml());
+      const ids = Array.from(document.getElementsByTagNameNS(W, `${kind}Reference`)).map(n => n.getAttributeNS(W, 'id'));
+      expect(new Set(ids).size).toBe(ids.length);
+      expect(await finalPackageProofFailures(original, revised, result.document, {
+        unrepresentedChanges: result.unrepresentedChanges,
+      })).toEqual([]);
+      await expectNoteBindingsResolve(kind, original, revised, result.document);
+    });
+  }
 });

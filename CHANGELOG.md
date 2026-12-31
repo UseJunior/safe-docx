@@ -18,6 +18,13 @@ documents and redlines themselves are right.
 - **Inserted words could be listed out of order** when another reviewer had
   deleted some of them. This too needs changes tracked in Word or another
   editor. (#2171)
+- **A redline could be a file that Word refuses** when two footnotes or endnotes
+  swap places inside one paragraph: it cited one note twice. If one of them
+  holds a link, a bookmark or a field, the comparison is now refused instead.
+  (#2183, #2186)
+- **A clean copy could keep the text of a deleted endnote in its file.** Word
+  did not show it. Accepting or rejecting changes now removes it, as it already
+  did for footnotes. (#2173)
 - **If your code reads the list:** a paragraph break that was added or removed
   between two paragraphs that stay is now an `INSERTION` or a `DELETION` with an
   empty text.
@@ -44,6 +51,11 @@ documents and redlines themselves are right.
 - `extract_revisions` and `extractRevisions` give the text of an insertion in
   the right order when somebody else deleted words in it. `A B C` with ` B`
   deleted was listed as `A C B`. (#2171)
+- **Fix** — accepting or rejecting changes removes an endnote when its last
+  reference goes, as it already did for a footnote. Before, a clean copy made by
+  accepting a tracked deletion still had the text of the paragraph's endnotes in
+  its file. Word did not show it. An untracked deletion still leaves the text of
+  the paragraph's notes in the file (#2185). (#2173)
 - **Fix** — LibreOffice no longer loses a text box on Reject All where the
   redline replaces it with text. It dropped the deleted box, words included, if
   inserted text followed it in the paragraph and a paragraph break there was
@@ -89,6 +101,10 @@ documents and redlines themselves are right.
   changed to "Section 4.3", in a field stored as one element (`w:fldSimple`),
   and in one with another field, a bookmark or a comment in its result. A page
   number also stays inside its field, as Word writes it. (#2116)
+- **Fix** — a redline no longer cites a footnote or an endnote twice when two
+  notes swap places inside one paragraph. Word refuses such a file. If one of
+  them holds a link, a bookmark or a field, the comparison is now refused
+  instead. (#2183, #2186)
 - **Fix** — a changed page reference in an ordinary paragraph is no longer
   ignored when a text box in that paragraph holds a contents entry. Accept All
   kept the old page number. (#2116)
@@ -158,6 +174,16 @@ documents and redlines themselves are right.
   a warning. A footnote is removed only with its last reference. (#2002)
 - Accepting or rejecting changes now removes a footnote whose only reference was
   in moved text that goes away, as it does for deleted text. (#1918)
+- `compile` and the new `DocxDocument.deleteParagraphs` delete several paragraphs
+  together, so a bookmark ends up in the same place in the clean copy as after
+  Accept All. `compile` no longer refuses to delete every paragraph that a
+  header or footer bookmark covers, or a paragraph together with a bookmarked
+  one that has to stay. (#2138)
+- Accept All keeps a permission or a comment range whole when the last paragraph
+  that holds one of its ends goes, and removes one that lies in a deleted
+  paragraph. A comment on a deleted paragraph no longer leaves the paragraph's
+  bookmark behind, and a bookmark that ends between two paragraphs no longer
+  comes out with its end before its start. (#2138)
 
 ## 0.32.0
 
