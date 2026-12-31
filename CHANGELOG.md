@@ -40,6 +40,9 @@ Also good to know:
 - **Accept or reject all changes in Word or in SafeDocx, not in LibreOffice**,
   as before. LibreOffice reads fewer redlines wrongly now, but still some.
   (#2116)
+- **New library method:** `DocxDocument.deleteParagraphs` deletes several
+  paragraphs together. Bookmarks then end up where Accept All puts them.
+  (#2138)
 
 - `extract_revisions` and `extractRevisions` no longer list a paragraph as
   removed when it stays. A redline that deletes a paragraph can mark the end of
