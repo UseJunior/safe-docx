@@ -191,4 +191,25 @@ describe('structural fuzzer', () => {
     expect(proof.reject.divergences).toEqual([]);
     expect(await finalPackageProofFailures(original, revised, result.document)).toEqual([]);
   }, TIMEOUT_MS);
+
+  /**
+   * Pinned from a shrunk fuzzer counterexample (seed 20261230, case 649). The
+   * deleted and the inserted text share a paragraph, and both cited the same
+   * footnote, a form that Word refuses.
+   * @see https://github.com/UseJunior/safe-docx/issues/2183
+   */
+  test('pinned #2183: a replaced last paragraph with a footnote cites it once per side', async () => {
+    const run = (text: string) => ({ text, bold: false, italic: false });
+    const model: FuzzDocument = { blocks: [{ kind: 'p', runs: [run('the')], listLevel: 1, note: 'the' }] };
+    const original = await renderFuzzDocx(model);
+    const revised = await renderFuzzDocx(applyEdits(model, [
+      { op: 'editText', block: 0, run: 0, text: '$1,000' },
+      { op: 'insert', at: 154620817, block: { kind: 'p', runs: [run('the')], listLevel: 1, field: 'PAGE' } },
+    ]));
+    const { result, bookmarkRenames } = await compareForProof(original, revised, { author: FUZZ_AUTHOR, date: FUZZ_DATE });
+    expect(await finalPackageProofFailures(original, revised, result.document, {
+      bookmarkRenames,
+      unrepresentedChanges: result.unrepresentedChanges,
+    })).toEqual([]);
+  }, TIMEOUT_MS);
 });
