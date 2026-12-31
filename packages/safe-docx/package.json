@@ -1,6 +1,6 @@
 {
   "name": "@usejunior/safe-docx",
-  "version": "0.32.0",
+  "version": "0.32.1",
   "description": "Edit Word (.docx) and OpenDocument (.odt) files with tracked changes, redlines, and formatting preservation. Built for AI coding agents. Apache-2.0 licensed, 100% local processing.",
   "mcpName": "io.github.UseJunior/safe-docx",
   "type": "module",
@@ -39,9 +39,9 @@
     "safedocx": "./bin/safe-docx.js"
   },
   "dependencies": {
-    "@usejunior/docx-compare": "^0.32.0",
-    "@usejunior/docx-core": "^0.32.0",
-    "@usejunior/docx-mcp": "^0.32.0"
+    "@usejunior/docx-compare": "^0.32.1",
+    "@usejunior/docx-core": "^0.32.1",
+    "@usejunior/docx-mcp": "^0.32.1"
   },
   "engines": {
     "node": ">=20.16.0"
