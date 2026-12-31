@@ -3,6 +3,7 @@ import { addTrackedRangeComments, DocxArchive, DocxDocument, OOXML, parseXml } f
 import { buildDocxWithAncillaryParts } from '@usejunior/docx-core/testing';
 import { compareDocuments } from '../index.js';
 import { compareWithRevisionAttribution } from '../markdoc.js';
+import { finalPackageProofFailures } from '../testing/finalPackageProof.js';
 import { formatUnrepresentedChangeWarnings } from '../unrepresented-change-warnings.js';
 
 const run = (text: string) => `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`;
@@ -23,7 +24,7 @@ async function build(body: string, comments: Comment[]): Promise<Buffer> {
     relationship: { id: `rId${name}`, type: relationship, target: `${name}.xml` },
   });
   const parts = [
-    part('comments', 'comments', `${OOXML.R_NS}/comments`, `<w:comments xmlns:w="${OOXML.W_NS}" xmlns:w14="${OOXML.W14_NS}">${comments.map(([id, text]) =>
+    part('comments', 'comments', `${OOXML.R_NS}/comments`, `<w:comments xmlns:w="${OOXML.W_NS}" xmlns:w14="${OOXML.W14_NS}" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="w14">${comments.map(([id, text]) =>
       `<w:comment w:id="${id}" w:author="Bob"><w:p w14:paraId="${paraId(id)}">${run(text)}</w:p></w:comment>`).join('')}</w:comments>`),
     part('commentsExtended', 'commentsExtended', 'http://schemas.microsoft.com/office/2011/relationships/commentsExtended',
       `<w15:commentsEx xmlns:w15="${OOXML.W15_NS}">${comments.map(([id, , parent]) =>
@@ -304,5 +305,39 @@ describe('a first comment whose reference was only rewritten in place (#2112)', 
       if (isInside && element.localName === 't') covered += element.textContent;
     }
     expect(covered).toBe(`${added} here`);
+  }, 30_000);
+});
+
+/**
+ * The reply answers a first comment that the redline holds twice, so the reply
+ * is there twice too, although its own reference did not change.
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
+ */
+describe('a reply whose first comment is deleted and inserted again (#2133)', () => {
+  const link = (anchor: string, content: string) => `<w:hyperlink w:anchor="${anchor}">${content}</w:hyperlink>`;
+  const start = (id: number) => `<w:commentRangeStart w:id="${id}"/>`;
+  const end = (id: number) => `<w:commentRangeEnd w:id="${id}"/>`;
+  const nested: Comment = [3, 'Nested', 2];
+  test.each<[string, string, string, Comment[], string, string, Replies]>([
+    ['in a replaced link', paragraph(run('See ') + link('a', run('old link') + reference(1)) + run(' and more') + reference(2)),
+      paragraph(run('See ') + link('b', run('new target') + reference(1)) + run(' and more') + reference(2)), [root, old], 'See old link and more', 'See new target and more', ['Root', ['Old']]],
+    ['moved in its paragraph', paragraph(run('One two') + reference(1) + run(' three four five six') + reference(2)),
+      paragraph(run('One two') + run(' three four five six') + reference(1) + reference(2)), [root, old], 'One two three four five six', 'One two three four five six', ['Root', ['Old']]],
+    ['moved, each comment with a range', paragraph(start(1) + start(2) + run('One two') + end(1) + reference(1) + run(' three four five six') + end(2) + reference(2)),
+      paragraph(start(1) + start(2) + run('One two three four five six') + end(1) + reference(1) + end(2) + reference(2)), [root, old], 'One two three four five six', 'One two three four five six', ['Root', ['Old']]],
+    ['moved, the reply in a run with text', paragraph(run('One two') + reference(1) + '<w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve"> three four</w:t><w:commentReference w:id="2"/><w:t xml:space="preserve"> five six</w:t></w:r>'),
+      paragraph(run('One two') + '<w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve"> three four</w:t><w:commentReference w:id="2"/><w:t xml:space="preserve"> five six</w:t></w:r>' + reference(1)), [root, old], 'One two three four five six', 'One two three four five six', ['Root', ['Old']]],
+    ['moved, with a reply to the reply', paragraph(run('One two') + reference(1) + run(' three four five six') + reference(2) + reference(3)),
+      paragraph(run('One two') + run(' three four five six') + reference(1) + reference(2) + reference(3)), [root, old, nested], 'One two three four five six', 'One two three four five six', ['Root', ['Old', ['Nested']]]],
+  ])('%s: both results have the whole thread once', async (_name, before, after, comments, rejected, accepted, thread) => {
+    const [original, revised] = [await build(before + LAST, comments), await build(after + LAST, comments)];
+    const { document, unrepresentedChanges } = await compare(original, revised);
+    expect(await threads(document, 'rejectChanges')).toEqual({ text: `${rejected}|Last`, comments: thread });
+    expect(await threads(document, 'acceptChanges')).toEqual({ text: `${accepted}|Last`, comments: thread });
+    expect(unrepresentedChanges ?? []).toEqual([]);
+    const xml = parseXml(await (await DocxArchive.load(document)).getDocumentXml());
+    const revisionIds = ['w:ins', 'w:del', 'w:rPrChange'].flatMap((name) => Array.from(xml.getElementsByTagName(name)).map((node) => node.getAttribute('w:id')));
+    expect(new Set(revisionIds).size).toBe(revisionIds.length);
+    expect(await finalPackageProofFailures(original, revised, document, { unrepresentedChanges })).toEqual([]);
   }, 30_000);
 });

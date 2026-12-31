@@ -1,5 +1,6 @@
 import { XMLSerializer } from '@xmldom/xmldom';
 import { DocxArchive, parseXml } from '@usejunior/docx-core';
+import { readCommentParents } from './auxiliaryIdCollision.js';
 
 export const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 export const COMMENTS_PART = 'word/comments.xml';
@@ -208,6 +209,40 @@ function joinReference(
 }
 
 /**
+ * Delete and insert the reference of a reply again, at its place, because the
+ * comment it answers was deleted and inserted again. The reply can answer only
+ * one copy of that comment, so each of the two needs the reply too.
+ *
+ * @returns the deleted and the inserted reference
+ * @see https://github.com/UseJunior/safe-docx/issues/2133
+ */
+function repeatReference(reference: Element, revision: Element, allocateRevisionId: () => string): [Element, Element] | undefined {
+  const run = reference.parentNode as Element;
+  if (run.namespaceURI !== W || run.localName !== 'r') return undefined;
+  splitAfter(reference, run);
+  const parent = run.parentNode!;
+  const place = run.nextSibling;
+  const properties = childOf(run, 'rPr');
+  run.removeChild(reference);
+  const wrapped = (['del', 'ins'] as const).map((kind) => {
+    const wrapper = reference.ownerDocument!.createElementNS(W, `w:${kind}`);
+    setId(wrapper, allocateRevisionId());
+    for (const name of ['author', 'date']) {
+      const value = attribute(revision, name)?.value;
+      if (value !== undefined) wrapper.setAttributeNS(W, `w:${name}`, value);
+    }
+    const own = wrapper.appendChild(run.cloneNode(false)) as Element;
+    if (properties) own.appendChild(properties.cloneNode(true));
+    for (const change of wordElements(own, 'rPrChange')) setId(change, allocateRevisionId());
+    const mark = own.appendChild(reference.cloneNode(true)) as Element;
+    parent.insertBefore(wrapper, place);
+    return mark;
+  });
+  if (!Array.from(run.childNodes).some((node) => node.nodeType === 1 && node !== properties)) parent.removeChild(run);
+  return wrapped as [Element, Element];
+}
+
+/**
  * Give every reference to a comment a comment of its own.
  *
  * A paragraph that is deleted in one place and inserted in another, or
@@ -216,8 +251,9 @@ function joinReference(
  * Accept All keeps stays as it is. Each other one gets a copy of the comment,
  * with its replies, its resolved state and new Word ids, so Accept All and
  * Reject All each leave the comment once. A comment whose reference was only
- * rewritten in place is not copied: its replies stay in the text, and could
- * answer only one of the copies (#2112).
+ * rewritten in place is not copied (#2112). Of a comment that is copied, a
+ * reply whose reference did not change is deleted and inserted again too, so
+ * that each copy has it (#2133).
  *
  * Runs on the finished document: a text box is compared as a document of its
  * own, and numbers handed out there could repeat. Checked in Word for Mac
@@ -263,6 +299,35 @@ export async function separateRepeatedComments(
 
   const comments = parseXml(commentsXml);
   const definitions = new Map(wordElements(comments, 'comment').map((comment) => [idOf(comment), comment]));
+  const parentOf = await readCommentParents(archive, definitions);
+  // The deletion that Reject All takes back, by the comment it deletes while an insertion has the comment again.
+  const deletionOfRepeated = new Map<string, Element>();
+  for (const [id, elements] of references) {
+    const deletion = elements.map((element) => closest(element, W, 'del', 'moveFrom')).find((revision) => revision && isOwn(revision));
+    const isInserted = elements.some((element) => {
+      const revision = closest(element, W, 'ins', 'moveTo');
+      return !isDeleted(element) && revision && isOwn(revision);
+    });
+    if (deletion && isInserted) deletionOfRepeated.set(id, deletion);
+  }
+  // A reply can answer another reply, so go on until none is left.
+  for (let hasMore = deletionOfRepeated.size > 0; hasMore;) {
+    hasMore = false;
+    for (const [reply, parent] of parentOf) {
+      const deletion = deletionOfRepeated.get(parent);
+      if (!deletion || deletionOfRepeated.has(reply) || references.get(reply)?.length !== 1) continue;
+      const reference = references.get(reply)![0]!;
+      if (closest(reference, W, 'del', 'ins', 'moveFrom', 'moveTo')) continue;
+      const pair = repeatReference(reference, deletion, () => String(++lastRevisionId));
+      if (!pair) continue;
+      const story = stories.find(({ marks }) => marks.get(reply)?.reference[0] === reference)!;
+      story.marks.get(reply)!.reference = pair;
+      story.changed = true;
+      references.set(reply, pair);
+      deletionOfRepeated.set(reply, deletion);
+      hasMore = true;
+    }
+  }
   const [threadXml, durableXml, extensibleXml] = await Promise.all(
     [THREAD_PART, DURABLE_ID_PART, EXTENSIBLE_PART].map((path) => archive.getFile(path)));
   const parts = (await Promise.all(archive.listFiles()
@@ -366,8 +431,9 @@ export async function separateRepeatedComments(
           thread.documentElement.appendChild(target);
         }
         if (!parents || !reference || !parentParagraph) return;
+        const inParagraph = parents.filter((parent) => parent.reference && paragraphOf(parent.reference) === paragraphOf(reference));
         const answers = parents.find((parent) => parent.reference === reference) ??
-          parents.find((parent) => parent.reference && paragraphOf(parent.reference) === paragraphOf(reference)) ??
+          inParagraph.find((parent) => isDeleted(parent.reference!) === isDeleted(reference)) ?? inParagraph[0] ??
           parents.find((parent) => parent.reference && isDeleted(parent.reference) === isDeleted(reference));
         const answered = answers?.paragraphIds.get(parentParagraph);
         attribute(target, 'paraIdParent')!.value = answered ?? writtenParent;
