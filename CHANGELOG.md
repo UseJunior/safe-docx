@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Fix** — accepting or rejecting changes removes an endnote when its last
+  reference goes, as it already did for a footnote. Before, a clean copy made by
+  accepting a tracked deletion still had the text of the paragraph's endnotes in
+  its file. Word did not show it. An untracked deletion still leaves the text of
+  the paragraph's notes in the file (#2185). (#2173)
 - **Fix** — Accept All and Reject All no longer write text before a paragraph's
   properties. When a paragraph mark was removed and the XML had white space
   before the next paragraph's `w:pPr`, as indented XML has, the joined text went
@@ -51,6 +56,10 @@
   changed to "Section 4.3", in a field stored as one element (`w:fldSimple`),
   and in one with another field, a bookmark or a comment in its result. A page
   number also stays inside its field, as Word writes it. (#2116)
+- **Fix** — a redline no longer cites a footnote or an endnote twice when two
+  notes swap places inside one paragraph. Word refuses such a file. If one of
+  them holds a link, a bookmark or a field, the comparison is now refused
+  instead. (#2183, #2186)
 - **Fix** — a changed page reference in an ordinary paragraph is no longer
   ignored when a text box in that paragraph holds a contents entry. Accept All
   kept the old page number. (#2116)

@@ -403,7 +403,7 @@ describe('added and removed note bodies carry tracked lifecycle marks', () => {
   );
 
   for (const [lifecycle, operation] of [['added', 'rejectChanges'], ['removed', 'acceptChanges']] as const) {
-    test(`characterizes the definition docx-core leaves when the anchor of a ${lifecycle} note is resolved away`, async () => {
+    test(`leaves no definition when the anchor of a ${lifecycle} note is resolved away`, async () => {
       const plain = await buildSyntheticDocx({ paragraphs: BODY });
       const resolvedEntries: Record<NoteKind, Element[]> = { footnote: [], endnote: [] };
       for (const kind of ['footnote', 'endnote'] as const) {
@@ -413,13 +413,8 @@ describe('added and removed note bodies carry tracked lifecycle marks', () => {
         const notesXml = (await (await DocxArchive.load(await nativeProjection(compared, operation))).getFile(`word/${kind}s.xml`))!;
         resolvedEntries[kind] = userEntries(notesXml, kind);
       }
-      // docx-core prunes an unreferenced footnote; an unreferenced endnote
-      // keeps an empty, textless shell until endnote pruning lands in
-      // docx-core's document.ts. The marks guarantee no note text survives.
-      expect(resolvedEntries.footnote).toEqual([]);
-      expect(resolvedEntries.endnote.map(entry => entry.getAttributeNS(W, 'id'))).toEqual(['1']);
-      expect(resolvedEntries.endnote[0]!.getElementsByTagNameNS(W, 'p')).toHaveLength(NOTE_PARAGRAPHS.multi.length);
-      expect(resolvedEntries.endnote[0]!.getElementsByTagNameNS(W, 'r')).toHaveLength(0);
+      // docx-core removes a note with its last reference (#2002, #2173).
+      expect(resolvedEntries).toEqual({ footnote: [], endnote: [] });
     });
   }
 });
