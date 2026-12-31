@@ -412,8 +412,9 @@ export async function separateRepeatedComments(
   const originalArchive = await DocxArchive.load(original);
   const originalComments = await originalArchive.getFile(COMMENTS_PART);
   // The redline names a comment that both documents have by its number in the original.
-  const originalRows = await readCommentRows(originalArchive, new Map(originalComments
-    ? wordElements(parseXml(originalComments), 'comment').map((comment) => [idOf(comment), comment]) : []));
+  const originalDefinitions = new Map(originalComments
+    ? wordElements(parseXml(originalComments), 'comment').map((comment) => [idOf(comment), comment]) : []);
+  const originalRows = await readCommentRows(originalArchive, originalDefinitions);
   if (thread) {
     const rows = Array.from(thread.documentElement.childNodes)
       .filter((node): node is Element => node.nodeType === 1 && (node as Element).localName === 'commentEx');
@@ -453,8 +454,10 @@ export async function separateRepeatedComments(
           attribute(target, 'paraId')!.value = paragraphIds.get(paragraphIdOf(row, 'paraId'))!;
           thread.documentElement.appendChild(target);
           // The redline has the state of the revised document, and the deleted copy is the original's comment (#2150).
-          const before = originalRows.get(comment);
-          if (before && reference && isDeleted(reference)) target.setAttributeNS(OOXML.W15_NS, 'w15:done', before.isResolved ? '1' : '0');
+          // A comment without a row is open.
+          if (originalDefinitions.has(comment) && reference && isDeleted(reference)) {
+            target.setAttributeNS(OOXML.W15_NS, 'w15:done', originalRows.get(comment)?.isResolved ? '1' : '0');
+          }
         }
         if (!parents || !reference || !parentParagraph) return;
         const onSide = parents.filter((parent) => parent.reference && isDeleted(parent.reference) === isDeleted(reference));

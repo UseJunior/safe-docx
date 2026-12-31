@@ -14,8 +14,8 @@ const thread = (text: string, ...ids: number[]) => ids.map((id) => `<w:commentRa
 const paragraph = (content: string, properties = '') => `<w:p>${properties}${content}</w:p>`;
 const LAST = paragraph(run('Last'));
 
-/** id, text and, for a reply, the comment it answers */
-type Comment = [id: number, text: string, parent?: number, isResolved?: boolean];
+/** id, text and, for a reply, the comment it answers; then whether it is resolved, or null for a comment without a row */
+type Comment = [id: number, text: string, parent?: number, isResolved?: boolean | null];
 
 async function build(body: string, comments: Comment[]): Promise<Buffer> {
   const paraId = (id: number) => `1000000${id}`;
@@ -27,7 +27,7 @@ async function build(body: string, comments: Comment[]): Promise<Buffer> {
     part('comments', 'comments', `${OOXML.R_NS}/comments`, `<w:comments xmlns:w="${OOXML.W_NS}" xmlns:w14="${OOXML.W14_NS}" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="w14">${comments.map(([id, text]) =>
       `<w:comment w:id="${id}" w:author="Bob"><w:p w14:paraId="${paraId(id)}">${run(text)}</w:p></w:comment>`).join('')}</w:comments>`),
     part('commentsExtended', 'commentsExtended', 'http://schemas.microsoft.com/office/2011/relationships/commentsExtended',
-      `<w15:commentsEx xmlns:w15="${OOXML.W15_NS}">${comments.map(([id, , parent, isResolved]) =>
+      `<w15:commentsEx xmlns:w15="${OOXML.W15_NS}">${comments.filter(([, , , state]) => state !== null).map(([id, , parent, isResolved]) =>
         `<w15:commentEx w15:paraId="${paraId(id)}"${parent === undefined ? '' : ` w15:paraIdParent="${paraId(parent)}"`} w15:done="${isResolved ? 1 : 0}"/>`).join('')}</w15:commentsEx>`),
   ];
   return buildDocxWithAncillaryParts({
@@ -377,6 +377,24 @@ describe('a reply whose first comment is deleted and inserted again (#2133)', ()
       const rows = Array.from(parseXml((await archive.getFile('word/commentsExtended.xml'))!).getElementsByTagName('w15:commentEx'));
       expect(rows.filter((entry) => present.has(entry.getAttribute('w15:paraId'))).map((entry) => entry.getAttribute('w15:done'))).toEqual(states);
     }
+  }, 30_000);
+
+  test.each([
+    ['resolved it', null, true, ['1', '0']],
+    ['opened it again', true, null, ['0', '1']],
+  ] as const)('a first comment has its earlier state after Reject All when one document has no row for it and the revised one %s', async (_, earlier, later, states) => {
+    const { document } = await compare(await build(before + LAST, [[1, 'Root', undefined, earlier], [2, 'Old', 1]]),
+      await build(after + LAST, [[1, 'Root', undefined, later], [2, 'Old', 1]]));
+    const found = await Promise.all((['acceptChanges', 'rejectChanges'] as const).map(async (resolve) => {
+      const copy = await DocxDocument.load(document);
+      await copy[resolve]();
+      const archive = await DocxArchive.load((await copy.toBuffer({ cleanBookmarks: true })).buffer);
+      const comment = Array.from(parseXml((await archive.getFile('word/comments.xml'))!).getElementsByTagName('w:comment')).find((node) => node.textContent === 'Root')!;
+      const paraId = comment.getElementsByTagName('w:p')[0]!.getAttribute('w14:paraId');
+      const row = Array.from(parseXml((await archive.getFile('word/commentsExtended.xml'))!).getElementsByTagName('w15:commentEx')).find((node) => node.getAttribute('w15:paraId') === paraId);
+      return row?.getAttribute('w15:done') ?? '0';
+    }));
+    expect(found).toEqual(states);
   }, 30_000);
 
   test('a reply in a text box is right in both forms of the drawing', async () => {
