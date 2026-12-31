@@ -2975,7 +2975,7 @@ async function compareAlignedDocuments(
   const kept = await keepThreadsOfDeletedReplies(
     original,
     revised,
-    await separateRepeatedComments(compared.result.document, isOwn, (type, id, restId) => {
+    await separateRepeatedComments(original, compared.result.document, isOwn, (type, id, restId) => {
       revisionAttributions = revisionAttributions?.map((attribution) =>
         attribution.endRevision.type === type && attribution.endRevision.id === id
           ? { ...attribution, endRevision: { type, id: restId } } : attribution);

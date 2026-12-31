@@ -15,7 +15,7 @@ const paragraph = (content: string, properties = '') => `<w:p>${properties}${con
 const LAST = paragraph(run('Last'));
 
 /** id, text and, for a reply, the comment it answers */
-type Comment = [id: number, text: string, parent?: number];
+type Comment = [id: number, text: string, parent?: number, isResolved?: boolean];
 
 async function build(body: string, comments: Comment[]): Promise<Buffer> {
   const paraId = (id: number) => `1000000${id}`;
@@ -27,8 +27,8 @@ async function build(body: string, comments: Comment[]): Promise<Buffer> {
     part('comments', 'comments', `${OOXML.R_NS}/comments`, `<w:comments xmlns:w="${OOXML.W_NS}" xmlns:w14="${OOXML.W14_NS}" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="w14">${comments.map(([id, text]) =>
       `<w:comment w:id="${id}" w:author="Bob"><w:p w14:paraId="${paraId(id)}">${run(text)}</w:p></w:comment>`).join('')}</w:comments>`),
     part('commentsExtended', 'commentsExtended', 'http://schemas.microsoft.com/office/2011/relationships/commentsExtended',
-      `<w15:commentsEx xmlns:w15="${OOXML.W15_NS}">${comments.map(([id, , parent]) =>
-        `<w15:commentEx w15:paraId="${paraId(id)}"${parent === undefined ? '' : ` w15:paraIdParent="${paraId(parent)}"`} w15:done="0"/>`).join('')}</w15:commentsEx>`),
+      `<w15:commentsEx xmlns:w15="${OOXML.W15_NS}">${comments.map(([id, , parent, isResolved]) =>
+        `<w15:commentEx w15:paraId="${paraId(id)}"${parent === undefined ? '' : ` w15:paraIdParent="${paraId(parent)}"`} w15:done="${isResolved ? 1 : 0}"/>`).join('')}</w15:commentsEx>`),
   ];
   return buildDocxWithAncillaryParts({
     bodyXml: body, sectPrXml: '<w:sectPr/>',
@@ -339,5 +339,62 @@ describe('a reply whose first comment is deleted and inserted again (#2133)', ()
     const revisionIds = ['w:ins', 'w:del', 'w:rPrChange'].flatMap((name) => Array.from(xml.getElementsByTagName(name)).map((node) => node.getAttribute('w:id')));
     expect(new Set(revisionIds).size).toBe(revisionIds.length);
     expect(await finalPackageProofFailures(original, revised, document, { unrepresentedChanges })).toEqual([]);
+  }, 30_000);
+
+  const words = ' three four five six';
+  const before = paragraph(run('One two') + reference(1) + run(words) + reference(2));
+  const after = paragraph(run('One two') + run(words) + reference(1) + reference(2));
+
+  test.each([[true], [false]])('a first comment that moved to or from the paragraph of its reply (to: %s)', async (isTowards) => {
+    const apart = await build(paragraph(run('One two' + words) + reference(2)) + paragraph(run('Second paragraph') + reference(1)) + LAST, [root, old]);
+    const together = await build(paragraph(run('One two') + reference(1) + run(words) + reference(2)) + paragraph(run('Second paragraph')) + LAST, [root, old]);
+    const { document, unrepresentedChanges } = await (isTowards ? compare(apart, together) : compare(together, apart));
+    expect(unrepresentedChanges ?? []).toEqual([]);
+    for (const resolve of ['acceptChanges', 'rejectChanges'] as const) {
+      expect(await threads(document, resolve)).toEqual({ text: `One two${words}|Second paragraph|Last`, comments: ['Root', ['Old']] });
+    }
+  }, 30_000);
+
+  test('an earlier format change on the run of the reply keeps an id of its own', async () => {
+    const content = `<w:r><w:rPr><w:b/><w:rPrChange w:id="90" w:author="Zoe"><w:rPr/></w:rPrChange></w:rPr><w:t xml:space="preserve"> three four</w:t><w:commentReference w:id="2"/><w:t xml:space="preserve"> five six</w:t></w:r>`;
+    const { document } = await compare(await build(paragraph(run('One two') + reference(1) + content) + LAST, [root, old]),
+      await build(paragraph(run('One two') + content + reference(1)) + LAST, [root, old]));
+    const xml = parseXml(await (await DocxArchive.load(document)).getDocumentXml());
+    const ids = ['w:ins', 'w:del', 'w:rPrChange'].flatMap((name) => Array.from(xml.getElementsByTagName(name)).map((node) => node.getAttribute('w:id')));
+    expect(new Set(ids).size).toBe(ids.length);
+    expect((await threads(document, 'rejectChanges')).comments).toEqual(['Root', ['Old']]);
+  }, 30_000);
+
+  test('a resolved comment and reply are open again after Reject All when they were open', async () => {
+    const { document, unrepresentedChanges } = await compare(await build(before + LAST, [root, old]),
+      await build(after + LAST, [[1, 'Root', undefined, true], [2, 'Old', 1, true]]));
+    expect(unrepresentedChanges ?? []).toEqual([]);
+    for (const [resolve, states] of [['acceptChanges', ['1', '1']], ['rejectChanges', ['0', '0']]] as const) {
+      const copy = await DocxDocument.load(document);
+      await copy[resolve]();
+      const archive = await DocxArchive.load((await copy.toBuffer({ cleanBookmarks: true })).buffer);
+      const present = new Set(Array.from(parseXml((await archive.getFile('word/comments.xml'))!).getElementsByTagName('w:p')).map((node) => node.getAttribute('w14:paraId')));
+      const rows = Array.from(parseXml((await archive.getFile('word/commentsExtended.xml'))!).getElementsByTagName('w15:commentEx'));
+      expect(rows.filter((entry) => present.has(entry.getAttribute('w15:paraId'))).map((entry) => entry.getAttribute('w15:done'))).toEqual(states);
+    }
+  }, 30_000);
+
+  test('a reply in a text box is right in both forms of the drawing', async () => {
+    const box = textBox(paragraph('<w:commentRangeStart w:id="2"/>' + run('Boxed') + '<w:commentRangeEnd w:id="2"/>' + reference(2)));
+    const moved = (place: 0 | 1) => paragraph(run('One two') + (place ? '' : reference(1)) + run(words) + (place ? reference(1) : ''));
+    const { document } = await compare(await build(moved(0) + box + LAST, [root, old]), await build(moved(1) + box + LAST, [root, old]));
+    for (const resolve of ['acceptChanges', 'rejectChanges'] as const) {
+      expect((await threads(document, resolve)).comments).toEqual(['Root', ['Old']]);
+      const copy = await DocxDocument.load(document);
+      await copy[resolve]();
+      const archive = await DocxArchive.load((await copy.toBuffer({ cleanBookmarks: true })).buffer);
+      const comments = new Set(Array.from(parseXml((await archive.getFile('word/comments.xml'))!).getElementsByTagName('w:comment')).map((node) => node.getAttribute('w:id')));
+      const body = parseXml(await archive.getDocumentXml());
+      const [newer, older] = ['mc:Choice', 'mc:Fallback'].map((name) => Array.from(body.getElementsByTagName(name)[0]!.getElementsByTagName('*'))
+        .filter((node) => node.localName?.startsWith('comment')).map((node) => `${node.localName} ${node.getAttribute('w:id')}`));
+      expect(older).toEqual(newer);
+      expect(newer).toHaveLength(3);
+      for (const mark of newer!) expect(comments).toContain(mark.split(' ')[1]);
+    }
   }, 30_000);
 });

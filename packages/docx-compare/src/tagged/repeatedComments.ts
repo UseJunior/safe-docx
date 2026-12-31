@@ -1,6 +1,6 @@
 import { XMLSerializer } from '@xmldom/xmldom';
-import { DocxArchive, parseXml } from '@usejunior/docx-core';
-import { readCommentParents } from './auxiliaryIdCollision.js';
+import { DocxArchive, OOXML, parseXml } from '@usejunior/docx-core';
+import { readCommentParents, readCommentRows } from './auxiliaryIdCollision.js';
 
 export const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 export const COMMENTS_PART = 'word/comments.xml';
@@ -219,7 +219,8 @@ function joinReference(
 function repeatReference(reference: Element, revision: Element, allocateRevisionId: () => string): [Element, Element] | undefined {
   const run = reference.parentNode as Element;
   if (run.namespaceURI !== W || run.localName !== 'r') return undefined;
-  splitAfter(reference, run);
+  const rest = splitAfter(reference, run);
+  for (const change of rest ? wordElements(rest, 'rPrChange') : []) setId(change, allocateRevisionId());
   const parent = run.parentNode!;
   const place = run.nextSibling;
   const properties = childOf(run, 'rPr');
@@ -240,6 +241,12 @@ function repeatReference(reference: Element, revision: Element, allocateRevision
   });
   if (!Array.from(run.childNodes).some((node) => node.nodeType === 1 && node !== properties)) parent.removeChild(run);
   return wrapped as [Element, Element];
+}
+
+/** The same marks in the older form of the drawing that holds `reference`, which repeats its text. */
+function marksInFallback(reference: Element, localName: string): Element[] {
+  const alternatives = closest(reference, MC, 'AlternateContent');
+  return alternatives ? wordElements(alternatives, localName).filter((mark) => idOf(mark) === idOf(reference) && closest(mark, MC, 'Fallback')) : [];
 }
 
 /**
@@ -264,6 +271,7 @@ function repeatReference(reference: Element, revision: Element, allocateRevision
  * @see https://github.com/UseJunior/safe-docx/issues/2049
  */
 export async function separateRepeatedComments(
+  original: Buffer,
   document: Buffer,
   isOwn: (revision: Element) => boolean,
   onSplit: RevisionSplitListener = () => {},
@@ -310,6 +318,8 @@ export async function separateRepeatedComments(
     });
     if (deletion && isInserted) deletionOfRepeated.set(id, deletion);
   }
+  /** In the older form of a drawing, the deleted reference of a reply and the marks of its range, by the deleted reference that Word reads. */
+  const inFallback = new Map<Element, Element[]>();
   // A reply can answer another reply, so go on until none is left.
   for (let hasMore = deletionOfRepeated.size > 0; hasMore;) {
     hasMore = false;
@@ -318,8 +328,15 @@ export async function separateRepeatedComments(
       if (!deletion || deletionOfRepeated.has(reply) || references.get(reply)?.length !== 1) continue;
       const reference = references.get(reply)![0]!;
       if (closest(reference, W, 'del', 'ins', 'moveFrom', 'moveTo')) continue;
-      const pair = repeatReference(reference, deletion, () => String(++lastRevisionId));
+      const older = marksInFallback(reference, 'commentReference');
+      const olderRange = ['commentRangeStart', 'commentRangeEnd'].flatMap((localName) => marksInFallback(reference, localName));
+      const allocateRevisionId = () => String(++lastRevisionId);
+      const pair = repeatReference(reference, deletion, allocateRevisionId);
       if (!pair) continue;
+      inFallback.set(pair[0], [
+        ...older.flatMap((mark) => repeatReference(mark, deletion, allocateRevisionId)?.[0] ?? []),
+        ...olderRange.map((mark) => mark.parentNode!.insertBefore(mark.cloneNode(true), mark.nextSibling) as Element),
+      ]);
       const story = stories.find(({ marks }) => marks.get(reply)?.reference[0] === reference)!;
       story.marks.get(reply)!.reference = pair;
       story.changed = true;
@@ -382,15 +399,21 @@ export async function separateRepeatedComments(
         const copyId = copyDefinition(id, reference);
         if (copyId === undefined) return;
         renumberMarks(marks, index, copyId, kept);
+        for (const mark of inFallback.get(reference) ?? []) setId(mark, copyId);
         story.changed = true;
       });
     }
   }
 
   // A reply names the comment it answers. Each reply answers the instance of
-  // that comment in its own paragraph, or in text that is deleted or kept as
-  // its own is. A reply without a place in the text goes with every instance.
+  // that comment in text that is deleted or kept as its own is, first the one
+  // in its own paragraph. A reply without a place in the text goes with every instance.
   const thread = threadXml ? parseXml(threadXml) : undefined;
+  const originalArchive = await DocxArchive.load(original);
+  const originalComments = await originalArchive.getFile(COMMENTS_PART);
+  // The redline names a comment that both documents have by its number in the original.
+  const originalRows = await readCommentRows(originalArchive, new Map(originalComments
+    ? wordElements(parseXml(originalComments), 'comment').map((comment) => [idOf(comment), comment]) : []));
   if (thread) {
     const rows = Array.from(thread.documentElement.childNodes)
       .filter((node): node is Element => node.nodeType === 1 && (node as Element).localName === 'commentEx');
@@ -429,12 +452,14 @@ export async function separateRepeatedComments(
         if (index > 0) {
           attribute(target, 'paraId')!.value = paragraphIds.get(paragraphIdOf(row, 'paraId'))!;
           thread.documentElement.appendChild(target);
+          // The redline has the state of the revised document, and the deleted copy is the original's comment (#2150).
+          const before = originalRows.get(comment);
+          if (before && reference && isDeleted(reference)) target.setAttributeNS(OOXML.W15_NS, 'w15:done', before.isResolved ? '1' : '0');
         }
         if (!parents || !reference || !parentParagraph) return;
-        const inParagraph = parents.filter((parent) => parent.reference && paragraphOf(parent.reference) === paragraphOf(reference));
-        const answers = parents.find((parent) => parent.reference === reference) ??
-          inParagraph.find((parent) => isDeleted(parent.reference!) === isDeleted(reference)) ?? inParagraph[0] ??
-          parents.find((parent) => parent.reference && isDeleted(parent.reference) === isDeleted(reference));
+        const onSide = parents.filter((parent) => parent.reference && isDeleted(parent.reference) === isDeleted(reference));
+        const inParagraph = (parent: CommentInstance) => parent.reference && paragraphOf(parent.reference) === paragraphOf(reference);
+        const answers = parents.find((parent) => parent.reference === reference) ?? onSide.find(inParagraph) ?? onSide[0] ?? parents.find(inParagraph);
         const answered = answers?.paragraphIds.get(parentParagraph);
         attribute(target, 'paraIdParent')!.value = answered ?? writtenParent;
       });
