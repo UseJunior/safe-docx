@@ -3,6 +3,7 @@ import { addTrackedRangeComments, DocxArchive, DocxDocument, OOXML, parseXml } f
 import { buildDocxWithAncillaryParts } from '@usejunior/docx-core/testing';
 import { compareDocuments } from '../index.js';
 import { compareWithRevisionAttribution } from '../markdoc.js';
+import { finalPackageProofFailures } from '../testing/finalPackageProof.js';
 import { formatUnrepresentedChangeWarnings } from '../unrepresented-change-warnings.js';
 
 const run = (text: string) => `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`;
@@ -13,8 +14,8 @@ const thread = (text: string, ...ids: number[]) => ids.map((id) => `<w:commentRa
 const paragraph = (content: string, properties = '') => `<w:p>${properties}${content}</w:p>`;
 const LAST = paragraph(run('Last'));
 
-/** id, text and, for a reply, the comment it answers */
-type Comment = [id: number, text: string, parent?: number];
+/** id, text and, for a reply, the comment it answers; then whether it is resolved, or null for a comment without a row */
+type Comment = [id: number, text: string, parent?: number, isResolved?: boolean | null];
 
 async function build(body: string, comments: Comment[]): Promise<Buffer> {
   const paraId = (id: number) => `1000000${id}`;
@@ -23,11 +24,11 @@ async function build(body: string, comments: Comment[]): Promise<Buffer> {
     relationship: { id: `rId${name}`, type: relationship, target: `${name}.xml` },
   });
   const parts = [
-    part('comments', 'comments', `${OOXML.R_NS}/comments`, `<w:comments xmlns:w="${OOXML.W_NS}" xmlns:w14="${OOXML.W14_NS}">${comments.map(([id, text]) =>
+    part('comments', 'comments', `${OOXML.R_NS}/comments`, `<w:comments xmlns:w="${OOXML.W_NS}" xmlns:w14="${OOXML.W14_NS}" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="w14">${comments.map(([id, text]) =>
       `<w:comment w:id="${id}" w:author="Bob"><w:p w14:paraId="${paraId(id)}">${run(text)}</w:p></w:comment>`).join('')}</w:comments>`),
     part('commentsExtended', 'commentsExtended', 'http://schemas.microsoft.com/office/2011/relationships/commentsExtended',
-      `<w15:commentsEx xmlns:w15="${OOXML.W15_NS}">${comments.map(([id, , parent]) =>
-        `<w15:commentEx w15:paraId="${paraId(id)}"${parent === undefined ? '' : ` w15:paraIdParent="${paraId(parent)}"`} w15:done="0"/>`).join('')}</w15:commentsEx>`),
+      `<w15:commentsEx xmlns:w15="${OOXML.W15_NS}">${comments.filter(([, , , state]) => state !== null).map(([id, , parent, isResolved]) =>
+        `<w15:commentEx w15:paraId="${paraId(id)}"${parent === undefined ? '' : ` w15:paraIdParent="${paraId(parent)}"`} w15:done="${isResolved ? 1 : 0}"/>`).join('')}</w15:commentsEx>`),
   ];
   return buildDocxWithAncillaryParts({
     bodyXml: body, sectPrXml: '<w:sectPr/>',
@@ -304,5 +305,111 @@ describe('a first comment whose reference was only rewritten in place (#2112)', 
       if (isInside && element.localName === 't') covered += element.textContent;
     }
     expect(covered).toBe(`${added} here`);
+  }, 30_000);
+});
+
+/**
+ * The reply answers a first comment that the redline holds twice, so the reply
+ * is there twice too, although its own reference did not change.
+ * @conformance ECMA-376 edition 5, Part 1 § 17.13.4.5
+ */
+describe('a reply whose first comment is deleted and inserted again (#2133)', () => {
+  const link = (anchor: string, content: string) => `<w:hyperlink w:anchor="${anchor}">${content}</w:hyperlink>`;
+  const start = (id: number) => `<w:commentRangeStart w:id="${id}"/>`;
+  const end = (id: number) => `<w:commentRangeEnd w:id="${id}"/>`;
+  const nested: Comment = [3, 'Nested', 2];
+  test.each<[string, string, string, Comment[], string, string, Replies]>([
+    ['in a replaced link', paragraph(run('See ') + link('a', run('old link') + reference(1)) + run(' and more') + reference(2)),
+      paragraph(run('See ') + link('b', run('new target') + reference(1)) + run(' and more') + reference(2)), [root, old], 'See old link and more', 'See new target and more', ['Root', ['Old']]],
+    ['moved in its paragraph', paragraph(run('One two') + reference(1) + run(' three four five six') + reference(2)),
+      paragraph(run('One two') + run(' three four five six') + reference(1) + reference(2)), [root, old], 'One two three four five six', 'One two three four five six', ['Root', ['Old']]],
+    ['moved, each comment with a range', paragraph(start(1) + start(2) + run('One two') + end(1) + reference(1) + run(' three four five six') + end(2) + reference(2)),
+      paragraph(start(1) + start(2) + run('One two three four five six') + end(1) + reference(1) + end(2) + reference(2)), [root, old], 'One two three four five six', 'One two three four five six', ['Root', ['Old']]],
+    ['moved, the reply in a run with text', paragraph(run('One two') + reference(1) + '<w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve"> three four</w:t><w:commentReference w:id="2"/><w:t xml:space="preserve"> five six</w:t></w:r>'),
+      paragraph(run('One two') + '<w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve"> three four</w:t><w:commentReference w:id="2"/><w:t xml:space="preserve"> five six</w:t></w:r>' + reference(1)), [root, old], 'One two three four five six', 'One two three four five six', ['Root', ['Old']]],
+    ['moved, with a reply to the reply', paragraph(run('One two') + reference(1) + run(' three four five six') + reference(2) + reference(3)),
+      paragraph(run('One two') + run(' three four five six') + reference(1) + reference(2) + reference(3)), [root, old, nested], 'One two three four five six', 'One two three four five six', ['Root', ['Old', ['Nested']]]],
+  ])('%s: both results have the whole thread once', async (_name, before, after, comments, rejected, accepted, thread) => {
+    const [original, revised] = [await build(before + LAST, comments), await build(after + LAST, comments)];
+    const { document, unrepresentedChanges } = await compare(original, revised);
+    expect(await threads(document, 'rejectChanges')).toEqual({ text: `${rejected}|Last`, comments: thread });
+    expect(await threads(document, 'acceptChanges')).toEqual({ text: `${accepted}|Last`, comments: thread });
+    expect(unrepresentedChanges ?? []).toEqual([]);
+    const xml = parseXml(await (await DocxArchive.load(document)).getDocumentXml());
+    const revisionIds = ['w:ins', 'w:del', 'w:rPrChange'].flatMap((name) => Array.from(xml.getElementsByTagName(name)).map((node) => node.getAttribute('w:id')));
+    expect(new Set(revisionIds).size).toBe(revisionIds.length);
+    expect(await finalPackageProofFailures(original, revised, document, { unrepresentedChanges })).toEqual([]);
+  }, 30_000);
+
+  const words = ' three four five six';
+  const before = paragraph(run('One two') + reference(1) + run(words) + reference(2));
+  const after = paragraph(run('One two') + run(words) + reference(1) + reference(2));
+
+  test.each([[true], [false]])('a first comment that moved to or from the paragraph of its reply (to: %s)', async (isTowards) => {
+    const apart = await build(paragraph(run('One two' + words) + reference(2)) + paragraph(run('Second paragraph') + reference(1)) + LAST, [root, old]);
+    const together = await build(paragraph(run('One two') + reference(1) + run(words) + reference(2)) + paragraph(run('Second paragraph')) + LAST, [root, old]);
+    const { document, unrepresentedChanges } = await (isTowards ? compare(apart, together) : compare(together, apart));
+    expect(unrepresentedChanges ?? []).toEqual([]);
+    for (const resolve of ['acceptChanges', 'rejectChanges'] as const) {
+      expect(await threads(document, resolve)).toEqual({ text: `One two${words}|Second paragraph|Last`, comments: ['Root', ['Old']] });
+    }
+  }, 30_000);
+
+  test('an earlier format change on the run of the reply keeps an id of its own', async () => {
+    const content = `<w:r><w:rPr><w:b/><w:rPrChange w:id="90" w:author="Zoe"><w:rPr/></w:rPrChange></w:rPr><w:t xml:space="preserve"> three four</w:t><w:commentReference w:id="2"/><w:t xml:space="preserve"> five six</w:t></w:r>`;
+    const { document } = await compare(await build(paragraph(run('One two') + reference(1) + content) + LAST, [root, old]),
+      await build(paragraph(run('One two') + content + reference(1)) + LAST, [root, old]));
+    const xml = parseXml(await (await DocxArchive.load(document)).getDocumentXml());
+    const ids = ['w:ins', 'w:del', 'w:rPrChange'].flatMap((name) => Array.from(xml.getElementsByTagName(name)).map((node) => node.getAttribute('w:id')));
+    expect(new Set(ids).size).toBe(ids.length);
+    expect((await threads(document, 'rejectChanges')).comments).toEqual(['Root', ['Old']]);
+  }, 30_000);
+
+  test('a resolved comment and reply are open again after Reject All when they were open', async () => {
+    const { document, unrepresentedChanges } = await compare(await build(before + LAST, [root, old]),
+      await build(after + LAST, [[1, 'Root', undefined, true], [2, 'Old', 1, true]]));
+    expect(unrepresentedChanges ?? []).toEqual([]);
+    for (const [resolve, states] of [['acceptChanges', ['1', '1']], ['rejectChanges', ['0', '0']]] as const) {
+      const copy = await DocxDocument.load(document);
+      await copy[resolve]();
+      const archive = await DocxArchive.load((await copy.toBuffer({ cleanBookmarks: true })).buffer);
+      const present = new Set(Array.from(parseXml((await archive.getFile('word/comments.xml'))!).getElementsByTagName('w:p')).map((node) => node.getAttribute('w14:paraId')));
+      const rows = Array.from(parseXml((await archive.getFile('word/commentsExtended.xml'))!).getElementsByTagName('w15:commentEx'));
+      expect(rows.filter((entry) => present.has(entry.getAttribute('w15:paraId'))).map((entry) => entry.getAttribute('w15:done'))).toEqual(states);
+    }
+  }, 30_000);
+
+  test.each([
+    ['resolved it', null, true, '0'],
+    ['opened it again', true, null, '1'],
+  ] as const)('a first comment has its earlier state after Reject All when one document has no row for it and the revised one %s', async (_, earlier, later, state) => {
+    const { document } = await compare(await build(before + LAST, [[1, 'Root', undefined, earlier], [2, 'Old', 1]]),
+      await build(after + LAST, [[1, 'Root', undefined, later], [2, 'Old', 1]]));
+    const copy = await DocxDocument.load(document);
+    await copy.rejectChanges();
+    const archive = await DocxArchive.load((await copy.toBuffer({ cleanBookmarks: true })).buffer);
+    const comment = Array.from(parseXml((await archive.getFile('word/comments.xml'))!).getElementsByTagName('w:comment')).find((node) => node.textContent === 'Root')!;
+    const paraId = comment.getElementsByTagName('w:p')[0]!.getAttribute('w14:paraId');
+    const row = Array.from(parseXml((await archive.getFile('word/commentsExtended.xml'))!).getElementsByTagName('w15:commentEx')).find((node) => node.getAttribute('w15:paraId') === paraId);
+    expect(row?.getAttribute('w15:done') ?? '0').toBe(state);
+  }, 30_000);
+
+  test('a reply in a text box is right in both forms of the drawing', async () => {
+    const box = textBox(paragraph('<w:commentRangeStart w:id="2"/>' + run('Boxed') + '<w:commentRangeEnd w:id="2"/>' + reference(2)));
+    const moved = (place: 0 | 1) => paragraph(run('One two') + (place ? '' : reference(1)) + run(words) + (place ? reference(1) : ''));
+    const { document } = await compare(await build(moved(0) + box + LAST, [root, old]), await build(moved(1) + box + LAST, [root, old]));
+    for (const resolve of ['acceptChanges', 'rejectChanges'] as const) {
+      expect((await threads(document, resolve)).comments).toEqual(['Root', ['Old']]);
+      const copy = await DocxDocument.load(document);
+      await copy[resolve]();
+      const archive = await DocxArchive.load((await copy.toBuffer({ cleanBookmarks: true })).buffer);
+      const comments = new Set(Array.from(parseXml((await archive.getFile('word/comments.xml'))!).getElementsByTagName('w:comment')).map((node) => node.getAttribute('w:id')));
+      const body = parseXml(await archive.getDocumentXml());
+      const [newer, older] = ['mc:Choice', 'mc:Fallback'].map((name) => Array.from(body.getElementsByTagName(name)[0]!.getElementsByTagName('*'))
+        .filter((node) => node.localName?.startsWith('comment')).map((node) => `${node.localName} ${node.getAttribute('w:id')}`));
+      expect(older).toEqual(newer);
+      expect(newer).toHaveLength(3);
+      for (const mark of newer!) expect(comments).toContain(mark.split(' ')[1]);
+    }
   }, 30_000);
 });

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Fix** — Reject All keeps the reply to a comment whose reference is in a
+  replaced link, or moved to another place in its paragraph. The redline has
+  such a comment twice, once deleted and once inserted, and the reply answered
+  only the inserted one. If the reply's own reference did not change, each now
+  has its own copy of the reply. If the revised document resolved such a comment
+  or opened it again, Reject All gives it its earlier state back. For the first
+  comment of a thread, that change was lost without a warning. (#2133)
 - **Fix** — accepting or rejecting changes removes an endnote when its last
   reference goes, as it already did for a footnote. Before, a clean copy made by
   accepting a tracked deletion still had the text of the paragraph's endnotes in

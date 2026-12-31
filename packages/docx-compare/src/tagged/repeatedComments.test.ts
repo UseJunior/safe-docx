@@ -84,7 +84,7 @@ describe('a comment in a paragraph that is both deleted and inserted', () => {
     const both = `<w:p><w:r><mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice Requires="wps"><w:drawing><w:txbxContent>${commented(DELIVERY, 3)}</w:txbxContent></w:drawing></mc:Choice>`
       + `<mc:Fallback><w:pict><w:txbxContent>${commented(DELIVERY, 3)}</w:txbxContent></w:pict></mc:Fallback></mc:AlternateContent></w:r></w:p>`;
     const document = await build(HEADING + both + CLOSING);
-    expect(await separateRepeatedComments(document, () => true)).toBe(document);
+    expect(await separateRepeatedComments(document, document, () => true)).toBe(document);
   });
 
   test('is copied beside a thread row whose comment is gone', async () => {
