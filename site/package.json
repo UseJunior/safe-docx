@@ -11,7 +11,7 @@
     "test:prototype": "node prototype/smoke.mjs"
   },
   "devDependencies": {
-    "@11ty/eleventy": "^3.1.6",
+    "@11ty/eleventy": "^3.2.0",
     "@xmldom/xmldom": "0.9.12",
     "esbuild": "0.28.1",
     "jszip": "3.10.1",
